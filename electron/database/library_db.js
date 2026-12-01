@@ -1352,6 +1352,20 @@ export class LibraryDB {
         return connection.prepare('SELECT value FROM library_meta WHERE key = ?').get(key)?.value || deviceId;
     }
 
+    async commitComicTagCleanup(filePath, { genre, tags, mtime, size }) {
+        return this.withLock(async () => {
+            const db = this.getConnection();
+            const targetPath = this.normalizeFilePath(path.resolve(filePath));
+            return db.transaction(() => {
+                const previous = db.prepare('SELECT * FROM files WHERE path = ?').get(targetPath);
+                const result = db.prepare('UPDATE files SET genre = ?, tags = ?, mtime = ?, size = ? WHERE path = ?')
+                    .run(genre, tags, mtime, size, targetPath);
+                recordReadingFileChange(db, previous, db.prepare('SELECT * FROM files WHERE path = ?').get(targetPath));
+                return { changes: result.changes };
+            })();
+        });
+    }
+
     async commitCoverFileEdit(filePath, { mtime, size, readingAdjustment = null } = {}) {
         return this.withLock(async () => {
             const db = this.getConnection();

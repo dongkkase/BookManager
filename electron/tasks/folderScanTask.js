@@ -5,6 +5,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { LibraryDB } from '../database/library_db.js';
 import { shouldSkipScanDirectoryEntry } from '../scanExclusions.js';
+import { readDirectorySize } from '../folderDirectorySize.js';
 import { SCAN_TARGET_EXTENSIONS } from '../scanTargets.js';
 import {
   listZipEntriesFromFile,
@@ -1012,7 +1013,7 @@ function createDirectoryData(fullPath, stats) {
         isDirectory: true,
         is_folder: true,
         ext: '',
-        size: 0,
+        size: null,
         mtime: stats?.mtimeMs || 0,
         ctime: stats?.ctimeMs || 0,
         created: stats ? new Date(stats.birthtimeMs).toISOString() : '',
@@ -1657,6 +1658,7 @@ async function createDirectoryPreview(fullPath, stats, options = {}) {
         cover_file_size: 0,
         folder_covers: [],
     };
+    delete directory.size;
     const pendingDirectories = [{ path: fullPath, depth: 0 }];
     const covers = [];
     const result = () => covers.length > 0
@@ -1854,6 +1856,7 @@ export async function scanFolder(folderPath, options = {}, event) {
                                 throwIfTaskCancelled(options);
                                 prefetchEntryStats();
                                 const directory = createDirectoryData(fullPath, stats);
+                                if (options.calculateDirectorySizes === false) delete directory.size;
                                 results.push(directory);
                                 if (options.reportQuickFiles && quickFileCacheKey) {
                                     quickFileBatch.push(directory);
@@ -1930,7 +1933,7 @@ export async function scanFolder(folderPath, options = {}, event) {
 
   function emitFileReady(file) {
     if (!event || !options.reportFileReady || event.sender.isDestroyed() || !file?.path) return;
-    const cacheKey = JSON.stringify({
+    const cacheKey = quickFileCacheKey || JSON.stringify({
       folderPath,
       includeSubfolders,
       enableDupCheck,
@@ -1968,6 +1971,7 @@ export async function scanFolder(folderPath, options = {}, event) {
             const stats = await fs.promises.stat(fullPath).catch(() => null);
             throwIfTaskCancelled(options);
             const directory = createDirectoryData(fullPath, stats);
+            if (options.calculateDirectorySizes === false) delete directory.size;
             results.push(directory);
             emitFileReady(directory);
         }
@@ -2028,6 +2032,17 @@ export async function scanFolder(folderPath, options = {}, event) {
       emitQuickFileBatch(true);
     } else {
       await scanDir(folderPath);
+    }
+
+    if (includeDirectories && options.calculateDirectorySizes === true) {
+        for (let index = 0; index < results.length; index += 1) {
+            const directory = results[index];
+            if (!directory.isDirectory) continue;
+            throwIfTaskCancelled(options);
+            const size = await readDirectorySize(directory.path, options);
+            results[index] = { ...directory, size };
+            emitFileReady(results[index]);
+        }
     }
 
     if (!quickListOnly && enableDupCheck && dupFolders.length > 0) {

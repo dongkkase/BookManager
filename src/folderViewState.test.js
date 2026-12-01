@@ -49,7 +49,7 @@ test('정렬·그룹 필드와 범위가 바뀌면 캐시된 순서를 다시 �
     }
 });
 
-test('혼합 목록은 정렬 방향과 관계없이 폴더를 먼저 표시하고 폴더 이름을 자연정렬한다', () => {
+test('혼합 목록은 폴더를 먼저 표시하고 정렬 값이 없으면 폴더 이름을 자연정렬한다', () => {
     const files = [
         { name: '3.cbz', size: 30 },
         { name: '폴더 10', isDirectory: true },
@@ -65,6 +65,72 @@ test('혼합 목록은 정렬 방향과 관계없이 폴더를 먼저 표시하�
         '폴더 10', '폴더 2', '3.cbz', '2.cbz', '1.cbz',
     ]);
     assert.equal(files[0].name, '3.cbz');
+});
+
+for (const key of ['created', 'modified', 'size']) {
+    for (const order of ['asc', 'desc']) {
+        test(`폴더와 파일은 각각 ${key} ${order} 기준으로 정렬한다`, () => {
+            const rows = [3, 1, 2].map((value, index) => ({
+                name: `Folder ${index + 1}`,
+                path: `/folder-${index}`,
+                isDirectory: true,
+                [key]: key === 'size' ? value * 1024 : `2026-12-01T00:0${value}:00.000Z`,
+            }));
+            const files = rows.map(row => ({ ...row, isDirectory: false, name: `${row.name}.cbz` }));
+            const expected = order === 'asc' ? [rows[1], rows[2], rows[0]] : [rows[0], rows[2], rows[1]];
+            assert.deepEqual(sortFolderFiles([...files, ...rows], key, order), [
+                ...expected,
+                ...expected.map(row => files.find(file => file.path === row.path)),
+            ]);
+            assert.deepEqual(groupFolderFiles(rows, 'series', key, order)[0].files, expected);
+        });
+    }
+
+    test(`폴더 ${key}가 갱신되면 캐시된 순서를 다시 계산한다`, () => {
+        const group = createFolderGroupingCache();
+        const values = key === 'size' ? [10, 20, 30] : [1, 2, 3].map(day => `2026-12-0${day}T00:00:00.000Z`);
+        const rows = [
+            { path: '/a', name: 'A', isDirectory: true, [key]: values[0] },
+            { path: '/b', name: 'B', isDirectory: true, [key]: values[1] },
+        ];
+        group(rows, 'none', key);
+        const updated = [{ ...rows[0], [key]: values[2] }, rows[1]];
+        assert.deepEqual(group(updated, 'none', key)[0].files.map(row => row.name), ['B', 'A']);
+        const coverUpdated = updated.map(row => ({ ...row, cover: 'new.jpg' }));
+        assert.deepEqual(group(coverUpdated, 'none', key)[0].files, [coverUpdated[1], coverUpdated[0]]);
+    });
+}
+
+test('폴더 날짜는 시간대와 숫자 보조 값을 반영하고 알 수 없는 값은 마지막에 둔다', () => {
+    for (const [key, fallback] of [['created', 'ctime'], ['modified', 'mtime']]) {
+        const rows = [
+            { name: 'Folder 10', isDirectory: true, [key]: '2026-12-01T09:00:00+09:00' },
+            { name: 'Folder 2', isDirectory: true, [fallback]: Date.parse('2026-12-01T00:00:00Z') },
+            { name: 'Early', isDirectory: true, [key]: '2026-11-30T23:59:00Z' },
+            { name: 'Unknown', isDirectory: true, [key]: '', [fallback]: 0 },
+        ];
+        assert.deepEqual(sortFolderFiles(rows, key).map(row => row.name), ['Early', 'Folder 2', 'Folder 10', 'Unknown']);
+        assert.deepEqual(sortFolderFiles(rows, key, 'desc').map(row => row.name), ['Folder 10', 'Folder 2', 'Early', 'Unknown']);
+        const group = createFolderGroupingCache();
+        group(rows, 'none', key);
+        const updated = rows.map(row => row.name === 'Folder 2' ? { ...row, [fallback]: Date.parse('2026-12-02T00:00:00Z') } : row);
+        assert.deepEqual(group(updated, 'none', key)[0].files.map(row => row.name), ['Early', 'Folder 10', 'Folder 2', 'Unknown']);
+    }
+});
+
+test('폴더 용량의 빈 값과 0을 구분하고 이름 변경 시 동일 값의 순서를 갱신한다', () => {
+    const rows = [
+        { path: '/unknown', name: 'Unknown', isDirectory: true, size: null },
+        { path: '/empty', name: 'Empty', isDirectory: true, size: 0 },
+        { path: '/full', name: 'Full', isDirectory: true, size: 10 },
+    ];
+    assert.deepEqual(sortFolderFiles(rows, 'size').map(row => row.name), ['Empty', 'Full', 'Unknown']);
+    assert.deepEqual(sortFolderFiles(rows, 'size', 'desc').map(row => row.name), ['Full', 'Empty', 'Unknown']);
+    const group = createFolderGroupingCache();
+    const tied = rows.slice(1).map(row => ({ ...row, size: 0 }));
+    group(tied, 'none', 'size');
+    assert.deepEqual(group([{ ...tied[0], name: 'Renamed' }, tied[1]], 'none', 'size')[0].files.map(row => row.name), ['Full', 'Renamed']);
+    assert.deepEqual(sortFolderFiles(rows, 'author').map(row => row.name), ['Empty', 'Full', 'Unknown']);
 });
 
 test('파일 그룹 앞에 폴더를 헤더 없이 표시하고 모든 보기의 항목 순서를 유지한다', () => {

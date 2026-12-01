@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
 import { SmoothCoverImage } from '../SmoothCoverImage';
 import { CoverEditorPanelSplit } from './CoverEditorPanelSplit';
+import { CoverEditorWebSearch } from './CoverEditorWebSearch';
 import { ResultLogDialog } from '../ResultLogDialog';
 import noImage from '../../images/noimage.png';
 import workingAnimation from '../../images/rainbow cat remix.gif';
@@ -84,6 +85,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     const [arrivalHighlight, setArrivalHighlight] = useState(0);
     const [imageSource, setImageSource] = useState('local');
     const [searchQuery, setSearchQuery] = useState('');
+    const [selectionSearch, setSelectionSearch] = useState(null);
     const [metadataSearch, setMetadataSearch] = useState(EMPTY_METADATA_SEARCH);
     const [metadataLoading, setMetadataLoading] = useState(false);
     const [archiveImages, setArchiveImages] = useState({ entries: [], total: 0, offset: 0 });
@@ -284,6 +286,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
             && targets.every(target => previousEntries.has(target.full_path || target.path));
         inspectedFileKeyRef.current = '';
         const load = async () => {
+            setSelectionSearch(null);
             setImageArrival(null);
             setArrivalHighlight(0);
             const nextEntries = targets.map(target => reuseInspection ? previousEntries.get(target.full_path || target.path) : ({
@@ -345,7 +348,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
             setLoading(!reuseInspection);
             if (reuseInspection) {
                 inspectedFileKeyRef.current = fileKey;
-                if (!preserveSelection && nextEntries[nextSelectedIndex]) void selectEntry(nextEntries[nextSelectedIndex], nextSelectedIndex);
+                if (!preserveSelection && nextEntries[nextSelectedIndex]) void selectEntry(nextEntries[nextSelectedIndex], nextSelectedIndex, null, false);
                 return;
             }
             if (!embedded) {
@@ -418,17 +421,20 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
         return () => { archiveRequestRef.current += 1; };
     }, [imageSource, filePath, info?.version, info?.canSelectArchiveImage]);
 
-    const selectEntry = async (entry, index, group = null) => {
+    const selectEntry = async (entry, index, group = null, triggerSearch = true) => {
         if (busy) return;
-        const requestId = ++coverRequestRef.current;
         const searchSelection = group ? `group:${group.key}` : `file:${entry.filePath}`;
-        if (searchSelectionRef.current !== searchSelection) {
+        const selectionChanged = searchSelectionRef.current !== searchSelection;
+        const query = coverEditorSearchTitle(group ? group.name : entry.name, { isFolder: Boolean(group) });
+        if (selectionChanged || triggerSearch) {
             searchSelectionRef.current = searchSelection;
             metadataRequestRef.current += 1;
-            setSearchQuery(coverEditorSearchTitle(group ? group.name : entry.name, { isFolder: Boolean(group) }));
+            setSearchQuery(query);
             setMetadataSearch(EMPTY_METADATA_SEARCH);
             setMetadataLoading(false);
         }
+        if (triggerSearch && !result) setSelectionSearch({ source: imageSource, selectionKey: searchSelection, query });
+        const requestId = ++coverRequestRef.current;
         if (selectedPathRef.current !== entry.filePath) {
             imageRequestRef.current += 1;
             setImageArrival(null);
@@ -640,6 +646,12 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
         setMetadataSearch(EMPTY_METADATA_SEARCH);
         searchInputRef.current?.focus();
     };
+
+    useEffect(() => {
+        if (selectionSearch?.source !== 'metadata' || selectionSearch.selectionKey !== searchSelectionRef.current
+            || imageSource !== 'metadata' || busy || result) return;
+        void loadMetadataResults(selectionSearch.query.trim(), 1);
+    }, [selectionSearch]);
 
     const changeSearchApiSource = apiSource => {
         if (busy || result || apiSource === searchApiSource) return;
@@ -1071,10 +1083,8 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                 <button type="button" className="cover-editor-group-select" disabled={busy}
                                     title={group.path} aria-pressed={selectedGroup.key === group.key}
                                     onClick={() => {
-                                        if (searchSelectionRef.current !== `group:${group.key}`) {
-                                            const target = group.entries.find(({ index }) => index === selectedIndex) || group.entries[0];
-                                            void selectEntry(target.entry, target.index, group);
-                                        }
+                                        const target = group.entries.find(({ index }) => index === selectedIndex) || group.entries[0];
+                                        void selectEntry(target.entry, target.index, group);
                                     }}
                                     onDoubleClick={() => {
                                         if (!busy) setCollapsedGroups(current => ({ ...current, [group.key]: !current[group.key] }));
@@ -1114,7 +1124,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             onMouseDown={event => {
                                 if (event.button !== 0 || event.target.closest('input, button, textarea, select, a')) return;
                                 fileTableRef.current?.focus({ preventScroll: true });
-                                if (selectedIndex !== index || searchSelectionRef.current !== `file:${entry.filePath}`) void selectEntry(entry, index);
+                                void selectEntry(entry, index);
                             }}
                             onClick={event => {
                                 if (event.target.closest('input, button, textarea, select, a')) return;
@@ -1212,21 +1222,26 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
             </div>
             <div id={`${titleId}-source-panel`} className={`cover-editor-source-panel is-${imageSource}`}
                 role="tabpanel" aria-labelledby={`${titleId}-source-${imageSource}`}>
-                {imageSource === 'local' && (embedded ? <div ref={localSourceRef} className="cover-editor-local-picker" tabIndex={0} aria-label={t('cover_editor_source_local')}>
-                    <p className="cover-editor-note">{t('cover_editor_source_local_hint')}</p>
-                    <button type="button" className="cover-editor-browse" onClick={browseImage} disabled={busy || Boolean(result)}>{t('cover_editor_local_browse')}</button>
-                    <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
-                </div> : <button ref={localSourceRef} type="button" className={`cover-editor-local-picker cover-editor-drop ${dragging ? 'is-dragging' : ''}`}
-                    onClick={browseImage} disabled={busy || Boolean(result)} aria-label={t('cover_editor_local_browse')}
-                    onDragEnter={event => { event.preventDefault(); event.stopPropagation(); if (!busy && !result) setDragging(true); }}
-                    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
-                    onDragOver={event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = busy || result ? 'none' : 'copy'; }}
-                    onDrop={handleDrop}>
-                    <FaIcon name="image" size={30} />
-                    <span className="cover-editor-note">{t('cover_editor_source_local_hint')}</span>
-                    <span className="cover-editor-browse">{t('cover_editor_local_browse')}</span>
-                    <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
-                </button>)}
+                <div className="cover-editor-local-split" hidden={imageSource !== 'local'}>
+                    {embedded ? <div ref={localSourceRef} className="cover-editor-local-picker" tabIndex={0} aria-label={t('cover_editor_source_local')}>
+                        <p className="cover-editor-note">{t('cover_editor_source_local_hint')}</p>
+                        <button type="button" className="cover-editor-browse" onClick={browseImage} disabled={busy || Boolean(result)}>{t('cover_editor_local_browse')}</button>
+                        <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
+                    </div> : <button ref={localSourceRef} type="button" className={`cover-editor-local-picker cover-editor-drop ${dragging ? 'is-dragging' : ''}`}
+                        onClick={browseImage} disabled={busy || Boolean(result)} aria-label={t('cover_editor_local_browse')}
+                        onDragEnter={event => { event.preventDefault(); event.stopPropagation(); if (!busy && !result) setDragging(true); }}
+                        onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
+                        onDragOver={event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = busy || result ? 'none' : 'copy'; }}
+                        onDrop={handleDrop}>
+                        <FaIcon name="image" size={30} />
+                        <span className="cover-editor-note">{t('cover_editor_source_local_hint')}</span>
+                        <span className="cover-editor-browse">{t('cover_editor_local_browse')}</span>
+                        <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
+                    </button>}
+                    <CoverEditorWebSearch query={searchQuery} onQueryChange={setSearchQuery} selectionKey={searchSelectionRef.current}
+                        searchRequest={selectionSearch?.source === 'local' ? selectionSearch : null}
+                        active={imageSource === 'local'} disabled={busy || Boolean(result)} onSelectImage={chooseImportedImage} t={t} />
+                </div>
                 {imageSource === 'metadata' && <>
                     <div className="cover-editor-search-toolbar">
                         <form className="cover-editor-search" onSubmit={searchMetadataImages}>

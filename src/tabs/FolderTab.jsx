@@ -39,7 +39,8 @@ import { ReadiveTransferDialog } from '../components/ReadiveTransferDialog';
 import { resolveReadivePaths } from '../readiveTransferPolicy';
 import { BOOKMANAGER_PATHS_MIME } from '../appShell';
 import { trackTelemetry } from '../telemetry.js';
-import { isEpubOptimizerPath, isTextCleanerPath } from '../fileTools';
+import { isEpubOptimizerPath, isTextCleanerPath, isComicTagCleanupPath } from '../fileTools';
+import { resolveComicTagCleanupPaths } from '../features/fileTools/comicTagCleanup/targets';
 import { extractCoreTitle } from '../utils/folderUtils';
 import {
   basename,
@@ -3920,6 +3921,13 @@ function FolderTab({ config, saveConfig, t, showToast }) {
           detail: { tabId: 'tools', toolId: 'text-cleaner', paths: [target] },
         }));
       }
+    } else if (action === 'send-comic-tag-cleanup') {
+        const paths = resolveComicTagCleanupPaths(menu, selectedEntryObjects);
+        if (paths.length) {
+            window.dispatchEvent(new CustomEvent('bookmanager:navigate', {
+                detail: { tabId: 'tools', toolId: 'comic-tag-cleanup', paths, source: 'folder', mode: 'append' },
+            }));
+        }
     } else if (action === 'send-file-epub-optimizer' && isEpubOptimizerPath(menu.file?.full_path || menu.file?.path)) {
         const paths = resolveCoverEditorTargets(menu.file, selectedEntryObjects)
             .map(file => file.full_path || file.path).filter(isEpubOptimizerPath);
@@ -4962,6 +4970,9 @@ function FolderTab({ config, saveConfig, t, showToast }) {
             <>
               <ContextMenuItem onClick={() => handleContextAction('sync-library')} label={t('setting_update_index')} />
               <ContextMenuItem onClick={() => handleContextAction('optimize-library')} label={t('menu_optimize_meta')} />
+                <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
+                    <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
+                </ContextMenuSubmenu>
               <div className="folder-context-menu-separator" />
               <ContextMenuItem onClick={() => handleContextAction('open-explorer')} icon="folderOpen" label={t('action_open_exp')} />
                 <ContextMenuItem onClick={() => handleContextAction('remove-library')} danger label={t('folder.sidebar.remove_library')} />
@@ -4999,6 +5010,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               <ContextMenuItem onClick={() => handleContextAction('send-metadata')} label={t('action_meta_edit')} shortcut="F3" />
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     <ContextMenuItem onClick={() => handleContextAction('edit-cover')} icon="image" label={t('cover_editor_open_tool')} />
+                    <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
                 </ContextMenuSubmenu>
               <div className="folder-context-menu-separator" />
               <ContextMenuItem onClick={() => handleContextAction('delete-folder')} danger={contextMenu.source === 'list'} label={t(contextMenu.source === 'list' && selectedEntryObjects.length > 1 ? 'action_del_entries' : isFavoritesView && contextMenu.source === 'list' ? 'dlg_del_folder_title' : 'action_del_folder')} shortcut={isFavoritesView && contextMenu.source === 'list' ? '' : 'Del'} />
@@ -5026,6 +5038,12 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               )}
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     {supportsCoverEditor(contextMenu.file) && <ContextMenuItem onClick={() => handleContextAction('edit-cover')} icon="image" label={t('cover_editor_open_tool')} />}
+                    <ContextMenuItem
+                        onClick={() => handleContextAction('send-comic-tag-cleanup')}
+                        disabled={!isComicTagCleanupPath(contextMenu.file?.full_path || contextMenu.file?.path)}
+                        icon="sliders"
+                        label={t('tools.item.comic_tag_cleanup')}
+                    />
                     <ContextMenuItem
                         onClick={() => handleContextAction('send-file-epub-optimizer')}
                         disabled={!isEpubOptimizerPath(contextMenu.file?.full_path || contextMenu.file?.path)}

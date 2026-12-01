@@ -260,6 +260,12 @@ export async function listZipEntriesFromFile(filePath, options = {}) {
     const handle = await openZipFile(filePath, 'r', options);
     try {
         const stat = await handle.stat();
+        if (options.archiveSize !== undefined) {
+            if (!Number.isSafeInteger(options.archiveSize) || options.archiveSize < 22 || options.archiveSize > stat.size) {
+                throw new Error('Invalid ZIP archive boundary.');
+            }
+            stat.size = options.archiveSize;
+        }
         const tailLength = Math.min(stat.size, EOCD_TAIL_BYTES);
         const tailStart = stat.size - tailLength;
         const tail = await readFileRange(handle, tailStart, tailLength);
@@ -513,8 +519,40 @@ async function writeAll(handle, buffer, position) {
     }
 }
 
-export async function replaceZipEntryAppendOnly(filePath, entryName, content, options = {}) {
+export function createZipEntryAppend(archive, entryName, content, options = {}) {
     const replacement = createEntry(entryName, content, { store: true });
+    const entries = [];
+    for (const entry of archive.entries) {
+        if (zipEntryMatchesName(entry.name, entryName, options)) continue;
+        if (!canWriteZip32Entry(entry, entry.localHeaderOffset) || entry.centralRecord.readUInt16LE(34)) {
+            throw unsupportedZipAppend('ZIP64 entries are not supported by append-only update');
+        }
+        entries.push(entry);
+    }
+
+    const local = localHeader(replacement, archive.stat.size);
+    const centralOffset = archive.stat.size + local.buffer.length + replacement.compressed.length;
+    const centralParts = [];
+    for (const entry of [...entries, replacement]) {
+        const offset = entry === replacement ? local.offset : entry.localHeaderOffset;
+        if (!canWriteZip32Entry(entry, offset)) {
+            throw unsupportedZipAppend('ZIP64 entries are not supported by append-only update');
+        }
+        // Retained local headers still use their original flags, extra fields and descriptors.
+        centralParts.push(entry === replacement ? centralHeader(entry, offset) : entry.centralRecord);
+    }
+
+    const central = Buffer.concat(centralParts);
+    if (centralParts.length >= ZIP32_MAX_ENTRIES || central.length > ZIP32_MAX || centralOffset > ZIP32_MAX) {
+        throw unsupportedZipAppend('ZIP64 central directory is not supported by append-only update');
+    }
+
+    const eocd = endOfCentralDirectory(centralParts.length, central.length, centralOffset);
+    eocd.writeUInt16LE(archive.comment.length, 20);
+    return Buffer.concat([local.buffer, replacement.compressed, central, eocd, archive.comment]);
+}
+
+export async function replaceZipEntryAppendOnly(filePath, entryName, content, options = {}) {
     const handle = await openZipFile(filePath, 'r+', options);
     try {
         const stat = await handle.stat();
@@ -543,39 +581,13 @@ export async function replaceZipEntryAppendOnly(filePath, entryName, content, op
             comment = tail.subarray(end + 22);
         }
 
-        const entries = [];
-        for (const entry of sourceEntries) {
-            if (zipEntryMatchesName(entry.name, entryName, options)) continue;
-            if (!canWriteZip32Entry(entry, entry.localHeaderOffset) || entry.centralRecord.readUInt16LE(34)) {
-                throw unsupportedZipAppend('ZIP64 entries are not supported by append-only update');
-            }
-            entries.push(entry);
-        }
-
-        const local = localHeader(replacement, stat.size);
-        const centralOffset = stat.size + local.buffer.length + replacement.compressed.length;
-        const centralParts = [];
-        for (const entry of [...entries, replacement]) {
-            const offset = entry === replacement ? local.offset : entry.localHeaderOffset;
-            if (!canWriteZip32Entry(entry, offset)) {
-                throw unsupportedZipAppend('ZIP64 entries are not supported by append-only update');
-            }
-            // Retained local headers still use their original flags, extra fields and descriptors.
-            centralParts.push(entry === replacement ? centralHeader(entry, offset) : entry.centralRecord);
-        }
-
-        const central = Buffer.concat(centralParts);
-        if (centralParts.length >= ZIP32_MAX_ENTRIES || central.length > ZIP32_MAX || centralOffset > ZIP32_MAX) {
-            throw unsupportedZipAppend('ZIP64 central directory is not supported by append-only update');
-        }
-
-        const eocd = endOfCentralDirectory(centralParts.length, central.length, centralOffset);
-        eocd.writeUInt16LE(comment.length, 20);
-        const appendBuffer = Buffer.concat([local.buffer, replacement.compressed, central, eocd, comment]);
+        const appendBuffer = createZipEntryAppend({ entries: sourceEntries, stat, comment }, entryName, content, options);
         checkZipRewriteCancellation(options);
-        await options.beforeWrite?.();
+        await options.beforeWrite?.({ handle, stat, appendBuffer });
         checkZipRewriteCancellation(options);
-        await writeAll(handle, appendBuffer, stat.size);
+        if (options.writeAppend) await options.writeAppend(handle, appendBuffer, stat.size);
+        else await writeAll(handle, appendBuffer, stat.size);
+        await options.afterWrite?.({ handle, stat, appendBuffer });
         return true;
     } finally {
         await handle.close();

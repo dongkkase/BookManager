@@ -93,7 +93,7 @@ export async function readQuickListFiles(folderPath, options = {}) {
             isDirectory: true,
             is_folder: true,
             ext: '',
-            size: 0,
+            size: null,
             mtime: 0,
             ctime: 0,
             created: '',
@@ -495,6 +495,7 @@ export function useFolderScan(t) {
           force,
           requestId,
             includeDirectories: options.includeDirectories === true,
+            calculateDirectorySizes: options.includeDirectories === true,
         };
 
         if (fastInitial) {
@@ -511,7 +512,7 @@ export function useFolderScan(t) {
             if (includeSubfolders) {
               setStatusMessage(t('folder.status.scanning') || '폴더 스캔 중...');
             } else {
-              if (!enableDupCheck) pendingScanCacheKeysRef.current.delete(cacheKey);
+              if (!enableDupCheck && !options.includeDirectories) pendingScanCacheKeysRef.current.delete(cacheKey);
               setStatusMessage(
                 t('folder.status.files_found')?.replace('{count}', initialCount) || `${initialCount}개 파일 발견`
               );
@@ -531,8 +532,9 @@ export function useFolderScan(t) {
               skipLibraryCache: true,
               suppressEvents: true,
               background: true,
+              calculateDirectorySizes: false,
               reportTaskProgress: includeSubfolders,
-              reportFileReady: false,
+              reportFileReady: true,
               reportQuickFiles: includeSubfolders,
               resultCacheKey: cacheKey,
             });
@@ -543,7 +545,9 @@ export function useFolderScan(t) {
               ...limitCache(prev, cacheKey),
               [cacheKey]: mergeFilesPreservingCover(quickFiles || [], prev[cacheKey] || []),
             }));
-            if (!enableDupCheck) pendingScanCacheKeysRef.current.delete(cacheKey);
+            const hasDirectorySizesToCalculate = requestOptions.calculateDirectorySizes
+                && quickFiles?.some(file => file.isDirectory);
+            if (!enableDupCheck && !hasDirectorySizesToCalculate) pendingScanCacheKeysRef.current.delete(cacheKey);
             const quickCount = countFolderFiles(quickFiles);
             setStatusMessage(
               t('folder.status.files_found')?.replace('{count}', quickCount) || `${quickCount}개 파일 발견`
@@ -553,7 +557,7 @@ export function useFolderScan(t) {
               setScanning(false);
             }
 
-            if (countFolderFiles(quickFiles) === 0) {
+            if (countFolderFiles(quickFiles) === 0 && !hasDirectorySizesToCalculate) {
                 completedScanRequestIdRef.current = requestId;
                 pendingScanCacheKeysRef.current.delete(cacheKey);
                 return quickFiles || [];

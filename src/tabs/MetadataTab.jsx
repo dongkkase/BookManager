@@ -106,6 +106,7 @@ import {
   SECTION_TABS,
 } from '../metadata/comicMetadataFields';
 import { resolveBookType } from '../metadata/metadataTypes';
+import { applyComicTagCleanupToMetadata } from '../features/fileTools/comicTagCleanup/targets.js';
 import {
   normalizeMetadataFilePath,
   successfulAudioCoverTargets,
@@ -374,6 +375,15 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const initialApiSource = preferredMetadataApiSource(config, 'comic');
   const dragDropImage = useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
   const [fileList, setFileList] = useState([]);
+    useEffect(() => {
+        const onMetadataSaved = event => {
+            const cleanup = event.detail?.comicTagCleanup;
+            if (!cleanup?.paths?.length || !cleanup.tagIds?.length) return;
+            setFileList(items => applyComicTagCleanupToMetadata(items, cleanup.paths, cleanup.tagIds));
+        };
+        window.addEventListener('bookmanager:metadata-saved', onMetadataSaved);
+        return () => window.removeEventListener('bookmanager:metadata-saved', onMetadataSaved);
+    }, []);
   const saveLockRef = useRef(false);
   const [selectedFileId, setSelectedFileId] = useState(null);
   const selectedFileIdRef = useRef(selectedFileId);

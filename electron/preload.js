@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveTextCleanerFile: (request) => ipcRenderer.invoke('tools:textCleaner:save', request),
     epubEditor: request => ipcRenderer.invoke('tools:epubEditor', request),
     epubOptimizer: request => ipcRenderer.invoke('tools:epubOptimizer', request),
+    comicTagCleanup: request => ipcRenderer.invoke('tools:comicTagCleanup', request),
+    onComicTagCleanupProgress: callback => {
+        const handler = (_event, progress) => callback(progress);
+        ipcRenderer.on('tools:comicTagCleanup:progress', handler);
+        return () => ipcRenderer.removeListener('tools:comicTagCleanup:progress', handler);
+    },
     onEpubOptimizerProgress: callback => {
         const handler = (_event, progress) => callback(progress);
         ipcRenderer.on('tools:epubOptimizer:progress', handler);
@@ -152,6 +158,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     previewCoverEditorMetadataImage: request => ipcRenderer.invoke('coverEditor:metadataImage', request),
     previewCoverEditorImportedImage: request => ipcRenderer.invoke('coverEditor:importImage', request),
     previewCoverEditorClipboardImage: () => ipcRenderer.invoke('coverEditor:clipboardImage'),
+    coverEditorWebSearch: request => ipcRenderer.invoke('coverEditor:webSearch', request),
+    onCoverEditorWebSearchState: callback => {
+        const listener = (_event, value) => callback(value);
+        ipcRenderer.on('coverEditor:webSearchState', listener);
+        return () => ipcRenderer.removeListener('coverEditor:webSearchState', listener);
+    },
     releaseCoverEditorImages: request => ipcRenderer.invoke('coverEditor:releaseImages', request),
     saveRating: request => ipcRenderer.invoke('rating:save', request),
     applyCoverEditor: request => ipcRenderer.invoke('coverEditor:apply', request),

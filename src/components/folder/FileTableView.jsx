@@ -455,6 +455,10 @@ const FileTableView = forwardRef(({
                 const value = formatDate(file[column.key] || file[column.key === 'created' ? 'ctime' : 'mtime']);
                 return <td key={column.key} className={className} title={value}>{value}</td>;
             }
+            if (column.key === 'size') {
+                const value = formatSize(file.size);
+                return <td key={column.key} className={className} title={value}>{value}</td>;
+            }
             if (column.key === 'folder_path' || column.key === 'path' || column.key === 'full_path') {
                 const value = file[column.key] ?? file.path ?? '';
                 return <td key={column.key} className={className} title={String(value)}>{value}</td>;

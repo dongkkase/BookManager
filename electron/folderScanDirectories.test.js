@@ -41,7 +41,7 @@ for (const quickListOnly of [false, true]) {
                 assert.equal(directory.ext, '');
                 assert.equal(directory.has_metadata, false);
                 assert.equal(directory.cover, '');
-                assert.equal(directory.size, 0);
+                assert.equal(directory.size, null);
                 const stats = fs.statSync(directory.path);
                 assert.equal(directory.mtime, stats.mtimeMs);
                 assert.equal(directory.ctime, stats.ctimeMs);

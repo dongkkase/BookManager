@@ -28,9 +28,11 @@ import { registerReadiveIpc } from './readive/ipc.js';
 import { pruneReadiveLibraryData } from './readive/libraryDataCleanup.js';
 import { registerEpubEditorIpc } from './epubEditor/ipc.js';
 import { registerEpubOptimizerIpc } from './epubOptimizer/ipc.js';
+import { registerComicTagCleanupIpc } from './comicTagCleanup/ipc.js';
 import { inspectCoverEditor, loadCoverEditorImage, applyCoverEditor } from './coverEditor.js';
 import { resolveCoverEditorSevenZPath } from './coverEditorBinary.js';
 import { registerCoverEditorSourceIpc } from './coverEditorSourceIpc.js';
+import { registerCoverEditorWebSearchIpc } from './coverEditorWebSearch.js';
 import { decodeCoverEditorImage } from './coverEditorImageDecoder.js';
 import { createPermanentDeleteDialogOptions, deleteFileEntries } from './fileDeletion.js';
 
@@ -3153,6 +3155,10 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
   const appDataDir = () => getExecutableDir();
   const apiCacheDbPath = () => resolveApiCacheDbPath(appDataDir());
   const libraryDbPath = () => resolveLibraryDbPath(appDataDir());
+    const comicTagCleanupService = registerComicTagCleanupIpc({
+        ipcMain, getLibraries: () => configManager.getConfig().libraries || [], getDbPath: libraryDbPath,
+        getRecoveryDirectory: () => path.join(app.getPath('userData'), 'comic-tag-cleanup-recovery'),
+    });
     const readiveService = registerReadiveIpc({
         ipcMain,
         configManager,
@@ -3650,6 +3656,8 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
         getParentWindow: sender => BrowserWindow.fromWebContents(sender),
         getLanguage: () => configManager.getConfig()?.language || configManager.getConfig()?.lang || 'ko',
     });
+    const coverEditorWebSearch = registerCoverEditorWebSearchIpc({ ipcMain, electron: pkg, getMainWindow: hooks.getMainWindow,
+        getLanguage: () => configManager.getConfig()?.language || configManager.getConfig()?.lang || 'ko' });
 
     ipcMain.handle('coverEditor:inspect', async (_event, filePath) => {
         try {
@@ -6005,6 +6013,8 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       return Promise.all([
         epubEditorService.dispose(),
         epubOptimizerService.dispose(),
+        coverEditorWebSearch.dispose(),
+        comicTagCleanupService.dispose(),
         readiveService.dispose(),
         readingListsController.dispose(),
         folderPreviewService.dispose(),

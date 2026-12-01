@@ -150,6 +150,7 @@ async function fixture(options = {}) {
     const mocks = { react, '../FaIcon': { FaIcon: 'Icon' }, '../SmoothCoverImage': { SmoothCoverImage: 'img' }, '../ResultLogDialog': { ResultLogDialog: 'ResultLogDialog' }, '../../coverEditorResultLog': { createCoverEditorResultLog }, '../../interactionPolicy': { isTextEntryTarget }, '../../images/noimage.png': 'noimage.png', '../../images/rainbow cat remix.gif': 'rainbow-cat.gif', '../../resourcePolicy': { DRAG_DROP_IMAGES: ['draganddrop.png'], selectRandomResource: resources => resources[0] }, '../../coverEditorSearchTitle': { coverEditorSearchTitle }, '../../coverEditorMetadataSearch': { coverEditorMetadataCoverUrl, coverEditorMetadataThumbnail, searchCoverEditorMetadata }, '../../metadataSearch': { metadataSearchResultKey }, '../../coverEditorSearchScroll': { attachCoverEditorSearchScroll: () => undefined }, '../../styles/RenamerTab.css': {}, '../../styles/CoverEditorDialog.css': {} };
     const module = { exports: {} };
     mocks['./CoverEditorPanelSplit'] = { CoverEditorPanelSplit: 'CoverEditorPanelSplit' };
+    mocks['./CoverEditorWebSearch'] = { CoverEditorWebSearch: 'CoverEditorWebSearch' };
     mocks['../../coverEditorGroups'] = coverEditorGroups;
     mocks['../../coverEditorMetadataSearch'].upgradeCoverEditorMetadataThumbnails = (results, cacheCover, runtime) => (
         upgradeCoverEditorMetadataThumbnails(results, cacheCover, { ...runtime, ...(options.readImageSize ? { readImageSize: options.readImageSize } : {}) })
@@ -908,15 +909,26 @@ test('selecting a group uses its folder title and selecting the same file restor
         value.button('cover_editor_source_metadata').props.onClick();
         await value.settle();
         assert.equal(query(), '파일 제목');
+        assert.equal(value.calls.metadata.length, 0, 'Opening the search tab must not submit a query');
         groupControl('Dr. Stone 1~12권', 'cover-editor-group-select').props.onClick();
         await value.settle();
         assert.equal(query(), 'Dr. Stone');
+        assert.equal(value.calls.metadata.at(-1).query, 'Dr. Stone');
         await selectEmbeddedFile(value, '파일 제목 001화.cbz');
         assert.equal(query(), '파일 제목');
+        assert.equal(value.calls.metadata.at(-1).query, '파일 제목');
+        const requestCount = value.calls.metadata.length;
+        value.all(node => node.props['aria-label'] === 'cover_editor_search_query')[0].props.onChange({ target: { value: '직접 입력' } });
+        await value.settle();
+        assert.equal(value.calls.metadata.length, requestCount, 'Typing must not submit a query');
+        await selectEmbeddedFile(value, '파일 제목 001화.cbz');
+        assert.equal(query(), '파일 제목');
+        assert.ok(value.calls.metadata.length > requestCount, 'Reselecting the current file must search again');
         groupControl('다른 그룹', 'cover-editor-group-toggle').props.onClick();
         groupControl('다른 그룹', 'cover-editor-group-select').props.onClick();
         await value.settle();
         assert.equal(query(), '다른 그룹');
+        assert.equal(value.calls.metadata.at(-1).query, '다른 그룹');
         assert.equal(fileButton(value, '다른 제목 제2권.cbz'), undefined);
         groupControl('다른 그룹', 'cover-editor-group-toggle').props.onClick();
         await value.settle();
@@ -924,6 +936,8 @@ test('selecting a group uses its folder title and selecting the same file restor
         table.props.onKeyDown(event({ key: 'End', target: { tagName: 'DIV' } }));
         await value.settle();
         assert.equal(query(), '다른 제목');
+        assert.equal(value.calls.metadata.at(-1).query, '다른 제목');
+        assert.equal(value.calls.metadata.at(-1).page, 1);
     } finally { value.close(); }
 });
 
@@ -956,7 +970,8 @@ test('collapsed folder groups are skipped by keyboard navigation and keep their 
 test('selecting the current file group discards pending results for the previous file search', async () => {
     const pending = deferred();
     const files = [{ ...selectedFile('폴더 제목 제2권/파일 제목 001화.cbz'), name: '파일 제목 001화.cbz' }];
-    const value = await fixture({ embedded: true, files, metadata: () => pending.promise,
+    const value = await fixture({ embedded: true, files,
+        metadata: request => request.query === '파일 제목' ? pending.promise : { success: true, results: [], hasNext: false },
         inspect: path => fileInfo('파일 제목 001화.cbz', { filePath: path }) });
     try {
         value.button('cover_editor_source_metadata').props.onClick();
@@ -2249,7 +2264,8 @@ test('reduced motion replaces the animated search graphic with visible progress 
 test('changing a source or target and closing cancel pending metadata search work', async () => {
     for (const action of ['source', 'target', 'close']) {
         const pending = deferred();
-        const value = await fixture({ files: ['first.cbz', 'second.cbz'].map(selectedFile), inspect: filePath => fileInfo(filePath.split('/').at(-1)), metadata: () => pending.promise });
+        const value = await fixture({ files: ['first.cbz', 'second.cbz'].map(selectedFile), inspect: filePath => fileInfo(filePath.split('/').at(-1)),
+            metadata: request => request.query === 'first' ? pending.promise : { success: true, results: [], hasNext: false } });
         try {
             value.button('cover_editor_source_metadata').props.onClick();
             value.render();
@@ -2262,7 +2278,8 @@ test('changing a source or target and closing cancel pending metadata search wor
             await value.settle();
             pending.resolve({ success: false, error: 'Obsolete failure' });
             await value.settle();
-            assert.equal(value.calls.metadata.length, requestCount, action);
+            assert.equal(value.calls.metadata.filter(request => request.query === 'first').length, requestCount, action);
+            if (action === 'target') assert.ok(value.calls.metadata.some(request => request.query === 'second' && request.page === 1));
             assert.equal(value.text().includes('Obsolete result'), false, action);
             assert.equal(value.calls.updatesAfterUnmount, 0, action);
             assert.deepEqual(value.calls.toasts, [], action);

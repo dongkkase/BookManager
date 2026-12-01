@@ -44,8 +44,12 @@ async function readAt(handle, position, length) {
     return data;
 }
 
-export async function openArchive(filePath) {
+export async function openArchive(filePath, options = {}) {
     const stat = await fs.stat(filePath);
+    if (options.archiveSize !== undefined) {
+        if (!Number.isSafeInteger(options.archiveSize) || options.archiveSize < 22 || options.archiveSize > stat.size) throw optimizerError('EPUB_INVALID');
+        stat.size = options.archiveSize;
+    }
     if (!stat.isFile()) throw optimizerError('EPUB_INVALID');
     if (stat.size > MAX_ARCHIVE_BYTES) throw optimizerError('EPUB_TOO_LARGE');
     if (stat.size < 22) throw optimizerError('EPUB_INVALID');
@@ -67,7 +71,7 @@ export async function openArchive(filePath) {
         if (count === 65535 || centralSize === 0xffffffff || centralOffset === 0xffffffff) throw optimizerError('EPUB_ZIP_UNSUPPORTED');
         if (tail.readUInt16LE(end + 4) || tail.readUInt16LE(end + 6) || tail.readUInt16LE(end + 8) !== count) throw optimizerError('EPUB_ZIP_UNSUPPORTED');
         if (!count || count > MAX_ENTRIES || centralOffset + centralSize !== stat.size - length + end) throw optimizerError('EPUB_INVALID');
-        const entries = await listZipEntriesFromFile(filePath, { includeRawRecords: true });
+        const entries = await listZipEntriesFromFile(filePath, { includeRawRecords: true, archiveSize: options.archiveSize });
         if (entries.length !== count || entries.reduce((sum, entry) => sum + entry.centralRecord.length, 0) !== centralSize) throw optimizerError('EPUB_INVALID');
         const names = new Set();
         let total = 0;
@@ -82,12 +86,16 @@ export async function openArchive(filePath) {
             if (![0, 8].includes(entry.method) || entry.centralRecord.readUInt16LE(34)) throw optimizerError('EPUB_ZIP_UNSUPPORTED');
             if (entry.uncompressedSize > 512 * 1024 * 1024 || (total += entry.uncompressedSize) > MAX_TOTAL_BYTES) throw optimizerError('EPUB_TOO_LARGE');
             if (entry.localHeaderOffset + 30 > centralOffset) throw optimizerError('EPUB_INVALID');
+            const next = sorted[index + 1]?.localHeaderOffset ?? centralOffset;
+            if (entry.localHeaderOffset + 30 + entry.nameBuffer.length + entry.compressedSize > next) throw optimizerError('EPUB_INVALID');
+            if (entry.method === 0 && entry.compressedSize !== entry.uncompressedSize) throw optimizerError('EPUB_INVALID');
+            // Metadata listing can defer unrelated local headers; rewriting always uses the full inspection.
+            if (options.localEntryFilter && !options.localEntryFilter(entry)) continue;
             const local = await readAt(source, entry.localHeaderOffset, 30);
             if (local.readUInt32LE(0) !== 0x04034b50 || local.readUInt16LE(6) !== entry.flags || local.readUInt16LE(8) !== entry.method) throw optimizerError('EPUB_INVALID');
             const nameLength = local.readUInt16LE(26);
             const extraLength = local.readUInt16LE(28);
             entry.dataStart = entry.localHeaderOffset + 30 + nameLength + extraLength;
-            const next = sorted[index + 1]?.localHeaderOffset ?? centralOffset;
             if (entry.dataStart + entry.compressedSize > next || next <= entry.localHeaderOffset) throw optimizerError('EPUB_INVALID');
             const name = await readAt(source, entry.localHeaderOffset + 30, nameLength);
             if (!name.equals(entry.nameBuffer)) throw optimizerError('EPUB_INVALID');

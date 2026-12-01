@@ -57,7 +57,7 @@ test('폴더 미리보기는 직계 지원 파일을 자연정렬해 서로 다�
     assert.equal(preview.folder_path, root);
     assert.equal(preview.name, 'Book folder');
     assert.equal(preview.title, 'Book folder');
-    assert.equal(preview.size, 0);
+    assert.equal(Object.hasOwn(preview, 'size'), false);
     assert.equal(preview.mtime, folderStats.mtimeMs);
     assert.equal(preview.has_metadata, false);
     assert.equal(preview.series, undefined);
@@ -172,7 +172,7 @@ for (const depth of [3, 4]) {
         assert.equal(preview.isDirectory, true);
         assert.equal(preview.path, folderPath);
         assert.equal(preview.title, 'Book folder');
-        assert.equal(preview.size, 0);
+        assert.equal(Object.hasOwn(preview, 'size'), false);
         assert.equal(preview.has_metadata, false);
         if (depth === 3) {
             assert.equal(preview.cover_file_path, filePath);

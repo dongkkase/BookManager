@@ -9,6 +9,7 @@ const TextCleanerTool = lazy(() => import('./TextCleanerTool'));
 const EpubEditorTool = lazy(() => import('../features/fileTools/epubEditor/EpubEditorTool'));
 const CoverEditorTool = lazy(() => import('../features/fileTools/coverEditor/CoverEditorTool'));
 const EpubOptimizerTool = lazy(() => import('../features/fileTools/epubOptimizer/EpubOptimizerTool'));
+const ComicTagCleanupTool = lazy(() => import('../features/fileTools/comicTagCleanup/ComicTagCleanupTool'));
 
 function ToolItem({ tool, onOpenTab, onOpenTool, t }) {
     const isAvailable = tool.status === 'available';
@@ -129,6 +130,14 @@ export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }
                     showToast={showToast}
                     registerBeforeLeave={registerBeforeLeave}
                 />
+            </Suspense>
+        );
+    }
+
+    if (activeToolId === 'comic-tag-cleanup') {
+        return (
+            <Suspense fallback={<div className="file-tools-loading">{t('tools.loading')}</div>}>
+                <ComicTagCleanupTool config={config} onBack={handleBack} openRequest={openRequest} registerBeforeLeave={registerBeforeLeave} />
             </Suspense>
         );
     }

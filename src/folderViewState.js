@@ -39,17 +39,34 @@ function folderFileGroupValue(file = {}, groupKey = '', fallbackGroupName = UNCA
     return firstGroupValue(file?.[groupKey]);
 }
 
+const DIRECTORY_SORT_KEYS = new Set(['name', 'title', 'created', 'modified', 'size', 'folder_path', 'path', 'full_path']);
+
+function itemSortKey(file, sortKey) {
+    return file?.isDirectory === true && !DIRECTORY_SORT_KEYS.has(sortKey) ? 'name' : sortKey;
+}
+
+function itemSortValue(file, key) {
+    if (file?.isDirectory === true && (key === 'created' || key === 'modified')) {
+        const value = file[key] || file[key === 'created' ? 'ctime' : 'mtime'];
+        const timestamp = value ? new Date(value).getTime() : NaN;
+        return Number.isFinite(timestamp) ? timestamp : null;
+    }
+    return file?.[key] ?? null;
+}
+
 export function sortFolderFiles(files = [], sortKey = 'name', sortOrder = 'asc') {
     return [...files].sort((a, b) => {
         const directoryA = a?.isDirectory === true;
         const directoryB = b?.isDirectory === true;
         if (directoryA !== directoryB) return directoryA ? -1 : 1;
-        const itemSortKey = directoryA ? 'name' : sortKey;
-        const valueA = a?.[itemSortKey] ?? '';
-        const valueB = b?.[itemSortKey] ?? '';
-        const result = typeof valueA === 'number' && typeof valueB === 'number'
+        const key = itemSortKey(a, sortKey);
+        const valueA = itemSortValue(a, key);
+        const valueB = itemSortValue(b, key);
+        if (directoryA && (valueA === null) !== (valueB === null)) return valueA === null ? 1 : -1;
+        let result = typeof valueA === 'number' && typeof valueB === 'number'
             ? valueA - valueB
-            : KO_NUMERIC_COLLATOR.compare(String(valueA), String(valueB));
+            : KO_NUMERIC_COLLATOR.compare(String(valueA ?? ''), String(valueB ?? ''));
+        if (directoryA && result === 0) result = KO_NUMERIC_COLLATOR.compare(a.name || '', b.name || '');
         return sortOrder === 'desc' ? -result : result;
     });
 }
@@ -87,8 +104,9 @@ export function createFolderGroupingCache() {
                 const before = previous.files[index];
                 if (before === file) return true;
                 if (!before || !file || before.path !== file.path || before.isDirectory !== file.isDirectory) return false;
-                const key = file.isDirectory === true ? 'name' : sortKey;
-                if (!Object.is(before[key], file[key])) return false;
+                const key = itemSortKey(file, sortKey);
+                if (!Object.is(itemSortValue(before, key), itemSortValue(file, key))) return false;
+                if (file.isDirectory === true && before.name !== file.name) return false;
                 if (groupKey && groupKey !== 'none' && !file.isDirectory
                     && folderFileGroupValue(before, groupKey, fallbackGroupName) !== folderFileGroupValue(file, groupKey, fallbackGroupName)) return false;
                 replacements.set(before, file);
