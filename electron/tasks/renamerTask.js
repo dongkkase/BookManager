@@ -12,6 +12,8 @@ import {
     readZipEntryFromFile,
 } from '../core/zipArchive.js';
 import { translate } from '../../src/utils/i18n.js';
+import { appendFileOperationLog, readOperationFileState } from '../fileOperationLog.js';
+import { resolveArchiveResultPaths } from '../archiveResultPaths.js';
 
 const ARCHIVE_EXTS = new Set(['.zip', '.cbz', '.cbr', '.7z', '.rar']);
 const JPEG_EXTS = new Set(['.jpg', '.jpeg', '.jfif']);
@@ -419,6 +421,108 @@ async function hasRemovableImageMetadata(filePath, extension) {
     return false;
 }
 
+function jpegLogMetadataState(buffer) {
+    if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return null;
+    let offset = 2;
+    while (offset < buffer.length) {
+        if (buffer[offset] !== 0xff) return null;
+        while (buffer[offset] === 0xff) offset += 1;
+        if (offset >= buffer.length) return null;
+        const marker = buffer[offset++];
+        if (marker === 0xda || marker === 0xd9) return false;
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        if (offset + 2 > buffer.length) return null;
+        const length = buffer.readUInt16BE(offset);
+        if (length < 2 || offset + length > buffer.length) return null;
+        if (isRemovableJpegMetadataMarker(marker)) return true;
+        offset += length;
+    }
+    return null;
+}
+
+async function observeImageMetadata(filePath, shouldCancel) {
+    const extension = path.extname(filePath).toLowerCase();
+    let handle;
+    try {
+        if (shouldCancel?.()) return null;
+        if (JPEG_EXTS.has(extension)) return jpegLogMetadataState(await readImageMetadataProbe(filePath));
+        if (!['.png', '.webp'].includes(extension)) return null;
+        handle = await fsp.open(filePath, 'r');
+        const { size } = await handle.stat();
+        const header = Buffer.alloc(12);
+        if ((await handle.read(header, 0, 12, 0)).bytesRead !== 12) return null;
+        const png = extension === '.png';
+        if (png ? !header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+            : header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WEBP') return null;
+        const end = png ? size : header.readUInt32LE(4) + 8;
+        if (end > size || end < 12) return null;
+        const metadataChunks = png ? ['eXIf', 'iCCP', 'iTXt', 'tEXt', 'zTXt'] : ['EXIF', 'ICCP', 'XMP '];
+        let offset = png ? 8 : 12;
+        for (let count = 0; count < 100000 && offset + 8 <= end; count += 1) {
+            if (shouldCancel?.()) return null;
+            if ((await handle.read(header, 0, 8, offset)).bytesRead !== 8) return null;
+            const length = png ? header.readUInt32BE(0) : header.readUInt32LE(4);
+            const type = header.toString('ascii', png ? 4 : 0, png ? 8 : 4);
+            const next = offset + (png ? length + 12 : length + 8 + length % 2);
+            if (next > end) return null;
+            if (metadataChunks.includes(type)) return true;
+            if (png && type === 'IEND') return false;
+            offset = next;
+        }
+        return !png && offset === end ? false : null;
+    } catch {
+        return null;
+    } finally {
+        await handle?.close().catch(() => {});
+    }
+}
+
+async function collectExifLogState(rootDir, shouldCancel) {
+    const snapshot = { files: new Map(), unknownCount: 0 };
+    async function walk(directory) {
+        try {
+            for (const entry of await fsp.readdir(directory, { withFileTypes: true })) {
+                if (shouldCancel?.()) {
+                    snapshot.unknownCount += 1;
+                    return;
+                }
+                const filePath = path.join(directory, entry.name);
+                if (entry.isDirectory()) await walk(filePath);
+                else if (entry.isFile() && isImage(entry.name)) {
+                    snapshot.files.set(filePath, await observeImageMetadata(filePath, shouldCancel));
+                }
+            }
+        } catch {
+            snapshot.unknownCount += 1;
+        }
+    }
+    await walk(rootDir);
+    return snapshot;
+}
+
+async function measureExifRemoval(before, moves, shouldCancel) {
+    const paths = new Map(moves.map(move => [move.oldAbs, move.targetAbs]));
+    let removedCount = 0;
+    let remainingCount = 0;
+    let unknownCount = before.unknownCount;
+    for (const [filePath, hadMetadata] of before.files) {
+        if (shouldCancel?.()) {
+            unknownCount += 1;
+            break;
+        }
+        const hasMetadata = await observeImageMetadata(paths.get(filePath) || filePath, shouldCancel);
+        if (hasMetadata === true) remainingCount += 1;
+        if (hadMetadata === true && hasMetadata === false) removedCount += 1;
+        if (hadMetadata === null || hasMetadata === null) unknownCount += 1;
+    }
+    return {
+        requested: true,
+        status: unknownCount ? 'unverified' : remainingCount ? 'partial' : removedCount ? 'removed' : 'none',
+        removedCount,
+        remainingCount,
+    };
+}
+
 async function stripJpegMetadataFile(filePath) {
     const source = await fsp.readFile(filePath);
     const result = stripJpegRemovableMetadata(source);
@@ -614,6 +718,8 @@ async function listWith7z(filePath, sevenZExe, options = {}) {
       current.isDir = value.includes('D');
     } else if (current && key === 'Size') {
       current.size = Number(value) || 0;
+    } else if (current && key === 'Packed Size' && value.trim() !== '') {
+        current.compressedSize = Number(value);
     } else if (current && key === 'Encrypted') {
       current.encrypted = value === '+';
     }
@@ -825,8 +931,9 @@ async function mapWithConcurrency(items, workerCount, mapper, options = {}) {
 }
 
 export async function analyzeRenamerInputs(paths, options = {}, onProgress) {
-  const archives = await expandInputPaths(paths, options);
-  const skippedFiles = await directUnsupportedInputs(paths);
+  const resolvedPaths = await resolveArchiveResultPaths(paths, { shouldCancel: options.shouldCancel });
+  const archives = await expandInputPaths(resolvedPaths, options);
+  const skippedFiles = await directUnsupportedInputs(resolvedPaths);
   let completed = 0;
   if (options.shouldCancel?.()) return { items: [], skippedFiles, cancelled: true };
 
@@ -1346,6 +1453,11 @@ async function processRenamerItem(item, options) {
       await fsp.rm(deleteAbs, { force: true }).catch(() => {});
     }
 
+    const exifBefore = options.file_processing_log_enabled === true && item.exifOpt
+        ? await collectExifLogState(tempBase, options.shouldCancel)
+        : null;
+    if (exifBefore && options.shouldCancel?.()) return { cancelled: true, message: filename };
+
     stage = 'rename-entries';
     const moves = [];
     for (let index = 0; index < plannedMoves.length; index += 1) {
@@ -1430,6 +1542,8 @@ async function processRenamerItem(item, options) {
     stage = 'optimize-images';
     await optimizeExtractedImages(tempBase, item, options);
     if (options.shouldCancel?.()) return { cancelled: true, message: filename };
+    const exifRemoval = exifBefore ? await measureExifRemoval(exifBefore, moves, options.shouldCancel) : undefined;
+    if (exifBefore && options.shouldCancel?.()) return { cancelled: true, message: filename };
     stage = 'pack';
     const packResult = await packArchiveWithSizeFallback(
       sevenZExe,
@@ -1466,7 +1580,7 @@ async function processRenamerItem(item, options) {
     tempArchive = '';
     operationError = cleanupError;
 
-    return { success: true, message: filename, outputPath: finalPath, cleanupError };
+    return { success: true, message: filename, outputPath: finalPath, cleanupError, exifRemoval };
   } catch (error) {
     operationError = withErrorStage(error, stage);
     throw operationError;
@@ -1478,6 +1592,71 @@ async function processRenamerItem(item, options) {
       if (!operationError) throw withErrorStage(error, 'cleanup');
     }
   }
+}
+
+async function renamerLogState(filePath, options) {
+    let entries;
+    try {
+        entries = ['.zip', '.cbz'].includes(path.extname(filePath).toLowerCase())
+            ? await listZipEntriesFromFile(filePath)
+            : await listWith7z(filePath, options.sevenZExe);
+    } catch {
+        // Logging must not prevent an archive operation when inspection fails.
+    }
+    return readOperationFileState(filePath, entries);
+}
+
+async function logRenamerResult(item, before, result, options, error) {
+    if (options.file_processing_log_enabled !== true) return [];
+    const english = options.lang === 'en';
+    const output = await renamerLogState(result?.outputPath || item.filepath, options);
+    const changes = [];
+    if (before?.entries && output.entries) {
+        changes.push({
+            label: english ? 'Archive entries' : '압축 내부 파일',
+            before: before.entries.filter(entry => !entry.isDirectory && !entry.isDir).map(entry => entry.name),
+            after: output.entries.filter(entry => !entry.isDirectory && !entry.isDir).map(entry => entry.name),
+        });
+        const beforeSizes = new Map(before.entries.map(entry => [entry.name, entry.uncompressedSize ?? entry.size]));
+        for (const entry of output.entries) {
+            const oldSize = beforeSizes.get(entry.name);
+            const newSize = entry.uncompressedSize ?? entry.size;
+            if (Number.isFinite(oldSize) && Number.isFinite(newSize) && oldSize !== newSize) {
+                changes.push({
+                    kind: 'entry-size',
+                    label: `${entry.name} (${english ? 'uncompressed bytes' : '압축 전 바이트'})`,
+                    before: oldSize,
+                    after: newSize,
+                });
+            }
+        }
+    }
+    const compressionMode = renamerArchiveCompressionMode(options);
+    const compressionLabel = english
+        ? { auto: 'Automatic', fast: 'Fast', maximum: 'Maximum' }[compressionMode]
+        : { auto: '자동', fast: '빠름', maximum: '최대 압축' }[compressionMode];
+    const details = [
+        english ? `Recompression setting: ${compressionLabel}` : `재압축 강도 설정: ${compressionLabel}`,
+    ];
+    if (item.capOpt) details.push(english ? 'Image optimization requested' : '이미지 용량 최적화 설정: 켜짐');
+    if (options.webp_conversion || options.webpConversion) {
+        details.push(english ? 'WebP conversion requested; actual output names are listed above' : 'WebP 변환 설정: 켜짐 (실제 변환 결과는 내부 파일 목록 참조)');
+    }
+    const { warnings } = await appendFileOperationLog({
+        operation: 'renamer',
+        sourcePath: item.filepath,
+        before,
+        outputs: [output],
+        changes,
+        details,
+        exifRemoval: !item.exifOpt ? { requested: false, status: 'disabled' }
+            : result?.exifRemoval || { requested: true, status: result?.success || error ? 'unverified' : 'not-applied' },
+        status: result?.cancelled || error?.code === 'TASK_CANCELLED' ? 'cancelled'
+            : error || result?.cleanupError ? 'error'
+                : result?.skipped ? 'skipped' : 'success',
+        message: error?.message || result?.cleanupError?.message || result?.message,
+    }, options);
+    return warnings;
 }
 
 export async function executeRenamer(items, options = {}, onProgress) {
@@ -1499,8 +1678,12 @@ export async function executeRenamer(items, options = {}, onProgress) {
       message: taskText(options.lang, 'task_renamer_renaming', { index: index + 1, total: targets.length, name: item.name }),
     });
 
+    const before = options.file_processing_log_enabled === true
+        ? await renamerLogState(item.filepath, options)
+        : null;
     try {
       const result = await processRenamerItem(item, options);
+      stats.error.push(...await logRenamerResult(item, before, result, options));
       if (result.cancelled) {
         stats.skip.push(`${item.name || path.basename(item.filepath)} (Cancelled)`);
         cancelled = true;
@@ -1523,6 +1706,7 @@ export async function executeRenamer(items, options = {}, onProgress) {
       outputFiles.push(result.outputPath);
       pathMap[item.filepath] = result.outputPath;
     } catch (error) {
+      stats.error.push(...await logRenamerResult(item, before, null, options, error));
       if (error?.code === 'TASK_CANCELLED') {
         stats.skip.push(`${item.name || path.basename(item.filepath)} (Cancelled)`);
         cancelled = true;

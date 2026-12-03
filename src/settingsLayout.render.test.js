@@ -488,6 +488,25 @@ async function runInteractions() {
     }
     await change(document.getElementById('settings-target-format'), 'cbz');
     await change(document.getElementById('settings-img-quality'), '85');
+    const operationLogSwitch = document.getElementById('settings-file_processing_log_enabled');
+    const detailedLogSwitch = document.getElementById('settings-file_processing_log_detailed');
+    check(operationLogSwitch?.getAttribute('aria-checked') === 'false', 'Operation logging must default to disabled');
+    check(detailedLogSwitch?.getAttribute('aria-checked') === 'false' && detailedLogSwitch.disabled, 'Detailed logging must default to off and disabled while operation logging is off');
+    check(document.querySelector('.settings-panel > fieldset:last-child').contains(operationLogSwitch), 'Operation logging must appear at the bottom of file processing settings');
+    check(detailedLogSwitch.closest('label').getBoundingClientRect().left > operationLogSwitch.closest('label').getBoundingClientRect().left, 'Detailed logging must be indented beneath operation logging');
+    detailedLogSwitch.click();
+    await frame();
+    check(detailedLogSwitch.getAttribute('aria-checked') === 'false', 'Disabled detailed logging accepted a click');
+    operationLogSwitch.click();
+    await until(() => operationLogSwitch.getAttribute('aria-checked') === 'true' && !detailedLogSwitch.disabled, 'Operation logging did not enable its detailed option');
+    detailedLogSwitch.click();
+    await until(() => detailedLogSwitch.getAttribute('aria-checked') === 'true', 'Detailed logging did not enable');
+    operationLogSwitch.click();
+    await until(() => detailedLogSwitch.disabled, 'Detailed logging remained enabled when operation logging was disabled');
+    check(detailedLogSwitch.getAttribute('aria-checked') === 'true', 'Disabling operation logging cleared its detailed preference');
+    operationLogSwitch.click();
+    await until(() => !detailedLogSwitch.disabled, 'Detailed logging remained disabled after enabling operation logging');
+    check(detailedLogSwitch.getAttribute('aria-checked') === 'true', 'Enabling operation logging lost its detailed preference');
     await navigate('api');
     checkApiSection('preferred');
     apiSection('preferred').focus();
@@ -545,6 +564,8 @@ async function runInteractions() {
     check(saved.language === 'en' && saved.font_family === 'Jua' && saved.font_scale === 125, 'General settings were not saved');
     check(saved.motion_preference === 'system', 'Explicit system animation preference was not saved');
     check(saved.target_format === 'cbz' && saved.img_quality === 85, 'Processing settings were not saved');
+    check(saved.file_processing_log_enabled === true, 'Operation logging setting was not saved');
+    check(saved.file_processing_log_detailed === true, 'Detailed logging setting was not saved');
     check(saved.api_keys.ai_gemini_key === 'fixture-api-key', 'API setting was not saved across category navigation');
     check(saved.api_keys.hardcover === 'hc_fixture', 'Hardcover token was not normalized');
     check(saved.api_keys.naver_client_id === 'fixture-naver-id' && saved.api_keys.naver_client_secret === 'fixture-naver-secret', 'Naver credentials were not normalized and saved');
@@ -559,6 +580,8 @@ async function runInteractions() {
     await open({ config: properties.config });
     check(document.getElementById('settings-language').value === 'en' && document.getElementById('settings-font-scale').value === '125', 'Cancel discarded the last applied settings');
     check(applyButton().disabled, 'Reopened applied settings are dirty');
+    await navigate('processing');
+    check(document.getElementById('settings-file_processing_log_detailed').getAttribute('aria-checked') === 'true', 'Detailed logging did not persist after reopening settings');
     await navigate('api'); await navigateApiSection('providers');
     check(document.getElementById('settings-secret-naver_client_secret').value === 'fixture-naver-secret', 'Naver credentials did not persist after reopening settings');
     await change(document.getElementById('settings-secret-naver_client_secret'), 'unsaved-naver-secret');

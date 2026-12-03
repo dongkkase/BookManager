@@ -10,6 +10,8 @@ import { createArchiveFailureClassifier } from '../archiveFailureReason.js';
 import { createOrganizerRenameBatches } from '../organizerRenamePolicy.js';
 import { listZipEntries, listZipEntriesFromFile, readZipEntry, readZipEntryFromFile } from '../core/zipArchive.js';
 import { translate } from '../../src/utils/i18n.js';
+import { appendFileOperationLog, readOperationFileState } from '../fileOperationLog.js';
+import { resolveArchiveResultPaths } from '../archiveResultPaths.js';
 
 const ARCHIVE_EXTS = new Set(['.zip', '.cbz', '.cbr', '.7z', '.rar']);
 const NESTED_ARCHIVE_EXTS = new Set(['.zip', '.cbz', '.cbr', '.7z', '.rar', '.cb7', '.alz', '.egg']);
@@ -248,6 +250,8 @@ async function listWith7z(filePath, sevenZExe) {
       current.isDir = value.includes('D');
     } else if (current && key === 'Size') {
       current.size = Number(value) || 0;
+    } else if (current && key === 'Packed Size' && value.trim() !== '') {
+        current.compressedSize = Number(value);
     }
   }
   if (current?.name) entries.push(current);
@@ -741,6 +745,20 @@ async function uniquePath(basePath, reservedPaths) {
   }
 }
 
+function isOrganizerSourcePath(targetPath, sourcePath) {
+    if (path.resolve(targetPath) === path.resolve(sourcePath)) return true;
+    if (reservationKey(targetPath) !== reservationKey(sourcePath)) return false;
+    try {
+        const targetStat = fs.statSync(targetPath, { bigint: true });
+        const sourceStat = fs.statSync(sourcePath, { bigint: true });
+        return sourceStat.ino !== 0n
+            && targetStat.dev === sourceStat.dev
+            && targetStat.ino === sourceStat.ino;
+    } catch {
+        return false;
+    }
+}
+
 async function uniqueOrganizerTargetPath(basePath, sourcePath, allowSourcePath = false, reservedPaths) {
   if (!fs.existsSync(basePath) && !pathIsReserved(basePath, reservedPaths)) {
     reservePath(basePath, reservedPaths);
@@ -748,11 +766,11 @@ async function uniqueOrganizerTargetPath(basePath, sourcePath, allowSourcePath =
   }
   if (
     allowSourcePath
-    && path.resolve(basePath) === path.resolve(sourcePath)
+    && isOrganizerSourcePath(basePath, sourcePath)
     && !pathIsReserved(basePath, reservedPaths)
   ) {
-    reservePath(basePath, reservedPaths);
-    return basePath;
+    reservePath(sourcePath, reservedPaths);
+    return sourcePath;
   }
 
   const dir = path.dirname(basePath);
@@ -1145,6 +1163,7 @@ async function processOrganizerItem(item, options) {
   const created = [];
   const tempArchives = [];
   const reservedTargets = [];
+  let sourceReplacement;
   let stage = 'prepare';
   let operationError;
 
@@ -1173,6 +1192,7 @@ async function processOrganizerItem(item, options) {
     for (let index = 0; index < leaves.length; index += 1) {
       if (options.shouldCancel?.()) {
         for (const createdPath of created) await fsp.rm(createdPath, { force: true }).catch(() => {});
+        releasePaths(reservedTargets, options.reservedOutputPaths);
         return { cancelled: true, message: filename, created: [] };
       }
       const leaf = leaves[index];
@@ -1180,8 +1200,10 @@ async function processOrganizerItem(item, options) {
       const outDir = item.out_path || path.dirname(sourcePath);
       stage = 'write-output';
       await fsp.mkdir(outDir, { recursive: true });
-      const targetPath = await uniquePath(
+      const targetPath = await uniqueOrganizerTargetPath(
         path.join(outDir, `${volumeName}${targetExt}`),
+        sourcePath,
+        options.deleteOriginal !== false,
         options.reservedOutputPaths,
       );
       reservedTargets.push(targetPath);
@@ -1204,6 +1226,10 @@ async function processOrganizerItem(item, options) {
       stage = 'pack';
       await runQuietProcess(sevenZExe, ['a', archiveType, tempArchive, '*', '-mx=0', '-mmt=on'], { cwd: packRoot, telemetryTool: '7z' });
       stage = 'write-output';
+      if (path.resolve(targetPath) === path.resolve(sourcePath)) {
+        sourceReplacement = { tempArchive, index };
+        continue;
+      }
       await movePreparedFile(tempArchive, targetPath, options);
       created.push(targetPath);
     }
@@ -1222,8 +1248,14 @@ async function processOrganizerItem(item, options) {
     }
 
     if (options.deleteOriginal !== false) {
-      stage = 'remove-source';
-      await fsp.unlink(sourcePath);
+      if (sourceReplacement) {
+        stage = 'write-output';
+        await replaceSourceWithPreparedArchive(sourcePath, sourceReplacement.tempArchive, sourcePath, options);
+        created.splice(sourceReplacement.index, 0, sourcePath);
+      } else {
+        stage = 'remove-source';
+        await fsp.unlink(sourcePath);
+      }
     }
 
     return { success: true, message: filename, created };
@@ -1249,6 +1281,55 @@ async function processOrganizerItem(item, options) {
 function maxExecutionWorkers(options = {}, totalCount = 1) {
   const configured = Math.max(1, Math.floor(Number(options.max_threads ?? options.maxThreads) || 1));
   return Math.min(Math.max(1, totalCount), configured, 2);
+}
+
+async function organizerLogState(filePath, options) {
+    let entries;
+    try {
+        entries = ['.zip', '.cbz'].includes(normalizedExt(filePath))
+            ? await listZipEntriesFromFile(filePath)
+            : await listWith7z(filePath, options.sevenZExe);
+    } catch {
+        // Logging must not prevent an archive operation when inspection fails.
+    }
+    return readOperationFileState(filePath, entries);
+}
+
+async function logOrganizerResult(item, before, result, options, error) {
+    if (options.file_processing_log_enabled !== true) return [];
+    const english = options.lang === 'en';
+    const outputPaths = result?.created?.length ? result.created : [item.filepath];
+    const outputs = await Promise.all(outputPaths.map(filePath => organizerLogState(filePath, options)));
+    const changes = [];
+    const beforeNames = before?.entries?.filter(entry => !entry.isDirectory && !entry.isDir).map(entry => entry.name);
+    const afterNames = outputs.every(output => Array.isArray(output.entries))
+        ? outputs.flatMap(output => output.entries
+            .filter(entry => !entry.isDirectory && !entry.isDir)
+            .map(entry => `${path.basename(output.path)} / ${entry.name}`))
+        : undefined;
+    if (beforeNames && afterNames) {
+        changes.push({
+            label: english ? 'Archive structure' : '압축 파일 구조',
+            before: beforeNames.map(name => `${path.basename(item.filepath)} / ${name}`),
+            after: afterNames,
+        });
+    }
+    const { warnings } = await appendFileOperationLog({
+        operation: 'organizer',
+        sourcePath: item.filepath,
+        before,
+        outputs,
+        changes,
+        status: result?.cancelled || error?.message === 'ORGANIZER_CANCELLED' ? 'cancelled' : error ? 'error' : 'success',
+        message: error?.message || result?.message,
+        details: result?.success ? [
+            english ? `Output archives: ${outputs.length}` : `저장한 압축 파일: ${outputs.length}개`,
+            english
+                ? `Original backup requested: ${options.backup_on ? 'yes' : 'no'}`
+                : `원본 백업 설정: ${options.backup_on ? '켜짐' : '꺼짐'}`,
+        ] : [],
+    }, options);
+    return warnings;
 }
 
 export async function executeOrganizer(items, options = {}, onProgress) {
@@ -1278,19 +1359,26 @@ export async function executeOrganizer(items, options = {}, onProgress) {
         message: taskText(options.lang, 'task_processing_item', { index: index + 1, total: targets.length, name: item.name }),
       });
 
+      const before = options.file_processing_log_enabled === true
+          ? await organizerLogState(item.filepath, options)
+          : null;
       try {
         const result = await processOrganizerItem(item, workerOptions);
+        result.created = await resolveArchiveResultPaths(result.created);
+        const logWarnings = await logOrganizerResult(item, before, result, options);
         if (result.cancelled) {
           cancelled = true;
-          return { index, item, cancelled: true };
+          return { index, item, cancelled: true, logWarnings };
         }
-        return { index, item, result };
+        return { index, item, result, logWarnings };
       } catch (error) {
-        if (error?.message === 'ORGANIZER_CANCELLED' || workerOptions.shouldCancel()) {
+        const wasCancelled = error?.message === 'ORGANIZER_CANCELLED' || workerOptions.shouldCancel();
+        const logWarnings = await logOrganizerResult(item, before, { cancelled: wasCancelled }, options, error);
+        if (wasCancelled) {
           cancelled = true;
-          return { index, item, cancelled: true };
+          return { index, item, cancelled: true, logWarnings };
         }
-        return { index, item, error };
+        return { index, item, error, logWarnings };
       } finally {
         completed += 1;
         onProgress?.({
@@ -1304,6 +1392,7 @@ export async function executeOrganizer(items, options = {}, onProgress) {
   for (const outcome of results) {
     if (!outcome || outcome.notStarted) continue;
     const item = outcome.item;
+    stats.error.push(...(outcome.logWarnings || []));
     if (outcome.cancelled) {
       stats.skip.push(`${item.name || path.basename(item.filepath)} (Cancelled)`);
       continue;

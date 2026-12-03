@@ -194,6 +194,8 @@ export function normalizeSettingsConfig(config = {}, coreCount = 4) {
         telemetry_error_reports: config.telemetry_error_reports === undefined || config.telemetry_error_reports === true,
         telemetry_usage_stats: config.telemetry_usage_stats === undefined || config.telemetry_usage_stats === true,
         pass_skip_meta: Boolean(config.pass_skip_meta),
+        file_processing_log_enabled: config.file_processing_log_enabled === true,
+        file_processing_log_detailed: config.file_processing_log_detailed === true,
         completion_sound: String(config.completion_sound || 'Default.wav'),
         viewer_path: String(config.viewer_path || '').trim(),
         viewer_paths: normalizeViewerPaths(config.viewer_paths),

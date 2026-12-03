@@ -22,6 +22,109 @@ import {
     readZipEntryFromFile,
     replaceZipEntry,
 } from './core/zipArchive.js';
+import { FILE_OPERATION_LOG_NAME } from './fileOperationLog.js';
+
+test('내부 파일명 로그는 실제 변경 전후와 압축 수치를 폴더의 한 파일에 누적한다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-renamer-log-'));
+    try {
+        const source = path.join(root, 'Logged.cbz');
+        fs.writeFileSync(source, Buffer.alloc(0));
+        await replaceZipEntry(source, 'old-page.jpg', Buffer.from('page data'.repeat(80)));
+        const prepare = async name => {
+            const { items } = await analyzeRenamerInputs([source], { sevenZExe: '' });
+            items[0].capOpt = false;
+            items[0].exifOpt = false;
+            items[0].entries[0].newName = name;
+            return items;
+        };
+        const options = { sevenZExe, file_processing_log_enabled: true, file_processing_log_detailed: true, lang: 'ko' };
+        const first = await executeRenamer(await prepare('new-page.jpg'), options);
+        assert.deepEqual(first.stats.error, []);
+        const logPath = path.join(root, FILE_OPERATION_LOG_NAME);
+        const firstLog = fs.readFileSync(logPath, 'utf8');
+        assert.match(firstLog, /내부 파일명 변경/);
+        assert.match(firstLog, /변경 전: - old-page\.jpg/);
+        assert.match(firstLog, /변경 후: - new-page\.jpg/);
+        assert.match(firstLog, /압축률 \(변경 전 → 후\): \d+\.\d+% → \d+\.\d+%/);
+        assert.match(firstLog, /EXIF 제거: 사용 안 함/);
+        const second = await executeRenamer(await prepare('final-page.jpg'), options);
+        assert.deepEqual(second.stats.error, []);
+        const secondLog = fs.readFileSync(logPath, 'utf8');
+        assert.ok(secondLog.startsWith(firstLog));
+        assert.equal((secondLog.match(/작업: 내부 파일명 변경/g) || []).length, 2);
+        assert.match(secondLog, /변경 후: - final-page\.jpg/);
+        assert.deepEqual(fs.readdirSync(root).filter(name => name.endsWith('.bmlog')), [FILE_OPERATION_LOG_NAME]);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('로그 비활성 및 실행 전 취소는 로그 파일을 만들지 않고 로그 실패는 저장 결과를 유지한다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-renamer-log-options-'));
+    try {
+        const source = path.join(root, 'Options.zip');
+        fs.writeFileSync(source, Buffer.alloc(0));
+        await replaceZipEntry(source, 'page.jpg', Buffer.from('page'));
+        const { items } = await analyzeRenamerInputs([source], { sevenZExe: '' });
+        items[0].capOpt = false;
+        items[0].exifOpt = false;
+        items[0].entries[0].newName = 'page.jpg';
+        const logPath = path.join(root, FILE_OPERATION_LOG_NAME);
+        const disabled = await executeRenamer(items, { sevenZExe });
+        assert.equal(disabled.stats.success.length, 1);
+        assert.equal(fs.existsSync(logPath), false);
+        const cancelled = await executeRenamer(items, {
+            sevenZExe, file_processing_log_enabled: true, shouldCancel: () => true,
+        });
+        assert.equal(cancelled.cancelled, true);
+        assert.equal(fs.existsSync(logPath), false);
+        fs.mkdirSync(logPath);
+        items[0].entries[0].newName = 'saved.jpg';
+        const failedLog = await executeRenamer(items, { sevenZExe, file_processing_log_enabled: true, lang: 'ko' });
+        assert.equal(failedLog.stats.success.length, 1);
+        assert.equal(failedLog.stats.error.length, 1);
+        assert.match(failedLog.stats.error[0], /로그 저장 실패/);
+        assert.deepEqual((await listZipEntriesFromFile(source)).map(entry => entry.name), ['saved.jpg']);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('기본 요약 로그는 실제 이름 변경 건수만 기록하고 상세 경로와 설정은 생략한다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-renamer-compact-log-'));
+    try {
+        const source = path.join(root, 'Summary.cbz');
+        fs.writeFileSync(source, Buffer.alloc(0));
+        await replaceZipEntry(source, 'old.jpg', Buffer.from('first page'));
+        await replaceZipEntry(source, 'unchanged.jpg', Buffer.from('second page'));
+        const { items } = await analyzeRenamerInputs([source], { sevenZExe: '' });
+        items[0].capOpt = false;
+        items[0].exifOpt = false;
+        for (const entry of items[0].entries) {
+            entry.newName = entry.originalPath === 'old.jpg' ? 'renamed.jpg' : entry.originalPath;
+        }
+        const result = await executeRenamer(items, {
+            sevenZExe, file_processing_log_enabled: true, lang: 'ko',
+        });
+        assert.deepEqual(result.stats.error, []);
+        assert.deepEqual((await listZipEntriesFromFile(source)).map(entry => entry.name).sort(), ['renamed.jpg', 'unchanged.jpg']);
+        const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+        assert.match(log, /\[[^\]]+\] 내부 파일명 변경 · Summary\.cbz · 완료/);
+        assert.match(log, /내부 파일 경로 변경: 이전 1개 → 이후 1개/);
+        assert.equal(log.includes(root), false);
+        assert.doesNotMatch(log, /old\.jpg|renamed\.jpg|unchanged\.jpg|재압축 강도|작업 상세/);
+        assert.match(log, /압축률: \d+\.\d+% → \d+\.\d+%/);
+        assert.match(log, /EXIF 제거: 사용 안 함/);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
 
 function find7z() {
     for (const candidate of ['/usr/local/bin/7z', '/opt/homebrew/bin/7z', '7z', '7za']) {
@@ -595,6 +698,8 @@ test('EXIF 제거 체크된 내부 파일명 변경 결과는 JPEG EXIF 세그�
         const result = await executeRenamer(analyzed.items, {
             sevenZExe,
             jpegtranExe,
+            file_processing_log_enabled: true,
+            lang: 'ko',
             deleteOriginal: false,
             flattenFolders: true,
             shouldCancel: () => false,
@@ -606,6 +711,89 @@ test('EXIF 제거 체크된 내부 파일명 변경 결과는 JPEG EXIF 세그�
 
         const outputBuffer = await readArchiveEntry(result.outputFiles[0], 'renamed.jpg');
         assert.equal(outputBuffer.indexOf(Buffer.from('Exif\0\0', 'binary')), -1);
+        const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+        assert.match(log, /EXIF 제거: 완료 \(1개 이미지\)/);
+        assert.match(log, /압축률: \d+\.\d+% → \d+\.\d+%/);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('EXIF 로그는 제거 완료, 정보 없음, 잔존, 일부 제거 및 미확인을 실제 이미지에서 구분한다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+    const jpegWithExif = addExifSegment(jpeg);
+    const pngWithMetadata = Buffer.concat([
+        PNG_1X1.subarray(0, -12), pngChunk('tEXt', Buffer.from('Comment\0kept')), PNG_1X1.subarray(-12),
+    ]);
+    const cases = [
+        ['removed', { 'page.jpg': jpegWithExif }, /EXIF 제거: 완료 \(1개 이미지\)/],
+        ['none', { 'page.jpg': Buffer.concat([jpeg, Buffer.alloc(600 * 1024)]) }, /EXIF 제거: 제거할 정보 없음/],
+        ['remaining', { 'page.png': pngWithMetadata }, /EXIF 제거: 제거 안 됨 \(1개 남음\)/],
+        ['partial', { 'page.jpg': jpegWithExif, 'page.png': pngWithMetadata }, /EXIF 제거: 일부 제거 \(1개 완료, 1개 남음\)/],
+        ['unsupported', { 'page.gif': Buffer.from('GIF89a') }, /EXIF 제거: 확인 불가/],
+        ['malformed', { 'page.webp': Buffer.from('RIFFbrokenWEBPdata') }, /EXIF 제거: 확인 불가/],
+    ];
+    for (const [name, files, expected] of cases) {
+        await t.test(name, async () => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), `bookmanager-exif-log-${name}-`));
+            try {
+                const source = path.join(root, 'Images.cbz');
+                fs.writeFileSync(source, Buffer.alloc(0));
+                for (const [entryName, buffer] of Object.entries(files)) await replaceZipEntry(source, entryName, buffer);
+                const { items } = await analyzeRenamerInputs([source], { sevenZExe });
+                items[0].exifOpt = true;
+                items[0].capOpt = false;
+                for (const entry of items[0].entries) entry.newName = entry.originalPath;
+                const result = await executeRenamer(items, {
+                    sevenZExe, file_processing_log_enabled: true,
+                    file_processing_log_detailed: name === 'removed', lang: 'ko',
+                });
+                assert.deepEqual(result.stats.error, []);
+                const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+                assert.match(log, expected);
+                assert.match(log, /압축률/);
+                if (files['page.jpg']) {
+                    assert.equal(hasJpegRemovableMetadata(await readArchiveEntry(source, 'page.jpg')), false);
+                }
+                if (files['page.png']) {
+                    assert.equal(hasPngRemovableMetadata(await readArchiveEntry(source, 'page.png')), true);
+                }
+            } finally {
+                fs.rmSync(root, { recursive: true, force: true });
+            }
+        });
+    }
+});
+
+test('EXIF 로그는 취소와 처리 실패를 제거 완료로 기록하지 않는다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-exif-log-cancel-'));
+    try {
+        const source = path.join(root, 'Cancel.cbz');
+        fs.writeFileSync(source, Buffer.alloc(0));
+        await replaceZipEntry(source, 'page.jpg', addExifSegment(Buffer.from([0xff, 0xd8, 0xff, 0xd9])));
+        const { items } = await analyzeRenamerInputs([source], { sevenZExe });
+        items[0].exifOpt = true;
+        items[0].capOpt = false;
+        const original = fs.readFileSync(source);
+        let checks = 0;
+        const result = await executeRenamer(items, {
+            sevenZExe, file_processing_log_enabled: true, lang: 'ko', shouldCancel: () => ++checks > 1,
+        });
+        assert.equal(result.cancelled, true);
+        assert.deepEqual(fs.readFileSync(source), original);
+        const logPath = path.join(root, FILE_OPERATION_LOG_NAME);
+        const cancelledLog = fs.readFileSync(logPath, 'utf8');
+        assert.match(cancelledLog, /EXIF 제거: 미적용/);
+        const failure = await executeRenamer(items, {
+            sevenZExe: path.join(root, 'missing-7z'), file_processing_log_enabled: true, lang: 'ko',
+        });
+        assert.equal(failure.stats.error.length, 1);
+        assert.deepEqual(fs.readFileSync(source), original);
+        assert.match(fs.readFileSync(logPath, 'utf8').slice(cancelledLog.length), /EXIF 제거: 확인 불가/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -837,6 +1025,35 @@ test('WebP 변환 설정은 실제 이미지 포맷과 이름에 반영된다', 
     }
 });
 
+test('WebP 변환 중 제거한 EXIF도 완료한 실제 결과로 기록한다', async t => {
+    const sevenZExe = find7z();
+    const cwebpExe = findTool(['/usr/local/bin/cwebp', '/opt/homebrew/bin/cwebp', 'cwebp']);
+    const cjpegExe = findTool(['/usr/local/bin/cjpeg', '/opt/homebrew/bin/cjpeg', 'cjpeg']);
+    if (!sevenZExe || !cwebpExe || !cjpegExe) return t.skip('7z, cwebp, or cjpeg executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-webp-exif-log-'));
+    try {
+        const jpeg = addExifSegment(createGradientJpeg(cjpegExe, 100));
+        const source = path.join(root, 'Converted.cbz');
+        fs.writeFileSync(source, Buffer.alloc(0));
+        await replaceZipEntry(source, 'page.jpg', jpeg);
+        const { items } = await analyzeRenamerInputs([source], { sevenZExe, webpConversion: true });
+        items[0].exifOpt = true;
+        items[0].capOpt = false;
+        const result = await executeRenamer(items, {
+            sevenZExe, cwebpExe, webp_conversion: true, img_quality: 80,
+            file_processing_log_enabled: true, lang: 'ko',
+        });
+        assert.deepEqual(result.stats.error, []);
+        const output = await readArchiveEntry(source, '00.webp');
+        assert.equal(hasWebpRemovableMetadata(output), false);
+        assert.equal(hasJpegRemovableMetadata(jpeg), true);
+        const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+        assert.match(log, /EXIF 제거: 완료 \(1개 이미지\)/);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('WebP 변환 결과가 원본보다 크면 원본 포맷을 유지한다', async t => {
     if (process.platform === 'win32') {
         t.skip('shell wrapper is not available on Windows');
@@ -952,6 +1169,9 @@ test('WebP 변환 결과가 0바이트이면 원본 포맷을 유지한다', asy
             cwebpExe: wrapperPath,
             webp_conversion: true,
             img_quality: 80,
+            file_processing_log_enabled: true,
+            file_processing_log_detailed: true,
+            lang: 'ko',
             deleteOriginal: false,
             shouldCancel: () => false,
         });
@@ -963,6 +1183,9 @@ test('WebP 변환 결과가 0바이트이면 원본 포맷을 유지한다', asy
         assert.match(listing, /00\.png/);
         assert.doesNotMatch(listing, /\.webp/);
         assert.deepEqual(await readArchiveEntry(result.outputFiles[0], '00.png'), PNG_1X1);
+        const operationLog = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+        assert.match(operationLog, /변경 후: - 00\.png/);
+        assert.doesNotMatch(operationLog, /00\.webp/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

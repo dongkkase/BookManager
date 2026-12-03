@@ -11,6 +11,7 @@ export function fontVarsForConfig(config = {}) {
     const size = value => `${Math.max(8, Math.round(value * scale))}px`;
     return {
         '--font-primary': fontFamilyForConfig(config?.font_family),
+        '--button-text-offset-y': config?.font_family === 'Jua' ? '0.1em' : '0px',
         '--font-scale': String(scale),
         '--font-3xs': size(9),
         '--font-2xs': size(10),

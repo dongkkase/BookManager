@@ -1662,11 +1662,16 @@ body.is-resizing-panel * {
 }
 
 .settings-footer .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-width: 76px;
     min-height: max(36px, var(--control-height));
     margin: 0;
+    padding-block: calc(8px + var(--button-text-offset-y, 0px)) calc(8px - var(--button-text-offset-y, 0px));
     border-radius: 6px;
     font-weight: 600;
+    line-height: 1;
 }
 
 .settings-modal-content :is(button, input, select, textarea):focus-visible {
@@ -2466,6 +2471,21 @@ body.is-resizing-panel * {
 
 .settings-switch-row > .settings-provider-switch {
     order: 1;
+}
+
+.settings-switch-row.settings-switch-suboption {
+    margin-inline-start: 16px;
+    padding-inline-start: 16px;
+    border-inline-start: 2px solid #424a57;
+}
+
+.settings-switch-row.is-disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.settings-switch-row.is-disabled > .settings-provider-switch {
+    cursor: not-allowed;
 }
 
 .settings-check-row:first-child {

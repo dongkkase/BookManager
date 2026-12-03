@@ -263,6 +263,23 @@ test('renamer archive compression setting accepts only supported modes', () => {
     assert.equal(normalizeSettingsConfig({ renamer_archive_compression: 'unknown' }).renamer_archive_compression, 'auto');
 });
 
+test('작업 로그는 명시적으로 활성화할 때만 저장하며 설정 적용을 감지한다', () => {
+    const defaults = normalizeSettingsConfig();
+    for (const value of [undefined, null, false, 'true', 'false', 1]) {
+        assert.equal(normalizeSettingsConfig({ file_processing_log_enabled: value }).file_processing_log_enabled, false);
+        assert.equal(normalizeSettingsConfig({ file_processing_log_detailed: value }).file_processing_log_detailed, false);
+    }
+    const enabled = normalizeSettingsConfig({ file_processing_log_enabled: true });
+    assert.equal(enabled.file_processing_log_enabled, true);
+    assert.equal(settingsConfigsEqual(defaults, enabled), false);
+    assert.equal(settingsEffects(defaults, enabled).restartRecommended, false);
+    const detailed = normalizeSettingsConfig({ file_processing_log_enabled: false, file_processing_log_detailed: true });
+    assert.equal(detailed.file_processing_log_enabled, false);
+    assert.equal(detailed.file_processing_log_detailed, true);
+    assert.equal(settingsConfigsEqual(defaults, detailed), false);
+    assert.equal(settingsEffects(defaults, detailed).restartRecommended, false);
+});
+
 test('folder paths are deduplicated without changing first occurrence order', () => {
     assert.deepEqual(uniquePaths(['/Books/', '/Comics'], ['/books', '/Manga']), [
         '/Books/',

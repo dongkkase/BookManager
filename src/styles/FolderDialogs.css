@@ -122,6 +122,14 @@
     line-height: 1.4;
 }
 
+.folder-tab .multi-rename-launch-dialog .multi-rename-footer button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-block: calc(6px + var(--button-text-offset-y, 0px)) calc(6px - var(--button-text-offset-y, 0px));
+    line-height: 1;
+}
+
 .folder-tab [data-folder-modal] :is(.layout-dialog-footer, .cover-editor-footer, .readive-footer-actions) button:hover:not(:disabled) {
     color: #fff;
     background: var(--dialog-button-hover);

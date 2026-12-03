@@ -1,8 +1,9 @@
 {
   "name": "bookmanager",
+  "productName": "BookManager",
   "version": "3.0.0",
   "type": "module",
-  "description": "BookManager - ComicZIP Optimizer migrated to Electron + React",
+  "description": "BookManager - Book and comic library manager",
   "main": "electron/bootstrap.js",
   "author": "dongkkase",
   "license": "MIT",

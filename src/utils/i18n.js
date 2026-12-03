@@ -110,6 +110,12 @@ const EXTRA_TRANSLATIONS = {
             summary: '변환 · 품질 · 성능',
             description: '파일을 정리하고 변환할 때 사용할 기본 옵션을 설정합니다.',
         },
+        processing_log: {
+            label: '로그 파일 남기기',
+            description: '압축 파일 구조 정리, 내부 파일명 변경, 메타데이터 관리의 변경 내역을 작업한 파일 폴더의 BookManager.operations.bmlog 하나에 계속 추가합니다. 텍스트 편집기로 열 수 있습니다.',
+            detailed_label: '디테일한 기록',
+            detailed_description: '내부 파일명과 메타데이터 항목의 변경 전후 값을 자세히 기록합니다. 끄면 변경한 항목과 수치만 간단히 기록합니다.',
+        },
         folder: {
             title: '라이브러리',
             summary: '폴더 · 인덱스 · 캐시',
@@ -153,6 +159,7 @@ const EXTRA_TRANSLATIONS = {
             performance: '처리 성능',
             output: '파일 변환 및 보관',
             images: '이미지 및 압축',
+            logs: '작업 기록',
             viewers: '외부 뷰어',
             credentials: '검색 서비스 API 키',
             search_cache: '검색 캐시',
@@ -1172,6 +1179,12 @@ const EXTRA_TRANSLATIONS = {
             summary: 'Conversion · Quality · Performance',
             description: 'Set the default options for organizing and converting files.',
         },
+        processing_log: {
+            label: 'Save operation logs',
+            description: 'Append changes from Archive Organizer, Inner Renamer, and Metadata Manager to one BookManager.operations.bmlog file in each processed file’s folder. Open it with a text editor.',
+            detailed_label: 'Detailed logging',
+            detailed_description: 'Record detailed before-and-after values for internal filenames and metadata fields. When off, briefly record only changed items and figures.',
+        },
         folder: {
             title: 'Library',
             summary: 'Folders · Index · Cache',
@@ -1215,6 +1228,7 @@ const EXTRA_TRANSLATIONS = {
             performance: 'Processing performance',
             output: 'File conversion & retention',
             images: 'Images & compression',
+            logs: 'Operation history',
             viewers: 'External viewers',
             credentials: 'Search service API keys',
             search_cache: 'Search cache',
@@ -2234,6 +2248,12 @@ const EXTRA_TRANSLATIONS = {
             summary: '変換 · 品質 · 性能',
             description: 'ファイルの整理や変換に使用する既定のオプションを設定します。',
         },
+        processing_log: {
+            label: 'ログファイルを保存',
+            description: '圧縮ファイルの構造整理、内部ファイル名変更、メタデータ管理の変更履歴を、処理したファイルのフォルダーごとに1つのBookManager.operations.bmlogへ追記します。テキストエディターで開けます。',
+            detailed_label: '詳細な記録',
+            detailed_description: '内部ファイル名とメタデータ項目の変更前後の値を詳しく記録します。オフの場合は変更した項目と数値のみを簡潔に記録します。',
+        },
         folder: {
             title: 'ライブラリ',
             summary: 'フォルダー · インデックス · キャッシュ',
@@ -2277,6 +2297,7 @@ const EXTRA_TRANSLATIONS = {
             performance: '処理性能',
             output: 'ファイルの変換と保管',
             images: '画像と圧縮',
+            logs: '作業履歴',
             viewers: '外部ビューア',
             credentials: '検索サービスのAPIキー',
             search_cache: '検索キャッシュ',

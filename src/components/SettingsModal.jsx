@@ -1203,8 +1203,8 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
         </>;
     };
 
-    const renderSwitch = (key, text, help) => (
-        <label className="settings-check-row settings-switch-row" htmlFor={`settings-${key}`}>
+    const renderSwitch = (key, text, help, { disabled = false, nested = false } = {}) => (
+        <label className={`settings-check-row settings-switch-row${nested ? ' settings-switch-suboption' : ''}${disabled ? ' is-disabled' : ''}`} htmlFor={`settings-${key}`}>
             <button
                 id={`settings-${key}`}
                 type="button"
@@ -1213,6 +1213,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                 aria-label={text}
                 aria-describedby={help ? `settings-help-${key}` : undefined}
                 aria-checked={Boolean(localConfig[key])}
+                disabled={disabled}
                 onClick={() => handleChange(key, !localConfig[key])}
             >
                 <span aria-hidden="true" />
@@ -1437,6 +1438,14 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                                 <span>{t('settings.threads_description').replace('{count}', threadMax)}</span>
                             </p>
                             {renderSwitch('hardware_acceleration', t('hardware_acceleration'), t('hardware_acceleration_desc'))}
+                        </fieldset>
+                        <fieldset className="settings-fieldset">
+                            <legend>{t('settings.sections.logs')}</legend>
+                            {renderSwitch('file_processing_log_enabled', t('settings.processing_log.label'), t('settings.processing_log.description'))}
+                            {renderSwitch('file_processing_log_detailed', t('settings.processing_log.detailed_label'), t('settings.processing_log.detailed_description'), {
+                                disabled: !localConfig.file_processing_log_enabled,
+                                nested: true,
+                            })}
                         </fieldset>
                     </div>
                 )}

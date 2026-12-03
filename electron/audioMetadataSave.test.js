@@ -6,6 +6,7 @@ import test from 'node:test';
 import tagLib from 'node-taglib-sharp';
 import { readAudioMetadata } from './audioMetadata.js';
 import { saveMetadataItems } from './tasks/metadataTask.js';
+import { FILE_OPERATION_LOG_NAME } from './fileOperationLog.js';
 
 const {
     ByteVector,
@@ -116,6 +117,19 @@ async function metadataArtifacts(directory) {
         || name.includes('.bookmanager.metadata.')
     ));
 }
+
+test('오디오 메타데이터 로그는 실제 파일 태그의 변경 전후를 기록한다', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bookmanager-audio-log-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const filePath = path.join(root, 'audiobook.wav');
+    await fs.writeFile(filePath, createWaveFixture());
+    await saveMetadataItems([metadataItem(filePath, { Title: '이전 오디오 제목' })]);
+    const result = await saveMetadataItems([metadataItem(filePath, { Title: '새 오디오 제목' })], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(result.stats.error, []);
+    const log = await fs.readFile(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+    assert.match(log, /변경 전: 이전 오디오 제목/);
+    assert.match(log, /변경 후: 새 오디오 제목/);
+});
 
 test('saveMetadataItems는 지원하는 WAV의 실제 태그를 수정하고 DB에는 파일에서 다시 읽은 값을 저장한다', async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'bookmanager-audio-save-'));

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { LibraryDB } from './database/library_db.js';
+import { FILE_OPERATION_LOG_NAME } from './fileOperationLog.js';
 import { findBinaryPath } from './binaryPolicy.js';
 import { encodeTextCover } from './textCoverEncoder.js';
 import { applyTxtSeriesCover, shouldAutoUseTxtSearchCover } from '../src/txtMetadataPolicy.js';
@@ -30,6 +31,24 @@ function fixture(t) {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return { root, dbPath, source, cover };
 }
+
+test('TXT 메타데이터 로그는 DB의 이전 값과 표지 추가를 기록한다', async t => {
+    const { root, dbPath, source, cover } = fixture(t);
+    const original = fs.readFileSync(source);
+    await saveMetadataItems([{ filepath: source, metadata: { Title: 'DB 이전 제목' } }], { dbPath });
+    const result = await saveMetadataItems([{
+        filepath: source,
+        metadata: { Title: 'DB 변경 제목' },
+        txtCoverChange: { type: 'file', filePath: cover },
+    }], { dbPath, file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(result.stats.error, []);
+    const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+    assert.match(log, /변경 전: DB 이전 제목/);
+    assert.match(log, /변경 후: DB 변경 제목/);
+    assert.match(log, /표지 이미지/);
+    assert.match(log, /메타데이터 저장 위치: 북매니저 데이터베이스/);
+    assert.deepEqual(fs.readFileSync(source), original);
+});
 
 test('filename-only legacy TXT database rows remain eligible for automatic search covers', async t => {
     const { dbPath, source } = fixture(t);

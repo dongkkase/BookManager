@@ -10,6 +10,40 @@ import { listZipEntriesFromFile, readZipEntry, replaceZipEntry } from './core/zi
 import { analyzeOrganizerInputs, executeOrganizer } from './tasks/organizerTask.js';
 import { getOperationErrors } from './operationDiagnostics.js';
 import { assignOrganizerSeriesOutputPaths, changeOrganizerUnit, organizerExtractedTitleName, organizerFolderName } from '../src/organizerPolicy.js';
+import { FILE_OPERATION_LOG_NAME } from './fileOperationLog.js';
+
+test('구조 정리 로그는 분할 출력 폴더에 실제 구조와 합산 압축 수치를 기록한다', async t => {
+    const sevenZExe = find7z();
+    if (!sevenZExe) return t.skip('7z executable is not available');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-organizer-log-'));
+    try {
+        const source = path.join(root, 'Collected.zip');
+        await makeZipBuffer(root, 'Collected.zip', [
+            ['Volume1/page1.jpg', Buffer.from('first page'.repeat(100))],
+            ['Volume2/page2.jpg', Buffer.from('second page'.repeat(100))],
+        ]);
+        const { items } = await analyzeOrganizerInputs([source], { sevenZExe, lang: 'ko' });
+        assert.equal(items[0].volumes.length, 2);
+        const outputDir = path.join(root, 'output');
+        items[0].out_path = outputDir;
+        const result = await executeOrganizer(items, {
+            sevenZExe, file_processing_log_enabled: true, file_processing_log_detailed: true, lang: 'ko', deleteOriginal: false,
+        });
+        assert.deepEqual(result.stats.error, []);
+        assert.equal(result.createdFiles.length, 2);
+        const log = fs.readFileSync(path.join(outputDir, FILE_OPERATION_LOG_NAME), 'utf8');
+        assert.match(log, /작업: 압축 파일 구조 정리/);
+        assert.match(log, /Collected\.zip \/ Volume1\/page1\.jpg/);
+        assert.match(log, /Collected\.zip \/ Volume2\/page2\.jpg/);
+        assert.match(log, /파일 크기 \(변경 전 → 후, 출력 합계\)/);
+        assert.match(log, /압축률 \(변경 전 → 후\): \d+\.\d+% → \d+\.\d+%/);
+        for (const outputPath of result.createdFiles) assert.ok(log.includes(outputPath));
+        assert.equal(fs.existsSync(path.join(root, FILE_OPERATION_LOG_NAME)), false);
+        assert.equal(fs.readdirSync(outputDir).filter(name => name.endsWith('.bmlog')).length, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
 
 function find7z() {
     for (const candidate of [

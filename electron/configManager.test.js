@@ -21,6 +21,27 @@ function writeDataConfig(root, config) {
     return configPath;
 }
 
+test('파일 처리 로그 설정은 기본 해제 상태로 불러오고 저장 후에도 유지한다', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-operation-log-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    writeDataConfig(root, { language: 'ko' });
+    const manager = new ConfigManager(root, root, { platform: 'linux' });
+    assert.equal(manager.loadConfig().file_processing_log_enabled, false);
+    assert.equal(manager.getConfig().file_processing_log_detailed, false);
+    assert.equal(manager.saveConfig({ file_processing_log_detailed: true }), true);
+    for (const file_processing_log_enabled of [true, false]) {
+        assert.equal(manager.saveConfig({ file_processing_log_enabled }), true);
+        assert.equal(manager.saveConfig({ language: 'en' }), true);
+        const restored = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+        assert.equal(restored.file_processing_log_enabled, file_processing_log_enabled);
+        assert.equal(restored.file_processing_log_detailed, true);
+    }
+    assert.equal(manager.normalizeConfig({ file_processing_log_enabled: 'true' }).file_processing_log_enabled, false);
+    assert.equal(manager.normalizeConfig({ file_processing_log_detailed: 'true' }).file_processing_log_detailed, false);
+    assert.equal(manager.saveConfig({ file_processing_log_detailed: false }), true);
+    assert.equal(new ConfigManager(root, root, { platform: 'linux' }).loadConfig().file_processing_log_detailed, false);
+});
+
 test('알라딘 기본 검색 소스는 설정을 다시 불러올 때 사용 가능한 소스로 대체한다', t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-retired-provider-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

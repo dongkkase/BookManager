@@ -2,10 +2,11 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { missingBinaryMessage } from '../binaryPolicy.js';
 import { attachOperationErrors } from '../operationDiagnostics.js';
+import { appendFileOperationLog, readOperationFileState } from '../fileOperationLog.js';
 import { runMetadataProcess as runProcess } from '../metadataProcess.js';
 import {
     COMICINFO_CACHE_VERSION,
@@ -2744,6 +2745,89 @@ function recordMetadataSaveSuccess(stats, item, filePath) {
   stats.successPaths.push(path.resolve(filePath).replace(/\\/g, '/').normalize('NFC'));
 }
 
+async function readMetadataLogState(filePath, item, options) {
+    const snapshot = { file: await readOperationFileState(filePath), metadata: null, cover: null, details: [] };
+    try {
+        if (isEpub(filePath)) {
+            const epub = await readEpubPackage(filePath);
+            if (!epub) throw new Error('EPUB package could not be read.');
+            snapshot.file = await readOperationFileState(filePath, epub.entries);
+            snapshot.metadata = parseEpubMetadata(epub.opfXml);
+            const cover = findEpubCoverEntry(epub.entries, epub.opfPath, epub.opfXml);
+            snapshot.cover = cover ? { name: cover.name, fingerprint: `${cover.crc}:${cover.uncompressedSize}` } : { name: '', fingerprint: '' };
+        } else if (isPdf(filePath)) {
+            snapshot.metadata = (await analyzePdfDocument(filePath, { includeCover: false })).metadata || {};
+        } else if (isAudioPath(filePath)) {
+            const audio = await readAudioMetadata(filePath, { includeCover: Boolean(item.audioCoverChange) });
+            snapshot.metadata = metadataFromAudioAnalysis(audio);
+            if (item.audioCoverChange) {
+                const cover = audio?.artwork;
+                snapshot.cover = {
+                    name: cover?.buffer ? `${cover.mimeType || 'image'} (${cover.buffer.length} bytes)` : '',
+                    fingerprint: cover?.buffer ? createHash('sha256').update(cover.buffer).digest('hex') : '',
+                };
+            }
+        } else if (isDocument(filePath)) {
+            const { libraryDb, shouldClose } = await createLibraryDbHandle(options);
+            try {
+                if (!libraryDb) throw new Error('Metadata database is unavailable.');
+                if (isTextMetadataPath(filePath)) {
+                    const stored = await libraryDb.getTextMetadata(await getTextContentHash(filePath));
+                    const legacy = stored ? null : await libraryDb.getFileInfo(filePath);
+                    snapshot.metadata = stored?.metadata || metadataFromLibraryRecord(legacy);
+                    const coverPath = stored?.coverPath || legacy?.cover_override_path || '';
+                    snapshot.cover = { name: coverPath, fingerprint: coverPath };
+                } else {
+                    snapshot.metadata = metadataFromLibraryRecord(await libraryDb.getFileInfo(filePath));
+                }
+            } finally {
+                await closeMetadataDatabase(libraryDb, shouldClose);
+            }
+        } else {
+            const entries = isZipArchive(filePath)
+                ? await listZipEntriesFromFile(filePath)
+                : await listArchiveEntries(filePath, options.sevenZExe);
+            snapshot.file = await readOperationFileState(filePath, entries);
+            const stored = await readExistingComicMetadata(filePath, options.sevenZExe, entries);
+            snapshot.metadata = stored?.metadata || {};
+            snapshot.format = stored?.format || '';
+        }
+    } catch (error) {
+        snapshot.details.push(options.lang === 'en'
+            ? `Could not read stored metadata: ${error.message}`
+            : `저장된 메타데이터를 읽지 못함: ${error.message}`);
+    }
+    return snapshot;
+}
+
+function metadataLogChanges(before, after, options) {
+    const changes = [];
+    const aliases = {
+        SeriesGroup: 'sgroup', Volume: 'vol', Number: 'num', PageCount: 'page', Summary: 'sum',
+        Penciller: 'pen', Colorist: 'color', Letterer: 'letter', CoverArtist: 'cover', Publisher: 'pub',
+        Imprint: 'imp', Tags: 'tags_lbl', Characters: 'char', AgeRating: 'age', CommunityRating: 'rating',
+        LanguageISO: 'iso', Manga: 'dir', BlackAndWhite: 'bw',
+    };
+    if (before.metadata && after.metadata) {
+        for (const field of new Set([...Object.keys(before.metadata), ...Object.keys(after.metadata)])) {
+            const previous = before.metadata[field] ?? '';
+            const next = after.metadata[field] ?? '';
+            const comparable = value => typeof value === 'object' ? JSON.stringify(value) : String(value);
+            if (comparable(previous) === comparable(next)) continue;
+            const key = `t3_f_${aliases[field] || field.toLowerCase()}`;
+            const translated = taskText(options.lang, key);
+            changes.push({ label: translated === key ? field : translated.replace(/\s+/g, ' '), before: previous, after: next });
+        }
+    }
+    if (before.format !== undefined && after.format !== undefined && before.format !== after.format) {
+        changes.push({ label: options.lang === 'en' ? 'Metadata format' : '메타데이터 형식', before: before.format, after: after.format });
+    }
+    if (before.cover && after.cover && before.cover.fingerprint !== after.cover.fingerprint) {
+        changes.push({ kind: 'cover', label: options.lang === 'en' ? 'Cover image' : '표지 이미지', before: before.cover.name, after: after.cover.name });
+    }
+    return changes;
+}
+
 export async function saveMetadataItems(items, options = {}, onProgress) {
   const sevenZExe = options.sevenZExe;
 
@@ -2772,6 +2856,12 @@ export async function saveMetadataItems(items, options = {}, onProgress) {
       `.${path.basename(filePath, extension)}.bookmanager_metadata_${token}${extension}`,
     );
     const sourceHoldingPath = `${filePath}.bookmanager.metadata.${token}.old`;
+    const logBefore = options.file_processing_log_enabled === true
+        ? await readMetadataLogState(filePath, item, options)
+        : null;
+    const successCountBefore = stats.success.length;
+    const errorCountBefore = stats.error.length;
+    const skipCountBefore = stats.skip.length;
     let stage = 'prepare';
     try {
         if (isTextMetadataPath(filePath)) {
@@ -2921,6 +3011,38 @@ export async function saveMetadataItems(items, options = {}, onProgress) {
       if (fs.existsSync(sourceHoldingPath) && !fs.existsSync(filePath)) {
         await fsp.rename(sourceHoldingPath, filePath).catch(() => {});
       }
+        if (logBefore) {
+            const logAfter = await readMetadataLogState(filePath, item, options);
+            const status = stats.success.length > successCountBefore ? 'success'
+                : stats.error.length > errorCountBefore ? 'error'
+                    : cancelled ? 'cancelled' : 'skipped';
+            const changes = metadataLogChanges(logBefore, logAfter, options);
+            const details = [...logBefore.details, ...logAfter.details];
+            if (isTextMetadataPath(filePath)) {
+                details.push(options.lang === 'en' ? 'Metadata storage: BookManager database. Text content is unchanged.' : '메타데이터 저장 위치: 북매니저 데이터베이스. 텍스트 본문은 변경하지 않음.');
+            }
+            if (logBefore.cover && logAfter.cover
+                && logBefore.cover.fingerprint !== logAfter.cover.fingerprint
+                && logBefore.cover.name === logAfter.cover.name) {
+                details.push(options.lang === 'en' ? 'Cover image content changed.' : '표지 이미지 내용 변경.');
+            }
+            if (status === 'success' && changes.length === 0 && details.length === 0) {
+                details.push(options.lang === 'en' ? 'No metadata value changes.' : '메타데이터 값 변경 없음.');
+            }
+            const result = await appendFileOperationLog({
+                operation: 'metadata',
+                sourcePath: filePath,
+                before: logBefore.file,
+                outputs: [logAfter.file],
+                changes,
+                details,
+                warnings: [...logBefore.details, ...logAfter.details],
+                status,
+                message: stats.error.length > errorCountBefore ? stats.error.at(-1)
+                    : stats.skip.length > skipCountBefore ? stats.skip.at(-1) : undefined,
+            }, options);
+            stats.error.push(...result.warnings);
+        }
     }
     if (cancelled || options.shouldCancel?.()) {
       cancelled = true;

@@ -16,6 +16,7 @@ import {
     saveMetadataItems,
 } from './tasks/metadataTask.js';
 import { LibraryDB, normalizeLibraryFilePath } from './database/library_db.js';
+import { FILE_OPERATION_LOG_NAME } from './fileOperationLog.js';
 import {
     listZipEntries,
     readZipEntry,
@@ -83,6 +84,104 @@ function find7z() {
     }
     return '';
 }
+
+test('메타데이터 로그는 실제 저장 전후 값과 압축 수치를 폴더별 한 파일에 누적한다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-metadata-log-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const source = path.join(root, 'book.cbz');
+    fs.writeFileSync(source, Buffer.alloc(0));
+    await replaceZipEntry(source, '001.jpg', Buffer.from('page'));
+    await replaceZipEntry(source, 'ComicInfo.xml', createComicInfoXml({ Title: '실제 기존 제목' }));
+    const item = { filepath: source, metadata: { Title: '첫 저장 제목', Summary: '첫 줄\n둘째 줄' }, originalMetadata: { Title: '오래된 화면 값' } };
+    const first = await saveMetadataItems([item], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(first.stats.error, []);
+    const logPath = path.join(root, FILE_OPERATION_LOG_NAME);
+    const firstLog = fs.readFileSync(logPath, 'utf8');
+    assert.match(firstLog, /변경 전: 실제 기존 제목/);
+    assert.match(firstLog, /변경 후: 첫 저장 제목/);
+    assert.match(firstLog, /첫 줄\n\s+둘째 줄/);
+    assert.doesNotMatch(firstLog, /오래된 화면 값/);
+    assert.match(firstLog, /압축률 \(변경 전 → 후\): [\d.]+% → [\d.]+%/);
+    const second = await saveMetadataItems([{ ...item, metadata: { Title: '두 번째 제목' } }], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(second.stats.error, []);
+    const secondLog = fs.readFileSync(logPath, 'utf8');
+    assert.ok(secondLog.startsWith(firstLog));
+    assert.match(secondLog.slice(firstLog.length), /변경 전: 첫 저장 제목/);
+    assert.match(secondLog.slice(firstLog.length), /변경 후: 두 번째 제목/);
+    assert.deepEqual(fs.readdirSync(root).filter(name => name.endsWith('.bmlog')), [FILE_OPERATION_LOG_NAME]);
+    const savedBytes = fs.readFileSync(source);
+    const unchanged = await saveMetadataItems([{ ...item, metadata: { Title: '두 번째 제목' } }], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(unchanged.stats.error, []);
+    assert.deepEqual(fs.readFileSync(source), savedBytes);
+    assert.match(fs.readFileSync(logPath, 'utf8').slice(secondLog.length), /메타데이터 값 변경 없음/);
+});
+
+test('메타데이터 로그 옵션이 꺼져 있으면 로그 파일을 생성하지 않는다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-metadata-no-log-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const source = path.join(root, 'book.cbz');
+    fs.writeFileSync(source, Buffer.alloc(0));
+    await replaceZipEntry(source, '001.jpg', Buffer.from('page'));
+    const result = await saveMetadataItems([{ filepath: source, metadata: { Title: '저장 제목' } }], {});
+    assert.deepEqual(result.stats.error, []);
+    assert.equal(fs.existsSync(path.join(root, FILE_OPERATION_LOG_NAME)), false);
+});
+
+test('기본 메타데이터 로그는 변경한 값만 한 줄로 기록한다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-metadata-compact-log-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const source = path.join(root, 'book.cbz');
+    const metadata = { Title: '이전 제목', Writer: '유지 작가', Summary: '유지 줄거리' };
+    fs.writeFileSync(source, Buffer.alloc(0));
+    await replaceZipEntry(source, '001.jpg', Buffer.from('page'));
+    await replaceZipEntry(source, 'ComicInfo.xml', createComicInfoXml(metadata));
+    const result = await saveMetadataItems([{
+        filepath: source,
+        metadata: { ...metadata, Title: '새 제목' },
+    }], { file_processing_log_enabled: true });
+    assert.deepEqual(result.stats.error, []);
+    const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+    assert.match(log, /제목: 이전 제목 → 새 제목/);
+    assert.match(log, /book\.cbz/);
+    assert.doesNotMatch(log, /유지 작가|유지 줄거리|압축률 =|작업 상세|변경 전:|변경 후:/);
+    assert.equal(log.includes(root), false);
+});
+
+test('로그 파일 저장 실패는 성공한 메타데이터 저장을 되돌리지 않는다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-metadata-log-failure-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const source = path.join(root, 'book.cbz');
+    fs.writeFileSync(source, Buffer.alloc(0));
+    await replaceZipEntry(source, '001.jpg', Buffer.from('page'));
+    fs.mkdirSync(path.join(root, FILE_OPERATION_LOG_NAME));
+    const result = await saveMetadataItems([{ filepath: source, metadata: { Title: '정상 저장 제목' } }], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.equal(result.stats.success.length, 1);
+    assert.match(result.stats.error.join('\n'), /로그 저장 실패/);
+    const reloaded = await analyzeMetadataInputs([source], { includeCovers: false });
+    assert.equal(reloaded.items[0].metadata.Title, '정상 저장 제목');
+});
+
+test('EPUB과 PDF 메타데이터 로그는 각 파일에서 읽은 제목 변경을 기록한다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-document-log-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const epub = path.join(root, 'book.epub');
+    const pdf = path.join(root, 'book.pdf');
+    const cover = path.join(root, 'new-cover.jpg');
+    await createEpubCoverFixture(epub);
+    fs.writeFileSync(pdf, createPdfFixture());
+    fs.writeFileSync(cover, 'COVER');
+    const result = await saveMetadataItems([
+        { filepath: epub, metadata: { Title: '새 EPUB 제목' }, epubCoverChange: { type: 'file', filePath: cover } },
+        { filepath: pdf, metadata: { Title: '새 PDF 제목' } },
+    ], { file_processing_log_enabled: true, file_processing_log_detailed: true });
+    assert.deepEqual(result.stats.error, []);
+    const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
+    assert.match(log, /변경 전: 기존 제목/);
+    assert.match(log, /변경 후: 새 EPUB 제목/);
+    assert.match(log, /변경 전: Old PDF/);
+    assert.match(log, /변경 후: 새 PDF 제목/);
+    assert.match(log, /표지 이미지 내용 변경/);
+});
 
 async function createEpubCoverFixture(source) {
     fs.writeFileSync(source, Buffer.alloc(0));

@@ -1,8 +1,9 @@
 const { spawn } = require('node:child_process');
-const electron = require('electron');
+const { prepareElectronRuntime } = require('./prepareElectronRuntime.cjs');
 const { buildMacCursorCompat } = require('./buildMacCursorCompat.cjs');
 
 buildMacCursorCompat();
+const electron = prepareElectronRuntime();
 
 const useUnsafeDevNodeIntegration = process.argv.includes('--unsafe-dev-node');
 const env = { ...process.env };
