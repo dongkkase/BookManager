@@ -1649,6 +1649,7 @@ async function logRenamerResult(item, before, result, options, error) {
         outputs: [output],
         changes,
         details,
+        imageQuality: imageQuality(options),
         exifRemoval: !item.exifOpt ? { requested: false, status: 'disabled' }
             : result?.exifRemoval || { requested: true, status: result?.success || error ? 'unverified' : 'not-applied' },
         status: result?.cancelled || error?.code === 'TASK_CANCELLED' ? 'cancelled'

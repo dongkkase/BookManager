@@ -8,6 +8,7 @@ import { resolveFileDropMode } from '../../../dropPolicy';
 import { DRAG_DROP_IMAGES, selectRandomResource } from '../../../resourcePolicy';
 import { translate } from '../../../utils/i18n';
 import { cleanupText, cleanupError } from './labels';
+import TagAdditionEditor from './TagAdditionEditor';
 import './comicTagCleanup.css';
 
 const pageSize = 50;
@@ -27,8 +28,9 @@ function Pagination({ page, count, onChange, disabled, text }) {
     </nav>;
 }
 
-export default function ComicTagCleanupTool({ config, onBack, openRequest, registerBeforeLeave }) {
-    const text = useMemo(() => cleanupText(config?.language || config?.lang), [config?.language, config?.lang]);
+export default function ComicTagCleanupTool({ config, onBack, openRequest, registerBeforeLeave, mode = 'remove' }) {
+    const isAddition = mode === 'add';
+    const text = useMemo(() => cleanupText(config?.language || config?.lang, mode), [config?.language, config?.lang, mode]);
     const t = key => translate(key, config?.language || config?.lang);
     const dragDropImage = useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
     const libraries = useMemo(() => config?.libraries || [], [config?.libraries]);
@@ -48,6 +50,8 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
     const lastOpenRequest = useRef(null);
     const [scan, setScan] = useState(null);
     const [selected, setSelected] = useState(new Set());
+    const [additions, setAdditions] = useState({ Genre: '', Tags: '' });
+    const [autoNumber, setAutoNumber] = useState(false);
     const [backup, setBackup] = useState(true);
     const [query, setQuery] = useState('');
     const [field, setField] = useState('');
@@ -138,9 +142,9 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
     const inspect = useCallback(async explicitScope => {
         if (taskRef.current) return;
         invalidate();
-        const response = await request('scan', explicitScope || (scope === 'paths' ? { paths: paths.filter(value => !excludedPaths.has(value)) } : { roots }));
+        const response = await request('scan', { ...(explicitScope || (scope === 'paths' ? { paths: paths.filter(value => !excludedPaths.has(value)) } : { roots })), mode });
         if (response) { setScan(response); setRecovery(response); }
-    }, [paths, roots, scope, excludedPaths, request, invalidate]);
+    }, [paths, roots, scope, excludedPaths, request, invalidate, mode]);
     useEffect(() => {
         if (openRequest && openRequest !== lastOpenRequest.current) {
             lastOpenRequest.current = openRequest;
@@ -268,7 +272,8 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
             setResult(response);
             const paths = response.results.filter(item => item.status === 'saved' || item.committed || item.replacementAttempted).map(item => item.path);
             if (paths.length) window.dispatchEvent(new CustomEvent('bookmanager:metadata-saved', { detail: {
-                paths, comicTagCleanup: { tagIds, paths: response.results.filter(item => item.status === 'saved').map(item => item.path) },
+                paths, ...(isAddition ? { comicTagAddition: response.results.filter(item => item.status === 'saved') }
+                    : { comicTagCleanup: { tagIds, paths: response.results.filter(item => item.status === 'saved').map(item => item.path) } }),
             } }));
         }
     };
@@ -401,6 +406,17 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
                             {!backup && <p className="comic-tag-backup-warning">{text('noBackupHint')}</p>}
                         </div>
                         {scan.issueCount > 0 && <details><summary>{text('issues')}</summary><ul>{scan.issues.map((issue, index) => <li key={index}><span className="comic-tag-path">{issue.path}</span> — {cleanupError(issue.code, text)}</li>)}</ul></details>}
+                        {isAddition ? <>
+                            <TagAdditionEditor additions={additions} autoNumber={autoNumber} tags={scan.tags || []} disabled={busy} text={text}
+                                onChange={value => { setAdditions(value); setPreview(null); }}
+                                onAutoNumberChange={value => { setAutoNumber(value); setPreview(null); }} />
+                            <div className="comic-tag-filters">
+                                <button className="comic-tag-primary" disabled={busy || !scan.fileCount || (!autoNumber && !additions.Genre && !additions.Tags)}
+                                    onClick={async () => setPreview(await request('preview', { additions, autoNumber, backup }))}>
+                                    <FaIcon name="eye" size={12} />{text('preview')}
+                                </button>
+                            </div>
+                        </> : <>
                         <div className="comic-tag-filters">
                             <label className="comic-tag-search"><FaIcon name="search" size={12} />
                                 <input type="search" aria-label={text('search')} placeholder={text('search')} value={query} disabled={busy} onChange={event => setQuery(event.target.value)} />
@@ -426,16 +442,19 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
                             </button>)}</div>
                         </section>)}
                         {!filtered.length && <p>{text('empty')}</p>}
+                        </>}
                     </section>}
                     {preview && <section ref={previewRef} className="comic-tag-panel comic-tag-preview" tabIndex={-1} aria-labelledby="comic-tag-preview-title">
                         <h2 id="comic-tag-preview-title">{text('previewCount', { count: preview.count })}</h2>
                         <p>{text(preview.backup === false ? 'spaceWithoutBackup' : 'space', { backup: bytes(preview.backupBytes), temporary: bytes(preview.temporaryBytes), growth: bytes(preview.growthBytes) })}</p>
                         <p className={`comic-tag-backup-note${preview.backup === false ? ' comic-tag-backup-warning' : ''}`}>{text(preview.backup === false ? 'noBackupHint' : 'backupHint')}</p>
                         <p>{text('appendHint')}</p>
+                        {isAddition && preview.numberSkipped > 0 && <p role="status">{text('numberSkipped', { count: preview.numberSkipped })}</p>}
+                        {!preview.count && <p role="status">{text('noChanges')}</p>}
                         <h3>{text('samples')}</h3>
                         <div className="comic-tag-samples">{preview.samples.map(sample => <article key={sample.path}>
                             <strong className="comic-tag-path">{sample.path}</strong>
-                            {['Genre', 'Tags'].filter(key => sample.before[key] !== sample.after[key]).map(key => <div key={key}>
+                            {(isAddition ? ['Volume', 'Number', 'Count', 'Genre', 'Tags'] : ['Genre', 'Tags']).filter(key => sample.before[key] !== sample.after[key]).map(key => <div key={key}>
                                 <span>{text(key)}</span><p>{text('before')}: {sample.before[key] || text('removed')}</p><p>{text('after')}: {sample.after[key] || text('removed')}</p>
                             </div>)}
                         </article>)}</div>

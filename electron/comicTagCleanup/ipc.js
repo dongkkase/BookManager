@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { randomUUID } from 'node:crypto';
 import { planCleanup } from './model.js';
+import { planTagAddition } from './addition.js';
 import { librariesForPaths, validateScanPaths } from './scope.js';
 
 const failure = code => Object.assign(new Error(code), { code });
@@ -63,6 +64,7 @@ export function registerComicTagCleanupIpc({ ipcMain, getLibraries, getDbPath, g
             }
             if (request.action === 'scan') {
                 sessions.delete(owner);
+                if (request.mode !== undefined && !['add', 'remove'].includes(request.mode)) throw failure('TAG_INVALID_REQUEST');
                 const explicitPaths = request.paths !== undefined;
                 const roots = validateScanPaths(explicitPaths ? request.paths : request.roots);
                 let scope;
@@ -71,9 +73,9 @@ export function registerComicTagCleanupIpc({ ipcMain, getLibraries, getDbPath, g
                     scope = librariesForPaths(roots, libraries);
                     if (roots.some(root => !libraries.includes(root))) throw failure('TAG_INVALID_SCOPE');
                 }
-                const session = { roots, libraries: scope || [] };
+                const session = { roots, libraries: scope || [], mode: request.mode === 'add' ? 'add' : 'remove' };
                 sessions.set(owner, session);
-                const result = await run(event.sender, { action: 'scan', roots, libraries: scope, operationId: request.operationId, recoveryDirectory: getRecoveryDirectory() });
+                const result = await run(event.sender, { action: 'scan', mode: session.mode, roots, libraries: scope, operationId: request.operationId, recoveryDirectory: getRecoveryDirectory() });
                 if (sessions.get(owner) !== session || event.sender.isDestroyed()) throw failure('TASK_CANCELLED');
                 Object.assign(session, { files: result.files, tags: result.tags });
                 const { files, ...summary } = result;
@@ -83,10 +85,16 @@ export function registerComicTagCleanupIpc({ ipcMain, getLibraries, getDbPath, g
             if (!session?.files || session.libraries.some(root => !getLibraries().includes(root))) throw failure('TAG_RESCAN_REQUIRED');
             if (request.action === 'preview') {
                 session.plan = null;
-                const allowed = new Set(session.tags.map(tag => tag.id));
-                if (!Array.isArray(request.selectedIds) || !request.selectedIds.length || request.selectedIds.some(id => !allowed.has(id))) throw failure('TAG_INVALID_PLAN');
                 if (request.backup !== undefined && typeof request.backup !== 'boolean') throw failure('TAG_INVALID_PLAN');
-                session.plan = { ...planCleanup(session.files, request.selectedIds, { backup: request.backup }), id: randomUUID() };
+                let plan;
+                if (session.mode === 'add') {
+                    plan = planTagAddition(session.files, request.additions, { backup: request.backup, autoNumber: request.autoNumber });
+                } else {
+                    const allowed = new Set(session.tags.map(tag => tag.id));
+                    if (!Array.isArray(request.selectedIds) || !request.selectedIds.length || request.selectedIds.some(id => !allowed.has(id))) throw failure('TAG_INVALID_PLAN');
+                    plan = planCleanup(session.files, request.selectedIds, { backup: request.backup });
+                }
+                session.plan = { ...plan, id: randomUUID() };
                 const { targets, ...preview } = session.plan;
                 return preview;
             }

@@ -306,5 +306,7 @@ export async function resolveRecoveryRecord(recoveryDirectory, id, options = {})
         await handle.sync();
     } finally { await handle.close(); }
     await cleanupFinishedTransaction(journalPath);
-    return { resolved: true, path: created.sourcePath, state: source.hash === originalHash ? 'original' : 'saved' };
+    const numberFields = records.find(record => record.stage === 'original-verified')?.numberFields;
+    return { resolved: true, path: created.sourcePath, state: source.hash === originalHash ? 'original' : 'saved',
+        ...(Array.isArray(numberFields) ? { numberFields: numberFields.filter(field => ['Volume', 'Number', 'Count'].includes(field)) } : {}) };
 }

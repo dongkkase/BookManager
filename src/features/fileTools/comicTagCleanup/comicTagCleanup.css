@@ -146,7 +146,17 @@
 .comic-tag-backup-note { padding: 10px; border-left: 3px solid #3498db; background: #252525; }
 .comic-tag-backup-option { margin: 12px 0; }
 .comic-tag-tool .comic-tag-backup-warning { color: var(--warning-color); border-color: var(--warning-color); }
+.comic-tag-add-editor { display: flex; flex-direction: column; gap: 4px; margin-top: 24px; }
+.comic-tag-add-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.comic-tag-add-columns > div { min-width: 0; }
+.comic-tag-add-columns > div > strong { display: block; text-align: center; margin-bottom: 10px; }
+.comic-tag-existing-values { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 82px; max-height: 160px; overflow: auto; padding: 8px; background: #151515; border: 1px solid #575757; border-radius: 4px; }
+.comic-tag-add-columns .meta-tag-input { min-height: 100px; background: #151515; }
+.comic-tag-tool .meta-tag-chip button { min-height: 0; padding: 0; background: transparent; border: 0; }
+.comic-tag-example-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.comic-tag-example-row > strong { min-width: 48px; }
 @media (max-width: 800px) {
+    .comic-tag-add-columns { grid-template-columns: minmax(0, 1fr); }
     .comic-tag-tool { padding: 10px; }
     .comic-tag-workspace { gap: 10px; }
     .comic-tag-scope { flex-basis: 250px; }

@@ -266,3 +266,27 @@ test('renamer logs always include compression and EXIF results at both detail le
         assert.match(english, /Compression ratio[^\n]*: 25.00% → 25.00%/);
     }
 });
+
+test('renamer logs distinguish the configured image quality from the measured archive ratio', () => {
+    const record = {
+        operation: 'renamer', sourcePath: 'book.cbz', imageQuality: 94,
+        before: { compressedBytes: 250, uncompressedBytes: 1000 },
+        outputs: [{ path: 'book.cbz', compressedBytes: 250, uncompressedBytes: 1000 }],
+        exifRemoval: { status: 'disabled' },
+    };
+    for (const detailed of [false, true]) {
+        const options = { file_processing_log_detailed: detailed };
+        const text = formatFileOperationLog(record, options);
+        assert.match(text, /이미지 압축 품질 설정: 94%/);
+        assert.match(text, /압축률[^\n]*: 25.00% → 25.00%/);
+        const english = formatFileOperationLog(record, { ...options, lang: 'en' });
+        assert.match(english, /Image compression quality setting: 94%/);
+        for (const imageQuality of [1, 100]) {
+            assert.ok(formatFileOperationLog({ ...record, imageQuality }, options).includes(`이미지 압축 품질 설정: ${imageQuality}%`));
+        }
+        for (const imageQuality of [undefined, null, NaN, 0, 101]) {
+            assert.match(formatFileOperationLog({ ...record, imageQuality }, options), /이미지 압축 품질 설정: 확인 불가/);
+        }
+        assert.doesNotMatch(formatFileOperationLog({ ...record, operation: 'metadata' }, options), /이미지 압축 품질 설정/);
+    }
+});

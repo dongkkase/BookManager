@@ -128,6 +128,15 @@ export const FILE_TOOLS = Object.freeze([
         target: { type: 'tool', toolId: 'comic-tag-cleanup' },
     },
     {
+        id: 'comic-tag-add',
+        category: 'document-ai',
+        labelKey: 'tools.item.comic_tag_add',
+        icon: 'plus',
+        tone: 'cyan',
+        status: 'available',
+        target: { type: 'tool', toolId: 'comic-tag-add' },
+    },
+    {
         id: 'metadata-manager',
         category: 'document-ai',
         labelKey: 'tools.item.metadata_manager',
@@ -179,7 +188,7 @@ export function resolveFileToolPathAction(detail, activeToolId) {
     const toolId = detail.toolId || activeToolId;
     const paths = normalizeDroppedPaths(Array.isArray(detail.paths) ? detail.paths : []);
     const source = detail.action === 'drop-paths' || detail.source === 'drop' ? 'drop' : 'navigation';
-    if (['cover-editor', 'epub-optimizer', 'comic-tag-cleanup'].includes(toolId) && paths.length > 0) {
+    if (['cover-editor', 'epub-optimizer', 'comic-tag-cleanup', 'comic-tag-add'].includes(toolId) && paths.length > 0) {
         return { toolId, source, request: { paths, mode: detail.mode === 'replace' ? 'replace' : 'append',
             ...(detail.source === 'folder' && detail.action === 'load-paths' ? { source: 'folder' } : {}) } };
     }

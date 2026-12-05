@@ -106,7 +106,7 @@ import {
   SECTION_TABS,
 } from '../metadata/comicMetadataFields';
 import { resolveBookType } from '../metadata/metadataTypes';
-import { applyComicTagCleanupToMetadata } from '../features/fileTools/comicTagCleanup/targets.js';
+import { applyComicTagCleanupToMetadata, applyComicTagAdditionToMetadata } from '../features/fileTools/comicTagCleanup/targets.js';
 import {
   normalizeMetadataFilePath,
   successfulAudioCoverTargets,
@@ -377,6 +377,8 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const [fileList, setFileList] = useState([]);
     useEffect(() => {
         const onMetadataSaved = event => {
+            const additions = event.detail?.comicTagAddition;
+            if (additions?.length) setFileList(items => applyComicTagAdditionToMetadata(items, additions));
             const cleanup = event.detail?.comicTagCleanup;
             if (!cleanup?.paths?.length || !cleanup.tagIds?.length) return;
             setFileList(items => applyComicTagCleanupToMetadata(items, cleanup.paths, cleanup.tagIds));

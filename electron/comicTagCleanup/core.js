@@ -4,11 +4,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { parseComicXmlDocument, parseComicInfoXml } from '../comicInfoXml.js';
+import { readComicMetadata } from '../comicMetadataXml.js';
 import { openArchive, readEntry, sameStat, checkCancelled } from '../epubOptimizer/archive.js';
 import { replaceZipEntryAppendOnly } from '../core/zipArchive.js';
 import { readPreparedAppend, assertHandlePath, APPEND_LIMIT } from './append.js';
 import { archiveFingerprint, appendedFingerprint } from './verify.js';
-import { TAG_FIELDS, summarizeTags } from './model.js';
+import { TAG_FIELDS, EDIT_FIELDS, summarizeTags } from './model.js';
 import { containsPath } from './scope.js';
 import { resolveSafePath } from './safePath.js';
 import { comparablePath, MARKER_PREFIX, assertNoPendingCleanup, syncFile, syncDirectory,
@@ -19,33 +20,36 @@ const failure = code => Object.assign(new Error(code), { code });
 const digest = value => createHash('sha256').update(value).digest('hex');
 const snapshot = stat => Object.fromEntries(['size', 'mtimeMs', 'ctimeMs', 'ino', 'dev'].map(key => [key, stat[key]]));
 
-function readTagDocument(xml) {
+function readTagDocument(xml, mode) {
     parseComicInfoXml(xml);
     const document = parseComicXmlDocument(xml);
     const nodes = new Map();
     for (const node of Array.from(document.documentElement.childNodes)) {
-        const field = TAG_FIELDS.find(field => field.toLowerCase() === node.localName?.toLowerCase());
+        const field = (mode === 'add' ? [...EDIT_FIELDS, 'Series'] : TAG_FIELDS).find(field => field.toLowerCase() === node.localName?.toLowerCase());
         if (!field || node.namespaceURI) continue;
         if (Array.from(node.childNodes).some(child => ![3, 4].includes(child.nodeType))) throw failure('TAG_XML_AMBIGUOUS');
         nodes.set(field, node);
     }
-    return { document, nodes, fields: Object.fromEntries(TAG_FIELDS.map(field => [field, nodes.get(field)?.textContent || ''])) };
+    return { document, nodes, fields: Object.fromEntries((mode === 'add' ? [...EDIT_FIELDS, 'Series'] : TAG_FIELDS).map(field => [field, nodes.get(field)?.textContent || ''])) };
 }
 
-export function patchTags(xml, changes) {
-    const { document, nodes } = readTagDocument(xml);
+export function patchTags(xml, changes, mode) {
+    const { document, nodes } = readTagDocument(xml, mode);
     for (const [field, value] of Object.entries(changes)) {
-        if (!TAG_FIELDS.includes(field) || !nodes.has(field) || typeof value !== 'string') throw failure('TAG_INVALID_PLAN');
-        const node = nodes.get(field);
+        if (!(mode === 'add' ? EDIT_FIELDS : TAG_FIELDS).includes(field) || typeof value !== 'string'
+            || (mode !== 'add' && !nodes.has(field))) throw failure('TAG_INVALID_PLAN');
+        if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uFFFE\uFFFF\uD800-\uDFFF]/u.test(value)) throw failure('TAG_INVALID_PLAN');
+        const node = nodes.get(field) || document.createElement(field);
         if (!value) {
-            node.parentNode.removeChild(node);
+            node.parentNode?.removeChild(node);
             continue;
         }
+        if (!node.parentNode) document.documentElement.appendChild(node);
         while (node.firstChild) node.removeChild(node.firstChild);
         node.appendChild(document.createTextNode(value));
     }
     const output = serializer.serializeToString(document);
-    readTagDocument(output);
+    readTagDocument(output, mode);
     return output;
 }
 
@@ -65,26 +69,31 @@ async function readInspection(filePath, options = {}) {
     await assertNoPendingCleanup(filePath);
     const stat = await regularFile(filePath);
     const archive = await openArchive(filePath, options.metadataOnly ? {
-        localEntryFilter: entry => path.posix.basename(entry.name).toLowerCase() === 'comicinfo.xml',
+        localEntryFilter: entry => (options.mode === 'add' ? ['comicinfo.xml', 'comicbook.xml', 'comet.xml'] : ['comicinfo.xml'])
+            .includes(path.posix.basename(entry.name).toLowerCase()),
     } : {});
     const candidates = archive.entries.filter(entry => path.posix.basename(entry.name).toLowerCase() === 'comicinfo.xml');
-    if (!candidates.length) return null;
-    if (candidates.length !== 1) throw failure('TAG_XML_AMBIGUOUS');
+    if (!candidates.length && options.mode !== 'add') return null;
+    if (candidates.length > 1) throw failure('TAG_XML_AMBIGUOUS');
     const entry = candidates[0];
-    const bytes = await readEntry(filePath, entry, 2 * 1024 * 1024);
+    const legacy = !entry ? await readComicMetadata(archive.entries, entry => readEntry(filePath, entry, 2 * 1024 * 1024)) : null;
+    const bytes = entry ? await readEntry(filePath, entry, 2 * 1024 * 1024) : Buffer.from(legacy?.comicInfoXml || '<ComicInfo/>');
     const xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    const { document, nodes, fields } = readTagDocument(xml);
-    const xmlLayout = { size: Buffer.byteLength(serializer.serializeToString(document)), fields: {} };
+    const { document, nodes, fields } = readTagDocument(xml, options.mode);
+    const xmlLayout = { size: Buffer.byteLength(serializer.serializeToString(document)), fields: {},
+        rootExpansion: document.documentElement.childNodes.length ? 0 : document.documentElement.nodeName.length + 2 };
     for (const [field, node] of nodes) {
         const empty = node.cloneNode(false);
         empty.appendChild(document.createTextNode(''));
         xmlLayout.fields[field] = { before: Buffer.byteLength(serializer.serializeToString(node)), empty: Buffer.byteLength(serializer.serializeToString(empty)) };
     }
-    const nameBytes = Buffer.byteLength(entry.name);
+    const entryName = entry?.name || 'ComicInfo.xml';
+    const nameBytes = Buffer.byteLength(entryName);
     const appendOverheadBytes = archive.entries.reduce((sum, item) => sum + item.centralRecord.length, 0)
-        - entry.centralRecord.length + 46 + nameBytes + 30 + nameBytes + 22 + archive.comment.length;
+        - (entry?.centralRecord.length || 0) + 46 + nameBytes + 30 + nameBytes + 22 + archive.comment.length;
     if (!sameStat(stat, await regularFile(filePath))) throw failure('SOURCE_CHANGED');
-    return { archive, xml, file: { path: filePath, stat: snapshot(stat), entryName: entry.name, xmlHash: digest(bytes), fields, xmlLayout, appendOverheadBytes } };
+    return { archive, xml, file: { path: filePath, stat: snapshot(stat), entryName, xmlHash: digest(bytes), fields, xmlLayout, appendOverheadBytes,
+        ...(options.mode === 'add' ? { mode: 'add', xmlMissing: !entry } : {}) } };
 }
 
 export async function scanComicTags(roots, options = {}) {
@@ -225,6 +234,7 @@ async function inspectBackup(filePath, expected, options) {
 }
 
 export async function cleanComicTags(target, options = {}) {
+    options = { ...options, mode: target.mode };
     const filePath = target.path;
     const directory = path.dirname(filePath);
     const keepBackup = options.backup !== false;
@@ -241,7 +251,7 @@ export async function cleanComicTags(target, options = {}) {
         const current = inspection?.file;
         if (!current || !sameStat(current.stat, target.stat) || current.xmlHash !== target.xmlHash || current.entryName !== target.entryName) throw failure('SOURCE_CHANGED');
         const original = inspection.archive;
-        const xml = patchTags(inspection.xml, target.changes);
+        const xml = patchTags(inspection.xml, target.changes, target.mode);
         if (Buffer.byteLength(xml) > 2 * 1024 * 1024) throw failure('EPUB_TOO_LARGE');
         const originalHash = archiveFingerprint(original);
         let appendBytes;
@@ -259,7 +269,8 @@ export async function cleanComicTags(target, options = {}) {
                 options.onStage?.('prepare');
                 checkAvailableSpace(await fs.statfs(directory, { bigint: true }), (keepBackup ? stat.size : 0) + appendBytes * 2 + 16 * 1024 * 1024);
                 transaction = await createCleanupTransaction(filePath, options.recoveryDirectory, { backup: keepBackup, method: 'append', version: 3 });
-                await transaction.record('original-verified', { originalHash, stat: target.stat });
+                await transaction.record('original-verified', { originalHash, stat: target.stat,
+                    ...(target.mode === 'add' ? { numberFields: Object.keys(target.changes).filter(field => ['Volume', 'Number', 'Count'].includes(field)) } : {}) });
                 const { backupDirectory, temporaryDirectory, outputPath } = transaction;
                 if (keepBackup) {
                     options.onStage?.('backup');
@@ -320,14 +331,14 @@ export async function cleanComicTags(target, options = {}) {
             if (savedStat.ino !== target.stat.ino || savedStat.dev !== target.stat.dev) throw failure('SOURCE_CHANGED');
             if (savedStat.size !== target.stat.size + appendBytes) throw failure('TAG_VERIFY_FAILED');
             const output = await openArchive(filePath, { localEntryFilter: item => item.name === target.entryName });
-            if (output.entries.length !== original.entries.length || !output.comment.equals(original.comment)) throw failure('TAG_VERIFY_FAILED');
+            if (output.entries.length !== original.entries.length + (target.xmlMissing ? 1 : 0) || !output.comment.equals(original.comment)) throw failure('TAG_VERIFY_FAILED');
             const originalEntries = new Map(original.entries.map(item => [item.name, item]));
             for (const item of output.entries) {
                 if (item.name === target.entryName) {
                     const savedXml = await readEntry(filePath, item, 2 * 1024 * 1024);
                     if (!savedXml.equals(Buffer.from(xml))) throw failure('TAG_VERIFY_FAILED');
-                    const savedFields = readTagDocument(savedXml.toString('utf8')).fields;
-                    if (TAG_FIELDS.some(field => savedFields[field] !== (target.changes[field] ?? target.fields[field]))) throw failure('TAG_VERIFY_FAILED');
+                    const savedFields = readTagDocument(savedXml.toString('utf8'), target.mode).fields;
+                    if (Object.keys(target.fields).some(field => savedFields[field] !== (target.changes[field] ?? target.fields[field]))) throw failure('TAG_VERIFY_FAILED');
                 } else if (!originalEntries.has(item.name) || !item.centralRecord.equals(originalEntries.get(item.name).centralRecord)) throw failure('TAG_VERIFY_FAILED');
             }
             await assertHandlePath(verificationHandle, filePath, savedStat);
@@ -338,7 +349,7 @@ export async function cleanComicTags(target, options = {}) {
         await transaction.record('completed');
         await cleanupFinishedTransaction(transaction.journalPath);
         return { status: 'saved', path: filePath, backup: keepBackup, method: 'append', addedBytes: appendBytes, backupPath, journalPath: transaction.journalPath,
-            fields: { ...target.fields, ...target.changes }, stat: snapshot(savedStat) };
+            fields: { ...target.fields, ...target.changes }, changes: target.changes, before: target.fields, stat: snapshot(savedStat) };
     } catch (error) {
         error.backupPath = backupPath;
         error.committed = committed;

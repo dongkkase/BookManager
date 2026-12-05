@@ -39,7 +39,7 @@ test('내부 파일명 로그는 실제 변경 전후와 압축 수치를 폴더
             items[0].entries[0].newName = name;
             return items;
         };
-        const options = { sevenZExe, file_processing_log_enabled: true, file_processing_log_detailed: true, lang: 'ko' };
+        const options = { sevenZExe, img_quality: 87, file_processing_log_enabled: true, file_processing_log_detailed: true, lang: 'ko' };
         const first = await executeRenamer(await prepare('new-page.jpg'), options);
         assert.deepEqual(first.stats.error, []);
         const logPath = path.join(root, FILE_OPERATION_LOG_NAME);
@@ -49,6 +49,7 @@ test('내부 파일명 로그는 실제 변경 전후와 압축 수치를 폴더
         assert.match(firstLog, /변경 후: - new-page\.jpg/);
         assert.match(firstLog, /압축률 \(변경 전 → 후\): \d+\.\d+% → \d+\.\d+%/);
         assert.match(firstLog, /EXIF 제거: 사용 안 함/);
+        assert.match(firstLog, /이미지 압축 품질 설정: 87%/);
         const second = await executeRenamer(await prepare('final-page.jpg'), options);
         assert.deepEqual(second.stats.error, []);
         const secondLog = fs.readFileSync(logPath, 'utf8');
@@ -94,7 +95,7 @@ test('로그 비활성 및 실행 전 취소는 로그 파일을 만들지 않�
     }
 });
 
-test('기본 요약 로그는 실제 이름 변경 건수만 기록하고 상세 경로와 설정은 생략한다', async t => {
+test('기본 요약 로그는 변경 건수와 품질 설정·압축률·EXIF 결과를 기록한다', async t => {
     const sevenZExe = find7z();
     if (!sevenZExe) return t.skip('7z executable is not available');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-renamer-compact-log-'));
@@ -110,7 +111,7 @@ test('기본 요약 로그는 실제 이름 변경 건수만 기록하고 상세
             entry.newName = entry.originalPath === 'old.jpg' ? 'renamed.jpg' : entry.originalPath;
         }
         const result = await executeRenamer(items, {
-            sevenZExe, file_processing_log_enabled: true, lang: 'ko',
+            sevenZExe, img_quality: 94, file_processing_log_enabled: true, lang: 'ko',
         });
         assert.deepEqual(result.stats.error, []);
         assert.deepEqual((await listZipEntriesFromFile(source)).map(entry => entry.name).sort(), ['renamed.jpg', 'unchanged.jpg']);
@@ -121,6 +122,7 @@ test('기본 요약 로그는 실제 이름 변경 건수만 기록하고 상세
         assert.doesNotMatch(log, /old\.jpg|renamed\.jpg|unchanged\.jpg|재압축 강도|작업 상세/);
         assert.match(log, /압축률: \d+\.\d+% → \d+\.\d+%/);
         assert.match(log, /EXIF 제거: 사용 안 함/);
+        assert.match(log, /이미지 압축 품질 설정: 94%/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -714,6 +716,7 @@ test('EXIF 제거 체크된 내부 파일명 변경 결과는 JPEG EXIF 세그�
         const log = fs.readFileSync(path.join(root, FILE_OPERATION_LOG_NAME), 'utf8');
         assert.match(log, /EXIF 제거: 완료 \(1개 이미지\)/);
         assert.match(log, /압축률: \d+\.\d+% → \d+\.\d+%/);
+        assert.match(log, /이미지 압축 품질 설정: 100%/);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }

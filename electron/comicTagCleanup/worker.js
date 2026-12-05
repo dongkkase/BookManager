@@ -10,6 +10,7 @@ const options = {
     recoveryDirectory: workerData.recoveryDirectory,
     libraries: workerData.libraries,
     backup: workerData.backup,
+    mode: workerData.mode,
     shouldCancel: () => cancelled,
     onProgress: progress => {
         if (Date.now() - lastProgress < 100 && !progress.stage) return;
@@ -23,6 +24,7 @@ const options = {
             database = new LibraryDB({ dbPath: workerData.dbPath });
         }
         await database.commitComicTagCleanup(result.path, { genre: result.fields.Genre, tags: result.fields.Tags,
+            numbers: Object.fromEntries(['Volume', 'Number', 'Count'].filter(field => Object.hasOwn(result.changes || {}, field)).map(field => [field, result.fields[field]])),
             size: result.stat.size, mtime: result.stat.mtimeMs / 1000 });
     },
 };
@@ -34,8 +36,8 @@ try {
         result = await resolveRecoveryRecord(workerData.recoveryDirectory, workerData.recoveryId, options);
         if (result.path) {
             try {
-                const current = await inspectComicTags(result.path);
-                if (!current) throw new Error('ComicInfo.xml not found after recovery verification');
+                const current = await inspectComicTags(result.path, { mode: 'add' });
+                current.changes = Object.fromEntries((result.state === 'saved' ? result.numberFields || [] : []).map(field => [field, current.fields[field]]));
                 await options.updateMetadata(current);
             } catch { result.warning = 'TAG_INDEX_FAILED'; }
         }

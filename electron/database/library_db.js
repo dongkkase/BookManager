@@ -1352,7 +1352,7 @@ export class LibraryDB {
         return connection.prepare('SELECT value FROM library_meta WHERE key = ?').get(key)?.value || deviceId;
     }
 
-    async commitComicTagCleanup(filePath, { genre, tags, mtime, size }) {
+    async commitComicTagCleanup(filePath, { genre, tags, mtime, size, numbers = {} }) {
         return this.withLock(async () => {
             const db = this.getConnection();
             const targetPath = this.normalizeFilePath(path.resolve(filePath));
@@ -1360,6 +1360,10 @@ export class LibraryDB {
                 const previous = db.prepare('SELECT * FROM files WHERE path = ?').get(targetPath);
                 const result = db.prepare('UPDATE files SET genre = ?, tags = ?, mtime = ?, size = ? WHERE path = ?')
                     .run(genre, tags, mtime, size, targetPath);
+                const columns = { Volume: 'volume', Number: 'number', Count: 'volume_count' };
+                for (const [field, column] of Object.entries(columns)) {
+                    if (Object.hasOwn(numbers, field)) db.prepare(`UPDATE files SET ${column} = ? WHERE path = ?`).run(numbers[field], targetPath);
+                }
                 recordReadingFileChange(db, previous, db.prepare('SELECT * FROM files WHERE path = ?').get(targetPath));
                 return { changes: result.changes };
             })();

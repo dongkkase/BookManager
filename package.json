@@ -112,7 +112,8 @@
         "to": "src/metadata",
         "filter": [
           "metadataTypes.js",
-          "comicInfoPolicy.js"
+          "comicInfoPolicy.js",
+          "comicTagValues.js"
         ]
       },
       {

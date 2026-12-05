@@ -134,10 +134,10 @@ export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }
         );
     }
 
-    if (activeToolId === 'comic-tag-cleanup') {
+    if (activeToolId === 'comic-tag-cleanup' || activeToolId === 'comic-tag-add') {
         return (
             <Suspense fallback={<div className="file-tools-loading">{t('tools.loading')}</div>}>
-                <ComicTagCleanupTool config={config} onBack={handleBack} openRequest={openRequest} registerBeforeLeave={registerBeforeLeave} />
+                <ComicTagCleanupTool key={activeToolId} mode={activeToolId === 'comic-tag-add' ? 'add' : 'remove'} config={config} onBack={handleBack} openRequest={openRequest} registerBeforeLeave={registerBeforeLeave} />
             </Suspense>
         );
     }

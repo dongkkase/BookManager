@@ -78,6 +78,12 @@ function compressionText(state, en) {
     return `${(state.compressedBytes / state.uncompressedBytes * 100).toFixed(2)}%`;
 }
 
+function imageQualityText(value, en) {
+    return Number.isFinite(value) && value >= 1 && value <= 100
+        ? `${value}%`
+        : (en ? 'unavailable' : '확인 불가');
+}
+
 function exifRemovalText(result = {}, en) {
     const removed = Number.isInteger(result.removedCount) && result.removedCount >= 0 ? result.removedCount : null;
     const remaining = Number.isInteger(result.remainingCount) && result.remainingCount >= 0 ? result.remainingCount : null;
@@ -183,6 +189,7 @@ function formatCompactOperationLog(record, en, names, statuses) {
         lines.push(`- ${en ? 'Compression ratio' : '압축률'}: ${oldRatio} → ${newRatio}`);
     }
     if (record.operation === 'renamer') {
+        lines.push(`- ${en ? 'Image compression quality setting' : '이미지 압축 품질 설정'}: ${imageQualityText(record.imageQuality, en)}`);
         lines.push(`- ${en ? 'EXIF removal' : 'EXIF 제거'}: ${exifRemovalText(record.exifRemoval, en)}`);
     }
     if (status !== 'success' && record.message) {
@@ -243,6 +250,7 @@ export function formatFileOperationLog(record, options = {}) {
             field(lines, en ? 'Compression ratio (before → after)' : '압축률 (변경 전 → 후)',
                 `${compressionText(before, en)} → ${compressionText(after, en)}`, en);
         }
+        field(lines, en ? 'Image compression quality setting' : '이미지 압축 품질 설정', imageQualityText(record.imageQuality, en), en);
         field(lines, en ? 'EXIF removal' : 'EXIF 제거', exifRemovalText(record.exifRemoval, en), en);
     }
     if (record.message) field(lines, en ? 'Message' : '안내', record.message, en);

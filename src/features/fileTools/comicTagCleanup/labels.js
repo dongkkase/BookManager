@@ -1,7 +1,8 @@
 import { getCurrentLanguage } from '../../../utils/i18n.js';
+import { additionLabels } from './additionLabels.js';
 
 const messages = {
-    title: ['장르·태그 정리', 'Genre and tag cleanup', 'ジャンル・タグの整理'],
+    title: ['장르/태그 일괄 제거', 'Batch remove genres/tags', 'ジャンル・タグの一括削除'],
     description: ['선택한 폴더와 CBZ를 검사하고 삭제할 장르와 태그를 선택하세요.', 'Inspect selected folders and CBZ files and choose genres and tags to remove.', '選択したフォルダとCBZを検査し、削除するジャンルとタグを選択します。'],
     back: ['파일 도구', 'File tools', 'ファイルツール'],
     libraries: ['검사할 라이브러리', 'Libraries to inspect', '検査するライブラリ'],
@@ -31,7 +32,7 @@ const messages = {
     noBackup: ['원본 백업 없음', 'No original backup', '元ファイルのバックアップなし'],
     noBackupHint: ["백업을 남기지 않습니다. 저장 완료 후 원본 복원 기능은 제공하지 않습니다. 새 메타데이터와 작은 준비 파일을 저장할 여유 공간은 필요합니다.", "No backup is kept. This tool cannot undo a completed save. Free space is required for the new metadata and a small preparation file.", "バックアップは残しません。保存完了後に元へ戻す機能はありません。新しいメタデータと小さな準備ファイルの空き容量は必要です。"],
     spaceWithoutBackup: ["백업 용량 없음 · 파일에 추가될 총용량 약 {growth} · 파일별 준비 공간 최대 약 {temporary} + 여유 공간", "No backup space · Total added to files: about {growth} · Per-file preparation space: up to about {temporary}, plus headroom", "バックアップ容量なし・ファイルへの追加容量合計：約{growth}・ファイルごとの準備領域：最大約{temporary}＋余裕容量"],
-    applyWithoutBackup: ['백업 없이 최적화 실행', 'Run cleanup without backup', 'バックアップせずに整理を実行'],
+    applyWithoutBackup: ['백업 없이 일괄 제거', 'Remove without backup', 'バックアップなしで一括削除'],
     backupHint: ["원본 전체를 같은 폴더의 bak/tag-cleanup-*에 보관하고 검증한 뒤 메타데이터를 추가합니다. 백업은 자동 삭제하지 않습니다.", "Full originals are kept in bak/tag-cleanup-* beside each book and verified before appending metadata. Backups are not deleted automatically.", "元ファイル全体を同じフォルダのbak/tag-cleanup-*に保存・検証してからメタデータを追記します。バックアップは自動削除しません。"],
     summary: ['검사 {scanned}개 · 메타데이터 {files}개 · XML 없음 {missing}개 · 제외/오류 {issues}개', '{scanned} inspected · {files} with metadata · {missing} without XML · {issues} excluded/errors', '検査{scanned}件・メタデータ{files}件・XMLなし{missing}件・除外/エラー{issues}件'],
     choose: ['삭제할 항목 선택', 'Choose items to remove', '削除する項目を選択'],
@@ -56,11 +57,11 @@ const messages = {
     before: ['변경 전', 'Before', '変更前'],
     after: ['변경 후', 'After', '変更後'],
     removed: ['없음', 'Empty', 'なし'],
-    apply: ['백업 후 최적화 실행', 'Back up and run cleanup', 'バックアップして整理を実行'],
+    apply: ['백업 후 일괄 제거', 'Back up and remove', 'バックアップして一括削除'],
     cancel: ['작업 중단', 'Cancel', '処理を中止'],
     cancelling: ['중단 요청 중… 원본을 보존하며 현재 단계를 마무리합니다.', 'Cancelling… finishing the current step while preserving originals.', '中止しています…元のファイルを保持して現在の工程を終了します。'],
     scanning: ['검사 중 · {count}개 확인', 'Inspecting · {count} checked', '検査中・{count}件確認'],
-    applying: ['정리 중 · {count} / {total}', 'Cleaning · {count} / {total}', '整理中・{count} / {total}'],
+    applying: ['제거 중 · {count} / {total}', 'Removing · {count} / {total}', '削除中・{count} / {total}'],
     verifySource: ['원본 검사', 'Verifying original', '元ファイルを検証'],
     prepare: ['저장 준비', 'Preparing save', '保存の準備'],
     backup: ['원본 백업', 'Backing up original', '元ファイルをバックアップ'],
@@ -104,18 +105,21 @@ const messages = {
     interrupted: ['작업이 중단되었습니다. 중단된 작업 확인 후 다시 검사하세요.', 'The operation was interrupted. Check interrupted operations before inspecting again.', '処理が中断されました。中断した処理を確認してから再検査してください。'],
     cancelled: ['중단됨 · 원본 유지', 'Cancelled · original preserved', '中止・元のファイルを保持'],
     accessError: ['파일에 접근할 수 없습니다. 사용 중인 프로그램과 폴더 권한을 확인하세요.', 'Cannot access the file. Check other programs using it and folder permissions.', 'ファイルにアクセスできません。使用中のアプリとフォルダ権限を確認してください。'],
+    noChanges: ['변경할 내용이 없습니다.', 'No changes are needed.', '変更する内容はありません。'],
+    invalidPlan: ['입력한 항목을 확인하세요. 장르·태그는 각각 최대 200개, 20,000자까지 입력할 수 있습니다.', 'Check the input. Each genre/tag field allows up to 200 values and 20,000 characters.', '入力を確認してください。ジャンル・タグは各200項目、20,000文字までです。'],
 };
 
-export function cleanupText(language = getCurrentLanguage()) {
+export function cleanupText(language = getCurrentLanguage(), mode = 'remove') {
     const index = language === 'en' ? 1 : language === 'ja' ? 2 : 0;
-    return (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), messages[key]?.[index] || key);
+    return (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+        (mode === 'add' ? additionLabels[key]?.[index] : null) || messages[key]?.[index] || key);
 }
 
 export function cleanupError(code, text, result = {}) {
     const known = { TAG_RESCAN_REQUIRED: 'scanRequired', TAG_INVALID_SCOPE: 'scopeError', TAG_UNSUPPORTED_FILE: 'unsupportedFile', TAG_PREVIEW_REQUIRED: 'previewRequired',
         TAG_BUSY: 'busyError', TAG_UNSAFE_PATH: 'pathError', TAG_VERIFY_FAILED: 'verifyError', TAG_INTERRUPTED: 'interrupted',
         TASK_CANCELLED: 'cancelled', EACCES: 'accessError', EPERM: 'accessError', EBUSY: 'accessError',
-        TAG_RECOVERY_REQUIRED: 'recoveryRequired', TAG_RECOVERY_BUSY: 'recoveryBusy', TAG_SPACE_UNKNOWN: 'spaceUnknown' };
+        TAG_RECOVERY_REQUIRED: 'recoveryRequired', TAG_RECOVERY_BUSY: 'recoveryBusy', TAG_SPACE_UNKNOWN: 'spaceUnknown', TAG_INVALID_PLAN: 'invalidPlan' };
     const key = known[code] || (code === 'SOURCE_CHANGED' ? (result.replacementAttempted || result.committed ? 'changedAfterWrite' : 'changedError') : code === 'ENOSPC' ? 'spaceError'
         : code === 'TAG_INDEX_FAILED' ? 'indexError' : /XML|COMICINFO/.test(code) ? 'xmlError'
             : code?.startsWith('EPUB_') ? 'formatError' : 'genericError');

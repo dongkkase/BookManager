@@ -3921,11 +3921,11 @@ function FolderTab({ config, saveConfig, t, showToast }) {
           detail: { tabId: 'tools', toolId: 'text-cleaner', paths: [target] },
         }));
       }
-    } else if (action === 'send-comic-tag-cleanup') {
+    } else if (action === 'send-comic-tag-cleanup' || action === 'send-comic-tag-add') {
         const paths = resolveComicTagCleanupPaths(menu, selectedEntryObjects);
         if (paths.length) {
             window.dispatchEvent(new CustomEvent('bookmanager:navigate', {
-                detail: { tabId: 'tools', toolId: 'comic-tag-cleanup', paths, source: 'folder', mode: 'append' },
+                detail: { tabId: 'tools', toolId: action === 'send-comic-tag-add' ? 'comic-tag-add' : 'comic-tag-cleanup', paths, source: 'folder', mode: 'append' },
             }));
         }
     } else if (action === 'send-file-epub-optimizer' && isEpubOptimizerPath(menu.file?.full_path || menu.file?.path)) {
@@ -4972,6 +4972,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               <ContextMenuItem onClick={() => handleContextAction('optimize-library')} label={t('menu_optimize_meta')} />
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
+                    <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
               <div className="folder-context-menu-separator" />
               <ContextMenuItem onClick={() => handleContextAction('open-explorer')} icon="folderOpen" label={t('action_open_exp')} />
@@ -5011,6 +5012,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     <ContextMenuItem onClick={() => handleContextAction('edit-cover')} icon="image" label={t('cover_editor_open_tool')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
+                    <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
               <div className="folder-context-menu-separator" />
               <ContextMenuItem onClick={() => handleContextAction('delete-folder')} danger={contextMenu.source === 'list'} label={t(contextMenu.source === 'list' && selectedEntryObjects.length > 1 ? 'action_del_entries' : isFavoritesView && contextMenu.source === 'list' ? 'dlg_del_folder_title' : 'action_del_folder')} shortcut={isFavoritesView && contextMenu.source === 'list' ? '' : 'Del'} />
@@ -5043,6 +5045,12 @@ function FolderTab({ config, saveConfig, t, showToast }) {
                         disabled={!isComicTagCleanupPath(contextMenu.file?.full_path || contextMenu.file?.path)}
                         icon="sliders"
                         label={t('tools.item.comic_tag_cleanup')}
+                    />
+                    <ContextMenuItem
+                        onClick={() => handleContextAction('send-comic-tag-add')}
+                        disabled={!isComicTagCleanupPath(contextMenu.file?.full_path || contextMenu.file?.path)}
+                        icon="plus"
+                        label={t('tools.item.comic_tag_add')}
                     />
                     <ContextMenuItem
                         onClick={() => handleContextAction('send-file-epub-optimizer')}

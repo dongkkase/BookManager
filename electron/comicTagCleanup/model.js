@@ -1,4 +1,6 @@
 export const TAG_FIELDS = ['Genre', 'Tags'];
+export const NUMBER_FIELDS = ['Volume', 'Number', 'Count'];
+export const EDIT_FIELDS = [...TAG_FIELDS, ...NUMBER_FIELDS];
 const tagCollator = new Intl.Collator('ko', { numeric: true });
 
 export function splitTags(value = '') {
@@ -37,20 +39,23 @@ export function summarizeTags(files) {
 }
 
 export function planCleanup(files, selectedIds, options = {}) {
-    const backup = options.backup !== false;
     const selected = new Set(selectedIds);
-    const targets = [];
-    for (const file of files) {
-        const changes = tagChanges(file.fields, selected);
-        if (Object.keys(changes).length) {
-            let xmlBytes = file.xmlLayout?.size ?? 2 * 1024 * 1024;
-            for (const [field, value] of Object.entries(changes)) {
-                const layout = file.xmlLayout?.fields[field];
-                if (layout) xmlBytes += (value ? layout.empty + Buffer.byteLength(value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')) : 0) - layout.before;
-            }
-            targets.push({ ...file, changes, appendBytes: (file.appendOverheadBytes || 0) + xmlBytes });
+    return planTagEdits(files.map(file => ({ ...file, changes: tagChanges(file.fields, selected) })), options);
+}
+
+export function planTagEdits(files, options = {}) {
+    const backup = options.backup !== false;
+    const targets = files.filter(file => Object.keys(file.changes).length).map(file => {
+        let xmlBytes = file.xmlLayout?.size ?? 2 * 1024 * 1024;
+        for (const [field, value] of Object.entries(file.changes)) {
+            const layout = file.xmlLayout?.fields[field];
+            const escapedBytes = Buffer.byteLength(value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+            if (layout) xmlBytes += (value ? layout.empty + escapedBytes : 0) - layout.before;
+            else if (value && file.xmlLayout) xmlBytes += field.length * 2 + 5 + escapedBytes;
         }
-    }
+        xmlBytes += file.xmlLayout?.rootExpansion || 0;
+        return { ...file, appendBytes: (file.appendOverheadBytes || 0) + xmlBytes };
+    });
     return {
         targets,
         count: targets.length,

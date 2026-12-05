@@ -134,7 +134,7 @@ window.testResult = (async () => {
     const shortName = chips()[0].querySelector('.comic-tag-chip-name');
     check(shortName.getBoundingClientRect().height <= parseFloat(getComputedStyle(shortName).lineHeight) + 1, 'Short hashtag names must stay on one line');
     check(button('변경 내용 미리보기').disabled, 'Empty selection must not be previewable');
-    check(!button('백업 후 최적화 실행'), 'Execution must require preview');
+    check(!button('백업 후 일괄 제거'), 'Execution must require preview');
     chips()[0].click(); await frame();
     check(chips()[0].getAttribute('aria-pressed') === 'true', 'Selected chips need an accessible pressed state');
     const typeFilter = document.querySelector('.comic-tag-filters select');
@@ -153,7 +153,7 @@ window.testResult = (async () => {
     await searchFor('');
     check(chips().length === tags.length && chips()[0].getAttribute('aria-pressed') === 'true', 'Clearing filters must restore every hashtag and its selection');
     button('변경 내용 미리보기').click();
-    await until(() => button('백업 후 최적화 실행'), 'Preview missing');
+    await until(() => button('백업 후 일괄 제거'), 'Preview missing');
     check(document.activeElement === document.querySelector('.comic-tag-preview'), 'Preview must move focus to the changes even with many tag chips');
     check(requests.find(r => r.action === 'preview').selectedIds.join(',') === 'genre-ad', 'Field selection leaked to matching tag name');
     check(document.querySelector('.comic-tag-preview').textContent.includes('500.0 GiB'), 'Backup space missing');
@@ -163,7 +163,7 @@ window.testResult = (async () => {
     check(!document.querySelector('.comic-tag-preview'), 'Changing backup choice must invalidate the old preview');
     check(document.querySelector('.comic-tag-backup-warning').textContent.includes('저장 완료 후 원본 복원 기능은 제공하지 않습니다'), 'Disabling backup must explain that the original cannot be restored');
     button('변경 내용 미리보기').click();
-    await until(() => button('백업 없이 최적화 실행'), 'Preview without backup missing');
+    await until(() => button('백업 없이 일괄 제거'), 'Preview without backup missing');
     check(requests.filter(r => r.action === 'preview').at(-1).backup === false, 'Preview must receive the disabled backup choice');
     check(document.querySelector('.comic-tag-preview').textContent.includes('백업 용량 없음')
         && document.querySelector('.comic-tag-preview').textContent.includes('64.0 KiB')
@@ -173,13 +173,13 @@ window.testResult = (async () => {
     backupOption().click(); await frame();
     check(!document.querySelector('.comic-tag-preview'), 'Re-enabling backup must invalidate the old preview');
     check(!document.querySelector('.comic-tag-backup-warning'), 'Re-enabling backup must clear the no-backup warning');
-    button('변경 내용 미리보기').click(); await until(() => button('백업 후 최적화 실행'), 'Restored backup preview missing');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 후 일괄 제거'), 'Restored backup preview missing');
     chips()[1].click(); await frame();
-    check(!button('백업 후 최적화 실행'), 'Changing selection must invalidate preview');
-    button('변경 내용 미리보기').click(); await until(() => button('백업 후 최적화 실행'), 'Second preview missing');
+    check(!button('백업 후 일괄 제거'), 'Changing selection must invalidate preview');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 후 일괄 제거'), 'Second preview missing');
     window.captureReady = true;
     await new Promise(resolve => { window.continueTest = resolve; });
-    button('백업 후 최적화 실행').click(); await until(() => window.finishApply, 'Apply did not start');
+    button('백업 후 일괄 제거').click(); await until(() => window.finishApply, 'Apply did not start');
     check(beforeLeave() === false, 'Tool exit must be blocked while writing');
     check(button('장르·태그 검사').disabled && chips()[0].disabled, 'Editing must be blocked while writing');
     check(backupOption().disabled, 'Backup choice must be locked while writing');
@@ -194,7 +194,7 @@ window.testResult = (async () => {
         { status: 'error', path: '/도서/만화/verification.cbz', code: 'SOURCE_CHANGED', stage: 'verifyOutput', committed: true, replacementAttempted: true, recoveryRequired: true }], remaining: 2397, stopped: true });
     await until(() => document.querySelector('.comic-tag-results'), 'Results missing');
     check(beforeLeave() === true, 'Tool exit must unlock after completion');
-    check(!button('백업 후 최적화 실행') && !chips().length, 'Consumed preview must not be reused');
+    check(!button('백업 후 일괄 제거') && !chips().length, 'Consumed preview must not be reused');
     check(savedEvents.length === 1 && savedEvents[0].paths[0] === '/도서/만화/book.cbz', 'Saved files must invalidate library display');
     check(document.querySelector('.comic-tag-results').textContent.includes('/bak/tag-cleanup-test/'), 'Backup location missing');
     check(document.querySelector('.comic-tag-results').textContent.includes('저장 결과를 확정할 수 없거나 중단된 작업'), 'Uncertain replacement must require recovery');
@@ -204,14 +204,14 @@ window.testResult = (async () => {
     check(savedEvents[0].comicTagCleanup.paths.join(',') === '/도서/만화/book.cbz' && savedEvents[0].comicTagCleanup.tagIds.join(',') === 'genre-ad,tag-ad', 'Only confirmed saves must remove selected tags from loaded metadata');
     button('장르·태그 검사').click(); await until(() => chips().length, 'Second scan failed');
     chips()[0].click(); await frame();
-    button('변경 내용 미리보기').click(); await until(() => button('백업 후 최적화 실행'), 'Recovery preview missing');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 후 일괄 제거'), 'Recovery preview missing');
     button('중단된 작업 확인').click(); await until(() => button('상태 확인·복구 후 재검사 허용'), 'Recovery panel missing');
     check(requests.filter(r => r.action === 'apply').length === 1, 'Recovery listing must not apply changes');
     button('복구 기록 위치 열기').click(); await frame();
     check(opened[0] === '/profile/recovery/record.jsonl', 'Recovery record location missing');
     button('상태 확인·복구 후 재검사 허용').click();
     await until(() => document.body.textContent.includes('확인이 필요한 작업이 없습니다.'), 'Recovery list did not refresh');
-    check(!button('백업 후 최적화 실행') && !chips().length, 'Recovery must invalidate old previews');
+    check(!button('백업 후 일괄 제거') && !chips().length, 'Recovery must invalidate old previews');
     check(requests.find(r => r.action === 'resolveRecovery').recoveryId === 'recovery-1', 'Recovery must send only the selected record ID');
     check(savedEvents.length === 2, 'Recovery must invalidate library display');
     check(requests.filter(r => r.action === 'apply').length === 1, 'Recovery must not reapply cleanup');
@@ -222,12 +222,12 @@ window.testResult = (async () => {
     check(requests.filter(r => r.action === 'scan').at(-1).paths.join(',') === '/도서/만화/선택.cbz', 'Context file must not expand to whole libraries');
     check(!requests.filter(r => r.action === 'scan').at(-1).roots, 'Context scope must use explicit paths');
     chips()[0].click(); await frame();
-    button('변경 내용 미리보기').click(); await until(() => button('백업 후 최적화 실행'), 'Context preview missing');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 후 일괄 제거'), 'Context preview missing');
     const beforeQueue = scanCount();
     window.holdNextScan = true;
     window.deliverPaths(['/도서/만화/새 폴더', '/도서/만화/선택.cbz']);
     await until(() => window.releaseScan, 'Additional scan did not start');
-    check(!button('백업 후 최적화 실행'), 'Adding paths must invalidate an existing preview');
+    check(!button('백업 후 일괄 제거'), 'Adding paths must invalidate an existing preview');
     window.deliverPaths(['/도서/만화/대기.cbz']); await frame(); await frame();
     check(scanCount() === beforeQueue + 1, 'Busy scanner must queue context additions');
     window.releaseScan();
@@ -253,9 +253,9 @@ window.testResult = (async () => {
     check(matched.length === 1 && matched[0].textContent.includes('검사할 폴더 0999'), 'Target search must include paths outside the current page');
     check(requests.filter(r => r.action === 'scan').at(-1).paths.length === 1000 && scanCount() === beforeMany + 1, 'Search and collapse must not change the inspection scope or trigger a scan');
     chips()[0].click(); await frame();
-    button('변경 내용 미리보기').click(); await until(() => button('백업 후 최적화 실행'), 'Large-list preview missing');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 후 일괄 제거'), 'Large-list preview missing');
     matched[0].querySelector('button').click(); await frame();
-    check(!button('백업 후 최적화 실행') && !chips().length && button('추가한 폴더·파일 999개'), 'Removing a filtered target must invalidate the old preview and remove only that target');
+    check(!button('백업 후 일괄 제거') && !chips().length && button('추가한 폴더·파일 999개'), 'Removing a filtered target must invalidate the old preview and remove only that target');
     button('추가 목록 비우기').click(); await frame();
     check(!chips().length && button('장르·태그 검사').disabled, 'Clearing paths must not fall back to whole libraries');
     button('검사할 라이브러리').click(); await frame();
@@ -263,9 +263,9 @@ window.testResult = (async () => {
     check(requests.filter(r => r.action === 'apply').length === 1, 'Context additions must never apply changes automatically');
     button('장르·태그 검사').click(); await until(() => chips().length, 'Final scan failed');
     chips()[0].click(); backupOption().click(); await frame();
-    button('변경 내용 미리보기').click(); await until(() => button('백업 없이 최적화 실행'), 'Final preview without backup missing');
+    button('변경 내용 미리보기').click(); await until(() => button('백업 없이 일괄 제거'), 'Final preview without backup missing');
     window.finishApply = null;
-    button('백업 없이 최적화 실행').click(); await until(() => window.finishApply, 'Apply without backup did not start');
+    button('백업 없이 일괄 제거').click(); await until(() => window.finishApply, 'Apply without backup did not start');
     check(backupOption().disabled, 'Disabled backup must remain locked while writing');
     window.finishApply({ results: [{ status: 'saved', path: '/도서/만화/book.cbz', backup: false }], remaining: 1, cancelled: true });
     await until(() => document.querySelector('.comic-tag-results'), 'Results without backup missing');
