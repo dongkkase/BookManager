@@ -1517,6 +1517,8 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     const detailSelectedFile = isDashboard ? null : isCatalogView
         ? (authorBookFile ? mapViewerStatus(authorBookFile, authorBookFile.readingState) : null)
         : activeSelectedFile?.collectionId ? null : activeSelectedFile || null;
+    const showDetailPanel = Boolean(detailSelectedFile)
+        || (!isCatalogView && readingListKind !== 'collections' && filteredFileData.length > 0);
     useEffect(() => {
         if (authorBookError) showToast?.(t('reading_lists.book_details_failed'));
     }, [authorBookError, showToast, t]);
@@ -1759,11 +1761,11 @@ function FolderTab({ config, saveConfig, t, showToast }) {
   }, [groupKey, itemScales, saveConfigWithNotice, sortKey, sortOrder, viewMode]);
 
   useEffect(() => {
-    if (!detailSelectedFile || initializedDetailHeightRef.current) return;
+    if (!showDetailPanel || initializedDetailHeightRef.current) return;
     const rightHeight = rightPanelRef.current?.clientHeight || 700;
     setDetailPanelHeight(resolveDetailHeight(undefined, rightHeight));
     initializedDetailHeightRef.current = true;
-  }, [detailSelectedFile]);
+  }, [showDetailPanel]);
 
   const updateRightPanelWidth = useCallback(() => {
     const panel = rightPanelRef.current;
@@ -4800,7 +4802,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
              )}
           </div>
           
-          {detailSelectedFile && (
+          {showDetailPanel && (
             <>
               <div className={`folder-detail-resizer-row ${isDetailPanelCollapsed ? 'is-collapsed' : 'is-expanded'}${isDetailPanelRight ? ' is-right' : ''}`}>
                 <div

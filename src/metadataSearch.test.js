@@ -19,7 +19,7 @@ const unifiedOptions = {
     apiKeys: {},
 };
 const allKeys = { yes24: 'yes24-key', aladin: 'aladin-key', google: 'google-key', vine: 'vine-key', hardcover: 'hardcover-token' };
-const keylessBookSources = ['리디북스', '문피아', 'Amazon', 'Goodreads', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB'];
+const keylessBookSources = ['리디북스', '문피아', 'Amazon', 'MangaBaka', 'Goodreads', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB'];
 const deferred = () => {
     let resolve;
     const promise = new Promise(settle => { resolve = settle; });
@@ -78,7 +78,7 @@ test('registered keys enable their providers and comic search includes Anilist i
         calls.push(request.apiSource);
         return { success: true, results: [] };
     });
-    assert.deepEqual(calls, ['리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'Vine', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
+    assert.deepEqual(calls, ['리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'MangaBaka', 'Vine', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
 });
 
 test('search requests run at most three at a time and collect responses in provider order', async () => {

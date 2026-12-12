@@ -42,6 +42,7 @@ import { readTelemetryAppVersion, readTelemetryServiceConfig } from './observabi
 import { setupTelemetryIPC } from './observabilityIpc.js';
 import { startupPresentation } from './startupPresentation.js';
 import { installMacCursorCompat } from './macCursorCompat.js';
+import { createPortableRuntimeCleanup } from './portableRuntimeCleanup.js';
 
 installConsolePipeGuard();
 
@@ -65,6 +66,7 @@ let mainWindowReady = false;
 let showMainWindowInactiveForInitialFile = false;
 let isDrainingOpenFiles = false;
 const pendingOpenFiles = [];
+const cleanupPortableRuntimes = createPortableRuntimeCleanup({ isPackaged: app.isPackaged });
 
 // 개발 모드 여부
 const isDev = process.argv.includes('--dev');
@@ -550,6 +552,7 @@ function createMainWindow(config) {
                     readyWindow.show();
                 }
             }
+            void cleanupPortableRuntimes();
         },
     });
     mainWindowReady = true;

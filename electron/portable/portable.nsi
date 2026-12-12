@@ -405,7 +405,6 @@ Section
     StrCpy $StageDir ""
 
     runtime_ready:
-    Call ReleaseRuntimeLock
     StrCpy $INSTDIR $RuntimeDir
     SetOutPath $EXEDIR
     StrCpy $SplashStage 2
@@ -421,6 +420,8 @@ Section
     StrCmp $0 "ok" 0 startup_launch_error
     Call DecodeChildProcessHandle
     launch_started:
+    ; Cleanup must not remove a validated runtime before its process owns the executable.
+    Call ReleaseRuntimeLock
     StrCpy $SplashStage 3
     Call UpdateSplashProgress
     StrCpy $WaitTicks 0

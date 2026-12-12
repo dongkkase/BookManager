@@ -10,6 +10,7 @@ import {
     previewRename,
     regexPatternToNormal,
     regexReplacementToNormal,
+    renameFileFolderName,
     resolveRenamePreviewConflicts,
 } from './multiRenamePolicy.js';
 
@@ -154,10 +155,96 @@ test('기존 형식이 비어 있으면 새 형식의 변수는 원래 확장자
     ).newName, 'New Book 01.cbz');
 });
 
-test('폴더명 모드는 Python처럼 새 형식 패턴만 변경한다', () => {
+test('폴더명 모드는 기존 변수를 유지하며 없는 변수를 만들지 않는다', () => {
     assert.equal(folderNameRenamePattern('Book %1.cbz', 'Series', false), 'Series %1.cbz');
     assert.equal(folderNameRenamePattern('Book \\1.cbz', 'Series', true), 'Series \\1.cbz');
-    assert.equal(folderNameRenamePattern('Book', 'Series', false), 'Series %1');
+    assert.equal(folderNameRenamePattern('Book', 'Series', false), 'Series');
+    assert.equal(folderNameRenamePattern('Book.cbz', 'Series', true), 'Series.cbz');
+});
+
+test('폴더 탭의 단일 파일은 폴더명으로 바꿀 때 기존 번호와 확장자를 유지한다', () => {
+    for (const normalization of ['NFC', 'NFD']) {
+        const name = '쵸비츠 8권.cbz'.normalize(normalization);
+        const folderName = '쵸비츠'.normalize(normalization);
+        const file = { name, full_path: `/books/${folderName}/${name}` };
+        const inferred = inferRenamePattern([name]);
+        for (const regexMode of [false, true]) {
+            const oldPattern = regexMode ? normalPatternToRegex(inferred.oldPattern).source : inferred.oldPattern;
+            const newPattern = folderNameRenamePattern(inferred.newPattern, renameFileFolderName(file), regexMode);
+            const row = previewRename(file, { oldPattern, newPattern, regexMode });
+            assert.equal(newPattern, name);
+            assert.equal(row.newName, name);
+            assert.equal(row.status, 'ok');
+            assert.deepEqual(buildRenameMap([row]), {});
+            assert.equal(row.displayPath, file.full_path);
+        }
+    }
+});
+
+test('단일 파일의 제목만 폴더명으로 바꾸고 번호·권·화와 확장자는 보존한다', () => {
+    for (const normalization of ['NFC', 'NFD']) {
+        for (const suffix of ['8권', '0005-04화', '01', '1.5권', '01~03권']) {
+            const file = {
+                name: `20세기 다른 제목 ${suffix}.cbz`.normalize(normalization),
+                path: `/books/쵸비츠/20세기 다른 제목 ${suffix}.cbz`.normalize(normalization),
+            };
+            const inferred = inferRenamePattern([file.name]);
+            const newPattern = folderNameRenamePattern(inferred.newPattern, renameFileFolderName(file));
+            const row = previewRename(file, { ...inferred, newPattern });
+            const targetName = `쵸비츠 ${suffix}.cbz`.normalize(normalization);
+            assert.equal(row.newName, targetName);
+            assert.deepEqual(buildRenameMap([row]), { [file.path]: `/books/쵸비츠/${targetName}`.normalize(normalization) });
+        }
+    }
+    assert.equal(folderNameRenamePattern('1984.cbz', '1984'), '1984.cbz');
+});
+
+test('이미 저장 폴더명이 접두사인 이름은 변수와 확장자를 그대로 유지한다', () => {
+    const names = ['귀령 0005-04화.cbz', '귀령 0006-05화.cbz'];
+    const inferred = inferRenamePattern(names);
+    const newPattern = folderNameRenamePattern(inferred.newPattern, '귀령');
+    assert.equal(newPattern, '귀령 %1-%2화.cbz');
+    for (const name of names) {
+        assert.equal(previewRename({ name, path: `/books/${name}` }, { ...inferred, newPattern }).newName, name);
+    }
+});
+
+test('압축 구조 정리의 가상 경로 대신 전달된 저장 폴더명으로 새 이름을 만든다', () => {
+    const sourcePath = 'C:\\Users\\reader\\Downloads\\원본 압축파일 01-96.zip';
+    const file = {
+        name: '0001 - 프롤로그.cbz',
+        path: `organizer://${encodeURIComponent(sourcePath)}/volume__0001 - 프롤로그.cbz`,
+        renameFolderName: '완료 저장 작품명',
+        displayPath: 'D:\\완료\\완료 저장 작품명\\0001 - 프롤로그.cbz',
+    };
+    const folderName = renameFileFolderName(file);
+    assert.equal(folderName, '완료 저장 작품명');
+    const newPattern = folderNameRenamePattern('%1 - %2.cbz', folderName);
+    assert.equal(newPattern, '완료 저장 작품명 %1 - %2.cbz');
+    const row = previewRename(file, { oldPattern: '%1 - %2.cbz', newPattern });
+    assert.equal(row.newName, '완료 저장 작품명 0001 - 프롤로그.cbz');
+    assert.equal(row.status, 'ok');
+    assert.equal(row.path, file.path);
+    assert.equal(row.displayPath, file.displayPath);
+    assert.equal(Object.keys(buildRenameMap([row]))[0], file.path);
+});
+
+test('서로 다른 압축 파일 항목도 완료 저장 경로가 같으면 이름 충돌을 확인한다', async () => {
+    const rows = ['첫 번째.zip', '두 번째.zip'].map((archive, index) => previewRename({
+        path: `organizer://${encodeURIComponent(archive)}/volume__${index}.cbz`,
+        name: `${index}.cbz`,
+        displayPath: `/완료/귀령/${index}.cbz`,
+    }, { oldPattern: '%1.cbz', newPattern: '귀령 01.cbz' }));
+    const resolved = await resolveRenamePreviewConflicts(rows, async () => false);
+    assert.deepEqual(resolved.map(row => row.status), ['ok', 'conflict']);
+    assert.deepEqual(resolved.map(row => row.targetDisplayPath), ['/완료/귀령/귀령 01.cbz', '/완료/귀령/귀령 01.cbz']);
+});
+
+test('일반 파일은 실제 부모 폴더명을 그대로 사용하고 빈 명시적 폴더명은 경로로 대체하지 않는다', () => {
+    assert.equal(renameFileFolderName({ path: 'C:\\Books\\한국어 작품\\01.cbz' }), '한국어 작품');
+    assert.equal(renameFileFolderName({ full_path: '/books/100% 원본%20제목/01.cbz', path: '/other/01.cbz' }), '100% 원본%20제목');
+    assert.equal(renameFileFolderName({ path: 'organizer://C%3A%5CBooks/volume', renameFolderName: '' }), '');
+    assert.equal(renameFileFolderName(undefined), '');
 });
 
 test('금지 문자는 사용 불가 상태로 표시한다', () => {

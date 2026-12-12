@@ -18,6 +18,7 @@ function fixture(initialReducedMotion = false) {
         createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.length === 1 ? children[0] : children } }),
         memo: component => component,
         useCallback: callback => callback,
+        useMemo: factory => factory(),
         useState(initial) {
             const index = cursor++;
             slots[index] ??= { value: typeof initial === 'function' ? initial() : initial };
@@ -30,6 +31,7 @@ function fixture(initialReducedMotion = false) {
     const module = { exports: {} };
     new Function('module', 'exports', 'require', compiled)(module, module.exports, name => {
         if (name === 'react') return react;
+        if (name === './detailPanelCommon') return { DetailCoverPreviewContext: { Provider: 'provider' } };
         if (name === '../../hooks/useReducedMotion') return { useReducedMotion: () => reducedMotion };
         if (name === '../../metadata/metadataTypes') return { resolveBookType: () => 'comic' };
         return {};
@@ -38,7 +40,9 @@ function fixture(initialReducedMotion = false) {
         for (let pass = 0; pass < 10; pass += 1) {
             cursor = 0;
             dirty = false;
-            tree = module.exports.DetailPanel({ selectedFile });
+            const panel = module.exports.DetailPanel({ selectedFile });
+            const transition = panel.type(panel.props);
+            tree = transition.props.children[0];
             if (!dirty) return tree.props.children;
         }
         assert.fail('Detail panel state did not settle');

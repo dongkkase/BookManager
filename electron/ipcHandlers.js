@@ -82,6 +82,7 @@ import {
 } from './libraryDialog.js';
 import { normalizeExternalUrl } from './externalUrlPolicy.js';
 import { openExternalUrl } from './externalUrlOpener.js';
+import { openEverythingSearch } from './everythingSearch.js';
 import { relaunchApp } from './appRelaunch.js';
 import { installAppUpdate } from './updateInstaller.js';
 import {
@@ -99,6 +100,7 @@ import { additionalMetadataErrorMessage, createAdditionalMetadataContext, search
 import { isMetadataApiSourceEnabled } from './metadataProviderSettings.js';
 import { detectImageMimeType } from './imageMagic.js';
 import { encodeTextCover } from './textCoverEncoder.js';
+import { encodeLibraryThumbnail } from './thumbnailEncoder.js';
 import { LibraryDB } from './database/library_db.js';
 import {
   LibrarySearchService,
@@ -1351,6 +1353,7 @@ function normalizeApiSource(apiName = '') {
     const additionalAliases = {
         goodreads: 'Goodreads', hardcover: 'Hardcover', openlibrary: 'Open Library',
         itunes: 'iTunes', kobo: 'Kobo', lubimyczytac: 'LubimyCzytac', ranobedb: 'RanobeDB',
+        mangabaka: 'MangaBaka',
         audible: 'Audible', audnexus: 'AudNexus', librofm: 'Libro.fm',
     };
     const additionalName = name.replace(/[\s._-]+/g, '');
@@ -1385,6 +1388,7 @@ function mangaValueForBookType(bookType = 'comic') {
 }
 
 function isMetadataApiAllowedForBookType(apiName = '', bookType = 'comic') {
+    if (apiName === 'MangaBaka') return bookType !== 'audio';
     if (['Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB'].includes(apiName)) return true;
     if (['Audible', 'AudNexus', 'Libro.fm'].includes(apiName)) return bookType === 'audio';
   const allowed = bookType === 'book' || bookType === 'pdf' || bookType === 'audio'
@@ -2155,8 +2159,6 @@ const LIBRARY_SCAN_NAME_COLLATOR = new Intl.Collator('ko', { numeric: true });
 const CPU_COUNT = os.cpus()?.length || 1;
 const DEFAULT_LIBRARY_METADATA_CONCURRENCY = Math.max(1, Math.min(Math.ceil(CPU_COUNT * 0.75), CPU_COUNT));
 const MAX_LIBRARY_METADATA_CONCURRENCY = Math.max(8, Math.min(32, Math.max(1, CPU_COUNT - 1)));
-const THUMBNAIL_TARGET_WIDTH = 500;
-const THUMBNAIL_WEBP_QUALITY = 82;
 const JPEG2000_THUMBNAIL_EXTENSIONS = new Set(['.jp2', '.jpx', '.j2k', '.jpf']);
 const JPEG_THUMBNAIL_EXTENSIONS = new Set(['.jpg', '.jpeg']);
 const imageDataUrlCache = new BoundedMemoryCache({ maxEntries: 300, maxBytes: 32 * 1024 * 1024 });
@@ -3248,94 +3250,11 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
         console.warn(`[Thumbnail] PDF JPEG transform failed; using original image: ${error.message}`);
       }
     }
-    const directCwebpExts = new Set(['.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff']);
-    if (cwebpExe && directCwebpExts.has(sourceExt)) {
-      const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'bookmanager-thumbnail-'));
-      const inputPath = path.join(tempDir, `input${sourceExt}`);
-      const outputPath = path.join(tempDir, 'output.webp');
-      try {
-        await fs.promises.writeFile(inputPath, imageBuffer);
-        await execFileAsync(cwebpExe, [
-          inputPath,
-          '-resize',
-          String(THUMBNAIL_TARGET_WIDTH),
-          '0',
-          '-q',
-          String(THUMBNAIL_WEBP_QUALITY),
-          '-metadata',
-          'none',
-          '-mt',
-          '-quiet',
-          '-o',
-          outputPath,
-        ], {
-          windowsHide: true,
-          maxBuffer: 2 * 1024 * 1024,
-        });
-        return {
-          buffer: await fs.promises.readFile(outputPath),
-          extension: '.webp',
-        };
-      } catch (error) {
-        console.warn(`[Thumbnail] direct cwebp failed; using fallback: ${error.message}`);
-      } finally {
-        await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-      }
-    }
-
-    const image = nativeImage.createFromBuffer(imageBuffer);
-    if (image.isEmpty()) return null;
-    const size = image.getSize();
-    if (!size.width || !size.height) return null;
-    const targetHeight = Math.max(1, Math.round(size.height * (THUMBNAIL_TARGET_WIDTH / size.width)));
-    const thumbnail = image.resize({
-      width: THUMBNAIL_TARGET_WIDTH,
-      height: targetHeight,
-      quality: 'best',
+    return encodeLibraryThumbnail(imageBuffer, {
+        imageName: `input${sourceExt}`,
+        cwebpExe,
+        nativeImage,
     });
-    const pngBuffer = thumbnail.toPNG();
-    if (!cwebpExe) {
-      console.warn('[Thumbnail] cwebp executable not found; saving PNG fallback.');
-      return {
-        buffer: pngBuffer,
-        extension: '.png',
-      };
-    }
-
-    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'bookmanager-thumbnail-'));
-    const inputPath = path.join(tempDir, 'input.png');
-    const outputPath = path.join(tempDir, 'output.webp');
-    try {
-      await fs.promises.writeFile(inputPath, pngBuffer);
-      try {
-        await execFileAsync(cwebpExe, [
-          inputPath,
-          '-q',
-          String(THUMBNAIL_WEBP_QUALITY),
-          '-metadata',
-          'none',
-          '-mt',
-          '-quiet',
-          '-o',
-          outputPath,
-        ], {
-          windowsHide: true,
-          maxBuffer: 2 * 1024 * 1024,
-        });
-        return {
-          buffer: await fs.promises.readFile(outputPath),
-          extension: '.webp',
-        };
-      } catch (error) {
-        console.warn(`[Thumbnail] cwebp failed; saving PNG fallback: ${error.message}`);
-        return {
-          buffer: pngBuffer,
-          extension: '.png',
-        };
-      }
-    } finally {
-      await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-    }
   };
   const optimizeMetadataForPaths = async (folder, filePaths, options = {}, event) => {
     const {
@@ -3919,7 +3838,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       page,
     });
     const apiCacheDb = openApiCacheDbSafe();
-    const additionalProvider = ['Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB', 'Audible', 'AudNexus', 'Libro.fm'].includes(apiName);
+    const additionalProvider = ['Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB', 'MangaBaka', 'Audible', 'AudNexus', 'Libro.fm'].includes(apiName);
     const providerContext = additionalProvider ? createAdditionalMetadataContext(apiName, config, apiKeys) : null;
     if (providerContext?.errorCode) {
         if (apiCacheDb) apiCacheDb.close();
@@ -5974,6 +5893,10 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
     await openExternalUrl(safeUrl, options, { app, shell });
     return true;
   });
+
+    ipcMain.handle('app:searchEverything', async (_event, query) => {
+        return openEverythingSearch(query, { shell });
+    });
 
   ipcMain.handle('app:relaunch', () => {
     return relaunchApp(app);

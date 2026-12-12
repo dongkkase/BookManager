@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { METADATA_API_SOURCE_NAMES, normalizeMetadataApiEnabled } from '../electron/metadataProviderSettings.js';
+import { METADATA_PROVIDER_GUIDES } from './metadataProviderGuides.js';
+import { translate } from './utils/i18n.js';
 import {
     ALL_METADATA_API_SOURCES,
     UNIFIED_METADATA_API_SOURCE,
@@ -21,6 +23,21 @@ import {
 const additionalBookSources = ['Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB'];
 const additionalKeylessSources = additionalBookSources.filter(source => source !== 'Hardcover');
 const audioOnlySources = ['Audible', 'AudNexus', 'Libro.fm'];
+
+test('MangaBaka는 키 없이 만화·도서·PDF의 검색 소스로 선택하고 비활성화할 수 있다', () => {
+    assert.equal(apiSourceHasRequiredKey('MangaBaka'), true);
+    for (const bookType of ['comic', 'book', 'pdf']) {
+        assert.equal(preferredMetadataApiSource({ [metadataApiPreferenceKey(bookType)]: 'MangaBaka' }, bookType), 'MangaBaka');
+        assert.ok(enabledMetadataApiSourcesForBookType(bookType).some(source => source.value === 'MangaBaka'));
+        assert.ok(!metadataSearchSourcesForBookType(bookType, { MangaBaka: false }).some(source => source.value === 'MangaBaka'));
+    }
+    assert.ok(!metadataApiSourcesForBookType('audio').some(source => source.value === 'MangaBaka'));
+    for (const language of ['ko', 'en', 'ja']) {
+        assert.equal(translate('api_source_mangabaka', language), 'MangaBaka');
+        assert.notEqual(translate('metadata_provider_description_mangabaka', language), 'metadata_provider_description_mangabaka');
+        assert.ok(METADATA_PROVIDER_GUIDES.MangaBaka.text[language]);
+    }
+});
 
 test('모든 검색 소스는 활성화 설정의 등록 목록과 일치한다', () => {
     assert.deepEqual(ALL_METADATA_API_SOURCES.map(source => source.value).sort(), [...METADATA_API_SOURCE_NAMES].sort());
@@ -101,6 +118,7 @@ test('메타데이터 검색 API 목록은 만화책과 EPUB/PDF/오디오북 �
     'YES24',
     'Google Books',
     'Anilist',
+    'MangaBaka',
     'Vine',
     ...additionalBookSources,
   ]);
@@ -110,6 +128,7 @@ test('메타데이터 검색 API 목록은 만화책과 EPUB/PDF/오디오북 �
     'YES24',
     'Google Books',
     'Amazon',
+    'MangaBaka',
     ...additionalBookSources,
   ]);
   assert.deepEqual(metadataApiSourcesForBookType('pdf').map(source => source.value), [
@@ -118,6 +137,7 @@ test('메타데이터 검색 API 목록은 만화책과 EPUB/PDF/오디오북 �
     'YES24',
     'Google Books',
     'Amazon',
+    'MangaBaka',
     ...additionalBookSources,
   ]);
   assert.deepEqual(metadataApiSourcesForBookType('audio').map(source => source.value), [
@@ -206,18 +226,18 @@ test('통합검색은 모든 책 타입에서 선택할 수 있고 실제 API �
 
 test('통합검색 대상은 책 타입과 API 키 등록 여부를 함께 반영한다', () => {
     assert.deepEqual(enabledMetadataApiSourcesForBookType('comic').map(source => source.value), [
-        '리디북스', '문피아', '한국웹툰', 'Anilist', ...additionalKeylessSources,
+        '리디북스', '문피아', '한국웹툰', 'Anilist', 'MangaBaka', ...additionalKeylessSources,
     ]);
     for (const bookType of ['book', 'pdf', 'audio']) {
         assert.deepEqual(enabledMetadataApiSourcesForBookType(bookType).map(source => source.value), [
-            '리디북스', '문피아', 'Amazon', ...additionalKeylessSources,
+            '리디북스', '문피아', 'Amazon', ...(bookType === 'audio' ? [] : ['MangaBaka']), ...additionalKeylessSources,
             ...(bookType === 'audio' ? audioOnlySources : []),
         ]);
     }
     assert.deepEqual(enabledMetadataApiSourcesForBookType('comic', {
         yes24: 'yk_live_test', aladin: ' ', google: 'key', vine: '',
     }).map(source => source.value), [
-        '리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', ...additionalKeylessSources,
+        '리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'MangaBaka', ...additionalKeylessSources,
     ]);
     const apiKeys = { yes24: 'key', aladin: 'key', google: 'key', vine: 'key', hardcover: 'token' };
     for (const bookType of ['comic', 'book', 'pdf', 'audio']) {

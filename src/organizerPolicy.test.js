@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    applyOrganizerFilenameAction,
     assignOrganizerSeriesOutputPaths,
     changeOrganizerUnit,
     filenameOutputPath,
@@ -9,12 +10,98 @@ import {
     organizerExtractedTitleName,
     organizerFolderName,
     organizerOriginalFilenameName,
+    organizerOutputFolderName,
     preserveOrganizerExtractedTitle,
     removeOrganizerItems,
     sanitizeOrganizerName,
     targetExtension,
     titleOutputPath,
 } from './organizerPolicy.js';
+
+test('저장 경로의 마지막 폴더명은 복사와 검색에 사용할 문자를 보존한다', () => {
+    for (const outputPath of ['/export/작품 [특별] #1 & 2/', 'D:\\export\\작품 [특별] #1 & 2\\']) {
+        assert.equal(organizerOutputFolderName(outputPath), '작품 [특별] #1 & 2');
+    }
+    for (const outputPath of ['', '/', 'D:\\', '.', '..', undefined]) {
+        assert.equal(organizerOutputFolderName(outputPath), '');
+    }
+});
+
+test('자동순번은 완료 저장 경로별로 체크된 하위 항목을 화면 순서대로 이어 붙인다', () => {
+    const makeItem = (id, filepath, title, checked, names, out_path = '/export/완료') => ({
+        id, filepath, clean_title: title, checked, out_path,
+        volumes: names.map(new_name => ({ new_name, original_basename: new_name })),
+    });
+    const items = [
+        makeItem('a', '/books/부모/a.zip', '첫 그룹', true, ['기존 09권', '기존 10권']),
+        makeItem('b', '/books/부모/b.cbz', '둘째 그룹', true, ['기존 20권'], '/export/완료/'),
+        makeItem('c', '/books/부모/c.cbz', '첫 그룹', true, ['기존 11권']),
+        makeItem('d', '/books/부모/d.cbz', '첫 그룹', false, ['유지 99권']),
+        makeItem('e', '/other/부모/e.cbz', '다른 폴더', true, ['다른 77권']),
+        makeItem('f', '/books/부모/f.cbz', '다른 저장 경로', true, ['다른 88권'], '/separate/완료'),
+    ];
+    const before = structuredClone(items);
+    for (const [action, suffix] of [
+        ['folder-sequence', ''], ['folder-sequence-chapter', '화'], ['folder-sequence-volume', '권'],
+    ]) {
+        const updated = applyOrganizerFilenameAction(items, action);
+        assert.deepEqual(updated.map(item => item.volumes.map(volume => volume.new_name)), [
+            [`완료 01${suffix}`, `완료 02${suffix}`], [`완료 04${suffix}`], [`완료 03${suffix}`],
+            ['유지 99권'], [`완료 05${suffix}`], [`완료 01${suffix}`],
+        ]);
+        assert.strictEqual(updated[3], items[3]);
+        assert.equal(updated[0].volumes[0].extracted_name, '기존 09권');
+        assert.deepEqual(updated.map(item => item.out_path), items.map(item => item.out_path));
+        assert.deepEqual(items, before);
+    }
+});
+
+test('행 일괄 메뉴는 해당 그룹 전체에 적용하고 기존 이름과 추출 제목을 복원한다', () => {
+    const items = [
+        { id: 'a', filepath: '/books/작품/원본 05권.cbz', clean_title: '작품', out_path: '/saved/출력명', checked: false,
+            volumes: [{ original_basename: 'Root_Files', original_path: 'Root_Files', new_name: '추출 05권' }] },
+        { id: 'b', filepath: '/books/다른/다른.cbz', clean_title: '다른', checked: true,
+            volumes: [{ new_name: '다른 09권' }] },
+    ];
+    const groupId = groupOrganizerItems(items)[0].id;
+    const options = { groupId };
+    const updated = applyOrganizerFilenameAction(items, 'folder-sequence', options);
+    assert.equal(updated[0].volumes[0].new_name, '출력명 01');
+    assert.strictEqual(updated[1], items[1]);
+    for (const [action, expected] of [
+        ['chapter', '출력명 01화'], ['volume', '출력명 01권'], ['original', '원본 05권'],
+        ['folder', '작품 05권'], ['extracted', '추출 05권'],
+    ]) {
+        const result = applyOrganizerFilenameAction(updated, action, options);
+        assert.equal(result[0].volumes[0].new_name, expected);
+        assert.strictEqual(result[1], items[1]);
+    }
+    assert.strictEqual(applyOrganizerFilenameAction(updated, 'original')[0], updated[0]);
+});
+
+test('자동순번은 저장 경로의 대상 개수에 맞춰 자리수를 늘리고 마지막 폴더명을 보존한다', () => {
+    const items = [{
+        filepath: '/books/원본/묶음.zip', out_path: '/destination/(미완)작품 7권', checked: true,
+        volumes: Array.from({ length: 100 }, () => ({ new_name: '기존 이름' })),
+    }];
+    const [updated] = applyOrganizerFilenameAction(items, 'folder-sequence');
+    assert.equal(updated.volumes[0].new_name, '(미완)작품 7권 001');
+    assert.equal(updated.volumes[99].new_name, '(미완)작품 7권 100');
+});
+
+test('자동순번은 저장 경로 비교와 언어별 단위를 따르고 저장 경로가 비어 있으면 이름을 유지한다', () => {
+    const makeItem = (out_path, clean_title) => ({ filepath: `/source/${clean_title}.zip`, out_path, clean_title, checked: true, volumes: [{ new_name: '원본' }] });
+    const windows = [makeItem('D:\\Books\\Series\\', 'A'), makeItem('d:/books/series', 'B')];
+    const updated = applyOrganizerFilenameAction(windows, 'folder-sequence-volume', { platform: 'Win32', language: 'en' });
+    assert.deepEqual(updated.map(item => item.volumes[0].new_name), ['Series v01', 'series v02']);
+    const mac = [makeItem('/books/작품', 'A'), makeItem('/books/작품'.normalize('NFD'), 'B')];
+    const macUpdated = applyOrganizerFilenameAction(mac, 'folder-sequence-chapter', { platform: 'MacIntel', language: 'ja' });
+    assert.deepEqual(macUpdated.map(item => item.volumes[0].new_name.normalize('NFC')), ['작품 01話', '작품 02話']);
+    for (const outPath of ['/', 'D:\\', '', undefined]) {
+        const [root] = applyOrganizerFilenameAction([makeItem(outPath, '')], 'folder-sequence');
+        assert.equal(root.volumes[0].new_name, '원본');
+    }
+});
 
 test('책 제목 출력 경로는 제목 없음 fallback을 사용한다', () => {
     assert.equal(

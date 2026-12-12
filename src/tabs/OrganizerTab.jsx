@@ -13,14 +13,12 @@ import {
   isPlainPrimaryClick,
 } from '../selectionVisualFeedback';
 import {
+    applyOrganizerFilenameAction,
     assignOrganizerSeriesOutputPaths,
-  changeOrganizerUnit,
   defaultOutputPath,
   filenameOutputPath,
     groupOrganizerItems,
-  organizerExtractedTitleName,
-  organizerFolderName,
-  organizerOriginalFilenameName,
+    organizerOutputFolderName,
   preserveOrganizerExtractedTitle,
   removeOrganizerItems,
   sanitizeOrganizerName,
@@ -44,9 +42,13 @@ function organizerVolumeRenameFile(item, volume, config) {
   const name = `${volume.new_name}${extension}`;
   const itemKey = encodeURIComponent(String(item.id || item.filepath || item.name || 'item'));
   const volumeKey = encodeURIComponent(String(volume.id || volume.original_path || volume.new_name || 'volume'));
+    const outputPath = String(item.out_path || '').trim();
+    const separator = outputPath.includes('\\') && !outputPath.includes('/') ? '\\' : '/';
   return {
     path: `organizer://${itemKey}/${volumeKey}__${name}`,
+    displayPath: outputPath ? `${outputPath.replace(/[\\/]+$/, '')}${separator}${name}` : name,
     name,
+    renameFolderName: organizerOutputFolderName(item.out_path),
     itemId: item.id,
     volumeId: volume.id,
     extension,
@@ -89,6 +91,8 @@ function OrganizerTab({ config, t, showToast }) {
   const [showVolumeRenameDialog, setShowVolumeRenameDialog] = useState(false);
   const [openFolderMenuId, setOpenFolderMenuId] = useState('');
   const [openBatchMenuId, setOpenBatchMenuId] = useState('');
+    const [isBatchFolderMenuOpen, setIsBatchFolderMenuOpen] = useState(false);
+    const [isBatchFilenameMenuOpen, setIsBatchFilenameMenuOpen] = useState(false);
   const emptyImage = useMemo(
     () => selectRandomResource(DRAG_DROP_IMAGES),
     [],
@@ -145,16 +149,20 @@ function OrganizerTab({ config, t, showToast }) {
   }, []);
 
   useEffect(() => {
-    if (!openFolderMenuId && !openBatchMenuId) return undefined;
+    if (!openFolderMenuId && !openBatchMenuId && !isBatchFolderMenuOpen && !isBatchFilenameMenuOpen) return undefined;
     const closeRowMenus = event => {
       if (event.target?.closest?.('.org-row-menu-wrap')) return;
       setOpenFolderMenuId('');
       setOpenBatchMenuId('');
+        setIsBatchFolderMenuOpen(false);
+        setIsBatchFilenameMenuOpen(false);
     };
     const closeRowMenusOnEscape = event => {
       if (event.key !== 'Escape') return;
       setOpenFolderMenuId('');
       setOpenBatchMenuId('');
+        setIsBatchFolderMenuOpen(false);
+        setIsBatchFilenameMenuOpen(false);
     };
     document.addEventListener('pointerdown', closeRowMenus);
     document.addEventListener('keydown', closeRowMenusOnEscape);
@@ -162,7 +170,7 @@ function OrganizerTab({ config, t, showToast }) {
       document.removeEventListener('pointerdown', closeRowMenus);
       document.removeEventListener('keydown', closeRowMenusOnEscape);
     };
-  }, [openBatchMenuId, openFolderMenuId]);
+  }, [isBatchFilenameMenuOpen, isBatchFolderMenuOpen, openBatchMenuId, openFolderMenuId]);
 
   const selectedCount = useMemo(() => fileList.filter(item => item.checked).length, [fileList]);
 
@@ -291,6 +299,27 @@ function OrganizerTab({ config, t, showToast }) {
     updateItem(id, item => ({ ...item, out_path: outPath, out_path_user_set: true }));
   };
 
+    const handleCopyOutputFolderName = async outputPath => {
+        const folderName = organizerOutputFolderName(outputPath);
+        if (!folderName) return;
+        try {
+            await navigator.clipboard.writeText(folderName);
+            showToast?.({ key: 'org_folder_name_copied' });
+        } catch {
+            showToast?.({ key: 'org_folder_name_copy_failed' });
+        }
+    };
+
+    const handleSearchOutputFolderName = async outputPath => {
+        const folderName = organizerOutputFolderName(outputPath);
+        if (!folderName) return;
+        try {
+            await window.electronAPI.searchEverything(folderName);
+        } catch {
+            showToast?.({ key: 'org_everything_search_failed' });
+        }
+    };
+
   const handleFolderMenuAction = (item, mode) => {
     setOpenFolderMenuId('');
     updateItem(item.id, source => ({
@@ -303,6 +332,8 @@ function OrganizerTab({ config, t, showToast }) {
   };
 
   const openFolderRowMenu = useCallback((itemId) => {
+    setIsBatchFolderMenuOpen(false);
+    setIsBatchFilenameMenuOpen(false);
     setOpenBatchMenuId('');
     setOpenFolderMenuId(itemId);
   }, []);
@@ -312,6 +343,8 @@ function OrganizerTab({ config, t, showToast }) {
   }, []);
 
   const openBatchRowMenu = useCallback((itemId) => {
+    setIsBatchFolderMenuOpen(false);
+    setIsBatchFilenameMenuOpen(false);
     setOpenFolderMenuId('');
     setOpenBatchMenuId(itemId);
   }, []);
@@ -320,71 +353,76 @@ function OrganizerTab({ config, t, showToast }) {
     setOpenBatchMenuId(current => current === itemId ? '' : current);
   }, []);
 
-  const handleBatchDefault = () => {
-    setFileList(prev => prev.map(item => ({
-      ...item,
-        out_path_user_set: item.checked ? true : item.out_path_user_set,
-      out_path: item.checked ? defaultOutputPath(item.filepath) : item.out_path,
-    })));
-  };
+    const openBatchFolderMenu = () => {
+        if (isWorking || fileList.length === 0) return;
+        setOpenFolderMenuId('');
+        setOpenBatchMenuId('');
+        setIsBatchFilenameMenuOpen(false);
+        setIsBatchFolderMenuOpen(true);
+    };
 
-  const handleBatchTitle = () => {
-    setFileList(prev => {
-        const seriesTitles = new Map(groupOrganizerItems(prev, runtimePlatform).flatMap(group => (
-            group.items.map(item => [item.id, group.seriesTitle])
-        )));
-        return prev.map(item => ({
-            ...item,
-            out_path_user_set: item.checked ? true : item.out_path_user_set,
-            out_path: item.checked ? titleOutputPath(item, seriesTitles.get(item.id)) : item.out_path,
-        }));
-    });
-  };
+    const openBatchFilenameMenu = () => {
+        if (isWorking || fileList.length === 0) return;
+        setOpenFolderMenuId('');
+        setOpenBatchMenuId('');
+        setIsBatchFolderMenuOpen(false);
+        setIsBatchFilenameMenuOpen(true);
+    };
 
-  const handleBatchUnit = (itemId, unit) => {
-    updateItem(itemId, item => ({
-      ...item,
-      volumes: item.volumes.map(volume => {
-        const preserved = preserveOrganizerExtractedTitle(volume);
-        return {
-          ...preserved,
-          new_name: changeOrganizerUnit(
-            preserved.new_name,
-            unit,
+    const handleBatchFolderMenuAction = mode => {
+        setIsBatchFolderMenuOpen(false);
+        setFileList(prev => {
+            const seriesTitles = new Map(groupOrganizerItems(prev, runtimePlatform).flatMap(group => (
+                group.items.map(item => [item.id, group.seriesTitle])
+            )));
+            return prev.map(item => item.checked ? {
+                ...item,
+                out_path_user_set: true,
+                out_path: mode === 'title' ? titleOutputPath(item, seriesTitles.get(item.id))
+                    : mode === 'filename' ? filenameOutputPath(item)
+                        : defaultOutputPath(item.filepath),
+            } : item);
+        });
+    };
+
+    const handleBatchMenuAction = (itemId, action) => {
+        setOpenBatchMenuId('');
+        setIsBatchFilenameMenuOpen(false);
+        setFileList(prev => applyOrganizerFilenameAction(prev, action, {
+            groupId: itemId,
+            platform: runtimePlatform,
             language,
-          ),
-        };
-      }),
-    }));
-  };
+        }));
+    };
 
-  const handleBatchVolumeNames = (itemId, mode) => {
-    updateItem(itemId, item => ({
-      ...item,
-      volumes: item.volumes.map(volume => {
-        const preserved = preserveOrganizerExtractedTitle(volume);
-        const nextName = mode === 'original'
-          ? organizerOriginalFilenameName(preserved, item)
-          : mode === 'folder'
-            ? organizerFolderName(item, preserved)
-            : organizerExtractedTitleName(preserved);
-        return nextName ? { ...preserved, new_name: nextName } : preserved;
-      }),
-    }));
-  };
-
-  const handleBatchMenuAction = (itemId, action) => {
-    setOpenBatchMenuId('');
-    if (action === 'volume') {
-      handleBatchUnit(itemId, 'volume');
-      return;
-    }
-    if (action === 'chapter') {
-      handleBatchUnit(itemId, 'chapter');
-      return;
-    }
-    handleBatchVolumeNames(itemId, action);
-  };
+    const renderBatchFilenameOptions = itemId => (
+        <>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'volume')}>
+                {t('org_batch_volume')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'chapter')}>
+                {t('org_batch_chapter')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'original')}>
+                {t('org_batch_original_name')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'folder')}>
+                {t('org_batch_folder_name')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'extracted')}>
+                {t('org_batch_extracted_title')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'folder-sequence')}>
+                {t('org_batch_folder_sequence')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'folder-sequence-chapter')}>
+                {t('org_batch_folder_sequence_chapter')}
+            </button>
+            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(itemId, 'folder-sequence-volume')}>
+                {t('org_batch_folder_sequence_volume')}
+            </button>
+        </>
+    );
 
   const handleClear = () => {
     setFileList([]);
@@ -783,8 +821,62 @@ function OrganizerTab({ config, t, showToast }) {
         <button className="org-btn" onClick={handleToggleExpandAll} disabled={fileList.length === 0}>
           ↕ {t('org_expand_collapse_all')}
         </button>
-        <button className="org-btn" onClick={handleBatchDefault} disabled={fileList.length === 0}>{t('batch_default')}</button>
-        <button className="org-btn" onClick={handleBatchTitle} disabled={fileList.length === 0}>{t('batch_title')}</button>
+        <div
+            className="org-row-menu-wrap org-batch-folder-menu-wrap"
+            onMouseEnter={openBatchFolderMenu}
+            onMouseLeave={() => setIsBatchFolderMenuOpen(false)}
+            onFocus={openBatchFolderMenu}
+            onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setIsBatchFolderMenuOpen(false);
+            }}
+        >
+            <button
+                type="button"
+                className={`org-btn org-batch-folder-menu-button ${isBatchFolderMenuOpen ? 'active' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={isBatchFolderMenuOpen}
+                disabled={isWorking || fileList.length === 0}
+                onClick={openBatchFolderMenu}
+            >
+                {t('org_batch_folder_menu')} <FaIcon name="angleDown" size={9} />
+            </button>
+            <MenuSurface open={isBatchFolderMenuOpen} className="org-row-menu org-batch-folder-menu" role="menu">
+                {isBatchFolderMenuOpen && <>
+                    <button type="button" role="menuitem" onClick={() => handleBatchFolderMenuAction('default')}>
+                        {t('org_default_path')}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => handleBatchFolderMenuAction('title')}>
+                        {t('org_title_path')}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => handleBatchFolderMenuAction('filename')}>
+                        {t('org_filename_path')}
+                    </button>
+                </>}
+            </MenuSurface>
+        </div>
+        <div
+            className="org-row-menu-wrap org-batch-filename-menu-wrap"
+            onMouseEnter={openBatchFilenameMenu}
+            onMouseLeave={() => setIsBatchFilenameMenuOpen(false)}
+            onFocus={openBatchFilenameMenu}
+            onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setIsBatchFilenameMenuOpen(false);
+            }}
+        >
+            <button
+                type="button"
+                className={`org-btn org-batch-filename-menu-button ${isBatchFilenameMenuOpen ? 'active' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={isBatchFilenameMenuOpen}
+                disabled={isWorking || fileList.length === 0}
+                onClick={openBatchFilenameMenu}
+            >
+                {t('org_batch_filename_menu')} <FaIcon name="angleDown" size={9} />
+            </button>
+            <MenuSurface open={isBatchFilenameMenuOpen} className="org-row-menu org-batch-filename-menu" role="menu">
+                {isBatchFilenameMenuOpen && renderBatchFilenameOptions()}
+            </MenuSurface>
+        </div>
         <button className="org-btn" onClick={() => setShowVolumeRenameDialog(true)} disabled={isWorking || selectedVolumeRows.length === 0}>
           <FaIcon name="fileSignature" /> {t('tf_menu_rename_multi')}
         </button>
@@ -922,25 +1014,35 @@ function OrganizerTab({ config, t, showToast }) {
                           {t('org_batch_menu')} <FaIcon name="angleDown" size={9} />
                         </button>
                           <MenuSurface open={openBatchMenuId === item.id} className="org-row-menu org-batch-menu" role="menu">
-                            {openBatchMenuId === item.id && <>
-                            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(item.id, 'volume')}>
-                              {t('org_batch_volume')}
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(item.id, 'chapter')}>
-                              {t('org_batch_chapter')}
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(item.id, 'original')}>
-                              {t('org_batch_original_name')}
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(item.id, 'folder')}>
-                              {t('org_batch_folder_name')}
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => handleBatchMenuAction(item.id, 'extracted')}>
-                              {t('org_batch_extracted_title')}
-                            </button>
-                            </>}
+                            {openBatchMenuId === item.id && renderBatchFilenameOptions(item.id)}
                           </MenuSurface>
                       </div>
+                        <button
+                            type="button"
+                            className="org-path-action-button org-copy-folder-button"
+                            title={t('org_copy_folder_name')}
+                            aria-label={t('org_copy_folder_name')}
+                            disabled={isWorking || !organizerOutputFolderName(item.out_path)}
+                            onClick={event => {
+                                event.stopPropagation();
+                                handleCopyOutputFolderName(item.out_path);
+                            }}
+                        >
+                            <FaIcon name="copy" size={12} />
+                        </button>
+                        <button
+                            type="button"
+                            className="org-path-action-button org-search-folder-button"
+                            title={t('org_search_folder_everything')}
+                            aria-label={t('org_search_folder_everything')}
+                            disabled={isWorking || !organizerOutputFolderName(item.out_path)}
+                            onClick={event => {
+                                event.stopPropagation();
+                                handleSearchOutputFolderName(item.out_path);
+                            }}
+                        >
+                            <FaIcon name="search" size={12} />
+                        </button>
                     </div>
                     <div className="org-col-count">{item.volumes?.length || 0}</div>
                     <div className="org-col-size">{Number(item.size_mb || 0).toFixed(1)} MB</div>

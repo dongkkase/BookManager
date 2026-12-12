@@ -164,13 +164,11 @@ const DetailPanelLayer = ({ id, outgoing, onExited, children }) => {
     );
 };
 
-const DetailPanel = React.memo((props) => {
+const SelectedDetailPanel = (props) => {
     const reducedMotion = useReducedMotion();
     const isRight = props.position === 'right';
-    const selectedFile = props.selectedFile || null;
-    const selectionKey = selectedFile
-        ? `${selectedFile.isDirectory ? 'directory' : resolveBookType(selectedFile)}:${selectedFile.full_path || selectedFile.path || selectedFile.name}`
-        : 'empty';
+    const { selectedFile } = props;
+    const selectionKey = `${selectedFile.isDirectory ? 'directory' : resolveBookType(selectedFile)}:${selectedFile.full_path || selectedFile.path || selectedFile.name}`;
     const [panels, setPanels] = useState(() => [{ id: 0, selectionKey, selectedFile, onEditRating: props.onEditRating }]);
     const [coverPreview, setCoverPreview] = useState(null);
     const updateCoverPreview = useCallback(preview => {
@@ -206,7 +204,7 @@ const DetailPanel = React.memo((props) => {
                             onEditRating={index === 0 ? props.onEditRating : panel.onEditRating}
                             onOpenFile={isRight ? undefined : props.onOpenFile}
                         />
-                        {isRight && panel.selectedFile && !panel.selectedFile.isDirectory && !panel.selectedFile.collectionId && props.onOpenFile && (
+                        {isRight && !panel.selectedFile.isDirectory && !panel.selectedFile.collectionId && props.onOpenFile && (
                             <div className="detail-panel-footer">
                                 <DetailOpenButton
                                     selectedFile={panel.selectedFile}
@@ -224,6 +222,39 @@ const DetailPanel = React.memo((props) => {
                 <CoverPreviewDialog {...coverPreview} onNavigate={props.onNavigatePreview}
                     t={props.t} onClose={() => setCoverPreview(null)} />
             )}
+        </div>
+    );
+};
+
+const DetailPanel = React.memo((props) => {
+    if (props.selectedFile) return <SelectedDetailPanel {...props} />;
+
+    return (
+        <div className="folder-detail-panel empty">
+            <div className="folder-detail-content detail-skeleton" aria-hidden="true">
+                <div className="detail-cover-frame" />
+                <div className="detail-metadata-section">
+                    <div className="detail-heading">
+                        <span />
+                        <span />
+                        <span />
+                    </div>
+                    <div className="detail-info-card">
+                        <div className="detail-skeleton-fields">
+                            {['66%', '84%', '52%', '73%', '45%', '64%', '55%', '76%'].map(width => (
+                                <span key={width} style={{ width }} />
+                            ))}
+                        </div>
+                        <div className="detail-skeleton-summary">
+                            <span />
+                            <span />
+                            <span />
+                            <span />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <p className="detail-selection-prompt" role="status">{props.t('folder.detail.select_item')}</p>
         </div>
     );
 });

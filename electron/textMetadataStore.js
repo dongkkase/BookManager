@@ -33,7 +33,9 @@ async function textFileIdentity(filePath) {
         const hash = createHash('sha256');
         for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
         const after = await fs.stat(filePath);
-        if (!sameFileState(before, after)) throw new Error('The TXT file changed while its content was being read.');
+        if (!sameFileState(before, after)) {
+            throw Object.assign(new Error('The TXT file changed while its content was being read.'), { code: 'TEXT_FILE_CHANGED' });
+        }
         return { contentHash: hash.digest('hex'), stat: after };
     } finally {
         await handle.close();
@@ -193,7 +195,7 @@ async function saveWithIdentity(filePath, identity, options) {
     try {
         const relatedRecords = await matchingLinkedRecords(libraryDb, identity, filePath, record ?? {}, coverPath);
         if (!sameFileState(identity.stat, await fs.stat(filePath))) {
-            throw new Error('The TXT file changed before its metadata could be saved.');
+            throw Object.assign(new Error('The TXT file changed before its metadata could be saved.'), { code: 'TEXT_FILE_CHANGED' });
         }
         await libraryDb.saveTextMetadataRecord({ ...result, relatedRecords, activitySource: options.activitySource });
     } catch (error) {
@@ -209,7 +211,7 @@ export async function saveTextMetadata(filePath, options = {}) {
     }
     const identity = await textFileIdentity(filePath);
     if (options.expectedContentHash && options.expectedContentHash !== identity.contentHash) {
-        throw new Error('The TXT file content has changed. Reload the file before saving metadata.');
+        throw Object.assign(new Error('The TXT file content has changed. Reload the file before saving metadata.'), { code: 'TEXT_FILE_CHANGED' });
     }
     return saveWithIdentity(filePath, identity, options);
 }

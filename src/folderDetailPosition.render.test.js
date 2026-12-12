@@ -45,13 +45,14 @@ const book = {
     readingState: { status: 'reading', pageIndex: 0, pageCount: 6, scrollPercent: 17 },
 };
 const originalCover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1270" viewBox="0 0 180 254"><rect width="180" height="254" fill="#36536c"/><rect x="24" y="32" width="132" height="190" fill="#d6c79d"/></svg>');
+const folder = { path: '/fixture/series', full_path: '/fixture/series', name: 'series', isDirectory: true };
 const coverRequests = [];
 localStorage.setItem('bookmanager-viewer-bookmarks:' + book.path, JSON.stringify([{ pageIndex: 0 }]));
 window.electronAPI = {
     getRoots: async () => [], getSpecialPaths: async () => ({}),
     getLibraryScanStates: async () => ({}), getReadingStates: async () => [{ ...book.readingState, filePath: book.path }], listRecentReading: async () => [],
-    stat: async filePath => ({ isDirectory: filePath === '/fixture', isFile: filePath === book.path }),
-    readDir: async () => [{ ...book, isFile: true }], scanFolder: async () => [book],
+    stat: async filePath => ({ isDirectory: filePath === '/fixture' || filePath === folder.path, isFile: filePath === book.path }),
+    readDir: async () => [{ ...book, isFile: true }, folder], scanFolder: async () => [book, folder],
     getFilePreview: async () => ({ success: false }),
     loadMetadataCover: async filePath => { coverRequests.push(filePath); return originalCover; },
     readingLists: async () => ({ success: true, collections: [], wishlistCount: 0, recentAddedCount: 0, recentUpdatedCount: 0 }),
@@ -77,11 +78,13 @@ function clickVisibleButton(button) {
 }
 async function mount(config) {
     persisted = config;
+    const previousList = list();
     root.render(<FolderTab key={++mountKey} config={config} t={t} saveConfig={saveConfig} showToast={() => {}} />);
-    await until(() => document.querySelector('tr[data-file-path="' + book.path + '"]')?.textContent.includes(book.title)
+    await until(() => list() !== previousList && list()?.querySelector('tr[data-file-path="' + book.path + '"]')?.textContent.includes(book.title)
         && list()?.getAttribute('aria-busy') === 'false', 'The folder book metadata did not load');
     await frame();
     await frame();
+    check(panel()?.querySelector('.detail-selection-prompt')?.textContent === '폴더나 책을 선택해 주세요.', 'Missing initial selection prompt');
     document.querySelector('tr[data-file-path="' + book.path + '"]').click();
     await until(() => panel()?.textContent.includes(book.title), 'Selecting the actual book did not show its details');
     await until(() => panel()?.querySelector('.detail-cover-progress'), 'Reading progress did not load onto the cover');
@@ -322,6 +325,31 @@ function verifyLayout(position, label) {
     check(content().scrollHeight <= content().clientHeight + 1, label + ': content area overflows vertically');
 }
 const detailSize = position => rect(panel())[position === 'right' ? 'width' : 'height'];
+async function verifySelectionReset(position, preference) {
+    const originalPanel = panel();
+    const size = detailSize(position);
+    const table = list().querySelector('.file-table-container');
+    for (const file of [book, folder]) {
+        const bounds = rect(table);
+        const blank = document.elementFromPoint(bounds.left + 24, bounds.bottom - 30);
+        check(blank === table, position + ': expected blank space below the last row');
+        blank.click();
+        await until(() => !table.querySelector('.selected'), 'Clicking blank space did not clear the selection');
+        check(panel() === originalPanel && near(detailSize(position), size) && !panel().hidden, 'Clearing selection closed or resized details');
+        const prompt = panel().querySelector('[role="status"]');
+        check(prompt?.textContent === t('folder.detail.select_item') && rect(prompt).width > 0, 'Missing selection prompt');
+        check(near(rect(prompt).top + rect(prompt).height / 2, rect(panel()).top + rect(panel()).height / 2), 'Prompt must be centered in the full detail panel');
+        const skeleton = panel().querySelector('.detail-skeleton[aria-hidden="true"]');
+        check(skeleton && getComputedStyle(skeleton).filter === 'blur(10px)', 'Skeleton must match the modal backdrop blur');
+        check(getComputedStyle(prompt).filter === 'none', 'Selection prompt must remain sharp');
+        check(!panel().querySelector('button, img, .detail-panel-layer') && !panel().textContent.includes(file.name), 'Stale details or actions survived deselection');
+        if (file === book && preference === 'reduced') await capture(position + '-empty');
+        const next = file === book ? folder : book;
+        table.querySelector('tr[data-file-path="' + next.path + '"]').click();
+        await until(() => panel().querySelector('.detail-title')?.textContent === (next.title || next.name), 'Reselecting an item did not restore details');
+        check(!panel().querySelector('.detail-skeleton'), 'Selection did not replace the skeleton');
+    }
+}
 async function waitForIntermediateSize(position, expandedSize, label) {
     await until(() => panel().hidden || (detailSize(position) > 2 && detailSize(position) < expandedSize - 2), label + ': no intermediate panel size was rendered');
     check(!panel().hidden && detailSize(position) > 2 && detailSize(position) < expandedSize - 2, label + ': panel skipped the size animation');
@@ -400,6 +428,7 @@ window.runFolderDetailPositionTests = async () => {
         await mount({ libraries: [], folder_view_mode: 'table', folder_last_path: '/fixture', folder_detail_panel_height: 245 });
         await verifyButtons('bottom', preference);
         verifyLayout('bottom', preference + ' default');
+        await verifySelectionReset('bottom', preference);
         const footerHeight = rect(document.querySelector('.right-bottom-bar')).height;
         const panelToggle = toggle();
         const bottomHeight = detailSize('bottom');
@@ -407,15 +436,22 @@ window.runFolderDetailPositionTests = async () => {
         check(toggle() === panelToggle, 'Collapsing bottom details replaced the toggle element');
         check(document.activeElement === toggle(), 'Collapsing bottom details lost keyboard focus');
         await verifyButtons('bottom', preference + ' collapsed');
+        list().querySelector('.file-table-container').click();
+        await until(() => !list().querySelector('.selected'), 'Collapsed panel blocked deselection');
+        check(panel()?.hidden && toggle() === panelToggle, 'Clearing the selection must preserve the collapsed panel');
         const bottomOpeningSize = await expandPanel('bottom', preference, bottomHeight);
         check(toggle() === panelToggle, 'Expanding bottom details replaced the toggle element');
         check(document.activeElement === toggle(), 'Expanding bottom details lost keyboard focus');
+        check(panel().querySelector('.detail-skeleton'), 'Expanding after deselection must show the skeleton');
+        list().querySelector('tr[data-file-path="' + book.path + '"]').click();
+        await until(() => panel().querySelector('.detail-cover-progress'), 'Book details did not return after expanding');
         verifyLayout('bottom', preference + ' expanded');
         if (preference === 'full') await verifyInterruptedDisclosure('bottom', bottomHeight);
         if (preference === 'reduced') await capture('bottom-wide');
         await setPosition('right');
         await verifyButtons('right', preference);
         verifyLayout('right', preference + ' right');
+        await verifySelectionReset('right', preference);
         check(saves.some(patch => patch.folder_detail_panel_position === 'right'), 'Right placement was not saved');
         const originalWidth = rect(panel()).width;
         const listWidth = rect(list()).width;

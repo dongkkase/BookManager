@@ -9,6 +9,7 @@ import {
   previewRename,
   regexPatternToNormal,
   regexReplacementToNormal,
+    renameFileFolderName,
   resolveRenamePreviewConflicts,
 } from '../multiRenamePolicy';
 import '../styles/MultiRenameDialog.css';
@@ -30,9 +31,10 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
       };
     })
   ), [files]);
+    const renameFolderName = renameFileFolderName(renameFiles[0]);
   const renameFilesSignature = useMemo(() => (
     renameFiles
-      .map(file => `${file.full_path || file.path}\u001f${file.name || ''}`)
+        .map(file => [file.full_path || file.path, file.name || '', file.renameFolderName || '', file.displayPath || ''].join('\u001f'))
       .join('\u001e')
   ), [renameFiles]);
   const inferred = useMemo(
@@ -137,20 +139,20 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
       const converted = normalPatternToRegex(oldPattern);
       setOldPattern(converted.source.replace(/^\^|\$$/g, ''));
       setNewPattern(normalReplacementToRegex(newPattern));
+        setPreviousNewPattern(normalReplacementToRegex(previousNewPattern));
     } else {
       setOldPattern(regexPatternToNormal(oldPattern));
       setNewPattern(regexReplacementToNormal(newPattern));
+        setPreviousNewPattern(regexReplacementToNormal(previousNewPattern));
     }
     setRegexMode(checked);
   };
 
   const toggleFolderNameMode = checked => {
     if (checked) {
+        if (!renameFolderName) return;
       setPreviousNewPattern(newPattern);
-      const firstPath = files[0]?.full_path || files[0]?.path || '';
-      const parts = firstPath.split(/[\\/]/);
-      parts.pop();
-      setNewPattern(folderNameRenamePattern(newPattern, parts.pop() || '', regexMode));
+        setNewPattern(folderNameRenamePattern(newPattern, renameFolderName, regexMode));
     } else {
       setNewPattern(previousNewPattern);
     }
@@ -204,7 +206,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
       row.oldName,
       row.newName,
       statusText(row.status),
-      row.path,
+        row.displayPath,
     ][columnIndex]));
     const maxTextWidth = [previewColumnLabels[columnIndex], ...values]
       .reduce((max, value) => Math.max(max, measureColumnTextWidth(value)), 0);
@@ -298,7 +300,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
             <div className="multi-rename-options multi-rename-options-primary">
               <label><input type="checkbox" checked={caseSensitive} onChange={event => setCaseSensitive(event.target.checked)} /> {t('tf_case_sensitive')}</label>
               <label><input type="checkbox" checked={regexMode} onChange={event => toggleRegexMode(event.target.checked)} /> {t('tf_use_regex')}</label>
-              <label><input type="checkbox" checked={folderNameMode} onChange={event => toggleFolderNameMode(event.target.checked)} /> {t('tf_use_folder_name')}</label>
+              <label><input type="checkbox" checked={folderNameMode} disabled={!renameFolderName} onChange={event => toggleFolderNameMode(event.target.checked)} /> {t('tf_use_folder_name')}</label>
               <label>
                 <input type="checkbox" checked={padNumbersEnabled} onChange={event => setPadNumbersEnabled(event.target.checked)} />
                 {t('tf_use_padding')}
@@ -354,7 +356,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
                       {row.newName}
                     </td>
                     <td className="multi-rename-status-column" title={statusText(row.status)}>{statusText(row.status)}</td>
-                    <td title={row.path}>{row.path}</td>
+                    <td title={row.displayPath}>{row.displayPath}</td>
                   </tr>
                 ))}
               </tbody>

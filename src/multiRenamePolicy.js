@@ -223,7 +223,9 @@ export function previewRename(file, options = {}, index = 0) {
         status,
         error,
         path: oldPath,
+        displayPath: file.displayPath || oldPath,
         targetPath: joinSiblingPath(oldPath, newName),
+        targetDisplayPath: joinSiblingPath(file.displayPath || oldPath, newName),
         directory: pathDirname(oldPath),
     };
 }
@@ -234,22 +236,32 @@ export async function resolveRenamePreviewConflicts(rows = [], exists = async ()
     for (const row of rows) {
         let status = row.status;
         if (status === 'ok' && row.targetPath !== row.path) {
-            const normalizedTarget = String(row.targetPath || '').toLowerCase();
+            const normalizedTarget = String(row.targetDisplayPath || row.targetPath || '').toLowerCase();
             if (seen.has(normalizedTarget) || await exists(row.targetPath)) {
                 status = 'conflict';
             }
         }
-        seen.add(String(row.targetPath || '').toLowerCase());
+        seen.add(String(row.targetDisplayPath || row.targetPath || '').toLowerCase());
         resolved.push({ ...row, status });
     }
     return resolved;
+}
+
+export function renameFileFolderName(file) {
+    if (typeof file?.renameFolderName === 'string') return file.renameFolderName;
+    return pathDirname(file?.full_path || file?.path || '').split(/[\\/]/).pop() || '';
 }
 
 export function folderNameRenamePattern(currentPattern = '', folderName = '', regexMode = false) {
     const variableSymbol = regexMode ? '\\\\' : '%';
     const match = String(currentPattern).match(new RegExp(`^(.*?)(${variableSymbol}\\d+)(.*)$`));
     if (match) return `${folderName} ${match[2]}${match[3]}`;
-    return `${folderName} ${regexMode ? '\\\\1' : '%1'}`;
+
+    const { stem, extension } = splitName(currentPattern);
+    if (stem.normalize('NFC') === String(folderName).normalize('NFC')) return `${folderName}${extension}`;
+    const units = ['권', '화', '회', '巻', '話', '卷'].flatMap(unit => [unit, unit.normalize('NFD')]).join('|');
+    const numberSuffix = stem.match(new RegExp(`\\d+(?:\\s*[._~～\\-–—]\\s*\\d+)*(?:\\s*(?:${units}))?\\s*$`, 'u'))?.[0].trim();
+    return `${folderName}${numberSuffix ? ` ${numberSuffix}` : ''}${extension}`;
 }
 
 export function buildRenameMap(rows = []) {

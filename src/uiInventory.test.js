@@ -38,6 +38,7 @@ const sources = {
     audiobookMetadataEditor: fs.readFileSync(new URL('./components/metadata/AudiobookMetadataEditor.jsx', import.meta.url), 'utf8'),
     audiobookMetadataFields: fs.readFileSync(new URL('./metadata/audiobookMetadataFields.js', import.meta.url), 'utf8'),
     organizer: fs.readFileSync(new URL('./tabs/OrganizerTab.jsx', import.meta.url), 'utf8'),
+    organizerPolicy: fs.readFileSync(new URL('./organizerPolicy.js', import.meta.url), 'utf8'),
     organizerCss: fs.readFileSync(new URL('./styles/OrganizerTab.css', import.meta.url), 'utf8'),
     renamer: fs.readFileSync(new URL('./tabs/RenamerTab.jsx', import.meta.url), 'utf8'),
     settings: fs.readFileSync(new URL('./components/SettingsModal.jsx', import.meta.url), 'utf8'),
@@ -317,8 +318,10 @@ test('압축 파일 구조 정리 로컬 툴바는 공통 파일 액션을 중�
     assert.doesNotMatch(block, /t\('add_file'\)/);
     assert.doesNotMatch(block, /t\('clear_all'\)/);
     assert.match(block, /t\('org_expand_collapse_all'\)/);
-    assert.match(block, /t\('batch_default'\)/);
-    assert.match(block, /t\('batch_title'\)/);
+    assert.match(block, /t\('org_batch_folder_menu'\)/);
+    assert.match(block, /t\('org_default_path'\)/);
+    assert.match(block, /t\('org_title_path'\)/);
+    assert.match(block, /t\('org_filename_path'\)/);
 });
 
 test('압축 파일 구조 정리는 하위 항목 다중 선택과 공용 이름 변경을 사용한다', () => {
@@ -341,18 +344,20 @@ test('압축 파일 구조 정리는 하위 항목 다중 선택과 공용 이�
         ['일괄 드롭다운 메뉴 상태', 'openBatchMenuId === item.id'],
         ['일괄 드롭다운 마우스 오버 열기', 'onMouseEnter={() => openBatchRowMenu(item.id)}'],
         ['일괄 드롭다운 마우스 아웃 닫기', 'onMouseLeave={() => closeBatchRowMenu(item.id)}'],
-        ['일괄 드롭다운 메뉴 액션', 'handleBatchMenuAction(item.id'],
+        ['일괄 드롭다운 메뉴 액션', 'renderBatchFilenameOptions(item.id)'],
         ['일괄 기존 파일명 버튼', "t('org_batch_original_name')"],
         ['일괄 제목추출 버튼', "t('org_batch_extracted_title')"],
         ['분석 결과 추출명 보존', 'hydrateOrganizerItem(item)'],
-        ['일괄 기존 파일명에 원본 압축 파일 정보 적용', 'organizerOriginalFilenameName(preserved, item)'],
-        ['일괄 제목추출 적용', 'organizerExtractedTitleName(preserved)'],
         ['일괄 조작 전 추출명 고정', 'preserveOrganizerExtractedTitle(volume)'],
         ['작업 리스트 빈 영역 선택 해제', "event.target.closest('.org-tree-row')"],
         ['작업 리스트 빈 영역 하위 선택 해제', 'clearVolumeSelection();'],
         ['다중 이름 변경 단축키', "event.shiftKey && isShortcutKey(event, 'r')"],
         ['하위 항목 클릭 시 작업 리스트 포커스', 'treeBodyRef.current?.focus'],
         ['공용 이름 변경 실행 연결', 'onExecute={executeVolumeMultiRename}'],
+    ]);
+    assertInventory('organizerPolicy', [
+        ['일괄 기존 파일명에 원본 압축 파일 정보 적용', 'organizerOriginalFilenameName(preserved, item)'],
+        ['일괄 제목추출 적용', 'organizerExtractedTitleName(preserved)'],
     ]);
     assertInventory('organizerCss', [
         ['하위 항목 드래그 영역 스타일', '.org-drag-selection-box'],
@@ -372,7 +377,9 @@ test('압축 파일 구조 정리는 하위 항목 다중 선택과 공용 이�
 test('압축 파일 구조 정리 일괄 메뉴는 폴더명 추출을 적용한다', () => {
     assertInventory('organizer', [
         ['일괄 폴더명 추출 버튼', "t('org_batch_folder_name')"],
-        ['일괄 폴더명 추출 액션', "handleBatchMenuAction(item.id, 'folder')"],
+        ['일괄 폴더명 추출 액션', "handleBatchMenuAction(itemId, 'folder')"],
+    ]);
+    assertInventory('organizerPolicy', [
         ['일괄 폴더명 추출 작업 항목과 기존 권수 전달', 'organizerFolderName(item, preserved)'],
     ]);
 });

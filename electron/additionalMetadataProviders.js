@@ -3,7 +3,7 @@ import { searchWebMetadataProvider } from './webMetadataProviders.js';
 import { searchAudioMetadataProvider } from './audioMetadataProviders.js';
 import { normalizeHardcoverToken, normalizeMetadataProviderSettings } from './metadataProviderSettings.js';
 
-const CATALOG_PROVIDERS = { 'Open Library': 'openlibrary', iTunes: 'itunes', Hardcover: 'hardcover', RanobeDB: 'ranobedb' };
+const CATALOG_PROVIDERS = { 'Open Library': 'openlibrary', iTunes: 'itunes', Hardcover: 'hardcover', RanobeDB: 'ranobedb', MangaBaka: 'mangabaka' };
 const AUDIO_PROVIDERS = { Audible: 'audible', AudNexus: 'audnexus', 'Libro.fm': 'librofm' };
 const ERROR_KEYS = {
     API_AUTH_REQUIRED: 'api_provider_auth_required',

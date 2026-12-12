@@ -49,6 +49,14 @@ export const METADATA_PROVIDER_GUIDES = {
         },
         url: 'https://anilist.co/',
     },
+    MangaBaka: {
+        text: {
+            ko: 'API 키 없이 MangaBaka의 만화·웹툰·라이트노벨 정보를 검색합니다. 소스를 활성화하고 적용한 뒤 작품명으로 검색하세요. 만화에서는 만화·웹툰을, EPUB·TXT·PDF에서는 소설을 검색합니다. 제목, 글·그림 작가, 소개, 장르·태그와 표지를 가져옵니다. 데이터는 MangaBaka와 연결된 원본 제공자에서 제공하며, 검색 결과의 작품 링크에서 출처를 확인할 수 있습니다.',
+            en: 'Search MangaBaka manga, webtoons and light novels without an API key. Enable this source, apply your settings, then search by title. Comic searches return comics and webtoons; EPUB, TXT and PDF searches return novels. Retrieves titles, writers, artists, descriptions, genres, tags and covers. Data comes from MangaBaka and its linked providers; follow the series link in each result for sources.',
+            ja: 'APIキーなしでMangaBakaの漫画・ウェブトゥーン・ライトノベル情報を検索します。このソースを有効にして設定を適用した後、作品名で検索してください。漫画検索では漫画・ウェブトゥーン、EPUB・TXT・PDF検索では小説を検索します。タイトル、原作者、作画担当、紹介文、ジャンル・タグ、表紙を取得します。データはMangaBakaと連携元の提供者によるもので、検索結果の作品リンクから出典を確認できます。',
+        },
+        url: 'https://mangabaka.org/developers',
+    },
     Vine: {
         text: {
             ko: 'Comic Vine API 페이지에서 발급받은 API Key를 입력하고 적용하세요. 만화 시리즈(Volume)의 제목, 출판사, 소개와 표지를 검색합니다.',

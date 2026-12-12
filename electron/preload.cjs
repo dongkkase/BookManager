@@ -305,6 +305,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   installUpdate: (options) => ipcRenderer.invoke('app:installUpdate', options),
     openExternal: (url, options) => ipcRenderer.invoke('app:openExternal', url, options),
+    searchEverything: query => ipcRenderer.invoke('app:searchEverything', query),
   relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   setRuntimeState: (state) => ipcRenderer.send('app:setRuntimeState', state),
 });

@@ -7,6 +7,8 @@ export const SUPPORTED_LANGUAGES = ['ko', 'en', 'ja'];
 
 const EXTRA_TRANSLATIONS = {
   ko: {
+    api_source_mangabaka: 'MangaBaka',
+    metadata_provider_description_mangabaka: 'MangaBaka의 만화·웹툰·라이트노벨에서 작품 소개, 글·그림 작가, 장르·태그와 표지를 검색합니다.',
     metadata_search_settings: {
         title: '메타데이터 검색 설정',
         menu: '검색 결과 및 태그 제외',
@@ -502,6 +504,7 @@ const EXTRA_TRANSLATIONS = {
         },
       detail: {
         label: '상세',
+        select_item: '폴더나 책을 선택해 주세요.',
         read: '읽기',
         listen: '듣기',
         collapse: '상세 패널 접기',
@@ -1077,6 +1080,8 @@ const EXTRA_TRANSLATIONS = {
     },
   },
   en: {
+    api_source_mangabaka: 'MangaBaka',
+    metadata_provider_description_mangabaka: 'Search MangaBaka manga, webtoons and light novels for descriptions, writers, artists, genres, tags and covers.',
     metadata_search_settings: {
         title: 'Metadata search settings',
         menu: 'Result and tag exclusions',
@@ -1572,6 +1577,7 @@ const EXTRA_TRANSLATIONS = {
         },
       detail: {
         label: 'Details',
+        select_item: 'Select a folder or book.',
         read: 'Read',
         listen: 'Listen',
         collapse: 'Collapse details panel',
@@ -2147,6 +2153,8 @@ const EXTRA_TRANSLATIONS = {
     },
   },
   ja: {
+    api_source_mangabaka: 'MangaBaka',
+    metadata_provider_description_mangabaka: 'MangaBakaの漫画・ウェブトゥーン・ライトノベルから紹介文、原作者、作画担当、ジャンル・タグ、表紙を検索します。',
     metadata_search_settings: {
         title: 'メタデータ検索設定',
         menu: '検索結果とタグの除外',
@@ -2642,6 +2650,7 @@ const EXTRA_TRANSLATIONS = {
         },
       detail: {
         label: '詳細',
+        select_item: 'フォルダーまたは本を選択してください。',
         read: '読む',
         listen: '聴く',
         collapse: '詳細パネルを折りたたむ',

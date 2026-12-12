@@ -21,6 +21,7 @@ export const COMIC_METADATA_API_SOURCES = [
     { value: 'YES24', labelKey: 'api_source_yes24' },
   { value: 'Google Books', labelKey: 'api_source_google' },
   { value: 'Anilist', labelKey: 'api_source_anilist' },
+    { value: 'MangaBaka', labelKey: 'api_source_mangabaka' },
   { value: 'Vine', labelKey: 'api_source_vine' },
     ...ADDITIONAL_BOOK_METADATA_API_SOURCES,
 ];
@@ -31,6 +32,7 @@ export const BOOK_METADATA_API_SOURCES = [
     { value: 'YES24', labelKey: 'api_source_yes24' },
   { value: 'Google Books', labelKey: 'api_source_google' },
   { value: 'Amazon', labelKey: 'api_source_amazon' },
+    { value: 'MangaBaka', labelKey: 'api_source_mangabaka' },
     ...ADDITIONAL_BOOK_METADATA_API_SOURCES,
 ];
 
@@ -39,7 +41,7 @@ export const PDF_METADATA_API_SOURCES = [
 ];
 
 export const AUDIO_METADATA_API_SOURCES = [
-    ...BOOK_METADATA_API_SOURCES,
+    ...BOOK_METADATA_API_SOURCES.filter(source => source.value !== 'MangaBaka'),
     { value: 'Audible', labelKey: 'api_source_audible' },
     { value: 'AudNexus', labelKey: 'api_source_audnexus' },
     { value: 'Libro.fm', labelKey: 'api_source_librofm' },

@@ -7,6 +7,12 @@ export function defaultOutputPath(filePath) {
     return index >= 0 ? value.slice(0, index) : '';
 }
 
+export function organizerOutputFolderName(outputPath) {
+    const normalizedPath = String(outputPath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const folderName = (normalizedPath.split('/').at(-1) || '').trim();
+    return !folderName || /^[a-z]:$/i.test(folderName) || folderName === '.' || folderName === '..' ? '' : folderName;
+}
+
 function organizerPathKey(value, platform) {
     const normalized = /^win/i.test(platform) ? String(value).replace(/\\/g, '/').toLowerCase() : String(value);
     return /^(mac|darwin)/i.test(platform) ? normalized.normalize('NFC') : normalized;
@@ -239,6 +245,57 @@ export function preserveOrganizerExtractedTitle(volume) {
     const extractedName = organizerExtractedTitleName(volume);
     if (!extractedName || volume?.extracted_name === extractedName) return volume;
     return { ...volume, extracted_name: extractedName };
+}
+
+export function applyOrganizerFilenameAction(items, action, { groupId, platform = '', language = 'ko' } = {}) {
+    const targets = groupOrganizerItems(items, platform)
+        .filter(group => groupId === undefined || group.id === groupId)
+        .flatMap(group => group.items
+            .filter(item => groupId !== undefined || item.checked)
+            .map(item => {
+                const outputPath = String(item.out_path || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+                return {
+                    item,
+                    outputKey: organizerPathKey(outputPath, platform),
+                    folderName: organizerOutputFolderName(outputPath),
+                };
+            }));
+    const totals = new Map();
+    for (const { item, outputKey } of targets) {
+        totals.set(outputKey, (totals.get(outputKey) || 0) + (item.volumes?.length || 0));
+    }
+    const sequenceUnits = {
+        'folder-sequence': '',
+        'folder-sequence-chapter': 'chapter',
+        'folder-sequence-volume': 'volume',
+    };
+    const sequences = new Map();
+    const updates = new Map();
+    for (const { item, outputKey, folderName } of targets) {
+        const volumes = (item.volumes || []).map(volume => {
+            const preserved = preserveOrganizerExtractedTitle(volume);
+            let nextName;
+            if (Object.hasOwn(sequenceUnits, action)) {
+                if (!folderName || /^[a-z]:$/i.test(folderName)) return preserved;
+                const sequence = (sequences.get(outputKey) || 0) + 1;
+                sequences.set(outputKey, sequence);
+                const padding = Math.max(2, String(totals.get(outputKey)).length);
+                nextName = `${folderName} ${String(sequence).padStart(padding, '0')}`;
+                if (sequenceUnits[action]) nextName = changeOrganizerUnit(nextName, sequenceUnits[action], language);
+            } else if (action === 'volume' || action === 'chapter') {
+                nextName = changeOrganizerUnit(preserved.new_name, action, language);
+            } else if (action === 'original') {
+                nextName = organizerOriginalFilenameName(preserved, item);
+            } else if (action === 'folder') {
+                nextName = organizerFolderName(item, preserved);
+            } else if (action === 'extracted') {
+                nextName = organizerExtractedTitleName(preserved);
+            }
+            return nextName ? { ...preserved, new_name: nextName } : preserved;
+        });
+        updates.set(item, { ...item, volumes });
+    }
+    return items.map(item => updates.get(item) || item);
 }
 
 export function removeOrganizerItems(items, ids) {

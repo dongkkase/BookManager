@@ -2994,6 +2994,79 @@ body.is-reordering-table-column {
   margin-bottom: 8px;
 }
 
+.folder-detail-content.detail-skeleton {
+    position: absolute;
+    inset: 0 0 auto;
+    pointer-events: none;
+    opacity: 0.55;
+    filter: blur(10px);
+}
+
+.detail-skeleton .detail-cover-frame,
+.detail-skeleton span {
+    display: block;
+    background: #383838;
+    border-radius: 5px;
+}
+
+.detail-skeleton .detail-cover-frame {
+    flex-shrink: 0;
+}
+
+.detail-skeleton span {
+    height: 10px;
+}
+
+.detail-skeleton .detail-heading {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.detail-skeleton .detail-heading span:first-child {
+    width: 38%;
+}
+
+.detail-skeleton .detail-heading span:nth-child(2) {
+    width: 82%;
+    height: 22px;
+}
+
+.detail-skeleton .detail-heading span:last-child {
+    width: 56%;
+}
+
+.detail-skeleton .detail-info-card {
+    grid-template-columns: 0.9fr 1.1fr;
+}
+
+.detail-skeleton-fields,
+.detail-skeleton-summary {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    padding: 20px 16px;
+}
+
+.detail-skeleton-summary span:last-child {
+    width: 60%;
+}
+
+.detail-selection-prompt {
+    position: relative;
+    z-index: 2;
+    max-width: calc(100% - 24px);
+    padding: 10px 18px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-bg);
+    color: var(--text);
+    font-size: var(--font-md);
+    text-align: center;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
 .detail-series {
   color: var(--warn);
   font-size: var(--font-base);
@@ -3199,7 +3272,7 @@ body.is-reordering-table-column {
     flex-direction: column;
 }
 
-.detail-panel-wrap.is-right .folder-detail-panel {
+.detail-panel-wrap.is-right .folder-detail-panel:not(.empty) {
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -3402,6 +3475,11 @@ body.is-reordering-table-column {
 .folder-virtual-grid-spacer {
   position: relative;
   min-width: 100%;
+    pointer-events: none;
+}
+
+.folder-virtual-grid-spacer > * {
+    pointer-events: auto;
 }
 
 .thumbnail-item {

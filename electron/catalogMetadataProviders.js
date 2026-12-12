@@ -2,7 +2,7 @@ import { decodeHTML } from 'entities';
 
 const PAGE_SIZE = 20;
 const USER_AGENT = 'BookManager (desktop metadata search)';
-const REQUEST_INTERVALS = { openlibrary: 1050, itunes: 3050, hardcover: 1050, ranobedb: 1050 };
+const REQUEST_INTERVALS = { openlibrary: 1050, itunes: 3050, hardcover: 1050, ranobedb: 1050, mangabaka: 2050 };
 const requestSchedules = new WeakMap();
 const ERROR_MESSAGES = {
     API_AUTH_REQUIRED: 'An API token is required. Check the metadata search settings.',
@@ -259,7 +259,76 @@ async function searchRanobeDb({ query, page, bookType }, runtime) {
     });
 }
 
-const searchers = { openlibrary: searchOpenLibrary, itunes: searchItunes, hardcover: searchHardcover, ranobedb: searchRanobeDb };
+function mangaBakaTitle(item, query) {
+    const titles = Array.isArray(item.titles) ? item.titles.filter(title => text(title?.title)) : [];
+    const preferredLanguage = /\p{Script=Hangul}/u.test(query) ? 'ko'
+        : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(query) ? 'ja' : 'en';
+    for (const lang of [preferredLanguage, 'en', 'ja-Latn', item.original_language]) {
+        const candidates = titles.filter(title => title.language === lang);
+        const title = candidates.find(title => title.is_primary) || candidates[0];
+        if (title) return text(title.title);
+    }
+    return text(item.title) || text(item.romanized_title) || text(item.native_title) || text(titles[0]?.title);
+}
+
+async function searchMangaBaka({ query, page, bookType }, runtime) {
+    const empty = () => Object.assign([], { hasNext: false });
+    // MangaBaka search has a 12,000-row result window and a 30 requests/minute limit.
+    if (page * PAGE_SIZE > 12000 || bookType === 'audio') return empty();
+    const types = bookType === 'book' || bookType === 'pdf' ? ['novel'] : ['manga', 'manhwa', 'manhua', 'oel', 'other'];
+    const params = new URLSearchParams({ q: query, page: String(page), limit: String(PAGE_SIZE), sort_by: 'relevance_desc' });
+    for (const type of types) params.append('type', type);
+    const data = await request('mangabaka', runtime, 'requestJson', `https://api.mangabaka.org/v1/series/search?${params}`, { 'User-Agent': USER_AGENT });
+    if (data?.status === 429) throw providerError('API_RATE_LIMIT');
+    if (data?.status !== 200 || !Array.isArray(data.data) || !data.pagination
+        || data.pagination.page !== page || data.pagination.limit !== PAGE_SIZE
+        || (data.pagination.next !== null && typeof data.pagination.next !== 'string')) {
+        throw providerError('API_INVALID_RESPONSE');
+    }
+    const results = data.data.slice(0, PAGE_SIZE).flatMap(item => {
+        const id = recordId(item?.id);
+        if (!id || item.state !== 'active' || !types.includes(item.type)) return [];
+        const title = mangaBakaTitle(item, query);
+        if (!title) return [];
+        const tags = Array.isArray(item.tags_v2) ? item.tags_v2.filter(tag => text(tag?.name)) : null;
+        const publishers = Array.isArray(item.publishers) ? item.publishers.filter(publisher => publisher?.type === 'Original') : [];
+        const coverCandidates = [
+            text(item.cover?.url_template).replace('{width}', '960').replace('{format}', 'jpg'),
+            item.cover?.x350?.x2, item.cover?.raw?.url,
+        ];
+        const cover = coverCandidates.map(url => safeUrl(url, ['cdn.mangabaka.org', 'cdn.mangabaka.dev', 'images.mangabaka.org', 'images.mangabaka.dev'])).find(Boolean) || '';
+        const startDate = text(item.published?.start_date);
+        const rating = Number(item.rating);
+        const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== ''
+            && Number.isFinite(rating) && rating >= 0 && rating <= 100;
+        const score = String(Math.round(rating * 100) / 100);
+        const volumes = Number(item.final_volume);
+        return [{
+            ID: id,
+            Title: title,
+            Series: title,
+            Writer: strings(item.authors).join(', '),
+            Penciller: strings(item.artists).join(', '),
+            Publisher: strings(publishers.map(publisher => publisher.name)).join(', '),
+            Summary: plainText(item.description),
+            CoverUrl: cover,
+            Web: safeUrl(item.canonical_url, ['mangabaka.org']) || `https://mangabaka.org/${id}`,
+            Genre: strings(tags ? tags.filter(tag => tag.is_genre).map(tag => tag.name) : item.genres).join(', '),
+            Tags: strings(tags ? tags.filter(tag => !tag.is_genre).map(tag => tag.name) : item.tags).join(', '),
+            Count: Number.isSafeInteger(volumes) && volumes > 0 ? String(volumes) : '',
+            ...dateFields(item.published?.start_date_is_estimated ? startDate.slice(0, 4) : startDate || item.year),
+            ...(hasRating ? {
+                CommunityRating: String(Math.round(rating * 10) / 100),
+                RatingScore: score,
+                Rating: `${score} / 100`,
+            } : {}),
+        }];
+    });
+    results.hasNext = page * PAGE_SIZE < 12000 && Boolean(data.pagination.next);
+    return results;
+}
+
+const searchers = { openlibrary: searchOpenLibrary, itunes: searchItunes, hardcover: searchHardcover, ranobedb: searchRanobeDb, mangabaka: searchMangaBaka };
 
 export async function searchCatalogMetadataProvider(provider, options = {}, runtime = {}) {
     const searcher = Object.hasOwn(searchers, provider) ? searchers[provider] : null;

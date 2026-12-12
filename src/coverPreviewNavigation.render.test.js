@@ -218,7 +218,13 @@ async function verify(preference, mode) {
     await until(() => image()?.getAttribute('src') === originals.get(entries[4].path), 'Newest original cover did not load');
     pending.splice(0).forEach(resolve => resolve());
     await frames();
-    check(image().getAttribute('src') === originals.get(entries[4].path), 'Late original cover overwrote the new selection');
+    // SmoothCoverImage can replace the original URL with a resized blob of the same cover.
+    await until(() => image()?.complete && image().naturalWidth > 0, 'Latest cover did not finish rendering');
+    const context = document.createElement('canvas').getContext('2d');
+    context.drawImage(image(), 0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    const color = '#' + [red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('');
+    check(color === entries[4].color && image().alt === entries[4].title && image().naturalWidth > 120, 'Late original cover overwrote the new selection');
     await move('Right', 4, current, preference + ' last boundary');
     current.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true, repeat: true }));
     await expectSelection(3, current, preference + ' held arrow');

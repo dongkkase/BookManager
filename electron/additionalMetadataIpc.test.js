@@ -34,6 +34,16 @@ function sourceFunction(name) {
 
 function jsonResponse(url) {
     const target = new URL(url);
+    if (target.hostname === 'api.mangabaka.org') return {
+        status: 200,
+        data: [{
+            id: 377, state: 'active', type: target.searchParams.get('type'),
+            title: 'Sample Book', authors: ['Sample Writer'], artists: ['Sample Artist'],
+            rating: 90, published: { start_date: '2024-03-05', start_date_is_estimated: false },
+            cover: { url_template: 'https://cdn.mangabaka.org/plain/w{width}/cover.{format}' },
+        }],
+        pagination: { page: Number(target.searchParams.get('page')), limit: 20, next: null },
+    };
     if (target.hostname === 'openlibrary.org') return { docs: [{
         key: '/works/OL1W', title: 'Sample Book', author_name: ['Sample Writer'], first_publish_year: 2024,
         ratings_average: 4.5, editions: { docs: [{ key: '/books/OL1M', isbn: ['9780425038918'] }] },
@@ -118,7 +128,7 @@ function createHarness({ initialConfig = {}, requestJson = jsonResponse, request
     return harness;
 }
 
-test('new provider aliases route through IPC and the actual dispatcher to all ten services', async () => {
+test('new provider aliases route through IPC and the actual dispatcher to all catalog services', async () => {
     for (const [alias, canonical, id, host, bookType] of [
         ['goodreads', 'Goodreads', '4', 'www.goodreads.com', 'book'],
         ['hardcover', 'Hardcover', '6', 'api.hardcover.app', 'book'],
@@ -127,6 +137,7 @@ test('new provider aliases route through IPC and the actual dispatcher to all te
         ['kobo', 'Kobo', 'sample-book', 'www.kobo.com', 'book'],
         ['lubimy czytac', 'LubimyCzytac', '5', 'lubimyczytac.pl', 'book'],
         ['ranobe-db', 'RanobeDB', '3', 'ranobedb.org', 'book'],
+        ['manga-baka', 'MangaBaka', '377', 'api.mangabaka.org', 'book'],
         ['audible', 'Audible', asin, 'api.audible.com', 'audio'],
         ['aud_nexus', 'AudNexus', asin, 'api.audnex.us', 'audiobook'],
         ['libro.fm', 'Libro.fm', '9780425038918', 'libro.fm', 'audio-book'],
@@ -167,6 +178,7 @@ test('disabled providers reject canonical names and aliases before opening cache
         ['리디북스', '리디북스', 'comic'], ['munpia', '문피아', 'book'], ['kmas', '한국웹툰', 'comic'],
         ['yes24', 'YES24', 'book'], ['aladin', '알라딘', 'book'], ['google', 'Google Books', 'book'],
         ['anilist', 'Anilist', 'comic'], ['comicvine', 'Vine', 'comic'], ['amazon', 'Amazon', 'book'],
+        ['manga_baka', 'MangaBaka', 'comic'],
         ['goodreads', 'Goodreads', 'book'], ['hardcover', 'Hardcover', 'book'], ['open_library', 'Open Library', 'book'],
         ['itunes', 'iTunes', 'book'], ['kobo', 'Kobo', 'book'], ['lubimy czytac', 'LubimyCzytac', 'book'],
         ['ranobe-db', 'RanobeDB', 'book'], ['audible', 'Audible', 'audio'], ['aud_nexus', 'AudNexus', 'audio'],
@@ -203,6 +215,27 @@ test('disabling a provider hides its cached response until it is enabled again',
     assert.equal(harness.opened, harness.closed);
 });
 
+test('MangaBaka preserves covers and pagination in cache and rejects audio before requesting', async () => {
+    const harness = createHarness();
+    const audio = await harness.handler({}, { api: 'MangaBaka', query: 'Sample', bookType: 'audio' });
+    assert.equal(audio.success, false);
+    assert.equal(harness.opened, 0);
+    assert.equal(harness.calls.length, 0);
+    for (const bookType of ['comic', 'epub', 'txt', 'pdf']) {
+        const options = { api: 'MangaBaka', query: 'Sample', bookType };
+        const first = await harness.handler({}, options);
+        assert.equal(first.success, true, first.error);
+        assert.equal(first.hasNext, false);
+        assert.equal(first.results[0].coverUrl, 'https://cdn.mangabaka.org/plain/w960/cover.jpg');
+        assert.equal(first.results[0].metadata.Penciller, 'Sample Artist');
+        const calls = harness.calls.length;
+        const cached = await harness.handler({}, options);
+        assert.equal(cached.cached, true);
+        assert.equal(cached.hasNext, false);
+        assert.equal(harness.calls.length, calls);
+    }
+});
+
 test('audio-only sources reject non-audio book types before requests or cache access', async () => {
     const harness = createHarness();
     for (const api of ['Audible', 'AudNexus', 'Libro.fm']) {
@@ -224,6 +257,7 @@ test('audio-only sources reject non-audio book types before requests or cache ac
 test('provider dates, normalized ratings, audiobook album and book formats survive IPC normalization', async () => {
     for (const [api, bookType, expectedFormat, expectedManga] of [
         ['iTunes', 'pdf', 'PDF', ''], ['RanobeDB', 'comic', 'Manga', ''],
+        ['MangaBaka', 'comic', 'Manga', ''], ['MangaBaka', 'book', 'Novel', ''],
         ['Audible', 'audio', 'Audiobook', ''], ['AudNexus', 'audio', 'Audiobook', ''],
         ['iTunes', 'audio', 'Audiobook', ''],
     ]) {

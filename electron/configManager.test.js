@@ -21,6 +21,25 @@ function writeDataConfig(root, config) {
     return configPath;
 }
 
+test('MangaBaka 기본 검색 소스와 활성 상태는 저장·재시작 후 유지한다', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-mangabaka-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const manager = new ConfigManager(root, root, { platform: 'linux' });
+    manager.loadConfig();
+    assert.equal(manager.saveConfig({
+        preferred_meta_api_comic: 'MangaBaka', preferred_meta_api_book: 'MangaBaka',
+        preferred_meta_api_pdf: 'MangaBaka', preferred_meta_api_audio: 'MangaBaka',
+    }), true);
+    const restored = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    for (const type of ['comic', 'book', 'pdf']) assert.equal(restored[`preferred_meta_api_${type}`], 'MangaBaka');
+    assert.equal(restored.preferred_meta_api_audio, '리디북스');
+    assert.equal(restored.metadata_api_enabled.MangaBaka, true);
+    assert.equal(manager.saveConfig({ metadata_api_enabled: { MangaBaka: false } }), true);
+    const disabled = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    assert.equal(disabled.metadata_api_enabled.MangaBaka, false);
+    for (const type of ['comic', 'book', 'pdf']) assert.equal(disabled[`preferred_meta_api_${type}`], '리디북스');
+});
+
 test('파일 처리 로그 설정은 기본 해제 상태로 불러오고 저장 후에도 유지한다', t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-operation-log-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

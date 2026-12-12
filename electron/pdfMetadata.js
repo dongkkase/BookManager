@@ -1519,7 +1519,9 @@ function buildPdfRatingPacket(original, rootDict, rating) {
 export async function writePdfMetadata(filePath, metadata = {}, { ratingOnly = false } = {}) {
     const original = await fs.readFile(filePath);
     const trailer = parseTrailer(original);
-    if (trailer.encrypted) throw new Error('Encrypted PDF metadata editing is not supported.');
+    if (trailer.encrypted) {
+        throw Object.assign(new Error('Encrypted PDF metadata editing is not supported.'), { code: 'PDF_ENCRYPTED' });
+    }
     if (/\/ByteRange\s*\[/i.test(trailer.text)) throw new Error('Signed PDF metadata editing is not supported.');
     if (!trailer.root) throw new Error('PDF catalog was not found.');
 

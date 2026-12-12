@@ -925,6 +925,9 @@ test('metadata diagnostics retain safe stages and output-limit codes without boo
     const cases = [
         [{ telemetryStage: 'write-metadata' }, 'Error: Metadata write failed'],
         [{ telemetryStage: 'write-metadata', code: 'ZIP_REWRITE_UNSUPPORTED' }, 'Error (ZIP_REWRITE_UNSUPPORTED): ZIP structure is not supported for update'],
+        [{ telemetryStage: 'write-metadata', code: 'INVALID_COMICINFO' }, 'Error (INVALID_COMICINFO): ComicInfo metadata is invalid'],
+        [{ telemetryStage: 'write-metadata', code: 'TEXT_FILE_CHANGED' }, 'Error (TEXT_FILE_CHANGED): Text file changed before metadata could be saved'],
+        [{ telemetryStage: 'write-metadata', code: 'PDF_ENCRYPTED' }, 'Error (PDF_ENCRYPTED): Encrypted PDF metadata editing is not supported'],
         [{ telemetryStage: 'write-database', code: 'SQLITE_BUSY' }, 'Error (SQLITE_BUSY): Database is busy'],
         [{ telemetryStage: 'write-database', code: 'ERR_DLOPEN_FAILED' }, 'Error (ERR_DLOPEN_FAILED): Native module could not be loaded'],
         [{ telemetryStage: 'inspect', telemetryTool: '7z', code: 'PROCESS_OUTPUT_TOO_LARGE' }, 'Error (PROCESS_OUTPUT_TOO_LARGE): External tool output exceeded the size limit'],

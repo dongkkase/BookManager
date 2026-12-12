@@ -39,7 +39,7 @@ async function until(predicate, message) {
 const categories = ['basic', 'processing', 'folder', 'viewer', 'api', 'ttsApi', 'privacy', 'licenses'];
 const apiSections = ['preferred', 'providers', 'ai', 'tags', 'filters', 'cache'];
 const providerSources = [
-    '리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'Vine',
+    '리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'MangaBaka', 'Vine',
     'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB',
     'Amazon', 'Audible', 'AudNexus', 'Libro.fm',
 ];
@@ -253,7 +253,7 @@ async function changeProviderSetting(id, value) {
 }
 function checkProviderCards(context, enabled = {}) {
     const cards = providerCards();
-    check(cards.length === 18, context + ': expected all 18 source cards');
+    check(cards.length === 19, context + ': expected all 19 source cards');
     check(!providerCard('알라딘') && !document.getElementById('settings-secret-aladin'), context + ': retired Aladin settings must not be shown');
     for (const source of providerSources) {
         const card = providerCard(source);
@@ -1342,7 +1342,7 @@ function checkSidebarMenuLayout(context) {
 function checkProviderLayout(context) {
     checkProviderCards(context);
     const helpCards = [...providerCards(), sourceHelpCard('naver')];
-    check(helpCards.length === 19, context + ': missing source help card');
+    check(helpCards.length === 20, context + ': missing source help card');
     for (const card of helpCards) {
         const source = card.dataset.provider || card.dataset.photoProvider;
         const bounds = card.getBoundingClientRect();
@@ -1711,10 +1711,10 @@ app.whenReady().then(async () => {
         assert.equal(report.interactions.categories, 8);
         assert.equal(report.interactions.apiSections, 6);
         assert.deepEqual(report.metadataSearch, { shared: true, perType: true, cancelled: true, retry: true });
-        assert.equal(report.interactions.sourceGuides, 19);
+        assert.equal(report.interactions.sourceGuides, 20);
         assert.equal(report.interactions.manualFocusChecks, 6);
         assert.deepEqual(report.apply, { initialClean: true, uiOnlyClean: true, revertedClean: true, duplicateBlocked: true, pendingEditsRetained: true, languageRetained: true, retry: true, fileAssociationGuards: true, partialBaseline: true });
-        assert.deepEqual(report.providers, { sources: 18, persisted: true, cancelled: true, retainedValues: true, fallback: true, allDisabled: true, keyboardActivations: 2 });
+        assert.deepEqual(report.providers, { sources: 19, persisted: true, cancelled: true, retainedValues: true, fallback: true, allDisabled: true, keyboardActivations: 2 });
         assert.deepEqual(report.libraryPreview, { mutations: 13, dragAndDrop: 7, draftIsolation: true, saved: true, cancelled: true, empty: true });
         assert.deepEqual(report.editorTransitions, {
             preparesClosedFrame: true, slidesOpen: true, slidesClosed: true, retainsNodeOnSelection: true, rapidReopen: true, cancelsPendingEntry: true,

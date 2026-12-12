@@ -21,6 +21,7 @@ export function useCoverFadeIn(imageRef, src, loaded) {
         if (!shouldAnimate) return undefined;
 
         const animation = animate(image, { opacity: [0, 1] }, { duration: 0.24, ease: 'easeOut' });
-        return () => animation.stop();
+        // The final opacity is already set; hidden covers cannot commit computed styles.
+        return () => animation.cancel();
     }, [imageRef, src, loaded, reducedMotion]);
 }

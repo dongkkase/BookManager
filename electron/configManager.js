@@ -10,10 +10,10 @@ import {
 } from './dataPaths.js';
 
 const SUPPORTED_LANGUAGES = new Set(['ko', 'en', 'ja']);
-const COMIC_METADATA_API_SOURCES = new Set(['리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'Vine', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
-const BOOK_METADATA_API_SOURCES = new Set(['리디북스', '문피아', 'YES24', 'Google Books', 'Amazon', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
-const PDF_METADATA_API_SOURCES = new Set(['리디북스', '문피아', 'YES24', 'Google Books', 'Amazon', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
-const AUDIO_METADATA_API_SOURCES = new Set([...BOOK_METADATA_API_SOURCES, 'Audible', 'AudNexus', 'Libro.fm']);
+const COMIC_METADATA_API_SOURCES = new Set(['리디북스', '문피아', '한국웹툰', 'YES24', 'Google Books', 'Anilist', 'MangaBaka', 'Vine', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
+const BOOK_METADATA_API_SOURCES = new Set(['리디북스', '문피아', 'YES24', 'Google Books', 'Amazon', 'MangaBaka', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
+const PDF_METADATA_API_SOURCES = new Set(['리디북스', '문피아', 'YES24', 'Google Books', 'Amazon', 'MangaBaka', 'Goodreads', 'Hardcover', 'Open Library', 'iTunes', 'Kobo', 'LubimyCzytac', 'RanobeDB']);
+const AUDIO_METADATA_API_SOURCES = new Set([...BOOK_METADATA_API_SOURCES].filter(source => source !== 'MangaBaka').concat(['Audible', 'AudNexus', 'Libro.fm']));
 const AI_PROVIDERS = new Set(['Gemini', 'OpenAI']);
 const VIEWER_PROGRAM_TYPES = ['comic', 'epub', 'pdf', 'text'];
 

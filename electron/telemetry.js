@@ -76,6 +76,9 @@ const ERROR_DESCRIPTIONS = new Map([
     ['ARCHIVE_NO_ENTRIES', 'No archive entries would remain'],
     ['ARCHIVE_RENAME_MISMATCH', 'Archive entries did not match the rename plan'],
     ['ZIP_REWRITE_UNSUPPORTED', 'ZIP structure is not supported for update'],
+    ['INVALID_COMICINFO', 'ComicInfo metadata is invalid'],
+    ['TEXT_FILE_CHANGED', 'Text file changed before metadata could be saved'],
+    ['PDF_ENCRYPTED', 'Encrypted PDF metadata editing is not supported'],
 ]);
 const ERROR_STAGE_DESCRIPTIONS = new Map([
     ['config-normalize', 'Settings preparation failed'],

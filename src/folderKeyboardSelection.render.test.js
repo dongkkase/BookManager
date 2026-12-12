@@ -192,6 +192,12 @@ async function verifyTable() {
     await expectActive(order[2], 'Arrow navigation after closing dialog');
     return { mode: 'table', orderedRows: order.length };
 }
+async function clearGridSelection(filePath) {
+    const bounds = itemFor(filePath).getBoundingClientRect();
+    await nativeInput({ kind: 'click', x: Math.round(bounds.left - 5), y: Math.round(bounds.top + 10) });
+    await until(() => !activePath() && document.querySelector('#folder-detail-panel .detail-skeleton'),
+        'Clicking the grid gap must clear the selection and keep the detail panel open');
+}
 async function verifyGrid(mode) {
     await mount(mode);
     const order = paths();
@@ -208,6 +214,7 @@ async function verifyGrid(mode) {
     await expectActive(order[0], mode + ' ArrowUp');
     await key('Left');
     await expectActive(order[0], mode + ' first boundary');
+    await clearGridSelection(order[0]);
     return { mode, columns };
 }
 async function verifyVirtualReveal(mode) {
@@ -251,6 +258,7 @@ async function verifyVirtualReveal(mode) {
     await until(() => fullyVisible(previous), mode + ': upward navigation hid the selected item behind the header');
     for (let index = 0; index < 4; index += 1) await frame();
     check(fullyVisible(previous), mode + ': selection scrolling moved the item back behind the header');
+    if (mode !== 'table') await clearGridSelection(previous);
     return { mode: mode + '-virtual', columns, scrollTop: viewport.scrollTop };
 }
 window.runFolderKeyboardSelectionTests = async () => {

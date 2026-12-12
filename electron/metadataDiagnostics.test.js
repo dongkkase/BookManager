@@ -339,6 +339,48 @@ test('metadata TXT failures preserve original exceptions and successful TXT save
     assert.equal(fs.readFileSync(fixture.item.filepath, 'utf8'), 'private source contents');
 });
 
+test('invalid ComicInfo values retain a safe code without changing the archive', async t => {
+    const fixture = await zipFixture(t);
+    fixture.item.metadata.Volume = 'private invalid volume';
+    const original = fs.readFileSync(fixture.item.filepath);
+    const { errors, events, body } = await observeResult(t, fixture);
+    assert.equal(errors[0].code, 'INVALID_COMICINFO');
+    assert.equal(events[0].tags.error_code, 'INVALID_COMICINFO');
+    assert.equal(events[0].tags.error_stage, 'write-metadata');
+    assert.doesNotMatch(body, /private invalid volume|requires an integer/);
+    assert.deepEqual(fs.readFileSync(fixture.item.filepath), original);
+});
+
+test('TXT changes during hashing remain rejected and distinguishable in Sentry', async t => {
+    const fixture = setup(t, '.txt');
+    const original = fs.readFileSync(fixture.item.filepath);
+    const stat = fsp.stat;
+    t.mock.method(fsp, 'stat', async (target, ...args) => {
+        const result = await stat(target, ...args);
+        if (target === fixture.item.filepath) result.mtimeMs += 1000;
+        return result;
+    });
+    let saves = 0;
+    const libraryDb = { ...textDatabase(), saveTextMetadataRecord: async () => { saves += 1; } };
+    const { errors, events } = await observeResult(t, fixture, { libraryDb });
+    assert.equal(errors[0].code, 'TEXT_FILE_CHANGED');
+    assert.equal(events[0].tags.error_code, 'TEXT_FILE_CHANGED');
+    assert.equal(events[0].tags.error_stage, 'write-metadata');
+    assert.equal(saves, 0);
+    assert.deepEqual(fs.readFileSync(fixture.item.filepath), original);
+});
+
+test('encrypted PDFs remain untouched and report a fixed unsupported-editing code', async t => {
+    const fixture = setup(t, '.pdf');
+    const original = Buffer.from('%PDF-1.4\ntrailer\n<< /Root 1 0 R /Size 3 /Encrypt 2 0 R >>\nstartxref\n0\n%%EOF\n');
+    fs.writeFileSync(fixture.item.filepath, original);
+    const { errors, events } = await observeResult(t, fixture);
+    assert.equal(errors[0].code, 'PDF_ENCRYPTED');
+    assert.equal(events[0].tags.error_code, 'PDF_ENCRYPTED');
+    assert.equal(events[0].tags.error_stage, 'write-metadata');
+    assert.deepEqual(fs.readFileSync(fixture.item.filepath), original);
+});
+
 test('metadata audio database failures retain their stage and restore the original audio bytes', async t => {
     const fixture = setup(t, '.wav');
     const original = waveFixture();
