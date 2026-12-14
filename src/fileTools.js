@@ -1,4 +1,4 @@
-import { normalizeDroppedPaths } from './appShell.js';
+import { normalizeDroppedPaths, preserveFilenamePaths } from './appShell.js';
 
 export const FILE_TOOL_CATEGORIES = Object.freeze([
     { id: 'text', labelKey: 'tools.category.text' },
@@ -25,6 +25,15 @@ export const FILE_TOOLS = Object.freeze([
         tone: 'green',
         status: 'available',
         target: { type: 'tool', toolId: 'epub-editor' },
+    },
+    {
+        id: 'filename-optimizer',
+        category: 'text',
+        labelKey: 'tools.item.filename_optimizer',
+        icon: 'fileSignature',
+        tone: 'violet',
+        status: 'available',
+        target: { type: 'tool', toolId: 'filename-optimizer' },
     },
     {
         id: 'text-encoding',
@@ -186,9 +195,10 @@ export function firstTextCleanerPath(paths = []) {
 export function resolveFileToolPathAction(detail, activeToolId) {
     if (detail?.activeTab !== 'tools' || !['load-paths', 'drop-paths'].includes(detail.action)) return null;
     const toolId = detail.toolId || activeToolId;
-    const paths = normalizeDroppedPaths(Array.isArray(detail.paths) ? detail.paths : []);
+    const preparePaths = toolId === 'filename-optimizer' ? preserveFilenamePaths : normalizeDroppedPaths;
+    const paths = preparePaths(Array.isArray(detail.paths) ? detail.paths : []);
     const source = detail.action === 'drop-paths' || detail.source === 'drop' ? 'drop' : 'navigation';
-    if (['cover-editor', 'epub-optimizer', 'comic-tag-cleanup', 'comic-tag-add'].includes(toolId) && paths.length > 0) {
+    if (['cover-editor', 'epub-optimizer', 'filename-optimizer', 'comic-tag-cleanup', 'comic-tag-add'].includes(toolId) && paths.length > 0) {
         return { toolId, source, request: { paths, mode: detail.mode === 'replace' ? 'replace' : 'append',
             ...(detail.source === 'folder' && detail.action === 'load-paths' ? { source: 'folder' } : {}) } };
     }

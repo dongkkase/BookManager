@@ -24,7 +24,7 @@ test('사용 가능한 도구만 실제 이동 대상을 제공한다', () => {
 
     assert.deepEqual(
         available.map(tool => `${tool.target?.type}:${tool.target?.toolId || tool.target?.tabId}`),
-        ['tool:text-cleaner', 'tool:epub-editor', 'tab:organizer', 'tab:renamer', 'tool:cover-editor', 'tool:epub-optimizer', 'tool:comic-tag-cleanup', 'tool:comic-tag-add', 'tab:metadata'],
+        ['tool:text-cleaner', 'tool:epub-editor', 'tool:filename-optimizer', 'tab:organizer', 'tab:renamer', 'tool:cover-editor', 'tool:epub-optimizer', 'tool:comic-tag-cleanup', 'tool:comic-tag-add', 'tab:metadata'],
     );
     for (const tool of unavailable) assert.equal(tool.target, undefined, tool.id);
 });
@@ -42,6 +42,16 @@ test('텍본 정리기는 대소문자와 관계없이 첫 TXT 경로를 선택�
     assert.equal(isTextCleanerPath('/books/book.epub'), false);
     assert.equal(firstTextCleanerPath(['/books/a.epub', '/books/b.txt']), '/books/b.txt');
     assert.equal(firstTextCleanerPath(['/books/a.epub']), '');
+});
+
+test('파일명 최적화는 원본 경로의 분해형과 조합형을 구별하고 확장자 없이도 전달한다', () => {
+    const tool = fileToolsByCategory('text')[2];
+    assert.equal(tool.id, 'filename-optimizer');
+    assert.equal(tool.labelKey, 'tools.item.filename_optimizer');
+    const file = 'C:\\책\\한글.xyz';
+    const paths = [file.normalize('NFD'), file, 'C:\\책\\파일', 'C:\\책\\파일'];
+    const action = resolveFileToolPathAction({ activeTab: 'tools', action: 'drop-paths', paths, mode: 'replace' }, tool.id);
+    assert.deepEqual(action, { toolId: tool.id, source: 'drop', request: { paths: paths.slice(0, 3), mode: 'replace' } });
 });
 
 test('표지 편집은 압축·이미지 카테고리에서 사용할 수 있는 내부 도구다', () => {

@@ -28,6 +28,7 @@ import { registerReadiveIpc } from './readive/ipc.js';
 import { pruneReadiveLibraryData } from './readive/libraryDataCleanup.js';
 import { registerEpubEditorIpc } from './epubEditor/ipc.js';
 import { registerEpubOptimizerIpc } from './epubOptimizer/ipc.js';
+import { registerFilenameOptimizerIpc } from './filenameOptimizer/ipc.js';
 import { registerComicTagCleanupIpc } from './comicTagCleanup/ipc.js';
 import { inspectCoverEditor, loadCoverEditorImage, applyCoverEditor } from './coverEditor.js';
 import { resolveCoverEditorSevenZPath } from './coverEditorBinary.js';
@@ -5486,6 +5487,10 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
     };
   }
 
+    const filenameOptimizer = registerFilenameOptimizerIpc({
+        ipcMain, loadHistory: loadRenameHistory, saveHistory: saveRenameHistory, syncPathChanges: syncFileInfoPathChanges,
+    });
+
   // 1. 단일 파일/폴더 이름 변경
   ipcMain.handle('fs:rename', async (_, oldPath, newPath) => {
     try {
@@ -5580,8 +5585,9 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
   });
 
   // 3. 파일 이름 변경 Undo
-  ipcMain.handle('fs:undoRename', async () => {
+  ipcMain.handle('fs:undoRename', async (_, optimizerId) => {
     const originalHistory = loadRenameHistory();
+    if (optimizerId && originalHistory.at(-1)?.optimizerId !== optimizerId) return { success: false, code: 'UNDO_STALE' };
     const result = undoRename(originalHistory);
     const committed = await commitRenameOperation({
       completedMoves: result.completedMoves,
@@ -5610,6 +5616,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       success: result.success,
       successCount: result.successCount,
       errors: result.errors,
+      ...(optimizerId ? { moves: result.completedMoves } : {}),
       message: result.message
     };
   });
@@ -5936,6 +5943,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       return Promise.all([
         epubEditorService.dispose(),
         epubOptimizerService.dispose(),
+        filenameOptimizer.dispose(),
         coverEditorWebSearch.dispose(),
         comicTagCleanupService.dispose(),
         readiveService.dispose(),

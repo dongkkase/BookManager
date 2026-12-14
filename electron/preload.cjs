@@ -61,6 +61,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveTextCleanerFile: (request) => ipcRenderer.invoke('tools:textCleaner:save', request),
     epubEditor: request => ipcRenderer.invoke('tools:epubEditor', request),
     epubOptimizer: request => ipcRenderer.invoke('tools:epubOptimizer', request),
+    filenameOptimizer: request => ipcRenderer.invoke('tools:filenameOptimizer', request),
+    onFilenameOptimizerProgress: callback => {
+        const handler = (_event, progress) => callback(progress);
+        ipcRenderer.on('tools:filenameOptimizer:progress', handler);
+        return () => ipcRenderer.removeListener('tools:filenameOptimizer:progress', handler);
+    },
     comicTagCleanup: request => ipcRenderer.invoke('tools:comicTagCleanup', request),
     onComicTagCleanupProgress: callback => {
         const handler = (_event, progress) => callback(progress);
@@ -91,7 +97,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   exists: (filePath) => ipcRenderer.invoke('fs:exists', filePath),
   renameFile: (oldPath, newPath) => ipcRenderer.invoke('fs:rename', oldPath, newPath),
   multiRenameFiles: (renameMap) => ipcRenderer.invoke('fs:multiRename', renameMap),
-  undoRename: () => ipcRenderer.invoke('fs:undoRename'),
+    undoRename: optimizerId => ipcRenderer.invoke('fs:undoRename', optimizerId),
   deleteFiles: (filePaths) => ipcRenderer.invoke('fs:delete', filePaths),
   openInExplorer: (folderPath) => ipcRenderer.invoke('fs:openInExplorer', folderPath),
   showInFolder: (filePath) => ipcRenderer.invoke('fs:showInFolder', filePath),

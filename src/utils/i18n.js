@@ -195,6 +195,7 @@ const EXTRA_TRANSLATIONS = {
       item: {
         text_cleaner: '텍본 정리기',
         epub_editor: 'EPUB 에디터',
+        filename_optimizer: '파일명 최적화',
         epub_optimizer: 'EPUB 용량 최적화',
         text_encoding: '텍스트 인코딩 변환',
         text_split_merge: '텍스트 분할·병합',
@@ -1268,6 +1269,7 @@ const EXTRA_TRANSLATIONS = {
       item: {
         text_cleaner: 'Text Cleaner',
         epub_editor: 'EPUB Studio',
+        filename_optimizer: 'Filename Optimizer',
         epub_optimizer: 'EPUB Size Optimizer',
         text_encoding: 'Text Encoding Converter',
         text_split_merge: 'Split & Merge Text',
@@ -2341,6 +2343,7 @@ const EXTRA_TRANSLATIONS = {
       item: {
         text_cleaner: 'テキスト整理',
         epub_editor: 'EPUBエディター',
+        filename_optimizer: 'ファイル名の最適化',
         epub_optimizer: 'EPUB容量最適化',
         text_encoding: '文字コード変換',
         text_split_merge: 'テキスト分割・結合',

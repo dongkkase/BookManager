@@ -7,7 +7,7 @@ import { isWindowsControlExit } from './processSafety.js';
 
 const EVENTS = new Set(['app_active', 'menu_opened', 'tool_opened', 'feature_used', 'feature_started', 'feature_completed', 'feature_failed', 'feature_cancelled', 'viewer_tts_used']);
 const MENUS = new Set(['folder', 'dashboard', 'authors', 'annotations', 'organizer', 'renamer', 'metadata', 'tools', 'sharing', 'releases', 'settings']);
-const TOOLS = new Set(['text-cleaner', 'epub-editor', 'cover-editor', 'epub-optimizer']);
+const TOOLS = new Set(['text-cleaner', 'epub-editor', 'filename-optimizer', 'cover-editor', 'epub-optimizer']);
 const FEATURES = new Set(['archive-organizer', 'archive-renamer', 'metadata-save', 'text-cleaner', 'epub-export', 'epub-save', 'epub-import', 'epub-optimize', 'viewer-open', 'viewer-tts', 'sharing-start', 'daily-recommendation-refresh']);
 const FORMATS = new Set(['comic', 'epub', 'pdf', 'text', 'audio']);
 const APP_LANGUAGES = new Set(['ko', 'en', 'ja']);

@@ -72,7 +72,7 @@ export function reverseRenameMapForCompletedMoves(completedMoves = []) {
   );
 }
 
-function appendRenameHistory(history, mapping) {
+export function appendRenameHistory(history, mapping) {
   const safeHistory = Array.isArray(history) ? history : [];
   if (Object.keys(mapping).length === 0) return safeHistory;
   const next = [
@@ -121,6 +121,10 @@ export function executeMultiRename(renameMap, history = []) {
   };
 }
 
+export function renameFileVersion(stat) {
+    return [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.birthtimeMs].join(':');
+}
+
 export function undoRename(history = []) {
   const safeHistory = Array.isArray(history) ? history : [];
   if (safeHistory.length === 0) {
@@ -145,7 +149,15 @@ export function undoRename(history = []) {
   for (const [currentPath, oldPath] of [...mappingEntries].reverse()) {
     if (fs.existsSync(currentPath)) {
       try {
-        if (fs.existsSync(oldPath)) {
+        if (lastRecord.optimizerVersions) {
+            const current = fs.lstatSync(currentPath);
+            if (!current.isFile() || renameFileVersion(current) !== lastRecord.optimizerVersions[currentPath]) {
+                errors.push(i18nT('fs_restore_failed', [path.basename(currentPath), i18nT('filename_restore_changed')]));
+                failedCurrentPaths.add(currentPath);
+                continue;
+            }
+        }
+        if (fs.lstatSync(oldPath, { throwIfNoEntry: false })) {
           errors.push(i18nT('fs_restore_exists', [path.basename(oldPath)]));
           failedCurrentPaths.add(currentPath);
           continue;

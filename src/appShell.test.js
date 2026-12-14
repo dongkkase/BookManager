@@ -14,8 +14,17 @@ import {
     isExternalFileDrag,
     isFileToolbarEnabled,
     normalizeDroppedPaths,
+    preserveFilenamePaths,
     resolveTabId,
 } from './appShell.js';
+
+test('파일명 검사 드롭은 Windows의 실제 NFD 경로와 NFC 경로를 서로 구분한다', () => {
+    const path = 'Z:\\책\\한글.txt';
+    const original = path.normalize('NFD');
+    const files = [original, path, original].map(value => ({ path: value }));
+    assert.deepEqual(droppedPathsFromDataTransfer({ files }, preserveFilenamePaths), [original, path]);
+    assert.deepEqual(droppedPathsFromDataTransfer({ files }), [path]);
+});
 
 test('기존 탭 순서를 유지하며 파일 도구 탭을 추가한다', () => {
     assert.deepEqual(

@@ -33,7 +33,7 @@ const IPC_CHANNELS = new Set([
     'server:addresses', 'server:setAddress', 'server:start', 'server:status', 'server:stop',
     'sound:list', 'sound:play', 'system:cpuCores', 'system:info',
     'task:extract:start', 'task:organize:start', 'task:rename:start', 'task:stop', 'telemetry:status',
-    'tools:epubEditor', 'tools:epubOptimizer', 'tools:textCleaner:load', 'tools:textCleaner:save',
+    'tools:epubEditor', 'tools:epubOptimizer', 'tools:filenameOptimizer', 'tools:textCleaner:load', 'tools:textCleaner:save',
     'tts:supertonicInstall', 'tts:supertonicStatus',
 
     'viewer:captureEpubCurl', 'viewer:closeWindow', 'viewer:controlAudioMiniPlayer', 'viewer:getAudioData', 'viewer:getAudioMiniPlayerState',

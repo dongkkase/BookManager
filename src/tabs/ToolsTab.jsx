@@ -9,7 +9,14 @@ const TextCleanerTool = lazy(() => import('./TextCleanerTool'));
 const EpubEditorTool = lazy(() => import('../features/fileTools/epubEditor/EpubEditorTool'));
 const CoverEditorTool = lazy(() => import('../features/fileTools/coverEditor/CoverEditorTool'));
 const EpubOptimizerTool = lazy(() => import('../features/fileTools/epubOptimizer/EpubOptimizerTool'));
+const FilenameOptimizerTool = lazy(() => import('../features/fileTools/filenameOptimizer/FilenameOptimizerTool'));
 const ComicTagCleanupTool = lazy(() => import('../features/fileTools/comicTagCleanup/ComicTagCleanupTool'));
+
+const fileListTools = new Map([
+    ['cover-editor', CoverEditorTool],
+    ['epub-optimizer', EpubOptimizerTool],
+    ['filename-optimizer', FilenameOptimizerTool],
+]);
 
 function ToolItem({ tool, onOpenTab, onOpenTool, t }) {
     const isAvailable = tool.status === 'available';
@@ -117,8 +124,8 @@ export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }
         );
     }
 
-    if (activeToolId === 'cover-editor' || activeToolId === 'epub-optimizer') {
-        const ActiveTool = activeToolId === 'cover-editor' ? CoverEditorTool : EpubOptimizerTool;
+    const ActiveTool = fileListTools.get(activeToolId);
+    if (ActiveTool) {
         return (
             <Suspense fallback={<div className="file-tools-loading">{t('tools.loading')}</div>}>
                 <ActiveTool

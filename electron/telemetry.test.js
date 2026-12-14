@@ -258,6 +258,16 @@ test('cover editor tool navigation uses only its fixed identifier', async t => {
     assert.doesNotMatch(JSON.stringify(event), /private|book\.cbz|paths/);
 });
 
+test('filename optimizer navigation reports neither source nor proposed names', async t => {
+    const { telemetry, requests } = setup(t, {}, { telemetry_usage_stats: true });
+    assert.equal(telemetry.trackTelemetryEvent({ event: 'tool_opened', tool: 'filename-optimizer', source: 'navigation',
+        paths: ['/private/ㄱㅏ.cbz'], newName: '가.cbz' }), true);
+    await telemetry.flushTelemetry();
+    const event = requests.map(request => JSON.parse(request.body)).find(request => request.event === 'tool_opened');
+    assert.equal(event.properties.tool, 'filename-optimizer');
+    assert.doesNotMatch(JSON.stringify(event), /private|cbz|paths|newName/);
+});
+
 test('EPUB optimization accepts its fixed tool and feature identifiers without file data or settings', async t => {
     const { telemetry, requests } = setup(t, {}, { telemetry_usage_stats: true });
     assert.equal(telemetry.trackTelemetryEvent({ event: 'tool_opened', tool: 'epub-optimizer', source: 'catalog' }), true);

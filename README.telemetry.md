@@ -131,7 +131,7 @@ ComicInfo 검증 실패는 `INVALID_COMICINFO`, TXT를 읽거나 저장하기 �
 | --- | --- |
 | 메뉴 `folder`, `organizer`, `renamer`, `metadata`, `tools`, `sharing`, `releases`, `settings` | 각 메뉴로 이동하거나 설정을 열기 |
 | 메뉴 `dashboard`, `authors`, `annotations` | 폴더 화면에서 대시보드·저자·주석 페이지를 선택해 이동하기. 같은 페이지 반복 선택과 시작 시 자동 복원은 제외 |
-| 도구 `text-cleaner`, `epub-editor`, `cover-editor`, `epub-optimizer` | 텍본 정리기·EPUB 제작 에디터·표지 추가 및 교체·EPUB 용량 최적화 열기 |
+| 도구 `text-cleaner`, `epub-editor`, `filename-optimizer`, `cover-editor`, `epub-optimizer` | 텍본 정리기·EPUB 제작 에디터·파일명 최적화·표지 추가 및 교체·EPUB 용량 최적화 열기 |
 | 기능 `archive-organizer`, `archive-renamer` | 압축 구조 정리·내부 파일명 변경 실행 |
 | 기능 `metadata-save` | 메타데이터 저장 작업 |
 | 기능 `text-cleaner` | 텍본 정리기의 저장 작업. 분석·편집 횟수 전체를 나타내지 않음 |
@@ -143,6 +143,8 @@ ComicInfo 검증 실패는 `INVALID_COMICINFO`, TXT를 읽거나 저장하기 �
 | 기능 `daily-recommendation-refresh` | 오늘의 추천의 새로운 추천 버튼 클릭. `feature_used`로 기록하며 자동 갱신·슬라이드 이동·좌우 탐색은 제외. 추천 성공·실패·취소를 나타내지 않음 |
 
 내장 뷰어의 모든 버튼·책갈피 등 아직 연결되지 않은 기능을 사용하지 않는 기능으로 판단하면 안 됩니다. 파일 도구 카탈로그의 다른 작업 탭 바로가기는 대상 메뉴의 `menu_opened`로 집계합니다.
+
+파일명 최적화는 도구를 열 때만 집계하며 원본 경로와 변경 전후 파일명은 전송하지 않습니다. 아래 운영 대시보드의 기존 도구 4개 목록에는 포함되지 않습니다.
 
 대시보드·저자·주석 페이지와 새로운 추천 통계는 고정 식별자만 전송합니다. 저자명, 주석 본문, 책 제목·경로, 추천 목록·선호 설정은 포함하지 않습니다. 기존 사용 통계 동의·개발 실행 제한·전송량 제한을 그대로 적용하며, 이 계측이 포함된 앱을 배포한 이후의 이용부터 수집됩니다.
 

@@ -107,6 +107,19 @@ test('표지 편집의 명시 요청과 후속 드롭은 설정·여러 파일·
     assert.deepEqual(app.telemetry, [['tool_opened', { tool: 'cover-editor', source: 'navigation' }]]);
 });
 
+test('파일명 최적화를 지연 로드하고 폴더 선택과 후속 드롭에서 실제 경로를 유지한다', async t => {
+    const app = fixture(t);
+    const paths = ['/books/하위'.normalize('NFD'), '/books/ㄱㅏ.bin'];
+    await app.action({ toolId: 'filename-optimizer', paths, source: 'folder' });
+    assert.match(String(app.tool().type.load), /filenameOptimizer/);
+    assert.deepEqual(app.tool().props.openRequest, { paths, mode: 'append', source: 'folder', token: 1 });
+    assert.equal(app.tool().props.config, app.props.config);
+    assert.equal(typeof app.tool().props.registerBeforeLeave, 'function');
+    await app.action({ action: 'drop-paths', paths: paths.slice(1), mode: 'replace' });
+    assert.deepEqual(app.tool().props.openRequest, { paths: paths.slice(1), mode: 'replace', token: 2 });
+    assert.deepEqual(app.telemetry, [['tool_opened', { tool: 'filename-optimizer', source: 'navigation' }]]);
+});
+
 test('다른 도구를 열기 전 비동기 이탈 보호가 완료되어야 하며 거절되면 편집을 유지한다', async t => {
     const app = fixture(t);
     await app.catalog('epub-editor');

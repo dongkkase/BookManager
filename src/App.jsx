@@ -25,6 +25,7 @@ import {
   isExternalFileDrag,
   isFileToolbarEnabled,
   normalizeDroppedPaths,
+  preserveFilenamePaths,
   resolveTabId,
 } from './appShell';
 import {
@@ -372,7 +373,7 @@ function App() {
 
   const handleTabDrop = useCallback((tabId, dataTransfer) => {
     if (!canAcceptTabDrop(tabId, isAppLocked)) return;
-    const paths = droppedPathsFromDataTransfer(dataTransfer);
+    const paths = droppedPathsFromDataTransfer(dataTransfer, tabId === 'tools' ? preserveFilenamePaths : normalizeDroppedPaths);
     if (paths.length === 0) return;
     handleTabChange(tabId, 'drop');
     dispatchTabAction(tabId, {
@@ -391,7 +392,7 @@ function App() {
   useEffect(() => {
     const handleNavigate = (event) => {
       const tabId = event.detail?.tabId;
-      const paths = normalizeDroppedPaths(event.detail?.paths);
+      const paths = tabId === 'tools' ? preserveFilenamePaths(event.detail?.paths) : normalizeDroppedPaths(event.detail?.paths);
       const tabIndex = TABS.findIndex(tab => tab.id === tabId);
       if (tabIndex < 0 || isAppLocked) return;
             setReadiveConnectionAttention(tabId === 'sharing' && event.detail?.focus === 'readive-connection' ? {} : null);
@@ -692,11 +693,13 @@ function App() {
   const serverTooltip = runningServers
     .map(type => `${type}: ${serverStatus?.[type]?.url || ''}`)
     .join('\n');
+  const canStopAnalysis = activeStatus.phase === 'analyzing' && activeStatus.canCancel === true;
   const showRunButton = activeTab === 'organizer'
     || activeTab === 'renamer'
+    || canStopAnalysis
     || ((activeTab === 'folder' || activeStatus.canCancel === true)
         && ['executing', 'cancelling'].includes(activeStatus.phase));
-  const isExecuting = activeStatus.phase === 'executing';
+  const isExecuting = activeStatus.phase === 'executing' || canStopAnalysis;
   const isCancelling = activeStatus.phase === 'cancelling';
   const showProgress = lockStatus.phase !== 'idle';
   const handleVersionClick = useCallback(async () => {

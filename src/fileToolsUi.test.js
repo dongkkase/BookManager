@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { resolveReadingActionPaths } from './folderReadingActions.js';
 
 const appSource = fs.readFileSync(new URL('./App.jsx', import.meta.url), 'utf8');
 const toolsTabSource = fs.readFileSync(new URL('./tabs/ToolsTab.jsx', import.meta.url), 'utf8');
@@ -52,6 +53,32 @@ test('폴더의 표지 편집은 설정과 여러 파일을 파일 도구의 지
     assert.doesNotMatch(folderSource, /CoverEditorDialog|setCoverEditorTarget|executeCoverEdit|saveCoverEditorPreferences/);
     assert.match(appSource, /mode: event\.detail\?\.mode/);
     assert.match(appSource, /source: event\.detail\?\.source/);
+});
+
+test('파일명 최적화는 파일·폴더·라이브러리 메뉴에서 선택한 실제 경로만 전달한다', async () => {
+    assert.equal(folderSource.match(/handleContextAction\('send-filename-optimizer'\)/g)?.length, 3);
+    const body = folderSource.match(/const handleContextAction = useCallback\(async \(action\) => \{([\s\S]*?)\n  \}, \[/)?.[1];
+    assert.ok(body);
+    const file = { full_path: '/books/작품.xyz'.normalize('NFD') };
+    const folder = { path: '/books/기타', isDirectory: true };
+    const selected = [file, folder];
+    for (const [contextMenu, paths] of [
+        [{ type: 'file', file }, [file.full_path, folder.path]],
+        [{ type: 'folder', source: 'list', file: folder }, [file.full_path, folder.path]],
+        [{ type: 'file', file: { path: '/books/기타/다른책' } }, ['/books/기타/다른책']],
+        [{ type: 'folder', folderPath: '/books/tree' }, ['/books/tree']],
+        [{ type: 'library', folderPath: '/library' }, ['/library']],
+    ]) {
+        const events = [];
+        const scope = {
+            contextMenu, selectedEntryObjects: selected, closeContextMenu() {}, resolveReadingActionPaths,
+            window: { dispatchEvent: event => events.push(event.detail) },
+            CustomEvent: class { constructor(type, options) { this.detail = options.detail; } },
+        };
+        const run = new Function(...Object.keys(scope), 'return async action => {' + body + '}')(...Object.values(scope));
+        await run('send-filename-optimizer');
+        assert.deepEqual(events, [{ tabId: 'tools', toolId: 'filename-optimizer', paths, source: 'folder', mode: 'append' }]);
+    }
 });
 
 test('표지 저장 후 폴더와 검색·읽기 목록은 탭 복귀 시 갱신한다', () => {

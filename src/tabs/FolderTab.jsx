@@ -3923,6 +3923,13 @@ function FolderTab({ config, saveConfig, t, showToast }) {
           detail: { tabId: 'tools', toolId: 'text-cleaner', paths: [target] },
         }));
       }
+    } else if (action === 'send-filename-optimizer') {
+        const paths = resolveReadingActionPaths(menu, selectedEntryObjects, { preserveNestedEntries: true });
+        if (paths.length) {
+            window.dispatchEvent(new CustomEvent('bookmanager:navigate', {
+                detail: { tabId: 'tools', toolId: 'filename-optimizer', paths, source: 'folder', mode: 'append' },
+            }));
+        }
     } else if (action === 'send-comic-tag-cleanup' || action === 'send-comic-tag-add') {
         const paths = resolveComicTagCleanupPaths(menu, selectedEntryObjects);
         if (paths.length) {
@@ -4973,6 +4980,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               <ContextMenuItem onClick={() => handleContextAction('sync-library')} label={t('setting_update_index')} />
               <ContextMenuItem onClick={() => handleContextAction('optimize-library')} label={t('menu_optimize_meta')} />
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
+                    <ContextMenuItem onClick={() => handleContextAction('send-filename-optimizer')} icon="fileSignature" label={t('tools.item.filename_optimizer')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
@@ -5013,6 +5021,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               <ContextMenuItem onClick={() => handleContextAction('send-metadata')} label={t('action_meta_edit')} shortcut="F3" />
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     <ContextMenuItem onClick={() => handleContextAction('edit-cover')} icon="image" label={t('cover_editor_open_tool')} />
+                    <ContextMenuItem onClick={() => handleContextAction('send-filename-optimizer')} icon="fileSignature" label={t('tools.item.filename_optimizer')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
@@ -5042,6 +5051,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
               )}
                 <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
                     {supportsCoverEditor(contextMenu.file) && <ContextMenuItem onClick={() => handleContextAction('edit-cover')} icon="image" label={t('cover_editor_open_tool')} />}
+                    <ContextMenuItem onClick={() => handleContextAction('send-filename-optimizer')} icon="fileSignature" label={t('tools.item.filename_optimizer')} />
                     <ContextMenuItem
                         onClick={() => handleContextAction('send-comic-tag-cleanup')}
                         disabled={!isComicTagCleanupPath(contextMenu.file?.full_path || contextMenu.file?.path)}

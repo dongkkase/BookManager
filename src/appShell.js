@@ -56,7 +56,7 @@ export function isFilePathDrag(dataTransfer) {
     return Array.from(types).includes(BOOKMANAGER_PATHS_MIME);
 }
 
-export function droppedPathsFromDataTransfer(dataTransfer) {
+export function droppedPathsFromDataTransfer(dataTransfer, normalize = normalizeDroppedPaths) {
     const paths = Array.from(dataTransfer?.files || []).map(file => file?.path);
     try {
         const internalValue = dataTransfer?.getData?.(BOOKMANAGER_PATHS_MIME);
@@ -67,14 +67,18 @@ export function droppedPathsFromDataTransfer(dataTransfer) {
     } catch {
         // 잘못된 내부 드래그 데이터는 외부 파일 목록만 사용합니다.
     }
-    return normalizeDroppedPaths(paths);
+    return normalize(paths);
 }
 
 export function canAcceptTabDrop(tabId, isWorking = false) {
     return !isWorking && ['folder', 'organizer', 'renamer', 'metadata', 'tools'].includes(tabId);
 }
 
-export function normalizeDroppedPaths(paths = []) {
+export function preserveFilenamePaths(paths = []) {
+    return normalizeDroppedPaths(paths, true);
+}
+
+export function normalizeDroppedPaths(paths = [], preserveUnicode = false) {
     const seen = new Set();
     const normalized = [];
 
@@ -83,9 +87,9 @@ export function normalizeDroppedPaths(paths = []) {
         if (!value) continue;
         const isWindowsPath = /^[a-zA-Z]:[\\/]/.test(value) || /^[\\/]{2}[^\\/]/.test(value);
         const normalizedPath = isWindowsPath
-            ? value.normalize('NFC').replace(/\//g, '\\')
+            ? (preserveUnicode ? value : value.normalize('NFC')).replace(/\//g, '\\')
             : value;
-        const comparisonPath = normalizedPath.normalize('NFC');
+        const comparisonPath = preserveUnicode ? normalizedPath : normalizedPath.normalize('NFC');
         const comparisonKey = isWindowsPath
             ? comparisonPath.replace(/\\/g, '/').toLocaleLowerCase()
             : comparisonPath;
