@@ -62,6 +62,7 @@ document.documentElement.dataset.motion = 'reduced';
 const root = createRoot(document.getElementById('root'));
 function render() {
     root.render(<><SelectMenuLayer /><MetadataSearchDialog state={state} apiSources={apiSources} searchSettings={settings}
+        sourceFilePath="/A/01.cbz"
         searchSettingType={type} minWidth={720} minHeight={560} t={(key, values) => translate(key, language, values)}
         onClose={() => { closes++; }} onSelect={() => { selections++; }}
         onSearch={() => { searches++; state = { ...state, requestId: state.requestId + 1 }; render(); }}
@@ -263,6 +264,47 @@ window.metadataSettingsTests = (async () => {
     }
     observer.disconnect();
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);
+    const searchBounds = () => ['.meta-search-close', '.meta-ai-title-input', '.meta-run-search', '.meta-ai-title-btn',
+        '.meta-api-dialog-body', '.meta-api-results-panel', '.meta-api-preview', '.meta-api-dialog-footer'].map(selector => {
+        const box = q(selector).getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].join(',');
+    }).join('|');
+    await Promise.all(q('.meta-api-dialog').getAnimations().map(animation => animation.finished));
+    const beforeAi = searchBounds();
+    const cover = q('.meta-api-large-cover');
+    const quota = 'Gemini API 사용량 한도에 도달했습니다. 잠시 후 다시 시도하거나 API 결제·할당량을 확인해주세요.';
+    for (const message of [quota, 'API_ERROR_' + 'a'.repeat(1200)]) {
+        let finish;
+        window.electronAPI.identifyMetadataCoverTitles = () => new Promise(resolve => { finish = resolve; });
+        q('.meta-ai-title-btn').click();
+        await until(() => q('.meta-ai-title-btn').disabled, 'AI lookup did not start');
+        const pending = searchBounds();
+        finish({ success: false, error: message });
+        await until(() => q('.meta-api-header-error')?.textContent.includes(message), 'AI failure missing');
+        check(searchBounds() === beforeAi, 'AI error displaced search controls or results');
+        check(pending === beforeAi, 'AI loading displaced the search input');
+        const notice = q('.meta-api-header-error');
+        const messageBox = notice.querySelector('span');
+        check(notice.getAttribute('role') === 'alert' && messageBox.scrollWidth <= messageBox.clientWidth
+            && notice.scrollWidth <= notice.clientWidth
+            && q('.meta-api-dialog').scrollWidth <= q('.meta-api-dialog').clientWidth, 'AI error overflowed its header');
+        if (message !== quota) {
+            messageBox.focus();
+            messageBox.scrollTop = messageBox.scrollHeight;
+            check(messageBox.scrollTop > 0, 'End of a long error cannot be reached');
+            const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+            messageBox.dispatchEvent(down);
+            check(!down.defaultPrevented, 'Scrolling an error moved the selected result');
+        }
+        check(q('.meta-api-large-cover') === cover && loaded(0) && list().length === 3 && !searches, 'AI failure reset the results');
+    }
+    window.electronAPI.identifyMetadataCoverTitles = async () => ({ success: true, candidates: [{ query: title, title }] });
+    q('.meta-ai-title-btn').click();
+    await until(() => q('.meta-ai-title-option'), 'Retry did not return title candidates');
+    check(!q('.meta-api-header-error') && searchBounds() === beforeAi, 'Successful AI retry left an error or shifted the dialog');
+    q('.meta-ai-title-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => !q('.meta-ai-title-option'), 'Escape did not close AI title candidates');
+    check(!closes, 'Closing AI candidates also closed metadata search');
     await openSettings();
     check(modal().contains(document.activeElement), 'Focus escaped the native settings dialog');
     const typeField = modal().querySelector('select');

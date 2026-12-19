@@ -3549,6 +3549,13 @@ function MetadataSearchDialog({
     if (/^https?:\/\//i.test(String(link || ''))) window.electronAPI?.openExternal?.(link);
   };
 
+    const partialFailure = state.failures?.length && !state.error
+        ? text('meta_search_partial_failed', '일부 API 검색에 실패했습니다: {sources}', {
+            sources: state.failures.map(failure => apiSourceLabel(failure.apiSource)).join(', '),
+        }) : '';
+    const headerError = [aiTitleError, cacheError, settingsError].filter(Boolean).join('\n');
+    const headerMessage = [headerError, partialFailure].filter(Boolean).join('\n');
+
   const dialogMinimumSize = {
     '--meta-search-min-width': `${Math.max(720, Number(minWidth) || 1050)}px`,
     '--meta-search-min-height': `${Math.max(560, Number(minHeight) || 780)}px`,
@@ -3578,6 +3585,7 @@ function MetadataSearchDialog({
     }
     const isDialogTextInput = isMetadataTextInput(event.target) && dialogRef.current?.contains?.(event.target);
     if (event.target?.dataset?.aiTitleInput === 'true') return;
+    if (event.target?.closest('.meta-api-header-error') && ['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && targetTag !== 'SELECT') {
       if (state.loading || visibleResults.length === 0) return;
       event.preventDefault();
@@ -3628,6 +3636,13 @@ function MetadataSearchDialog({
             <strong>{t('workspace.metaSearch')}</strong>
             {state.actualQuery && state.actualQuery !== state.query && (
                 <div className="meta-api-dialog-query" title={state.actualQuery}>{state.actualQuery}</div>
+            )}
+            {headerMessage && (
+                <div className="meta-api-header-error" role={headerError ? 'alert' : 'status'}
+                    title={partialFailure ? state.failures.map(failure => `${apiSourceLabel(failure.apiSource)}: ${failure.error || ''}`).join('\n') : undefined}>
+                    <UiIcon name="AlertCircle" size={15} />
+                    <span tabIndex={0}>{headerMessage}</span>
+                </div>
             )}
             <button type="button" className="meta-search-close" onClick={onClose} aria-label={t('btn_close')}>
                 <UiIcon name="X" size={17} />
@@ -3710,27 +3725,17 @@ function MetadataSearchDialog({
             <button
               type="button"
               className="meta-ai-title-btn"
+              aria-busy={aiTitleLoading}
               title={text('meta_ai_title_tip', '선택한 책의 표지를 AI로 분석해 원제·영문명·한글명을 찾습니다.')}
               onClick={identifyCoverTitles}
               disabled={state.loading || aiTitleLoading || !sourceFilePath}
             >
               <UiIcon name="Sparkles" size={15} />
-              {aiTitleLoading
-                ? text('meta_ai_title_finding', '찾는 중...')
-                : text('meta_ai_title_find', 'AI 원제 찾기')}
+                <span aria-hidden={aiTitleLoading}>{text('meta_ai_title_find', 'AI 원제 찾기')}</span>
+                {aiTitleLoading && <span>{text('meta_ai_title_finding', '찾는 중...')}</span>}
             </button>
           </div>
         </div>
-        {aiTitleError && <div className="meta-api-header-error">{aiTitleError}</div>}
-        {cacheError && <div className="meta-api-header-error">{cacheError}</div>}
-        {settingsError && <div className="meta-api-header-error" role="alert">{settingsError}</div>}
-        {state.failures?.length > 0 && !state.error && (
-            <div className="meta-api-header-error" role="status" title={state.failures.map(failure => `${apiSourceLabel(failure.apiSource)}: ${failure.error || ''}`).join('\n')}>
-                {text('meta_search_partial_failed', '일부 API 검색에 실패했습니다: {sources}', {
-                    sources: state.failures.map(failure => apiSourceLabel(failure.apiSource)).join(', '),
-                })}
-            </div>
-        )}
         <div className="meta-api-dialog-body">
           <div className="meta-api-results-panel">
             <div className="meta-results-heading">
