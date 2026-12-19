@@ -169,15 +169,10 @@
     white-space: nowrap;
 }
 
-.epub-optimizer-tool .cover-editor-file-table {
-    flex-basis: clamp(118px, 17vh, 220px);
+/* 목록과 비교표가 전환될 때 행과 표지의 크기를 즉시 측정할 수 있게 한다. */
+.epub-optimizer-files .renamer-table :is(tr, td, th, .renamer-file-cell, .tool-file-artwork, .tool-file-symbol) {
+    transition-property: color, background-color, border-color;
 }
-
-.epub-optimizer-files[data-expanded="true"] .cover-editor-file-table {
-    flex-basis: clamp(232px, 38vh, 480px);
-}
-
-/* 가상 행의 공백 높이는 스크롤 위치와 같은 프레임에 바뀌어야 한다. */
 .epub-optimizer-files .renamer-table .task-table-gap td {
     transition: none;
     border: 0;
@@ -185,9 +180,6 @@
 }
 
 .epub-optimizer-files tr[data-optimizer-path] { cursor: pointer; }
-.epub-optimizer-files:not(.is-cards) .renamer-table tr[data-optimizer-path] td { height: max(50px, var(--control-height-lg) + 12px); }
-.epub-optimizer-files:not(.is-cards) .renamer-table tr[data-optimizer-path]:not(.selected):hover td { background: var(--ui-hover); }
-.epub-optimizer-files:not(.is-cards) .renamer-table { min-width: 680px; }
 .epub-optimizer-files.is-cards { container: books / inline-size; }
 
 .epub-optimizer-files.is-cards .cover-editor-file-table {
@@ -398,6 +390,7 @@
 
 .epub-optimizer-tool .epub-optimizer-number,
 .epub-optimizer-search,
+.epub-queue-tools select,
 .epub-optimizer-resource-filters select {
     min-width: 0;
     height: var(--optimizer-height);

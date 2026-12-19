@@ -1,9 +1,6 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useToolHeading } from '../../../components/ToolHeading';
-import { ToolArtwork, useToolArtwork } from '../../../components/ToolArtwork';
 import { UiIcon } from '../../../components/UiIcon';
-import { TaskTableRows } from '../../../components/TaskTableRows';
-import { useTaskViewport } from '../../../hooks/useTaskViewport';
 import { FileDropHoverOverlay } from '../../../components/FileDropHoverOverlay';
 import { ResultLogDialog } from '../../../components/ResultLogDialog';
 import { droppedPathsFromDataTransfer, isFilePathDrag, normalizeDroppedPaths } from '../../../appShell';
@@ -20,6 +17,7 @@ import dragDropImage from '../../../images/draganddrop.png';
 import '../../../styles/RenamerTab.css';
 import '../../../styles/CoverEditorDialog.css';
 import './epubOptimizer.css';
+import { OptimizerQueue, cardLimit } from './OptimizerQueue';
 
 const newOperationId = () => `epub-optimizer-${crypto.randomUUID()}`;
 const resourceKindKey = { image: 'imageResources', font: 'fontResources', text: 'textResources', audio: 'audioResources', other: 'otherResources' };
@@ -198,6 +196,11 @@ function OptionToggle({ label, hint, checked, onChange }) {
 
 const presets = ['balanced', 'compact', 'lossless'].map(key => ({ key, settings: presetSettings(key) }));
 
+function ResetBookSettings({ text, disabled, updateSettings }) {
+    return <button type="button" className="ui-icon-button epub-optimizer-action" aria-label={text('resetSettings')} data-tooltip={text('resetSettings')}
+        disabled={disabled} onClick={() => updateSettings(presetSettings('balanced'))}><UiIcon name="RotateCcw" /></button>;
+}
+
 function OptimizationSettings({ file, text, disabled, updateSettings, canCopy, copySettings }) {
     const modeId = useId();
     const { settings, analysis } = file;
@@ -217,8 +220,7 @@ function OptimizationSettings({ file, text, disabled, updateSettings, canCopy, c
     return <section className="epub-optimizer-panel epub-optimizer-general-settings" aria-label={text('settings')}>
         <div className="epub-optimizer-settings-header">
             <h3><UiIcon name="SlidersHorizontal" />{text('settings')}</h3>
-            <button type="button" className="ui-icon-button epub-optimizer-action" aria-label={text('resetSettings')} data-tooltip={text('resetSettings')}
-                disabled={disabled} onClick={() => updateSettings(presetSettings('balanced'))}><UiIcon name="RotateCcw" /></button>
+            <ResetBookSettings text={text} disabled={disabled} updateSettings={updateSettings} />
         </div>
         <div className="epub-optimizer-settings-content">
             <fieldset className="epub-optimizer-mode-settings" disabled={disabled}>
@@ -304,20 +306,30 @@ function OptimizationSettings({ file, text, disabled, updateSettings, canCopy, c
 }
 
 function SelectedWorkspace({ file, estimate, text, disabled, updateSettings, updateResource, copySettings, canCopy, inspectAgain }) {
+    const [showResources, setShowResources] = useState(false);
     if (file.error) return <section className="epub-optimizer-panel epub-optimizer-inspection-error" aria-label={text('currentFile')}>
         <UiIcon name="AlertTriangle" size={28} />
         <h3 title={file.path}>{file.name}</h3><p role="alert">{file.error}</p>
         <button type="button" className="ui-button epub-optimizer-action" onClick={inspectAgain} disabled={disabled}><UiIcon name="RefreshCw" />{text('recheck')}</button>
     </section>;
     if (!file.analysis) return null;
-    return <section className="epub-optimizer-work-area" aria-label={text('currentFile')}>
+    return <section className="epub-optimizer-work-area" aria-label={text('currentFile')} data-resources={showResources}>
+        <div className="epub-queue-views" role="group" aria-label={text('currentFile')}>
+            <button type="button" className="ui-button" disabled={disabled} aria-pressed={!showResources} onClick={() => setShowResources(false)}>
+                <UiIcon name="SlidersHorizontal" />{text('settings')}
+            </button>
+            <button type="button" className="ui-button" disabled={disabled} aria-pressed={showResources} onClick={() => setShowResources(true)}>
+                <UiIcon name="List" />{text('resources')} · {file.analysis.resources.length}
+            </button>
+            {!showResources && <ResetBookSettings text={text} disabled={disabled} updateSettings={updateSettings} />}
+        </div>
         <OptimizationSettings file={file} text={text} disabled={disabled} updateSettings={updateSettings} canCopy={canCopy} copySettings={copySettings} />
-        <BookResources key={file.path} file={file} estimate={estimate} text={text} disabled={disabled} inspectAgain={inspectAgain}
+        <BookResources key={file.path} showResources={() => setShowResources(true)} file={file} estimate={estimate} text={text} disabled={disabled} inspectAgain={inspectAgain}
             updateResource={updateResource} updateSettings={updateSettings} />
     </section>;
 }
 
-function BookResources({ file, estimate, text, disabled, inspectAgain, updateResource, updateSettings }) {
+function BookResources({ file, estimate, text, disabled, showResources, inspectAgain, updateResource, updateSettings }) {
     const [filter, setFilter] = useState('all');
     const [page, setPage] = useState(0);
     const groups = useMemo(() => Object.entries(resourceKindKey).map(([kind, key]) => ({ kind, label: text(key),
@@ -349,7 +361,7 @@ function BookResources({ file, estimate, text, disabled, inspectAgain, updateRes
                 <span className="epub-optimizer-saving" data-tooltip={range}>{text('estimatedSaving')} <strong>{formatBytes(estimate.savedBytes)}</strong></span>
                 {groups.map(group => <button type="button" key={group.kind} disabled={disabled} aria-pressed={filter === group.kind}
                     data-tooltip={filter === group.kind ? text('clearKind') : text('filterKind', { kind: group.label })}
-                    onClick={() => { setFilter(filter === group.kind ? 'all' : group.kind); setPage(0); }}>
+                    onClick={() => { showResources(); setFilter(filter === group.kind ? 'all' : group.kind); setPage(0); }}>
                     <i className={`is-${group.kind}`} />{group.label} {formatBytes(group.size)}
                 </button>)}
             </div>
@@ -367,7 +379,6 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
     const titleId = useId();
     const [files, setFiles] = useState([]);
     const [selectedPath, setSelectedPath] = useState('');
-    const [expandedQueue, setExpandedQueue] = useState(false);
     const [backup, setBackup] = useState(true);
     const [task, setTask] = useState(null);
     const [resultLog, setResultLog] = useState(null);
@@ -382,32 +393,19 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
     const activeOperationRef = useRef('');
     const lastOpenRequestRef = useRef(null);
     const pendingRequestsRef = useRef([]);
-    const tableRef = useRef(null);
     const toolHeading = useToolHeading();
-    const fileRows = useTaskViewport(tableRef, files.length, '[data-optimizer-path]', { estimate: 50, revision: expandedQueue });
-    const cardList = files.length <= 4;
-    const visiblePaths = useMemo(() => files.slice(fileRows.start, fileRows.end).map(file => file.path),
-        [files, fileRows.start, fileRows.end]);
-    const artwork = useToolArtwork(visiblePaths);
+    const bulk = files.length > cardLimit;
     const busy = Boolean(task);
     const locked = busy || resultOpen;
-    const selectedIndex = Math.max(0, files.findIndex(file => file.path === selectedPath));
-    const selectedFile = files[selectedIndex];
-    const previousExpanded = useRef(expandedQueue);
-    useLayoutEffect(() => {
-        if (previousExpanded.current && !expandedQueue && !cardList) fileRows.revealIndex(selectedIndex);
-        previousExpanded.current = expandedQueue;
-    }, [expandedQueue, cardList, fileRows.revealIndex, selectedIndex]);
+    const selectedFile = files.find(file => file.path === selectedPath) || files[0];
     const estimateBook = useMemo(createBookEstimator, []);
     const estimates = useMemo(() => new Map(files.map(file => [file.path, estimateBook(file)])), [files, estimateBook]);
     const totalEstimate = useMemo(() => checkedEstimate(files, estimates), [files, estimates]);
     const checkedCount = files.filter(file => file.checked).length;
-    const allChecked = files.length > 0 && checkedCount === files.length;
 
     const commitFiles = useCallback(update => {
         if (!mountedRef.current) return;
         const next = typeof update === 'function' ? update(filesRef.current) : update;
-        if (next.length <= 4) setExpandedQueue(false);
         filesRef.current = next;
         setFiles(next);
     }, []);
@@ -676,27 +674,6 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
         void runAddition(async () => paths, mode);
     };
 
-    const handleTableKey = event => {
-        if (locked || event.target.closest('input, button, select, textarea') || !files.length) return;
-        let next;
-        if (event.key === 'ArrowDown' || (cardList && event.key === 'ArrowRight')) next = Math.min(files.length - 1, selectedIndex + 1);
-        if (event.key === 'ArrowUp' || (cardList && event.key === 'ArrowLeft')) next = Math.max(0, selectedIndex - 1);
-        if (event.key === 'Home') next = 0;
-        if (event.key === 'End') next = files.length - 1;
-        if (next !== undefined) {
-            event.preventDefault();
-            setSelectedPath(files[next].path);
-            if (cardList) {
-                tableRef.current?.querySelectorAll('[data-optimizer-path]')[next]?.scrollIntoView({ block: 'nearest' });
-            } else {
-                fileRows.revealIndex(next);
-            }
-        } else if (event.key === ' ') {
-            event.preventDefault();
-            changeList(current => current.map(file => file.path === selectedFile.path ? { ...file, checked: !file.checked } : file));
-        }
-    };
-
     return <section className="cover-editor-tool-container epub-optimizer-container" onDragEnter={dragOver} onDragOver={dragOver} onDrop={drop}
         onDragEnd={() => setDragging(false)} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}>
         <div className="cover-editor-tool">
@@ -707,7 +684,7 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
                         <UiIcon name="ArrowLeft" size={17} />
                     </button><h2 id={titleId}><UiIcon name="SlidersHorizontal" size={20} />{text('title')}</h2>
                 </div></header>)}
-                <div className="cover-editor-body epub-optimizer-body">
+                <div className="cover-editor-body epub-optimizer-body" data-bulk={bulk}>
                     {!files.length ? <div className="renamer-empty-state epub-optimizer-panel epub-optimizer-empty">
                         <img src={dragDropImage} alt="" className="renamer-empty-image" />
                         <h3>{text('title')}</h3>
@@ -716,63 +693,14 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
                             <button type="button" className="ui-button is-primary" disabled={locked} onClick={addFiles}><UiIcon name="FilePlus2" />{t('add_file')}</button>
                             <button type="button" className="ui-button" disabled={locked} onClick={addFolder}><UiIcon name="FolderPlus" />{t('add_folder')}</button>
                         </div>
-                    </div> : <section className={`cover-editor-tool-files epub-optimizer-files${cardList ? ' is-cards' : ''}`} data-expanded={expandedQueue} aria-label={text('files')}>
-                        <div className="epub-optimizer-queue-header">
-                            <h3><UiIcon name="ListTree" />{text('files')}<span className="epub-optimizer-count">{files.length}</span></h3>
-                            {!cardList && <button type="button" className="ui-icon-button" disabled={locked} aria-expanded={expandedQueue}
-                                aria-controls={`${titleId}-queue`} aria-label={text(expandedQueue ? 'collapseQueue' : 'expandQueue')}
-                                data-tooltip={text(expandedQueue ? 'collapseQueue' : 'expandQueue')} onClick={() => setExpandedQueue(value => !value)}>
-                                <UiIcon name={expandedQueue ? 'ChevronUp' : 'ChevronDown'} />
-                            </button>}
-                            <span className="epub-optimizer-queue-hint">{text('queueHint')}</span>
-                            <div className="epub-optimizer-checks">
-                                <label className="epub-optimizer-backup" data-tooltip={text('backupHint')}>
-                                    <input type="checkbox" checked={backup} disabled={locked} onChange={event => setBackup(event.target.checked)} />
-                                    {text('backup')}
-                                </label>
-                                <label data-tooltip={t(allChecked ? 'workspace.uncheckAll' : 'workspace.checkAll')}>
-                                    <input type="checkbox" checked={allChecked} disabled={locked} onChange={toggleAll}
-                                        ref={input => { if (input) input.indeterminate = checkedCount > 0 && !allChecked; }}
-                                        aria-label={t(allChecked ? 'workspace.uncheckAll' : 'workspace.checkAll')} />
-                                    {text('checked', { count: checkedCount })}
-                                </label>
-                            </div>
-                        </div>
-                        <div ref={tableRef} id={`${titleId}-queue`} className="renamer-table-wrapper cover-editor-file-table" tabIndex={0} aria-label={text('files')} onKeyDown={handleTableKey}>
-                            <table className="renamer-table"><thead className={cardList ? 'epub-optimizer-sr-only' : undefined}><tr>
-                                <th scope="col">{t('col_name')}</th><th scope="col" style={{ width: '14%' }}>{text('originalSize')}</th>
-                                <th scope="col" style={{ width: '15%' }}>{text('estimatedSize')}</th><th scope="col" style={{ width: '15%' }}>{text('estimatedSaving')}</th>
-                                <th scope="col" style={{ width: '15%' }}>{t('tf_col_status')}</th><th scope="col" style={{ width: '6em' }}>{t('cover_editor_tool_remove')}</th>
-                            </tr></thead><tbody>
-                                <TaskTableRows columns={6} items={files} rows={fileRows}>{file => {
-                                    const estimate = estimates.get(file.path);
-                                    const status = file.error ? 'failed' : file.settingsChanged ? 'changedSettings' : isCancelled(file.outcome) ? 'cancelled'
-                                        : file.outcome?.error ? 'failed' : file.outcome?.status || (file.analysis ? 'ready' : 'pending');
-                                    return <tr data-optimizer-path={file.path} key={file.path} className={selectedFile?.path === file.path ? 'selected' : ''} aria-selected={selectedFile?.path === file.path}
-                                        onClick={event => {
-                                            if (locked || event.target.closest('input, button, select, textarea')) return;
-                                            setSelectedPath(file.path);
-                                            tableRef.current?.focus({ preventScroll: true });
-                                        }}>
-                                        <td><div className="renamer-file-cell"><input type="checkbox" className="cover-editor-file-check" checked={file.checked} disabled={locked} aria-label={file.name}
-                                            onChange={() => changeList(current => current.map(entry => entry.path === file.path ? { ...entry, checked: !entry.checked } : entry))} />
-                                            <ToolArtwork src={artwork.get(file.path)?.cover} icon="BookOpen" />
-                                            <span className="renamer-file-name" title={file.path}>{file.name}</span></div></td>
-                                        <td className="renamer-cell-center" title={text('originalSize')}>{estimate ? formatBytes(estimate.originalSize) : '—'}</td>
-                                        <td className="renamer-cell-center" title={text('estimatedSize')}>{estimate ? formatBytes(estimate.estimatedSize) : '—'}</td>
-                                        <td className="renamer-cell-center" title={text('estimatedSaving')}>{estimate ? formatBytes(estimate.savedBytes) : '—'}</td>
-                                        <td className="renamer-cell-center" data-file-status={status} title={file.error || (file.outcome?.error ? errorText(file.outcome) : file.outcome?.outputPath) || text(status)}>{text(status)}</td>
-                                        <td className="renamer-cell-center"><button type="button" className="cover-editor-file-remove" disabled={locked}
-                                            aria-label={t('cover_editor_tool_remove_file', [file.name])} data-tooltip={t('cover_editor_tool_remove_hint')}
-                                            onClick={() => changeList(current => current.filter(entry => entry.path !== file.path))}><UiIcon name="Trash2Outline" size={15} /></button></td>
-                                    </tr>;
-                                }}</TaskTableRows>
-                            </tbody></table>
-                        </div>
-                    </section>}
-                    {selectedFile && <SelectedWorkspace file={selectedFile} estimate={estimates.get(selectedFile.path)} text={text} disabled={locked} updateSettings={updateSettings} updateResource={updateResource}
-                        canCopy={checkedCount > (selectedFile.checked ? 1 : 0)} inspectAgain={() => runAddition(async () => [selectedFile.path], 'append', true)}
-                        copySettings={() => { changeList(current => copyGeneralSettings(current, selectedFile.path)); showToast?.(text('settingsCopied')); }} />}
+                    </div> : <OptimizerQueue key={bulk ? 'list' : 'cards'} files={files} estimates={estimates} selectedFile={selectedFile}
+                        select={setSelectedPath} checkedCount={checkedCount} changeList={changeList} toggleAll={toggleAll} backup={backup}
+                        setBackup={setBackup} locked={locked} text={text} t={t} errorText={errorText} />}
+                    {selectedFile && <div className="epub-optimizer-editor">
+                        <SelectedWorkspace file={selectedFile} estimate={estimates.get(selectedFile.path)} text={text} disabled={locked} updateSettings={updateSettings} updateResource={updateResource}
+                            canCopy={checkedCount > (selectedFile.checked ? 1 : 0)} inspectAgain={() => runAddition(async () => [selectedFile.path], 'append', true)}
+                            copySettings={() => { changeList(current => copyGeneralSettings(current, selectedFile.path)); showToast?.(text('settingsCopied')); }} />
+                    </div>}
                 </div>
                 {files.length > 0 && <footer className="cover-editor-footer">
                     <div className="cover-editor-footer-status epub-optimizer-footer-status">
