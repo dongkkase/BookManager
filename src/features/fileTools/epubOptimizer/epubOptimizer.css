@@ -1,63 +1,20 @@
+.epub-optimizer-tool {
+    --optimizer-inset: clamp(12px, 1.2vw, 20px);
+    --optimizer-height: max(32px, var(--control-height));
+    font-variant-numeric: tabular-nums;
+}
+
 .epub-optimizer-tool .epub-optimizer-body {
     display: flex;
     flex-direction: column;
+    container: optimizer / inline-size;
     gap: 12px;
-    overflow-y: auto;
-}
-
-.epub-optimizer-tool .epub-optimizer-files {
-    flex: 0 0 auto;
-}
-
-.epub-optimizer-tool .cover-editor-file-table {
-    flex-basis: clamp(120px, 20vh, 200px);
-}
-
-.epub-optimizer-backup {
-    margin-left: auto;
-}
-
-.epub-optimizer-tool .epub-optimizer-empty {
-    flex: 1;
-    min-height: 0;
-    padding: 24px;
-    border: 1px solid var(--ui-line);
-    border-radius: 13px;
-    box-shadow: var(--ui-shadow);
-}
-
-.epub-optimizer-empty .renamer-empty-image {
-    max-width: 100%;
-}
-
-.epub-optimizer-tool .epub-optimizer-empty p {
-    max-width: 480px;
-    white-space: normal;
-    text-align: center;
-}
-
-.epub-optimizer-tool .epub-optimizer-work-area,
-.epub-optimizer-tool .epub-optimizer-inspection-error {
-    display: block;
-    flex: 0 0 auto;
-    min-height: 0;
-    padding: 12px;
-    overflow: visible;
-}
-
-.epub-optimizer-tool .epub-optimizer-work-area {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    padding: 0;
-    box-sizing: border-box;
+    overflow: auto;
 }
 
 .epub-optimizer-panel {
     min-width: 0;
-    padding: 12px;
-    box-sizing: border-box;
+    min-height: 0;
     background: var(--ui-card);
     border: 1px solid var(--ui-line);
     border-radius: 13px;
@@ -65,545 +22,55 @@
 }
 
 .epub-optimizer-tool h3 {
-    margin: 0;
-    font-size: var(--font-md);
-}
-
-.epub-optimizer-work-heading,
-.epub-optimizer-resource-toolbar,
-.epub-optimizer-resource-filters,
-.epub-optimizer-presets,
-.epub-optimizer-pagination {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    margin: 0;
+    font-size: var(--font-md);
+    font-weight: 680;
 }
 
-.epub-optimizer-work-heading > div {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 10px;
-    min-width: 120px;
-}
-
-.epub-optimizer-work-heading h3 {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.epub-optimizer-work-heading span {
-    flex-shrink: 0;
+.epub-optimizer-tool h3 svg,
+.epub-optimizer-toggle svg,
+.epub-optimizer-resource-label svg {
     color: var(--ui-muted);
-    font-size: var(--font-xs);
 }
 
 .epub-optimizer-tool .epub-optimizer-action {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-height: 28px;
-    box-sizing: border-box;
-    padding: 4px 8px;
-    color: var(--ui-ink);
-    background: var(--ui-card);
-    border: 1px solid var(--ui-line);
-    border-radius: 4px;
-    font: inherit;
-    font-size: var(--font-xs);
+    min-height: var(--optimizer-height);
+    gap: 6px;
+    font-size: var(--font-sm);
+    padding: 3px 10px;
 }
 
-.epub-optimizer-action:not(:disabled):hover {
-    background: var(--ui-line);
+.epub-optimizer-tool .ui-icon-button {
+    width: var(--optimizer-height);
+    padding: 0;
 }
 
-.epub-optimizer-tool input[type="range"] {
-    min-width: 80px;
-    max-width: 180px;
+.epub-optimizer-tool :is(input[type="checkbox"], input[type="radio"]) {
+    flex: none;
+    margin: 0;
     accent-color: var(--ui-accent);
-}
-
-.epub-optimizer-tool .renamer-input-num {
-    width: 82px;
-    flex: 0 0 82px;
 }
 
 .epub-optimizer-tool input[type="checkbox"] {
-    accent-color: var(--ui-accent);
+    width: var(--checkbox-size);
+    height: var(--checkbox-size);
 }
 
-.epub-optimizer-estimates,
-.epub-result .epub-size-comparison {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px;
-    padding: 9px 14px;
-    margin: 10px 0;
-    background: var(--ui-panel);
-    border-radius: 9px;
-    font-variant-numeric: tabular-nums;
-}
-
-.epub-size-comparison {
-    display: flex;
-    flex: 1 1 320px;
-    gap: 16px;
-    align-items: center;
-    min-width: 0;
-}
-
-.epub-size-comparison div:not(.epub-optimizer-projection),
-.epub-optimizer-saving {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    color: var(--ui-muted);
-    font-size: var(--font-sm);
-}
-
-.epub-size-comparison div strong {
-    font-size: var(--font-lg);
-    color: var(--ui-ink);
-    white-space: nowrap;
-}
-
-.epub-size-comparison b,
-.epub-outcomes [data-outcome] {
-    flex: none;
-    font-size: var(--font-sm);
-    font-weight: 640;
-    background: var(--ui-tint);
-    color: var(--ui-accent);
-    padding: 5px 8px;
-    border-radius: 6px;
-}
-
-.epub-optimizer-saving strong { color: var(--ui-accent); font-size: var(--font-md); }
-.epub-optimizer-saving small { font-size: var(--font-xs); }
-.epub-optimizer-projection { flex: 1; min-width: 32px; }
-.epub-optimizer-composition { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.epub-optimizer-composition-bar { flex: 1 1 120px; }
-.epub-optimizer-composition .epub-optimizer-composition-legend { margin: 0; }
-
-.epub-optimizer-composition-bar {
-    display: flex;
-    height: 7px;
-    overflow: hidden;
-    border-radius: 4px;
-    background: var(--ui-line);
-}
-
-.epub-optimizer-composition-bar > span {
-    flex-basis: 0;
-    min-width: 2px;
-}
-
-.epub-optimizer-composition .is-image { background: #3986b5; }
-.epub-optimizer-composition .is-font { background: #8b76bd; }
-.epub-optimizer-composition .is-text { background: #70a58b; }
-.epub-optimizer-composition .is-audio { background: #bf9258; }
-.epub-optimizer-composition .is-other { background: #737373; }
-
-.epub-optimizer-composition-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px 16px;
-    margin-top: 6px;
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-composition-legend > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.epub-optimizer-composition-legend i {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-}
-
-.epub-optimizer-tool .cover-editor-note {
-    margin: 6px 0;
-    line-height: 1.5;
-}
-
-.epub-optimizer-tool .epub-optimizer-estimate-note {
-    margin: 8px 0 12px;
-}
-
-.epub-optimizer-notice,
-.epub-optimizer-warnings {
-    margin: 8px 0;
-    padding: 8px 10px;
-    color: var(--ui-warning);
-    background: var(--ui-warning-soft);
-    border-radius: 4px;
-    font-size: var(--font-xs);
-    line-height: 1.5;
-}
-
-.epub-optimizer-warnings summary {
+.epub-optimizer-tool :is(label:has(input:enabled), input[type="checkbox"]:enabled, select:enabled) {
     cursor: pointer;
 }
 
-.epub-optimizer-missing-resources {
-    margin-top: 8px;
+.epub-optimizer-tool :is(button, input, select):focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 1px;
 }
 
-.epub-optimizer-missing-resources pre {
-    max-height: 160px;
-    margin-top: 4px;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font: inherit;
-}
-
-.epub-optimizer-settings-layout {
-    display: grid;
-    grid-template-columns: minmax(300px, 354px) minmax(0, 1fr);
-    gap: 6px;
-    align-items: stretch;
-}
-
-.epub-optimizer-resources {
-    display: flex;
-    flex-direction: column;
-}
-
-.epub-optimizer-mode-settings {
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    min-width: 0;
-    margin: 0 0 8px;
-    overflow: visible;
-}
-
-.epub-optimizer-mode-settings .cover-editor-note {
-    flex-basis: 100%;
-    margin: 0;
-}
-
-.epub-optimizer-presets {
-    margin: 8px 0 10px;
-}
-
-.epub-optimizer-presets small {
-    flex-basis: 100%;
-}
-
-.epub-optimizer-presets small,
-.epub-optimizer-pagination small {
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-options {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-}
-
-.epub-optimizer-option {
-    min-width: 0;
-    padding: 10px;
-    background: var(--ui-panel);
-    border: 1px solid var(--ui-line);
-    border-radius: 5px;
-}
-
-.epub-optimizer-removal-options {
-    grid-column: 1 / -1;
-    min-width: 0;
-}
-
-.epub-optimizer-removal-categories {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-}
-
-.epub-optimizer-removal-categories .epub-optimizer-option {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 12px;
-}
-
-.epub-optimizer-removal-categories .cover-editor-note {
-    margin: 0;
-}
-
-.epub-optimizer-removal-summary {
-    margin-left: auto;
-    text-align: right;
-}
-
-.epub-optimizer-removal-plan.has-selection {
-    color: var(--ui-accent);
-}
-
-.epub-optimizer-image-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 14px;
-    min-width: 0;
-    margin: 8px 0 0;
-    padding: 0;
-    border: 0;
-}
-
-.epub-optimizer-image-controls:disabled {
-    opacity: 0.5;
-}
-
-.epub-optimizer-image-controls .cover-editor-note {
-    flex-basis: 100%;
-    margin: 0;
-}
-
-.epub-optimizer-dimension-input {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.epub-optimizer-image-controls > label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-image-controls output {
-    min-width: 24px;
-    font-variant-numeric: tabular-nums;
-}
-
-.epub-optimizer-resource-toolbar {
-    margin-bottom: 8px;
-}
-
-.epub-optimizer-resource-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    min-width: 0;
-    margin-right: auto;
-}
-
-.epub-optimizer-resource-count {
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-resource-filters .renamer-select {
-    flex: 0 1 auto;
-    min-width: 100px;
-    max-width: 100%;
-}
-
-.epub-optimizer-resource-filters .renamer-input-custom {
-    flex: 1 1 180px;
-    width: 180px;
-    min-width: 100px;
-}
-
-.epub-optimizer-resource-table {
-    flex: 1 1 0;
-    min-height: 340px;
-    border-radius: 4px;
-}
-
-.epub-optimizer-resource-table .renamer-table {
-    min-width: 720px;
-    font-weight: 400;
-}
-
-.epub-optimizer-resource-name { width: 28%; }
-.epub-optimizer-resource-size { width: 12%; }
-.epub-optimizer-resource-options { width: 48%; }
-
-.epub-optimizer-resource-table .renamer-table th {
-    white-space: normal;
-    word-break: keep-all;
-    line-height: 1.4;
-}
-
-.epub-optimizer-resource-bytes {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
-.epub-optimizer-resource-table .renamer-table td {
-    height: 48px;
-    padding: 4px 8px;
-}
-
-.epub-optimizer-resource-table small {
-    display: block;
-    margin-top: 3px;
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-resource-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.epub-optimizer-resource-label > div {
-    width: 100%;
-    min-width: 0;
-}
-
-.epub-optimizer-resource-label strong,
-.epub-optimizer-resource-details {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.epub-optimizer-resource-label strong {
-    font-weight: 600;
-}
-
-.epub-optimizer-resource-table .epub-optimizer-resource-metadata {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-}
-
-.epub-optimizer-resource-details {
-    min-width: 0;
-}
-
-.epub-optimizer-resource-usage {
-    flex-shrink: 0;
-    padding: 1px 4px;
-    border: 1px solid var(--ui-line);
-    border-radius: 3px;
-}
-
-.epub-optimizer-resource-inputs {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.epub-optimizer-resource-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-}
-
-.epub-optimizer-resource-primary {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    min-height: 20px;
-}
-
-.epub-optimizer-tool .epub-optimizer-resource-reset {
-    width: 24px;
-    min-height: 24px;
-    margin-left: auto;
-    padding: 0;
-    font-size: var(--font-md);
-}
-
-.epub-optimizer-resource-plan {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-    white-space: nowrap;
-}
-
-.epub-optimizer-resource-plan.is-image,
-.epub-optimizer-resource-plan.is-font,
-.epub-optimizer-resource-plan.is-remove,
-.epub-optimizer-resource-plan.is-structure {
-    color: var(--ui-accent);
-}
-
-.epub-optimizer-resource-plan.is-keep {
-    color: var(--ui-muted);
-}
-
-.epub-optimizer-convert-resource,
-.epub-optimizer-remove-resource {
-    flex-shrink: 0;
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-resource-table .renamer-table tr.epub-optimizer-removing td {
-    background: var(--ui-tint);
-}
-
-.epub-optimizer-resource-inputs label {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--font-xs);
-    white-space: nowrap;
-}
-
-.epub-optimizer-resource-inputs .renamer-input-num {
-    width: 56px;
-    height: 24px;
-    flex-basis: 56px;
-    padding: 2px 4px;
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-resource-table .epub-optimizer-resource-reason {
-    margin-top: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--ui-muted);
-    font-size: var(--font-xs);
-    white-space: nowrap;
-}
-
-.epub-optimizer-no-resources {
-    padding: 12px;
-    text-align: center;
-}
-
-.epub-optimizer-pagination {
-    margin-top: 8px;
-    font-size: var(--font-xs);
-}
-
-.epub-optimizer-resource-range {
-    margin-right: auto;
-}
-
-.epub-optimizer-footer-status > span {
-    flex-wrap: wrap;
+.epub-optimizer-tool :is(.cover-editor-file-table, .epub-optimizer-resource-table):focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: -2px;
 }
 
 .epub-optimizer-sr-only {
@@ -617,69 +84,146 @@
     border: 0;
 }
 
-.epub-optimizer-projection {
-    overflow: hidden;
-    height: 6px;
-    margin-block: 8px 12px;
-    border-radius: 5px;
-    background: var(--ui-line);
+.epub-optimizer-empty,
+.epub-optimizer-inspection-error,
+.epub-optimizer-no-resources {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
 }
-.epub-optimizer-projection span {
-    display: block;
-    height: 100%;
-    background: var(--ui-accent);
-    border-radius: inherit;
+
+.epub-optimizer-tool .epub-optimizer-empty,
+.epub-optimizer-inspection-error {
+    flex: 1 0 auto;
 }
-.epub-optimizer-files.is-cards {
-    position: relative;
-    container: books / inline-size;
+
+.epub-optimizer-tool .epub-optimizer-empty h3 { font-size: var(--font-lg); }
+.epub-optimizer-empty .renamer-empty-image { margin: 0 0 4px; }
+
+.epub-optimizer-empty .renamer-empty-text,
+.epub-optimizer-inspection-error p {
+    margin: 0;
+    max-width: min(100%, 560px);
+    font-size: var(--font-base);
+    font-weight: 480;
+    color: var(--ui-muted);
+    overflow-wrap: anywhere;
 }
-.epub-optimizer-tool .epub-optimizer-files .cover-editor-options-toolbar {
-    padding: 8px 14px;
+
+.epub-optimizer-add { display: flex; gap: 8px; margin-top: 6px; }
+.epub-optimizer-inspection-error h3 { overflow-wrap: anywhere; }
+.epub-optimizer-inspection-error > svg { color: var(--ui-danger); }
+
+/* 작업 목록 */
+.epub-optimizer-queue-header,
+.epub-optimizer-settings-header,
+.epub-optimizer-work-heading,
+.epub-optimizer-resource-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px var(--optimizer-inset);
     border-bottom: 1px solid var(--ui-line);
 }
-.epub-optimizer-files.is-cards > .renamer-table-count {
-    position: absolute;
-    right: 50%;
-    top: 10px;
-    transform: translateX(50%);
-    border: 0;
-    background: transparent;
-    width: fit-content;
+
+.epub-optimizer-queue-header {
+    flex-wrap: wrap;
+    min-height: 44px;
 }
-.epub-optimizer-tool .epub-optimizer-files.is-cards .cover-editor-file-table {
+
+.epub-optimizer-queue-hint,
+.epub-optimizer-resource-count {
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.epub-optimizer-checks,
+.epub-optimizer-checks label,
+.epub-optimizer-toggle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.epub-optimizer-checks { margin-left: auto; gap: 14px; }
+.epub-optimizer-backup { padding-right: 14px; border-right: 1px solid var(--ui-line); }
+
+.epub-optimizer-count,
+.epub-optimizer-version,
+.epub-size-comparison b,
+.epub-outcomes [data-outcome],
+.epub-optimizer-resource-plan,
+.epub-optimizer-total > span {
+    padding: 3px 7px;
+    border-radius: 6px;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    font-size: var(--font-xs);
+    font-weight: 610;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.epub-optimizer-tool .cover-editor-file-table {
+    flex-basis: clamp(118px, 17vh, 220px);
+}
+
+.epub-optimizer-files[data-expanded="true"] .cover-editor-file-table {
+    flex-basis: clamp(232px, 38vh, 480px);
+}
+
+/* 가상 행의 공백 높이는 스크롤 위치와 같은 프레임에 바뀌어야 한다. */
+.epub-optimizer-files .renamer-table .task-table-gap td {
+    transition: none;
+    border: 0;
+    padding: 0;
+}
+
+.epub-optimizer-files tr[data-optimizer-path] { cursor: pointer; }
+.epub-optimizer-files:not(.is-cards) .renamer-table tr[data-optimizer-path] td { height: max(50px, var(--control-height-lg) + 12px); }
+.epub-optimizer-files:not(.is-cards) .renamer-table tr[data-optimizer-path]:not(.selected):hover td { background: var(--ui-hover); }
+.epub-optimizer-files:not(.is-cards) .renamer-table { min-width: 680px; }
+.epub-optimizer-files.is-cards { container: books / inline-size; }
+
+.epub-optimizer-files.is-cards .cover-editor-file-table {
     flex: 0 0 auto;
-    padding: 9px;
+    padding: 7px;
     contain: none;
     overflow: auto;
 }
-.epub-optimizer-files.is-cards .cover-editor-file-table .renamer-table {
+
+.epub-optimizer-files.is-cards .renamer-table {
     display: block;
     min-width: 0;
     width: 100%;
 }
+
 .epub-optimizer-files.is-cards tbody {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+    gap: 6px;
 }
+
 .epub-optimizer-files.is-cards tbody tr {
     position: relative;
     display: grid;
+    container: book-card / inline-size;
     grid-template-columns: auto auto minmax(0, 1fr);
     align-items: center;
-    gap: 1px 6px;
-    padding: 10px 38px 10px 66px;
+    gap: 1px 5px;
     min-width: 0;
-    border: 1px solid var(--ui-line);
+    min-height: 68px;
+    padding: 7px 36px 7px calc(59px + var(--checkbox-size));
     border-radius: 9px;
-    cursor: pointer;
 }
-.epub-optimizer-files.is-cards tbody tr.selected {
-    border-color: var(--ui-accent);
-    background: var(--ui-tint);
-    color: var(--ui-accent);
-}
+
+.epub-optimizer-files.is-cards tbody tr:hover { background: var(--ui-hover); }
+.epub-optimizer-files.is-cards tbody tr.selected { background: var(--ui-tint); }
 .epub-optimizer-files.is-cards .renamer-table tbody tr td {
     min-width: 0;
     padding: 0;
@@ -690,74 +234,586 @@
     height: auto;
     background: transparent;
     box-shadow: none;
-    line-height: 1.5;
+    line-height: 1.45;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
+
 .epub-optimizer-files.is-cards .renamer-table tr.selected td:first-child { box-shadow: none; }
 .epub-optimizer-files.is-cards td:first-child,
 .epub-optimizer-files.is-cards td[data-file-status] { grid-column: 1 / -1; }
-.epub-optimizer-files.is-cards td .renamer-file-cell { min-width: 0; padding: 0; }
-.epub-optimizer-files.is-cards td .renamer-file-name { color: var(--ui-ink); font-size: var(--font-base); font-weight: 660; }
+.epub-optimizer-files.is-cards .renamer-table .renamer-file-cell { min-width: 0; padding: 0; }
+.epub-optimizer-files.is-cards td .renamer-file-name { color: var(--ui-ink); font-size: var(--font-base); font-weight: 650; }
 .epub-optimizer-files.is-cards tr.selected td .renamer-file-name { color: var(--ui-accent); }
+
 .epub-optimizer-files.is-cards .renamer-file-cell :is(input, .tool-file-symbol, .tool-file-artwork),
 .epub-optimizer-files.is-cards td:last-child {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
 }
-.epub-optimizer-files.is-cards .renamer-file-cell input { left: 9px; }
-.epub-optimizer-files.is-cards .renamer-file-cell :is(.tool-file-symbol, .tool-file-artwork) { left: 30px; }
-.epub-optimizer-files.is-cards td:last-child { right: 7px; }
+
+.epub-optimizer-files.is-cards .renamer-file-cell input { left: 10px; }
+.epub-optimizer-files.is-cards .renamer-file-cell :is(.tool-file-symbol, .tool-file-artwork) { left: calc(18px + var(--checkbox-size)); width: 31px; height: 46px; }
+.epub-optimizer-files.is-cards .renamer-table tbody tr td:last-child { right: 5px; overflow: visible; }
 .epub-optimizer-files.is-cards td:nth-child(3)::before { content: '→ '; }
 .epub-optimizer-files.is-cards td:nth-child(4)::before { content: '−'; }
-.epub-optimizer-files .renamer-table [data-file-status="failed"] { color: var(--ui-danger); }
-.epub-optimizer-files.is-cards .renamer-table td[data-file-status="ready"] { color: var(--ui-success); }
-.epub-optimizer-files:not(.is-cards) .renamer-table tr[data-optimizer-path] td { height: max(50px, var(--control-height-lg) + 12px); }
+.epub-optimizer-tool .epub-optimizer-files .renamer-table tbody tr td[data-file-status="failed"] { color: var(--ui-danger); }
+.epub-optimizer-tool .epub-optimizer-files .renamer-table tbody tr td[data-file-status="saved"] { color: var(--ui-success); }
 
-@container books (max-width: 1120px) {
-    .epub-optimizer-files.is-cards tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container books (max-width: 930px) {
+    .epub-optimizer-files.is-cards tbody { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
 }
-@container books (max-width: 650px) {
-    .epub-optimizer-files.is-cards tbody { grid-template-columns: minmax(0, 1fr); }
-    .epub-optimizer-files.is-cards > .renamer-table-count { position: static; transform: none; }
+
+@container book-card (max-width: 13.5em) {
+    .epub-optimizer-files.is-cards td:nth-child(4) { display: none; }
 }
-@media (min-width: 1101px) {
+
+@container book-card (max-width: 9em) {
+    .epub-optimizer-files.is-cards td:nth-child(3) { display: none; }
+}
+
+@container books (max-width: 602px) {
+    .epub-optimizer-queue-hint { display: none; }
+}
+
+/* 책별 설정 */
+.epub-optimizer-work-area {
+    display: grid;
+    flex: 1 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+}
+
+.epub-optimizer-general-settings,
+.epub-optimizer-resources {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.epub-optimizer-settings-content {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 11px var(--optimizer-inset);
+}
+
+.epub-optimizer-general-settings fieldset {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+.epub-optimizer-mode-settings .cover-editor-modes {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+}
+
+.epub-optimizer-mode-settings .cover-editor-modes label {
+    justify-content: center;
+    min-height: var(--optimizer-height);
+    flex: 1 1 0;
+    font-size: var(--font-sm);
+    font-weight: 580;
+    text-align: center;
+    white-space: normal;
+}
+
+.epub-optimizer-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.epub-optimizer-presets .epub-optimizer-action {
+    flex: 1 0 auto;
+    padding-inline: 7px;
+}
+
+.epub-optimizer-preset-note,
+.epub-optimizer-setting-note {
+    display: flex;
+    gap: 5px;
+    margin: 0;
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+    line-height: 1.5;
+}
+
+.epub-optimizer-preset-note[data-modified="true"] { color: var(--ui-warning); }
+.epub-optimizer-preset-note svg { margin-top: 2px; }
+.epub-optimizer-options .epub-optimizer-toggle { min-height: 30px; font-weight: 540; }
+.epub-optimizer-toggle:has(input:disabled) { color: var(--ui-muted); cursor: default; }
+.epub-optimizer-toggle svg { width: 14px; }
+
+.epub-optimizer-image-controls {
+    display: grid;
+    gap: 4px;
+    font-size: var(--font-sm);
+}
+
+.epub-optimizer-image-option .epub-optimizer-image-controls {
+    padding: 4px 0 2px 22px;
+}
+
+.epub-optimizer-image-controls:disabled { color: var(--ui-muted); }
+.epub-optimizer-image-controls > label:not(.epub-optimizer-toggle),
+.epub-optimizer-dimension-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.epub-optimizer-image-controls > label:not(.epub-optimizer-toggle) {
+    min-height: var(--optimizer-height);
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.epub-optimizer-dimension-input small { color: var(--ui-muted); font-size: var(--font-xs); }
+.epub-optimizer-image-controls input[type="range"] {
+    flex: 1 1 72px;
+    width: 0;
+    min-width: 60px;
+    margin: 0;
+    accent-color: var(--ui-accent);
+}
+
+.epub-optimizer-image-controls output {
+    min-width: 3.5em;
+    text-align: right;
+    font-weight: 650;
+    color: var(--ui-accent);
+}
+
+.epub-optimizer-image-controls:disabled output { color: var(--ui-muted); }
+
+.epub-optimizer-tool .epub-optimizer-number,
+.epub-optimizer-search,
+.epub-optimizer-resource-filters select {
+    min-width: 0;
+    height: var(--optimizer-height);
+    border: 1px solid var(--ui-line);
+    border-radius: 8px;
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    padding: 0 9px;
+    font: inherit;
+}
+
+.epub-optimizer-tool .epub-optimizer-number {
+    width: 82px;
+    padding-inline: 5px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.epub-optimizer-tool :is(.epub-optimizer-number, select):disabled {
+    background: var(--ui-panel);
+    color: var(--ui-muted);
+}
+
+.epub-optimizer-removal-categories {
+    display: grid;
+    gap: 3px;
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px solid var(--ui-line);
+}
+
+.epub-optimizer-removal-categories > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 6px;
+}
+
+.epub-optimizer-removal-summary {
+    margin-left: auto;
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+    line-height: 1.5;
+    text-align: right;
+}
+
+.epub-optimizer-removal-summary span { display: block; }
+.epub-optimizer-removal-plan.has-selection { color: var(--ui-danger); font-weight: 610; }
+.epub-optimizer-setting-note { margin-top: 6px; }
+.epub-optimizer-copy { padding: 10px var(--optimizer-inset); border-top: 1px solid var(--ui-line); }
+.epub-optimizer-copy button { width: 100%; }
+
+/* 예상 범위와 저장 결과 */
+.epub-optimizer-summary { overflow: auto; }
+.epub-optimizer-work-heading h3 {
+    display: block;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.epub-optimizer-version { order: 1; }
+.epub-optimizer-unchecked { color: var(--ui-muted); font-size: var(--font-xs); }
+.epub-size-comparison {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 1.25vw, 20px);
+    padding: 13px var(--optimizer-inset, 16px);
+    background: var(--ui-panel);
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.epub-size-comparison strong {
+    display: block;
+    margin-top: 4px;
+    color: var(--ui-ink);
+    font-size: var(--font-xl);
+    font-weight: 710;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.epub-size-comparison .epub-optimizer-output strong { color: var(--ui-accent); }
+.epub-optimizer-projection {
+    flex: 1;
+    min-width: 28px;
+    height: 11px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--ui-line);
+}
+
+.epub-optimizer-projection span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ui-accent);
+}
+
+.epub-optimizer-composition {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 4px var(--optimizer-inset);
+    border-top: 1px solid var(--ui-line);
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.epub-optimizer-composition > :is(span, button) { display: flex; align-items: center; gap: 5px; }
+.epub-optimizer-composition button {
+    min-height: 27px;
+    padding: 3px 6px;
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border-radius: 6px;
+}
+.epub-optimizer-composition button:hover { background: var(--ui-hover); color: var(--ui-ink); }
+.epub-optimizer-composition button[aria-pressed="true"] { background: var(--ui-tint); color: var(--ui-accent); }
+.epub-optimizer-saving { margin-right: auto; }
+.epub-optimizer-saving strong { color: var(--ui-ink); font-size: var(--font-sm); }
+.epub-optimizer-composition i { width: 8px; height: 8px; border-radius: 50%; }
+.epub-optimizer-composition .is-image { background: var(--ui-accent); }
+.epub-optimizer-composition .is-font { background: #9675c9; }
+.epub-optimizer-composition .is-text { background: #4caa90; }
+.epub-optimizer-composition .is-audio { background: #cf9144; }
+.epub-optimizer-composition .is-other { background: var(--ui-muted); }
+
+.epub-optimizer-notice,
+.epub-optimizer-warnings {
+    margin: 0;
+    padding: 7px var(--optimizer-inset);
+    font-size: var(--font-xs);
+    color: var(--ui-warning);
+    background: var(--ui-warning-soft);
+    overflow-wrap: anywhere;
+}
+
+.epub-optimizer-warnings summary { cursor: pointer; font-weight: 600; }
+.epub-optimizer-warnings summary svg { margin-right: 5px; }
+.epub-optimizer-warnings ul { margin: 6px 0; padding-left: 18px; }
+.epub-optimizer-missing-resources pre { white-space: pre-wrap; margin: 4px 0; user-select: text; }
+
+/* 내부 자료 */
+.epub-optimizer-resources { container: resources / inline-size; }
+.epub-optimizer-resource-toolbar { padding-block: 11px; flex-wrap: wrap; }
+.epub-optimizer-resource-toolbar > button { flex-shrink: 0; }
+.epub-optimizer-resource-heading,
+.epub-optimizer-resource-filters,
+.epub-optimizer-search,
+.epub-optimizer-resource-label,
+.epub-optimizer-resource-metadata,
+.epub-optimizer-resource-primary,
+.epub-optimizer-resource-inputs,
+.epub-optimizer-pagination,
+.epub-optimizer-processing-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.epub-optimizer-resource-heading { margin-right: auto; }
+.epub-optimizer-resource-filters { flex: 1 1 342px; min-width: 0; max-width: 530px; }
+.epub-optimizer-resource-filters select { field-sizing: content; min-width: 6.5em; max-width: 32%; }
+.epub-optimizer-search {
+    flex: 1 1 130px;
+    color: var(--ui-muted);
+    background: var(--ui-panel);
+}
+
+.epub-optimizer-search:focus-within {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 1px;
+    background: var(--ui-card);
+}
+
+.epub-optimizer-tool .epub-optimizer-search input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    background: transparent;
+    color: var(--ui-ink);
+    font: inherit;
+    outline: 0;
+    border: 0;
+    box-shadow: none;
+}
+
+.epub-optimizer-resource-table {
+    flex: 1 1 0;
+    min-height: 150px;
+    overflow: auto;
+    scroll-padding-top: 36px;
+}
+
+.epub-optimizer-resource-table table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+}
+
+.epub-optimizer-resource-size { width: 16%; }
+.epub-optimizer-resource-options { width: 30%; }
+.epub-optimizer-resources[data-manual="true"] .epub-optimizer-resource-size { width: 12%; }
+.epub-optimizer-resources[data-manual="true"] .epub-optimizer-resource-options { width: max(44%, 305px); }
+.epub-optimizer-resource-table :is(th, td) {
+    padding: 5px 9px;
+    border-bottom: 1px solid var(--ui-line);
+    line-height: 1.4;
+}
+
+.epub-optimizer-resource-table :is(th, td):first-child { padding-left: var(--optimizer-inset); }
+.epub-optimizer-resource-table :is(th, td):last-child { padding-right: var(--optimizer-inset); }
+.epub-optimizer-resource-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 32px;
+    background: var(--ui-panel);
+    color: var(--ui-muted);
+    font-weight: 560;
+    font-size: var(--font-xs);
+    overflow-wrap: anywhere;
+}
+
+.epub-optimizer-resource-table td { height: 54px; }
+.epub-optimizer-resource-table td:last-child { padding-block: 3px; }
+.epub-optimizer-resource-table tr:hover { background: var(--ui-hover); }
+.epub-optimizer-resource-table tr.epub-optimizer-removing { background: var(--ui-danger-soft); }
+.epub-optimizer-resource-size,
+.epub-optimizer-resource-bytes { color: var(--ui-muted); text-align: right; }
+.epub-optimizer-resource-label > div { min-width: 0; }
+.epub-optimizer-resource-label strong,
+.epub-optimizer-resource-details,
+.epub-optimizer-resource-reason,
+.epub-optimizer-resource-plan {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.epub-optimizer-resource-label strong { font-size: var(--font-base); font-weight: 620; }
+.epub-optimizer-resource-metadata,
+.epub-optimizer-resource-reason {
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.epub-optimizer-resource-metadata { gap: 6px; margin-top: 3px; white-space: nowrap; }
+.epub-optimizer-resource-usage { flex: none; }
+.epub-optimizer-resource-usage::before { content: '·'; margin-right: 6px; }
+
+.epub-optimizer-resource-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 0;
+    font-size: var(--font-xs);
+}
+
+.epub-optimizer-resource-primary,
+.epub-optimizer-resource-reason {
+    max-width: 100%;
+}
+
+.epub-optimizer-resource-options { text-align: right; }
+.epub-optimizer-resource-primary { min-height: 21px; }
+.epub-optimizer-resource-primary .epub-optimizer-toggle { flex: none; gap: 5px; white-space: nowrap; }
+.epub-optimizer-resource-inputs { flex-wrap: wrap; gap: 4px 10px; }
+.epub-optimizer-resource-inputs label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.epub-optimizer-resource-inputs .epub-optimizer-number {
+    width: 59px;
+    height: max(25px, var(--control-height-sm));
+    border-radius: 6px;
+    padding-inline: 3px;
+}
+
+.epub-optimizer-resources[data-manual="true"] .epub-optimizer-resource-actions { align-items: stretch; }
+.epub-optimizer-resources[data-manual="true"] .epub-optimizer-resource-options { text-align: left; }
+.epub-optimizer-resources[data-manual="true"] .epub-optimizer-resource-primary { flex-wrap: wrap; gap: 4px 8px; }
+
+.epub-optimizer-tool .epub-optimizer-resource-reset {
+    width: 24px;
+    min-height: 24px;
+    margin-left: auto;
+}
+
+.epub-optimizer-resource-plan.is-remove,
+.epub-optimizer-remove-resource:has(:checked) {
+    color: var(--ui-danger);
+    background: var(--ui-danger-soft);
+}
+
+.epub-optimizer-resource-plan.is-keep { color: var(--ui-muted); background: var(--ui-soft); }
+.epub-optimizer-no-resources { margin: 0; color: var(--ui-muted); }
+.epub-optimizer-pagination {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 9px var(--optimizer-inset);
+    border-top: 1px solid var(--ui-line);
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.epub-optimizer-processing-note { flex: 1 1 230px; line-height: 1.45; }
+.epub-optimizer-processing-note svg { color: var(--ui-accent); }
+.epub-optimizer-pagination .epub-optimizer-action { min-height: 27px; font-size: var(--font-xs); padding: 2px 6px; }
+
+.epub-optimizer-total,
+.epub-optimizer-total strong,
+.epub-optimizer-footer-status small,
+.epub-outcome-sizes {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.epub-optimizer-total { gap: 6px 10px; font-size: var(--font-sm); flex-wrap: wrap; }
+.epub-optimizer-total strong { color: var(--ui-ink); font-size: var(--font-base); }
+.epub-optimizer-footer-status small svg { color: var(--ui-success); }
+.epub-optimizer-total b,
+.epub-optimizer-footer-status small.is-warning,
+.epub-optimizer-footer-status small.is-warning svg { color: var(--ui-warning); }
+
+@container resources (max-width: 60em) {
+    .epub-optimizer-resource-filters { order: 1; flex-basis: 100%; max-width: none; }
+    .epub-optimizer-resource-table :is(th, td) { padding-inline: 5px; }
+    .epub-optimizer-resource-label { gap: 5px; }
+}
+
+@container resources (max-width: 610px) {
+    .epub-optimizer-resource-table table { min-width: 500px; }
+    .epub-optimizer-resources[data-manual="true"] table { min-width: 610px; }
+}
+
+@container optimizer (min-width: 970px) and (min-width: 67em) {
     .epub-optimizer-tool .epub-optimizer-work-area {
-        display: grid;
-        grid-template-columns: clamp(300px, 25%, 366px) minmax(0, 1fr);
-        grid-template-rows: auto minmax(280px, 1fr);
-        gap: 12px;
-        flex: 1 0 min(495px, 61vh);
-        min-height: 495px;
-    }
-    .epub-optimizer-settings-layout { display: contents; }
-    .epub-optimizer-general-settings { grid-column: 1; grid-row: 1 / 3; min-height: 0; overflow: auto; }
-    .epub-optimizer-summary { grid-column: 2; grid-row: 1; }
-    .epub-optimizer-resources { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; }
-    .epub-optimizer-tool .epub-optimizer-resource-table { min-height: 150px; }
-    .epub-optimizer-summary .epub-optimizer-composition-bar { margin-block: 6px; height: 6px; }
-    .epub-optimizer-tool .epub-optimizer-estimate-note { margin: 6px 0 0; }
-    .epub-optimizer-tool .epub-optimizer-work-heading > div span { color: var(--ui-accent); }
-}
-@media (max-width: 1100px) {
-    .epub-optimizer-settings-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .epub-optimizer-resource-table {
-        flex: 0 1 auto;
+        flex: 1 0 max(346px, 25em);
         min-height: 0;
-        max-height: 340px;
+        grid-template-columns: clamp(306px, 27%, 410px) minmax(0, 1fr);
+        grid-template-rows: auto minmax(max(194px, 16em), 1fr);
     }
+
+    .epub-optimizer-general-settings { grid-row: 1 / 3; }
+    .epub-optimizer-summary { max-height: max(176px, 28vh); }
+    .epub-optimizer-resources { overflow: auto; }
+    .epub-optimizer-resource-table { min-height: 98px; }
 }
 
-@media (max-width: 900px) {
-    .epub-optimizer-tool .epub-optimizer-files:not(.is-cards) .cover-editor-file-table .renamer-table { min-width: 680px; }
+@media (max-height: 760px) {
+    .epub-optimizer-tool .epub-optimizer-body,
+    .epub-optimizer-tool .epub-optimizer-work-area { gap: 8px; }
+    .epub-optimizer-queue-header { min-height: 38px; padding-block: 4px; }
+    .epub-optimizer-work-heading,
+    .epub-optimizer-settings-header,
+    .epub-optimizer-resource-toolbar { padding-block: 6px; }
+    .epub-size-comparison { padding-block: 8px; }
+    .epub-optimizer-composition { padding-block: 2px; }
+    .epub-optimizer-pagination { padding-block: 5px; }
+    .epub-optimizer-settings-content { gap: 6px; }
 }
 
-@media (max-width: 560px) {
-    .epub-size-comparison { flex-wrap: wrap; gap: 8px; }
-    .epub-optimizer-work-heading > div { flex-basis: 100%; }
-    .epub-optimizer-pagination small { flex-basis: 100%; }
+@container optimizer (width < 970px) or (width < 67em) {
+    .epub-optimizer-work-area { grid-template-areas: "summary" "settings" "resources"; }
+    .epub-optimizer-summary { grid-area: summary; }
+    .epub-optimizer-general-settings { grid-area: settings; }
+    .epub-optimizer-settings-content { overflow: visible; }
+    .epub-optimizer-resources { grid-area: resources; }
+    .epub-optimizer-resource-table { flex: 0 0 clamp(250px, 48vh, 500px); }
 }
 
-.result-log-dialog[data-overview] {
+@container optimizer (width >= 700px) and ((width < 970px) or (width < 67em)) {
+    .epub-optimizer-settings-content {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .epub-optimizer-presets { align-items: center; }
+    .epub-optimizer-preset-note { grid-column: 1 / -1; }
+    .epub-optimizer-general-settings .epub-optimizer-options {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 24px;
+    }
+
+    .epub-optimizer-image-option { grid-row: 1 / 4; align-self: center; }
+    .epub-optimizer-setting-note { grid-column: 2; }
+}
+
+@media (max-width: 660px) {
+    .epub-size-comparison { flex-wrap: wrap; }
+    .epub-optimizer-work-heading { flex-wrap: wrap; }
+    .epub-optimizer-work-heading h3 { flex-basis: 100%; }
+    .epub-optimizer-resource-filters { flex-wrap: wrap; }
+}
+
+.epub-optimizer-container .result-log-dialog[data-overview] {
     width: min(760px, calc(100vw - 32px));
     height: min(740px, calc(100vh - 32px));
 }
@@ -767,10 +823,13 @@
     flex-direction: column;
     gap: 8px;
     min-height: 0;
-    max-height: 43%;
+    flex: none;
+    max-height: 47%;
 }
 
-.epub-result .epub-size-comparison { margin: 0; flex: none; }
+.epub-result .epub-size-comparison { flex: none; border-radius: 9px; }
+.epub-outcome-sizes { white-space: nowrap; }
+.epub-outcome-sizes svg { color: var(--ui-muted); }
 
 .epub-outcomes {
     min-height: 0;
@@ -803,6 +862,10 @@
 .epub-outcomes [data-outcome="unchanged"],
 .epub-outcomes [data-outcome="cancelled"] { background: var(--ui-soft); color: var(--ui-muted); }
 @media (max-height: 630px) {
-    .result-log-dialog[data-overview] .result-log-body { gap: 7px; }
-    .epub-result { max-height: 38%; }
+    .epub-optimizer-container .result-log-dialog[data-overview] .result-log-body { gap: 7px; }
+    .epub-result { max-height: 48%; }
+    .epub-optimizer-container .result-log-dialog[data-overview] :is(.result-log-header, .result-log-actions) {
+        min-height: 49px;
+        padding-block: 7px;
+    }
 }

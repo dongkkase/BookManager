@@ -1,17 +1,24 @@
 import React, { useMemo } from 'react';
+import { UiIcon } from '../../../components/UiIcon';
 import { usePreviewRows } from '../../../hooks/usePreviewRows';
 import { ToolArtwork, useToolArtwork } from '../../../components/ToolArtwork';
 import { formatBytes } from './state';
 
-export function SizeComparison({ original, output, text, projected = false }) {
-    const portion = original > 0 ? Math.max(0, Math.min(1, output / original)) : 1;
+export function SizeComparison({ original, output, text, estimate }) {
+    const lower = estimate?.minSize ?? output;
+    const upper = estimate?.maxSize ?? output;
+    const portion = original > 0 ? Math.max(0, Math.min(1, lower / original)) : 1;
+    const range = formatBytes(lower) !== formatBytes(upper);
     return <div className="epub-size-comparison">
         <div><span>{text('originalSize')}</span><strong>{formatBytes(original)}</strong></div>
         <div className="epub-optimizer-projection" aria-hidden="true">
             <span style={{ width: `${portion * 100}%` }} />
         </div>
-        <div><span>{text(projected ? 'estimatedSize' : 'actualSize')}</span><strong>{formatBytes(output)}</strong></div>
-        <b>{text('sizeRatio', { percent: Math.round((1 - portion) * 1000) / 10 })}</b>
+        <div className="epub-optimizer-output">
+            <span>{text(estimate ? 'estimatedSize' : 'actualSize')}</span>
+            <strong>{formatBytes(lower)}{range && ` – ${formatBytes(upper)}`}</strong>
+        </div>
+        <b>{text(estimate ? 'maximumSaving' : 'sizeRatio', { percent: Math.round((1 - portion) * 1000) / 10 })}</b>
     </div>;
 }
 
@@ -34,7 +41,7 @@ export function OptimizationSummary({ summary, text }) {
                         {item.backup ? `${text('backupPath')} · ${item.backup}` : item.path}
                     </small>
                 </div>
-                {item.original !== null && <span>{formatBytes(item.original)} → {formatBytes(item.output)}</span>}
+                {item.original !== null && <span className="epub-outcome-sizes">{formatBytes(item.original)} <UiIcon name="ArrowRight" size={14} /> {formatBytes(item.output)}</span>}
                 <b data-outcome={item.status}>{text(item.status)}</b>
             </div>)}
             {after > 0 && <div aria-hidden="true" style={{ height: after }} />}

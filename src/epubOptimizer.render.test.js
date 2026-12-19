@@ -21,6 +21,7 @@ import EpubOptimizerTool from ${JSON.stringify(`/@fs/${path.join(root, 'src/feat
 import { translate } from ${JSON.stringify(`/@fs/${path.join(root, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(root, 'src/styles/global.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(root, 'src/styles/App.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(root, 'src/styles/AppAppearance.css')}`)};
 const t = (key, values) => translate(key, 'ko', values);
 const requests = [];
 const books = ['/fixture/삽화가 있는 소설.epub', '/fixture/사진으로 보는 여행.epub'];
@@ -112,6 +113,11 @@ const assertCompactResourceRows = context => {
     return metrics;
 };
 window.assertCompactResourceRows = assertCompactResourceRows;
+window.assertShortDesktop = () => {
+    assertCompactResourceRows('Short desktop window');
+    const bottom = document.querySelector('.epub-optimizer-body').getBoundingClientRect().bottom;
+    check(document.querySelector('.epub-optimizer-copy').getBoundingClientRect().bottom <= bottom + 1, 'Settings copy control must stay in view while editing');
+};
 const pressKey = async key => {
     window.keyboardComplete = false;
     window.keyboardRequest = key;
@@ -124,21 +130,37 @@ let beforeLeave;
 createRoot(document.getElementById('root')).render(<EpubOptimizerTool config={{language:'ko'}} t={t} showToast={() => {}} onBack={() => {}} registerBeforeLeave={fn => { beforeLeave=fn; return () => {}; }} />);
 window.testResult = (async () => {
     await until(() => beforeLeave && document.querySelector('.epub-optimizer-empty'), 'Empty state missing');
-    check(document.querySelector('.epub-optimizer-empty').textContent.trim() === t('drag_drop'), 'Empty state must show the shared drop hint');
+    check(document.querySelector('.epub-optimizer-empty p').textContent.includes('EPUB') && button(t('add_file')) && button(t('add_folder')), 'Empty state must explain drop support and offer file and folder pickers');
     check(!document.querySelector('.epub-optimizer-files, .cover-editor-footer'), 'Empty state must hide the list and execution controls');
-    window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: { activeTab: 'tools', action: 'add-file' } }));
+    button(t('add_file')).click();
     await until(() => rows().length === 2 && document.querySelector('.epub-optimizer-work-area') && !document.querySelector('[aria-busy="true"]'), 'Multi-file inspection did not complete');
     check(requests.filter(r => r.action === 'inspect').length === 2, 'Each book must be inspected');
     check(backupCheckbox().checked && !backupCheckbox().disabled, 'Original file backup must be enabled initially');
-    const listToolbar = document.querySelector('.epub-optimizer-files .cover-editor-options-toolbar');
-    check(!listToolbar.querySelector('strong, .epub-optimizer-selection-hint') && !listToolbar.textContent.includes('작업 목록'), 'List toolbar must omit the old heading and selection hint');
-    check(backupCheckbox().labels[0].classList.contains('cover-editor-option-toggle') && backupCheckbox().labels[0].textContent.trim() === '원본 파일 백업', 'Backup must use the shared cover editor option toggle');
-    check(backupCheckbox().labels[0].title.includes('bak'), 'Backup tooltip must describe the backup folder');
+    const checkAll = document.querySelector('.epub-optimizer-checks input[aria-label]');
+    check(checkAll.checked && !checkAll.indeterminate && document.querySelector('.epub-optimizer-count').textContent === '2', 'The queue must distinguish its full count and checked state');
+    check(backupCheckbox().labels[0].textContent.trim() === '원본 파일 백업' && backupCheckbox().labels[0].dataset.tooltip.includes('bak'), 'The shared tooltip must describe where originals are saved');
+    check(document.querySelector('.epub-optimizer-output strong').textContent.endsWith(' – 12.00 MB') && document.querySelector('.epub-size-comparison b').textContent.startsWith('최대'), 'The projected size must include the original as its upper limit and mark the maximum saving');
+    checkAll.click(); await frame();
+    check(!checkAll.checked && !checkAll.indeterminate && !rows().some(row => row.querySelector('input').checked), 'The queue checkbox must uncheck all files');
+    check(button('최적화 실행').disabled && button('체크한 파일에 설정 적용').disabled && document.querySelector('.epub-optimizer-unchecked'), 'Unchecking every file must disable execution and copying while retaining the active book');
+    rows()[0].querySelector('input').click(); await frame();
+    check(checkAll.indeterminate && button('체크한 파일에 설정 적용').disabled, 'A single checked source must show mixed selection and cannot copy settings to itself');
+    checkAll.click(); await frame();
+    check(checkAll.checked && !checkAll.indeterminate && !button('체크한 파일에 설정 적용').disabled, 'A mixed check must check all and allow copying to the other book');
     check(document.querySelector('.epub-optimizer-footer-status small').textContent.includes('bak'), 'Enabled backup must be described in the save hint');
     check(document.querySelector('.epub-optimizer-missing-resources')?.textContent.includes('EPUB/Fonts/missing.ttf'), 'Missing resource warnings must list the unresolved path');
     const list = document.querySelector('.epub-optimizer-files').getBoundingClientRect();
     const workspace = document.querySelector('.epub-optimizer-work-area').getBoundingClientRect();
     check(workspace.top >= list.bottom, 'Selected-file workspace must be below the list');
+    const settings = document.querySelector('.epub-optimizer-general-settings').getBoundingClientRect();
+    const summary = document.querySelector('.epub-optimizer-summary').getBoundingClientRect();
+    const resourcesPanel = document.querySelector('.epub-optimizer-resources').getBoundingClientRect();
+    check(settings.right < summary.left && summary.bottom < resourcesPanel.top && settings.bottom === resourcesPanel.bottom, 'Desktop settings must sit beside the book summary and resources');
+    const settingsTop = imageCheckbox().getBoundingClientRect().top;
+    button('용량 우선').click(); await frame();
+    check(button('용량 우선').getAttribute('aria-pressed') === 'true', 'Applied presets must have a visible selected state');
+    document.querySelector('.epub-optimizer-settings-header button').click(); await frame();
+    check(button('균형').getAttribute('aria-pressed') === 'true' && document.querySelector('input[type="range"]').value === '82', 'Restore defaults must reset the selected book to balanced settings');
     const modeSettings = document.querySelector('.epub-optimizer-mode-settings');
     check(modeSettings.querySelector('legend')?.textContent.trim() === '설정 방식', 'Settings scope choices must have an accessible group label');
     check(modeRadio('auto').name && modeRadio('auto').name === modeRadio('manual').name, 'Optimization modes must be one native radio group');
@@ -165,6 +187,7 @@ window.testResult = (async () => {
     button('필터 초기화').click(); await frame();
     check(resourceRows().length === totalResources && !button('필터 초기화'), 'Clearing filters must restore all resources and hide the reset action');
     button('자료별 설정').click(); await frame();
+    check(resourceRows().every(row => row.querySelector('.epub-optimizer-resource-label svg')), 'All asset types must have a resource icon');
     check(modeRadio('manual').checked && conversionCheckbox('Images/illustration.jpg'), 'The resource-panel shortcut must activate editable per-resource settings');
     check(conversionCheckbox('Images/illustration.jpg').labels[0].textContent.trim() === '이미지 변환' && conversionCheckbox('Fonts/본문.ttf', '폰트').labels[0].textContent.trim() === '폰트 압축', 'Individual conversion checkboxes must explain their distinct actions');
     assertCompactResourceRows('Per-resource settings');
@@ -195,6 +218,7 @@ window.testResult = (async () => {
     inputValue(document.querySelector('input[aria-label="Images/illustration.jpg · 이미지 최대 긴 변"]'), '1600'); await frame();
     check(document.querySelector('input[aria-label="Images/illustration.jpg · JPEG 품질"]').value === '72' && document.querySelector('input[aria-label="Images/illustration.jpg · 이미지 최대 긴 변"]').value === '1600', 'Compact image inputs must independently accept quality and dimension edits');
     assertCompactResourceRows('Edited resource controls');
+    check(imageCheckbox().getBoundingClientRect().top === settingsTop && !document.querySelector('.epub-optimizer-presets [aria-pressed="true"]'), 'Per-resource edits must clear the matching preset without shifting settings');
     button('자료별 설정 초기화').click(); await frame();
     check(document.querySelector('input[aria-label="Images/illustration.jpg · JPEG 품질"]').value === '82' && document.querySelector('input[aria-label="Images/illustration.jpg · 이미지 최대 긴 변"]').value === '2048' && button('자료별 설정 초기화').disabled, 'Resetting resource settings must restore inherited values and disable the reset action');
     inputValue(document.querySelector('input[aria-label="Images/illustration.jpg · JPEG 품질"]'), '72'); await frame();
@@ -265,6 +289,12 @@ window.testResult = (async () => {
     await selectValue(resourceSort(), 'archive');
     check(resourceRows().map(row => row.dataset.resource).join('|') === analysis(books[0]).resources.map(item => item.name).join('|'), 'Archive sorting must restore source archive order');
     await selectValue(resourceSort(), 'size');
+    const imageType = document.querySelector('.epub-optimizer-composition .is-image').closest('button');
+    inputValue(resourceSearch(), 'unused'); await frame();
+    imageType.click(); await frame();
+    check(imageType.getAttribute('aria-pressed') === 'true' && resourceFilter().value === 'image' && resourceRows().length === 1 && resourceRow('Images/unused.png'), 'Choosing a size category must narrow the current search and update the resource selector');
+    imageType.click(); await frame();
+    check(resourceFilter().value === 'all' && resourceRows().length === 3 && resourceSearch().value === 'unused', 'Toggling the category again must keep the search and clear just the kind filter');
     inputValue(resourceSearch(), '아주 긴 내부 폴더 이름'); await frame();
     check(resourceRows().length === 1 && resourceRow(longResourcePath) && document.querySelector('.epub-optimizer-resource-count').textContent === '전체 ' + totalResources + '개 중 1개', 'Search must find resources by directory paths as well as file names');
     inputValue(resourceSearch(), 'no-such-resource'); await frame();
@@ -281,6 +311,7 @@ window.testResult = (async () => {
     check(removalCategory('이미지').checked && removalCategory('폰트').checked, 'Removal categories must copy to checked books');
     check(removalCheckbox('Images/unused.png').checked && !removalCheckbox('Audio/unused.mp3').checked, 'Removal overrides must remain specific to each book');
     rows()[1].querySelector('input[type="checkbox"]').click(); await frame();
+    check(document.querySelector('.epub-optimizer-unchecked').textContent === '실행 대상 아님' && checkAll.indeterminate, 'Users must be able to see that the active file is excluded from execution');
     check(rows()[1].getAttribute('aria-selected') === 'true', 'Changing execution checkbox must keep selected workspace');
     check(rows()[0].querySelector('input[type="checkbox"]').checked, 'First book must remain checked');
     check(requests.every(r => r.action === 'inspect'), 'Settings and estimates must never run conversion');
@@ -341,6 +372,7 @@ window.testResult = (async () => {
     check(document.querySelector('.result-log-content').textContent.includes('저장 위치: ' + books[0]), 'Successful save results must survive a failed reinspection');
     document.querySelector('.result-log-close').click(); await frame();
     check(document.querySelector('.epub-optimizer-inspection-error').textContent.includes('최적화 결과는 저장했지만 다시 분석하지 못했습니다.'), 'Failed reinspection must require inspecting the saved file again');
+    check(document.querySelector('.epub-optimizer-total b').textContent === '1개 검사 필요', 'Checked books with failed inspections must be separated from the actionable count');
     check(button('최적화 실행').disabled, 'A failed reinspection must prevent rerunning with stale analysis');
     button('다시 검사').click();
     await until(() => document.querySelector('.epub-optimizer-work-area') && !document.querySelector('[aria-busy="true"]'), 'Manual reinspection did not recover the saved file');
@@ -365,19 +397,25 @@ window.testResult = (async () => {
     check(resourceRows().length === 40 && document.querySelector('.epub-optimizer-resource-range').textContent === '1–40 / ' + pagedTotal + '개', 'The first resource page must show its actual visible range');
     button('다음').click(); await frame();
     check(resourceRows().length === pagedTotal - 40 && document.querySelector('.epub-optimizer-resource-range').textContent === '41–' + pagedTotal + ' / ' + pagedTotal + '개' && button('다음').disabled, 'The last resource page must report the remaining rows and disable forward navigation');
-    await selectValue(resourceFilter(), 'audio');
-    check(resourceRows().length === 2 && document.querySelector('.epub-optimizer-resource-range').textContent === '1–2 / 2개' && !button('다음') && !button('이전'), 'Filtering a later page must return to the first range and hide unnecessary pagination');
+    document.querySelector('.epub-optimizer-composition .is-audio').closest('button').click(); await frame();
+    check(resourceFilter().value === 'audio' && resourceRows().length === 2 && document.querySelector('.epub-optimizer-resource-range').textContent === '1–2 / 2개' && !button('다음') && !button('이전'), 'Filtering a later page must return to the first range and hide unnecessary pagination');
     const additions = Array.from({length: 320}, (_, index) => '/fixture/추가 ' + index + '.epub');
     window.electronAPI.selectFiles = async () => additions;
     window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: { activeTab: 'tools', action: 'add-file' } }));
     const queue = document.querySelector('.epub-optimizer-files .cover-editor-file-table');
     await until(() => requests.some(r => r.filePath === additions.at(-1)) && !document.querySelector('[aria-busy="true"]'), 'Bulk inspection did not complete');
     check(document.querySelectorAll('[data-optimizer-path]').length < 60, 'Render only the visible window of the queue');
+    const expand = document.querySelector('.epub-optimizer-queue-header button');
+    const compactHeight = queue.clientHeight;
+    expand.click(); await frame(); await frame();
+    check(queue.clientHeight > compactHeight && expand.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('[data-optimizer-path]').length < 60, 'Expanding the queue must enlarge only the visible window');
     queue.focus();
     queue.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     await until(() => document.querySelector('[data-optimizer-path][aria-selected="true"]')?.dataset.optimizerPath === additions.at(-1), 'End should mount the last file');
     const last = document.querySelector('[data-optimizer-path][aria-selected="true"]');
     check(last.getBoundingClientRect().bottom <= queue.getBoundingClientRect().bottom + 1, 'Selected file must be in view');
+    expand.click(); await frame(); await frame();
+    check(queue.clientHeight === compactHeight && last.isConnected && last.getBoundingClientRect().bottom <= queue.getBoundingClientRect().bottom + 1, 'Collapsing the queue must keep the active file visible');
     queue.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     await frame();
     check(!last.querySelector('input').checked && !backupCheckbox().checked, 'Space toggles the active file without changing backup');
@@ -385,7 +423,7 @@ window.testResult = (async () => {
     return { checks, inspected: requests.filter(r => r.action === 'inspect').length, executed: allRuns.length };
 })().catch(error => { window.testFailure = error.message; throw error; });
 `);
-        await fs.writeFile(path.join(directory, 'index.html'), '<html><head></head><body style="margin:0"><div id="root" style="height:100vh;width:100vw"></div><script type="module" src="/fixture.jsx"></script></body></html>');
+        await fs.writeFile(path.join(directory, 'index.html'), '<html data-app-mode="light" lang="ko"><head></head><body style="margin:0"><div id="root" style="height:100vh;width:100vw"></div><script type="module" src="/fixture.jsx"></script></body></html>');
         server = await createServer({
             configFile: false, root: directory, cacheDir: path.join(directory, '.vite'), logLevel: 'error',
             resolve: { alias: { react: path.join(root, 'node_modules/react'), 'react-dom': path.join(root, 'node_modules/react-dom') } },
@@ -414,6 +452,14 @@ app.whenReady().then(async () => {
         await new Promise(resolve => setTimeout(resolve, 20));
     }
     if (!captureReady) throw new Error('Capture timeout');
+    window.setSize(1080, 720);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await window.webContents.executeJavaScript('window.assertShortDesktop()');
+    window.setSize(820, 900);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    await window.webContents.executeJavaScript('window.assertCompactResourceRows("Narrow resource rows")');
+    window.setSize(1280, 1000);
+    await new Promise(resolve => setTimeout(resolve, 100));
     if (${Boolean(process.env.BOOKMANAGER_OPTIMIZER_SCREENSHOT)}) {
         await fs.writeFile('/tmp/bookmanager-epub-optimizer.png', (await window.webContents.capturePage()).toPNG());
         await window.webContents.executeJavaScript('document.querySelector(".epub-optimizer-body").scrollTop = document.querySelector(".epub-optimizer-body").scrollHeight');
