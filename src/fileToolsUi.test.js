@@ -22,7 +22,7 @@ const ipcSource = fs.readFileSync(new URL('../electron/ipcHandlers.js', import.m
 test('파일 도구 탭은 지연 로딩되고 기존 탭 이동 콜백을 사용한다', () => {
     assert.match(appSource, /lazyTab\(\(\) => import\('\.\/tabs\/ToolsTab'\)\)/);
     assert.match(appSource, /loadedTabs\.has\('tools'\)/);
-    assert.match(appSource, /<MemoToolsTab config=\{config\} saveConfig=\{setConfig\} t=\{t\} onOpenTab=\{handleTabChange\} showToast=\{showToast\} \/>/);
+    assert.match(appSource, /<MemoToolsTab config=\{config\} saveConfig=\{setConfig\} t=\{t\} onOpenTab=\{handleTabChange\} showToast=\{showToast\} onToolChange=\{setActiveTool\} \/>/);
 });
 
 test('파일 도구 화면은 레지스트리 기반 카테고리와 상태를 표시한다', () => {

@@ -4,7 +4,7 @@ import MenuSurface from '../components/MenuSurface';
 import { ResultLogDialog } from '../components/ResultLogDialog';
 import { filterExistingResultPaths } from '../resultLog';
 import { createToolbarState, emitToolbarState } from '../toolbarState';
-import { emitStatusState } from '../statusState';
+import { beginPathAnalysis, emitStatusState } from '../statusState';
 import {
   archiveChangeBadges,
   clampStartNumber,
@@ -43,7 +43,8 @@ function replaceBasename(filePath, nextName) {
 }
 
 function shouldHandleTableNavigation(event) {
-  return !event?.defaultPrevented && !isTextEntryTarget(event?.target);
+  return !event?.defaultPrevented && !event?.isComposing && !event?.nativeEvent?.isComposing
+        && event?.keyCode !== 229 && !isTextEntryTarget(event?.target);
 }
 
 function scrollTableRowIntoView(container, row) {
@@ -274,6 +275,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
       progress,
       phase: taskPhase,
       canRun: checkedCount > 0,
+      canCancel: taskPhase === 'analyzing' || taskPhase === 'executing',
     });
   }, [checkedCount, progress, statusMessage, taskPhase]);
   const capAllChecked = fileList.length > 0 && fileList.every(file => file.capOpt);
@@ -327,18 +329,21 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
     loadPreview('inner', activeArchive, activeEntry);
   }, [activeArchive?.filepath, activeEntry?.originalPath, loadPreview, previewRefreshVersion]);
 
-  const analyzePaths = useCallback(async (paths) => {
+  const analyzePaths = useCallback(async (paths, clearBeforeAnalysis) => {
     const cleanPaths = [...new Set((paths || []).filter(Boolean))];
     if (cleanPaths.length === 0) return;
     let cancelled = false;
 
-    setIsWorking(true);
-    setTaskPhase('analyzing');
-    setProgress(0);
-    setLastResult(null);
-    setStatusMessage(t('msg_loading_list'));
-
+    const finishAnalysis = beginPathAnalysis('renamer', t('msg_loading_list'));
+    if (!finishAnalysis) return;
     try {
+        clearBeforeAnalysis?.();
+        setIsWorking(true);
+        setTaskPhase('analyzing');
+        setProgress(0);
+        setLastResult(null);
+        setStatusMessage(t('msg_loading_list'));
+
       const result = await window.electronAPI.analyzeRenamer(cleanPaths, {
         lang: config?.language || config?.lang || 'ko',
         maxAnalysisThreads: config?.max_threads || 2,
@@ -393,6 +398,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
       setProgress(cancelled ? 0 : 100);
       setIsWorking(false);
       setTaskPhase('idle');
+      finishAnalysis();
     }
   }, [config?.language, config?.lang, renameOptions, renamerBatchOptions, t]);
 
@@ -825,8 +831,8 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
       else if (action === 'drop-paths' || action === 'load-paths') {
             const paths = event.detail?.paths;
             if (!paths?.length) return;
-            if (action === 'drop-paths' && event.detail?.dropMode === 'replace') handleClear();
-            analyzePaths(paths);
+            const replace = action === 'drop-paths' && event.detail?.dropMode === 'replace';
+            analyzePaths(paths, replace ? handleClear : undefined);
         }
       else if (action === 'run-current') handleExecute();
       else if (action === 'remove-selected') handleRemoveChecked();

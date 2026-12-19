@@ -42,7 +42,7 @@
     border-radius: 8px;
     color: var(--muted);
     background: var(--panel-bg-2);
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .annotations-warning button {
@@ -120,7 +120,7 @@
     padding: 10px 20px;
     color: var(--muted);
     border-bottom: 1px solid var(--line);
-    font-size: 12px;
+    font-size: var(--font-sm);
     line-height: 1.5;
 }
 
@@ -138,7 +138,7 @@
     border-radius: 6px;
     color: var(--text);
     background: var(--panel-bg-3);
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .annotations-active-filters button > span {
@@ -157,7 +157,7 @@
     gap: 14px;
     margin: 24px 0 16px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-sm);
     font-weight: 600;
     line-height: 1.5;
 }
@@ -170,14 +170,14 @@
 }
 
 .annotations-month:not(.is-book-group) > h3 {
-    font-size: 11px;
+    font-size: var(--font-xs);
     letter-spacing: .08em;
     text-transform: uppercase;
 }
 
 .annotations-month.is-book-group > h3 {
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .annotations-month.is-book-group > h3 > .annotation-book-link {
@@ -186,7 +186,7 @@
 }
 
 .annotations-month.is-book-group > h3 .annotation-book-link strong {
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .annotations-month > h3 > i {
@@ -196,7 +196,7 @@
 }
 
 .annotations-month > h3 > small {
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
@@ -233,7 +233,7 @@
     padding-top: var(--annotation-entry-padding-top);
     color: var(--muted);
     text-align: right;
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
     line-height: 1.45;
     white-space: nowrap;
@@ -244,11 +244,11 @@
 }
 
 .annotation-date-year {
-    font-size: 10px;
+    font-size: var(--font-2xs);
 }
 
 .annotation-date.is-unknown {
-    font-size: 10px;
+    font-size: var(--font-2xs);
     overflow-wrap: anywhere;
     white-space: normal;
 }
@@ -325,7 +325,7 @@
 .annotation-book-link strong,
 .annotations-shelf-book strong {
     overflow: hidden;
-    font-size: 12px;
+    font-size: var(--font-sm);
     font-weight: 500;
     line-height: 1.4;
     text-overflow: ellipsis;
@@ -336,7 +336,7 @@
 .annotations-shelf-book small {
     overflow: hidden;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -356,7 +356,7 @@
     padding: 0;
     border: 0;
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 400;
     line-height: 1.85;
     overflow-wrap: anywhere;
@@ -380,7 +380,7 @@
     justify-content: space-between;
     gap: 10px 16px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.5;
 }
 
@@ -416,7 +416,7 @@
     border-radius: 4px;
     color: var(--muted);
     background: transparent;
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .annotation-entry-actions > button.is-copied {
@@ -443,7 +443,7 @@
     border: 0;
     color: var(--annotation-accent);
     background: transparent;
-    font-size: 11px !important;
+    font-size: var(--font-xs) !important;
 }
 
 .annotations-browser.is-compact .annotation-entry {
@@ -524,7 +524,7 @@
     min-height: 48px;
     padding: 16px 0 8px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: var(--font-2xs);
 }
 
 .annotations-pagination button,
@@ -537,7 +537,7 @@
     border-radius: 8px;
     color: var(--text);
     background: var(--panel-bg-3);
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .annotations-summary {
@@ -559,7 +559,7 @@
     margin: 0;
     padding: 20px 18px 12px;
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--font-base);
     font-weight: 600;
     line-height: 1.5;
 }
@@ -570,7 +570,7 @@
 
 .annotations-summary-total > span {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .annotations-summary-total > div {
@@ -582,14 +582,14 @@
 }
 
 .annotations-summary-total strong {
-    font-size: 24px;
+    font-size: var(--font-4xl);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
 .annotations-summary-total div > span {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .annotations-summary-total div > i {
@@ -609,14 +609,14 @@
     align-items: baseline;
     margin: 0 0 12px;
     color: var(--text);
-    font-size: 12px;
+    font-size: var(--font-sm);
     font-weight: 500;
     line-height: 1.5;
 }
 
 .annotations-summary-section h3 > span {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-variant-numeric: tabular-nums;
 }
 
@@ -667,7 +667,7 @@
     justify-content: space-between;
     margin-top: 8px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: var(--font-2xs);
 }
 
 .annotations-color-filters,
@@ -688,7 +688,7 @@
     border-radius: 6px;
     color: var(--muted);
     background: transparent;
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .annotations-color-filters button small,
@@ -736,7 +736,7 @@
     border: 0;
     color: var(--text);
     background: transparent;
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .annotations-shelf-search input::placeholder {
@@ -755,7 +755,7 @@
     margin: 0;
     padding: 8px 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.6;
 }
 
@@ -778,13 +778,13 @@
 }
 
 .annotations-shelf-book strong {
-    font-size: 12px;
+    font-size: var(--font-sm);
     font-weight: 400;
 }
 
 .annotations-shelf-book b {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-xs);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
 }
@@ -798,7 +798,7 @@
     border: 0;
     color: var(--muted);
     background: transparent;
-    font-size: 11px !important;
+    font-size: var(--font-xs) !important;
 }
 
 .annotations-shelf-all {
@@ -819,7 +819,7 @@
 
 .annotations-empty h3 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--font-lg);
     font-weight: 600;
     line-height: 1.6;
 }
@@ -828,7 +828,7 @@
     max-width: 330px;
     margin: 10px 0 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--font-sm);
     line-height: 1.8;
 }
 

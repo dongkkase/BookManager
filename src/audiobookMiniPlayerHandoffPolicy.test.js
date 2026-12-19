@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { componentSource } from '../scripts/regression/componentSource.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,16 +21,24 @@ function sourceBetween(source, startMarker, endMarker) {
 }
 
 test('오디오북 닫기 요청은 재생을 먼저 멈추지 않고 최신 상태를 발행한 뒤 native close를 요청한다', () => {
-    const closeSource = sourceBetween(
-        audiobookViewerSource,
-        'const closeViewer = useCallback(() => {',
-        'const openQueueItem = useCallback',
-    );
-
-    assert.match(closeSource, /publishAudioMiniPlayback\(\);[\s\S]*?onClose\?\.\(\);/);
-    assert.doesNotMatch(closeSource, /audioRef\.current\?\.pause\(\)/);
-    assert.doesNotMatch(closeSource, /savePlaybackState\(\)/);
-    assert.match(closeSource, /\}, \[onClose, publishAudioMiniPlayback\]\);/);
+    const source = componentSource(audiobookViewerSource, 'AudiobookViewer')('closeViewer');
+    const values = {
+        publishAudioMiniPlayback: () => calls.push('publish'),
+        flushReadingActivity: () => calls.push('flush'),
+        onClose: () => calls.push('close'),
+        audioRef: { current: { pause: () => assert.fail('closing must not interrupt mini playback') } },
+        savePlaybackState: () => assert.fail('do not save stale playback on handoff'),
+        useCallback: (callback, deps) => {
+            for (const name of ['onClose', 'publishAudioMiniPlayback', 'flushReadingActivity']) {
+                assert.ok(deps.includes(values[name]), name);
+            }
+            return callback;
+        },
+    };
+    const calls = [];
+    const close = new Function(...Object.keys(values), source + '\nreturn closeViewer;')(...Object.values(values));
+    close();
+    assert.deepEqual(calls, ['publish', 'flush', 'close']);
 });
 
 test('오디오북은 트랙 고정 정보와 동적 재생 정보를 분리해 발행한다', () => {

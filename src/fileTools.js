@@ -172,6 +172,8 @@ export const FILE_TOOLS = Object.freeze([
     },
 ]);
 
+export const CATALOG_TOOLS = Object.freeze(FILE_TOOLS.filter(tool => tool.status === 'available' && tool.target?.type === 'tool'));
+
 export function fileToolsByCategory(categoryId) {
     return FILE_TOOLS.filter(tool => tool.category === categoryId);
 }

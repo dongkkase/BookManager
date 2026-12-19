@@ -43,7 +43,7 @@
 }
 
 .readive-panel p.readive-error {
-    color: #fca5a5;
+    color: var(--ui-danger, #fca5a5);
 }
 
 .readive-panel button,
@@ -73,7 +73,7 @@
 .readive-panel :focus-visible,
 .readive-sharing-panel :focus-visible,
 .readive-dialog :focus-visible {
-    outline: 2px solid #93c5fd;
+    outline: 2px solid var(--ui-accent, #93c5fd);
     outline-offset: 3px;
 }
 
@@ -88,11 +88,11 @@
 
 @keyframes readive-connection-attention {
     0%, 100% {
-        border-color: #3f3f46;
+        border-color: var(--ui-line, #3f3f46);
         box-shadow: inset 0 0 0 1px transparent;
     }
     50% {
-        border-color: #60a5fa;
+        border-color: var(--ui-accent, #60a5fa);
         box-shadow: inset 0 0 0 1px #60a5fa66;
     }
 }
@@ -221,7 +221,7 @@
 }
 
 .readive-sharing-panel .readive-device + .readive-device {
-    border-top: 1px solid #27272a;
+    border-top: 1px solid var(--ui-line, #27272a);
 }
 
 .readive-sharing-panel .readive-device .sharing-btn-copy {
@@ -234,7 +234,7 @@
     width: 28px;
     padding: 0;
     justify-content: center;
-    color: #a1a1aa;
+    color: var(--ui-muted, #a1a1aa);
 }
 
 .readive-sharing-panel .readive-device > span {
@@ -337,7 +337,7 @@
     padding: 7px;
     border: 1px solid var(--border-color, #444);
     border-radius: 5px;
-    background: white;
+    background: var(--ui-card, white);
 }
 
 .readive-pairing-qr {
@@ -345,7 +345,7 @@
     width: 100%;
     max-width: 100%;
     height: auto;
-    background: white;
+    background: var(--ui-hover, white);
     image-rendering: pixelated;
 }
 
@@ -393,7 +393,7 @@
 .readive-libraries {
     margin: 22px 0;
     padding: 12px;
-    border: 1px solid #71717a;
+    border: 1px solid var(--ui-edge, #71717a);
     border-radius: 6px;
 }
 
@@ -404,7 +404,7 @@
 .readive-library-path {
     display: block;
     overflow-wrap: anywhere;
-    color: #d4d4d8;
+    color: var(--ui-ink, #d4d4d8);
     margin-top: 4px;
 }
 
@@ -492,7 +492,7 @@
 }
 
 .readive-dialog-header h2 > .fa-icon {
-    color: #60a5fa;
+    color: var(--ui-accent, #60a5fa);
 }
 
 .readive-dialog-footer {
@@ -510,7 +510,7 @@
 .readive-dialog .readive-primary:hover:not(:disabled) {
     background: var(--accent-primary, #007acc);
     border-color: transparent;
-    color: white;
+    color: var(--ui-ink, white);
 }
 
 .readive-dialog .readive-primary:hover:not(:disabled) {
@@ -534,7 +534,7 @@
     padding: 3px 6px;
     background: transparent;
     border-color: transparent;
-    color: #91c9ee;
+    color: var(--ui-accent, #91c9ee);
     font-size: var(--font-sm, 12px);
 }
 
@@ -581,7 +581,7 @@
 }
 
 .readive-status-badge.is-running {
-    color: #8fd3ac;
+    color: var(--ui-success, #8fd3ac);
 }
 
 .readive-device-picker select {
@@ -761,7 +761,7 @@
 
 .readive-confirm-destination {
     margin-bottom: 8px;
-    color: #a9d8f5;
+    color: var(--ui-accent, #a9d8f5);
     font-size: var(--font-sm, 12px);
 }
 
@@ -786,11 +786,11 @@
 }
 
 .readive-warning {
-    color: #fde68a;
+    color: var(--ui-warning, #fde68a);
 }
 
 .readive-error {
-    color: #fca5a5;
+    color: var(--ui-danger, #fca5a5);
 }
 
 .readive-review > .readive-warning,
@@ -856,11 +856,11 @@
 }
 
 .readive-result-icon {
-    color: #8fcdf5;
+    color: var(--ui-accent, #8fcdf5);
 }
 
 .readive-transfer-result.is-failed .readive-result-icon {
-    color: #fca5a5;
+    color: var(--ui-danger, #fca5a5);
 }
 
 .readive-result-destination {
@@ -877,7 +877,7 @@
     align-items: center;
     gap: 10px;
     padding: 12px 0;
-    border-top: 1px solid #3f3f46;
+    border-top: 1px solid var(--ui-line, #3f3f46);
     line-height: 1.6;
 }
 

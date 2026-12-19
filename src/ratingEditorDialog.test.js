@@ -145,6 +145,7 @@ test('Readive rating events update visible lists and folder cache without reload
         setLibrarySearchResults: update,
         setFolderTagSearchResults: update,
         setRecentReadingFiles: update,
+        patchAuthorBooks: changes => assert.deepEqual(changes, [{ path: changed.full_path.normalize('NFD'), rating: '9' }]),
         updateCachedFiles: (...args) => cached.push(args),
         selectedFolderPath: '/books',
         scanOptions: { includeSubfolders: true },

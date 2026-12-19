@@ -19,7 +19,9 @@ test('Mac의 App Store 웹 링크는 기본 HTTPS 브라우저를 지정하고 �
     const target = new URL(command[1][2]);
     assert.equal(target.protocol, 'https:');
     assert.equal(target.hostname, 'apps.apple.com');
-    assert.equal(target.searchParams.get('ct'), 'BookManager');
+    assert.equal(target.pathname, '/app/apple-store/id6796676237');
+    assert.equal(target.searchParams.get('ct'), 'bookmanager_app');
+    assert.equal(target.searchParams.get('mt'), '8');
     assert.equal(target.searchParams.get('pt'), '822806');
 });
 

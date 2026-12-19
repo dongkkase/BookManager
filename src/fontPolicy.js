@@ -1,13 +1,14 @@
 export function fontFamilyForConfig(fontFamily = 'Default') {
     if (!fontFamily || fontFamily === 'Default') {
-        return "'Noto Sans KR', 'Jua', 'Malgun Gothic', 'Segoe UI', 'Yu Gothic UI', 'Segoe UI Emoji', sans-serif";
+        return "'BookManager UI', 'Noto Sans KR', 'Jua', 'Malgun Gothic', 'Segoe UI', 'Yu Gothic UI', 'Segoe UI Emoji', sans-serif";
     }
     const safeFamily = String(fontFamily).replace(/['\\]/g, '');
     return `'${safeFamily}', 'Noto Sans KR', 'Malgun Gothic', 'Segoe UI Emoji', sans-serif`;
 }
 
 export function fontVarsForConfig(config = {}) {
-    const scale = Math.max(0.8, Math.min(1.55, Number(config?.font_scale || 100) / 100));
+    const percent = Number(config?.font_scale);
+    const scale = Number.isFinite(percent) && percent > 0 ? Math.max(0.8, Math.min(1.55, percent / 100)) : 1;
     const size = value => `${Math.max(8, Math.round(value * scale))}px`;
     return {
         '--font-primary': fontFamilyForConfig(config?.font_family),
@@ -32,6 +33,6 @@ export function fontVarsForConfig(config = {}) {
         '--control-height': size(28),
         '--control-height-lg': size(34),
         '--checkbox-size': size(16),
-        '--table-cell-y': size(6),
+        '--table-cell-y': `${Math.round(6 * scale)}px`,
     };
 }

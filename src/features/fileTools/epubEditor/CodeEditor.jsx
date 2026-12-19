@@ -35,7 +35,7 @@ export default function CodeEditor({ states, stateKey, value, onChange, language
                 EditorState.tabSize.of(4), indentUnit.of('    '), EditorView.lineWrapping,
 
                 EditorView.theme({
-                    '&': { height: '100%', backgroundColor: '#1c232b', color: '#e4e8ef', fontSize: '13px' },
+                    '&': { height: '100%', backgroundColor: '#1c232b', color: '#e4e8ef', fontSize: 'var(--font-base)' },
                     '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', lineHeight: '1.7' },
                     '.cm-content': { padding: '12px 0', caretColor: '#ffffff' },
                     '.cm-gutters': { backgroundColor: '#202933', color: '#a6b0bd', border: 'none' },

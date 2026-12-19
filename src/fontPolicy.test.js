@@ -18,3 +18,11 @@ test('폰트 배율은 80%부터 155%까지 제한하고 공통 크기에 적용
     assert.equal(fontVarsForConfig({ font_scale: 155 })['--checkbox-size'], '25px');
     assert.equal(fontVarsForConfig({ font_scale: 200 })['--font-scale'], '1.55');
 });
+
+test('잘못된 이전 배율로 시작해도 컨트롤과 가상 행은 유한한 치수다', () => {
+    for (const font_scale of [undefined, 'broken', NaN, Infinity, -100, null]) {
+        assert.deepEqual(fontVarsForConfig({ font_scale }), fontVarsForConfig());
+    }
+    assert.equal(fontVarsForConfig({ font_scale: '80' })['--table-cell-y'], '5px');
+    assert.equal(fontVarsForConfig({ font_scale: '155' })['--table-cell-y'], '9px');
+});

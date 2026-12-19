@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { isTelemetrySenderAllowed } from './observabilityIpc.js';
+import { isRegisteredLibraryFile } from './libraryPathScope.js';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -164,13 +166,15 @@ async function viewerHarness() {
     }
     const source = (await fs.readFile(new URL('./viewerWindow.js', import.meta.url), 'utf8')).replace(/^import[\s\S]*?;\n/gm, '').replace('export function setupViewerWindowManager', 'function setupViewerWindowManager');
     const setup = vm.runInNewContext(`${source}\nsetupViewerWindowManager`, {
+        isRegisteredLibraryFile, isLocalRendererFrame: isTelemetrySenderAllowed, setupViewerTtsTelemetry() {},
+        observeOperation: (_feature, action) => action(),
         path, console, process, AbortController, setTimeout, clearTimeout,
         ViewerSessionManager, createCoverEditViewerGuard, BrowserWindow: FakeWindow, installEditorMediaHeaders: () => {},
         protocol: { handle: () => {} }, ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: () => {} },
         screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }) },
         LibraryDB: class { async upsertReadingState(filePath) { records.push(filePath); } },
     });
-    return { manager: setup({ getLibraryDbPath: () => 'test-db' }), handlers, windows, records };
+    return { manager: setup({ getLibraryDbPath: () => 'test-db', distIndexPath: path.resolve('dist/index.html') }), handlers, windows, records };
 }
 
 test('the actual viewer manager reuses its reader window, releases previews on replacement/close and skips reading history', async t => {
@@ -183,7 +187,10 @@ test('the actual viewer manager reuses its reader window, releases previews on r
     const firstOpened = await manager.openPreview(first.filePath, () => firstRelease = service.releasePreview(first.filePath));
     assert.equal(firstOpened.session.preview, true);
     assert.equal(firstOpened.session.adjacent.hasNext, false);
-    const event = { sender: manager.getWindow().webContents };
+    const sender = manager.getWindow().webContents;
+    sender.mainFrame = { url: new URL('../dist/index.html?viewer=1', import.meta.url).href };
+    const event = { sender, senderFrame: sender.mainFrame };
+    await assert.rejects(handlers.get('viewer:getEpubText')({ ...event, senderFrame: {} }, firstOpened.session.id), /main frame/);
     assert.equal(await handlers.get('viewer:saveReadingState')(event, firstOpened.session.id, { pageIndex: 1 }), null);
     assert.equal(await handlers.get('viewer:getReadiveReadingState')(event, firstOpened.session.id), null);
     const book = await handlers.get('viewer:getEpubText')(event, firstOpened.session.id);

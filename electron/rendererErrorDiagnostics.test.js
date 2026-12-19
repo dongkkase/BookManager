@@ -145,8 +145,17 @@ test('diagnostic value checks reject unknown values without string coercion', ()
     }
 });
 
+// 기존 진단 범위를 자동으로 넓히지 않는다. 새 IPC는 보고 또는 비공개 여부를 명시해 검토한다.
+const privateChannels = new Set([
+    'appData:getPath', 'appData:openFolder', 'tools:comicTagCleanup', 'coverEditor:webSearch',
+    'authors:searchProfiles', 'authors:openWebSearch', 'authors:cancelWebSearch', 'authors:saveProfilePhoto',
+    'authors:importPhoto', 'authors:searchPhotos', 'authors:previewPhoto', 'authors:selectPhoto',
+    'authors:releasePhotos', 'api:comicVineCovers', 'api:comicVineCredits', 'api:comicVineDetail',
+    'app:searchEverything', 'viewer:cancelComicPageRequest', 'viewer:recordReadingActivity',
+]);
+
 for (const filename of ['preload.js', 'preload.cjs', 'viewerPreload.cjs']) {
-    test(`${filename} invokes only statically allowed diagnostic channels`, () => {
+    test(`${filename} protects private IPC details and classifies only approved channels`, () => {
         const source = readFileSync(new URL(filename, import.meta.url), 'utf8')
             .replace("import { contextBridge, ipcRenderer } from 'electron';", "const { contextBridge, ipcRenderer } = require('electron');");
         const channels = new Set();
@@ -166,7 +175,10 @@ for (const filename of ['preload.js', 'preload.cjs', 'viewerPreload.cjs']) {
         for (const method of Object.values(api)) method();
         assert.ok(channels.size > 0);
         for (const channel of channels) {
-            assert.equal(isTelemetryIpcChannelAllowed(channel), true, `${filename}: ${channel}`);
+            const allowed = !privateChannels.has(channel);
+            assert.equal(isTelemetryIpcChannelAllowed(channel), allowed, `${filename}: ${channel}`);
+            const message = `Error invoking remote method '${channel}': /private/book.txt?token=secret`;
+            assert.deepEqual(classifyRendererErrorMessage(message, OPTIONS), allowed ? { ipc_channel: channel } : {});
         }
     });
 }

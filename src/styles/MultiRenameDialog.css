@@ -19,9 +19,9 @@
 .dialog-titlebar button {
   min-width: 28px;
   min-height: 24px;
-  color: #fff;
-  background: #353535;
-  border: 1px solid #555;
+  color: var(--ui-ink, #fff);
+  background: var(--ui-card, #353535);
+  border: 1px solid var(--ui-edge, #555);
   border-radius: 3px;
 }
 
@@ -34,9 +34,9 @@
 .file-action-dialog {
   width: min(760px, calc(100vw - 40px));
   max-height: min(620px, calc(100vh - 40px));
-  color: #fff;
-  background: #242424;
-  border: 1px solid #515151;
+  color: var(--ui-ink, #fff);
+  background: var(--ui-card, #242424);
+  border: 1px solid var(--ui-line, #515151);
   border-radius: 7px;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
   overflow: hidden;
@@ -48,16 +48,16 @@
   max-height: calc(100vh - 12px);
   display: flex;
   flex-direction: column;
-  background: #1f1f1f;
-  border-color: #3c3c3c;
+  background: var(--ui-card, #1f1f1f);
+  border-color: var(--ui-line, #3c3c3c);
   border-radius: 5px;
 }
 
 .multi-rename-titlebar {
   min-height: 31px;
   padding: 0 8px;
-  color: #e8e8e8;
-  background: #1f1f1f;
+  color: var(--ui-ink, #e8e8e8);
+  background: var(--ui-card, #1f1f1f);
   border-bottom: none;
   font-size: var(--font-base);
   font-weight: 800;
@@ -74,8 +74,8 @@
   height: 13px;
   display: inline-grid;
   place-items: center;
-  color: #d8f1ff;
-  background: #168bd8;
+  color: var(--ui-muted, #d8f1ff);
+  background: var(--ui-tint, #168bd8);
   border-radius: 2px;
   font-size: var(--font-3xs);
   line-height: 1;
@@ -88,7 +88,7 @@
   min-height: 0;
   flex: 1 1 auto;
   padding: 4px 10px 0;
-  color: #fff;
+  color: var(--ui-ink, #fff);
   font-size: var(--font-sm);
 }
 
@@ -96,13 +96,13 @@
   min-width: 0;
   margin: 6px 0 0;
   padding: 16px 10px 9px;
-  border: 1px solid #4c4c4c;
+  border: 1px solid var(--ui-line, #4c4c4c);
   border-radius: 5px;
 }
 
 .multi-rename-rules legend {
   padding: 0 6px;
-  color: #fff;
+  color: var(--ui-ink, #fff);
   font-weight: 800;
 }
 
@@ -124,9 +124,9 @@
 .multi-rename-options select {
   min-height: 24px;
   padding: 2px 8px;
-  color: #fff;
-  background: #363636;
-  border: 1px solid #555;
+  color: var(--ui-ink, #fff);
+  background: var(--ui-card, #363636);
+  border: 1px solid var(--ui-edge, #555);
   border-radius: 4px;
   font-size: var(--font-sm);
   font-weight: 800;
@@ -135,7 +135,7 @@
 .multi-rename-patterns input:disabled,
 .multi-rename-options input[type="number"]:disabled,
 .multi-rename-options select:disabled {
-  color: rgba(255,255,255,0.3);
+  color: var(--ui-disabled, rgba(255,255,255,0.3));
 }
 
 .multi-rename-options input[type="checkbox"] {
@@ -150,7 +150,7 @@
   aspect-ratio: 1 / 1;
   padding: 0;
   margin: 0;
-  accent-color: #0d84d8;
+  accent-color: var(--ui-accent, #0d84d8);
 }
 
 .multi-rename-options {
@@ -196,8 +196,8 @@
 .multi-rename-preview {
   min-height: 0;
   overflow: auto;
-  background: #292929;
-  border: 1px solid #2f2f2f;
+  background: var(--ui-panel, #292929);
+  border: 1px solid var(--ui-line, #2f2f2f);
   border-radius: 4px;
 }
 
@@ -212,7 +212,7 @@
   height: 29px;
   padding: 0 6px;
   border: none;
-  border-bottom: 1px solid #303030;
+  border-bottom: 1px solid var(--ui-line, #303030);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -227,9 +227,9 @@
   z-index: 1;
   height: 29px;
   padding-right: 12px;
-  color: #fff;
-  background: #1f1f1f;
-  border-right: 1px solid #4a4a4a;
+  color: var(--ui-ink, #fff);
+  background: var(--ui-panel, #1f1f1f);
+  border-right: 1px solid var(--ui-line, #4a4a4a);
   text-align: center;
   overflow: visible;
 }
@@ -260,7 +260,7 @@
   right: 4px;
   bottom: 5px;
   width: 2px;
-  background: #777;
+  background: var(--ui-line, #777);
   border-radius: 1px;
 }
 
@@ -269,7 +269,7 @@
 }
 
 .multi-rename-column-resizer:hover::before {
-  background: #2aa8ff;
+  background: var(--ui-tint, #2aa8ff);
   box-shadow: 0 0 0 1px rgba(42, 168, 255, 0.25);
 }
 
@@ -279,27 +279,27 @@ body.multi-rename-resizing {
 }
 
 body.multi-rename-resizing .multi-rename-column-resizer::before {
-  background: #2aa8ff;
+  background: var(--ui-line, #2aa8ff);
 }
 
 .multi-rename-preview tbody tr {
-  background: #282828;
+  background: var(--ui-panel, #282828);
 }
 
 .multi-rename-preview tbody tr:nth-child(even) {
-  background: #292929;
+  background: var(--ui-panel, #292929);
 }
 
 .multi-rename-preview tbody tr:hover {
-  background: #363636;
+  background: var(--ui-hover, #363636);
 }
 
 .rename-status-ok td:nth-child(3) {
-  color: #38db72;
+  color: var(--ui-success, #38db72);
 }
 
 .multi-rename-preview .rename-new-name-changed {
-  color: #3498db;
+  color: var(--ui-accent, #3498db);
 }
 
 .multi-rename-preview .multi-rename-status-column {
@@ -308,11 +308,11 @@ body.multi-rename-resizing .multi-rename-column-resizer::before {
 
 .rename-status-conflict td:nth-child(3),
 .rename-status-error td:nth-child(3) {
-  color: #ff6868;
+  color: var(--ui-danger, #ff6868);
 }
 
 .rename-status-unchanged td:nth-child(3) {
-  color: #aaa;
+  color: var(--ui-muted, #aaa);
 }
 
 .multi-rename-progress {
@@ -337,25 +337,25 @@ body.multi-rename-resizing .multi-rename-column-resizer::before {
   height: 29px;
   border: none;
   border-radius: 5px;
-  background: #3e3e3e;
-  color: #fff;
+  background: var(--ui-card, #3e3e3e);
+  color: var(--ui-ink, #fff);
   font-size: var(--font-sm);
   font-weight: 800;
 }
 
 .multi-rename-footer button.primary {
-  background: #0d84d8;
+  background: var(--ui-tint, #0d84d8);
 }
 
 .multi-rename-footer button.multi-rename-cancel {
-  background: #e74c3c;
+  background: var(--ui-danger-soft, #e74c3c);
 }
 
 .multi-rename-footer button.multi-rename-cancel:hover:not(:disabled) {
-  background: #c0392b;
+  background: var(--ui-danger-soft, #c0392b);
 }
 
 .multi-rename-footer button:disabled {
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--ui-muted, rgba(255, 255, 255, 0.55));
   opacity: 0.7;
 }

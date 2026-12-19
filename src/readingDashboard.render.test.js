@@ -269,7 +269,9 @@ function verifyLayout() {
             'Wide dashboard book sections must use the full available content width');
         const pick = recommendation().getBoundingClientRect();
         const owned = dashboard().querySelector('.reading-dashboard-stat').getBoundingClientRect();
-        check(pick.right <= owned.left && pick.top <= owned.bottom, 'Daily recommendation must sit to the left of owned-book statistics');
+        const recent = dashboard().querySelector('.reading-dashboard-continue-section').getBoundingClientRect();
+        check(recent.right <= pick.left && Math.abs(recent.top - pick.top) < 2, 'Wide dashboard must pair reading progress with the daily recommendation');
+        check(pick.bottom <= owned.top + 1, 'Summary must follow both reading cards');
     } else if (innerWidth <= 800) {
         const pick = recommendation().getBoundingClientRect();
         const owned = dashboard().querySelector('.reading-dashboard-stat').getBoundingClientRect();
@@ -402,7 +404,7 @@ window.runDashboardTests = async () => {
     await until(() => viewerPaths.length === beforeViewers + 3, 'Keyboard activation did not open the recent book');
     check(viewerPaths.at(-1) === first.path, 'Recent book opened the wrong path');
 
-    const recentViewAll = buttonByLabel(t('reading_lists.dashboard_view_all'), recentButton.closest('.reading-dashboard-section'));
+    const recentViewAll = buttonByLabel(t('workspace.recentShow'), recentButton.closest('.reading-dashboard-section'));
     check(recentViewAll, 'Continue-reading section must offer a view-all button');
     recentViewAll.focus();
     await nativeKey('Enter');
@@ -693,6 +695,12 @@ window.runDashboardShuffleTests = async () => {
         const reducedSelectedPath = selectedCover().dataset.filePath;
         const staticCover = selectedCover();
         const initialTransform = transform(staticCover);
+        const initialStyle = staticCover.style.transform;
+        let movedDuringCommit = false;
+        const checkPosition = new MutationObserver(() => {
+            if (staticCover.style.transform !== initialStyle) movedDuringCommit = true;
+        });
+        checkPosition.observe(staticCover, { attributes: true, attributeFilter: ['style'] });
         verifyCurrent(reducedOriginalPath, reducedRecord, 'Reduced-motion selected cover');
         for (let index = 0; index < 2; index += 1) {
             await frame();
@@ -703,6 +711,8 @@ window.runDashboardShuffleTests = async () => {
                 'Reduced motion must not move or enlarge the selected cover during reveal');
         }
         await expectClosed(reducedTrigger, reducedSelectedPath);
+        checkPosition.disconnect();
+        check(!movedDuringCommit, 'Reduced motion must keep the cover stationary through commit and closing');
         check(reducedSelectedPath === (reducedOriginalPath === third.path ? fourth.path : third.path) && JSON.parse(savedRecord()).path === reducedSelectedPath,
             'Reduced-motion shuffle did not commit the next unread book');
         return { shuffleCancelled: true, shuffleCommitted: true, shuffleLanding: true, shuffleVariedOrigins: true, shuffleCoversStable: true, shuffleResizeStable: true, shuffleReducedMotion: true };

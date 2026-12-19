@@ -91,8 +91,8 @@
     min-height: 28px;
     margin: 0 4px 7px;
     padding-bottom: 8px;
-    color: #d9e4ec;
-    border-bottom: 1px solid #3f4850;
+    color: var(--ui-ink, #d9e4ec);
+    border-bottom: 1px solid var(--ui-line, #3f4850);
     font-size: var(--font-md);
     font-weight: 700;
 }
@@ -111,7 +111,7 @@
     align-items: center;
     gap: 10px;
     padding: 7px 9px;
-    color: #d0d0d0;
+    color: var(--ui-ink, #d0d0d0);
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--radius-md);
@@ -129,7 +129,7 @@ button.file-tool-item {
 }
 
 .file-tool-item.is-actionable:hover {
-    background: rgba(255, 255, 255, 0.055);
+    background: var(--ui-hover, rgba(255, 255, 255, 0.055));
     border-color: var(--border-light);
 }
 
@@ -200,8 +200,8 @@ button.file-tool-item {
 .file-tool-status {
     padding: 3px 6px;
     color: var(--text-secondary);
-    background: #303030;
-    border: 1px solid #454545;
+    background: var(--ui-panel, #303030);
+    border: 1px solid var(--ui-line, #454545);
     border-radius: var(--radius-sm);
     font-size: var(--font-2xs);
     font-weight: 600;
@@ -210,19 +210,19 @@ button.file-tool-item {
 }
 
 .file-tool-status.is-available {
-    color: #bfe9c5;
+    color: var(--ui-success, #bfe9c5);
     background: rgba(76, 175, 80, 0.12);
     border-color: rgba(76, 175, 80, 0.42);
 }
 
 .file-tool-status.is-next {
-    color: #d7edff;
+    color: var(--ui-muted, #d7edff);
     background: rgba(0, 122, 204, 0.2);
     border-color: rgba(52, 152, 219, 0.55);
 }
 
 .file-tool-arrow {
-    color: #9ab6c9;
+    color: var(--ui-accent, #9ab6c9);
 }
 
 .file-tools-loading {
@@ -243,7 +243,7 @@ button.file-tool-item {
     color: var(--text-primary);
     background: var(--bg-primary);
     font-family: var(--font-primary);
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .text-cleaner-tool.is-empty {
@@ -955,7 +955,7 @@ button.file-tool-item {
 
 .text-cleaner-eyebrow {
     color: var(--text-cleaner-accent);
-    font-size: 10px;
+    font-size: var(--font-2xs);
     letter-spacing: 2.8px;
     font-weight: 600;
 }
@@ -969,7 +969,7 @@ button.file-tool-item {
 
 .text-cleaner-welcome-intro p {
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: var(--font-base);
     line-height: 1.8;
 }
 
@@ -1014,7 +1014,7 @@ button.file-tool-item {
 
 .text-cleaner-open-info strong {
     display: block;
-    font-size: 15px;
+    font-size: var(--font-15);
     font-weight: 600;
 }
 
@@ -1022,7 +1022,7 @@ button.file-tool-item {
     display: block;
     margin-top: 8px;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.6;
 }
 
@@ -1037,7 +1037,7 @@ button.file-tool-item {
 
 .text-cleaner-recent h2 {
     margin: 0 0 10px;
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .text-cleaner-recent-list {
@@ -1088,7 +1088,7 @@ button.file-tool-item {
 }
 
 .text-cleaner-recent-open strong {
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .text-cleaner-recent-meta {
@@ -1097,7 +1097,7 @@ button.file-tool-item {
     gap: 4px 12px;
     margin-top: 4px;
     color: var(--text-secondary);
-    font-size: 10px;
+    font-size: var(--font-2xs);
 }
 
 .text-cleaner-recent-meta time {
@@ -1113,7 +1113,7 @@ button.file-tool-item {
 }
 
 .text-cleaner-recent-actions .text-cleaner-button {
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .text-cleaner-recent-remove {
@@ -1129,7 +1129,7 @@ button.file-tool-item {
 .text-cleaner-recent-hint {
     margin-top: 12px;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.7;
 }
 
@@ -1291,7 +1291,7 @@ button.file-tool-item {
 .text-cleaner-tool .text-cleaner-character-grid button {
     min-height: 40px;
     padding: 4px;
-    font-size: 20px;
+    font-size: var(--font-2xl);
 }
 
 @media (max-width: 760px) {

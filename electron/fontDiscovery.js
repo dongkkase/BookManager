@@ -148,7 +148,7 @@ function fontStyleFromFilename(filename = '') {
 }
 
 export function bundledFontFaceFromFile(filePath = '') {
-    const filename = path.basename(String(filePath || ''));
+    const filename = path.win32.basename(String(filePath || ''));
     const ext = path.extname(filename).toLowerCase();
     if (!FONT_FILE_EXTENSIONS.has(ext)) return null;
     const family = displayFontFamilyFromFilename(filename);

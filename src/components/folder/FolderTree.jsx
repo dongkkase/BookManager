@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import FaIcon from '../FaIcon';
+import { UiIcon } from '../UiIcon';
 import { buildFolderTreeRows, getFolderTreeWindow } from '../../folderTreeRows';
 
 const EMPTY_ROOTS = [];
@@ -330,11 +331,11 @@ function FolderTreeComponent({
                                 onClick={event => { event.stopPropagation(); focusRow(row.key); onToggle?.(row.path); }}
                                 onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); }}
                             >
-                                <FaIcon name={row.expanded ? 'angleDown' : 'chevronRight'} size={12} />
+                                <UiIcon name={row.expanded ? 'ChevronDown' : 'ChevronRight'} size={13} />
                             </button>
                         ) : <span className="folder-tree-expander is-placeholder" aria-hidden="true" />}
                         <span className="folder-tree-icon">
-                            <FaIcon name={row.node.isFolder === false ? 'file' : row.expanded ? 'folderOpen' : 'folder'} size={12} />
+                            <UiIcon name={row.node.isFolder === false ? 'FileText' : row.expanded ? 'FolderOpen' : 'Folder'} size={15} />
                         </span>
                         <span className="folder-tree-name">{row.node.name}</span>
                     </li>

@@ -21,6 +21,7 @@ import {
   bundledFontOptionsFromFaces,
   installBundledFontFaces,
 } from '../bundledFonts';
+import { updateFolderIndex } from '../libraryIndexWork';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { useReducedMotion } from '../hooks/useReducedMotion.js';
 import { TelemetrySettings } from './TelemetrySettings';
@@ -1025,11 +1026,16 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     setMaintenanceBusy('index');
     setMaintenanceMessage('');
     try {
-      const result = await window.electronAPI?.updateFolderIndex?.(localConfig.dup_check_folders || [], {
+      const result = await updateFolderIndex(window.electronAPI, localConfig.dup_check_folders || [], {
         mode: 'smart',
         priorityFolder: localConfig.last_selected_library,
         language: localConfig.language || localConfig.lang || 'ko',
       });
+      if (result?.cancelled) {
+          setMaintenanceMessage(t('msg_cancelled'));
+          return;
+      }
+      if (result?.success === false) throw new Error(result.message || t('msg_failed'));
       const message = `${label('setting_update_index_msg', '대상 폴더의 변경사항을 확인하고 인덱스를 최신 상태로 갱신했습니다.')} (${result?.total || 0})`;
       setMaintenanceMessage(message);
       showToast?.({

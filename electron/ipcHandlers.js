@@ -3288,6 +3288,8 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       lastProgressAt = now;
       event.sender.send('task:progress', {
         task: 'folder:updateIndex',
+        requestId: options.requestId,
+        total: filePaths.length,
         progress: Math.min(95, Math.round((index / Math.max(filePaths.length, 1)) * 100)),
         message: i18nT('folder_optimizing', [index, filePaths.length]),
         libraryPhase: 'metadata',
@@ -3327,6 +3329,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
           folderPath: folder,
           cacheKey,
           file,
+          requestId: options.requestId,
           libraryPhase: 'metadata',
         });
       }
@@ -4830,6 +4833,8 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
             if (!event.sender.isDestroyed()) {
               event.sender.send('task:progress', {
                 task: 'folder:updateIndex',
+                requestId: options.requestId,
+                indeterminate: true,
                 progress: overallProgress,
                 message,
                 libraryPhase: 'indexing',
@@ -4847,6 +4852,8 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
               if (event.sender.isDestroyed()) return;
               event.sender.send('task:progress', {
                 task: 'folder:updateIndex',
+                requestId: options.requestId,
+                indeterminate: true,
                 progress: Math.min(95, Math.round(((index + 0.96) / Math.max(targetFolders.length, 1)) * 100)),
                 message: i18nT('dup_scan_progress', [progress.completedCount, progress.totalCount]),
                 libraryPhase: 'indexing',
@@ -4896,6 +4903,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
           if (!event.sender.isDestroyed()) {
             event.sender.send('task:progress', {
               task: 'folder:updateIndex',
+              requestId: options.requestId,
               progress: Math.round((index / Math.max(targetFolders.length, 1)) * 100),
               message: i18nT('dup_scan_progress', [total, entries.length]),
               libraryPhase: 'indexing',
@@ -4957,6 +4965,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
           if (!event.sender.isDestroyed()) {
             event.sender.send('task:progress', {
               task: 'folder:updateIndex',
+              requestId: options.requestId,
               progress: Math.round((index / Math.max(targetFolders.length, 1)) * 100),
               message: i18nT('folder_optimizing', [index, targetFolders.length]),
               libraryPhase: 'metadata',
@@ -4968,6 +4977,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
             const metadataRootMtime = safeStatMtime(folder);
           const files = await optimizeMetadataForPaths(folder, metadataTargets || [], {
             libraryDb: db,
+            requestId: options.requestId,
             sevenZExe,
             shouldCancel,
             force: forceMetadata,
@@ -5015,6 +5025,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       console.log(`[LibraryIndex] complete folders=${targetFolders.length} indexed=${total} skipped=${skippedFolders} metadata=${metadataTotal}`);
       event.sender.send('task:progress', {
         task: 'folder:updateIndex',
+        requestId: options.requestId,
         progress: 100,
         phase: 'idle',
         libraryPhase: 'idle',
@@ -5049,6 +5060,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
         if (!event.sender.isDestroyed()) {
           event.sender.send('task:progress', {
             task: 'folder:updateIndex',
+            requestId: options.requestId,
             progress: 0,
             message: i18nT('msg_cancelled'),
             phase: 'idle',

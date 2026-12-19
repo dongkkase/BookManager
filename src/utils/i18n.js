@@ -1,5 +1,6 @@
 import { legacyTranslations } from './i18nData.js';
 import { readingListTranslations } from './readingListTranslations.js';
+import { workspaceTranslations } from './workspaceTranslations.js';
 import { dashboardTranslations } from './dashboardTranslations.js';
 import { recommendationPreferenceTranslations } from './recommendationPreferenceTranslations.js';
 
@@ -75,6 +76,7 @@ const EXTRA_TRANSLATIONS = {
     },
     tab_sharing_opds_title: 'OPDS 공유 서버 (Readive, Panels 지원)',
     tab_sharing_webdav_title: 'WebDAV 공유 서버 (Readive, ComicGlass 지원)',
+    workspace: workspaceTranslations.ko,
     reading_lists: readingListTranslations.ko,
     dashboard: dashboardTranslations.ko,
     recommendation_preferences: recommendationPreferenceTranslations.ko,
@@ -1149,6 +1151,7 @@ const EXTRA_TRANSLATIONS = {
     },
     tab_sharing_opds_title: 'OPDS Sharing Server (for Readive and Panels)',
     tab_sharing_webdav_title: 'WebDAV Server (for Readive and ComicGlass)',
+    workspace: workspaceTranslations.en,
     reading_lists: readingListTranslations.en,
     dashboard: dashboardTranslations.en,
     recommendation_preferences: recommendationPreferenceTranslations.en,
@@ -2223,6 +2226,7 @@ const EXTRA_TRANSLATIONS = {
     },
     tab_sharing_opds_title: 'OPDS 共有サーバー (Readive・Panels対応)',
     tab_sharing_webdav_title: 'WebDAV 共有サーバー (Readive・ComicGlass対応)',
+    workspace: workspaceTranslations.ja,
     reading_lists: readingListTranslations.ja,
     dashboard: dashboardTranslations.ja,
     recommendation_preferences: recommendationPreferenceTranslations.ja,

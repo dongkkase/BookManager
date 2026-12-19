@@ -56,6 +56,7 @@ let annotationCatalog = originalCatalog;
 let mountKey = 0;
 let failDashboard = false;
 let failGoal = false;
+let goalWrites = 0;
 let failCopy = false;
 let syncedOnly = false;
 const heldMonths = new Set();
@@ -92,6 +93,7 @@ window.electronAPI = {
     readingLists: async request => {
         requests.push(structuredClone(request));
         if (request.operation === 'dashboard-goal') {
+            goalWrites++;
             if (failGoal) return { success: false, error: 'goal_write_failed' };
             goals.set(request.month, { ...request.goal });
             return { success: true, month: request.month, goal: request.goal };
@@ -191,8 +193,12 @@ window.runDashboardInsightsTests = async () => {
     check(bookInput.value === '5' && hourInput.value === '7.5' && !bookInput.disabled, 'Failed goal save lost the draft or left it disabled');
     check(goals.get(currentMonth).books === 3, 'Failed save changed persisted goals');
     failGoal = false;
+    const beforeRetry = goalWrites;
     goal().querySelector('form').requestSubmit();
+    goal().querySelector('form')?.requestSubmit();
     await until(() => !goal().querySelector('form') && goals.get(currentMonth).books === 5, 'Goal retry did not finish');
+    check(goalWrites === beforeRetry + 1, 'Repeated submission wrote a second goal');
+    check(document.activeElement === byLabel(t('dashboard.edit_goal'), goal()), 'Saved goal did not restore the edit button focus');
     check(goals.get(currentMonth).minutes === 450, 'Goal hours were not converted to minutes');
     check(goal().querySelector('[role="progressbar"][aria-valuemax="5"]'), 'Saved book goal was not shown');
     render(true);
@@ -323,6 +329,20 @@ window.runDashboardInsightsTests = async () => {
     check(genreLabel, 'Catalog genres were not offered as preferences');
     genreLabel.querySelector('input').click();
     await frames();
+    const writePreference = Storage.prototype.setItem;
+    const storedPreference = localStorage.getItem(RECOMMENDATION_PREFERENCES_STORAGE_KEY);
+    try {
+        Storage.prototype.setItem = function(key, value) {
+            if (key === RECOMMENDATION_PREFERENCES_STORAGE_KEY) throw new DOMException('Quota', 'QuotaExceededError');
+            return writePreference.call(this, key, value);
+        };
+        preferences().querySelector('form').requestSubmit();
+        await until(() => preferences()?.querySelector('[role="alert"]'), 'Save failure was not shown');
+        check(genreLabel.querySelector('input').checked, 'Save failure lost the selected genre');
+        check(localStorage.getItem(RECOMMENDATION_PREFERENCES_STORAGE_KEY) === storedPreference, 'Save failure changed stored preferences');
+    } finally {
+        Storage.prototype.setItem = writePreference;
+    }
     preferences().querySelector('form').requestSubmit();
     await until(() => !preferences() && recommendation()?.dataset.filePath === files[12].path, 'Genre preference did not choose a matching unread book');
     check(JSON.parse(localStorage.getItem(RECOMMENDATION_PREFERENCES_STORAGE_KEY)).genres.includes('fantasy'), 'Genre preference was not persisted');

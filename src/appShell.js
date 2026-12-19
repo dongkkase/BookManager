@@ -103,7 +103,9 @@ export function normalizeDroppedPaths(paths = [], preserveUnicode = false) {
 
 export function resolveTabId(savedTab, fallbackIndex) {
     if (typeof savedTab === 'string' && TABS.some(tab => tab.id === savedTab)) return savedTab;
-    const index = Number(savedTab);
+    const index = typeof savedTab === 'number' || (typeof savedTab === 'string' && savedTab.trim())
+        ? Number(savedTab)
+        : NaN;
     if (Number.isInteger(index) && LEGACY_TAB_IDS[index]) return LEGACY_TAB_IDS[index];
     if (fallbackIndex !== undefined) return resolveTabId(fallbackIndex);
     return TABS[0].id;

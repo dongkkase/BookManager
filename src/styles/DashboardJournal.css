@@ -473,7 +473,7 @@
     }
 
     .dashboard-journal .dashboard-time-total > strong {
-        font-size: 34px;
+        font-size: calc(34px * var(--font-scale, 1));
     }
 
     .dashboard-journal .dashboard-goal-progress {

@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useAnimationControls } from 'motion/react';
-import { CoverArtwork } from '../CoverArtwork';
-import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
+import { DashboardArtwork, DashboardContinue, DashboardLatest, bookTitle, bookByline } from './DashboardHighlights';
 import { RecommendationShuffleOverlay } from './RecommendationShuffleOverlay';
 import { RecommendationPreferences } from './RecommendationPreferences';
 import { CoverPreviewDialog } from './CoverPreviewDialog';
@@ -12,50 +12,12 @@ import { useDailyRecommendation } from '../../hooks/useDailyRecommendation';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useDashboardActivity } from '../../hooks/useDashboardActivity';
 import { dashboardMonth } from '../../dashboardActivityState';
-import { dashboardAddedTimestamp, dashboardFilePath, selectDashboardRecent } from '../../readingDashboardState';
+import { dashboardFilePath, selectDashboardRecent } from '../../readingDashboardState';
 import { dashboardCatalogSummary } from '../../dashboardCatalogCache';
-import { viewerReadingProgressParts } from '../../viewerStatusState';
 import { trackTelemetry } from '../../telemetry.js';
 import '../../styles/ReadingDashboard.css';
 
-function bookTitle(file) {
-    return file.title || file.name || dashboardFilePath(file).split(/[\\/]/).pop();
-}
-
-function bookAuthor(file) {
-    const value = file.writer || file.author || file.creators || '';
-    return Array.isArray(value) ? value.join(', ') : String(value);
-}
-
-function BookCover({ file }) {
-    return <span className="reading-dashboard-cover" aria-hidden="true">
-        <CoverArtwork src={file.cover} alt="" fallbackAlt="" isDirectory={false} smooth />
-    </span>;
-}
-
-function ContinueBook({ file, onOpenFile, t }) {
-    const status = file.viewerStatus || {};
-    const progress = viewerReadingProgressParts(status);
-    const positionText = status.isAudio || status.pageCount > 0 || status.pageIndex > 0 ? progress.pageText : '';
-    const percent = Number.isFinite(Number(status.percent)) ? Math.max(0, Math.min(100, Number(status.percent))) : 0;
-    return <button type="button" className="reading-dashboard-continue-book" onClick={() => onOpenFile?.(file)}>
-        <BookCover file={file} />
-        <span className="reading-dashboard-book-copy">
-            <span className="reading-dashboard-book-format">{String(file.ext || '').replace(/^\./, '').toUpperCase()}</span>
-            <strong className="reading-dashboard-book-title" title={bookTitle(file)}>{bookTitle(file)}</strong>
-            {bookAuthor(file) && <span className="reading-dashboard-book-author" title={bookAuthor(file)}>{bookAuthor(file)}</span>}
-            <span className="reading-dashboard-reading-state">
-                {t(status.isCompleted ? 'reading_lists.status_completed' : status.hasReadingProgress ? 'reading_lists.status_reading' : 'reading_lists.dashboard_open_book')}
-                {progress.percentText && <span>{progress.percentText}</span>}
-            </span>
-            {status.hasReadingProgress && <span className="reading-dashboard-progress" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>}
-            {positionText && <span className="reading-dashboard-page-position">{positionText}</span>}
-        </span>
-        <span className="reading-dashboard-book-open" aria-hidden="true"><FaIcon name="angleRight" /></span>
-    </button>;
-}
-
-function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }) {
+function DailyRecommendation({ recommendation, files, libraries, onOpenFile, active, t }) {
     const { file, loading, error, refresh } = recommendation;
     const reducedMotion = useReducedMotion();
     const [shuffleOpen, setShuffleOpen] = useState(false);
@@ -65,6 +27,7 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
     const [hovered, setHovered] = useState(false);
     const [focused, setFocused] = useState(false);
     const [coverFocused, setCoverFocused] = useState(false);
+    const [failedCover, setFailedCover] = useState('');
     const [hidden, setHidden] = useState(() => document.visibilityState === 'hidden');
     const directionRef = useRef(1);
     const slideAnimation = useAnimationControls();
@@ -78,8 +41,19 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
     const picks = recommendation.recommendations || (file ? [file] : []);
     const currentPath = file ? dashboardFilePath(file) : '';
     const currentIndex = Math.max(0, picks.findIndex(pick => dashboardFilePath(pick) === currentPath));
+    const coverAvailable = Boolean(file?.cover && file.cover !== failedCover);
     const controlsDisabled = shuffleOpen || preferencesOpen || Boolean(coverPreview) || recommendation.newRecommendationLoading;
-    const autoplay = canOpen && picks.length > 1 && !reducedMotion && !paused && !hovered && !focused && !hidden && !controlsDisabled;
+    const autoplay = active && canOpen && picks.length > 1 && !reducedMotion && !paused && !hovered && !focused && !hidden && !controlsDisabled;
+    const nextCover = picks.length > 1 && picks[(currentIndex + 1) % picks.length]?.cover;
+    useEffect(() => {
+        if (!active || hidden || !nextCover || reducedMotion || controlsDisabled) return;
+        const image = new Image();
+        image.decoding = 'async';
+        image.src = nextCover;
+        void image.decode().catch(() => {});
+        return () => image.removeAttribute('src');
+    }, [active, hidden, nextCover, reducedMotion, controlsDisabled]);
+
     const selectPick = index => {
         if (controlsDisabled || picks.length < 2) return;
         const nextIndex = (index + picks.length) % picks.length;
@@ -103,14 +77,14 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
         } : current);
     }, [file, currentPath]);
     useEffect(() => {
-        if (reducedMotion || !currentPath) {
+        if (!active || reducedMotion || !currentPath) {
             slideAnimation.set({ opacity: 1, x: 0 });
         } else {
             slideAnimation.set({ opacity: 0.35, x: directionRef.current * 16 });
             void slideAnimation.start({ opacity: 1, x: 0, transition: { duration: 0.28, ease: 'easeOut' } });
         }
         return () => slideAnimation.stop();
-    }, [currentPath, reducedMotion, slideAnimation]);
+    }, [active, currentPath, reducedMotion, slideAnimation]);
     useEffect(() => {
         const onVisibility = () => setHidden(document.visibilityState === 'hidden');
         document.addEventListener('visibilitychange', onVisibility);
@@ -133,7 +107,7 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
     )).find(value => typeof value === 'string' && value.trim())?.trim() || '';
     const openBook = () => onOpenFile?.(file);
     const openCoverPreview = event => {
-        if (!file?.cover || controlsDisabled) return;
+        if (!coverAvailable || controlsDisabled) return;
         event.currentTarget.focus();
         setCoverPreview({
             src: file.cover,
@@ -152,35 +126,37 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
             if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
         }}
         onKeyDown={event => {
-            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !canOpen || picks.length < 2 || controlsDisabled) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !canOpen || picks.length < 2 || controlsDisabled) return;
             if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
                 event.stopPropagation();
                 selectPick(currentIndex + (event.key === 'ArrowLeft' ? -1 : 1));
             }
         }}>
-        <div className="reading-dashboard-recommendation-heading"><span className="reading-dashboard-recommendation-label">{t('reading_lists.dashboard_recommendation')}</span>
-            <button type="button" ref={preferencesButtonRef} className="reading-dashboard-preferences-button" disabled={shuffleOpen || recommendation.newRecommendationLoading}
-                onClick={() => setPreferencesOpen(true)}><FaIcon name="sliders" size={11} />{t('recommendation_preferences.title')}</button>
+        <div className="reading-dashboard-recommendation-heading">
+            <h2 className="reading-dashboard-recommendation-label"><UiIcon name="Sparkles" size={17} />{t('reading_lists.dashboard_recommendation')}</h2>
+            <button type="button" ref={preferencesButtonRef} className="reading-dashboard-preferences-button"
+                aria-label={t('recommendation_preferences.title')} title={t('recommendation_preferences.title')}
+                disabled={shuffleOpen || recommendation.newRecommendationLoading}
+                onClick={() => setPreferencesOpen(true)}><UiIcon name="SlidersHorizontal" /></button>
+            {canOpen && <button type="button" ref={shuffleButtonRef} className="reading-dashboard-recommendation-shuffle" onClick={() => {
+                trackTelemetry('feature_used', { feature: 'daily-recommendation-refresh', source: 'navigation' });
+                setShuffleOpen(true);
+            }} disabled={shuffleOpen || recommendation.newRecommendationLoading}>
+                <UiIcon name="Shuffle" size={14} />{t('reading_lists.dashboard_new_recommendation')}
+            </button>}
         </div>
-        <motion.div className="reading-dashboard-recommendation-slide" initial={false} animate={slideAnimation}>
+        <motion.div className="reading-dashboard-recommendation-slide" data-empty={!canOpen || undefined} initial={false} animate={slideAnimation}>
             <div className="reading-dashboard-recommendation-copy">
                 {canOpen ? <>
                     <strong className="reading-dashboard-book-title" title={bookTitle(file)}>{bookTitle(file)}</strong>
-                    <span className="reading-dashboard-book-author" title={bookAuthor(file)}>{bookAuthor(file) || String(file.ext || '').replace(/^\./, '').toUpperCase()}</span>
+                    <span className="reading-dashboard-book-author" title={bookByline(file)}>{bookByline(file)}</span>
                     {description ? <p className="reading-dashboard-recommendation-description">{description}</p>
                         : <p className="reading-dashboard-recommendation-hint">{t('reading_lists.dashboard_recommendation_hint')}</p>}
                     <div className="reading-dashboard-recommendation-actions">
                         <button type="button" className="reading-dashboard-recommendation-read" onClick={openBook}
                             aria-label={`${t('reading_lists.dashboard_read')}: ${bookTitle(file)}`}>
-                            <FaIcon name="bookOpen" size={12} />{t('reading_lists.dashboard_read')}<FaIcon name="angleRight" size={11} />
-                        </button>
-                        <button type="button" ref={shuffleButtonRef} className="reading-dashboard-recommendation-shuffle" onClick={() => {
-                            trackTelemetry('feature_used', { feature: 'daily-recommendation-refresh', source: 'navigation' });
-                            setShuffleOpen(true);
-                        }}
-                            disabled={shuffleOpen || recommendation.newRecommendationLoading}>
-                            <FaIcon name="shuffle" size={12} />{t('reading_lists.dashboard_new_recommendation')}
+                            {t('reading_lists.dashboard_read')}<UiIcon name="ArrowRight" size={14} />
                         </button>
                     </div>
                 </> : <>
@@ -196,21 +172,21 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
                     <motion.span className="reading-dashboard-cover"
                         variants={{ rest: { rotateY: reducedMotion ? 0 : -12, scale: 1 }, engaged: { rotateY: 0, scale: reducedMotion ? 1 : 1.035 } }}
                         transition={{ duration: reducedMotion ? 0 : 0.3, ease: 'easeOut' }}>
-                        <CoverArtwork src={file.cover} alt="" fallbackAlt="" isDirectory={false} smooth />
+                        <DashboardArtwork file={file} onError={setFailedCover} />
                     </motion.span>
                 </span>
                 <button type="button" ref={recommendationCoverTriggerRef} className="reading-dashboard-recommendation-cover-trigger"
-                    onClick={openCoverPreview} disabled={!file.cover} aria-haspopup="dialog"
+                    onClick={openCoverPreview} disabled={!coverAvailable} aria-haspopup="dialog"
                     aria-label={`${t('cover_preview')}: ${bookTitle(file)}`}
                     onFocus={() => setCoverFocused(true)} onBlur={() => setCoverFocused(false)} />
             </motion.div>
-                : <span className="reading-dashboard-recommendation-placeholder" aria-hidden="true"><FaIcon name="bookOpen" size={38} /></span>}
+                : <span className="reading-dashboard-recommendation-placeholder" aria-hidden="true"><UiIcon name="BookOpen" size={38} /></span>}
         </motion.div>
         {canOpen && <div className="reading-dashboard-recommendation-controls">
             {picks.length > 1 && <>
                 <div className="reading-dashboard-recommendation-navigation">
                     <button type="button" className="reading-dashboard-recommendation-prev" disabled={controlsDisabled}
-                        aria-label={t('reading_lists.dashboard_recommendation_previous')} onClick={() => selectPick(currentIndex - 1)}><FaIcon name="angleLeft" size={12} /></button>
+                        aria-label={t('reading_lists.dashboard_recommendation_previous')} onClick={() => selectPick(currentIndex - 1)}><UiIcon name="ChevronLeft" size={15} /></button>
                     <div className="reading-dashboard-recommendation-dots" role="group" aria-label={t('reading_lists.dashboard_recommendation_choose')}>
                         {picks.map((pick, index) => <button type="button" key={dashboardFilePath(pick)} className="reading-dashboard-recommendation-dot"
                             disabled={controlsDisabled} aria-current={index === currentIndex ? 'true' : undefined}
@@ -218,12 +194,12 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
                             onClick={() => selectPick(index)}><span /></button>)}
                     </div>
                     <button type="button" className="reading-dashboard-recommendation-next" disabled={controlsDisabled}
-                        aria-label={t('reading_lists.dashboard_recommendation_next')} onClick={() => selectPick(currentIndex + 1)}><FaIcon name="angleRight" size={12} /></button>
+                        aria-label={t('reading_lists.dashboard_recommendation_next')} onClick={() => selectPick(currentIndex + 1)}><UiIcon name="ChevronRight" size={15} /></button>
                 </div>
                 {!reducedMotion && <button type="button" className="reading-dashboard-recommendation-playback" disabled={controlsDisabled}
                     aria-pressed={paused} onClick={() => setPaused(value => !value)}
                     aria-label={t(paused ? 'reading_lists.dashboard_recommendation_resume' : 'reading_lists.dashboard_recommendation_pause')}>
-                    <FaIcon name={paused ? 'play' : 'pause'} size={9} />{t(paused ? 'reading_lists.dashboard_recommendation_resume' : 'reading_lists.dashboard_recommendation_pause')}
+                    <UiIcon name={paused ? 'Play' : 'Pause'} size={14} />
                 </button>}
             </>}
             <span className="reading-dashboard-recommendation-position" aria-live={autoplay ? 'off' : 'polite'} aria-atomic="true"
@@ -241,102 +217,95 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, t }
     </>;
 }
 
-export function ReadingDashboard({
-    t, language = 'ko', files = [], recentFiles = [], libraries = [], collections = [], wishlistCount = 0, recentAddedCount = 0,
-    recentLoading = false, recentError = '',
-    annotationCatalog, onRefreshAnnotations,
-    onOpenFile, onNavigate, onOpenLibrarySettings, onRefreshRecent,
+function RegisteredDashboard({
+    t, language = 'ko', files = [], recentFiles = [], libraries, collections = [], wishlistCount = 0, recentAddedCount = 0,
+    recentLoading = false, recentError = '', active = true, catalogReady = true, overviewReady = true, catalogError, overviewError,
+    annotationCatalog, onRefreshAnnotations, onRefreshCatalog, onRefreshOverview,
+    onOpenFile, onNavigate, onOpenLibrarySettings, onRefreshRecent, onDetails, month, setMonth, activity,
 }) {
-    const catalog = dashboardCatalogSummary(files, 4);
+    const catalog = dashboardCatalogSummary(files, 12);
     const continueBooks = useMemo(() => selectDashboardRecent(recentFiles), [recentFiles]);
     const recommendation = useDailyRecommendation(files);
-    const [month, setMonth] = useState(() => dashboardMonth());
-    const activity = useDashboardActivity(month, JSON.stringify(libraries.map(library => library.path || library)));
     const locale = language === 'ja' ? 'ja-JP' : language === 'en' ? 'en-US' : 'ko-KR';
     const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale]);
     const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }), [locale]);
     const countText = value => numberFormat.format(Math.max(0, Number(value) || 0));
-    const navigate = kind => () => onNavigate?.(kind);
     const summaries = [
-        { key: 'books', icon: 'book', label: t('reading_lists.dashboard_books'), value: catalog.bookCount },
-        { key: 'recent-added', icon: 'clock', label: t('reading_lists.recent_added'), value: recentAddedCount, action: navigate('recent-added') },
-        { key: 'collections', icon: 'layers', label: t('reading_lists.collections'), value: collections.length, action: navigate('collections') },
-        { key: 'wishlist', icon: 'bookmark', label: t('reading_lists.wishlist'), value: wishlistCount, action: navigate('wishlist') },
+        { key: 'books', icon: 'LibraryBig', label: t('reading_lists.dashboard_books'), value: catalog.bookCount },
+        { key: 'recent-added', icon: 'Clock3', label: t('reading_lists.recent_added'), value: recentAddedCount },
+        { key: 'collections', icon: 'Layers', label: t('reading_lists.collections'), value: collections.length },
+        { key: 'wishlist', icon: 'Bookmark', label: t('reading_lists.wishlist'), value: wishlistCount },
     ];
-    return <div className={`reading-dashboard${libraries.length === 0 ? ' is-setup' : ''}`}>
+    const unavailable = (failed, onRetry, key) => failed && <div className="dashboard-inline-error" role="alert">
+        <UiIcon name="AlertCircle" /><span>{t(key)}</span>
+        <button type="button" className="reading-dashboard-link" onClick={() => onRetry?.()}>{t('action_refresh')}</button>
+    </div>;
+
+    return <>
+        {unavailable(catalogError, onRefreshCatalog, 'workspace.catalogFailed')}
+        {unavailable(overviewError, onRefreshOverview, 'workspace.statsFailed')}
+        {catalogReady && !catalogError && catalog.bookCount === 0 && <section className="reading-dashboard-welcome dashboard-registered-empty">
+            <UiIcon name="BookOpen" size={25} />
+            <div><h2>{t('reading_lists.dashboard_empty_title')}</h2><p>{t('reading_lists.dashboard_empty_library')}</p></div>
+            <button type="button" className="reading-dashboard-settings" onClick={onOpenLibrarySettings}>
+                {t('reading_lists.dashboard_library_settings')}<UiIcon name="ChevronRight" />
+            </button>
+        </section>}
+        <div className="reading-dashboard-summary" aria-label={t('reading_lists.dashboard_overview')}>
+            <div className="dashboard-lead">
+                <DashboardContinue books={continueBooks} onDetails={onDetails} loading={recentLoading} error={recentError}
+                    onRefresh={onRefreshRecent} onNavigate={onNavigate} onOpenFile={onOpenFile} t={t} />
+                {catalogReady ? <DailyRecommendation recommendation={recommendation} files={files} libraries={libraries}
+                    active={active} onOpenFile={onOpenFile} t={t} /> : <div className="reading-dashboard-empty" role="status">
+                    <UiIcon name={catalogError ? 'AlertCircle' : 'Sparkles'} size={22} />
+                    {t(catalogError ? 'reading_lists.dashboard_recommendation_failed' : 'reading_lists.loading')}
+                </div>}
+            </div>
+            <div className="reading-dashboard-stats">{summaries.map(item => {
+                const linked = item.key !== 'books';
+                const Element = linked ? 'button' : 'div';
+                const ready = linked ? overviewReady : catalogReady;
+                return <Element key={item.key} className="reading-dashboard-stat" data-stat={item.key}
+                    {...(linked ? { type: 'button', onClick: () => onNavigate?.(item.key) } : {})}>
+                    <span className="reading-dashboard-stat-icon"><UiIcon name={item.icon} size={19} /></span>
+                    <span className="dashboard-stat-label">{item.label}</span>
+                    <strong>{ready ? countText(item.value) : '—'}</strong>
+                    {linked && <UiIcon className="reading-dashboard-stat-arrow" name="ChevronRight" size={14} />}
+                </Element>;
+            })}</div>
+        </div>
+        <div className="reading-dashboard-main">
+            {catalog.latest.length > 0 && <DashboardLatest files={catalog.latest} onOpenFile={onOpenFile}
+                dateFormat={dateFormat} onNavigate={onNavigate} t={t} />}
+            <div className="dashboard-keepsakes">
+                <DashboardFinishedShelf activity={activity} onOpenFile={onOpenFile} t={t} />
+                <DashboardPassage catalog={annotationCatalog} onOpenFile={onOpenFile} onNavigate={onNavigate} onRefresh={onRefreshAnnotations} t={t} />
+            </div>
+            <DashboardReadingInsights activity={activity} month={month} onMonthChange={setMonth} files={files} language={language} t={t} onOpenFile={onOpenFile} />
+        </div>
+        <div className="reading-dashboard-library-note"><UiIcon name="FolderOpen" /><p>{t('reading_lists.dashboard_scope_hint')}</p></div>
+    </>;
+}
+
+export function ReadingDashboard(props) {
+    const { t, libraries = [], onOpenLibrarySettings, onOpenLibrary, onGoToPath } = props;
+    const [month, setMonth] = useState(() => dashboardMonth());
+    const activity = useDashboardActivity(month, JSON.stringify(libraries.map(library => library.path || library)));
+    const registered = libraries.length > 0;
+    return <div className={'reading-dashboard' + (registered ? '' : ' is-setup')}>
         <div className="reading-dashboard-inner">
             <header className="reading-dashboard-header">
-                <div className="reading-dashboard-heading">
-                    <span className="reading-dashboard-heading-mark" aria-hidden="true"><FaIcon name="bookOpen" size={23} /></span>
-                    <div><h1>{t('reading_lists.dashboard')}</h1>
-                        <p>{t(libraries.length ? 'reading_lists.dashboard_description' : 'reading_lists.dashboard_setup_description')}</p></div>
-                </div>
+                <h1>{t('reading_lists.dashboard')}</h1>
+                {registered && <div className="dashboard-header-actions">
+                    {onGoToPath && <button type="button" className="reading-dashboard-link"
+                        aria-label={t('workspace.path')} title={t('workspace.path')} onClick={onGoToPath}><UiIcon name="FolderOpen" /></button>}
+                    {onOpenLibrary && <button type="button" className="reading-dashboard-settings" onClick={onOpenLibrary}>
+                        <UiIcon name="LibraryBig" />{t('workspace.openLibrary')}
+                    </button>}
+                </div>}
             </header>
-
-            {libraries.length === 0 ? <DashboardLibraryOnboarding t={t} onOpenLibrarySettings={onOpenLibrarySettings} /> : <>
-            <div className="reading-dashboard-summary" aria-label={t('reading_lists.dashboard_overview')}>
-                <DailyRecommendation recommendation={recommendation} files={files} libraries={libraries} onOpenFile={onOpenFile} t={t} />
-                <div className="reading-dashboard-stats">{summaries.map(item => {
-                    const Element = item.action ? 'button' : 'div';
-                    return <Element key={item.key} className="reading-dashboard-stat" data-stat={item.key} {...(item.action ? { type: 'button', onClick: item.action } : {})}>
-                        <span className="reading-dashboard-stat-top"><span className="reading-dashboard-stat-icon"><FaIcon name={item.icon} /></span><span>{item.label}</span></span>
-                        <strong>{countText(item.value)}</strong>
-                        {item.action && <FaIcon className="reading-dashboard-stat-arrow" name="angleRight" size={11} />}
-                    </Element>;
-                })}</div>
-            </div>
-
-            {catalog.bookCount === 0 && <section className="reading-dashboard-welcome">
-                <span className="reading-dashboard-welcome-icon"><FaIcon name="bookOpen" size={23} /></span>
-                <div><h2>{t('reading_lists.dashboard_empty_title')}</h2><p>{t('reading_lists.dashboard_empty_library')}</p></div>
-                <button type="button" className="reading-dashboard-settings" onClick={onOpenLibrarySettings}>
-                    {t('reading_lists.dashboard_library_settings')}<FaIcon name="angleRight" />
-                </button>
-            </section>}
-
-            <div className="reading-dashboard-main">
-                <div className="reading-dashboard-reading-row">
-                    <section className="reading-dashboard-section reading-dashboard-continue-section">
-                        <div className="reading-dashboard-section-heading">
-                            <div><h2>{t('reading_lists.dashboard_continue')}</h2><p>{t('reading_lists.dashboard_continue_hint')}</p></div>
-                            <button type="button" className="reading-dashboard-link" onClick={navigate('recent-reading')}>{t('reading_lists.dashboard_view_all')}<FaIcon name="angleRight" /></button>
-                        </div>
-                        {recentError ? <div className="reading-dashboard-empty" role="alert">
-                            <FaIcon name="info" size={20} /><span>{t('reading_lists.dashboard_recent_failed')}</span>
-                            <button type="button" className="reading-dashboard-link" onClick={onRefreshRecent} disabled={recentLoading}>{t('reading_lists.dashboard_retry')}</button>
-                        </div> : recentLoading && continueBooks.length === 0 ? <div className="reading-dashboard-empty" role="status"><FaIcon name="clock" size={20} /><span>{t('folder.recent.loading')}</span></div>
-                            : continueBooks.length > 0 ? <div className="reading-dashboard-continue" aria-busy={recentLoading}>{continueBooks.map(file => <ContinueBook key={dashboardFilePath(file)} file={file} onOpenFile={onOpenFile} t={t} />)}</div>
-                                : <div className="reading-dashboard-empty"><FaIcon name="bookOpen" size={22} /><strong>{t('reading_lists.dashboard_recent_empty')}</strong><span>{t('reading_lists.dashboard_recent_empty_hint')}</span></div>}
-                    </section>
-                    <DashboardPassage catalog={annotationCatalog} onOpenFile={onOpenFile} onNavigate={onNavigate} onRefresh={onRefreshAnnotations} t={t} />
-                </div>
-
-                <div className={`reading-dashboard-library-row${catalog.latest.length ? '' : ' is-empty'}`}>
-                    <DashboardFinishedShelf activity={activity} onOpenFile={onOpenFile} t={t} />
-                    {catalog.latest.length > 0 && <section className="reading-dashboard-section reading-dashboard-latest-section">
-                        <div className="reading-dashboard-section-heading">
-                            <div><h2>{t('reading_lists.dashboard_latest')}</h2><p>{t('reading_lists.dashboard_latest_hint')}</p></div>
-                            <button type="button" className="reading-dashboard-link" onClick={navigate('recent-added')}>{t('reading_lists.recent_added')}<FaIcon name="angleRight" /></button>
-                        </div>
-                        <div className="reading-dashboard-latest">
-                            {catalog.latest.map(file => <button type="button" className="reading-dashboard-latest-book" key={dashboardFilePath(file)} onClick={() => onOpenFile?.(file)}>
-                                <BookCover file={file} />
-                                <span className="reading-dashboard-latest-copy">
-                                    <span className="reading-dashboard-book-format">{String(file.ext || '').replace(/^\./, '').toUpperCase()}</span>
-                                    <strong className="reading-dashboard-book-title" title={bookTitle(file)}>{bookTitle(file)}</strong>
-                                    {bookAuthor(file) && <span className="reading-dashboard-book-author" title={bookAuthor(file)}>{bookAuthor(file)}</span>}
-                                    <span className="reading-dashboard-book-date">{dashboardAddedTimestamp(file) ? dateFormat.format(dashboardAddedTimestamp(file)) : t('reading_lists.dashboard_date_unknown')}</span>
-                                </span>
-                                <span className="reading-dashboard-book-open" aria-hidden="true"><FaIcon name="angleRight" /></span>
-                            </button>)}
-                        </div>
-                    </section>}
-                </div>
-
-                <DashboardReadingInsights activity={activity} month={month} onMonthChange={setMonth} files={files} language={language} t={t} onOpenFile={onOpenFile} />
-            </div>
-            <div className="reading-dashboard-library-note"><FaIcon name="folderOpen" /><p>{t('reading_lists.dashboard_scope_hint')}</p></div>
-            </>}
+            {registered ? <RegisteredDashboard {...props} month={month} setMonth={setMonth} activity={activity} />
+                : <DashboardLibraryOnboarding t={t} onOpenLibrarySettings={onOpenLibrarySettings} />}
         </div>
     </div>;
 }

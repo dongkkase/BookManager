@@ -1,6 +1,7 @@
 import { startTransition, useState, useCallback, useEffect, useRef } from 'react';
 import { AUDIO_EXTENSIONS, resolveBookType } from '../metadata/metadataTypes.js';
 import { joinPath } from '../utils/folderPath.js';
+import { isCurrentLibraryFile } from '../libraryIndexWork.js';
 
 export const FOLDER_FILE_CACHE_LIMIT = 8;
 const READY_FILES_FLUSH_DELAY_MS = 180;
@@ -751,8 +752,16 @@ export function useFolderScan(t) {
       return true;
     };
 
-    const isCurrentFileReadyEvent = data => isCurrentScanEvent(data)
-        && (data?.requestId === undefined || completedScanRequestIdRef.current !== data.requestId);
+    const isCurrentFileReadyEvent = data => {
+        if (data.libraryPhase === 'metadata' && data.requestId != null) {
+            const queued = data.scanAtDelivery !== undefined;
+            return currentFolderRef.current === data.folderPath
+                && (!queued || data.scanAtDelivery === scanRequestIdRef.current)
+                && isCurrentLibraryFile(data.requestId, queued);
+        }
+        return isCurrentScanEvent(data)
+            && (data.requestId === undefined || completedScanRequestIdRef.current !== data.requestId);
+    };
 
     const findReadyTargetKey = (cache, data, folderTargetKeys) => {
       if (cache[data.cacheKey]) return data.cacheKey;
@@ -809,12 +818,15 @@ export function useFolderScan(t) {
         const files = Array.isArray(data.files) ? data.files : [data.file];
         for (const file of files) {
             if (!file?.path) continue;
-            if (file.cover) {
+            if (file.cover && data.libraryPhase !== 'metadata') {
                 window.dispatchEvent(new CustomEvent('bookmanager:folder-thumbnail-ready', {
                     detail: { src: file.cover, name: file.name || file.filename || file.path, path: file.path },
                 }));
             }
-            pendingReadyFiles.push({ folderPath: data.folderPath, cacheKey: data.cacheKey, requestId: data.requestId, file });
+            pendingReadyFiles.push({
+                folderPath: data.folderPath, cacheKey: data.cacheKey, requestId: data.requestId, file,
+                libraryPhase: data.libraryPhase, scanAtDelivery: scanRequestIdRef.current,
+            });
         }
         if (pendingReadyFiles.length > 0) scheduleReadyFilesFlush();
     };

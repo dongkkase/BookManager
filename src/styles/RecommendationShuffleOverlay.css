@@ -136,7 +136,7 @@
     align-items: center;
     gap: 10px;
     color: #e2c597;
-    font-size: 13px;
+    font-size: var(--font-base);
     letter-spacing: 0.06em;
 }
 
@@ -211,7 +211,7 @@
 
 .recommendation-shuffle-caption > span {
     color: #d6bd94;
-    font-size: 13px;
+    font-size: var(--font-base);
 }
 
 .recommendation-shuffle-caption strong {

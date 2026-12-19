@@ -251,6 +251,7 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
         ...overview,
         recentAddedCount: overview.libraryScopeKey === libraryScopeKey ? overview.recentAddedCount : 0,
         recentUpdatedCount: overview.libraryScopeKey === libraryScopeKey ? overview.recentUpdatedCount : 0,
+        catalogLoaded: catalogSnapshot?.libraryScopeKey === libraryScopeKey,
         catalogFiles: catalogSnapshot?.libraryScopeKey === libraryScopeKey ? catalogSnapshot.files : EMPTY_FILES,
         files: listId === 'collections' ? overview.collections
             : visibleSnapshot?.id === listId && (localFiles !== null || visibleSnapshot.libraryScopeKey === libraryScopeKey) ? visibleSnapshot.files : EMPTY_FILES,

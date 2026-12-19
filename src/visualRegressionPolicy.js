@@ -109,13 +109,27 @@ export const VISUAL_STYLE_CONTRACTS = Object.freeze([
       '.meta-tree-file-date',
       '.meta-searchable-select',
       '.meta-searchable-options',
-      '.meta-tag-input',
-      '.meta-tag-chip',
       'grid-template-columns: var(--checkbox-size, 16px) minmax(0, 1fr)',
       ':hover',
       'overflow',
     ],
   },
+    {
+        file: 'src/styles/MetadataTagInput.css',
+        fragments: ['.meta-tag-input', '.meta-tag-chip', '.meta-tag-chip button'],
+    },
+    {
+        file: 'src/styles/AppAppearance.css',
+        fragments: [':root[data-app-mode="light"]', ':root[data-app-mode="dark"]', '--ui-focus:', '.ui-palette-menu'],
+    },
+    {
+        file: 'src/styles/Workspace.css',
+        fragments: ['.workspace-header', '.workspace-toolbar', '.workspace-lock', '.workspace-fan'],
+    },
+    {
+        file: 'src/styles/ReadingDashboard.css',
+        fragments: ['.dashboard-lead', '.dashboard-journey', '.reading-dashboard-latest', '@container'],
+    },
   {
     file: 'src/styles/SharingTab.css',
     fragments: [

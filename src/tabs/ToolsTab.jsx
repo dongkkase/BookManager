@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { FaIcon } from '../components/FaIcon';
 import { isFilePathDrag } from '../appShell';
-import { FILE_TOOL_CATEGORIES, fileToolsByCategory, resolveFileToolPathAction } from '../fileTools';
+import { CATALOG_TOOLS, FILE_TOOL_CATEGORIES, fileToolsByCategory, resolveFileToolPathAction } from '../fileTools';
 import { trackTelemetry } from '../telemetry.js';
 import '../styles/ToolsTab.css';
 
@@ -67,10 +67,12 @@ function ToolItem({ tool, onOpenTab, onOpenTool, t }) {
     );
 }
 
-export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }) {
+export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast, onToolChange }) {
     const [activeToolId, setActiveToolId] = useState(null);
     const [openRequest, setOpenRequest] = useState(null);
     const beforeToolChange = useRef(null);
+    const switching = useRef(false);
+    useEffect(() => { onToolChange?.(activeToolId); }, [activeToolId, onToolChange]);
     const registerBeforeLeave = useCallback(handler => {
         beforeToolChange.current = handler;
         return () => { if (beforeToolChange.current === handler) beforeToolChange.current = null; };
@@ -84,10 +86,16 @@ export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }
     }, [activeToolId]);
 
     const handleOpenTool = useCallback(async toolId => {
-        if (toolId !== activeToolId && beforeToolChange.current && !await beforeToolChange.current()) return;
-        setOpenRequest(null);
-        setActiveToolId(toolId);
-        if (toolId !== activeToolId) trackTelemetry('tool_opened', { tool: toolId, source: 'catalog' });
+        if (switching.current || toolId === activeToolId || !CATALOG_TOOLS.some(tool => tool.target.toolId === toolId)) return;
+        switching.current = true;
+        try {
+            if (beforeToolChange.current && !await beforeToolChange.current()) return;
+            setOpenRequest(null);
+            setActiveToolId(toolId);
+            trackTelemetry('tool_opened', { tool: toolId, source: 'catalog' });
+        } finally {
+            switching.current = false;
+        }
     }, [activeToolId]);
 
     const handleOpenTab = useCallback(tabId => {
@@ -101,13 +109,17 @@ export default function ToolsTab({ config, saveConfig, t, onOpenTab, showToast }
 
     useEffect(() => {
         const handleAction = event => {
+            if (event.detail?.activeTab === 'tools' && event.detail.action === 'open-tool') {
+                void handleOpenTool(event.detail.toolId);
+                return;
+            }
             const action = resolveFileToolPathAction(event.detail, activeToolId);
             if (action) openToolPaths(action);
         };
         window.addEventListener('bookmanager:action', handleAction);
         window.dispatchEvent(new CustomEvent('bookmanager:tab-ready', { detail: { tabId: 'tools' } }));
         return () => window.removeEventListener('bookmanager:action', handleAction);
-    }, [activeToolId, openToolPaths]);
+    }, [activeToolId, handleOpenTool, openToolPaths]);
 
     const handleDragOver = useCallback(event => {
         if (!isFilePathDrag(event.dataTransfer)) return;

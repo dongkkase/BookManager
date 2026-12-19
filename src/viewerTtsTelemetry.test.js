@@ -79,12 +79,14 @@ function playbackHarness() {
         const openAiAudioRef = { current: null };
         const openAiPlaybackCancelRef = { current: null };
         const ttsRateRef = { current: 1 };
+        let active = false;
+        const setRemoteReadingPlaying = value => { active = value; };
         const setOpenAiState = () => {};
         const applyTtsAudioPlaybackRate = () => {};
         const remoteTtsCode = (engine, code) => engine + code;
         const reportTtsUsage = (engine, model) => reportViewerTtsUsage({ sessionId: 'book-session', engine, model }, target);
         ${section('const playOpenAiAudioDataUrl =', 'const openAiTtsErrorMessage =')}
-        return { play: playOpenAiAudioDataUrl, run: openAiRunRef, cancel: () => openAiPlaybackCancelRef.current?.() };
+        return { isActive: () => active, play: playOpenAiAudioDataUrl, run: openAiRunRef, cancel: () => openAiPlaybackCancelRef.current?.() };
     `)(Audio, reportViewerTtsUsage, target);
     return { ...harness, events, start: () => start(), fail: () => fail(new Error('Playback failed')), audio: () => audio };
 }
@@ -97,11 +99,15 @@ test('원격 낭독은 실제 폴백 모델을 보고하고 재개 신호도 메
     h.start();
     await Promise.resolve();
     assert.equal(h.events.length, 2);
+    assert.equal(h.isActive(), true);
+    h.audio().onwaiting();
+    assert.equal(h.isActive(), false);
     h.audio().onpause();
     h.audio().onplaying();
     assert.deepEqual(h.events, Array.from({ length: 3 }, () => ({ sessionId: 'book-session', engine: 'openai', model: 'tts-1' })));
     h.audio().onended();
     assert.equal(await playing, 'ended');
+    assert.equal(h.isActive(), false);
 });
 
 test('재생 거부와 시작 전 취소 및 만료된 낭독은 통계를 보내지 않는다', async () => {

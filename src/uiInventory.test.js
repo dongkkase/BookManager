@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const sources = {
     app: fs.readFileSync(new URL('./App.jsx', import.meta.url), 'utf8'),
-    appCss: fs.readFileSync(new URL('./styles/App.css', import.meta.url), 'utf8'),
+    workspaceCss: fs.readFileSync(new URL('./styles/Workspace.css', import.meta.url), 'utf8'),
     folder: fs.readFileSync(new URL('./tabs/FolderTab.jsx', import.meta.url), 'utf8'),
     multiRenameDialog: fs.readFileSync(new URL('./components/MultiRenameDialog.jsx', import.meta.url), 'utf8'),
     fileTable: fs.readFileSync(new URL('./components/folder/FileTableView.jsx', import.meta.url), 'utf8'),
@@ -199,7 +199,7 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
     ]);
 });
 
-test('상단 메뉴는 외부 링크와 아이콘 전용 환경 설정 버튼을 제공한다', () => {
+test('작업 화면은 외부 링크와 아이콘 전용 환경 설정 버튼을 제공한다', () => {
     assertInventory('app', [
         ['Discord URL import', 'DISCORD_URL'],
         ['Discord 버튼', "openExternal?.(DISCORD_URL)"],
@@ -208,26 +208,18 @@ test('상단 메뉴는 외부 링크와 아이콘 전용 환경 설정 버튼을
         ['Discord 버그 신고 및 건의 접근성 이름', "aria-label={t('btn_issue')}"],
         ['매뉴얼 URL import', 'MANUAL_URL'],
         ['매뉴얼 버튼', "openExternal?.(MANUAL_URL)"],
-        ['매뉴얼 아이콘', 'name="bookOpen"'],
+        ['매뉴얼 아이콘', 'name="BookOpen"'],
         ['매뉴얼 문구', "t('btn_manual')"],
-        ['환경 설정 아이콘 전용 버튼', 'className="top-btn top-btn-icon top-btn-settings"'],
-        ['환경 설정 아이콘', 'name="gear"'],
+        ['환경 설정 아이콘 전용 버튼', 'className="ui-icon-button top-btn-settings"'],
+        ['환경 설정 아이콘', 'name="Settings"'],
         ['환경 설정 접근성 이름', "aria-label={t('settings_btn')}"],
     ]);
-    assert.doesNotMatch(sources.app, /<FaIcon name="gear" \/>\{t\('settings_btn'\)\}/);
+    assert.doesNotMatch(sources.app, /<UiIcon name="Settings" \/>\{t\('settings_btn'\)\}/);
     assert.doesNotMatch(sources.app, /openExternal\?\.\(ISSUE_URL\)/);
-    assert.match(
-        sources.appCss,
-        /\.top-btn\s*\{[\s\S]*?box-sizing: border-box;[\s\S]*?height: var\(--control-height-lg\);/,
-    );
-    assert.match(
-        sources.appCss,
-        /\.top-menu-right\s*\{[\s\S]*?height: var\(--control-height-lg\);/,
-    );
-    assert.match(
-        sources.appCss,
-        /\.top-menu-right > \.top-btn\s*\{[\s\S]*?height: var\(--control-height-lg\);[\s\S]*?min-height: var\(--control-height-lg\);[\s\S]*?max-height: var\(--control-height-lg\);/,
-    );
+    assert.match(sources.app, /className="workspace-utilities"[\s\S]*?className="ui-icon-button top-btn-settings"/);
+    assert.match(sources.app, /className="workspace-support"[\s\S]*?top-language-switcher[\s\S]*?AppSupportActions/);
+    assert.match(sources.workspaceCss, /\.workspace-header\s*\{[\s\S]*?var\(--control-height-lg\)/);
+    assert.match(sources.workspaceCss, /\.workspace-support \.top-btn\s*\{[\s\S]*?var\(--control-height-sm\)/);
 });
 
 test('폴더 탭은 Electron 미지원 window.prompt 대신 내부 입력 다이얼로그를 사용한다', () => {
@@ -611,7 +603,7 @@ test('상세보기 패널은 링크 열기와 메타데이터 값 스타일을 �
         ['상세보기 등장인물 users 아이콘', 'icon="users"'],
     ]);
     assertInventory('folderCss', [
-        ['상세보기 메타데이터 값 색상', 'color: rgba(255, 255, 255, 0.8);'],
+        ['상세보기 메타데이터 값 색상', 'color: var(--ui-ink, rgba(255, 255, 255, 0.8));'],
         ['상세보기 메타데이터 값 굵기', 'font-weight: normal;'],
         ['상세보기 링크 색상', '.metadata-link-value'],
         ['상세보기 링크 포인터', 'cursor: pointer;'],
@@ -688,7 +680,7 @@ test('타일 모드는 항목 크기 변화에도 카드 레이아웃을 유지�
     ]);
     assertInventory('folderCss', [
         ['타일 커버 카드 크기 스타일', '.tile-cover-card {'],
-        ['타일 이미지 배경색', 'background: #1c1c1c;'],
+        ['타일 이미지 배경색', 'background: var(--ui-bg, #1c1c1c);'],
     ]);
     assert.match(sources.folderCss, /\.tile-cover-card\s*\{[^}]*width: var\(--tile-image-width, 94px\);[^}]*height: var\(--tile-image-height, 124px\);[^}]*min-width: var\(--tile-image-width, 94px\);/);
     assert.match(sources.folderCss, /\.tile-image\s*\{[^}]*width: 100%;[^}]*height: 100%;/);

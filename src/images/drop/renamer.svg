@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 96">
+    <defs>
+        <linearGradient id="vx-page" x2="0.35" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#e5dcff"/></linearGradient>
+        <linearGradient id="vx-pencil" x2="0.35" y2="1"><stop stop-color="#b980ff"/><stop offset="1" stop-color="#6731ce"/></linearGradient>
+    </defs>
+    <g transform="rotate(-8 52 48)">
+        <rect x="19" y="16" width="57" height="68" rx="9" fill="#7f55d9"/>
+        <path d="M33 10h28l18 18v44q0 8-8 8H33q-8 0-8-8V18q0-8 8-8Z" fill="url(#vx-page)" stroke="#b49bea" stroke-width="1.5"/>
+        <path d="M60 10v12q0 7 7 7h12Z" fill="#b194f0"/>
+        <path d="M37 43h25M37 53h20M37 63h12" stroke="#9470e1" stroke-linecap="round" stroke-width="4"/>
+        <rect x="35" y="23" width="15" height="9" rx="3" fill="#7149c8"/>
+    </g>
+    <g transform="rotate(38 76 53)">
+        <rect x="68" y="18" width="17" height="57" rx="5" fill="url(#vx-pencil)"/>
+        <path d="M68 31h17v42H68Z" fill="#fff" opacity=".12"/>
+        <path d="M68 73h17l-8.5 16Z" fill="#ffcf8a"/>
+        <path d="m73 82 3.5 7 3.5-7Z" fill="#594077"/>
+        <path d="M68 29h17" stroke="#fff3d3" stroke-width="5"/>
+        <path d="M72 37v31" stroke="#fff" stroke-opacity=".65" stroke-width="2" stroke-linecap="round"/>
+    </g>
+</svg>

@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('./ipcHandlers.js', import.meta.url), 'utf8');
 const start = source.indexOf("ipcMain.handle('reading:getStates'");
-const end = source.indexOf("ipcMain.handle('reading:listRecent'", start);
+const end = source.indexOf('\n    });', start) + '\n    });'.length;
 assert.ok(start >= 0 && end > start);
 const registration = source.slice(start, end).trim();
 

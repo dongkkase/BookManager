@@ -46,3 +46,11 @@ test('드롭다운은 아래 공간이 부족하고 위 공간이 더 넓으면 
     assert.equal(dropdownVerticalPlacement({ top: 700, bottom: 730 }, 240, 800), 'up');
     assert.equal(dropdownVerticalPlacement({ top: 100, bottom: 130 }, 240, 800), 'down');
 });
+
+test('IME 조합과 변환 키를 전역 단축키로 사용하지 않는다', () => {
+    for (const key of ['Enter', 'F1', 'F2', 'F3', 'Backspace', 'Delete', 'Escape']) {
+        assert.equal(shouldHandleGlobalShortcut({ key, isComposing: true }), false);
+        assert.equal(shouldHandleGlobalShortcut({ key, nativeEvent: { isComposing: true } }), false);
+        assert.equal(shouldHandleGlobalShortcut({ key, keyCode: 229 }), false);
+    }
+});

@@ -12,6 +12,26 @@ function deferred() {
     return { promise, resolve, reject };
 }
 
+// Electron 28의 node:test에는 mock.timers가 없다. CPU 부하와 무관하게 지정한 밀리초만 진행한다.
+function timerClock(t) {
+    let time = 0;
+    const tasks = new Map();
+    t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+        tasks.set(callback, time + ms);
+        return callback;
+    });
+    t.mock.method(globalThis, 'clearTimeout', callback => tasks.delete(callback));
+    return ms => {
+        time += ms;
+        for (const [callback, when] of tasks) {
+            if (when <= time) {
+                tasks.delete(callback);
+                callback();
+            }
+        }
+    };
+}
+
 function coverHarness(options = {}) {
     const jobs = [];
     const results = [];
@@ -158,7 +178,7 @@ test('an empty visible snapshot removes pending previews without releasing activ
 });
 
 test('preview results are batched without delaying the next preview requests', async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const advance = timerClock(t);
     const batches = [];
     const h = coverHarness({ resultFlushDelay: 120, onResults: entries => batches.push(entries) });
     const context = { folderPath: '/books' };
@@ -171,9 +191,9 @@ test('preview results are batched without delaying the next preview requests', a
     h.jobs[2].finish();
     h.jobs[3].finish();
     await tick();
-    t.mock.timers.tick(119);
+    advance(119);
     assert.equal(batches.length, 0);
-    t.mock.timers.tick(1);
+    advance(1);
     assert.equal(batches.length, 1);
     assert.deepEqual(batches[0].map(entry => entry.result), ['A1', 'A2', 'A3', 'A4']);
     assert.ok(batches[0].every(entry => entry.context === context && entry.file.path === entry.result));
@@ -183,7 +203,7 @@ test('preview results are batched without delaying the next preview requests', a
 
 for (const changeScope of [false, true]) {
     test(`${changeScope ? 'scope changes' : 'reset'} discard buffered results and ignore old in-flight completions`, async t => {
-        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const advance = timerClock(t);
         const batches = [];
         const h = coverHarness({ resultFlushDelay: 120, onResults: entries => batches.push(entries) });
         h.queue.setScope('A');
@@ -193,14 +213,14 @@ for (const changeScope of [false, true]) {
         await tick();
         if (changeScope) h.queue.setScope('B');
         else h.queue.reset();
-        t.mock.timers.tick(120);
+        advance(120);
         assert.equal(batches.length, 0);
         h.queue.enqueue([{ path: 'B1' }]);
         await tick();
         h.jobs[1].finish();
         h.jobs[2].finish();
         await tick();
-        t.mock.timers.tick(120);
+        advance(120);
         assert.deepEqual(batches.map(entries => entries.map(entry => entry.result)), [['B1']]);
         assert.equal(h.maximumActive(), 2);
     });

@@ -54,7 +54,7 @@
     left: 8px;
     bottom: 21px;
     opacity: 0;
-    font-size: 13px;
+    font-size: var(--font-base);
     pointer-events: none;
 }
 
@@ -104,7 +104,7 @@
     border-radius: 8px;
     background: #23282def;
     box-shadow: 0 6px 22px #0007;
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .viewer-epub-audio-heading,
@@ -119,7 +119,7 @@
 }
 
 .viewer-epub-audio-heading > span { flex-shrink: 0; }
-.viewer-epub-audio-heading > small { flex: 1; min-width: 0; color: #b5c3ce; font-size: 10px; }
+.viewer-epub-audio-heading > small { flex: 1; min-width: 0; color: #b5c3ce; font-size: var(--font-2xs); }
 .viewer-epub-audio-menu button { flex: 0 0 28px; height: 28px; padding: 0; border: 1px solid #555f68; border-radius: 4px; background: #30383f; color: inherit; cursor: pointer; }
 .viewer-epub-audio-menu button:disabled,
 .viewer-epub-audio-menu select:disabled { opacity: 0.5; cursor: default; }

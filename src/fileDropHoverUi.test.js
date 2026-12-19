@@ -50,6 +50,8 @@ function dropFixture(options = {}) {
         },
         useCallback: callback => callback,
         useEffect: () => {},
+        navigationBlocked: { current: false },
+        dropRequest: { current: 0 },
         activeTab: options.tab || 'folder',
         dropInteractionBlocked: Boolean(options.blocked),
         fileDropHoverEnabled: !options.blocked,

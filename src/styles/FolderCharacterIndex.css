@@ -6,10 +6,10 @@
     width: 28px;
     max-height: calc(100% - 20px);
     padding: 4px 2px;
-    border: 1px solid rgba(183, 200, 200, 0.12);
+    border: 1px solid var(--ui-line, rgba(183, 200, 200, 0.12));
     border-radius: 14px;
-    background: rgba(30, 33, 35, 0.9);
-    opacity: 0.5;
+    background: var(--ui-panel, rgba(30, 33, 35, 0.9));
+    opacity: 0.85;
     transform: translateY(-50%);
     user-select: none;
     transition: all 0.3s ease-out;
@@ -21,8 +21,9 @@
 
 .folder-character-index:hover,
 .folder-character-index:focus-within {
-    border-color: rgba(183, 200, 200, 0.3);
-    background: #202426;
+    border-color: var(--ui-edge, rgba(183, 200, 200, 0.3));
+    background: var(--ui-card, #202426);
+    opacity: 1;
 }
 
 .folder-character-index-list {
@@ -61,13 +62,13 @@
 
 .folder-character-index-letter:hover,
 .folder-character-index-letter:active {
-    color: #fff;
-    background: #314957;
+    color: var(--ui-accent, #fff);
+    background: var(--ui-tint, #314957);
 }
 
 .folder-character-index-letter:focus-visible {
-    color: #fff;
-    background: #294c63;
+    color: var(--ui-accent, #fff);
+    background: var(--ui-tint, #294c63);
     outline: 1px solid var(--accent, #3498db);
     outline-offset: -1px;
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { updateFolderIndex } from './libraryIndexWork.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -16,6 +17,7 @@ function createFixture(options = {}) {
     const config = { language: options.language || 'ko', telemetry_error_reports: true, telemetry_usage_stats: true };
     let persistedConfig = { ...config };
     const scope = {
+        updateFolderIndex,
         useCallback: callback => callback,
         config,
         setShowSettings: visible => calls.visible.push(visible),
@@ -175,7 +177,8 @@ test('적용 후 작업 탭 초기화·라이브러리 갱신·재시작 동작�
     assert.deepEqual(value.calls.events.map(event => ({ type: event.type, detail: event.detail })), [{
         type: 'bookmanager:reset-task-tabs', detail: { tabs: ['organizer', 'renamer', 'metadata'] },
     }]);
-    assert.deepEqual(value.calls.indexes, [{
+    assert.ok(Number.isInteger(value.calls.indexes[0].settings.requestId));
+    assert.deepEqual(value.calls.indexes.map(({ folders, settings: { requestId, ...settings } }) => ({ folders, settings })), [{
         folders: ['/library'], settings: { priorityFolder: '/library', optimizeMetadata: true, forceMetadata: false, mode: 'smart', language: 'en' },
     }]);
     assert.equal(value.calls.messages.length, 1);

@@ -17,7 +17,7 @@ function sourceSection(start, end, source = mainSource) {
     return source.slice(startIndex, endIndex);
 }
 
-function harness({ working = false, dialogResponse = 1, deferDialog = false, observedRuntime = true, runtimeLookupFails = false } = {}) {
+function harness({ working = false, dialogResponse = 1, deferDialog = false, observedRuntime = true, runtimeLookupFails = false, waitForIdle, running = false, trayError = false, loadError } = {}) {
     const app = new EventEmitter();
     const windows = [];
     const reports = [];
@@ -34,6 +34,8 @@ function harness({ working = false, dialogResponse = 1, deferDialog = false, obs
     let resolveDialog;
     let cancelledTasks = 0;
     let preparedViewers = 0;
+    const calls = { saves: 0, dialogs: [], idle: [], closed: 0, servers: 0, flush: 0 };
+    let trayInstance;
 
     function dispatch(target, eventName) {
         const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
@@ -59,8 +61,14 @@ function harness({ working = false, dialogResponse = 1, deferDialog = false, obs
         }
         static getAllWindows() { return windows.filter(window => !window.destroyed); }
         isDestroyed() { return this.destroyed; }
+        show() { this.visible = true; }
+        hide() { this.visible = false; }
+        isVisible() { return this.visible; }
+        isMinimized() { return this.minimized; }
+        restore() { this.minimized = false; }
+        focus() { this.focused = true; }
         setMenu() {}
-        loadFile() {}
+        loadFile() { return loadError ? Promise.reject(loadError) : Promise.resolve(); }
         close() {
             if (!dispatch(this, 'close').defaultPrevented) this.closeAccepted = true;
         }
@@ -75,43 +83,72 @@ function harness({ working = false, dialogResponse = 1, deferDialog = false, obs
     const main = vm.runInNewContext([
         sourceSection('let mainWindow = null;', '// 개발 모드 여부'),
         sourceSection('function isAppShuttingDown()', 'installProcessSafetyHandlers({'),
-        sourceSection('function createMainWindow(config)', 'function createTray()'),
+        sourceSection('function focusMainWindow()', 'async function drainPendingOpenFiles()'),
+        sourceSection('function createMainWindow(config)', '// 앱 종료 처리'),
         sourceSection("app.on('window-all-closed'", "app.on('will-quit'"),
         'configManager = testConfigManager;',
         'ipcController = testIpcController;',
         'viewerController = testViewerController;',
-        '({ createMainWindow, isAppShuttingDown, reportProcessFault });',
+        '({ createMainWindow, createTray, isAppShuttingDown, reportProcessFault });',
     ].join('\n'), {
+        createPortableRuntimeCleanup: () => async () => {},
         app, BrowserWindow: FakeWindow, path, process: { platform: 'win32' },
         __dirname: '/application/electron', APP_NAME: 'BookManager', APP_ID: 'com.bookmanager.app',
         DIST_INDEX_PATH: '/application/dist/index.html', isDev: false, useDevServer: false, useUnsafeDevNodeIntegration: false,
         console: { warn() {}, error() {} },
+        startupPresentation: {
+            complete: ({ showMainWindow }) => showMainWindow(),
+            destroy: () => { calls.splashClosed = true; },
+        },
+        systemPreferences: {},
         screen: { getPrimaryDisplay: () => ({ workArea: {} }), getAllDisplays: () => [] },
         resolveWindowState: () => ({ bounds: {}, minWidth: 800, minHeight: 600 }),
         serializeWindowState: () => ({}),
-        getAppIconPath: () => '',
+        getAppIconPath: () => 'test-icon',
+        Tray: class extends EventEmitter {
+            constructor() {
+                super();
+                if (trayError) throw new Error('tray unavailable');
+                trayInstance = this;
+            }
+            setToolTip() {}
+            setContextMenu(menu) { this.menu = menu; }
+        },
+        i18nT: key => key,
+        Menu: { buildFromTemplate: template => template },
         installEditorMediaHeaders() {},
         createExitDialogOptions, shouldProceedWithExit,
         dialog: {
-            showMessageBox: () => deferDialog
-                ? new Promise(resolve => { resolveDialog = response => resolve({ response }); })
-                : Promise.resolve({ response: dialogResponse }),
+            showErrorBox: (_app, message) => {
+                assert(calls.splashClosed);
+                calls.loadMessage = message;
+            },
+            showMessageBox: (_window, options) => {
+                calls.dialogs.push(options);
+                return deferDialog
+                    ? new Promise(resolve => { resolveDialog = response => resolve({ response }); })
+                    : Promise.resolve({ response: dialogResponse });
+            },
         },
-        getSharingServerStatus: () => ({ OPDS: {}, Web: {}, WebDAV: {} }),
-        flushTelemetry: async () => {},
-        testConfigManager: { config: {}, updateConfig() {} },
+        getSharingServerStatus: () => ({ OPDS: { running }, Web: {}, WebDAV: {} }),
+        stopAllSharingServers: async () => { calls.servers++; },
+        flushTelemetry: async () => { calls.flush++; },
+        testConfigManager: { config: {}, updateConfig() { calls.saves++; } },
         testIpcController: {
             getRuntimeState: (...args) => {
                 if (runtimeLookupFails) throw new Error('Runtime state lookup failed');
                 return getRuntimeState(...args);
             },
             cancelAll: () => { cancelledTasks += 1; },
-            waitForIdle: async () => {},
+            waitForIdle: async (...args) => {
+                calls.idle.push(args);
+                return waitForIdle ? waitForIdle(...args) : true;
+            },
             clear: ownerId => runtimeStates.delete(ownerId),
         },
         testViewerController: {
             prepareForAppQuit: () => { preparedViewers += 1; },
-            closeAllWindows() {},
+            closeAllWindows() { calls.closed++; },
         },
         reportLocalProcessFault: (eventName, details) => localReports.push({ eventName, details }),
         reportTelemetryError: (details, context) => reports.push({ details, context: structuredClone(context) }),
@@ -130,6 +167,8 @@ function harness({ working = false, dialogResponse = 1, deferDialog = false, obs
     return {
         app, windows, reports, localReports, timers, runtimeState, runtimeStates, getRuntimeState,
         get window() { return windows.at(-1); },
+        calls,
+        startTray: () => { main.createTray(); return trayInstance; },
         get cancelledTasks() { return cancelledTasks; },
         get preparedViewers() { return preparedViewers; },
         isShuttingDown: main.isAppShuttingDown,
@@ -425,4 +464,92 @@ test('only a confirmed Windows session end suppresses main control exits and pen
     assert.equal(h.window.reloads, 0);
     h.window.webContents.emit('render-process-gone', {}, { reason: 'oom', exitCode: 1 });
     assert.equal(h.reports[1].context.app_lifecycle, 'quitting');
+});
+
+test('닫기와 앱 종료가 겹쳐도 작업 취소와 창·뷰어·공유 서버 정리는 각각 한 번이다', async () => {
+    const h = harness({ working: true, deferDialog: true, running: true });
+    h.window.close();
+    h.app.quit();
+    h.window.close();
+    assert.equal(h.calls.dialogs.length, 1);
+    assert.equal(h.calls.dialogs[0].cancelId, 1);
+    assert.equal(h.calls.dialogs[0].defaultId, 1);
+    h.answerDialog(0);
+    await h.settle();
+    assert.equal(h.cancelledTasks, 1);
+    assert.deepEqual(h.calls.idle, [[1, 30000]]);
+    h.window.finishClose();
+    h.app.emit('window-all-closed');
+    h.app.quit();
+    await h.settle();
+    assert.equal(h.calls.saves, 1);
+    assert.equal(h.preparedViewers, 1);
+    assert.equal(h.calls.closed, 1);
+    assert.equal(h.calls.servers, 1);
+    assert.equal(h.calls.flush, 1);
+});
+
+test('작업 대기 실패는 창과 서버를 남기고 다음 종료 요청을 허용한다', async () => {
+    let first = true;
+    const h = harness({ working: true, running: true, dialogResponse: 0, waitForIdle: async () => {
+        if (first) { first = false; throw new Error('worker disconnected'); }
+        return true;
+    } });
+    h.app.quit();
+    await h.settle();
+    assert.equal(h.window.closeAccepted, false);
+    assert.equal(h.calls.servers + h.calls.saves + h.preparedViewers, 0);
+    h.app.quit();
+    await h.settle();
+    assert.equal(h.calls.dialogs.length, 2);
+    assert.equal(h.window.closeAccepted, true);
+});
+
+test('렌더러가 닫기를 취소한 경우 재생 창을 종료 상태로 만들지 않는다', async () => {
+    const h = harness();
+    h.app.quit();
+    await h.settle();
+    h.window.webContents.emit('will-prevent-unload', {});
+    assert.equal(h.preparedViewers, 0);
+    assert.equal(h.calls.closed, 0);
+    assert.equal(h.isShuttingDown(), false);
+});
+
+test('트레이와 Dock은 숨긴 창의 작업 상태를 유지하며 아이콘 실패도 종료를 유발하지 않는다', () => {
+    const h = harness({ running: true, working: true });
+    const win = h.window;
+    const tray = h.startTray();
+    win.emit('ready-to-show');
+    tray.emit('click');
+    assert.equal(win.isVisible(), false);
+    win.minimized = true;
+    h.app.emit('activate');
+    assert.equal(win.isVisible(), true);
+    assert.equal(win.isMinimized(), false);
+    tray.emit('click');
+    tray.menu[0].click();
+    assert.equal(win, h.window);
+    assert.equal(win.isVisible(), true);
+    assert.equal(h.calls.servers + h.cancelledTasks, 0);
+    assert.equal(h.windows.length, 1);
+    const noTray = harness({ trayError: true });
+    assert.equal(noTray.startTray(), undefined);
+    assert.equal(noTray.window.isDestroyed(), false);
+});
+
+test('주 창 초기 로드 실패는 시작 창을 정리하고 시스템 경로를 제외한 안내 후 종료한다', async () => {
+    const h = harness({ loadError: new Error('private/example') });
+    await new Promise(resolve => setImmediate(resolve));
+    await h.settle();
+    assert.match(h.calls.loadMessage, /다시 열어/);
+    assert.doesNotMatch(h.calls.loadMessage, /private/);
+    assert.equal(h.window.closeAccepted, true);
+    assert.equal(h.localReports[0].eventName, 'startup-failed');
+});
+
+test('정상적인 탐색 중단은 새 창의 시작 오류로 보고하지 않는다', async () => {
+    const h = harness({ loadError: Object.assign(new Error(), { code: 'ERR_ABORTED' }) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.calls.loadMessage, undefined);
+    assert.equal(h.window.closeAccepted, false);
 });

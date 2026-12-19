@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { beginPathAnalysis } from './statusState.js';
 
 function fixture(tab, options = {}) {
     const filename = { organizer: 'OrganizerTab', renamer: 'RenamerTab', metadata: 'MetadataTab' }[tab];
@@ -29,6 +30,7 @@ function fixture(tab, options = {}) {
     const calls = { analyze: [], selectionsCleared: 0, errors: [] };
     const dependencies = {
         useCallback: callback => callback,
+        beginPathAnalysis,
         window: { electronAPI: new Proxy({}, { get: () => async paths => { calls.analyze.push(paths); return pending; } }) },
         config: {}, language: 'ko', runtimePlatform: '', renameOptions: {}, renamerBatchOptions: {},
         defaultLanguageISO: 'ko', isWorking: Boolean(options.isWorking), t: key => key,
@@ -111,6 +113,16 @@ for (const tab of ['organizer', 'renamer', 'metadata']) {
         busy.action({ dropMode: 'replace' });
         assert.deepEqual(busy.state.fileList, [busy.oldItem]);
         assert.deepEqual(busy.calls.analyze, []);
+    });
+
+    test(`${tab}: 분석을 시작한 프레임에 다시 놓아도 목록 교체와 중복 실행을 막는다`, async () => {
+        const value = fixture(tab);
+        value.action({ dropMode: 'append' });
+        value.action({ dropMode: 'replace' });
+        assert.deepEqual(value.state.fileList, [value.oldItem]);
+        assert.deepEqual(value.calls.analyze, [['/books/new.cbz']]);
+        await value.finish();
+        assert.deepEqual(value.state.fileList.map(item => item.filepath), ['/books/old.cbz', '/books/new.cbz']);
     });
 
     test(`${tab}: 교체 분석 결과가 비거나 실패해도 이전 목록을 되살리지 않는다`, async () => {

@@ -7,23 +7,14 @@ import { isFavoriteFolder, replaceTreePath } from './folderContextState.js';
 import { resolveSelectionAfterDelete } from './folderTreeState.js';
 import { syncLibraryConfig } from './settingsPolicy.js';
 import { basename } from './utils/folderPath.js';
+import { componentSource } from '../scripts/regression/componentSource.mjs';
 
 const source = readFileSync(new URL('./tabs/FolderTab.jsx', import.meta.url), 'utf8');
 const folderPath = '/Volumes/NAS/Books/Delete';
 const remainingPath = '/Volumes/NAS/Books/Keep';
 
-function callbackSource(name, nextName) {
-    const start = source.indexOf(`const ${name} = useCallback`);
-    const end = source.indexOf(`const ${nextName} = useCallback`, start);
-    assert.ok(start >= 0 && end > start, `The ${name} callback must exist`);
-    return source.slice(start, end);
-}
-
-const callbacks = [
-    callbackSource('removeDeletedEntries', 'handleRefresh'),
-    callbackSource('deleteSelectedFiles', 'renameSelectedFile'),
-    callbackSource('deleteContextFolder', 'moveContextFolderToLibrary'),
-].join('\n');
+const declarationsFor = componentSource(source, 'FolderTab');
+const callbacks = declarationsFor('removeDeletedEntries', 'deleteSelectedFiles', 'deleteContextFolder');
 
 function fixture(result, options = {}) {
     const entries = options.entries || [{ full_path: folderPath, isDirectory: true }];
@@ -85,6 +76,11 @@ function viewContext(options = {}) {
     const calls = { cacheClears: 0, resets: 0, scans: [], tags: [], recent: 0, readingLists: 0, stat: 0, missing: 0, explorerRefresh: 0 };
     const context = {
         useCallback: callback => callback,
+        isDashboard: Boolean(options.isDashboard),
+        refreshReadingOverview: () => { calls.overview = (calls.overview || 0) + 1; },
+        enableDupCheck: Boolean(options.enableDupCheck),
+        isListDuplicateScope: Boolean(options.isListDuplicateScope),
+        refreshListDuplicates: () => { calls.duplicates = (calls.duplicates || 0) + 1; },
         runtimePlatform: options.platform || 'darwin',
         librarySearchRequestRef: { current: 10 },
         folderTagRequestRef: { current: 20 },
@@ -92,7 +88,7 @@ function viewContext(options = {}) {
         clearFolderCache: () => { calls.cacheClears += 1; },
         resetCoverPreviewQueue: () => { calls.resets += 1; },
         isRecentReading: options.isRecentReading || false,
-        isReadingList: options.isReadingList || options.isRecentReading || false,
+        isReadingList: Boolean(options.isReadingList || options.isRecentReading || options.isDashboard),
         refreshReadingList: async () => {
             calls.readingLists += 1;
             return options.readingList?.();
@@ -145,7 +141,7 @@ function viewContext(options = {}) {
         'librarySearchResults', 'folderTagSearchResults', 'recentReadingFiles',
         'librarySearchLoading', 'folderTagLoading', 'recentReadingLoading',
         'folderTagFacetScopeKey', 'searchSubmitToken', 'missingRefreshVersion',
-        'recentReadingLoaded', 'folderTagSelections', 'folderTagMatchMode',
+        'recentReadingError', 'recentReadingLoaded', 'folderTagSelections', 'folderTagMatchMode',
         'folderTagResultScopeKey', 'showFolderTagSearchDialog', 'showContentIndexSearchHint',
         'treeRefreshToken', 'isRefreshingTree',
     ]) context[`set${key[0].toUpperCase()}${key.slice(1)}`] = value => {
@@ -156,25 +152,10 @@ function viewContext(options = {}) {
 
 function refreshFixture(options = {}) {
     const view = viewContext(options);
-    const recentStart = source.indexOf('const loadRecentReading = useCallback');
-    const recentEnd = source.indexOf('\n    useEffect(', recentStart);
-    assert.ok(recentStart >= 0 && recentEnd > recentStart);
-    const readingRefreshStart = source.indexOf('const refreshActiveReadingList = useCallback');
-    const readingRefreshEnd = source.indexOf('\n\n', readingRefreshStart);
-    assert.ok(readingRefreshStart >= 0 && readingRefreshEnd > readingRefreshStart);
-    const treeRefreshStart = source.indexOf('const folderRefreshBusy =');
-    const treeRefreshEnd = source.indexOf('const handleLibrarySelect = useCallback', treeRefreshStart);
-    assert.ok(treeRefreshStart >= 0 && treeRefreshEnd > treeRefreshStart);
-    const declarations = [
-        callbackSource('applyFolderTagSearch', 'resetSearchQuery'),
-        source.slice(recentStart, recentEnd),
-        source.slice(readingRefreshStart, readingRefreshEnd),
-        callbackSource('removeDeletedEntries', 'handleRefresh'),
-        callbackSource('handleRefresh', 'executeRatingEdit'),
-        callbackSource('handleSmartRefresh', 'handleIncludeSubfoldersChange'),
-        source.slice(treeRefreshStart, treeRefreshEnd),
-        callbackSource('handleRefreshShortcut', 'handleRenameShortcut'),
-    ].join('\n');
+    const declarations = declarationsFor(
+        'applyFolderTagSearch', 'loadRecentReading', 'refreshActiveReadingList', 'removeDeletedEntries',
+        'handleRefresh', 'handleSmartRefresh', 'folderRefreshBusy', 'handleRefreshTree', 'handleRefreshShortcut',
+    );
     const methods = new Function(...Object.keys(view.context), `return (() => { ${declarations}\nreturn { removeDeletedEntries, handleRefresh, handleSmartRefresh, handleRefreshTree, handleRefreshShortcut, applyFolderTagSearch, loadRecentReading }; })();`)(...Object.values(view.context));
     const startSearch = () => {
         const start = source.indexOf('  useEffect(() => {\n    const requestId = librarySearchRequestRef.current');
@@ -522,4 +503,22 @@ test('새로고침 실패 뒤에도 진행 상태를 해제하여 F5 재시도�
         assert.equal(value.state.treeRefreshToken, 2);
         assert.equal(value.state.isRefreshingTree, false);
     }
+});
+
+test('대시보드 새로고침은 목록·요약·최근 읽기를 한 번씩 갱신하고 기존 실제 폴더를 스캔하지 않는다', async () => {
+    const f = refreshFixture({ isDashboard: true });
+    await f.handleRefresh();
+    assert.equal(f.calls.overview, 1);
+    assert.equal(f.calls.readingLists, 1);
+    assert.equal(f.calls.recent, 1);
+    assert.equal(f.state.recentReadingError, false);
+    assert.deepEqual(f.calls.scans, []);
+});
+
+test('가상 목록 중복 검사 중에는 해당 목록만 갱신한다', async () => {
+    const f = refreshFixture({ isListDuplicateScope: true, enableDupCheck: true, isReadingList: true });
+    await f.handleRefresh();
+    assert.equal(f.calls.duplicates, 1);
+    assert.equal(f.calls.readingLists, 1);
+    assert.deepEqual(f.calls.scans, []);
 });

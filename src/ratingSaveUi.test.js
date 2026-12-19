@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { componentSource } from '../scripts/regression/componentSource.mjs';
 
 const source = fs.readFileSync(new URL('./tabs/FolderTab.jsx', import.meta.url), 'utf8');
-const start = source.indexOf('    const executeRatingEdit = useCallback(');
-const end = source.indexOf('\n    const executeCoverEdit =', start);
-assert.ok(start >= 0 && end > start);
-const callbackSource = source.slice(start, end);
+const callbackSource = componentSource(source, 'FolderTab')('executeRatingEdit');
 
 function fixture(result) {
     const selectedFile = {
@@ -16,7 +14,7 @@ function fixture(result) {
     };
     const otherFile = { path: '/books/other.cbz', rating: '3', cover: 'other-cover' };
     const initialFiles = [selectedFile, otherFile];
-    const state = { library: initialFiles, tags: initialFiles, recent: initialFiles, folder: initialFiles };
+    const state = { author: initialFiles, library: initialFiles, tags: initialFiles, recent: initialFiles, folder: initialFiles };
     const calls = { refreshEvents: [], reloads: 0, saves: 0, toasts: [] };
     const values = {
         useCallback: callback => callback,
@@ -26,6 +24,9 @@ function fixture(result) {
             dispatchEvent: event => calls.refreshEvents.push(event),
         },
         CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+        patchAuthorBooks: changes => {
+            state.author = state.author.map(file => ({ ...file, ...changes.find(change => change.path === file.path) }));
+        },
         setLibrarySearchResults: update => { state.library = update(state.library); },
         setFolderTagSearchResults: update => { state.tags = update(state.tags); },
         setRecentReadingFiles: update => { state.recent = update(state.recent); },
@@ -59,6 +60,7 @@ for (const storage of ['file', 'database']) {
         assert.deepEqual(f.calls.refreshEvents, [], 'A rating-only save must not invalidate or rebuild cover images');
         assert.equal(f.calls.reloads, 0);
         assert.equal(f.calls.saves, 1);
+        assert.deepEqual(f.calls.toasts, ['rating_saved_' + storage]);
     });
 }
 

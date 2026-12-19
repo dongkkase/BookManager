@@ -6,15 +6,15 @@
     gap: 6px;
     overflow: auto;
     padding: 10px;
-    color: #fff;
-    border: 1px solid #444;
+    color: var(--ui-ink, #fff);
+    border: 1px solid var(--ui-edge, #444);
     border-radius: 5px;
     box-sizing: border-box;
     cursor: text;
 }
 
 .meta-tag-input.res {
-    background-color: #3b3b3b;
+    background-color: var(--ui-card, #3b3b3b);
 }
 
 .meta-tag-input.disabled {
@@ -28,7 +28,7 @@
     min-height: 24px;
     height: 24px;
     padding: 0;
-    color: #fff;
+    color: var(--ui-ink, #fff);
     background: transparent;
     border: 0;
     outline: none;
@@ -43,8 +43,8 @@
     align-items: center;
     gap: 6px;
     padding: 4px 8px;
-    color: #fff;
-    background-color: #2f80c9;
+    color: var(--ui-ink, #fff);
+    background-color: var(--ui-tint, #2f80c9);
     border-radius: 5px;
     font-size: var(--font-xs);
     font-weight: 900;
@@ -63,7 +63,7 @@
     width: 14px;
     height: 14px;
     padding: 0;
-    color: #fff;
+    color: var(--ui-ink, #fff);
     background: transparent;
     border: 0;
     border-radius: 50%;

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FaIcon } from '../FaIcon';
 import { CoverArtwork } from '../CoverArtwork';
 import { mergeReadiveResumeState } from '../../readiveViewerResume';
-import { isLibraryReadingStorageAllowed } from '../../libraryReadingStorage';
+import { isLibraryReadingStorageAllowed, readReadingPosition } from '../../libraryReadingStorage';
 import { useReadingActivity } from '../../hooks/useReadingActivity';
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -398,7 +398,8 @@ function AudiobookViewer({
         setCurrentTime(0);
         setDuration(0);
         setPanel('');
-        const stored = readStoredJson(audioStateKey(session), {}, readingLibraryPathsRef?.current);
+        const stored = readReadingPosition(audioStateKey(session),
+            key => readStoredJson(key, null, readingLibraryPathsRef?.current)) || {};
         restoreTimeRef.current = Math.max(0, Number(stored.positionSeconds) || 0);
         restoreDurationRef.current = Math.max(0, Number(stored.durationSeconds) || 0);
         const storedPlaybackRate = Number(stored.playbackRate);

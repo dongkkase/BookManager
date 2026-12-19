@@ -5,7 +5,7 @@ import { MultiRenameDialog } from '../components/MultiRenameDialog';
 import { ResultLogDialog } from '../components/ResultLogDialog';
 import { filterExistingResultPaths } from '../resultLog';
 import { createToolbarState, emitToolbarState } from '../toolbarState';
-import { emitStatusState } from '../statusState';
+import { beginPathAnalysis, emitStatusState } from '../statusState';
 import { useFileSelection } from '../hooks/useFileSelection';
 import { useRafRubberSelection } from '../hooks/useRafRubberSelection';
 import {
@@ -184,21 +184,25 @@ function OrganizerTab({ config, t, showToast }) {
       progress,
       phase: taskPhase,
       canRun: selectedCount > 0,
+      canCancel: taskPhase === 'executing',
     });
   }, [progress, selectedCount, statusMessage, taskPhase]);
 
-  const analyzePaths = useCallback(async (paths) => {
+  const analyzePaths = useCallback(async (paths, clearBeforeAnalysis) => {
     const cleanPaths = [...new Set((paths || []).filter(Boolean))];
     if (cleanPaths.length === 0) return;
 
-    setIsWorking(true);
-    setTaskPhase('analyzing');
-    setProgress(0);
-    setStatusMessage(t('msg_loading_list'));
-    setLastResult(null);
-    setSkippedFiles([]);
-
+    const finishAnalysis = beginPathAnalysis('organizer', t('msg_loading_list'));
+    if (!finishAnalysis) return;
     try {
+        clearBeforeAnalysis?.();
+        setIsWorking(true);
+        setTaskPhase('analyzing');
+        setProgress(0);
+        setStatusMessage(t('msg_loading_list'));
+        setLastResult(null);
+        setSkippedFiles([]);
+
       const result = await window.electronAPI.analyzeOrganizer(cleanPaths, {
         lang: language,
         fastAnalyze: true,
@@ -246,6 +250,7 @@ function OrganizerTab({ config, t, showToast }) {
       setProgress(100);
       setIsWorking(false);
       setTaskPhase('idle');
+      finishAnalysis();
     }
   }, [language, runtimePlatform, t]);
 
@@ -750,8 +755,8 @@ function OrganizerTab({ config, t, showToast }) {
       else if (action === 'drop-paths' || action === 'load-paths') {
             const paths = event.detail?.paths;
             if (!paths?.length) return;
-            if (action === 'drop-paths' && event.detail?.dropMode === 'replace') handleClear();
-            analyzePaths(paths);
+            const replace = action === 'drop-paths' && event.detail?.dropMode === 'replace';
+            analyzePaths(paths, replace ? handleClear : undefined);
         }
       else if (action === 'run-current') handleExecute();
       else if (action === 'remove-selected') handleRemoveChecked();
@@ -765,6 +770,7 @@ function OrganizerTab({ config, t, showToast }) {
 
   const handleOrganizerKeyDown = useCallback((event) => {
     if (isWorking || showVolumeRenameDialog) return false;
+    if (document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return false;
     if (document.querySelector('.app-support-dialog-layer.is-open')) return false;
     if (!shouldHandleGlobalShortcut(event)) return false;
     if (hasPrimaryModifier(event, runtimePlatform) && isShortcutKey(event, 'a')) {

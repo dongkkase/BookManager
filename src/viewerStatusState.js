@@ -1,4 +1,6 @@
-import { resolveBookType } from './metadata/metadataTypes.js';
+import { extensionFromFile, resolveBookType } from './metadata/metadataTypes.js';
+import { latestReadingState, readingTimestamp, readReadingPosition } from './libraryReadingStorage.js';
+import { readingStatePathKey } from './folderReadingStates.js';
 
 const VIEWER_STATE_PREFIX = 'bookmanager-viewer-state:';
 const VIEWER_EXTERNAL_STATE_PREFIX = 'bookmanager-viewer-external-state:';
@@ -33,15 +35,6 @@ function readStoredJson(storage, key, fallback) {
     }
 }
 
-function hasStoredKey(storage, key) {
-    if (!storage || !key) return false;
-    try {
-        return storage.getItem(key) !== null;
-    } catch {
-        return false;
-    }
-}
-
 function numericValue(value, fallback = 0) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
@@ -66,6 +59,12 @@ export function viewerStatusFilePath(file = {}) {
 }
 
 export function viewerStatusPageCount(file = {}, state = {}) {
+    // TXT와 EPUB은 글꼴·창 크기에 따라 다시 나뉜다. 마지막으로 읽은 쪽의 기준을 함께 쓴다.
+    const saved = Math.floor(numericValue(state?.pageCount));
+    if (saved > 0 && state?.locator?.kind !== 'normalized') {
+        const ext = extensionFromFile(file);
+        if (ext === '.txt' || ext === '.epub') return saved;
+    }
     return Math.max(0, Math.floor(numericValue(
         firstMetadataValue(file, ['page_count', 'pages', 'pageCount', 'PageCount', 'total_pages'])
         || state?.pageCount,
@@ -82,17 +81,6 @@ export function isViewerStatusStorageKey(key = '') {
 function normalizeBookmarkCount(bookmarkValue) {
     if (Array.isArray(bookmarkValue)) return bookmarkValue.length;
     return Math.max(0, Math.floor(numericValue(bookmarkValue, 0)));
-}
-
-function readingTimestamp(value) {
-    const timestamp = typeof value === 'number' ? value : Date.parse(value || '');
-    return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
-function selectLocalReadingState(standardState, externalState) {
-    if (externalState && (!standardState
-        || readingTimestamp(externalState.updatedAt) > readingTimestamp(standardState.updatedAt))) return externalState;
-    return standardState || null;
 }
 
 function matchesLocalReadingPosition(file, localState, databaseState) {
@@ -167,43 +155,47 @@ function buildViewerFileStatus(file = {}, state = {}, bookmarkValue = [], hasSto
     };
 }
 
-export function readViewerFileStatus(file = {}, storage = null) {
+export function readViewerFileStatus(file = {}, storage = null, platform) {
     const targetStorage = safeStorage(storage);
     const filePath = viewerStatusFilePath(file);
     if (!filePath) return buildViewerFileStatus(file);
     const stateKey = `${VIEWER_STATE_PREFIX}${filePath}`;
     const externalStateKey = `${VIEWER_EXTERNAL_STATE_PREFIX}${filePath}`;
-    const localState = selectLocalReadingState(
-        hasStoredKey(targetStorage, stateKey) ? readStoredJson(targetStorage, stateKey, {}) : null,
-        hasStoredKey(targetStorage, externalStateKey) ? readStoredJson(targetStorage, externalStateKey, {}) : null,
+    const read = key => readStoredJson(targetStorage, key, null);
+    const localState = latestReadingState(
+        readReadingPosition(stateKey, read, platform),
+        readReadingPosition(externalStateKey, read, platform),
     );
     const { state, hasState } = selectReadingState(file, localState || {}, localState !== null);
     const bookmarks = readStoredJson(targetStorage, `${VIEWER_BOOKMARKS_PREFIX}${filePath}`, []);
     return buildViewerFileStatus(file, state, bookmarks, hasState);
 }
 
-export function createViewerStatusReader(storage = null) {
+export function createViewerStatusReader(storage = null, platform = globalThis.navigator?.platform || '') {
     const targetStorage = safeStorage(storage);
     const stateByPath = new Map();
     const externalStateByPath = new Map();
     const bookmarkCountByPath = new Map();
 
-    if (!targetStorage) return file => readViewerFileStatus(file, null);
+    if (!targetStorage) return file => readViewerFileStatus(file, null, platform);
+
+    function indexPosition(map, key, prefix) {
+        const value = readJsonValue(targetStorage.getItem(key), null);
+        if (!value) return;
+        const raw = key.slice(prefix.length);
+        const path = readingStatePathKey(raw, platform);
+        const previous = map.get(path);
+        map.set(path, raw === path ? latestReadingState(value, previous) : latestReadingState(previous, value));
+    }
 
     try {
         for (let index = 0; index < targetStorage.length; index += 1) {
             const key = targetStorage.key(index);
             if (!key) continue;
             if (key.startsWith(VIEWER_STATE_PREFIX)) {
-                stateByPath.set(
-                    key.slice(VIEWER_STATE_PREFIX.length),
-                    readJsonValue(targetStorage.getItem(key), {}),
-                );
+                indexPosition(stateByPath, key, VIEWER_STATE_PREFIX);
             } else if (key.startsWith(VIEWER_EXTERNAL_STATE_PREFIX)) {
-                externalStateByPath.set(
-                    key.slice(VIEWER_EXTERNAL_STATE_PREFIX.length),
-                    readJsonValue(targetStorage.getItem(key), {}),
-                );
+                indexPosition(externalStateByPath, key, VIEWER_EXTERNAL_STATE_PREFIX);
             } else if (key.startsWith(VIEWER_BOOKMARKS_PREFIX)) {
                 bookmarkCountByPath.set(
                     key.slice(VIEWER_BOOKMARKS_PREFIX.length),
@@ -212,12 +204,13 @@ export function createViewerStatusReader(storage = null) {
             }
         }
     } catch {
-        return file => readViewerFileStatus(file, targetStorage);
+        return file => readViewerFileStatus(file, targetStorage, platform);
     }
 
     return file => {
         const filePath = viewerStatusFilePath(file);
-        const localState = selectLocalReadingState(stateByPath.get(filePath), externalStateByPath.get(filePath));
+        const path = stateByPath.size || externalStateByPath.size ? readingStatePathKey(filePath, platform) : filePath;
+        const localState = latestReadingState(stateByPath.get(path), externalStateByPath.get(path));
         const { state, hasState } = selectReadingState(file, localState || {}, localState !== null);
         return buildViewerFileStatus(
             file,

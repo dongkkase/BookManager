@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { currentLibraryWork, isCurrentLibraryFile, updateFolderIndex } from './libraryIndexWork.js';
 
 const source = readFileSync(new URL('./hooks/useFolderScan.js', import.meta.url), 'utf8')
     .replace(/^import .*;\n/gm, '')
@@ -48,6 +49,7 @@ function fixture() {
     };
     const context = vm.createContext({
         AUDIO_EXTENSIONS: [],
+        isCurrentLibraryFile,
         resolveBookType: () => 'comic',
         joinPath: (folder, name) => `${folder}/${name}`,
         useState(initial) {
@@ -510,4 +512,43 @@ test('검사할 파일이 없는 폴더는 완료된 빈 캐시를 재사용한�
     assert.equal((await f.scan('/B')).length, 0);
     await f.flush();
     assert.equal(f.calls.length, 1);
+});
+
+test('인덱싱 표지는 폴더 조회 번호와 독립적이며 완료 전 수신한 마지막 갱신을 보존한다', async t => {
+    const f = fixture();
+    t.after(f.dispose);
+    const scan = await beginDuplicateScan(f);
+    scan.resolve([{ ...file(), title: '원래 제목' }]);
+    await f.flush();
+
+    let complete;
+    const api = { updateFolderIndex: () => new Promise(resolve => { complete = resolve; }) };
+    const receive = (requestId, title) => f.emit('ready', scan, {
+        libraryPhase: 'metadata', requestId, file: { ...file(), title, cover: 'sample.jpg' },
+    });
+    const first = updateFolderIndex(api, ['/A'], { optimizeMetadata: true });
+    const oldId = currentLibraryWork().requestId;
+    receive(oldId, '첫 번째');
+    complete({});
+    await first;
+    receive(oldId, '늦은 응답');
+    f.flushTimers();
+    await f.flush();
+    assert.equal(f.files()[0].title, '첫 번째');
+
+    const second = updateFolderIndex(api, ['/A'], { metadataOnly: true });
+    receive(currentLibraryWork().requestId, '보류 중인 갱신');
+    complete({});
+    await second;
+    const third = updateFolderIndex(api, ['/A'], { metadataOnly: true });
+    receive(oldId, '다른 요청');
+    f.flushTimers();
+    await f.flush();
+    assert.equal(f.files()[0].title, '첫 번째');
+    receive(currentLibraryWork().requestId, '세 번째');
+    f.flushTimers();
+    await f.flush();
+    assert.equal(f.files()[0].title, '세 번째');
+    complete({});
+    await third;
 });

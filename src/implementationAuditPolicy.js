@@ -22,7 +22,7 @@ export const IMPLEMENTATION_AUDIT_TARGETS = Object.freeze([
     {
         file: 'src/components/folder/FolderSidebar.jsx',
         scope: '라이브러리/즐겨찾기/트리',
-        fragments: ['libraries', 'favorites', 'renderTreeNode', 'getRoots', 'getSpecialPaths'],
+        fragments: ['libraries', 'favorites', '<FolderTree', 'getRoots', 'getSpecialPaths'],
     },
     {
         file: 'src/components/folder/FolderToolbar.jsx',
@@ -87,12 +87,12 @@ export const IMPLEMENTATION_AUDIT_TARGETS = Object.freeze([
     {
         file: 'src/tabs/ReleaseTab.jsx',
         scope: '릴리즈 노트',
-        fragments: ['ReleaseTab', 'getReleases', 'MarkdownBody', 'parseReleaseMarkdown', 'openExternal'],
+        fragments: ['ReleaseTab', 'revealVersionInList', 'onViewed', 'MarkdownBody', 'parseReleaseMarkdown', 'openExternal'],
     },
     {
         file: 'electron/ipcHandlers.js',
         scope: 'renderer/main 경계의 모든 입력 검증',
-        fragments: ["ipcMain.handle('folder:scan'", "ipcMain.handle('metadata:save'", "ipcMain.handle('fs:rename'", 'normalizeExternalUrl'],
+        fragments: ["ipcMain.handle('folder:scan'", "registerObservedHandler(ipcMain, 'metadata:save'", 'saveMetadataItems', "ipcMain.handle('fs:rename'", 'normalizeExternalUrl'],
     },
     {
         file: 'electron/configManager.js',
@@ -125,9 +125,9 @@ export const IMPLEMENTATION_AUDIT_TARGETS = Object.freeze([
         fragments: ['analyzeMetadataInputs', 'saveMetadataItems', 'metadataWriteSupport', 'ComicInfo.xml'],
     },
     {
-        file: 'electron/tasks/saveTask.js',
-        scope: 'ComicInfo 저장',
-        fragments: ['class SaveWorker', '_createComicInfoXML', '_injectXMLToArchive', '_injectZIP_Native'],
+        file: 'electron/comicInfoXml.js',
+        scope: 'ComicInfo 읽기와 저장',
+        fragments: ['parseComicXmlDocument', 'parseComicInfoXml', 'createComicInfoXml', 'updateComicInfoRating'],
     },
     {
         file: 'electron/servers/sharingServers.js',

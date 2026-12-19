@@ -408,7 +408,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-candidate svg {
-    font-size: 26px;
+    font-size: calc(26px * var(--font-scale, 1));
     color: #91c5e2;
 }
 
@@ -458,7 +458,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-header button {
-    font-size: 20px;
+    font-size: var(--font-2xl);
     line-height: 1;
 }
 
@@ -738,7 +738,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-search-clear {
     right: 4px;
-    font-size: 15px;
+    font-size: var(--font-15);
     line-height: 1;
 }
 

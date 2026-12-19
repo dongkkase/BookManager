@@ -116,7 +116,7 @@ body,
 .audiobook-toolbar-title {
     min-width: 0;
     gap: 10px;
-    font-size: 14px;
+    font-size: var(--font-md);
     font-weight: 700;
     letter-spacing: 0.02em;
 }
@@ -211,7 +211,7 @@ body,
     margin: 9px 0 0;
     overflow: hidden;
     color: rgba(255, 255, 255, 0.5);
-    font-size: 13px;
+    font-size: var(--font-base);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -250,7 +250,7 @@ body,
     gap: 12px;
     color: rgba(255, 255, 255, 0.68);
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .audiobook-timeline span:last-child {
@@ -393,7 +393,7 @@ body,
     position: absolute;
     top: 50%;
     left: 50%;
-    font-size: 8px;
+    font-size: calc(8px * var(--font-scale, 1));
     font-weight: 800;
     transform: translate(-50%, -50%);
 }
@@ -457,7 +457,7 @@ body,
     gap: 7px;
     margin-top: 2px;
     color: rgba(255, 255, 255, 0.6);
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .audiobook-panel-scrim {
@@ -498,7 +498,7 @@ body,
 
 .audiobook-panel-header h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: var(--font-lg);
 }
 
 .audiobook-panel-header button {
@@ -539,7 +539,7 @@ body,
     color: rgba(255, 255, 255, 0.45);
     text-align: center;
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .audiobook-queue-name {
@@ -551,7 +551,7 @@ body,
 
 .audiobook-current-label {
     color: rgba(255, 255, 255, 0.48);
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .audiobook-empty {
@@ -750,7 +750,7 @@ body,
     }
 
     .audiobook-identity h1 {
-        font-size: 24px;
+        font-size: var(--font-4xl);
     }
 
     .audiobook-player {
@@ -880,14 +880,14 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .viewer-title small {
   flex: 0 0 auto;
   color: #bdbdbd;
-  font-size: 11px;
+  font-size: var(--font-xs);
 }
 
 .viewer-tool-group {
@@ -927,7 +927,7 @@ body,
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -1038,7 +1038,7 @@ body,
 .viewer-zoom-value {
   flex: 0 0 48px;
   color: #d0d0d0;
-  font-size: 12px;
+  font-size: var(--font-sm);
   text-align: center;
   user-select: none;
 }
@@ -1056,7 +1056,7 @@ body,
   border-radius: 4px;
   background: #2d2d2d;
   color: #eeeeee;
-  font-size: 12px;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
 
@@ -1109,7 +1109,7 @@ body,
 
 .viewer-tts-label {
     color: #7fc3f1;
-    font-size: 12px;
+    font-size: var(--font-sm);
     font-weight: 600;
 }
 
@@ -1141,7 +1141,7 @@ body,
 
 .viewer-supertonic-settings {
     width: 100%;
-    font-size: 12px;
+    font-size: var(--font-sm);
 }
 
 .viewer-supertonic-settings summary {
@@ -1342,7 +1342,7 @@ body,
 }
 
 .viewer-tts-rate-value {
-  font-size: 11px;
+  font-size: var(--font-xs);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -1391,7 +1391,7 @@ body,
 
 .viewer-tts-rate-popover output {
   color: #cfd8df;
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1;
   white-space: nowrap;
 }
@@ -1479,7 +1479,7 @@ body,
   border-radius: 4px;
   background: #242424;
   color: #eeeeee;
-  font-size: 12px;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
 
@@ -1535,7 +1535,7 @@ body,
   border-radius: 4px;
   background: transparent;
   color: #eeeeee;
-  font-size: 12px;
+  font-size: var(--font-sm);
   cursor: pointer;
   padding-left:20px;
 }
@@ -1575,7 +1575,7 @@ body,
 .viewer-dropdown-group {
   padding: 8px 7px 4px;
   color: #a8a8a8;
-  font-size: 11px;
+  font-size: var(--font-xs);
   font-weight: 700;
   line-height: 1.2;
   text-align: left;
@@ -1584,7 +1584,7 @@ body,
 .viewer-dropdown-notice {
   padding: 7px;
   color: #d6c992;
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1.35;
   text-align: left;
 }
@@ -1696,7 +1696,7 @@ body,
     background: rgba(0, 0, 0, 0.75);
     color: #fff;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--font-base);
     line-height: 1.4;
     white-space: nowrap;
     cursor: pointer;
@@ -1736,7 +1736,7 @@ body,
   border-radius: 8px;
   background: rgba(28, 33, 38, 0.94);
   color: #f5f8fb;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 700;
   line-height: 1.45;
   text-align: center;
@@ -1772,7 +1772,7 @@ body,
   align-items: center;
   justify-content: center;
   color: #bdbdbd;
-  font-size: 14px;
+  font-size: var(--font-md);
 }
 
 .viewer-error {
@@ -2262,7 +2262,7 @@ body,
   border: 1px dashed #454545;
   color: #9e9e9e;
   background: #191919;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-comic-placeholder.is-error {
@@ -2638,7 +2638,7 @@ body,
   justify-content: center;
   padding: 18px;
   color: #bdbdbd;
-  font-size: 13px;
+  font-size: var(--font-base);
   text-align: center;
 }
 
@@ -2648,7 +2648,7 @@ body,
 
 .viewer-pdf-page-number {
   color: #bdbdbd;
-  font-size: 11px;
+  font-size: var(--font-xs);
 }
 
 .viewer-pdf-stage.is-scroll > .viewer-page-transition-layer {
@@ -2768,7 +2768,7 @@ body,
   border-radius: 999px;
   background: rgba(20, 20, 20, 0.72);
   color: #ffffff;
-  font-size: 11px;
+  font-size: var(--font-xs);
   line-height: 1;
   opacity: 0;
   pointer-events: none;
@@ -2869,7 +2869,7 @@ body,
 
 .viewer-reader-page-body > h2,
 .viewer-epub-chapter h2 {
-  font-size: 18px;
+  font-size: var(--viewer-reader-heading-size, 18px);
   margin: 0 0 14px;
   color: var(--viewer-reader-header-fg, var(--viewer-reader-fg, #ededed));
   text-align: center;
@@ -3118,7 +3118,7 @@ body,
   max-width: 100%;
   overflow: hidden;
   color: rgba(255, 255, 255, 0.68);
-  font-size: 11px;
+  font-size: var(--viewer-reader-caption-size, 11px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3139,7 +3139,7 @@ body,
   display: var(--viewer-reader-footer-display, block);
   transform: translateX(-50%);
   color: var(--viewer-reader-footer-fg, var(--viewer-reader-fg, #ededed));
-  font-size: 11px;
+  font-size: var(--viewer-reader-folio-size, 11px);
   line-height: 1;
   pointer-events: none;
   text-orientation: initial;
@@ -3185,7 +3185,7 @@ body,
   margin-bottom: 4px;
   padding: 5px 8px;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-bookmark-menu button:hover,
@@ -3278,7 +3278,7 @@ body,
   min-width: 0;
   overflow: hidden;
   color: #ffffff;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 700;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -3289,7 +3289,7 @@ body,
   min-height: 16px;
   overflow: hidden;
   color: #a9a9a9;
-  font-size: 12px;
+  font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3303,7 +3303,7 @@ body,
   background: #151515;
   color: #eeeeee;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--font-sm);
   outline: none;
 }
 
@@ -3347,7 +3347,7 @@ body,
   border: 1px solid #454545;
   background: #202020;
   color: #d7d7d7;
-  font-size: 12px;
+  font-size: var(--font-sm);
   cursor: pointer;
 }
 
@@ -3410,7 +3410,7 @@ body,
 .viewer-navigation-list-item span {
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3418,7 +3418,7 @@ body,
 
 .viewer-navigation-list-item small {
   color: #9f9f9f;
-  font-size: 11px;
+  font-size: var(--font-xs);
 }
 
 .viewer-navigation-list-item mark {
@@ -3472,7 +3472,7 @@ body,
   align-items: center;
   justify-content: center;
   color: #9f9f9f;
-  font-size: 12px;
+  font-size: var(--font-sm);
   text-align: center;
 }
 
@@ -3725,7 +3725,7 @@ body,
 .viewer-settings-header h2,
 .viewer-modal-header h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-lg);
 }
 
 .viewer-settings-header button {
@@ -3754,7 +3754,7 @@ body,
   display: grid;
   gap: 6px;
   margin-bottom: 14px;
-  font-size: 12px;
+  font-size: var(--font-sm);
   color: #cfcfcf;
 }
 
@@ -3762,7 +3762,7 @@ body,
   display: grid;
   gap: 7px;
   margin-bottom: 14px;
-  font-size: 12px;
+  font-size: var(--font-sm);
   color: #cfcfcf;
 }
 
@@ -3779,7 +3779,7 @@ body,
 .viewer-settings-section h3 {
   margin: 0 0 10px;
   color: #eeeeee;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .viewer-reader-effect-settings .viewer-setting-field {
@@ -3798,7 +3798,7 @@ body,
 .viewer-reader-settings-group > legend {
     padding: 0 6px;
     color: #eeeeee;
-    font-size: 13px;
+    font-size: var(--font-base);
     font-weight: 600;
 }
 
@@ -3810,7 +3810,7 @@ body,
 .viewer-paper-size-setting .viewer-setting-description {
     margin: 8px 0 0;
     color: #aaa;
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.6;
 }
 
@@ -3928,7 +3928,7 @@ body,
   background: transparent;
   color: #eeeeee;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3977,7 +3977,7 @@ body,
     padding: 4px;
     border-right: 0;
     background: #1d1d1d;
-    font-size: 11px;
+    font-size: var(--font-xs);
     line-height: 1.2;
     white-space: normal;
     word-break: keep-all;
@@ -4086,7 +4086,7 @@ body,
   margin: -4px 0 14px;
   border: 1px solid #4a4a4a;
   border-radius: 4px;
-  font-size: 18px;
+  font-size: var(--font-xl);
 }
 
 .viewer-range-setting {
@@ -4114,7 +4114,7 @@ body,
   align-items: center;
   gap: 6px;
   margin-bottom: 14px;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-step-row strong {
@@ -4314,7 +4314,7 @@ body,
   background: #202020;
   color: #d9d9d9;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-help-tabs button:hover {
@@ -4342,7 +4342,7 @@ body,
 .viewer-help-intro {
     margin: 0 0 12px;
     color: #cfcfcf;
-    font-size: 12px;
+    font-size: var(--font-sm);
     line-height: 1.55;
 }
 
@@ -4378,7 +4378,7 @@ body,
 .viewer-help-row-title strong {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4397,7 +4397,7 @@ body,
   background: #151515;
   color: #f3f3f3;
   font-family: var(--font-mono, Consolas, monospace);
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1.2;
   text-align: center;
   white-space: normal;
@@ -4415,7 +4415,7 @@ body,
   border-radius: 5px;
   background: #2d2d2d;
   color: #f2f2f2;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-help-icon-image {
@@ -4430,7 +4430,7 @@ body,
   min-width: 0;
   margin: 0;
   color: #cfcfcf;
-  font-size: 12px;
+  font-size: var(--font-sm);
   line-height: 1.55;
 }
 
@@ -4504,7 +4504,7 @@ body,
   bottom: 12px;
   overflow: hidden;
   color: rgba(255, 255, 255, 0.74);
-  font-size: 12px;
+  font-size: var(--font-sm);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4538,7 +4538,7 @@ body,
 .viewer-bookmark-editor-row span {
   margin-top: 3px;
   color: #bdbdbd;
-  font-size: 11px;
+  font-size: var(--font-xs);
 }
 
 .viewer-app.has-slide-nav-open .viewer-content {
@@ -4777,7 +4777,7 @@ body,
   gap: 0;
   padding: 0;
   overflow: hidden;
-  font-size: 10px;
+  font-size: var(--font-2xs);
   line-height: 16px;
   text-align: center;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
@@ -4936,7 +4936,7 @@ body,
 
 .viewer-slide-thumb-reader-preview strong {
   color: #f2f2f2;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1;
 }
 
@@ -4945,7 +4945,7 @@ body,
   max-height: 42px;
   overflow: hidden;
   color: #aaaaaa;
-  font-size: 10px;
+  font-size: var(--font-2xs);
 }
 
 .viewer-slide-thumb.is-reader.is-spread .viewer-slide-thumb-reader-preview {
@@ -4954,16 +4954,16 @@ body,
 }
 
 .viewer-slide-thumb.is-reader.is-spread .viewer-slide-thumb-reader-preview strong {
-  font-size: 11px;
+  font-size: var(--font-xs);
 }
 
 .viewer-slide-thumb.is-reader.is-spread .viewer-slide-thumb-reader-preview small {
-  font-size: 9px;
+  font-size: var(--font-3xs);
 }
 
 .viewer-slide-thumb-placeholder {
   color: #777777;
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 
 .viewer-slide-thumb.is-idle .viewer-slide-thumb-canvas,

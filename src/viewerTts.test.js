@@ -262,10 +262,10 @@ test('TTS 미설정 안내를 누르면 메인 설정의 TTS 탭을 연다', () 
     for (const preloadSource of [mainPreloadSource, mainPreloadEsmSource]) {
         assert.match(preloadSource, /onOpenSettings:[\s\S]*?ipcRenderer\.on\('app:open-settings', handler\)[\s\S]*?removeListener\('app:open-settings', handler\)/);
     }
-    assert.match(appSource, /onOpenSettings\?\.\(request => \{\s*openSettings\(request\?\.tab \|\| 'basic'\)/);
+    assert.match(appSource, /onOpenSettings\?\.\(request => \{\s*openSettings\(request\?\.tab \|\| 'basic', 'navigation'\)/);
     assert.match(appSource, /navigationRequest=\{settingsNavigationRequest\}/);
     assert.match(settingsModalSource, /navigationRequest = 0/);
-    assert.match(settingsModalSource, /setActiveTab\(initialTab\);\s*\}, \[initialTab, isOpen, navigationRequest\]\)/);
+    assert.match(settingsModalSource, /setActiveTab\(initialTab\);\s*setActiveApiSection\('preferred'\);\s*setSelectedDupFolder\(''\);\s*\}, \[initialTab, isOpen, navigationRequest\]\)/);
 });
 
 test('TTS 음성 목록은 그룹과 그룹 안의 음성을 역순으로 표시한다', () => {

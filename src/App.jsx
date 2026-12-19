@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { UiIcon } from './components/UiIcon';
+import { WorkspaceMenu } from './components/WorkspaceMenu';
+import { TaskDropFan } from './components/TaskDropFan';
+import { JOB_TABS, isMenuShortcut, taskDropSnapshot } from './workspaceCommands';
+import { formatPrimaryShortcut } from './interactionPolicy';
 import { TabBar } from './components/TabBar';
 import { SettingsModal } from './components/SettingsModal';
+import { currentLibraryWork, stopLibraryWork, updateFolderIndex } from './libraryIndexWork';
+import { WorkspaceLock } from './components/WorkspaceLock';
 import { AppLockOverlay } from './components/AppLockOverlay';
 import { AppSupportActions } from './components/AppSupportActions';
 import { AudiobookMiniPlayer } from './components/AudiobookMiniPlayer';
@@ -34,6 +41,7 @@ import {
   toastIdentity,
 } from './toastPolicy';
 import {
+  acceptsWorkUpdate,
   isLibraryIndexingPhase,
   resolveEffectiveWorkingTab,
   shouldCollectLibraryScanSlideItem,
@@ -43,7 +51,8 @@ import { resolveUpdateInfo, shouldOpenUpdatePage } from './updatePolicy';
 import { classifyDroppedEntries, resolveMetadataDropPaths, resolveTaskDropMode } from './dropPolicy';
 import { settingsEffects } from './settingsPolicy';
 import { libraryReadingStorageScopeKey, pruneLibraryReadingStorage } from './libraryReadingStorage';
-import { fontVarsForConfig } from './fontPolicy';
+import { useAppAppearance } from './hooks/useAppAppearance';
+import { AppearanceControls } from './components/AppearanceControls';
 import { applyMotionPreference } from './motionPolicy.js';
 import { installBundledFontFaces } from './bundledFonts';
 import { trackTelemetry } from './telemetry.js';
@@ -52,6 +61,8 @@ import {
   reduceAudioMiniPlayerState,
 } from './audioMiniPlayerState';
 import './styles/App.css';
+import './styles/AppAppearance.css';
+import './styles/Workspace.css';
 
 function lazyTab(loader, exportName) {
   return React.memo(React.lazy(() => loader().then(module => ({
@@ -83,9 +94,21 @@ function isSameStatusState(left = {}, right = {}) {
 
 function App() {
   const [activeTab, setActiveTab] = useState('folder');
+    const [activeTool, setActiveTool] = useState(null);
+    const [dragSnapshot, setDragSnapshot] = useState(null);
+    const beginFileDrag = useCallback(entries => setDragSnapshot(taskDropSnapshot(entries)), []);
+    const endFileDrag = useCallback(() => setDragSnapshot(null), []);
+    const [panel, setPanel] = useState({ visible: true, width: 240 });
+    const [menu, setMenu] = useState(null);
+    const menuTrigger = useRef(null);
+    const openHelp = useCallback(() => setMenu('help'), []);
+    const navigationBlocked = useRef(false);
+    const pendingWorkingTab = useRef(null);
+    const lastControl = useRef(null);
   const [loadedTabs, setLoadedTabs] = useState(() => new Set(['folder']));
     const [readiveConnectionAttention, setReadiveConnectionAttention] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
+    const languageSaving = useRef(false);
     const [isLanguageSaving, setIsLanguageSaving] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('basic');
     const [settingsInitialFocus, setSettingsInitialFocus] = useState(null);
@@ -96,6 +119,8 @@ function App() {
   const [workingTab, setWorkingTab] = useState(null);
   const [toolbarStates, setToolbarStates] = useState({});
   const [statusStates, setStatusStates] = useState({});
+    const lastStatusEvents = useRef({});
+    const dropRequest = useRef(0);
   const [serverStatus, setServerStatus] = useState(null);
   const [audioMiniPlayerState, setAudioMiniPlayerState] = useState(null);
   const [fileDropHoverTab, setFileDropHoverTab] = useState(null);
@@ -141,7 +166,28 @@ function App() {
   );
   const isAppLocked = Boolean(effectiveWorkingTab);
   const isWorking = effectiveWorkingTab === activeTab;
-  const dropInteractionBlocked = isAppLocked || showSettings;
+    const dropInteractionBlocked = isAppLocked || showSettings || Boolean(menu);
+    const backgroundInert = dropInteractionBlocked ? '' : undefined;
+
+    React.useLayoutEffect(() => {
+        navigationBlocked.current = isAppLocked || showSettings;
+        if (isAppLocked || showSettings) {
+            setMenu(null);
+            setDragSnapshot(null);
+        }
+    }, [isAppLocked, showSettings]);
+
+    useEffect(() => {
+        const toggleMenu = event => {
+            if (!isMenuShortcut(event, navigator.platform, dropInteractionBlocked)) return;
+            if (document.querySelector('dialog[open], [aria-modal="true"]:not([aria-hidden="true"] [aria-modal], [hidden] [aria-modal]), .menu-surface, .ui-palette-menu')) return;
+            event.preventDefault();
+            menuTrigger.current?.focus();
+            setMenu('commands');
+        };
+        window.addEventListener('keydown', toggleMenu);
+        return () => window.removeEventListener('keydown', toggleMenu);
+    }, [dropInteractionBlocked]);
   const fileDropHoverEnabled = canAcceptGlobalDrop(activeTab, dropInteractionBlocked);
   const showFileDropHover = fileDropHoverTab === activeTab && fileDropHoverEnabled;
   const effectiveWorkingStatus = effectiveWorkingTab ? statusStates[effectiveWorkingTab] : null;
@@ -276,8 +322,10 @@ function App() {
 
   useEffect(() => {
     const handleStatusState = (event) => {
-      const { tabId, ...state } = event.detail || {};
-      if (!tabId) return;
+      const { tabId, sequence, ...state } = event.detail || {};
+      if (!TABS.some(tab => tab.id === tabId) || !acceptsWorkUpdate(lastStatusEvents.current[tabId], event.detail)) return;
+      lastStatusEvents.current[tabId] = event.detail;
+      navigationBlocked.current = Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
       setStatusStates(current => (
         isSameStatusState(current[tabId], state)
           ? current
@@ -300,6 +348,7 @@ function App() {
 
   useEffect(() => {
     const handleThumbnailReady = (event) => {
+      if (currentLibraryWork()) return;
       const thumbnail = event.detail || {};
       pushLockScanItem({
         src: thumbnail.src || '',
@@ -309,6 +358,9 @@ function App() {
     };
     window.addEventListener('bookmanager:folder-thumbnail-ready', handleThumbnailReady);
     const removeFolderFileReady = window.electronAPI?.onFolderFileReady?.(data => {
+      const owner = lastStatusEvents.current.folder;
+      if (!shouldUseLibraryScanSlide('folder', owner) || isLibraryIndexingPhase(owner)) return;
+      if (data?.requestId !== owner.requestId || (owner.requestId != null && data?.libraryPhase !== 'metadata')) return;
       const file = data?.file || {};
       pushLockScanItem({
         src: file.cover || '',
@@ -324,12 +376,14 @@ function App() {
 
   useEffect(() => {
     let isMounted = true;
-    const applyServerStatus = status => {
-      if (isMounted && status) setServerStatus(status);
-    };
-    window.electronAPI?.getServerStatus?.().then(applyServerStatus).catch(() => {});
+    let receivedServerEvent = false;
+    window.electronAPI?.getServerStatus?.().then(status => {
+        if (isMounted && !receivedServerEvent && status) setServerStatus(status);
+    }).catch(() => {});
     const cleanup = window.electronAPI?.onServerLog?.(data => {
-      if (data?.status) applyServerStatus(data.status);
+        if (!isMounted || !data?.status) return;
+        receivedServerEvent = true;
+        setServerStatus(data.status);
     });
     return () => {
       isMounted = false;
@@ -363,6 +417,7 @@ function App() {
   }, [setConfig]);
 
   const handleTabChange = useCallback((tabId, source = 'menu') => {
+    if (navigationBlocked.current) return;
     const tabIndex = TABS.findIndex(tab => tab.id === tabId);
     if (tabIndex < 0) return;
         setReadiveConnectionAttention(null);
@@ -371,9 +426,10 @@ function App() {
     scheduleLastTabSave(tabId, tabIndex, '마지막 탭 저장');
   }, [activeTab, scheduleLastTabSave]);
 
-  const handleTabDrop = useCallback((tabId, dataTransfer) => {
-    if (!canAcceptTabDrop(tabId, isAppLocked)) return;
-    const paths = droppedPathsFromDataTransfer(dataTransfer, tabId === 'tools' ? preserveFilenamePaths : normalizeDroppedPaths);
+  const handleTabDrop = useCallback((tabId, dataTransfer, snapshot) => {
+    setDragSnapshot(null);
+    if (navigationBlocked.current || !canAcceptTabDrop(tabId, dropInteractionBlocked)) return;
+    const paths = snapshot || droppedPathsFromDataTransfer(dataTransfer, tabId === 'tools' ? preserveFilenamePaths : normalizeDroppedPaths);
     if (paths.length === 0) return;
     handleTabChange(tabId, 'drop');
     dispatchTabAction(tabId, {
@@ -381,7 +437,7 @@ function App() {
       activeTab: tabId,
       paths,
     });
-  }, [dispatchTabAction, handleTabChange, isAppLocked]);
+  }, [dispatchTabAction, dropInteractionBlocked, handleTabChange]);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('bookmanager:active-tab-changed', {
@@ -394,7 +450,7 @@ function App() {
       const tabId = event.detail?.tabId;
       const paths = tabId === 'tools' ? preserveFilenamePaths(event.detail?.paths) : normalizeDroppedPaths(event.detail?.paths);
       const tabIndex = TABS.findIndex(tab => tab.id === tabId);
-      if (tabIndex < 0 || isAppLocked) return;
+      if (tabIndex < 0 || navigationBlocked.current || dropInteractionBlocked) return;
             setReadiveConnectionAttention(tabId === 'sharing' && event.detail?.focus === 'readive-connection' ? {} : null);
       setActiveTab(tabId);
             if (tabId !== activeTab) trackTelemetry('menu_opened', { menu: tabId, source: 'navigation' });
@@ -412,15 +468,16 @@ function App() {
     };
     window.addEventListener('bookmanager:navigate', handleNavigate);
     return () => window.removeEventListener('bookmanager:navigate', handleNavigate);
-  }, [activeTab, dispatchTabAction, isAppLocked, scheduleLastTabSave]);
+  }, [activeTab, dispatchTabAction, dropInteractionBlocked, scheduleLastTabSave]);
 
   const openSettings = useCallback((tab = 'basic', source = 'menu', focus = null) => {
+    if (isAppLocked || languageSaving.current) return;
     setSettingsInitialTab(tab);
         setSettingsInitialFocus(tab === 'folder' && focus === 'library-setup' ? focus : null);
     setSettingsNavigationRequest(current => current + 1);
     setShowSettings(true);
         if (!showSettings) trackTelemetry('menu_opened', { menu: 'settings', source });
-  }, [showSettings]);
+  }, [isAppLocked, showSettings]);
 
   const handleSettings = useCallback(() => {
     openSettings('basic');
@@ -459,7 +516,11 @@ function App() {
     const handleWorkingState = (event) => {
       const tabId = event.detail?.tabId;
       const nextWorking = Boolean(event.detail?.isWorking);
-      setWorkingTab(current => nextWorking ? tabId : current === tabId ? null : current);
+      if (!TABS.some(tab => tab.id === tabId)) return;
+      if (nextWorking) pendingWorkingTab.current = tabId;
+      else if (pendingWorkingTab.current === tabId) pendingWorkingTab.current = null;
+      navigationBlocked.current = Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
+      setWorkingTab(pendingWorkingTab.current);
     };
     window.addEventListener('bookmanager:working-state', handleWorkingState);
     return () => window.removeEventListener('bookmanager:working-state', handleWorkingState);
@@ -472,6 +533,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    dropRequest.current += 1;
     resetFileDropHover();
   }, [activeTab, dropInteractionBlocked, resetFileDropHover]);
 
@@ -511,7 +573,10 @@ function App() {
     event.preventDefault();
     resetFileDropHover();
     if (document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop')) return;
-    if (!canAcceptGlobalDrop(activeTab, dropInteractionBlocked)) return;
+    if (navigationBlocked.current || !canAcceptGlobalDrop(activeTab, dropInteractionBlocked)) return;
+    const request = ++dropRequest.current;
+    const stale = () => request !== dropRequest.current || navigationBlocked.current
+        || Boolean(document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop, .ui-command-layer, .workspace-lock, .result-log-overlay'));
         const dropMode = resolveTaskDropMode(activeTab, event.clientY, fileDropAreaRef.current?.getBoundingClientRect());
       const paths = normalizeDroppedPaths(
       droppedPathsFromDataTransfer(event.dataTransfer),
@@ -522,6 +587,7 @@ function App() {
       ...(await window.electronAPI?.stat?.(droppedPath)),
     })));
     if (document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop')) return;
+    if (stale()) return;
     const classified = classifyDroppedEntries(entries, {
       includeDocuments: activeTab === 'metadata',
       includeViewerFiles: activeTab === 'folder',
@@ -534,6 +600,7 @@ function App() {
         language,
       });
     }
+    if (stale()) return;
     let acceptedPaths = [...classified.files, ...classified.folders];
     if (activeTab === 'metadata' && classified.files.length > 0) {
       const choice = await window.electronAPI?.chooseMetadataDrop?.({
@@ -541,6 +608,7 @@ function App() {
         message: t('msg_drop_folders_desc'),
         language,
       });
+      if (stale()) return;
       acceptedPaths = resolveMetadataDropPaths(classified, choice);
     }
     if (acceptedPaths.length === 0) return;
@@ -603,7 +671,7 @@ function App() {
             const folders = savedConfig.dup_check_folders || updatedConfig.dup_check_folders || [];
             if (folders.length > 0) {
                 try {
-                    Promise.resolve(window.electronAPI?.updateFolderIndex?.(folders, {
+                    Promise.resolve(updateFolderIndex(window.electronAPI, folders, {
                         priorityFolder: savedConfig.last_selected_library || updatedConfig.last_selected_library,
                         optimizeMetadata: true,
                         forceMetadata: false,
@@ -642,22 +710,52 @@ function App() {
   }, [changeLanguage]);
 
     const handleQuickLanguageChange = async nextLanguage => {
-        if (isLanguageSaving || nextLanguage === language || !supportedLanguages.includes(nextLanguage)) return;
+        if (languageSaving.current || nextLanguage === language || !supportedLanguages.includes(nextLanguage)) return;
+        languageSaving.current = true;
         setIsLanguageSaving(true);
         try {
             await setConfig({ language: nextLanguage, lang: nextLanguage });
         } catch (error) {
             showToast({ key: 'config_save_failed', values: { msg: error?.message || String(error) } });
         } finally {
+            languageSaving.current = false;
             setIsLanguageSaving(false);
         }
     };
+
+    const chooseCommand = ({ type, target }) => {
+        if (navigationBlocked.current) return;
+        if (type === 'help' && target === 'keyboard') {
+            setMenu('keyboard');
+            return;
+        }
+        setMenu(null);
+        if (type === 'setting') openSettings(target);
+        if (type === 'tab') handleTabChange(target);
+        if (type === 'shelf') {
+            handleTabChange('folder');
+            dispatchTabAction('folder', { action: 'open-shelf', activeTab: 'folder', shelf: target });
+        }
+        if (type === 'tool') {
+            handleTabChange('tools');
+            dispatchTabAction('tools', { action: 'open-tool', activeTab: 'tools', toolId: target });
+        }
+        if (type === 'help') window.electronAPI?.openExternal?.(target === 'manual' ? MANUAL_URL : DISCORD_URL);
+    };
+    const cancelWork = () => {
+        if (effectiveWorkingTab === 'folder' && currentLibraryWork()) {
+            return stopLibraryWork(window.electronAPI);
+        }
+        dispatchTabAction(effectiveWorkingTab, { activeTab: effectiveWorkingTab, action: 'cancel-current' });
+    };
+    const panelLabel = t(panel.visible ? 'workspace.hideSidebar' : 'workspace.showSidebar');
+    const menuShortcut = formatPrimaryShortcut('K', navigator.platform);
 
   const translatedTabs = TABS.map(tab => ({
     ...tab,
     label: t(tab.labelKey),
   }));
-  const appStyle = useMemo(() => fontVarsForConfig(config || {}), [config?.font_family, config?.font_scale]);
+    const appearance = useAppAppearance(config, setConfig, showToast, language);
   const activeToolbarState = toolbarStates[activeTab] || {
     totalCount: 0,
     checkedCount: 0,
@@ -693,14 +791,7 @@ function App() {
   const serverTooltip = runningServers
     .map(type => `${type}: ${serverStatus?.[type]?.url || ''}`)
     .join('\n');
-  const canStopAnalysis = activeStatus.phase === 'analyzing' && activeStatus.canCancel === true;
-  const showRunButton = activeTab === 'organizer'
-    || activeTab === 'renamer'
-    || canStopAnalysis
-    || ((activeTab === 'folder' || activeStatus.canCancel === true)
-        && ['executing', 'cancelling'].includes(activeStatus.phase));
-  const isExecuting = activeStatus.phase === 'executing' || canStopAnalysis;
-  const isCancelling = activeStatus.phase === 'cancelling';
+    const showRunButton = !isAppLocked && (activeTab === 'organizer' || activeTab === 'renamer');
   const showProgress = lockStatus.phase !== 'idle';
   const handleVersionClick = useCallback(async () => {
     if (updateInfo.available) {
@@ -771,91 +862,94 @@ function App() {
   return (
     <div
       className={`app-container ${language}`}
-      style={appStyle}
+      style={{ '--workspace-panel': panel.width + 'px' }}
+      data-suspended={dropInteractionBlocked ? '' : undefined}
+      onFocusCapture={event => {
+          if (isAppLocked) return;
+          lastControl.current = {
+              target: event.target,
+              library: event.target.closest('.library-list-item')?.querySelector('.library-list-main'),
+          };
+      }}
       onDragEnter={handleGlobalDragEnter}
       onDragLeave={handleGlobalDragLeave}
       onDragOver={handleGlobalDragOver}
       onDrop={handleGlobalDrop}
       onDragEnd={resetFileDropHover}
+      onDropCapture={event => {
+          if (!event.target.closest('.workspace-fan')) endFileDrag();
+      }}
     >
-      <div className="top-menu-bar">
-        <div className="top-menu-left">
-          <button className="top-btn" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-folder')}><FaIcon name="folder-plus" />{t('add_folder')}</button>
-          <button className="top-btn" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-file')}><FaIcon name="file-circle-plus" />{t('add_file')}</button>
-          <button className="top-btn top-btn-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0} onClick={() => dispatchAppAction('remove-selected')}><FaIcon name="minusCircle" />{t('remove_sel')}</button>
-          <button className="top-btn top-btn-danger" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('clear-all')}><FaIcon name="folderMinus" />{t('clear_all')}</button>
-          <button className="top-btn" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('toggle-all')}><FaIcon name={activeToolbarState.allChecked ? 'checkSquare' : 'square'} />{t('toggle_all')}</button>
-        </div>
-        <div className="top-menu-right">
-          <button
-            className={`top-btn top-btn-version ${updateInfo.available ? 'update-available' : ''}`}
-            disabled={isAppLocked || isUpdating}
-            onClick={handleVersionClick}
-          >
-            {updateInfo.available && <FaIcon name="gift" />}
-            {isUpdating
-              ? t('msg_update_downloading')
-              : updateInfo.available
-              ? t('msg_update_available', [appVersion || '-', updateInfo.latestVersion])
-              : `Version ${appVersion || '-'}`}
-          </button>
-          <button
-            className="top-btn"
-            title="Discord"
-            aria-label={t('btn_issue')}
-            onClick={() => window.electronAPI?.openExternal?.(DISCORD_URL)}
-          >
-            <FaIcon name="discord" />
-            {t('btn_issue')}
-          </button>
-          <button className="top-btn" onClick={() => window.electronAPI?.openExternal?.(MANUAL_URL)}><FaIcon name="bookOpen" />{t('btn_manual')}</button>
-            <label
-                className="top-btn top-btn-icon top-language-switcher"
-                title={`${t('lang_lbl')} ${LANGUAGE_NAMES[language]}`}
-            >
-                <FaIcon name="language" />
-                <select
-                    aria-label={t('lang_lbl')}
-                    aria-busy={isLanguageSaving}
-                    value={language}
-                    disabled={!config || isAppLocked || showSettings || isLanguageSaving}
-                    onChange={event => handleQuickLanguageChange(event.target.value)}
-                >
-                    {supportedLanguages.map(value => (
-                        <option key={value} value={value} lang={value}>{LANGUAGE_NAMES[value]}</option>
-                    ))}
-                </select>
-            </label>
-          <button
-            className="top-btn top-btn-icon top-btn-settings"
-            title={t('settings_btn')}
-            aria-label={t('settings_btn')}
-            disabled={isAppLocked || isLanguageSaving}
-            onClick={handleSettings}
-          >
-            <FaIcon name="gear" />
-          </button>
-        </div>
-      </div>
-      
-      <div className="tab-bar-row">
-        <TabBar
-          tabs={translatedTabs}
-          activeTab={activeTab}
-          onTabChange={handleTabChange}
-          onTabDrop={handleTabDrop}
-          disabled={isAppLocked}
-          releaseNotice={releaseUpdates.unread[0]}
-          t={t}
-        />
-        <AppSupportActions t={t} showToast={showToast} />
-      </div>
-      
-      <div className="app-content" ref={fileDropAreaRef}>
+        <header className="workspace-header" inert={backgroundInert}>
+            <div className="workspace-brand">
+                <button className="workspace-home" aria-label={'BookManager · ' + t('workspace.dashboard')}
+                    onClick={() => chooseCommand({ type: 'shelf', target: 'dashboard' })}>
+                    <svg width="26" height="26" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">
+                        <path d="M2 6.3c6.7-.2 11.1 1.2 14.7 5.1v20.2c-4.2-3.6-8.4-4.9-14.7-4.8z" />
+                        <path d="M19.3 11.4C23 7.5 28 6 34 6.3v20.5c-6-.1-10.6 1.3-14.7 4.8Z" opacity=".54" />
+                        <path d="M19.3 11.4C21.6 7.3 25 4.5 29.1 3v20.4c-3.7 1.9-7.5 4.3-9.8 8.2Z" />
+                    </svg>
+                    <span>BookManager</span>
+                </button>
+                {activeTab === 'folder' && (
+                    <button className="ui-icon-button" aria-label={panelLabel} data-tooltip={panelLabel}
+                        aria-expanded={panel.visible} onClick={() => dispatchAppAction('toggle-navigation')}>
+                        <UiIcon name={panel.visible ? 'PanelLeftClose' : 'PanelLeftOpen'} />
+                    </button>
+                )}
+            </div>
+            <TabBar tabs={translatedTabs} activeTab={activeTab} onTabChange={handleTabChange}
+                onTabDrop={handleTabDrop} disabled={dropInteractionBlocked}
+                releaseNotice={releaseUpdates.unread[0]} t={t}
+                epubActive={activeTab === 'tools' && activeTool === 'epub-editor'}
+                onEpub={() => chooseCommand({ type: 'tool', target: 'epub-editor' })} />
+            <div className="workspace-utilities">
+                <button ref={menuTrigger} className="ui-button is-tonal workspace-menu-button"
+                    onClick={() => setMenu('commands')} aria-haspopup="dialog" aria-label={t('workspace.menu')}
+                    data-tooltip={t('workspace.search') + ' · ' + menuShortcut}>
+                    <UiIcon name="Grid2X2" size={14} /><span>{t('workspace.menu')}</span>
+                </button>
+                {activeTab === 'folder' && (
+                    <button className="ui-icon-button" data-tooltip={t('workspace.refresh') + ' · F5'}
+                        aria-label={t('workspace.refresh')} onClick={() => dispatchAppAction('refresh-navigation')}>
+                        <UiIcon name="RefreshCw" />
+                    </button>
+                )}
+                <AppearanceControls appearance={appearance} disabled={!config || dropInteractionBlocked} t={t} />
+                <button className="ui-icon-button" data-tooltip={t('workspace.keyboard')}
+                    aria-label={t('workspace.keyboard')} aria-haspopup="dialog" onClick={() => setMenu('keyboard')}>
+                    <UiIcon name="Keyboard" />
+                </button>
+                <button className="ui-icon-button top-btn-settings" data-tooltip={t('settings_btn')}
+                    aria-label={t('settings_btn')} disabled={isAppLocked || isLanguageSaving} onClick={handleSettings}>
+                    <UiIcon name="Settings" />
+                </button>
+            </div>
+        </header>
+        {(JOB_TABS.includes(activeTab) || activeToolbarState.fileActionsEnabled) && (
+            <div className="workspace-toolbar" role="group" aria-label={t('workspace.actions')} inert={backgroundInert}>
+                <button className="ui-button" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-folder')}>
+                    <UiIcon name="FolderPlus" />{t('add_folder')}
+                </button>
+                <button className="ui-button" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-file')}>
+                    <UiIcon name="FilePlus2" />{t('add_file')}
+                </button>
+                <button className="ui-button is-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0} onClick={() => dispatchAppAction('remove-selected')}>
+                    <UiIcon name="Minus" />{t('remove_sel')}
+                </button>
+                <button className="ui-button is-danger" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('clear-all')}>
+                    <UiIcon name="FolderX" />{t('clear_all')}
+                </button>
+                <button className="ui-button" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('toggle-all')}>
+                    <UiIcon name={activeToolbarState.allChecked ? 'SquareCheck' : 'Square'} />{t('toggle_all')}
+                </button>
+            </div>
+        )}
+      <div className="app-content" ref={fileDropAreaRef} inert={menu || showSettings ? '' : undefined}>
         <div className={`app-tab-panel ${activeTab === 'folder' && isWorking ? 'is-working' : ''}`} hidden={activeTab !== 'folder'}>
           {loadedTabs.has('folder') && (
             <React.Suspense fallback={<TabLoading t={t} />}>
-              <MemoFolderTab config={config} saveConfig={setConfig} t={t} showToast={showToast} />
+              <MemoFolderTab active={activeTab === 'folder' && !dropInteractionBlocked} config={config} saveConfig={setConfig} t={t} showToast={showToast} onPanelChange={setPanel} onHelp={openHelp} onBeginFileDrag={beginFileDrag} />
             </React.Suspense>
           )}
         </div>
@@ -883,7 +977,7 @@ function App() {
         <div className={`app-tab-panel ${activeTab === 'tools' && isWorking ? 'is-working' : ''}`} hidden={activeTab !== 'tools'}>
           {loadedTabs.has('tools') && (
             <React.Suspense fallback={<TabLoading t={t} />}>
-              <MemoToolsTab config={config} saveConfig={setConfig} t={t} onOpenTab={handleTabChange} showToast={showToast} />
+              <MemoToolsTab config={config} saveConfig={setConfig} t={t} onOpenTab={handleTabChange} showToast={showToast} onToolChange={setActiveTool} />
             </React.Suspense>
           )}
         </div>
@@ -904,24 +998,31 @@ function App() {
           )}
         </div>
         {showFileDropHover && <FileDropHoverOverlay opensViewer={activeTab === 'folder'} dropMode={fileDropMode} t={t} />}
-        <AppLockOverlay
-          isAppLocked={isAppLocked}
-          useLibraryScanSlide={useLibraryScanSlide}
-          lockIsLibraryIndexing={lockIsLibraryIndexing}
-          lockThumbnailItems={lockThumbnailItems}
-          lockAriaLabel={lockAriaLabel}
-          lockCurrentItem={lockCurrentItem}
-          lockCurrentItemName={lockCurrentItemName}
-          lockMessage={lockMessage}
-        />
       </div>
 
-      <div className="app-bottom-bar">
+        {isAppLocked && (
+            <WorkspaceLock tab={effectiveWorkingTab} status={lockStatus} t={t} returnFocus={lastControl.current}
+                onCancel={cancelWork}>
+                <AppLockOverlay
+                    isAppLocked={isAppLocked}
+                    useLibraryScanSlide={useLibraryScanSlide}
+                    lockIsLibraryIndexing={lockIsLibraryIndexing}
+                    lockThumbnailItems={lockThumbnailItems}
+                    lockAriaLabel={lockAriaLabel}
+                    lockCurrentItem={lockCurrentItem}
+                    lockCurrentItemName={lockCurrentItemName}
+                    lockMessage={lockMessage}
+                />
+            </WorkspaceLock>
+        )}
+
+      <div className="app-bottom-bar" inert={menu || showSettings ? '' : undefined}>
         <div className="app-status-area">
           {runningServers.length > 0 && (
             <>
-                <span className="app-server-status" title={serverTooltip}>
+                <span className="app-server-status" tabIndex={0} role="img" aria-label={serverTooltip} data-tooltip={serverTooltip}>
                     <FaIcon name="towerBroadcast" size={14} />
+                    <span>{runningServers.join(' · ')}</span>
                 </span>
                 <span aria-hidden="true">·</span>
             </>
@@ -936,6 +1037,9 @@ function App() {
                 </svg>
             )}
           </span>
+          {!isAppLocked && activeTab === 'folder' && panel.dashboardStatus && (
+              <span className="app-status-message">{panel.dashboardStatus}</span>
+          )}
           {lockStatusMessage && lockStatusMessage !== standbyLabel && (
             <span className="app-status-message">{lockStatusMessage}</span>
           )}
@@ -945,14 +1049,57 @@ function App() {
             </div>
           )}
         </div>
+        <div className="workspace-support" inert={backgroundInert}>
+              <button
+                className={`top-btn top-btn-version ${updateInfo.available ? 'update-available' : ''}`}
+                disabled={isAppLocked || isUpdating}
+                onClick={handleVersionClick}
+              >
+                {updateInfo.available && <FaIcon name="gift" />}
+                {isUpdating
+                  ? t('msg_update_downloading')
+                  : updateInfo.available
+                  ? t('msg_update_available', [appVersion || '-', updateInfo.latestVersion])
+                  : `Version ${appVersion || '-'}`}
+              </button>
+              <button
+                className="top-btn"
+                data-tooltip={t('btn_issue') + ' · Discord'}
+                aria-label={t('btn_issue')}
+                onClick={() => window.electronAPI?.openExternal?.(DISCORD_URL)}
+              >
+                <FaIcon name="discord" />
+                <span>{t('btn_issue')}</span>
+              </button>
+              <button className="top-btn" aria-label={t('btn_manual')} data-tooltip={t('btn_manual')} onClick={() => window.electronAPI?.openExternal?.(MANUAL_URL)}><UiIcon name="BookOpen" size={15} /><span>{t('btn_manual')}</span></button>
+                <label
+                    className="top-btn top-btn-icon top-language-switcher"
+                    title={`${t('lang_lbl')} ${LANGUAGE_NAMES[language]}`}
+                >
+                    <UiIcon name="Languages" size={15} />
+                    <span>{LANGUAGE_NAMES[language]}</span>
+                    <select
+                        aria-label={t('lang_lbl')}
+                        aria-busy={isLanguageSaving}
+                        value={language}
+                        disabled={!config || isAppLocked || showSettings || isLanguageSaving}
+                        onChange={event => handleQuickLanguageChange(event.target.value)}
+                    >
+                        {supportedLanguages.map(value => (
+                            <option key={value} value={value} lang={value}>{LANGUAGE_NAMES[value]}</option>
+                        ))}
+                    </select>
+                </label>
+            {menu !== 'help' && <AppSupportActions t={t} showToast={showToast} />}
+        </div>
         {showRunButton && (
           <button
-            className={`app-run-button ${isExecuting || isCancelling ? 'cancel' : ''}`}
-            disabled={isCancelling || (!isExecuting && (isAppLocked || !activeStatus.canRun))}
-            onClick={() => dispatchAppAction(isExecuting ? 'cancel-current' : 'run-current')}
+            className="app-run-button"
+            disabled={!activeStatus.canRun}
+            onClick={() => dispatchAppAction('run-current')}
           >
-            <FaIcon name={isExecuting || isCancelling ? 'stopCircle' : 'rocket'} size={16} />
-            {isCancelling ? t('cancel_wait') : isExecuting ? t('cancel_btn') : t('run_btn')}
+            <FaIcon name="rocket" size={16} />
+            {t('run_btn')}
           </button>
         )}
         {audioMiniPlayerState && (
@@ -964,6 +1111,12 @@ function App() {
         )}
       </div>
 
+        {dragSnapshot?.count > 0 && !dropInteractionBlocked && (
+            <TaskDropFan snapshot={dragSnapshot} tabs={translatedTabs} onDrop={handleTabDrop} onClose={endFileDrag} t={t} />
+        )}
+      {menu && !isAppLocked && !showSettings && (
+          <WorkspaceMenu key={menu} kind={menu} t={t} showToast={showToast} onChoose={chooseCommand} onClose={() => setMenu(null)} />
+      )}
       {showSettings && (
         <SettingsModal 
           config={config} 

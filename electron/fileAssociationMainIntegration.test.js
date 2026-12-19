@@ -43,7 +43,7 @@ test('queued files open as soon as the viewer infrastructure is ready', () => {
     assert.match(mainSource, /if \(isDrainingOpenFiles \|\| !viewerController \|\| !configManager\) return/);
     assert.doesNotMatch(mainSource, /isDrainingOpenFiles \|\| !mainWindowReady/);
     assert.match(mainSource, /createMainWindow\(config\);\s*void drainPendingOpenFiles\(\)/);
-    assert.match(mainSource, /showMainWindowInactiveForInitialFile[\s\S]*mainWindow\.showInactive\(\)/);
+    assert.match(mainSource, /const showInactive = showMainWindowInactiveForInitialFile;[\s\S]*?if \(showInactive && [^)]*\) \{\s*readyWindow\.showInactive\(\);/);
     assert.match(mainSource, /process\.env\.PORTABLE_EXECUTABLE_FILE/);
     assert.match(mainSource, /resolveMacApplicationPath\(app\.getPath\('exe'\)\)/);
 });

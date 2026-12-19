@@ -141,7 +141,7 @@ test('뷰어 닫기와 메인 창 종료는 audio 확인 흐름 또는 강제 �
     assert.match(mainSource, /mainWindow\.on\('closed',[\s\S]*?viewerController\?\.closeAllWindows\?\.\(\{ force: true \}\)/);
     assert.match(mainSource, /app\.on\('before-quit',[\s\S]*?event\.preventDefault\(\)[\s\S]*?appQuitRequested = true[\s\S]*?mainWindow\.close\(\)/);
     assert.match(mainSource, /!shouldProceedWithExit\(result\.response\)[\s\S]*?appQuitRequested = false/);
-    assert.match(mainSource, /configManager\?\.updateConfig[\s\S]*?viewerController\?\.prepareForAppQuit\?\.\(\)[\s\S]*?allowWindowClose = true/);
+    assert.match(mainSource, /configManager\?\.updateConfig[\s\S]*?allowWindowClose = true[\s\S]*?mainWindow\.on\('closed',[\s\S]*?viewerController\?\.prepareForAppQuit\?\.\(\)/);
     assert.match(mainSource, /if \(allowAppQuit\) return;[\s\S]*?allowAppQuit = true[\s\S]*?app\.quit\(\)/);
 });
 

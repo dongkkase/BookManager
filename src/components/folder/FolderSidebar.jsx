@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
 import MenuSurface from '../MenuSurface';
 import {
   ancestorPathsBetween,
@@ -690,7 +691,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                       }}
                       onContextMenu={(event) => onLibraryContextMenu?.(event, lib)}
                     >
-                      <div className="library-list-main" title={`${lib}\n${libraryMetaText}`}>
+                      <button type="button" className="library-list-main" title={`${lib}\n${libraryMetaText}`}>
                         <span className="library-list-name" title={item.name}>{item.name}</span>
                         {showStatus && <span className={`library-scan-status ${status}`} title={libraryMetaText}>
                             {libraryDisplayFields.folders && <span className="library-scan-count">
@@ -703,7 +704,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                             </span>}
                             {libraryDisplayFields.updatedAt && <span className="library-scan-time">{libraryScanStatusText(t, scanState)}</span>}
                         </span>}
-                      </div>
+                      </button>
                       <div className="library-list-actions">
                         {showSyncButton && (
                           <button
@@ -782,7 +783,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                     aria-current={readingListSelected === 'dashboard' ? 'page' : undefined}
                 >
                     <span className="recent-reading-list-main">
-                        <FaIcon name="house" size={12} />
+                        <UiIcon name="LayoutDashboard" size={15} />
                         <span>{t('reading_lists.dashboard')}</span>
                     </span>
                 </button>
@@ -801,7 +802,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                             aria-busy={isCheckingMissing}
                         >
                             <span className="recent-reading-list-main">
-                                <FaIcon name="search" size={12} />
+                                <UiIcon name="Search" size={15} />
                                 <span>{isCheckingMissing ? t('msg_analyzing') : t(labelKey)}</span>
                             </span>
                             {!isCheckingMissing && missingCount > 0 && (
@@ -813,14 +814,14 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                         </button>
                     </li>;
                     const [icon, count] = {
-                        favorites: ['star', favorites.length],
-                        collections: ['layers', collectionCount],
-                        'recent-reading': ['clock', recentReadingCount],
-                        'recent-added': ['calendar', recentAddedCount],
-                        'recent-updated': ['rotateRight', recentUpdatedCount],
-                        wishlist: ['bookmark', wishlistCount],
-                        authors: ['users', authorCount],
-                        annotations: ['pen', annotationCount],
+                        favorites: ['FolderHeart', favorites.length],
+                        collections: ['Layers', collectionCount],
+                        'recent-reading': ['Clock3', recentReadingCount],
+                        'recent-added': ['History', recentAddedCount],
+                        'recent-updated': ['RefreshCw', recentUpdatedCount],
+                        wishlist: ['Bookmark', wishlistCount],
+                        authors: ['Users', authorCount],
+                        annotations: ['TextQuote', annotationCount],
                     }[kind];
                     const selected = kind === 'recent-reading' ? recentReadingSelected
                         : readingListSelected === kind || (kind === 'collections' && readingListSelected === 'collection');
@@ -838,7 +839,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                             aria-current={selected ? 'page' : undefined}
                         >
                             <span className="recent-reading-list-main">
-                                <FaIcon name={icon} size={12} />
+                                <UiIcon name={icon} size={15} />
                                 <span>{t(labelKey)}</span>
                             </span>
                             <span className="recent-reading-count" aria-label={t(kind === 'recent-reading' ? 'folder.recent.count' : 'reading_lists.count', [count])}>
@@ -874,10 +875,10 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
         <span className="nav-header-title">{t('folder.sidebar.folders')}</span>
         <div className="folder-sidebar-header-actions">
           {[
-            ['desktop', 'folder_desktop', 'desktop'],
-            ['documents', 'folder_docs', 'fileLines'],
-            ['downloads', 'folder_downloads', 'download'],
-            ['home', 'folder_home', 'house'],
+            ['desktop', 'folder_desktop', 'Monitor'],
+            ['documents', 'folder_docs', 'FileText'],
+            ['downloads', 'folder_downloads', 'Download'],
+            ['home', 'folder_home', 'House'],
           ].map(([pathKey, labelKey, icon]) => {
             const label = tooltipText(t(labelKey));
             return (
@@ -897,7 +898,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                   });
                 }}
               >
-                <FaIcon name={icon} size={12} />
+                <UiIcon name={icon} size={15} />
               </button>
             );
           })}

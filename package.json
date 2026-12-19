@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node electron/runNodeTests.cjs",
+    "test:desktop": "node scripts/checkDesktop.cjs",
     "build": "vite build",
     "postinstall": "electron-builder install-app-deps",
     "postbuild": "node electron/runElectronBuilder.cjs --prepare-default-win-code-sign-cache",

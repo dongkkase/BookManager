@@ -10,7 +10,7 @@ import { MetadataSearchSettingsDialog } from '../components/metadata/MetadataSea
 import { TagInput, splitTagValues, joinTagValues } from '../components/metadata/MetadataTagInput';
 import { ResultLogDialog } from '../components/ResultLogDialog';
 import { createToolbarState, emitToolbarState } from '../toolbarState';
-import { emitStatusState } from '../statusState';
+import { beginPathAnalysis, emitStatusState } from '../statusState';
 import {
     adjacentSelectionAfterRemoval,
     applyBatchMetadataFields,
@@ -680,6 +680,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       progress,
       phase: taskPhase,
       canRun: false,
+      canCancel: false,
     });
   }, [progress, statusMessage, taskPhase]);
 
@@ -795,18 +796,21 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     setBatchMetadata(prev => ({ ...prev, [field]: value }));
   };
 
-  const analyzePaths = useCallback(async (paths) => {
+  const analyzePaths = useCallback(async (paths, clearBeforeAnalysis) => {
     const cleanPaths = [...new Set((paths || []).filter(Boolean))];
     if (cleanPaths.length === 0) return;
 
-    setIsWorking(true);
-    setTaskPhase('analyzing');
-    setProgress(0);
-    setLastResult(null);
-    setStatusMessage(t('t3_msg_analyzing'));
-    coverLoadRequestsRef.current.clear();
-
+    const finishAnalysis = beginPathAnalysis('metadata', t('t3_msg_analyzing'));
+    if (!finishAnalysis) return;
     try {
+        clearBeforeAnalysis?.();
+        setIsWorking(true);
+        setTaskPhase('analyzing');
+        setProgress(0);
+        setLastResult(null);
+        setStatusMessage(t('t3_msg_analyzing'));
+        coverLoadRequestsRef.current.clear();
+
       const result = await window.electronAPI.analyzeMetadata(cleanPaths, {
         lang: config?.language || config?.lang || 'ko',
         languageISO: defaultLanguageISO,
@@ -859,6 +863,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       setProgress(100);
       setIsWorking(false);
       setTaskPhase('idle');
+      finishAnalysis();
     }
   }, [config?.language, config?.lang, defaultLanguageISO, rememberSeriesGroupOptions, t]);
 
@@ -1946,6 +1951,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleDelete = async (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (event.key !== 'Delete' || apiSearch.open || isWorking || isMetadataTextInput(event.target)) return;
       if (!selectedFileId && !selectedGroup) return;
@@ -1983,6 +1989,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleMetadataTreeKeyDown = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const treeIsActive = isMetadataTreeTarget(event.target) || metadataTreeKeyboardActiveRef.current;
@@ -2049,8 +2056,8 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       else if (action === 'drop-paths' || action === 'load-paths') {
             const paths = event.detail?.paths;
             if (!paths?.length) return;
-            if (action === 'drop-paths' && event.detail?.dropMode === 'replace') handleClear();
-            analyzePaths(paths);
+            const replace = action === 'drop-paths' && event.detail?.dropMode === 'replace';
+            analyzePaths(paths, replace ? handleClear : undefined);
         }
       else if (action === 'remove-selected') handleRemoveChecked();
       else if (action === 'clear-all') handleClear();
@@ -2064,6 +2071,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleShortcut = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (apiSearch.open || event.defaultPrevented || event.repeat) return;
       const code = shortcutCode(event);

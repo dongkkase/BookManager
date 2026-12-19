@@ -3,8 +3,8 @@
 .ee-divider-dialog .ee-divider-card:hover { border-color: #789d87; }
 .ee-divider-dialog .ee-divider-card.is-selected { border-color: #9bc7ab; background: #789d8720; box-shadow: inset 0 0 0 1px #9bc7ab; }
 .ee-divider-dialog .ee-divider-card:focus-visible { outline: 2px solid #b6ddc4; outline-offset: 2px; }
-.ee-divider-preview { display: flex; align-items: center; justify-content: center; height: 44px; min-width: 0; padding: 0 5px; font-size: 18px; }
+.ee-divider-preview { display: flex; align-items: center; justify-content: center; height: 44px; min-width: 0; padding: 0 5px; font-size: var(--font-xl); }
 .ee-divider-dialog .ee-divider-preview .bm-divider { margin: 0 auto; }
-.ee-divider-name { font-size: 12px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
+.ee-divider-name { font-size: var(--font-sm); line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
 .ee-divider-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .ee-paper .tiptap .bm-divider.ProseMirror-selectednode { outline: 2px solid var(--book-accent, #58705b); outline-offset: 6px; }

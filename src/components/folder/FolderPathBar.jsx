@@ -72,7 +72,8 @@ export function FolderPathBar({
     };
 
     const handleInputKeyDown = event => {
-        if (virtualLocation) return;
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (virtualLocation && event.key !== 'Escape') return;
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             onOpenChange(true);
@@ -105,7 +106,7 @@ export function FolderPathBar({
                 className="folder-goto-path-navigation"
                 onFocus={() => {
                     setActiveIndex(-1);
-                    onOpenChange(false);
+                    if (!virtualLocation) onOpenChange(false);
                 }}
             >
                 <button
@@ -254,7 +255,7 @@ export function FolderPathBar({
                 onClick={onRefresh}
                 onFocus={() => {
                     setActiveIndex(-1);
-                    onOpenChange(false);
+                    if (!virtualLocation) onOpenChange(false);
                 }}
             >
                 <FaIcon name="rotateRight" size={12} />

@@ -291,3 +291,38 @@ test('PC가 저장한 동일한 위치의 DB 응답은 기존 TXT/EPUB 페이지
         assert.equal(readViewerFileStatus(file, storage).hasReadingProgress, false);
     }
 });
+
+test('한글 파일 연결과 카탈로그의 조합이 다를 때 대시보드와 목록이 같은 최신 위치를 쓴다', () => {
+    const path = '/서재/별의 항해자.txt';
+    for (const prefix of ['bookmanager-viewer-state:', 'bookmanager-viewer-external-state:']) {
+        for (const order of [['NFC', 'NFD'], ['NFD', 'NFC']]) {
+            const storage = new MemoryStorage(Object.fromEntries(order.map(form => [
+                prefix + path.normalize(form),
+                JSON.stringify(form === 'NFC' ? { pageIndex: 1, updatedAt: 2000 } : { pageIndex: 0, updatedAt: 1000 }),
+            ])));
+            const file = { path: path.normalize('NFD'), page_count: 18 };
+            const single = readViewerFileStatus(file, storage, 'MacIntel');
+            assert.equal(single.pageIndex, 1);
+            assert.equal(single.percent, 11);
+            assert.deepEqual(createViewerStatusReader(storage, 'MacIntel')(file), single);
+            assert.equal(createViewerStatusReader(storage, 'Win32')(file).pageIndex, 0);
+            assert.equal(readViewerFileStatus(file, storage, 'Linux').pageIndex, 0);
+        }
+    }
+});
+
+test('이어서 읽기와 목록은 TXT·EPUB의 마지막 실제 페이지 수로 진행률을 계산한다', () => {
+    for (const ext of ['txt', 'epub', 'pdf', 'cbz']) {
+        const path = '/서재/별의 항해자.' + ext;
+        const file = { path, pages: 100 };
+        const storage = new MemoryStorage({
+            ['bookmanager-viewer-state:' + path]: JSON.stringify({ pageIndex: 1, pageCount: 18 }),
+        });
+        const expected = ext === 'txt' || ext === 'epub' ? '11% · 2 / 18p' : '2% · 2 / 100p';
+        for (const status of [readViewerFileStatus(file, storage), createViewerStatusReader(storage)(file)]) {
+            assert.equal(viewerReadingProgressText(status), expected);
+            assert.equal(status.isCompleted, false);
+        }
+        assert.equal(readViewerFileStatus(file, new MemoryStorage()).pageCount, 100);
+    }
+});

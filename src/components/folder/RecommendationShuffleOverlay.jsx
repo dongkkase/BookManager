@@ -97,7 +97,7 @@ export function RecommendationShuffleOverlay({ files, currentFile, prepare, comm
     };
     const settleMotion = () => {
         stopMotion();
-        const landing = ['landing', 'committing', 'exiting'].includes(phaseRef.current);
+        const landing = !reducedRef.current && ['landing', 'committing', 'exiting'].includes(phaseRef.current);
         const revealed = landing || phaseRef.current === 'revealing';
         if (selectedRef.current) selectedRef.current.style.transform = landing ? destinationTransform() : CENTER_TRANSFORM;
         if (revealed) {
@@ -238,30 +238,30 @@ export function RecommendationShuffleOverlay({ files, currentFile, prepare, comm
                 else play(captionRef.current, { opacity: [0, 1] }, { duration: 0.25 });
                 await wait(reducedRef.current ? 180 : HOLD_DURATION);
                 if (!live()) return;
-                destinationElementRef.current = destinationRef.current?.querySelector('.reading-dashboard-cover');
-                const destination = destinationElementRef.current;
+                // 동작 줄이기에서는 확정될 때까지 표지를 가운데에 고정한다.
+                const destination = reducedRef.current ? null : destinationRef.current?.querySelector('.reading-dashboard-cover');
                 if (destination) {
+                    destinationElementRef.current = destination;
                     previousDestinationVisibility = destination.style.visibility;
                     destination.style.visibility = 'hidden';
-                }
-                changePhase('landing');
-                const landingTransform = destinationTransform();
-                let landingMotion;
-                if (!reducedRef.current) {
+                    changePhase('landing');
+                    const landingTransform = destinationTransform();
                     play(sceneRef.current, { opacity: [1, 0] }, { duration: 0.65, ease: 'easeInOut' });
                     play(captionRef.current, { opacity: [1, 0] }, { duration: 0.2 });
-                    landingMotion = play(selected, { transform: [CENTER_TRANSFORM, landingTransform], borderRadius: ['6px', '2px'] }, {
+                    const landingMotion = play(selected, { transform: [CENTER_TRANSFORM, landingTransform], borderRadius: ['6px', '2px'] }, {
                         duration: LAND_DURATION / 1000, ease: [0.65, 0, 0.3, 1],
                     });
                     await wait(LAND_DURATION);
+                    if (!live()) return;
+                    // The timer can finish before the animation presents its final frame.
+                    landingMotion?.cancel();
+                    if (!reducedRef.current) {
+                        selected.style.transform = destinationTransform();
+                        selected.style.borderRadius = '2px';
+                        sceneRef.current.style.opacity = '0';
+                        captionRef.current.style.opacity = '0';
+                    }
                 }
-                if (!live()) return;
-                // The timer can finish before the animation presents its final frame.
-                landingMotion?.cancel();
-                selected.style.transform = destinationTransform();
-                selected.style.borderRadius = '2px';
-                sceneRef.current.style.opacity = '0';
-                captionRef.current.style.opacity = '0';
                 changePhase('committing');
                 const committed = await callbacksRef.current.commit(result);
                 if (!live()) return;
@@ -270,8 +270,10 @@ export function RecommendationShuffleOverlay({ files, currentFile, prepare, comm
                     return;
                 }
                 window.clearTimeout(deadline);
+                if (!destination || reducedRef.current) { close(); return; }
                 await wait(40);
                 if (!live()) return;
+                if (reducedRef.current) { close(); return; }
                 stopMotion();
                 selected.style.transform = destinationTransform();
                 selected.style.borderRadius = '2px';

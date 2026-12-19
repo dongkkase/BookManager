@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 96">
+    <defs>
+        <linearGradient id="vx-book" x2="0.35" y2="1"><stop stop-color="#51dfbd"/><stop offset="1" stop-color="#0a978c"/></linearGradient>
+        <linearGradient id="vx-tag" x2="0.35" y2="1"><stop stop-color="#ffec99"/><stop offset="1" stop-color="#ffac39"/></linearGradient>
+    </defs>
+    <g transform="rotate(8 55 46)">
+        <rect x="20" y="15" width="63" height="69" rx="9" fill="#127568"/>
+        <rect x="24" y="69" width="56" height="12" rx="4" fill="#edfffb"/>
+        <path d="M29 76h49" stroke="#abdcd2" stroke-width="1.5"/>
+        <path d="M20 77V22q0-10 11-10h47q5 0 5 6v49H31q-11 0-11 10Z" fill="url(#vx-book)" stroke="#5ecbb5" stroke-width=".8"/>
+        <path d="M32 13v54" stroke="#147566" stroke-opacity=".50" stroke-width="2"/>
+        <path d="M43 28h28M43 35h18" stroke="#e5fff7" stroke-width="3.5" stroke-linecap="round"/>
+    </g>
+    <g transform="rotate(33 80 64)">
+        <path d="M66 53 78 42q2-2 5 0l12 11v29q0 5-5 5H71q-5 0-5-5Z" fill="url(#vx-tag)" stroke="#fff1b7" stroke-width="1.5"/>
+        <circle cx="80.5" cy="54" r="4" fill="#27695b" stroke="#ffffdd" stroke-width="2"/>
+        <path d="M74 72h13M74 78h9" stroke="#b75a1b" stroke-opacity=".65" stroke-width="2" stroke-linecap="round"/>
+    </g>
+</svg>

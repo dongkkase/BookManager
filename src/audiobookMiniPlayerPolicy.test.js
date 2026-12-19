@@ -21,13 +21,16 @@ test('메인 앱은 미니플레이어 상태를 조회하고 이벤트 구독�
 });
 
 test('미니플레이어는 전역 하단 바의 맨 오른쪽에 렌더링한다', () => {
-    const bottomBarStart = appSource.indexOf('<div className="app-bottom-bar">');
-    const bottomBarEnd = appSource.indexOf('\n      </div>\n\n      {showSettings', bottomBarStart);
+    const bottomBarStart = appSource.indexOf('<div className="app-bottom-bar"');
+    const bottomBarEnd = appSource.indexOf('\n      </div>', bottomBarStart);
     assert.notEqual(bottomBarStart, -1);
     assert.notEqual(bottomBarEnd, -1);
 
     const bottomBarSource = appSource.slice(bottomBarStart, bottomBarEnd);
-    assert.ok(bottomBarSource.indexOf('app-status-area') < bottomBarSource.indexOf('<AudiobookMiniPlayer'));
+    for (const marker of ['app-status-area', 'workspace-support', 'app-run-button']) {
+        assert.ok(bottomBarSource.includes(marker));
+        assert.ok(bottomBarSource.indexOf(marker) < bottomBarSource.indexOf('<AudiobookMiniPlayer'));
+    }
     assert.match(bottomBarSource, /<AudiobookMiniPlayer[\s\S]*?state=\{audioMiniPlayerState\}/);
 });
 

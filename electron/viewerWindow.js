@@ -735,7 +735,7 @@ export function setupViewerWindowManager(options = {}) {
         coverEditGuard.assertCanOpen(session.filePath);
         if (session.retainOutsideLibrary === undefined) {
             session.retainOutsideLibrary = !session.preview
-                && !isRegisteredLibraryFile(session.filePath, configManager.getConfig()?.libraries);
+                && !isRegisteredLibraryFile(session.filePath, configManager?.getConfig?.()?.libraries);
         }
         const preserveMiniPlayer = options.preserveMiniPlayer === true;
         const preserveCloseRequest = options.preserveCloseRequest === true;

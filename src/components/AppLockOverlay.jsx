@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { CoverArtwork } from './CoverArtwork';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import workingImage from '../images/app.png';
@@ -22,14 +23,18 @@ export function AppLockOverlay({
         return (
             <div className="app-library-scan-slide" role="status" aria-live="polite" aria-label={lockAriaLabel}>
                 <div className={`app-library-scan-stage ${lockIsLibraryIndexing ? 'is-indexing' : ''}`}>
-                    {lockIsLibraryIndexing ? (
+                    {lockIsLibraryIndexing || reducedMotion || !lockThumbnailItems.length ? (
                         <div className="app-library-indexing-visual">
                             <img className="app-library-indexing-image" src={workingSource} alt="" />
                         </div>
-                    ) : lockThumbnailItems.length > 0 ? (
+                    ) : (
                         <div className="app-library-scan-rail">
                             {lockThumbnailItems.map(item => (
-                                <div
+                                <motion.div
+                                    layout="position"
+                                    initial={{ x: 96, opacity: 0 }}
+                                    animate={{ x: 0, opacity: 1 }}
+                                    transition={{ layout: { duration: 0.48, ease: 'easeOut' }, duration: 0.32 }}
                                     className={`app-library-scan-card ${item.src ? '' : 'is-placeholder'}`}
                                     key={item.key || item.src || item.path || item.name}
                                 >
@@ -39,12 +44,8 @@ export function AppLockOverlay({
                                             {item.name}
                                         </span>
                                     )}
-                                </div>
+                                </motion.div>
                             ))}
-                        </div>
-                    ) : (
-                        <div className="app-library-scan-empty">
-                            <span>{lockCurrentItemName || lockMessage}</span>
                         </div>
                     )}
                 </div>

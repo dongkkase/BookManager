@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { updateFolderIndex } from './libraryIndexWork.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { basename } from './utils/folderPath.js';
@@ -14,6 +15,7 @@ function callbackSource(file, name, nextName) {
 test('설정의 인덱스 색인 갱신은 변경사항 확인 모드로 요청한다', async () => {
     const calls = [];
     const context = {
+        updateFolderIndex,
         localConfig: { dup_check_folders: ['/Library'], language: 'ko' },
         window: { electronAPI: { updateFolderIndex: async (...args) => { calls.push(args); return { total: 12 }; } } },
         setMaintenanceBusy() {},
@@ -31,6 +33,7 @@ test('설정의 인덱스 색인 갱신은 변경사항 확인 모드로 요청�
 function folderFixture(choice, result = { success: true }) {
     const calls = { index: [], scans: [], errors: [], pages: [] };
     const context = {
+        updateFolderIndex,
         useCallback: callback => callback,
         window: { electronAPI: {
             chooseLibrarySyncMode: async () => choice,

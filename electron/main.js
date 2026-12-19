@@ -522,11 +522,20 @@ function createMainWindow(config) {
     });
   }
 
-  if (useDevServer) {
-    mainWindow.loadURL(DEV_SERVER_URL);
-  } else {
-    mainWindow.loadFile(DIST_INDEX_PATH);
-  }
+    const loadingWindow = mainWindow;
+    const loading = useDevServer ? loadingWindow.loadURL(DEV_SERVER_URL) : loadingWindow.loadFile(DIST_INDEX_PATH);
+    loading?.catch(error => {
+        if (loadingWindow !== mainWindow || loadingWindow.isDestroyed() || isAppShuttingDown() || error?.code === 'ERR_ABORTED') return;
+        startupPresentation.destroy();
+        reportProcessFault('startup-failed', error);
+        const messages = {
+            ko: '화면을 표시하지 못했습니다. 앱을 다시 열어 주세요.',
+            en: 'Could not display this screen. Please reopen the app.',
+            ja: '画面を表示できませんでした。アプリを開き直してください。',
+        };
+        dialog.showErrorBox(APP_NAME, messages[config?.language || config?.lang] || messages.ko);
+        app.quit();
+    });
 
   if (isDev) {
     mainWindow.show();
@@ -535,7 +544,8 @@ function createMainWindow(config) {
   }
 
   mainWindow.once('ready-to-show', () => {
-    const readyWindow = mainWindow;
+    if (loadingWindow !== mainWindow || loadingWindow.isDestroyed() || isAppShuttingDown()) return;
+    const readyWindow = loadingWindow;
     const showInactive = showMainWindowInactiveForInitialFile;
     void startupPresentation.complete({
         mainWindow: readyWindow,
@@ -561,10 +571,7 @@ function createMainWindow(config) {
 
   mainWindow.on('close', async (event) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (allowWindowClose) {
-      configManager?.updateConfig(serializeWindowState(mainWindow));
-      return;
-    }
+    if (allowWindowClose) return;
 
     event.preventDefault();
     if (isShowingExitDialog) return;
@@ -592,14 +599,16 @@ function createMainWindow(config) {
       }
     }
 
+    if (loadingWindow !== mainWindow || loadingWindow.isDestroyed()) return;
     configManager?.updateConfig(serializeWindowState(mainWindow));
-    viewerController?.prepareForAppQuit?.();
     allowWindowClose = true;
     mainWindow.close();
   });
 
   mainWindow.on('closed', () => {
     ipcController?.clear(windowOwnerId);
+    // 편집기가 beforeunload에서 종료를 취소하면 뷰어와 미니 플레이어를 유지한다.
+    viewerController?.prepareForAppQuit?.();
     viewerController?.closeAllWindows?.({ force: true });
     mainWindow = null;
     mainWindowReady = false;
@@ -631,12 +640,7 @@ function createTray() {
   const contextMenu = Menu.buildFromTemplate([
     {
       label: i18nT('tray_open_app', [APP_NAME]),
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-          mainWindow.focus();
-        }
-      },
+      click: focusMainWindow,
     },
     { type: 'separator' },
     {
@@ -652,11 +656,10 @@ function createTray() {
 
   tray.on('click', () => {
     if (mainWindow) {
-      if (mainWindow.isVisible()) {
+      if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
         mainWindow.hide();
       } else {
-        mainWindow.show();
-        mainWindow.focus();
+        focusMainWindow();
       }
     }
   });
@@ -689,7 +692,6 @@ app.on('before-quit', async event => {
         await flushTelemetry(1000);
     } finally {
         sharingServersStopped = true;
-        viewerController?.prepareForAppQuit?.();
         allowAppQuit = true;
         isFinalizingAppQuit = false;
         app.quit();
@@ -697,9 +699,14 @@ app.on('before-quit', async event => {
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createMainWindow(configManager.config);
-  }
+    if (isFinalizingAppQuit || allowAppQuit || appQuitRequested) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindowReady && (mainWindow.isMinimized() || !mainWindow.isVisible())) focusMainWindow();
+        return;
+    }
+    if (configManager && viewerController && BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow(configManager.config);
+    }
 });
 
 app.on('will-quit', () => {

@@ -57,14 +57,9 @@ test('새 검색, 검색 지우기, 범위 변경 시 이전 수집 안내를 �
 });
 
 test('내용 인덱스 수집 안내 말풍선은 인덱스 검사 버튼 바로 아래에 배치한다', () => {
-    const indexButtonIndex = folderSource.indexOf('className={`content-index-btn');
-    const hintIndex = folderSource.indexOf('className="content-index-search-hint"');
-    const refreshButtonIndex = folderSource.indexOf('className="refresh-btn"', indexButtonIndex);
-
-    assert.ok(indexButtonIndex >= 0);
-    assert.ok(hintIndex > indexButtonIndex);
-    assert.ok(refreshButtonIndex > hintIndex);
-    assert.match(folderSource, /className="content-index-control"[\s\S]*?className=\{`content-index-btn[\s\S]*?className="content-index-search-hint"/);
+    const control = folderSource.match(/className="content-index-control">([\s\S]*?)<\/div>\s*\)\}\s*<\/div>/)?.[1];
+    assert.ok(control, '검색 안내와 인덱스 버튼은 같은 위치 기준을 사용해야 한다');
+    assert.match(control, /content-index-btn[\s\S]*?<\/button>\s*\{showContentIndexSearchHint && \(\s*<div className="content-index-search-hint"/);
     assert.match(folderStyles, /\.content-index-control\s*\{[^}]*position:\s*relative;/);
     assert.match(folderStyles, /\.content-index-search-hint\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?top:\s*calc\(100%\s*\+\s*\d+px\);[\s\S]*?z-index:\s*\d+;/);
     assert.match(folderStyles, /\.content-index-search-hint::(?:before|after)\s*\{[\s\S]*?content:\s*(['"])\1;[\s\S]*?position:\s*absolute;/);

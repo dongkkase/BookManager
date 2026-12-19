@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isRegisteredLibraryFile } from './libraryPathScope.js';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -56,10 +57,13 @@ function harness(platform = 'win32', reportError = () => {}) {
         },
     };
     const setup = vm.runInNewContext(`${source}\nsetupViewerWindowManager`, {
+        isRegisteredLibraryFile,
         path, process: { platform }, AbortController, setTimeout, clearTimeout,
         console: { info() {}, warn() {} },
         BrowserWindow: FakeWindow,
         ViewerSessionManager: class {
+            activateComicSession() {}
+            cancelComicSession() {}
             create(filePath) {
                 const type = { '.m4b': 'audio', '.pdf': 'pdf', '.epub': 'epub' }[path.extname(filePath).toLowerCase()];
                 return { id: `session-${filePath}`, filePath, fileName: path.basename(filePath), type };

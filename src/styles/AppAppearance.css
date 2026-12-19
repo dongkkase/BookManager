@@ -1,0 +1,297 @@
+@font-face {
+    font-family: 'BookManager UI';
+    src: url('../fonts/NotoSansKR-VariableFont_wght.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* The main window sets these on its own root, including portals. */
+:root[data-app-mode="light"] {
+    color-scheme: light;
+    --ui-bg: #fff;
+    --ui-panel: #f8fafb;
+    --ui-card: #fff;
+    --ui-soft: #f5f6fa;
+    --ui-hover: #ebeef5;
+    --ui-ink: #17242c;
+    --ui-muted: #546573;
+    --ui-disabled: #778590;
+    --ui-line: #dae3e6;
+    --ui-edge: #b8c5cc;
+    --ui-on-accent: #fff;
+    --ui-success: #087057;
+    --ui-warning: #8c510c;
+    --ui-danger: #b3263b;
+    --ui-shadow: 0 6px 24px #0e253007, 0 1px 4px #0e253005;
+    --ui-floating: 0 14px 54px #10223222, 0 2px 10px #1022320a;
+    --ui-scrim: #0b1a284f;
+}
+
+:root[data-app-mode="dark"] {
+    color-scheme: dark;
+    --ui-bg: #101519;
+    --ui-panel: #151d22;
+    --ui-card: #192025;
+    --ui-soft: #151c21;
+    --ui-hover: #232f36;
+    --ui-ink: #f0f5f6;
+    --ui-muted: #a5b5bf;
+    --ui-disabled: #7e909c;
+    --ui-line: #2d3940;
+    --ui-edge: #43535e;
+    --ui-on-accent: #0f1b24;
+    --ui-success: #66e2bf;
+    --ui-warning: #ffc16d;
+    --ui-danger: #ff9eac;
+    --ui-shadow: 0 4px 18px #0001;
+    --ui-floating: 0 14px 54px #0006, 0 2px 10px #0002;
+    --ui-scrim: #020a107d;
+}
+
+:root[data-app-mode] {
+    --bg-primary: var(--ui-bg);
+    --bg-secondary: var(--ui-card);
+    --bg-tertiary: var(--ui-soft);
+    --bg-hover: var(--ui-hover);
+    --bg-selected: var(--ui-tint);
+    --text-primary: var(--ui-ink);
+    --text-secondary: var(--ui-muted);
+    --text-disabled: var(--ui-disabled);
+    --accent-primary: var(--ui-accent);
+    --accent-hover: color-mix(in srgb, var(--ui-accent) 86%, var(--ui-ink));
+    --accent-selected: var(--ui-tint);
+    --border-color: var(--ui-line);
+    --border-light: var(--ui-edge);
+    --success-color: var(--ui-success);
+    --warning-color: var(--ui-warning);
+    --error-color: var(--ui-danger);
+    --ui-focus: var(--ui-accent);
+    --ui-radius: 8px;
+    --ui-card-radius: 16px;
+    --ui-gap: clamp(12px, 1.5vw, 24px);
+    --ui-icon-size: clamp(15px, var(--font-lg), 22px);
+    --ui-hit: max(30px, var(--control-height));
+    --ui-row: max(27px, var(--control-height));
+    --ui-warning-soft: color-mix(in srgb, var(--ui-warning) 10%, var(--ui-card));
+    --ui-success-soft: color-mix(in srgb, var(--ui-success) 10%, var(--ui-card));
+    --ui-danger-soft: color-mix(in srgb, var(--ui-danger) 11%, var(--ui-card));
+    accent-color: var(--ui-accent);
+}
+
+[data-app-mode] .folder-dialog-backdrop {
+    background: var(--ui-scrim);
+}
+
+[data-app-mode] .app-tooltip {
+    background: var(--ui-ink);
+    color: var(--ui-card);
+    font-size: var(--font-xs);
+    white-space: pre-line;
+}
+
+[data-app-mode] .app-container {
+    color: var(--ui-ink);
+    background-color: var(--ui-bg);
+    letter-spacing: -0.018em;
+    font-variant-numeric: tabular-nums;
+}
+
+[data-app-mode] :is(button, input, select, textarea) {
+    letter-spacing: inherit;
+}
+
+[data-app-mode] :is(button, input, select, textarea, a, [tabindex]):focus-visible {
+    outline-color: var(--ui-focus);
+}
+
+[data-app-mode] ::selection {
+    background: var(--ui-accent);
+    color: var(--ui-on-accent);
+}
+
+[data-app-mode] ::-webkit-scrollbar-track,
+[data-app-mode] ::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+[data-app-mode] ::-webkit-scrollbar-thumb {
+    background: var(--ui-edge);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 8px;
+}
+
+[data-app-mode] ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ui-disabled);
+}
+
+[data-app-mode] input[type="checkbox"] {
+    border-color: var(--ui-edge);
+    border-radius: 4px;
+}
+
+[data-app-mode] input[type="checkbox"]:is(:checked, :indeterminate) {
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
+}
+
+[data-app-mode] input[type="checkbox"]:checked::after {
+    color: var(--ui-on-accent);
+    font-weight: 800;
+}
+
+[data-app-mode] input[type="checkbox"]:indeterminate::after {
+    content: '';
+    width: calc(var(--checkbox-size) * .5);
+    height: 2px;
+    background: var(--ui-on-accent);
+}
+
+.ui-icon {
+    display: inline-block;
+    flex: none;
+    vertical-align: middle;
+    pointer-events: none;
+}
+
+.ui-icon-button,
+.ui-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: var(--ui-muted);
+    min-height: var(--ui-hit);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius);
+    font-size: var(--font-sm);
+    font-weight: 580;
+    white-space: nowrap;
+    transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+
+.ui-icon-button {
+    width: var(--ui-hit);
+    padding: 0;
+}
+
+.ui-icon-button > .ui-icon {
+    width: var(--ui-icon-size);
+    height: var(--ui-icon-size);
+}
+
+.ui-button {
+    padding: 6px 12px;
+    background: var(--ui-card);
+    border-color: var(--ui-line);
+    color: var(--ui-ink);
+}
+
+:is(.ui-icon-button, .ui-button):hover:not(:disabled) {
+    color: var(--ui-ink);
+    background: var(--ui-hover);
+}
+
+:is(.ui-icon-button, .ui-button):is(:active, [aria-expanded="true"], [aria-pressed="true"]),
+.ui-button.is-tonal {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    border-color: transparent;
+}
+
+.ui-button.is-primary {
+    color: var(--ui-on-accent);
+    background: var(--ui-accent);
+    border-color: transparent;
+}
+
+.ui-button.is-primary:hover:not(:disabled) {
+    color: var(--ui-on-accent);
+    background: var(--accent-hover);
+}
+
+.ui-palette {
+    position: relative;
+    display: flex;
+}
+
+.ui-palette-menu {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 12px);
+    right: -12px;
+    width: min(calc(12px + 25em), 100vw - 30px);
+    padding: 16px 12px 12px;
+    border-radius: var(--ui-card-radius);
+    border: 1px solid var(--ui-line);
+    box-shadow: var(--ui-floating);
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    font-size: var(--font-base);
+}
+
+.ui-palette-menu::before {
+    content: '';
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    right: calc(var(--ui-hit) / 2 + 5px);
+    top: -7px;
+    background: inherit;
+    border: 1px solid var(--ui-line);
+    border-width: 1px 0 0 1px;
+    transform: rotate(45deg);
+}
+
+.ui-palette-label,
+.ui-swatches {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+}
+
+.ui-palette-label {
+    margin: 0 5px 11px;
+}
+
+.ui-palette-label span {
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.ui-swatches button {
+    flex: 1;
+    display: grid;
+    justify-items: center;
+    gap: 7px;
+    border-radius: 9px;
+    padding: 9px 2px 7px;
+    font-size: var(--font-xs);
+    font-weight: 550;
+    color: var(--ui-muted);
+    background: transparent;
+}
+
+.ui-swatches button:hover {
+    background: var(--ui-hover);
+}
+
+.ui-swatches button[aria-checked="true"] {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+    font-weight: 700;
+}
+
+.ui-swatches button span {
+    display: grid;
+    place-items: center;
+    width: var(--ui-hit);
+    height: var(--ui-hit);
+    border-radius: 50%;
+    background: var(--swatch);
+    color: var(--ui-on-accent);
+}

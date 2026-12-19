@@ -9,7 +9,7 @@
     background: #1c1c1c;
     border: 1px solid #424242;
     border-radius: 6px;
-    font-size: 11px;
+    font-size: var(--font-xs);
 }
 
 .viewer-scroll-fields {
@@ -28,7 +28,7 @@
 .viewer-scroll-options .viewer-scroll-label {
     display: block;
     margin: 0;
-    font-size: 11px;
+    font-size: var(--font-xs);
     color: #cecece;
 }
 

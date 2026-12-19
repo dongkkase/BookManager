@@ -263,5 +263,5 @@
     .dashboard-onboarding-art { display: none; }
     .dashboard-onboarding-steps { grid-template-columns: minmax(0, 1fr); }
     .dashboard-onboarding-features { grid-template-columns: minmax(0, 1fr); }
-    .dashboard-onboarding .dashboard-onboarding-intro h2 { font-size: 28px; }
+    .dashboard-onboarding .dashboard-onboarding-intro h2 { font-size: calc(28px * var(--font-scale, 1)); }
 }

@@ -46,6 +46,8 @@ function recentReadingFixture({ mutationSuccess = true, confirmation = 'yes' } =
     let writes = 0;
     const context = vm.createContext({
         RECENT_READING_LIMIT: 50,
+        isDashboard: false,
+        refreshReadingOverview: () => assert.fail('최근 읽기는 대시보드 요약을 불러오지 않는다'),
         refreshReadingList: () => {},
         config: { language: 'ko' },
         clearSelection: () => {},

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isRegisteredLibraryFile } from './libraryPathScope.js';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -56,6 +57,7 @@ function harness(t, language = 'ko', options = {}) {
         focus() {}
     }
     const setup = vm.runInNewContext(`${source}\nsetupViewerWindowManager`, {
+        isRegisteredLibraryFile,
         path, process: { platform: 'win32' }, AbortController, setTimeout, clearTimeout,
         console: { info() {}, warn() {} },
         BrowserWindow: FakeWindow, ViewerSessionManager, createCoverEditViewerGuard, translate,

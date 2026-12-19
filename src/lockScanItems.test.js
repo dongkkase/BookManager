@@ -76,3 +76,22 @@ test('락스크린 스캔 항목은 화면 표시 목록에서 같은 파일을 
     assert.equal(hasMatchingLockScanItem(current, { path: '/Books/A.cbz' }), true);
     assert.equal(hasMatchingLockScanItem(current, { path: '/Books/B.cbz' }), false);
 });
+
+test('10만 건의 준비 이벤트는 대기 120개와 원본 32개 한도에서 처리한다', t => {
+    let queue = [];
+    let visible = [];
+    const started = performance.now();
+    for (let index = 0; index < 100000; index++) {
+        const item = { path: '/sample/' + index + '.epub', src: index % 3 ? 'cover-' + index : '' };
+        queue = mergeLockScanQueueItem(queue, item, index);
+        if (!(index % 128)) {
+            visible = mergeLockScanItem(visible, queue.shift(), index);
+            assert.ok(visible.length <= 32);
+            assert.ok(visible.filter(file => file.src).length <= 24);
+            assert.ok(visible.filter(file => !file.src).length <= 8);
+        }
+    }
+    assert.equal(queue.length, 120);
+    assert.equal(queue.at(-1).path, '/sample/99999.epub');
+    t.diagnostic(`100,000 events in ${Math.round(performance.now() - started)}ms, retained ${visible.length} + ${queue.length}`);
+});

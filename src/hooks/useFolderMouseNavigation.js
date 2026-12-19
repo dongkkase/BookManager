@@ -4,7 +4,7 @@ import { isApplePlatform, isTextEntryTarget } from '../interactionPolicy.js';
 const NATIVE_MOUSE_PAIR_WINDOW_MS = 500;
 
 export function folderHistoryKeyDirection(event, platform = '') {
-    if (event.defaultPrevented || event.ctrlKey || event.shiftKey) return 0;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.shiftKey) return 0;
     const key = event.key || event.code;
     if (!event.altKey && !event.metaKey) {
         if (key === 'BrowserBack' || event.code === 'BrowserBack') return -1;

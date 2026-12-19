@@ -12,7 +12,7 @@ import { viewerPdfResourceOptions } from './viewerPdfResources';
 import { pdfAutoSpreadStepSize, scanViewerPdfPageRatios } from './viewerPdfAutoFlow';
 import { mergeReadiveResumeState, resolveReadiveResumePage } from './readiveViewerResume';
 import { DEFAULT_HIGHLIGHT_COLOR, HIGHLIGHT_COLORS, normalizeHighlightColor } from './highlightColors.js';
-import { isLibraryReadingStorageAllowed, pruneLibraryReadingStorage } from './libraryReadingStorage';
+import { isLibraryReadingStorageAllowed, pruneLibraryReadingStorage, readReadingPosition } from './libraryReadingStorage';
 import { createViewerTtsRequests } from './viewerTtsRequests';
 import { reportViewerTtsUsage } from './viewerTtsTelemetry';
 import { normalizeSupertonicReading, prepareSupertonicPages, splitSupertonicRequests, supertonicReadingCacheKey } from '../electron/supertonicReading.js';
@@ -7743,7 +7743,8 @@ function ViewerApp() {
     scrollRestoreTokenRef.current += 1;
     scrollRef.current?.scrollTo?.({ top: 0 });
 
-    const localFileState = readJson(storageKey(nextSession, 'state'), {}, readingLibraryPathsRef.current);
+    const localFileState = readReadingPosition(storageKey(nextSession, 'state'),
+        key => readJson(key, null, readingLibraryPathsRef.current)) || {};
         let remoteFileState = null;
         try {
             remoteFileState = await window.viewerAPI?.getReadiveReadingState?.(nextSession.id);

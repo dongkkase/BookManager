@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { FaIcon } from '../components/FaIcon';
 import MenuSurface, { useMenuSurfaceOpen } from '../components/MenuSurface';
 import { CoverArtwork } from '../components/CoverArtwork';
+import { UiIcon } from '../components/UiIcon';
 import leftSidebarIcon from '../images/left_sidebar.svg';
 import { FolderSidebar } from '../components/folder/FolderSidebar';
 import { ReadingCollectionsDialog } from '../components/folder/ReadingCollections';
@@ -144,6 +145,8 @@ import {
   isShortcutKey,
   shouldHandleGlobalShortcut,
 } from '../interactionPolicy';
+import { currentLibraryWork, updateFolderIndex } from '../libraryIndexWork';
+import { matchesLibraryRequest } from '../appLockState';
 import { emitStatusState } from '../statusState';
 import { recentReadingTimeText } from '../recentReadingState';
 import {
@@ -159,6 +162,7 @@ import {
     resolveFolderLocation,
 } from '../folderNavigationState';
 import '../styles/FolderTab.css';
+import '../styles/WorkspaceNavigation.css';
 import '../styles/FolderDialogs.css';
 
 const VISIBLE_COVER_REQUEST_LIMIT = 32;
@@ -582,7 +586,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
 
 const EMPTY_CATALOG_SELECTION = [];
 
-function FolderTab({ config, saveConfig, t, showToast }) {
+function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, onBeginFileDrag, active = true }) {
     const saveConfigWithNotice = useConfigSaveNotice(saveConfig, showToast);
   const runtimePlatform = typeof navigator !== 'undefined' ? navigator.platform : '';
 
@@ -792,7 +796,13 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     const catalogLanguage = config?.language || config?.lang || 'ko';
     const readingLists = useReadingLists(isCatalogView ? 'library-catalog' : readingListKind === 'collection' ? selectedCollectionId : readingListKind === 'wishlist' ? 'want-to-read' : readingListKind, t, isFavoritesView ? favoriteFiles : null, libraries, catalogLanguage);
     const { mutate: mutateList, refresh: refreshReadingList, refreshOverview: refreshReadingOverview } = readingLists;
-    const readingListError = readingLists.error || (isDashboard ? readingLists.overviewError : '');
+    const readingListError = readingLists.error;
+    const dashboardStatus = isDashboard && readingLists.catalogLoaded
+        ? t('reading_lists.dashboard_status', [readingLists.catalogFiles.length.toLocaleString(catalogLanguage), libraries.length.toLocaleString(catalogLanguage)])
+        : '';
+    useEffect(() => {
+        onPanelChange?.({ visible: isSidebarVisible, width: leftPanelWidth, dashboardStatus });
+    }, [isSidebarVisible, leftPanelWidth, dashboardStatus, onPanelChange]);
     const catalogAuthors = useMemo(() => getAuthorCatalog(readingLists.catalogFiles, catalogLanguage), [readingLists.catalogFiles, catalogLanguage]);
     const authorProfileStore = useAuthorProfiles(catalogAuthors);
     const authorCount = catalogAuthors.length;
@@ -1720,7 +1730,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     if (!config || restoredLayoutRef.current) return;
     const mainWidth = mainAreaRef.current?.clientWidth || 1200;
     const rightHeight = rightPanelRef.current?.clientHeight || 700;
-    setLeftPanelWidth(resolveSidebarWidth(config.folder_left_panel_width, mainWidth));
+    setLeftPanelWidth(resolveSidebarWidth(config.folder_left_panel_width ?? (onPanelChange ? 224 : undefined), mainWidth));
     setDetailPanelHeight(resolveDetailHeight(config.folder_detail_panel_height, rightHeight));
     const savedDetailHeight = Number(config.folder_detail_panel_height);
     detailHeightManuallySizedRef.current = Number.isFinite(savedDetailHeight) && savedDetailHeight > 0;
@@ -1819,6 +1829,8 @@ function FolderTab({ config, saveConfig, t, showToast }) {
         return;
       }
       if (data?.task !== 'folder:updateIndex') return;
+      const work = currentLibraryWork();
+      if (!matchesLibraryRequest(work?.requestId, data) || data.phase === 'idle') return;
       const progress = Math.max(0, Math.min(100, Number(data.progress) || 0));
       const activeLibraryScanKey = activeLibraryScanKeyRef.current;
       const nowMs = Date.now();
@@ -1839,7 +1851,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
           };
         });
       }
-      const isMetadataOnlyMode = libraryTaskMode === 'metadata';
+      const isMetadataOnlyMode = work.libraryTaskMode === 'metadata';
       const fallbackMessage = isMetadataOnlyMode
         ? t('folder_optimizing', [0, 0])
         : t('dup_scan_start');
@@ -1861,9 +1873,12 @@ function FolderTab({ config, saveConfig, t, showToast }) {
         display: 'library-slide',
         message,
         progress,
-        phase: data.phase || (folderTaskCancelling ? 'cancelling' : progress >= 100 ? 'idle' : 'executing'),
+        requestId: work.requestId,
+        phase: work.phase,
         libraryPhase,
-        libraryTaskMode,
+        libraryTaskMode: work.libraryTaskMode,
+        indeterminate: data.indeterminate,
+        total: data.total,
         currentItem: folderStatusItemRef.current.currentItem,
         currentItemName: folderStatusItemRef.current.currentItemName,
       });
@@ -1878,12 +1893,15 @@ function FolderTab({ config, saveConfig, t, showToast }) {
       detail: { tabId: 'folder', isWorking: preparingDuplicates },
     }));
     if (preparingDuplicates) {
+      const work = currentLibraryWork();
+      if (!work) return;
       emitStatusState('folder', {
+        requestId: work.requestId,
         task: 'folder:updateIndex',
         display: 'library-slide',
         message: duplicatePreparationStatus || t('dup_scan_start'),
         progress: duplicatePreparationProgress,
-        phase: folderTaskCancelling ? 'cancelling' : 'executing',
+        phase: folderTaskCancelling ? 'cancelling' : work.phase,
         libraryPhase: libraryPhaseRef.current || (libraryTaskMode === 'metadata' ? 'metadata' : 'indexing'),
         libraryTaskMode,
         currentItem: folderStatusItemRef.current.currentItem,
@@ -2407,6 +2425,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
   const canFocusGotoPath = useCallback(() => (
     !document.querySelector('.modal-overlay')
     && !document.querySelector('.app-support-dialog-layer.is-open')
+    && !document.querySelector('.ui-command-layer, .ui-palette-menu')
     && !document.querySelector('.app-lock-screen')
     && !document.querySelector('.app-library-scan-slide')
     && !document.querySelector('.detail-cover-preview-dialog[open]')
@@ -2665,7 +2684,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
           ? options.forceMetadata
           : choice === 'force'
       );
-      const result = await window.electronAPI?.updateFolderIndex?.(
+      const result = await updateFolderIndex(window.electronAPI,
         [folderPath],
         {
           mode: choice,
@@ -3527,7 +3546,8 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     event.dataTransfer.effectAllowed = 'copy';
     event.dataTransfer.setData(BOOKMANAGER_PATHS_MIME, JSON.stringify(paths));
     event.dataTransfer.setData('text/plain', paths.join('\n'));
-  }, [selectedEntryObjects, selectedFileSet]);
+    onBeginFileDrag?.(draggedEntries);
+  }, [onBeginFileDrag, selectedEntryObjects, selectedFileSet]);
 
   const executeMultiRename = useCallback(async rows => {
     const renameMap = buildRenameMap(rows);
@@ -3956,7 +3976,8 @@ function FolderTab({ config, saveConfig, t, showToast }) {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (!isFolderTabVisible() || showLayoutDialog) return;
+      if (!isFolderTabVisible() || showLayoutDialog || event.isComposing || event.keyCode === 229) return;
+        if (document.querySelector('.ui-command-layer, .ui-palette-menu, .app-container[data-suspended]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (
         !event.defaultPrevented
@@ -4061,7 +4082,13 @@ function FolderTab({ config, saveConfig, t, showToast }) {
       }
       if (preparingDuplicates || scanning) return;
         if (isDashboard && ['remove-selected', 'clear-all', 'toggle-all', 'invert-selection'].includes(action)) return;
-      if (action === 'add-folder') handleAddFolderFromToolbar();
+      if (action === 'toggle-navigation') setIsSidebarVisible(visible => !visible);
+      else if (action === 'refresh-navigation') handleRefreshShortcut();
+      else if (action === 'open-shelf') {
+          if (event.detail.shelf === 'recent-reading') handleSelectRecentReading();
+          else if (READING_LIST_KINDS.includes(event.detail.shelf)) handleSelectReadingList(event.detail.shelf);
+      }
+      else if (action === 'add-folder') handleAddFolderFromToolbar();
       else if (action === 'add-file') handleAddFileFromToolbar();
       else if (action === 'drop-paths') handleDroppedPaths(event.detail?.paths);
       else if (action === 'remove-selected') deleteSelectedFiles();
@@ -4083,6 +4110,9 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     handleAddFolderFromToolbar,
     handleCancelCurrentTask,
     handleDroppedPaths,
+    handleRefreshShortcut,
+    handleSelectReadingList,
+    handleSelectRecentReading,
     invertSelection,
     isDashboard,
     preparingDuplicates,
@@ -4459,6 +4489,8 @@ function FolderTab({ config, saveConfig, t, showToast }) {
     <div className="folder-tab">
       <div
         className="folder-main-area"
+        data-shelf={isDashboard ? 'dashboard' : undefined}
+        data-path-open={showGotoPathHistory ? '' : undefined}
         ref={mainAreaRef}
         style={{ '--folder-sidebar-width': `${leftPanelWidth}px` }}
       >
@@ -4508,6 +4540,15 @@ function FolderTab({ config, saveConfig, t, showToast }) {
                 t={t}
               />
             </div>
+            <div className="workspace-library-actions">
+                <button type="button" onClick={openLibrarySettings}>
+                    <UiIcon name="FolderPlus" size={15} /><span>{t('workspace.manage')}</span>
+                </button>
+                <button type="button" className="ui-icon-button" data-tooltip={t('workspace.help')}
+                    aria-label={t('workspace.help')} onClick={onHelp}>
+                    <UiIcon name="CircleHelp" />
+                </button>
+            </div>
           </div>
           <div
             className={`folder-resizer folder-resizer-vertical${isSidebarVisible ? '' : ' is-collapsed'}`}
@@ -4528,7 +4569,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
         >
           <div className="right-toolbar">
             <div className="right-toolbar-left">
-              <button
+              {!onPanelChange && <button
                 type="button"
                 className={`toggle-btn folder-list-sidebar-toggle ${isSidebarVisible ? 'active' : ''}`}
                 onClick={() => setIsSidebarVisible(visible => !visible)}
@@ -4544,7 +4585,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
                   alt=""
                   aria-hidden="true"
                 />
-              </button>
+              </button>}
               
               {readingListKind === 'annotations' && <div className="annotations-toolbar-slot" ref={setAnnotationToolbarTarget} />}
                 {isRecentList && <RecentReadingToolbar
@@ -4751,13 +4792,12 @@ function FolderTab({ config, saveConfig, t, showToast }) {
             style={{ '--folder-view-width': `${viewContainerWidth}px` }}
             aria-busy={isReadingList ? (isRecentReading ? recentReadingLoading : readingLists.loading || (isDashboard && readingLists.overviewLoading)) : scanning}
           >
-            {readingListKind && readingListError ? (
+            {readingListKind && !isDashboard && readingListError ? (
                 <div className="recent-reading-state" role="alert">
                     <span>{readingListError}</span>
                     <button type="button" onClick={() => void refreshActiveReadingList()}>{t('action_refresh')}</button>
                 </div>
-            ) : (isRecentReading && recentReadingLoading && !recentReadingLoaded) || (readingListKind && readingLists.loading && !readingLists.files.length)
-                || (isDashboard && readingLists.overviewLoading && !readingLists.overviewLoaded) ? (
+            ) : (isRecentReading && recentReadingLoading && !recentReadingLoaded) || (readingListKind && !isDashboard && readingLists.loading && !readingLists.files.length) ? (
                <div className="recent-reading-state" role="status">
                  <FaIcon name="spinner" className="content-index-spinner" size={15} />
                  <span>{t(isRecentReading ? 'folder.recent.loading' : 'reading_lists.loading')}</span>
@@ -4765,6 +4805,20 @@ function FolderTab({ config, saveConfig, t, showToast }) {
              ) : isDashboard ? (
                 <ReadingDashboard
                     t={t}
+                    active={active}
+                    catalogReady={readingLists.catalogLoaded}
+                    overviewReady={readingLists.overviewLoaded}
+                    catalogError={readingListError}
+                    overviewError={readingLists.overviewError}
+                    onRefreshCatalog={refreshReadingList}
+                    onRefreshOverview={refreshReadingOverview}
+                    onGoToPath={focusGotoPathInput}
+                    onOpenLibrary={() => handleLibrarySelect(resolveLastSelectedLibrary(libraries, config?.last_selected_library))}
+                    onDetails={file => {
+                        handleSelectRecentReading();
+                        selectFile(file.path || file.full_path);
+                        setIsDetailPanelCollapsed(false);
+                    }}
                     language={catalogLanguage}
                     files={readingLists.catalogFiles}
                     recentFiles={dashboardRecentFiles}
@@ -4774,7 +4828,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
                     collections={readingLists.collections}
                     wishlistCount={readingLists.wishlistCount}
                     recentAddedCount={readingLists.recentAddedCount}
-                    recentLoading={recentReadingLoading}
+                    recentLoading={recentReadingLoading || (!recentReadingLoaded && !recentReadingError)}
                     recentError={recentReadingError ? t('reading_lists.load_failed') : ''}
                     onRefreshRecent={loadRecentReading}
                     onOpenFile={openFileInViewer}
@@ -4849,7 +4903,7 @@ function FolderTab({ config, saveConfig, t, showToast }) {
 
           <div className="right-bottom-bar">
             <div className="status-info">
-              {isDashboard ? t('reading_lists.dashboard_status', [readingLists.catalogFiles.length.toLocaleString(catalogLanguage), libraries.length.toLocaleString(catalogLanguage)]) : isCatalogView
+              {isDashboard ? dashboardStatus : isCatalogView
                 ? readingListKind === 'authors'
                     ? t('reading_lists.authors_status', [authorCount.toLocaleString(catalogLanguage), authorBookCount.toLocaleString(catalogLanguage)])
                     : t('reading_lists.annotations_status', [annotationCatalog.entries.length.toLocaleString(catalogLanguage)])

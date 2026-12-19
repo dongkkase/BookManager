@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isLibraryReadingStorageAllowed, pruneLibraryReadingStorage } from './libraryReadingStorage.js';
+import { isLibraryReadingStorageAllowed, pruneLibraryReadingStorage, readReadingPosition } from './libraryReadingStorage.js';
 
 const stateKey = path => `bookmanager-viewer-state:${path}`;
 const allowed = (path, roots) => isLibraryReadingStorageAllowed(stateKey(path), roots);
@@ -93,4 +93,25 @@ test('Storage 접근 실패는 정리 호출을 중단시키지 않는다', () =
         key: () => stateKey('/book.epub'),
         removeItem: () => { throw new Error('denied'); },
     }, []), 0);
+});
+
+test('macOS는 한글 경로의 두 조합에서 최근 위치만 읽고 등록 범위와 외부 위치 키를 구분한다', () => {
+    const key = stateKey('/서재/별의 항해자.txt');
+    const external = 'bookmanager-viewer-external-state:/서재/별의 항해자.txt';
+    const entries = new Map([
+        [key, { updatedAt: 2000, pageIndex: 1 }],
+        [key.normalize('NFD'), { updatedAt: '1970-01-01T00:00:01.000Z', pageIndex: 4 }],
+        [external, { updatedAt: 4000, pageIndex: 20 }],
+    ]);
+    const read = candidate => isLibraryReadingStorageAllowed(candidate, ['/서재']) ? entries.get(candidate) : null;
+    for (const form of ['NFD', 'NFC']) {
+        assert.equal(readReadingPosition(key.normalize(form), read, 'MacIntel').pageIndex, 1);
+        assert.equal(readReadingPosition(external.normalize(form), read, 'darwin').pageIndex, 20);
+    }
+    entries.get(key.normalize('NFD')).updatedAt = 3000;
+    assert.equal(readReadingPosition(key, read, 'MacIntel').pageIndex, 4);
+    assert.equal(readReadingPosition(key, read, 'Win32').pageIndex, 1);
+    assert.equal(readReadingPosition(key.normalize('NFD'), read, 'Linux').pageIndex, 4);
+    assert.equal(readReadingPosition(key, k => isLibraryReadingStorageAllowed(k, []) ? entries.get(k) : null, 'MacIntel'), null);
+    assert.equal(entries.size, 3);
 });

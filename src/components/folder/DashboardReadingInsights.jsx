@@ -27,20 +27,32 @@ function MonthlyGoal({ goal = {}, totals = {}, saveGoal, month, t }) {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(false);
     const mountedRef = useRef(true);
+    const pendingSave = useRef(false);
+    const restoreButton = useRef(false);
     const buttonRef = useRef(null);
     const inputRef = useRef(null);
     useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
-    useEffect(() => { if (editing) inputRef.current?.focus(); }, [editing]);
+    useEffect(() => {
+        if (editing) inputRef.current?.focus();
+        else if (restoreButton.current) {
+            restoreButton.current = false;
+            buttonRef.current?.focus({ preventScroll: true });
+        }
+    }, [editing]);
     const edit = () => {
         setBooks(String(goal.books || 0));
         setHours(String((goal.minutes || 0) / 60));
         setError(false);
         setEditing(true);
     };
-    const finish = () => { setEditing(false); queueMicrotask(() => buttonRef.current?.focus()); };
+    const finish = () => {
+        restoreButton.current = true;
+        setEditing(false);
+    };
     const submit = async event => {
         event.preventDefault();
-        if (saving) return;
+        if (pendingSave.current) return;
+        pendingSave.current = true;
         setSaving(true);
         setError(false);
         try {
@@ -49,6 +61,7 @@ function MonthlyGoal({ goal = {}, totals = {}, saveGoal, month, t }) {
         } catch {
             if (mountedRef.current) setError(true);
         } finally {
+            pendingSave.current = false;
             if (mountedRef.current) setSaving(false);
         }
     };

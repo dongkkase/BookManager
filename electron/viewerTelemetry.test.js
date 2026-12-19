@@ -69,8 +69,9 @@ test('TTS usage sends actual models once per viewer session and omits private in
     for (const { properties } of harness.events()) {
         assert.equal(properties.format, 'epub');
         assert.equal(properties.feature, 'viewer-tts');
+        assert.ok(['ko', 'ja', 'en'].includes(properties.app_language));
         assert.deepEqual(Object.keys(properties).sort(), [
-            '$geoip_disable', '$ip', '$process_person_profile', 'app_version', 'distinct_id',
+            '$geoip_disable', '$ip', '$process_person_profile', 'app_language', 'app_version', 'distinct_id',
             'feature', 'format', 'os', 'tts_engine', 'tts_model',
         ]);
     }

@@ -28,7 +28,7 @@
 }
 
 :root {
-  /* 색상 팔레트 - 기존 PyQt6 Dark Theme와 동일 */
+  /* 앱 테마가 적용되기 전과 독립 뷰어의 기본값 */
   --bg-primary: #1e1e1e;
   --bg-secondary: #2b2b2b;
   --bg-tertiary: #333333;

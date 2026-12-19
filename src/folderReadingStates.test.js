@@ -272,6 +272,9 @@ function folderFixture(platform = 'MacIntel') {
     let cursor = 0;
     const changed = (left, right) => !left || left.length !== right.length || left.some((value, index) => value !== right[index]);
     const context = vm.createContext({
+        isDashboard: false,
+        recentReadingFiles: [],
+        EMPTY_CATALOG_SELECTION: [],
         navigator: { platform },
         createFolderReadingStatesLoader, createReadingStatePathKeyResolver, readingStatePathKey, sameReadingStateFiles, attachViewerStatus, createCachedViewerStatusMapper,
         createViewerStatusReader: () => createViewerStatusReader(),

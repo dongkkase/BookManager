@@ -1,5 +1,29 @@
 const READING_STATE_PREFIX = 'bookmanager-viewer-state:';
 
+export function readingTimestamp(value) {
+    const timestamp = typeof value === 'number' ? value : Date.parse(value || '');
+    return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+export function latestReadingState(current, candidate) {
+    if (candidate && (!current || readingTimestamp(candidate.updatedAt) > readingTimestamp(current.updatedAt))) {
+        return candidate;
+    }
+    return current || null;
+}
+
+// macOS 파일 연결과 카탈로그가 같은 경로를 서로 다른 유니코드 조합으로 전달할 수 있다.
+// 위치를 열 때만 조회한다. 원래 파일 경로와 저장 키, 라이브러리 안팎의 구분은 유지한다.
+export function readReadingPosition(key, read, platform = globalThis.navigator?.platform || '') {
+    if (!key || !/^(mac|darwin)/i.test(platform)) return read(key);
+    const composed = key.normalize('NFC');
+    const decomposed = key.normalize('NFD');
+    let state = read(composed);
+    if (decomposed !== composed) state = latestReadingState(state, read(decomposed));
+    if (key !== composed && key !== decomposed) state = latestReadingState(state, read(key));
+    return state;
+}
+
 function normalizeAbsolutePath(value) {
     if (typeof value !== 'string' || !value || value.includes('\0')) return null;
     const windows = /^[a-z]:[\\/]/i.test(value) || /^(?:\\\\|\/\/)/.test(value);

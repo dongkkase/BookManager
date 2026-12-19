@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 96">
+    <defs>
+        <linearGradient id="vx-folder" x2="0.35" y2="1"><stop stop-color="#8bd2ff"/><stop offset="1" stop-color="#306bf4"/></linearGradient>
+        <linearGradient id="vx-steel" x2="0.35" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#a3c1ef"/></linearGradient>
+    </defs>
+    <g transform="rotate(-6 54 48)">
+        <path fill="#3465ce" d="M13 29a7 7 0 0 1 7-7h22l9 8h36a7 7 0 0 1 7 7v37a7 7 0 0 1-7 7H20a7 7 0 0 1-7-7Z"/>
+        <rect x="23" y="27" width="62" height="44" rx="4" fill="#b6d7ff" transform="rotate(-5 54 50)"/>
+        <rect x="20" y="32" width="66" height="44" rx="4" fill="#f6fbff" transform="rotate(4 54 50)"/>
+        <path fill="url(#vx-folder)" stroke="#c6edff" stroke-width="1.1" d="M16 41h76a5 5 0 0 1 5 6l-4 29q-1 6-8 6H24q-7 0-8-6l-5-29q-1-6 5-6Z"/>
+        <path d="M60 41h13v41H60z" fill="#2453bc" opacity=".8"/>
+        <path d="M64 41v22M69 44v20" stroke="#e7f7ff" stroke-width="5" stroke-dasharray="3 3"/>
+        <rect x="59" y="60" width="15" height="7" rx="3" fill="#173ba4"/>
+        <path d="M63 64h7l2 10q0 2-2 2h-7q-2 0-2-2Z" fill="url(#vx-steel)" stroke="white"/>
+        <path d="M65 72h3" stroke="#3d5a91" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+</svg>

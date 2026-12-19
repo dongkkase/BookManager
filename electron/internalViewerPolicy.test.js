@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { translate } from '../src/utils/i18n.js';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -11,6 +12,7 @@ const viewerSessionSource = readFileSync(path.join(root, 'viewerSessions.js'), '
 const viewerPreloadSource = readFileSync(path.join(root, 'viewerPreload.cjs'), 'utf8');
 const preloadSource = readFileSync(path.join(root, 'preload.cjs'), 'utf8');
 const ipcHandlersSource = readFileSync(path.join(root, 'ipcHandlers.js'), 'utf8');
+const bootstrapSource = readFileSync(path.join(root, 'bootstrap.js'), 'utf8');
 const mainSource = readFileSync(path.join(root, 'main.js'), 'utf8');
 const folderTabSource = readFileSync(path.join(projectRoot, 'src', 'tabs', 'FolderTab.jsx'), 'utf8');
 const appEntrySource = readFileSync(path.join(projectRoot, 'src', 'main.jsx'), 'utf8');
@@ -40,7 +42,7 @@ test('내부 뷰어는 리더와 오디오 창을 각각 하나씩 재사용한�
     assert.match(viewerWindowSource, /protocol\.handle\('bookmanager-comic'/);
     assert.match(viewerWindowSource, /'Access-Control-Allow-Origin': '\*'/);
     assert.match(viewerWindowSource, /protocol\.handle\('bookmanager-document'/);
-    assert.match(mainSource, /scheme:\s*'bookmanager-comic'[\s\S]*corsEnabled:\s*true/);
+    assert.match(bootstrapSource, /scheme:\s*'bookmanager-comic'[\s\S]*corsEnabled:\s*true/);
     assert.match(mainSource, /setupViewerWindowManager/);
     assert.match(mainSource, /viewerController\?\.closeAllWindows\?\.\(\{ force: true \}\)/);
     assert.match(viewerWindowSource, /closeAllWindows:\s*\(options = \{\}\) =>/);
@@ -169,7 +171,7 @@ test('뷰어 공통 UI 문구는 다국어 키를 통해 표시한다', () => {
     assert.match(viewerAppSource, /lang-\$\{viewerLanguage\}/);
     assert.match(viewerAppSource, /lang=\{viewerLanguage\}/);
     assert.match(ipcHandlersSource, /viewer:config-change/);
-    assert.match(ipcHandlersSource, /BrowserWindow\.getAllWindows\(\)\.forEach/);
+    assert.match(ipcHandlersSource, /windows = BrowserWindow\.getAllWindows\(\)[\s\S]*?windows\.forEach\(window =>[\s\S]*?window\.webContents\.send\('viewer:config-change', \{\s*lang: savedConfig\.lang,\s*language: savedConfig\.language,/);
     assert.match(viewerAppSource, /viewerText\(selected\.labelKey, selected\.label\)/);
     assert.match(viewerAppSource, /viewerText\(option\.labelKey, option\.label\)/);
     assert.match(viewerAppSource, /viewer\.fit\.width/);
@@ -185,11 +187,14 @@ test('뷰어 공통 UI 문구는 다국어 키를 통해 표시한다', () => {
     assert.match(i18nSource, /fit:\s*\{[\s\S]*?width: '가로 맞춤'[\s\S]*?actual: '원본 크기'/);
     assert.match(i18nSource, /fit:\s*\{[\s\S]*?width: 'Fit width'[\s\S]*?actual: 'Actual size'/);
     assert.match(i18nSource, /fit:\s*\{[\s\S]*?width: '幅に合わせる'[\s\S]*?actual: '原寸'/);
-    assert.match(i18nSource, /read_mode:\s*\{[\s\S]*?single: '한장보기모드'[\s\S]*?scroll: '스크롤모드'/);
-    assert.match(i18nSource, /zoom:\s*\{[\s\S]*?title: '확대\/축소'/);
-    assert.match(i18nSource, /shortcut_zoom: '확대\/축소 배율을 조절합니다\. Ctrl\+마우스휠/);
-    assert.match(i18nSource, /shortcut_zoom: 'Adjust the zoom ratio\. You can also use Ctrl\+mouse wheel/);
-    assert.match(i18nSource, /shortcut_zoom: 'ズーム倍率を調整します。Ctrl\+マウスホイール/);
+    const viewerLabels = key => ['ko', 'en', 'ja'].map(language => translate('viewer.' + key, language));
+    assert.deepEqual(viewerLabels('read_mode.single'), ['한장보기', 'Single page mode', '1ページ表示']);
+    assert.deepEqual(viewerLabels('read_mode.scroll'), ['스크롤', 'Scroll mode', 'スクロール表示']);
+    assert.deepEqual(viewerLabels('zoom.title'), ['확대/축소', 'Zoom', 'ズーム']);
+    const zoom = viewerLabels('help.shortcut_zoom');
+    assert.match(zoom[0], /^Ctrl\/⌘\+휠.*포인터.*확대\/축소/);
+    assert.match(zoom[1], /^Ctrl\/⌘\+wheel.*zooms around the pointer/);
+    assert.match(zoom[2], /^Ctrl\/⌘\+ホイール.*ポインター.*拡大・縮小/);
     assert.match(i18nSource, /bookmark:\s*\{[\s\S]*?add: '책갈피 추가 \(B\)'/);
     assert.match(i18nSource, /context:\s*\{[\s\S]*?add_highlight: '하이라이트 추가'/);
     assert.match(i18nSource, /toast:\s*\{[\s\S]*?next_book_hint: '마지막 페이지입니다\./);
@@ -970,7 +975,7 @@ test('뷰어 세션은 만화책, PDF, EPUB, TXT 형식을 분기한다', () => 
     assert.match(viewerSessionSource, /TEXT_EXTENSIONS = new Set/);
     assert.match(viewerSessionSource, /listComicPages/);
     assert.match(viewerSessionSource, /pageUrl:\s*comicPageProtocolUrl/);
-    assert.match(mainSource, /scheme:\s*'bookmanager-comic'/);
+    assert.match(bootstrapSource, /scheme:\s*'bookmanager-comic'/);
     assert.match(viewerSessionSource, /documentUrl/);
     assert.match(viewerSessionSource, /bookmanager-document/);
     assert.match(viewerSessionSource, /epubAssetProtocolUrl/);

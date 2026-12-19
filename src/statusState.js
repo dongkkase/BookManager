@@ -8,6 +8,8 @@ export const IDLE_STATUS = Object.freeze({
 const STATUS_EVENT_NAME = 'bookmanager:status-state';
 const pendingStatusByTab = new Map();
 let pendingStatusFrame = 0;
+let statusSequence = 0;
+const lastPhaseByTab = new Map();
 
 export function normalizeStatusState(tabId, state = {}) {
     return {
@@ -32,7 +34,13 @@ function flushPendingStatusStates() {
 export function emitStatusState(tabId, state) {
     const detail = normalizeStatusState(tabId, state);
     if (typeof window === 'undefined') return;
-    if (typeof window.requestAnimationFrame !== 'function') {
+    detail.sequence = ++statusSequence;
+    // Coalesce progress only. A stop or a new request can share the same library phase.
+    const phase = [detail.phase, detail.task, detail.requestId, detail.libraryPhase].join('|');
+    const transition = lastPhaseByTab.get(tabId) !== phase;
+    lastPhaseByTab.set(tabId, phase);
+    if (transition || typeof window.requestAnimationFrame !== 'function') {
+        pendingStatusByTab.delete(tabId);
         dispatchStatusState(detail);
         return;
     }
@@ -43,4 +51,19 @@ export function emitStatusState(tabId, state) {
 
 export function isTaskActive(phase) {
     return ['analyzing', 'executing', 'cancelling'].includes(phase);
+}
+
+// A queued first drop can reach more than one tab before React commits isWorking.
+let activeAnalysis = null;
+
+export function beginPathAnalysis(tabId, message) {
+    if (activeAnalysis) return null;
+    const finish = () => {
+        if (activeAnalysis !== finish) return;
+        activeAnalysis = null;
+        emitStatusState(tabId, { phase: 'idle' });
+    };
+    activeAnalysis = finish;
+    emitStatusState(tabId, { phase: 'analyzing', message, canCancel: tabId === 'renamer' });
+    return finish;
 }

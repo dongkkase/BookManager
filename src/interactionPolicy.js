@@ -45,5 +45,6 @@ export function dropdownVerticalPlacement(triggerRect, menuHeight, viewportHeigh
 export function shouldHandleGlobalShortcut(event) {
     return !event?.defaultPrevented
         && !event?.repeat
+        && !event?.isComposing && !event?.nativeEvent?.isComposing && event?.keyCode !== 229
         && !isTextEntryTarget(event?.target);
 }

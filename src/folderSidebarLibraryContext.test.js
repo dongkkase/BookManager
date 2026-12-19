@@ -13,17 +13,17 @@ test('탐색기 트리의 라이브러리 루트는 라이브러리 컨텍스트
     assert.match(source, /onFolderContextMenu\?\.\(event,\s*node\.path,\s*siblingPaths\)/);
 });
 
-test('폴더탭 탐색기 패널의 아이콘은 이모지 대신 FontAwesome을 사용한다', () => {
+test('폴더탭 탐색기 패널의 아이콘은 로컬 SVG와 FontAwesome을 사용한다', () => {
     const forbidden = /[➕⭐✖🔴📂📌▶▼☰▦☷]/u;
     assert.doesNotMatch(source, forbidden);
     assert.doesNotMatch(treeSource, forbidden);
     assert.doesNotMatch(folderTabSource, forbidden);
     assert.match(folderTabSource, /import\s+\{\s*FaIcon\s*\}\s+from\s+['"]\.\.\/components\/FaIcon['"]/);
     assert.match(source, /<FaIcon name="plus"/);
-    assert.match(source, /favorites:\s*\['star', favorites\.length\]/);
-    assert.match(source, /<FaIcon name=\{icon\}/);
+    assert.match(source, /favorites:\s*\['FolderHeart', favorites\.length\]/);
+    assert.match(source, /<UiIcon name=\{icon\}/);
     assert.match(source, /<FaIcon name="ellipsisVertical"/);
-    assert.match(treeSource, /name=\{row\.expanded \? 'angleDown' : 'chevronRight'\}/);
+    assert.match(treeSource, /name=\{row\.expanded \? 'ChevronDown' : 'ChevronRight'\}/);
     assert.match(folderTabSource, /icon="folderOpen"/);
     assert.match(folderTabSource, /icon=\{isFavoriteFolder[\s\S]*\? 'star' : 'pin'\}/);
     assert.match(source, /<FaIcon name="circle"/);

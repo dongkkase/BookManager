@@ -987,3 +987,29 @@ test('사용 가능한 활성 소스로 기본값을 복구하고 모든 검색 
         assert.equal(normalized.preferred_meta_api_book, apiKeys.hardcover === 'Bearer token' ? 'Hardcover' : '통합검색');
     }
 });
+
+test('앱 색상과 밝기를 부분 저장하고 재시작해도 언어·서재·독서 설정이 유지된다', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-appearance-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const manager = new ConfigManager(root, root, { platform: 'linux' });
+    writeDataConfig(root, { lang: 'ja', libraries: [root], viewer_theme: 'sepia', font_scale: 125 });
+    const before = manager.loadConfig();
+    assert.equal(manager.saveConfig({ app_accent: 'rose', app_color_mode: 'dark' }), true);
+    const after = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    assert.equal(after.app_accent, 'rose');
+    assert.equal(after.app_color_mode, 'dark');
+    assert.equal(after.language, 'ja');
+    assert.equal(after.lang, after.language);
+    assert.equal(after.viewer_theme, 'sepia');
+    assert.equal(after.font_scale, 125);
+    assert.deepEqual(after.libraries, before.libraries);
+});
+
+test('문자열 탭 ID 없이 저장한 이전 번호는 기본 폴더 ID에 덮이지 않는다', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-config-tabs-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const manager = new ConfigManager(root, root, { platform: 'linux' });
+    assert.equal(manager.normalizeConfig({}).last_tab_id, 'folder');
+    assert.equal(manager.normalizeConfig({ last_tab_index: 4 }).last_tab_id, null);
+    assert.equal(manager.normalizeConfig({ last_tab_index: 4, last_tab_id: 'tools' }).last_tab_id, 'tools');
+});

@@ -62,7 +62,17 @@ test('하위 폴더 빠른 목록은 경량 재귀 탐색이 끝날 때까지 �
     assert.match(preloadCjsSource, /onFolderQuickFiles:\s*\(callback\) => \{\s*const handler = \(_, data\) => callback\(data\);/);
     assert.match(preloadSource, /onFolderQuickFiles:[\s\S]*ipcRenderer\.on\('folder:quickFiles', handler\)[\s\S]*removeListener\('folder:quickFiles', handler\)/);
     assert.match(preloadCjsSource, /onFolderQuickFiles:[\s\S]*ipcRenderer\.on\('folder:quickFiles', handler\)[\s\S]*removeListener\('folder:quickFiles', handler\)/);
-    assert.match(folderTabSource, /aria-busy=\{isReadingList \? \(isRecentReading \? recentReadingLoading : readingLists\.loading\) : scanning\}/);
+    const busy = folderTabSource.match(/aria-busy=\{(isReadingList [^}]+)\}/)?.[1];
+    assert(busy);
+    const check = new Function('isReadingList', 'isRecentReading', 'isDashboard', 'recentReadingLoading', 'readingLists', 'scanning', 'return ' + busy);
+    for (const [list, recent, dashboard, loading, summary, scanning, expected] of [
+        [false, false, false, false, false, true, true],
+        [true, false, false, false, true, true, false],
+        [true, false, false, true, false, false, true],
+        [true, true, false, false, true, false, true],
+        [true, false, true, false, true, false, true],
+        [true, false, true, false, false, false, false],
+    ]) assert.equal(check(list, recent, dashboard, recent, { loading, overviewLoading: summary }, scanning), expected);
     assert.match(folderTabSource, /<FolderScanFeedback[\s\S]*message=\{statusMessage\}/);
     assert.match(folderTabSource, /role="status"[\s\S]*aria-live="polite"/);
     assert.match(folderTabSource, /onCancel=\{cancelScan\}/);

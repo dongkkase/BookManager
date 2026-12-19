@@ -226,6 +226,8 @@ export class ConfigManager {
     return {
       ...defaults,
       ...raw,
+        // Keep an index-only assignment distinguishable from an explicit folder tab.
+        last_tab_id: raw.last_tab_id ?? (raw.last_tab_index != null ? null : defaults.last_tab_id),
       lang,
       language: lang,
         hardware_acceleration: raw.hardware_acceleration !== false,

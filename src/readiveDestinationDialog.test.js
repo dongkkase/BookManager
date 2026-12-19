@@ -567,6 +567,7 @@ test('sharing attention survives the first lazy mount and resets on manual or or
     assert.ok(sharingView);
     const scope = {
         TABS, normalizeDroppedPaths, isAppLocked: false,
+        navigationBlocked: { current: false }, dropInteractionBlocked: false,
         activeTab: 'folder', loadedTabs: new Set(['folder']), readiveConnectionAttention: null,
         setActiveTab: value => { scope.activeTab = value; },
         setReadiveConnectionAttention: value => { scope.readiveConnectionAttention = value; },
@@ -585,6 +586,12 @@ test('sharing attention survives the first lazy mount and resets on manual or or
     assert.equal(renderSharing(), undefined);
     navigate({ tabId: 'sharing', focus: 'readive-connection' });
     const request = scope.readiveConnectionAttention;
+    scope.navigationBlocked.current = true;
+    changeTab('folder');
+    navigate({ tabId: 'folder' });
+    assert.equal(scope.activeTab, 'sharing');
+    assert.equal(scope.readiveConnectionAttention, request);
+    scope.navigationBlocked.current = false;
     assert.ok(request && typeof request === 'object');
     assert.equal(renderSharing(), undefined, 'Attention is retained while the sharing tab has not mounted');
     scope.loadedTabs.add('sharing');
