@@ -76,6 +76,12 @@ test('빈 일치와 빈 치환은 무한 반복 없이 처리하고 다음 검�
 });
 
 test('검색과 바꾸기의 옵션 및 오류 안내를 모든 지원 언어로 표시한다', () => {
+    for (const name of ['match_case', 'whole_word', 'use_regex', 'preserve_case']) {
+        const key = `tools.text_cleaner.${name}`;
+        const hints = ['ko', 'en', 'ja'].map(language => translate(key + '_hint', language));
+        assert.equal(new Set(hints).size, 3);
+        assert.ok(!hints.includes(key + '_hint'));
+    }
     for (const language of ['ko', 'en', 'ja']) {
         for (const name of ['match_case', 'whole_word', 'use_regex', 'preserve_case', 'replace', 'replace_all', 'invalid_regex', 'search_timeout', 'replaced']) {
             const key = `tools.text_cleaner.${name}`;

@@ -570,7 +570,8 @@
     outline: none;
 }
 
-.text-cleaner-search-toggle {
+.text-cleaner-search .text-cleaner-search-toggle > span {
+    color: inherit;
     font-family: monospace;
 }
 

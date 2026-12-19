@@ -14,11 +14,11 @@ export default function TextCleanerSearch({
     const status = result.pending ? '…' : query
         ? `${result.index >= 0 ? result.index + 1 : 0}/${result.totalCount}` : '';
     const label = name => t(`tools.text_cleaner.${name}`);
-    const toggle = (key, content, title) => (
+    const toggle = (key, content, labelKey) => (
         <button type="button" className={`text-cleaner-search-toggle is-${key}`}
-            aria-label={label(title)} title={label(title)} aria-pressed={options[key]}
+            aria-label={label(labelKey)} data-tooltip={label(`${labelKey}_hint`)} aria-pressed={options[key]}
             disabled={disabled} onClick={() => onOptionsChange({ ...options, [key]: !options[key] })}>
-            {content}
+            <span>{content}</span>
         </button>
     );
 
@@ -81,8 +81,8 @@ export default function TextCleanerSearch({
                             if (hasMatches && !disabled) onReplace(false);
                         }} />
                     <button type="button" className="text-cleaner-search-toggle" disabled={disabled}
-                        aria-label={label('preserve_case')} title={label('preserve_case')} aria-pressed={preserveCase}
-                        onClick={() => onPreserveCaseChange(!preserveCase)}>AB</button>
+                        aria-label={label('preserve_case')} data-tooltip={label('preserve_case_hint')} aria-pressed={preserveCase}
+                        onClick={() => onPreserveCaseChange(!preserveCase)}><span>AB</span></button>
                     {!renderDialog && replaceActions}
                 </div>
             )}

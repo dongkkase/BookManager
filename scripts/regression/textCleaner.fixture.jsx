@@ -4,6 +4,7 @@ import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { translate } from '../../src/utils/i18n';
 import { TEXT_CLEANER_RECENT_KEY } from '../../src/textCleanerRecentFiles';
+import { TooltipLayer } from '../../src/components/TooltipLayer';
 import Tool from '../../src/tabs/TextCleanerTool';
 import '../../src/styles/global.css';
 import '../../src/styles/AppAppearance.css';
@@ -16,6 +17,25 @@ function checkFocusSpace(control, body) {
     check(field.left >= bounds.left + 4 && field.right <= bounds.left + body.clientWidth - 4
         && field.top >= bounds.top + 4 && field.bottom <= bounds.top + body.clientHeight - 4,
         'focus outline clipped at ' + control.className);
+}
+
+async function checkSearchHints(scope, includeReplace) {
+    const names = ['match_case', 'whole_word', 'use_regex'];
+    if (includeReplace) names.push('preserve_case');
+    const buttons = document.querySelectorAll(scope + '.text-cleaner-search-toggle');
+    check(buttons.length === names.length, 'search options in ' + scope);
+    for (const [index, button] of buttons.entries()) {
+        const key = 'tools.text_cleaner.' + names[index];
+        const pressed = button.getAttribute('aria-pressed');
+        button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+        const tip = await until(() => find('[role=tooltip]'), key);
+        check(tip.textContent === translate(key + '_hint', 'ko') && !button.title
+            && tip.id === button.getAttribute('aria-describedby') && tip.closest('dialog') === button.closest('dialog'),
+            'search tip content and container for ' + key);
+        button.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+        await until(() => !find('[role=tooltip]') && !button.hasAttribute('aria-describedby'), 'dismiss ' + key);
+        check(button.getAttribute('aria-pressed') === pressed, 'hover changed ' + key);
+    }
 }
 
 async function checkCharacterDialog(index) {
@@ -60,8 +80,11 @@ window.runTest = async () => {
         saveTextCleanerFile: data => new Promise(resolve => { saves.push(data); finishSave = resolve; }),
     };
     const open = (path, token, language = 'ko') => root.render(
-        <Tool t={(key, values) => translate(key, language, values)}
-            openRequest={{ path, token }} registerBeforeLeave={register} />
+        <>
+            <Tool t={(key, values) => translate(key, language, values)}
+                openRequest={{ path, token }} registerBeforeLeave={register} />
+            <TooltipLayer />
+        </>
     );
     const resolve = (filePath, body) => loads.get(filePath)({
         ok: true, filePath, encoding: 'utf-8', byteLength: body.length, text: body, snapshot: { size: body.length },
@@ -86,12 +109,15 @@ window.runTest = async () => {
     const before = result().value;
     await checkCharacterDialog(1);
     await checkCharacterDialog(2);
+    await checkSearchHints(first, false);
+    await checkSearchHints(second, true);
     await fill(first + 'input[type=search]', '걸었다');
     find('.text-cleaner-show-find').focus();
     await click('.text-cleaner-show-find');
     await fill(dialog + 'input[type=search]', '숲');
     await fill(dialog + 'input[type=text]', '수풀');
     await until(() => find(dialog + 'mark')?.textContent === '숲', 'search');
+    await checkSearchHints(dialog, true);
     check(find(dialog + 'strong').textContent.includes('2건'), 'search result count');
     for (const row of document.querySelectorAll(dialog + '.text-cleaner-search')) {
         checkFocusSpace(row, find(dialog + '.text-cleaner-find-body'));
