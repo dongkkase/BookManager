@@ -602,16 +602,26 @@ button.org-warning:hover { background: color-mix(in srgb, var(--ui-warning) 10%,
 }
 .org-child-row .org-child-name {
     position: relative;
-    padding-left: 10px;
-    border-left: 1px solid var(--ui-line);
+    padding-left: 11px;
 }
 .org-child-row .org-indent {
     margin: 0;
     position: absolute;
-    width: 9px;
-    height: 1px;
-    background: var(--ui-line);
-    left: 0;
+    inset: 0 auto 0 0;
+    width: 10px;
+    border-left: 1px solid var(--ui-line);
+}
+.org-child-row:not(:last-child) .org-indent::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    border-top: 1px solid var(--ui-line);
+}
+/* The virtual spacer follows the last visible row while more files remain. */
+.org-child-row:last-child .org-indent {
+    bottom: calc(50% - 1px);
+    border-bottom: 1px solid var(--ui-line);
+    border-bottom-left-radius: 4px;
 }
 .org-child-row .org-icon { color: var(--ui-muted); }
 .org-volume-name { max-width: 70%; font-weight: 590; }

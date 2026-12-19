@@ -324,8 +324,9 @@ test('파일 조회를 기다리는 동안 이벤트 좌표가 바뀌어도 원�
 
 test('분할 드롭 안내는 모든 지원 언어로 제공한다', () => {
     for (const language of ['ko', 'en', 'ja']) {
-        for (const mode of ['replace', 'append']) {
-            assert.notEqual(translate(`drag_drop_${mode}`, language), `drag_drop_${mode}`);
+        for (const suffix of ['replace', 'replace_hint', 'append', 'append_hint', 'here']) {
+            const key = `drag_drop_${suffix}`;
+            assert.notEqual(translate(key, language), key);
         }
     }
 });

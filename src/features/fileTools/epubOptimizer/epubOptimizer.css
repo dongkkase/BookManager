@@ -758,6 +758,7 @@
 }
 
 .result-log-dialog[data-overview] {
+    width: min(760px, calc(100vw - 32px));
     height: min(740px, calc(100vh - 32px));
 }
 
@@ -802,6 +803,6 @@
 .epub-outcomes [data-outcome="unchanged"],
 .epub-outcomes [data-outcome="cancelled"] { background: var(--ui-soft); color: var(--ui-muted); }
 @media (max-height: 630px) {
-    .result-log-dialog[data-overview] { gap: 7px; padding: 12px; }
+    .result-log-dialog[data-overview] .result-log-body { gap: 7px; }
     .epub-result { max-height: 38%; }
 }

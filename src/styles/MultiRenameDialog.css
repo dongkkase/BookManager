@@ -42,389 +42,384 @@
   overflow: hidden;
 }
 
+.folder-dialog-backdrop.multi-rename-backdrop {
+    z-index: 1600;
+    background: var(--ui-scrim);
+}
+
 .multi-rename-launch-dialog {
-  width: min(996px, calc(100vw - 12px));
-  height: min(675px, calc(100vh - 12px));
-  max-height: calc(100vh - 12px);
-  display: flex;
-  flex-direction: column;
-  background: var(--ui-card, #1f1f1f);
-  border-color: var(--ui-line, #3c3c3c);
-  border-radius: 5px;
+    --rename-surface: color-mix(in srgb, var(--ui-line) 32%, var(--ui-card));
+    display: flex;
+    flex-direction: column;
+    width: min(max(1070px, 83em), 95vw);
+    max-height: calc(100dvh - 38px);
+    overflow: hidden;
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    border: 1px solid var(--ui-line);
+    border-radius: 8px;
+    box-shadow: var(--ui-floating);
+    font-size: var(--font-sm);
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+}
+
+.multi-rename-titlebar,
+.multi-rename-footer,
+.multi-rename-summary,
+.multi-rename-progress,
+.multi-rename-options,
+.multi-rename-options label,
+.multi-rename-padding,
+.multi-rename-presets,
+.multi-rename-presets button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.multi-rename-titlebar,
+.multi-rename-footer {
+    flex: none;
+    padding: 10px 18px;
+    background: var(--rename-surface);
 }
 
 .multi-rename-titlebar {
-  min-height: 31px;
-  padding: 0 8px;
-  color: var(--ui-ink, #e8e8e8);
-  background: var(--ui-card, #1f1f1f);
-  border-bottom: none;
-  font-size: var(--font-base);
-  font-weight: 800;
+    justify-content: space-between;
+    min-height: 53px;
+    border-bottom: 1px solid var(--ui-line);
 }
 
-.multi-rename-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.multi-rename-title-icon {
-  width: 13px;
-  height: 13px;
-  display: inline-grid;
-  place-items: center;
-  color: var(--ui-muted, #d8f1ff);
-  background: var(--ui-tint, #168bd8);
-  border-radius: 2px;
-  font-size: var(--font-3xs);
-  line-height: 1;
+.multi-rename-titlebar h2,
+.multi-rename-summary h3 {
+    font-size: var(--font-15);
+    font-weight: 680;
+    line-height: 1.35;
+    letter-spacing: -0.035em;
 }
 
 .multi-rename-body {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 6px;
-  min-height: 0;
-  flex: 1 1 auto;
-  padding: 4px 10px 0;
-  color: var(--ui-ink, #fff);
-  font-size: var(--font-sm);
+    display: grid;
+    grid-template-columns: max(285px, 21em) minmax(0, 1fr);
+    gap: 19px;
+    min-height: 0;
+    padding: 17px 18px;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.multi-rename-rules,
+.multi-rename-patterns,
+.multi-rename-patterns label,
+.multi-rename-results {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 10px;
 }
 
 .multi-rename-rules {
-  min-width: 0;
-  margin: 6px 0 0;
-  padding: 16px 10px 9px;
-  border: 1px solid var(--ui-line, #4c4c4c);
-  border-radius: 5px;
+    border: 0;
+    border-right: 1px solid var(--ui-line);
+    padding: 0 19px 0 0;
+    gap: 11px;
 }
 
-.multi-rename-rules legend {
-  padding: 0 6px;
-  color: var(--ui-ink, #fff);
-  font-weight: 800;
+.multi-rename-presets {
+    flex-wrap: wrap;
 }
 
-.multi-rename-patterns {
-  display: grid;
-  gap: 7px;
+.multi-rename-presets button {
+    border: 0;
+    border-radius: 7px;
+    background: var(--rename-surface);
+    padding: 5px 7px;
+    gap: 6px;
+    font-size: var(--font-xs);
+    font-weight: 550;
+    color: var(--ui-muted);
+    line-height: 1.35;
+}
+
+.multi-rename-presets button:last-child {
+    margin-left: auto;
+    background: transparent;
+}
+
+.multi-rename-presets button:hover:not(:disabled) {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
 }
 
 .multi-rename-patterns label {
-  display: grid;
-  grid-template-columns: 55px 1fr;
-  align-items: center;
-  gap: 5px;
-  font-weight: 800;
+    gap: 7px;
+    font-weight: 640;
 }
 
-.multi-rename-patterns input,
-.multi-rename-options input[type="number"],
-.multi-rename-options select {
-  min-height: 24px;
-  padding: 2px 8px;
-  color: var(--ui-ink, #fff);
-  background: var(--ui-card, #363636);
-  border: 1px solid var(--ui-edge, #555);
-  border-radius: 4px;
-  font-size: var(--font-sm);
-  font-weight: 800;
+.multi-rename-launch-dialog .multi-rename-rules :is(input:not([type="checkbox"]), select) {
+    min-height: var(--ui-hit);
+    min-width: 0;
+    background: var(--ui-bg);
+    color: var(--ui-ink);
+    border: 1px solid var(--ui-edge);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: inherit;
+    font-weight: 450;
 }
 
-.multi-rename-patterns input:disabled,
-.multi-rename-options input[type="number"]:disabled,
-.multi-rename-options select:disabled {
-  color: var(--ui-disabled, rgba(255,255,255,0.3));
+.multi-rename-launch-dialog .multi-rename-rules :is(input:not([type="checkbox"]), select):focus {
+    border-color: var(--ui-accent);
+    box-shadow: 0 0 0 2px var(--ui-tint);
+    outline: none;
 }
 
-.multi-rename-options input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  inline-size: 18px;
-  block-size: 18px;
-  min-width: 18px;
-  max-width: 18px;
-  min-height: 18px;
-  max-height: 18px;
-  aspect-ratio: 1 / 1;
-  padding: 0;
-  margin: 0;
-  accent-color: var(--ui-accent, #0d84d8);
+.multi-rename-rules input[type="number"] {
+    width: max(53px, 4.4em);
+    padding-right: 4px;
+}
+
+.multi-rename-options-sequence label:nth-child(2) input {
+    width: max(74px, 6em);
+}
+
+.multi-rename-rules select {
+    width: max(72px, 6.2em);
+}
+
+.multi-rename-rules input[type="checkbox"] {
+    flex: none;
+    width: max(15px, 1.15em);
+    height: max(15px, 1.15em);
+    margin: 0;
+    accent-color: var(--ui-accent);
+}
+
+.multi-rename-rules label:has(input[type="checkbox"]:enabled),
+.multi-rename-rules input[type="checkbox"]:enabled {
+    cursor: pointer;
+}
+
+.multi-rename-launch-dialog :disabled:not(fieldset) {
+    opacity: .5;
+    cursor: default;
+}
+
+.multi-rename-launch-dialog p {
+    font-size: var(--font-xs);
+    line-height: 1.55;
+    color: var(--ui-muted);
+    overflow-wrap: anywhere;
 }
 
 .multi-rename-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  padding: 0;
-  background: transparent;
-  border: none;
-}
-
-.multi-rename-options label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 24px;
-  font-weight: 800;
+    flex-wrap: wrap;
+    gap: 10px 15px;
 }
 
 .multi-rename-options-primary {
-  margin-top: 9px;
-  padding-left: 59px;
+    padding-block: 13px;
+    border-block: 1px solid var(--ui-line);
 }
 
-.multi-rename-options-sequence {
-  margin-top: 9px;
-  padding-left: 59px;
+.multi-rename-options label {
+    gap: 7px;
 }
 
-.multi-rename-options input[type="number"] {
-  width: 118px;
+.multi-rename-padding {
+    width: 100%;
+    justify-content: space-between;
 }
 
-.multi-rename-options-primary input[type="number"] {
-  width: 104px;
+.multi-rename-options-sequence label:first-child {
+    width: 100%;
 }
 
-.multi-rename-options-sequence select {
-  width: 90px;
+.multi-rename-results {
+    min-height: 0;
+}
+
+.multi-rename-summary {
+    justify-content: space-between;
+    flex-wrap: wrap;
+}
+
+.rename-count {
+    color: var(--ui-muted);
+}
+
+.rename-count strong {
+    color: var(--ui-accent);
 }
 
 .multi-rename-preview {
-  min-height: 0;
-  overflow: auto;
-  background: var(--ui-panel, #292929);
-  border: 1px solid var(--ui-line, #2f2f2f);
-  border-radius: 4px;
+    max-height: clamp(162px, 42vh, 465px);
+    min-height: 132px;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ui-line);
+    border-radius: 5px;
+    background: var(--ui-bg);
 }
 
 .multi-rename-preview table {
-  min-width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
+    width: 100%;
+    min-width: max(480px, 32em);
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: left;
+    font-size: inherit;
 }
 
+.multi-rename-preview col:first-child { width: 30%; }
+.multi-rename-preview col:nth-child(2) { width: 35%; }
+.multi-rename-preview col:nth-child(3) { width: max(87px, 7em); }
+
 .multi-rename-preview th,
-.multi-rename-preview td {
-  height: 29px;
-  padding: 0 6px;
-  border: none;
-  border-bottom: 1px solid var(--ui-line, #303030);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: left;
-  font-size: var(--font-sm);
-  font-weight: 800;
+.multi-rename-preview [data-preview-row] td {
+    height: max(34px, var(--control-height));
+    padding: 5px 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 480;
 }
 
 .multi-rename-preview th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  height: 29px;
-  padding-right: 12px;
-  color: var(--ui-ink, #fff);
-  background: var(--ui-panel, #1f1f1f);
-  border-right: 1px solid var(--ui-line, #4a4a4a);
-  text-align: center;
-  overflow: visible;
-}
-
-.multi-rename-preview th:last-child {
-  border-right: none;
-}
-
-.multi-rename-preview th span:first-child {
-  pointer-events: none;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: color-mix(in srgb, var(--ui-line) 63%, var(--ui-card));
+    color: var(--ui-muted);
+    text-align: left;
+    font-size: var(--font-xs);
+    font-weight: 620;
 }
 
 .multi-rename-column-resizer {
-  position: absolute;
-  top: 0;
-  right: -5px;
-  bottom: 0;
-  width: 11px;
-  cursor: col-resize;
-  z-index: 2;
-  user-select: none;
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 9px;
+    cursor: col-resize;
+    user-select: none;
 }
 
 .multi-rename-column-resizer::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  right: 4px;
-  bottom: 5px;
-  width: 2px;
-  background: var(--ui-line, #777);
-  border-radius: 1px;
+    content: '';
+    position: absolute;
+    inset: 6px 1px 6px auto;
+    border-right: 2px solid transparent;
 }
 
-.multi-rename-column-resizer:hover {
-  background: rgba(13, 132, 216, 0.24);
+.multi-rename-preview thead:hover .multi-rename-column-resizer::before {
+    border-color: var(--ui-edge);
 }
 
-.multi-rename-column-resizer:hover::before {
-  background: var(--ui-tint, #2aa8ff);
-  box-shadow: 0 0 0 1px rgba(42, 168, 255, 0.25);
+.multi-rename-preview thead .multi-rename-column-resizer:hover::before {
+    border-color: var(--ui-accent);
 }
 
 body.multi-rename-resizing {
-  cursor: col-resize;
-  user-select: none;
+    cursor: col-resize;
+    user-select: none;
 }
 
-body.multi-rename-resizing .multi-rename-column-resizer::before {
-  background: var(--ui-line, #2aa8ff);
+.multi-rename-preview [data-preview-row] td {
+    border-top: 1px solid var(--ui-line);
 }
 
-.multi-rename-preview tbody tr {
-  background: var(--ui-panel, #282828);
-}
-
-.multi-rename-preview tbody tr:nth-child(even) {
-  background: var(--ui-panel, #292929);
+.multi-rename-preview [data-preview-row] td:last-child {
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
 }
 
 .multi-rename-preview tbody tr:hover {
-  background: var(--ui-hover, #363636);
+    background: var(--ui-panel);
 }
 
-.rename-status-ok td:nth-child(3) {
-  color: var(--ui-success, #38db72);
+td.multi-rename-status-column > span {
+    display: inline-block;
+    padding: 3px 5px;
+    border-radius: 5px;
+    color: var(--ui-muted);
+    background: var(--rename-surface);
+    font-size: var(--font-xs);
+    font-weight: 600;
+    line-height: 1.35;
 }
 
-.multi-rename-preview .rename-new-name-changed {
-  color: var(--ui-accent, #3498db);
+.rename-status-ok .rename-new-name-changed,
+.rename-status-ok .multi-rename-status-column > span {
+    color: var(--ui-accent);
+    font-weight: 600;
 }
 
-.multi-rename-preview .multi-rename-status-column {
-  text-align: center;
+.rename-status-ok .multi-rename-status-column > span {
+    background: var(--ui-tint);
 }
 
-.rename-status-conflict td:nth-child(3),
-.rename-status-error td:nth-child(3) {
-  color: var(--ui-danger, #ff6868);
+.multi-rename-launch-dialog .rename-error,
+.multi-rename-preview :is(.rename-status-conflict, .rename-status-error, .rename-status-invalid) .multi-rename-status-column > span {
+    color: var(--ui-danger);
 }
 
-.rename-status-unchanged td:nth-child(3) {
-  color: var(--ui-muted, #aaa);
+.multi-rename-preview :is(.rename-status-conflict, .rename-status-error, .rename-status-invalid) .multi-rename-status-column > span {
+    background: var(--ui-danger-soft);
 }
 
-.multi-rename-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 22px;
+.multi-rename-results p {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+}
+
+.multi-rename-results p .ui-icon {
+    margin-top: .15em;
 }
 
 .multi-rename-progress progress {
-  flex: 1;
+    max-width: 40%;
+    accent-color: var(--ui-accent);
 }
 
 .multi-rename-footer {
-  flex: 0 0 46px;
-  gap: 8px;
-  padding: 5px 10px 11px;
+    justify-content: flex-end;
+    border-top: 1px solid var(--ui-line);
 }
 
-.multi-rename-footer button {
-  flex: 1 1 0;
-  height: 29px;
-  border: none;
-  border-radius: 5px;
-  background: var(--ui-card, #3e3e3e);
-  color: var(--ui-ink, #fff);
-  font-size: var(--font-sm);
-  font-weight: 800;
+.multi-rename-footer .ui-button {
+    padding: 5px 10px;
+    min-height: var(--ui-hit);
 }
 
-.multi-rename-footer button.primary {
-  background: var(--ui-tint, #0d84d8);
+.multi-rename-footer .is-primary {
+    min-width: 80px;
 }
 
-.multi-rename-footer button.multi-rename-cancel {
-  background: var(--ui-danger-soft, #e74c3c);
-}
-
-.multi-rename-footer button.multi-rename-cancel:hover:not(:disabled) {
-  background: var(--ui-danger-soft, #c0392b);
-}
-
-.multi-rename-footer button:disabled {
-  color: var(--ui-muted, rgba(255, 255, 255, 0.55));
-  opacity: 0.7;
-}
-
-[data-app-mode] .multi-rename-launch-dialog .multi-rename-preview {
-    overflow-anchor: none;
-    background: var(--ui-card);
-}
-[data-app-mode] .multi-rename-preview td {
-    font-weight: 480;
-    padding-inline: 10px;
-    font-size: var(--font-sm);
-}
-[data-app-mode] .multi-rename-preview tr.rename-status-unchanged td { color: var(--ui-muted); }
-[data-app-mode] .multi-rename-preview .rename-status-ok .rename-new-name-changed { color: var(--ui-accent); }
-[data-app-mode] .multi-rename-preview :is(.rename-status-conflict, .rename-status-error, .rename-status-invalid) .multi-rename-status-column {
-    color: var(--ui-danger);
-}
-.multi-rename-footer :is(.rename-count, .rename-error) {
+.multi-rename-footer .rename-error {
     margin-right: auto;
-    align-self: center;
-    color: var(--ui-muted);
-    font-size: var(--font-sm);
-    font-variant-numeric: tabular-nums;
-}
-.multi-rename-footer .rename-error { color: var(--ui-danger); }
-
-[data-app-mode] .file-action-dialog.multi-rename-launch-dialog {
-    width: min(1050px, calc(100vw - 40px));
-}
-[data-app-mode] .folder-tab [data-folder-modal] .multi-rename-preview tbody td {
-    font-weight: 510;
+    max-height: 4.5em;
+    overflow: auto;
+    overflow-wrap: anywhere;
 }
 
-[data-app-mode] .organizer-tab .multi-rename-launch-dialog {
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: var(--ui-floating);
-    height: min(650px, calc(100vh - 48px));
+@media (max-width: 880px) {
+    .multi-rename-body {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+
+    .multi-rename-rules {
+        border: 0;
+        padding: 0;
+    }
+
+    .multi-rename-padding,
+    .multi-rename-options-sequence label:first-child {
+        width: auto;
+    }
 }
-.organizer-tab .multi-rename-titlebar {
-    min-height: 52px;
-    padding: 0 18px;
-    border-bottom: 1px solid var(--ui-line);
-    font-size: var(--font-lg);
-    font-weight: 670;
-}
-.organizer-tab .multi-rename-title-icon { width: 24px; height: 24px; border-radius: 7px; color: var(--ui-accent); }
-.organizer-tab .multi-rename-body { padding: 12px 18px 0; gap: 12px; }
-.organizer-tab .multi-rename-rules { padding: 12px 16px; border-radius: 10px; background: var(--ui-panel); }
-.organizer-tab .multi-rename-rules :is(input:not([type=checkbox]), select) {
-    min-height: var(--ui-hit);
-    border-radius: 7px;
-    background: var(--ui-card);
-    font-weight: 510;
-}
-.organizer-tab .multi-rename-preview { border-radius: 9px; }
-.organizer-tab .multi-rename-preview :is(th,td) { height: max(32px, var(--control-height)); font-weight: 520; }
-.organizer-tab .multi-rename-preview th { font-weight: 650; color: var(--ui-muted); }
-.organizer-tab .multi-rename-footer { padding: 12px 18px; align-items: center; flex-basis: auto; }
-.organizer-tab .multi-rename-footer button {
-    flex: 0 0 auto;
-    min-width: 92px;
-    min-height: var(--ui-hit);
-    background: var(--ui-panel);
-    border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius);
-    color: var(--ui-ink);
-}
-.organizer-tab .multi-rename-footer button.primary { color: var(--ui-on-accent); background: var(--ui-accent); }
-.organizer-tab .multi-rename-footer button.multi-rename-cancel:hover:not(:disabled) { background: var(--ui-hover); }
-.organizer-tab .multi-rename-footer .rename-count { margin-right: auto; }

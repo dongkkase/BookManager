@@ -816,7 +816,8 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
         result.outputFiles,
         filePath => window.electronAPI?.exists?.(filePath),
       );
-      setLastResult({ ...result, outputFiles });
+        const sourcePaths = fileList.filter(item => item.checked !== false).map(item => item.filepath);
+        setLastResult({ ...result, outputFiles, sourcePaths });
       if (result.cancelled) {
         setStatusMessage(t('msg_cancelled'));
         return;

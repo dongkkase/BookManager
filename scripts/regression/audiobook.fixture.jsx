@@ -1,7 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import AudiobookViewer from '../../src/components/viewer/AudiobookViewer';
+import { AudiobookMiniPlayer } from '../../src/components/AudiobookMiniPlayer';
+import { reduceAudioMiniPlayerState } from '../../src/audioMiniPlayerState';
 import '../../src/styles/global.css';
+import '../../src/styles/App.css';
 import '../../src/styles/AppAppearance.css';
 import '../../src/styles/viewer.css';
 import { check, click, fill, find, press, until, wait } from './rendererActions';
@@ -23,6 +26,41 @@ function silentTrack(seconds) {
     header.setUint32(40, size, true);
     bytes.fill(128, 44);
     return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+async function checkMiniCover() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 610;
+    canvas.height = 900;
+    const root = createRoot(find('#root'));
+    let state = null;
+    const show = event => {
+        state = reduceAudioMiniPlayerState(state, event);
+        root.render(<AudiobookMiniPlayer state={state} />);
+    };
+    const image = () => find('.app-audio-mini-cover img');
+    show({ type: 'show', sessionId: 'one', artwork: canvas.toDataURL(), duration: 180 });
+    await until(() => image()?.src.startsWith('blob:') && image().complete, 'resampled mini cover');
+    const cover = image();
+    const frame = cover.parentElement;
+    check(cover.width === frame.clientWidth && cover.height === frame.clientHeight, 'portrait cover must fit the mini frame');
+    let changes = 0;
+    const observer = new MutationObserver(entries => { changes += entries.length; });
+    observer.observe(frame, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+    for (let index = 1; index <= 5; index++) {
+        show({ type: 'playback', sessionId: 'one', currentTime: index, playing: index !== 3 });
+        await wait(100);
+    }
+    observer.disconnect();
+    check(find('.app-audio-mini-time').textContent === '0:05 / 3:00', 'mini playback progressed');
+    check(image() === cover && changes === 0, 'mini cover must not reload during playback');
+    show({ type: 'track', sessionId: 'two', artwork: '' });
+    await until(() => !image() && find('.app-audio-mini-cover .cover-placeholder-image'), 'track without artwork');
+    canvas.width = 900;
+    canvas.height = 600;
+    show({ type: 'track', sessionId: 'two', artwork: canvas.toDataURL() });
+    await until(() => image()?.src.startsWith('blob:') && image().naturalWidth > image().naturalHeight, 'updated mini cover');
+    root.unmount();
 }
 
 window.runTest = async () => {
@@ -148,4 +186,5 @@ window.runTest = async () => {
     root.unmount();
     check(!command && !refresh, 'cleanup subscriptions');
     URL.revokeObjectURL(documentUrl);
+    await checkMiniCover();
 };

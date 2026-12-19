@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { usePreviewRows } from '../hooks/usePreviewRows';
 import { useReducedMotion } from '../hooks/useReducedMotion.js';
@@ -20,7 +20,7 @@ function basename(filePath = '') {
   return String(filePath || '').split(/[\\/]/).pop() || '';
 }
 
-function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast = false }) {
+function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = false, undoShortcut }) {
     const reducedMotion = useReducedMotion();
   const renameFiles = useMemo(() => (
     files.map(file => {
@@ -60,11 +60,11 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
   const [previewProgressVisible, setPreviewProgressVisible] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [progress, setProgress] = useState(0);
-    const range = usePreviewRows(rows.length, 29);
+    const range = usePreviewRows(rows.length, 34);
     const modal = useModalAccessibility(true, () => { if (!executing) onClose(); });
     const inFlight = useRef(false);
     const [executionError, setExecutionError] = useState('');
-  const [columnWidths, setColumnWidths] = useState([300, 300, 80, 300]);
+    const [columnWidths, setColumnWidths] = useState(null);
   const previewGenerationRef = useRef(0);
   const existsRef = useRef(exists);
   const tableResizeRef = useRef(null);
@@ -76,7 +76,8 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      newPatternInputRef.current?.focus({ preventScroll: true });
+        newPatternInputRef.current?.focus({ preventScroll: true });
+        newPatternInputRef.current?.select();
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -194,8 +195,25 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     invalid: t('tf_status_invalid'),
   })[status] || status;
 
-  const tableWidth = columnWidths.reduce((total, width) => total + width, 0);
-  const previewColumnLabels = [t('tf_col_old_name'), t('tf_col_new_name'), t('tf_col_status'), t('col_path')];
+    const applyPreset = preset => {
+        const swap = preset === 'swap';
+        setOldPattern(swap ? '%1 %2' : inferred.oldPattern);
+        setNewPattern(swap ? '%2 %1' : inferred.newPattern);
+        setPreviousNewPattern(inferred.newPattern);
+        setCaseSensitive(false);
+        setRegexMode(false);
+        setFolderNameMode(false);
+        setPadNumbersEnabled(false);
+        setNumberDigits(3);
+        setAddSequence(preset === 'prefix');
+        setSequenceStart(1);
+        setSequenceDigits(preset === 'prefix' ? 2 : 3);
+        setSequencePosition('before');
+    };
+
+    const tableWidth = columnWidths?.reduce((total, width) => total + width, 0);
+    const previewColumnLabels = [t('tf_col_old_name'), t('tf_col_new_name'), t('tf_col_status'), t('tf_col_path')];
+    const measuredWidths = header => Array.from(header.closest('tr').cells, cell => cell.getBoundingClientRect().width);
 
   const measureColumnTextWidth = useCallback((text) => {
     const canvas = measureColumnTextWidth.canvas || document.createElement('canvas');
@@ -205,7 +223,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     return Math.ceil(context.measureText(String(text || '')).width);
   }, []);
 
-  const autoResizeColumn = useCallback((columnIndex) => {
+  const autoResizeColumn = useCallback((columnIndex, header) => {
     const values = rows.map(row => ([
       row.oldName,
       row.newName,
@@ -215,7 +233,8 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     const maxTextWidth = [previewColumnLabels[columnIndex], ...values]
       .reduce((max, value) => Math.max(max, measureColumnTextWidth(value)), 0);
     const nextWidth = Math.min(Math.max(maxTextWidth + 28, 60), 720);
-    setColumnWidths(widths => widths.map((width, index) => (
+    const measured = measuredWidths(header);
+    setColumnWidths(measured.map((width, index) => (
       index === columnIndex ? nextWidth : width
     )));
   }, [measureColumnTextWidth, previewColumnLabels, rows, statusText]);
@@ -223,10 +242,12 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
   const startColumnResize = (event, columnIndex) => {
     event.preventDefault();
     event.stopPropagation();
+    const widths = measuredWidths(event.currentTarget);
+    setColumnWidths(widths);
     tableResizeRef.current = {
       columnIndex,
       startX: event.clientX,
-      startWidth: columnWidths[columnIndex],
+      startWidth: widths[columnIndex],
     };
     document.body.classList.add('multi-rename-resizing');
   };
@@ -263,131 +284,142 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
         onDoubleClick={event => {
           event.preventDefault();
           event.stopPropagation();
-          autoResizeColumn(columnIndex);
+          autoResizeColumn(columnIndex, event.currentTarget);
         }}
         title={t('column_resize')}
       />
     </th>
   );
 
-    const confirmButton = <button type="button" className="primary" disabled={!canExecute} onClick={execute}>{t('btn_ok')}</button>;
+    const title = t(files.length > 1 ? 'tf_rename_title' : 'tf_menu_rename_multi');
+    const errors = useMemo(() => rows.reduce((count, row) =>
+        count + Number(row.status !== 'ok' && row.status !== 'unchanged'), 0), [rows]);
+    const rulesHint = t(regexMode ? 'workspace.renameRegexHint' : 'workspace.renamePatternHint');
+    const previewHint = organizer ? t('workspace.renameOutputHint') : t('workspace.renameUndoHint', [undoShortcut]);
 
-  return (
-    <div className="folder-dialog-backdrop" onMouseDown={executing ? undefined : onClose}>
-      <div className="file-action-dialog multi-rename-launch-dialog" data-folder-modal
-        ref={modal} role="dialog" aria-modal="true" aria-label={t('tf_menu_rename_multi')} onMouseDown={event => event.stopPropagation()}>
-        <div className="dialog-titlebar multi-rename-titlebar">
-          <span className="multi-rename-title">
-            <span className="multi-rename-title-icon"><FaIcon name="tableCells" size={9} /></span>
-            {t('tf_menu_rename_multi')}
-          </span>
-          <button type="button" aria-label={t('btn_cancel')} onClick={onClose} disabled={executing}>×</button>
+    return (
+        <div className="folder-dialog-backdrop multi-rename-backdrop" onMouseDown={executing ? undefined : onClose}>
+            <div className="multi-rename-launch-dialog" ref={modal} role="dialog" aria-modal="true"
+                aria-label={title} onMouseDown={event => event.stopPropagation()}>
+                <header className="multi-rename-titlebar">
+                    <h2>{title}</h2>
+                    <button type="button" className="ui-icon-button" aria-label={t('btn_close')} onClick={onClose} disabled={executing}>
+                        <UiIcon name="X" size={16} />
+                    </button>
+                </header>
+                <div className="multi-rename-body">
+                    <fieldset className="multi-rename-rules" disabled={executing} aria-label={t('tf_rename_mode')}>
+                        {!organizer && (
+                            <div className="multi-rename-presets">
+                                <button type="button" onClick={() => applyPreset('prefix')}>{t('workspace.renamePrefix')}</button>
+                                <button type="button" onClick={() => applyPreset('swap')}>{t('workspace.renameSwap')}</button>
+                                <button type="button" onClick={() => applyPreset('reset')}>
+                                    <UiIcon name="RotateCcw" size={14} />{t('workspace.renameReset')}
+                                </button>
+                            </div>
+                        )}
+                        <div className="multi-rename-patterns">
+                            <label>
+                                {t('tf_old_format')}
+                                <input value={oldPattern} spellCheck={false} onChange={event => setOldPattern(event.target.value)} />
+                            </label>
+                            <label>
+                                {t('tf_new_format')}
+                                <input ref={newPatternInputRef} data-initial-focus="" value={newPattern} spellCheck={false}
+                                    onChange={event => setNewPattern(event.target.value)} onKeyDown={handleNewPatternKeyDown} />
+                            </label>
+                        </div>
+                        <p>{rulesHint}</p>
+                        <div className="multi-rename-options multi-rename-options-primary">
+                            <label><input type="checkbox" checked={caseSensitive} onChange={event => setCaseSensitive(event.target.checked)} />{t('tf_case_sensitive')}</label>
+                            <label><input type="checkbox" checked={regexMode} onChange={event => toggleRegexMode(event.target.checked)} />{t('tf_use_regex')}</label>
+                            <label><input type="checkbox" checked={folderNameMode} disabled={!renameFolderName} onChange={event => toggleFolderNameMode(event.target.checked)} />{t('tf_use_folder_name')}</label>
+                            <div className="multi-rename-padding">
+                                <label><input type="checkbox" checked={padNumbersEnabled} onChange={event => setPadNumbersEnabled(event.target.checked)} />{t('tf_use_padding')}</label>
+                                <input type="number" aria-label={t('tf_use_padding')} min="1" max="4" value={numberDigits}
+                                    disabled={!padNumbersEnabled} onChange={event => setNumberDigits(Number(event.target.value))} />
+                            </div>
+                        </div>
+                        <div className="multi-rename-options multi-rename-options-sequence">
+                            <label>
+                                <input type="checkbox" checked={addSequence} onChange={event => setAddSequence(event.target.checked)} />
+                                {t('tf_rule_numbering')}
+                            </label>
+                            <label>
+                                {t('tf_num_start')}
+                                <input type="number" min="0" max="99999" value={sequenceStart} disabled={!addSequence}
+                                    onChange={event => setSequenceStart(Number(event.target.value))} />
+                            </label>
+                            <label>
+                                {t('tf_num_digits')}
+                                <input type="number" min="1" max="10" value={sequenceDigits} disabled={!addSequence}
+                                    onChange={event => setSequenceDigits(Number(event.target.value))} />
+                            </label>
+                            <label>
+                                {t('tf_num_pos')}
+                                <select value={sequencePosition} disabled={!addSequence} onChange={event => setSequencePosition(event.target.value)}>
+                                    <option value="before">{t('tf_pos_front')}</option>
+                                    <option value="after">{t('tf_pos_back')}</option>
+                                </select>
+                            </label>
+                        </div>
+                    </fieldset>
+                    <section className="multi-rename-results" aria-busy={previewing}>
+                        <div className="multi-rename-summary">
+                            <h3>{t('workspace.renamePreview')}</h3>
+                            <span className="rename-count" role="status"
+                                aria-label={t('workspace.renameCounts', [rows.length, targets.length, rows.length - targets.length])}>
+                                {t('workspace.renameTotal', [renameFiles.length.toLocaleString()])}{' '}
+                                <strong>{t('workspace.renameChanges', [targets.length.toLocaleString()])}</strong>
+                                {errors > 0 && <span className="rename-error"> · {t('workspace.renameIssues', [errors.toLocaleString()])}</span>}
+                            </span>
+                        </div>
+                        <div className="multi-rename-preview" {...range.viewportProps} aria-label={t('workspace.renamePreview')} role="region">
+                            <table aria-rowcount={rows.length + 1} style={{ width: tableWidth }}>
+                                <colgroup>
+                                    {previewColumnLabels.map((label, index) => <col key={index} style={{ width: columnWidths?.[index] }} />)}
+                                </colgroup>
+                                <thead>
+                                    <tr>
+                                        {renderResizeHeader(previewColumnLabels[0], 0)}
+                                        {renderResizeHeader(previewColumnLabels[1], 1)}
+                                        {renderResizeHeader(previewColumnLabels[2], 2, 'multi-rename-status-column')}
+                                        {renderResizeHeader(previewColumnLabels[3], 3)}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {range.before > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.before }} /></tr>}
+                                    {rows.slice(range.start, range.end).map((row, index) => (
+                                        <tr key={row.path} data-preview-row aria-rowindex={range.start + index + 2} className={`rename-status-${row.status}`}>
+                                            <td title={row.oldName}>{row.oldName}</td>
+                                            <td className={row.oldName !== row.newName ? 'rename-new-name-changed' : ''} title={row.newName}>{row.newName}</td>
+                                            <td className="multi-rename-status-column" title={row.error || statusText(row.status)}>
+                                                <span>{statusText(row.status)}</span>
+                                            </td>
+                                            <td title={row.displayPath}>{row.displayPath}</td>
+                                        </tr>
+                                    ))}
+                                    {range.after > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.after }} /></tr>}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p><UiIcon name="Info" size={14} />{previewHint}</p>
+                        {(previewProgressVisible || executing) && (
+                            <div className="multi-rename-progress" role="status">
+                                {(executing || !reducedMotion) && <progress max="100" value={executing ? progress : undefined} />}
+                                <span>{executing ? `${progress}%` : t('tf_preview_updating')}</span>
+                            </div>
+                        )}
+                    </section>
+                </div>
+                <footer className="multi-rename-footer">
+                    {executionError && <span role="alert" className="rename-error">{executionError}</span>}
+                    <button type="button" className="ui-button multi-rename-cancel" disabled={executing} onClick={onClose}>{t('btn_cancel')}</button>
+                    <button type="button" className="ui-button is-primary" disabled={!canExecute} onClick={execute}>{t('btn_ok')}</button>
+                </footer>
+            </div>
         </div>
-        <div className="multi-rename-body">
-          <fieldset className="multi-rename-rules" disabled={executing}>
-            <legend>{t('tf_rename_mode')}</legend>
-            <div className="multi-rename-patterns">
-              <label>
-                <span>{t('tf_old_format')}</span>
-                <input value={oldPattern} onChange={event => setOldPattern(event.target.value)} disabled={executing} />
-              </label>
-              <label>
-                <span>{t('tf_new_format')}</span>
-                <input
-                  ref={newPatternInputRef}
-                  value={newPattern}
-                  onChange={event => setNewPattern(event.target.value)}
-                  onKeyDown={handleNewPatternKeyDown}
-                  disabled={executing}
-                />
-              </label>
-            </div>
-            <div className="multi-rename-options multi-rename-options-primary">
-              <label><input type="checkbox" checked={caseSensitive} onChange={event => setCaseSensitive(event.target.checked)} /> {t('tf_case_sensitive')}</label>
-              <label><input type="checkbox" checked={regexMode} onChange={event => toggleRegexMode(event.target.checked)} /> {t('tf_use_regex')}</label>
-              <label><input type="checkbox" checked={folderNameMode} disabled={!renameFolderName} onChange={event => toggleFolderNameMode(event.target.checked)} /> {t('tf_use_folder_name')}</label>
-              <label>
-                <input type="checkbox" checked={padNumbersEnabled} onChange={event => setPadNumbersEnabled(event.target.checked)} />
-                {t('tf_use_padding')}
-                <input type="number" min="1" max="4" value={numberDigits} disabled={!padNumbersEnabled} onChange={event => setNumberDigits(Number(event.target.value))} />
-              </label>
-            </div>
-            <div className="multi-rename-options multi-rename-options-sequence">
-              <label>
-                <input type="checkbox" checked={addSequence} onChange={event => setAddSequence(event.target.checked)} />
-                {t('tf_rule_numbering')}
-              </label>
-              <label>
-                {t('tf_num_start')}
-                <input type="number" min="0" max="99999" value={sequenceStart} disabled={!addSequence} onChange={event => setSequenceStart(Number(event.target.value))} />
-              </label>
-              <label>
-                {t('tf_num_digits')}
-                <input type="number" min="1" max="10" value={sequenceDigits} disabled={!addSequence} onChange={event => setSequenceDigits(Number(event.target.value))} />
-              </label>
-              <label>
-                {t('tf_num_pos')}
-                <select value={sequencePosition} disabled={!addSequence} onChange={event => setSequencePosition(event.target.value)}>
-                  <option value="before">{t('tf_pos_front')}</option>
-                  <option value="after">{t('tf_pos_back')}</option>
-                </select>
-              </label>
-            </div>
-          </fieldset>
-          <div className="multi-rename-preview" {...range.viewportProps} aria-busy={previewing}>
-            <table aria-rowcount={rows.length + 1} style={{ width: `${tableWidth}px` }}>
-              <colgroup>
-                <col style={{ width: `${columnWidths[0]}px` }} />
-                <col style={{ width: `${columnWidths[1]}px` }} />
-                <col style={{ width: `${columnWidths[2]}px` }} />
-                <col style={{ width: `${columnWidths[3]}px` }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  {renderResizeHeader(previewColumnLabels[0], 0)}
-                  {renderResizeHeader(previewColumnLabels[1], 1)}
-                  {renderResizeHeader(previewColumnLabels[2], 2, 'multi-rename-status-column')}
-                  {renderResizeHeader(previewColumnLabels[3], 3)}
-                </tr>
-              </thead>
-              <tbody>
-                {range.before > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.before, border: 0 }} /></tr>}
-                {rows.slice(range.start, range.end).map((row, index) => (
-                  <tr key={row.path} data-preview-row aria-rowindex={range.start + index + 2} className={`rename-status-${row.status}`}>
-                    <td title={row.oldName}>{row.oldName}</td>
-                    <td
-                      className={row.oldName !== row.newName ? 'rename-new-name-changed' : ''}
-                      title={row.newName}
-                    >
-                      {row.newName}
-                    </td>
-                    <td className="multi-rename-status-column" title={row.error || statusText(row.status)}>{statusText(row.status)}</td>
-                    <td title={row.displayPath}>{row.displayPath}</td>
-                  </tr>
-                ))}
-                {range.after > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.after, border: 0 }} /></tr>}
-              </tbody>
-            </table>
-          </div>
-          {(previewProgressVisible || executing) && (
-            <div className="multi-rename-progress">
-                {(executing || !reducedMotion) && <progress max="100" value={executing ? progress : undefined} />}
-              <span>{executing ? `${progress}%` : t('tf_preview_updating')}</span>
-            </div>
-          )}
-        </div>
-        <div className="layout-dialog-footer multi-rename-footer">
-            {executionError && <span role="alert" className="rename-error">{executionError}</span>}
-            {!executionError && !previewing && <span className="rename-count" role="status">
-                {t('workspace.renameCounts', [rows.length, targets.length, rows.length - targets.length])}
-            </span>}
-            {!confirmLast && confirmButton}
-          <button type="button" className="multi-rename-cancel" disabled={executing} onClick={onClose}>{t('btn_cancel')}</button>
-            {confirmLast && confirmButton}
-        </div>
-      </div>
-    </div>
-  );
+    );
 }
 
 export { MultiRenameDialog };

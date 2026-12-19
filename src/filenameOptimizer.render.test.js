@@ -153,7 +153,7 @@ window.runTest = async () => {
     check(!await beforeLeave(), 'Leaving the tool during rename should be blocked');
     finishApply();
     await until(() => document.querySelector('.result-log-close'), 'The shared result dialog did not open');
-    check(document.querySelector('.result-log-content').value.includes(replacement), 'Result log must identify the new filename');
+    check(document.querySelector('.result-log-content').textContent.includes(replacement), 'Result log must identify the new filename');
     document.querySelector('.result-log-close').click();
     await until(() => undo() && !undo().disabled, 'Undo was unavailable after a successful batch');
     undo().click();

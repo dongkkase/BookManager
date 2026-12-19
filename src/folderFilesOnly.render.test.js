@@ -213,7 +213,7 @@ async function verifyScanFeedback() {
     const track = feedback().querySelector('[role="progressbar"]');
     const fill = track.querySelector('span');
     const checkStopPosition = () => {
-        const bar = track.getBoundingClientRect();
+        const bar = feedback().querySelector('[role="progressbar"]').getBoundingClientRect();
         const stop = feedback().querySelector('button').getBoundingClientRect();
         check(bar.width > 0 && stop.top > bar.bottom, 'Stop button must sit below the scan meter');
         check(Math.abs(stop.left + stop.width / 2 - bar.left - bar.width / 2) < 1, 'Stop button must be centered under the meter');
@@ -253,6 +253,7 @@ async function verifyScanFeedback() {
     await until(() => releaseRecursive && folderItems().length && document.querySelector('.status-info .folder-scan-feedback.is-compact'), 'First batch did not move feedback below the list');
     singleCaption('폴더 38개 확인 중');
     const meter = feedback().querySelector('[role="progressbar"]');
+    checkStopPosition();
     check(meter.getAttribute('aria-valuenow') === '38', 'Scan progress was lost');
     check(meter.getBoundingClientRect().left > feedback().querySelector('.folder-scan-caption').getBoundingClientRect().right, 'Progress overlaps the caption');
     releaseRecursive();

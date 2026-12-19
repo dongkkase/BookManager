@@ -2874,6 +2874,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       {lastResult && (
         <ResultLogDialog
           result={lastResult}
+            metadata
           onClose={() => setLastResult(null)}
           t={t}
         />

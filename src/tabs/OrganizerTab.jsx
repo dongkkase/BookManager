@@ -661,7 +661,8 @@ function OrganizerTab({ config, t, showToast }) {
         result.createdFiles,
         filePath => window.electronAPI?.exists?.(filePath),
       );
-      setLastResult({ ...result, createdFiles });
+        const sourcePaths = fileList.filter(item => item.checked !== false).map(item => item.filepath);
+        setLastResult({ ...result, createdFiles, sourcePaths });
       if (result.cancelled) {
         setStatusMessage(t('msg_cancelled'));
         return;
@@ -1188,6 +1189,7 @@ function OrganizerTab({ config, t, showToast }) {
       )}
       {showVolumeRenameDialog && (
         <MultiRenameDialog
+            organizer
           files={selectedVolumeRows}
           exists={async () => false}
           onExecute={executeVolumeMultiRename}

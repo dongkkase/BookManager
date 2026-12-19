@@ -6,28 +6,62 @@ export function normalizeResultStats(stats = {}) {
     };
 }
 
-export function resultLogLines(stats, query = '') {
-    const needle = query.trim().normalize('NFC').toLowerCase();
-    const rows = [];
-    for (const [type, heading] of [['error', 'ERRORS'], ['success', 'SUCCESS'], ['skip', 'SKIPPED']]) {
-        let started = false;
-        for (const text of stats[type]) {
-            if (needle && !text.normalize('NFC').toLowerCase().includes(needle)) continue;
-            if (!started) {
-                if (rows.length) rows.push('');
-                rows.push('[' + heading + ']');
-                started = true;
-            }
-            if (text.includes('\n')) {
-                for (const line of text.split('\n')) rows.push(line);
-            } else rows.push(text);
-        }
+const headings = { error: 'ERRORS', success: 'SUCCESS', skip: 'SKIPPED' };
+
+export function resultLogEntries(stats, result = {}) {
+    // A single archive may produce several files. Never zip the filtered outputs to the success list.
+    const paths = new Map();
+    for (const path of result.sourcePaths || []) {
+        if (typeof path !== 'string') continue;
+        const name = path.split(/[\\/]/).pop().normalize('NFC');
+        paths.set(name, paths.has(name) ? null : path);
     }
-    return rows;
+    const saved = result.stats?.successPaths;
+    const entries = [];
+    for (const type of Object.keys(headings)) {
+        stats[type].forEach((text, index) => {
+            let path;
+            if (type === 'success') {
+                if (Array.isArray(saved) && saved.length === stats.success.length) path = saved[index];
+                else if (paths.size) {
+                    const source = paths.get(text.normalize('NFC'));
+                    if (source) path = result.pathMap?.[source] || source;
+                }
+            }
+            entries.push({ type, text, path: typeof path === 'string' && path !== text ? path : '' });
+        });
+    }
+    return entries;
+}
+
+export function filterResultLog(entries, query = '') {
+    const needle = query.trim().normalize('NFC').toLowerCase();
+    if (!needle) return entries;
+    return entries.filter(({ text, path }) => text.normalize('NFC').toLowerCase().includes(needle)
+        || (path && path.normalize('NFC').toLowerCase().includes(needle)));
+}
+
+export function resultLogText(entries) {
+    const rows = [];
+    let previous;
+    for (const { type, text } of entries) {
+        if (type !== previous) {
+            if (previous) rows.push('');
+            rows.push('[' + headings[type] + ']');
+            previous = type;
+        }
+        rows.push(text);
+    }
+    return rows.join('\n');
+}
+
+export function resultLogLines(stats, query = '') {
+    const text = resultLogText(filterResultLog(resultLogEntries(stats), query));
+    return text ? text.split('\n') : [];
 }
 
 export function formatResultLog(stats = {}) {
-    return resultLogLines(normalizeResultStats(stats)).join('\n');
+    return resultLogText(resultLogEntries(normalizeResultStats(stats)));
 }
 
 export function resultLogWindow(count, top, height, rowHeight) {

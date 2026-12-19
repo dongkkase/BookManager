@@ -3,9 +3,12 @@ import test from 'node:test';
 import {
     canContinueResult,
     filterExistingResultPaths,
+    filterResultLog,
     formatResultLog,
     normalizeResultStats,
+    resultLogEntries,
     resultLogLines,
+    resultLogText,
     resultLogWindow,
 } from './resultLog.js';
 
@@ -23,6 +26,24 @@ test('로그는 오류, 성공, 건너뜀 순서로 구성한다', () => {
 test('비어 있는 로그 구역은 표시하지 않는다', () => {
     assert.equal(formatResultLog({ success: ['book.cbz'] }), '[SUCCESS]\nbook.cbz');
     assert.deepEqual(normalizeResultStats(), { error: [], success: [], skip: [] });
+});
+
+test('구조화된 로그는 경로 검색을 지원하고 여러 줄의 원문과 상태 순서를 보존한다', () => {
+    const stats = normalizeResultStats({ error: ['손상.zip\n확인 실패'], success: ['새벽.cbz'], skip: ['제외.pdf'] });
+    const entries = resultLogEntries(stats, { stats: { successPaths: ['/서재/봄/새벽.cbz'] } });
+    assert.deepEqual(entries.map(entry => entry.type), ['error', 'success', 'skip']);
+    assert.equal(resultLogText(entries), formatResultLog(stats));
+    assert.equal(resultLogText(filterResultLog(entries, '봄'.normalize('NFD'))), '[SUCCESS]\n새벽.cbz');
+    assert.equal(resultLogText(filterResultLog(entries, '확인')), '[ERRORS]\n손상.zip\n확인 실패');
+});
+
+test('압축 작업 경로는 이름이 유일할 때만 연결하고 중복 경로를 결과 순서로 추정하지 않는다', () => {
+    const stats = normalizeResultStats({ success: ['같은.zip', '고유.zip'] });
+    const result = {
+        sourcePaths: ['/a/고유.zip', '/a/같은.zip', '/b/같은.zip'.normalize('NFD')],
+        pathMap: { '/a/고유.zip': '/b/완료.cbz' },
+    };
+    assert.deepEqual(resultLogEntries(stats, result).map(entry => entry.path), ['', '/b/완료.cbz']);
 });
 
 test('비취소 작업에 결과 파일이 있을 때만 계속할 수 있다', () => {

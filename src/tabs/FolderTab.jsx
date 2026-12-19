@@ -261,7 +261,7 @@ function FolderScanFeedback({ compact, message, progress, onCancel, t }) {
         <div className={`folder-scan-feedback ${compact ? 'is-compact' : 'is-empty'}`}>
             {!compact && <img src={reducedMotion ? workingImage : workingAnimation} alt="" />}
             <span className="folder-scan-caption" role="status" aria-live="polite" title={caption}>{caption}</span>
-            <div className="folder-scan-actions">
+            <div className="workspace-progress">
                 <div className="workspace-meter" role="progressbar" aria-label={t('msg_processing_overlay')}
                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
                     <span style={percent === null ? undefined : { width: percent + '%' }} />
@@ -5563,7 +5563,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       {showMultiRenameDialog && (
         <MultiRenameDialog
           files={selectedFileObjects}
-            confirmLast
+            undoShortcut={formatPrimaryShortcut('Z', runtimePlatform)}
           onExecute={executeMultiRename}
           onClose={() => setShowMultiRenameDialog(false)}
           t={t}
