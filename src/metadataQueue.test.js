@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeMetadataFilePath } from './audiobookCoverPolicy.js';
-import { metadataDraftChanged, savedMetadataTargets, retainMetadataDrafts } from './metadataQueue.js';
+import { metadataDraftChanged, metadataQueueAddition, savedMetadataTargets, retainMetadataDrafts } from './metadataQueue.js';
+
+test('작업 목록은 전체 경로를 비교하고 운영체제에서 구별하는 파일은 따로 유지한다', () => {
+    const first = { id: 'first', filepath: '/A/도서.cbz' };
+    const alias = { id: 'alias', filepath: first.filepath.normalize('NFD') };
+    const other = { id: 'other', filepath: '/B/도서.cbz' };
+    const incoming = [alias, first, other, other];
+    assert.deepEqual(metadataQueueAddition([first], incoming, 'darwin'), { additions: [other], firstId: first.id });
+    assert.deepEqual(metadataQueueAddition([first], incoming, 'Linux'), { additions: [alias, other], firstId: alias.id });
+    const win = { id: 'win', filepath: 'C:\\A\\도서.cbz' };
+    const winAlias = { id: 'win-alias', filepath: 'c:/a/도서.CBZ' };
+    assert.deepEqual(metadataQueueAddition([], [win, winAlias], 'Win32'), { additions: [win], firstId: win.id });
+});
 
 test('편집 상태는 파일에 반영될 필드와 대기 중인 표지만 비교한다', () => {
     const first = { originalMetadata: {}, savedMetadata: { LanguageISO: 'ko', Count: 0 } };

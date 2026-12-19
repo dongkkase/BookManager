@@ -32,7 +32,7 @@ import {
 } from '../metadataPolicy';
 import { splitMetadataFileDisplayName } from '../metadataFilename';
 import { formatQueueCount } from '../archiveWorkspace';
-import { metadataDraftChanged, retainMetadataDrafts, savedMetadataTargets } from '../metadataQueue';
+import { metadataDraftChanged, metadataQueueAddition, retainMetadataDrafts, savedMetadataTargets } from '../metadataQueue';
 import { useTaskViewport } from '../hooks/useTaskViewport';
 import { treeGeometry, treeWindow } from '../taskListWindow';
 import { UiIcon } from '../components/UiIcon';
@@ -851,24 +851,23 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         coverLoadRequestsRef.current.clear();
       setPublisherOptions(prev => uniqueSelectOptions([...(result.publisherOptions || []), ...prev], '').filter(Boolean));
       rememberSeriesGroupOptions(result.seriesGroupOptions || []);
-      const items = (result.items || []).map(item => ({
-        ...item,
-        metadata: {
-          ...(item.metadata || {}),
-          LanguageISO: isTxtMetadataItem(item)
-            ? item.metadata?.LanguageISO ?? defaultLanguageISO
-            : item.metadata?.LanguageISO || defaultLanguageISO,
-        },
-      }));
-      setFileList(prev => {
-        const byPath = new Map(prev.map(item => [item.filepath, item]));
-        for (const item of items) {
-            if (!byPath.has(item.filepath)) byPath.set(item.filepath, { ...item, savedMetadata: item.metadata });
+        const { additions, firstId } = metadataQueueAddition(replaceList ? [] : fileList, result.items || []);
+        if (additions.length) {
+            const rows = additions.map(item => {
+                const metadata = {
+                    ...(item.metadata || {}),
+                    LanguageISO: isTxtMetadataItem(item)
+                        ? item.metadata?.LanguageISO ?? defaultLanguageISO
+                        : item.metadata?.LanguageISO || defaultLanguageISO,
+                };
+                return { ...item, metadata, savedMetadata: metadata };
+            });
+            setFileList(prev => prev.concat(rows));
         }
-        return [...byPath.values()];
-      });
-      if (items[0]) setSelectedFileId(items[0].id);
-      if (items[0]) setSelectedGroup('');
+        if (firstId != null) {
+            setSelectedFileId(firstId);
+            setSelectedGroup('');
+        }
       if (result.skippedFiles?.length) {
         setStatusMessage(`${t('msg_unsupported_format')}: ${result.skippedFiles.join(', ')}`);
         const skipped = partitionSkippedFiles(result.skippedFiles);
@@ -900,7 +899,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       setTaskPhase('idle');
       finishAnalysis();
     }
-  }, [config?.language, config?.lang, defaultLanguageISO, rememberSeriesGroupOptions, showToast, t]);
+  }, [config?.language, config?.lang, defaultLanguageISO, fileList, rememberSeriesGroupOptions, showToast, t]);
 
   const handleSelectFiles = useCallback(async () => {
     const paths = await window.electronAPI.selectFiles(t('add_file'), [{

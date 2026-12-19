@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { resolveMetadataDropPaths } from './dropPolicy.js';
+import { metadataQueueAddition } from './metadataQueue.js';
 import { beginPathAnalysis } from './statusState.js';
 
 function fixture(tab, options = {}) {
@@ -31,6 +33,8 @@ function fixture(tab, options = {}) {
     const dependencies = {
         useCallback: callback => callback,
         beginPathAnalysis,
+        fileList: state.fileList,
+        metadataQueueAddition: (current, incoming) => metadataQueueAddition(current, incoming, options.platform),
         window: { electronAPI: new Proxy({}, { get: () => async paths => { calls.analyze.push(paths); return pending; } }) },
         config: {}, language: 'ko', runtimePlatform: '', renameOptions: {}, renamerBatchOptions: {},
         defaultLanguageISO: 'ko', isWorking: Boolean(options.isWorking), t: key => key,
@@ -163,4 +167,30 @@ test('metadata: 다시 추가한 경로는 원본 초안, 체크와 이전 검�
     assert.equal(value.state.fileList[0].checked, false);
     assert.equal(value.state.fileList[0].metadata.Title, 'Edited title');
     assert.deepEqual(value.state.batchMetadataByFileId.old, { Title: 'Pending' });
+});
+
+test('metadata: 개별 추가한 1권을 폴더 전체로 다시 받으면 기존 1권을 선택하고 나머지 권만 추가한다', async () => {
+    const group = '마린블루스';
+    const folder = '/books/' + group;
+    const files = ['1 01', '1 02', '1 03', '2 01', '2 02', '2.5 01', '2.5 02']
+        .map(number => folder + '/마린블루스 시즌' + number + '권.cbz');
+    const value = fixture('metadata', { platform: 'MacIntel' });
+    const [first] = resolveMetadataDropPaths({ files: [files[0]] }, 'no');
+    Object.assign(value.oldItem, { filepath: first, checked: false, group, coverDataUrl: 'existing-cover' });
+    value.state.batchMetadataByFileId.old = { Title: '일괄 초안' };
+    const paths = resolveMetadataDropPaths({ files: [files[1]] }, 'yes');
+    value.action({ dropMode: 'append', paths });
+    assert.deepEqual(value.calls.analyze, [[folder]]);
+    await value.finish(files.map(file => {
+        const filepath = file.normalize('NFD');
+        return { filepath, id: filepath, group: group.normalize('NFD'), checked: true, metadata: { Title: '분석 결과' } };
+    }));
+    assert.deepEqual(value.state.fileList.map(item => item.filepath.normalize('NFC')), files);
+    assert.equal(value.state.fileList[0], value.oldItem);
+    assert.equal(value.state.selectedFileId, value.oldItem.id);
+    assert.equal(value.state.fileList[0].metadata.Title, 'Edited title');
+    assert.equal(value.state.fileList[0].coverDataUrl, 'existing-cover');
+    assert.equal(value.state.fileList.filter(item => item.checked).length, 6);
+    assert.equal(value.state.batchMetadataByFileId[value.state.selectedFileId].Title, '일괄 초안');
+    assert.deepEqual([...new Set(value.state.fileList.map(item => item.group))], [group]);
 });

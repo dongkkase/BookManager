@@ -39,6 +39,18 @@ test('메타데이터 분석 중단은 미완성 목록과 완료 진행률을 �
     }
 });
 
+test('메타데이터 분석에서 개별 파일과 상위 폴더가 겹치면 처음 받은 경로로 한 번만 읽는다', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-input-overlap-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const name = '시리즈 01권.txt'.normalize('NFD');
+    fs.writeFileSync(path.join(directory, name), 'example');
+    const direct = [directory, '.', name].join(path.sep);
+    const result = await analyzeMetadataInputs([direct, directory], {
+        includeCovers: false, includeLibraryOptions: false,
+    });
+    assert.deepEqual(result.items.map(item => item.filepath), [direct]);
+});
+
 function pdfObject(number, body) {
     return {
         number,

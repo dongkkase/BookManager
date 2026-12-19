@@ -117,7 +117,7 @@ function isZipArchive(filePath) {
 }
 
 async function expandInputPaths(paths, shouldCancel) {
-  const archives = [];
+    const archives = new Map();
 
   async function walk(currentPath) {
     let stat;
@@ -128,7 +128,8 @@ async function expandInputPaths(paths, shouldCancel) {
     }
 
     if (stat.isFile() && isMetadataFile(currentPath)) {
-      archives.push(currentPath);
+        const key = latestMetadataPathKey(currentPath);
+        if (!archives.has(key)) archives.set(key, currentPath);
       return;
     }
 
@@ -146,7 +147,7 @@ async function expandInputPaths(paths, shouldCancel) {
     if (inputPath) await walk(inputPath);
   }
   if (shouldCancel?.()) return [];
-  return [...new Set(archives)].sort(naturalCompare);
+    return [...archives.values()].sort(naturalCompare);
 }
 
 async function listWith7z(filePath, sevenZExe) {
