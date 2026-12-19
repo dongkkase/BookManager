@@ -1519,7 +1519,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       const result = await window.electronAPI?.exportMetadataCover?.({
         filePath: activeItem.filepath || '',
         coverDataUrl: activeItem.coverDataUrl,
-        title: text('audio_cover_export', '오디오북 썸네일 저장'),
+        title: text('audio_cover_export', '오디오북 썸네일 내보내기'),
       });
       if (result?.cancelled) return;
       if (!result?.success) throw new Error(text('audio_cover_export_empty', '저장할 오디오북 썸네일이 없습니다.'));
@@ -2617,20 +2617,22 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                   className="meta-btn"
                   onClick={handleExportAudioCover}
                   disabled={isWorking || !activeItem.coverDataUrl}
-                  title={text('audio_cover_export', '오디오북 썸네일 저장')}
+                  data-tooltip={t(activeItem.coverDataUrl ? 't3_tt_audio_cover_export' : 't3_tt_audio_cover_export_empty')}
                 >
                   <UiIcon name="Download" size={15} />
-                  <span>{text('audio_cover_export_short', '저장')}</span>
+                  <span>{text('audio_cover_export_short', '이미지 내보내기')}</span>
                 </button>
                 <button
                   type="button"
                   className="meta-btn"
                   onClick={handleSelectLocalAudioCover}
                   disabled={isWorking || !activeMetadataWriteSupported}
-                  title={text('audio_cover_replace', '오디오북 썸네일 교체')}
+                  data-tooltip={activeMetadataWriteSupported
+                      ? t('t3_tt_audio_cover_find')
+                      : activeMetadataWriteMessage || t('metadata_audio_write_unsupported')}
                 >
                   <UiIcon name="FilePlus2" size={15} />
-                  <span>{text('audio_cover_replace_short', '교체')}</span>
+                  <span>{text('audio_cover_replace_short', '이미지 찾기')}</span>
                 </button>
                 <button
                   type="button"

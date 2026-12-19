@@ -464,6 +464,7 @@
 }
 
 .meta-audio-cover-row .meta-epub-cover-thumb-box { width: var(--cover-edge); }
+.meta-audio-cover-row button[data-tooltip]:disabled { pointer-events: auto; }
 .meta-epub-cover-thumb-box .cover-placeholder-image { width: 100%; height: 100%; }
 .meta-epub-cover-tools {
     display: grid;

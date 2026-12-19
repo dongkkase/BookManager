@@ -320,15 +320,20 @@ window.metadataSettingsTests = (async () => {
         coverDataUrl: samples[index],
     }));
     const longName = '긴 내부 이미지 이름'.repeat(30) + '.jpg';
+    let exportedImage;
     Object.assign(window.electronAPI, {
         analyzeMetadata: async () => ({ items: formatRows }),
+        exportMetadataCover: async ({ coverDataUrl }) => {
+            exportedImage = coverDataUrl;
+            return { cancelled: true };
+        },
         listMetadataEpubImages: async () => ({ images: [{ name: 'Images/2.jpg', label: longName }] }),
         loadMetadataEpubImage: async () => samples[1],
         loadMetadataCover: async path => formatRows.find(item => item.filepath === path)?.coverDataUrl,
         selectFile: async () => '/' + longName,
         loadMetadataImageFile: async () => samples[0],
     });
-    root.render(<div style={{ height: '95vh' }}><SelectMenuLayer /><MetadataTab key="formats" config={{}} saveConfig={async () => {}}
+    root.render(<div style={{ height: '95vh' }}><SelectMenuLayer /><TooltipLayer /><MetadataTab key="formats" config={{}} saveConfig={async () => {}}
         t={(key, values) => translate(key, 'ko', values)} showToast={() => {}} /></div>);
     await until(() => q('.meta-empty-drop'), 'Format fixture missing');
     await frame();
@@ -370,6 +375,22 @@ window.metadataSettingsTests = (async () => {
     await checkEditorCover(1);
     row(2).click();
     const audioButtons = await checkEditorCover(2);
+    async function checkAudioTip(button, label, explanation) {
+        check(button.textContent === label && !button.title, 'Unexpected audiobook action label or native tooltip');
+        const bounds = button.getBoundingClientRect();
+        const target = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+        check(button.contains(target), label + ' cannot receive hover');
+        target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+        await until(() => q('[role=tooltip]')?.id === button.getAttribute('aria-describedby'), label + ' tooltip missing');
+        check(q('[role=tooltip]').textContent.includes(explanation), label + ' explanation is unclear');
+        target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+        await until(() => !q('[role=tooltip]'), label + ' tooltip stuck');
+    }
+    await checkAudioTip(audioButtons[0], '이미지 내보내기', '별도 이미지 파일');
+    await checkAudioTip(audioButtons[1], '이미지 찾기', '오른쪽 아래 ‘저장’');
+    check(!exportedImage && q('.meta-bottom-right button').textContent.startsWith('저장'), 'Hover triggered an export or changed Save');
+    audioButtons[0].click();
+    check(exportedImage === samples[2], 'Export did not use the displayed cover');
     audioButtons[1].click();
     await checkEditorCover(0);
     audioButtons[2].click();
@@ -377,6 +398,7 @@ window.metadataSettingsTests = (async () => {
     row(3).click();
     const emptyButtons = await checkEditorCover(null);
     check(emptyButtons[0].disabled && !emptyButtons[1].disabled && emptyButtons[2].disabled, 'Incorrect actions for audio without a cover');
+    await checkAudioTip(emptyButtons[0], '이미지 내보내기', '표지가 없어');
     check(writes.length === 2, 'Cover preview unexpectedly wrote metadata');
 
     render();
