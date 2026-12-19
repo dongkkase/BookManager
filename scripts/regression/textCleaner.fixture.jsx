@@ -10,6 +10,41 @@ import '../../src/styles/AppAppearance.css';
 import '../../src/styles/ToolsTab.css';
 import { check, click, fill, find, press, until, wait } from './rendererActions';
 
+function checkFocusSpace(control, body) {
+    const field = control.getBoundingClientRect();
+    const bounds = body.getBoundingClientRect();
+    check(field.left >= bounds.left + 4 && field.right <= bounds.left + body.clientWidth - 4
+        && field.top >= bounds.top + 4 && field.bottom <= bounds.top + body.clientHeight - 4,
+        'focus outline clipped at ' + control.className);
+}
+
+async function checkCharacterDialog(index) {
+    const trigger = `.text-cleaner-insert-toolbar button:nth-of-type(${index})`;
+    const filter = '.text-cleaner-character-filters ';
+    const grid = '.text-cleaner-character-grid';
+    find(trigger).focus();
+    await click(trigger);
+    const first = await until(() => find(grid + ' button'), 'character grid');
+    const body = find('.text-cleaner-insert-dialog .ee-dialog-body');
+    const input = find(filter + 'input');
+    const select = find(filter + 'select');
+    check(document.activeElement === input, 'initial character search focus');
+    checkFocusSpace(input, body);
+    select.focus();
+    checkFocusSpace(select, body);
+    const height = find(grid).clientHeight;
+    check(find(grid).scrollWidth === find(grid).clientWidth, 'character grid scrolls only vertically');
+    first.focus();
+    press(first, 'End');
+    check(document.activeElement === find(grid + ' button:last-child'), 'last character');
+    press(document.activeElement, 'Home');
+    check(document.activeElement === first, 'first character');
+    await fill(filter + 'input', 'no-matching-character-123456789');
+    check(!find(grid + ' button') && find(grid + ' [role=status]') && find(grid).clientHeight === height, 'empty character grid');
+    await click('.text-cleaner-insert-dialog footer button');
+    check(!find('dialog[open]') && document.activeElement === find(trigger), 'character dialog focus return');
+}
+
 window.runTest = async () => {
     const root = createRoot(find('#root'));
     const text = '숲   속에 있었다.\n\n한참을 걸었다.\n\n두 번째 숲 속이다.';
@@ -49,19 +84,34 @@ window.runTest = async () => {
     const recent = localStorage.getItem(TEXT_CLEANER_RECENT_KEY);
     check(recent.includes('/B.txt') && !recent.includes('/A.txt') && !recent.includes('숲'), 'recent paths');
     const before = result().value;
+    await checkCharacterDialog(1);
+    await checkCharacterDialog(2);
     await fill(first + 'input[type=search]', '걸었다');
     find('.text-cleaner-show-find').focus();
     await click('.text-cleaner-show-find');
     await fill(dialog + 'input[type=search]', '숲');
     await fill(dialog + 'input[type=text]', '수풀');
     await until(() => find(dialog + 'mark')?.textContent === '숲', 'search');
+    check(find(dialog + 'strong').textContent.includes('2건'), 'search result count');
+    for (const row of document.querySelectorAll(dialog + '.text-cleaner-search')) {
+        checkFocusSpace(row, find(dialog + '.text-cleaner-find-body'));
+    }
     const query = find(dialog + 'input[type=search]');
+    const toggle = dialog + 'button[aria-expanded]';
+    await click(toggle);
+    check(!find(dialog + 'input[type=text]') && !find(dialog + 'footer .is-primary'), 'collapsed replacement actions');
+    await click(toggle);
+    check(find(dialog + 'input[type=text]').value === '수풀', 'replacement kept');
     press(query, 'Enter', { isComposing: true });
     await wait();
     check(find(dialog + '.text-cleaner-search-count').textContent === '0/2', 'IME Enter');
     press(query, 'Enter', { shiftKey: true });
     await until(() => find(dialog + '.text-cleaner-search-count').textContent === '2/2', 'reverse');
-    await click(dialog + '.text-cleaner-search-replace button:nth-last-child(2)');
+    await click(dialog + '.text-cleaner-find-heading button');
+    check(find(dialog + '.text-cleaner-search-count').textContent === '1/2' && document.activeElement === query, 'find and refocus');
+    press(query, 'Enter');
+    await until(() => find(dialog + '.text-cleaner-search-count').textContent === '2/2', 'next match');
+    await click(dialog + 'footer button:nth-child(2)');
     await until(() => result().value === before.replace('두 번째 숲', '두 번째 수풀'), 'second only');
     press(query, 'Escape');
     await until(() => !find('dialog[open]'), 'dismiss find dialog');
@@ -74,6 +124,20 @@ window.runTest = async () => {
     await click(second + '.text-cleaner-search-replace button:last-child');
     await until(() => result().value === before.replaceAll('숲', '수풀'), 'replace all');
     check(undo(view) && result().value === before && source().value === text, 'undo all');
+    await click('.text-cleaner-show-find');
+    await until(() => find(dialog + 'footer .is-primary:enabled'), 'dialog replacement available');
+    await click(dialog + 'footer .is-primary');
+    await until(() => result().value === before.replaceAll('숲', '수풀'), 'replace all from dialog');
+    await until(() => find(dialog + 'section p') && find(dialog + 'footer .is-primary:disabled'), 'no more matches');
+    const searchTop = find(dialog + 'input[type=search]').getBoundingClientRect().top;
+    await click(dialog + '.is-regex');
+    await fill(dialog + 'input[type=search]', '(');
+    const error = await until(() => find(dialog + '[role=alert]'), 'invalid expression');
+    const invalid = find(dialog + 'input[aria-invalid=true]');
+    check(invalid.getAttribute('aria-describedby') === error.id && invalid.getBoundingClientRect().top === searchTop
+        && find(dialog + 'footer .is-primary').disabled, 'search error stays beside label');
+    await click(dialog + 'footer button:first-child');
+    check(undo(view) && result().value === before, 'undo dialog replace all');
     result().setSelectionRange(0, 1);
     await click('.text-cleaner-insert-toolbar button:nth-of-type(3)');
     check(result().value.length === before.length + 2 && undo(view) && result().value === before, 'paired wrap');

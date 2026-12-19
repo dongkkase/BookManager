@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import TextCleanerSearch from './TextCleanerSearch';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 
 function SearchExcerpt({ text, result, cursor, t }) {
     // Use the same starting position as single replacement, including wrap-around.
@@ -37,19 +37,35 @@ export default function TextCleanerFindDialog({ search, text, cursor, onClose })
         return () => node.close();
     }, [dialog]);
 
-    return <dialog className="text-cleaner-find-dialog" ref={dialog} aria-labelledby="text-find-title"
+    const count = result.query && !result.pending && !result.error
+        ? t(result.totalCount === 1 ? 'search_result_one' : 'search_result_count', { count: result.totalCount.toLocaleString() })
+        : '';
+    const renderDialog = ({ fields, replaceActions, canFind, findNext }) => <>
+        <div className="text-cleaner-find-body">
+            {fields}
+            <section>
+                <div className="text-cleaner-find-heading">
+                    <strong>{t('tools.text_cleaner.result')}{count && ` · ${count}`}</strong>
+                    <button type="button" className="ui-button" onClick={findNext} disabled={!canFind}>
+                        <UiIcon name="Search" size={15} />{t('workspace.textFindAction')}
+                    </button>
+                </div>
+                <SearchExcerpt result={result} text={text} cursor={cursor} t={t} />
+            </section>
+        </div>
+        <footer>
+            <button type="button" className="ui-button" onClick={onClose}>{t('btn_close')}</button>
+            {replaceActions}
+        </footer>
+    </>;
+    return <dialog className="text-cleaner-dialog text-cleaner-find-dialog" ref={dialog} aria-labelledby="text-find-title"
         onCancel={event => { event.preventDefault(); onClose(); }}>
         <header>
             <h2 id="text-find-title">{t('workspace.textFind')}</h2>
-            <button type="button" className="ui-button" onClick={onClose} aria-label={t('btn_close')}>
-                <FaIcon name="xmark" size={13} />
+            <button type="button" onClick={onClose} aria-label={t('btn_close')} aria-keyshortcuts="Escape">
+                <UiIcon name="X" size={17} />
             </button>
         </header>
-        <TextCleanerSearch {...search} />
-        <section>
-            <strong>{t('tools.text_cleaner.result')}</strong>
-            <SearchExcerpt result={result} text={text} cursor={cursor} t={t} />
-        </section>
-        <footer><button type="button" className="ui-button" onClick={onClose}>{t('btn_close')}</button></footer>
+        <TextCleanerSearch {...search} renderDialog={renderDialog} />
     </dialog>;
 }

@@ -1,12 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 
 export default function TextCleanerSearch({
     t, query, result, options, onOptionsChange, onQueryChange, onMove,
     replacement = '', onReplacementChange, preserveCase = false, onPreserveCaseChange,
-    onReplace, disabled = false,
+    onReplace, disabled = false, renderDialog,
 }) {
     const inputRef = useRef(null);
+    const fieldId = useId();
     const [expanded, setExpanded] = useState(true);
     const hasMatches = result.matches.length > 0 && !result.pending && !result.error;
     const status = result.pending ? '…' : query
@@ -20,8 +22,17 @@ export default function TextCleanerSearch({
         </button>
     );
 
-    return (
+    const replaceActions = onReplace && expanded && <>
+        <button type="button" className={renderDialog ? 'ui-button' : undefined} disabled={!hasMatches || disabled}
+            title={label('replace')} onClick={() => onReplace(false)}>{label('replace')}</button>
+        <button type="button" className={renderDialog ? 'ui-button is-primary' : undefined} disabled={!hasMatches || disabled}
+            title={label('replace_all')} onClick={() => onReplace(true)}>
+            {renderDialog && <UiIcon name="Check" size={15} />}{label('replace_all')}
+        </button>
+    </>;
+    const fields = (
         <div className="text-cleaner-search-panel">
+            {renderDialog && <label htmlFor={fieldId}>{t('workspace.textFindQuery')}</label>}
             <div className={`text-cleaner-search${result.error ? ' has-error' : ''}`}>
                 {onReplace ? (
                     <button type="button" aria-label={label('toggle_replace')} title={label('toggle_replace')}
@@ -29,8 +40,9 @@ export default function TextCleanerSearch({
                         <FaIcon name={expanded ? 'angleDown' : 'angleRight'} size={11} />
                     </button>
                 ) : <FaIcon name="search" size={11} />}
-                <input ref={inputRef} type="search" value={query} disabled={disabled}
-                    placeholder={label('search')} aria-label={label('search')} aria-invalid={Boolean(result.error)}
+                <input ref={inputRef} id={fieldId} type="search" value={query} disabled={disabled}
+                    placeholder={label('search')} aria-label={renderDialog ? undefined : label('search')} aria-invalid={Boolean(result.error)}
+                    aria-describedby={result.error ? fieldId + '-error' : undefined}
                     onChange={event => onQueryChange(event.currentTarget.value)}
                     onKeyDown={event => {
                         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
@@ -56,10 +68,11 @@ export default function TextCleanerSearch({
                     </button>
                 ))}
             </div>
+            {renderDialog && onReplace && expanded && <label htmlFor={fieldId + '-replace'}>{t('workspace.textFindReplacement')}</label>}
             {onReplace && expanded && (
                 <div className="text-cleaner-search text-cleaner-search-replace">
-                    <input type="text" value={replacement} disabled={disabled}
-                        placeholder={label('replace')} aria-label={label('replacement')}
+                    <input id={fieldId + '-replace'} type="text" value={replacement} disabled={disabled}
+                        placeholder={label('replace')} aria-label={renderDialog ? undefined : label('replacement')}
                         title={options.regex ? label('replacement_hint') : label('replacement')}
                         onChange={event => onReplacementChange(event.currentTarget.value)}
                         onKeyDown={event => {
@@ -70,16 +83,15 @@ export default function TextCleanerSearch({
                     <button type="button" className="text-cleaner-search-toggle" disabled={disabled}
                         aria-label={label('preserve_case')} title={label('preserve_case')} aria-pressed={preserveCase}
                         onClick={() => onPreserveCaseChange(!preserveCase)}>AB</button>
-                    <button type="button" disabled={!hasMatches || disabled}
-                        title={label('replace')} onClick={() => onReplace(false)}>{label('replace')}</button>
-                    <button type="button" disabled={!hasMatches || disabled}
-                        title={label('replace_all')} onClick={() => onReplace(true)}>{label('replace_all')}</button>
+                    {!renderDialog && replaceActions}
                 </div>
             )}
-            {result.error && <div className="text-cleaner-search-error" role="alert">{label(result.error)}</div>}
+            {result.error && <div id={fieldId + '-error'} className="text-cleaner-search-error" role="alert">{label(result.error)}</div>}
             {result.truncated && <div className="text-cleaner-search-hint">
                 {t('tools.text_cleaner.search_limit', { count: result.matches.length.toLocaleString() })}
             </div>}
         </div>
     );
+    if (!renderDialog) return fields;
+    return renderDialog({ fields, replaceActions, canFind: hasMatches && !disabled, findNext: () => onMove(1, inputRef.current) });
 }
