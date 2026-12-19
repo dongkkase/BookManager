@@ -697,6 +697,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     const siblingIndex = activeItem ? siblings.findIndex(item => item.id === activeItem.id) : -1;
     const seriesCount = activeItem ? siblings.filter(item => resolveBookType(item) === activeBookType).length : 0;
     const seriesStatus = t('workspace.metaBatchSize', [seriesCount]);
+    const seriesTooltip = key => `${t(key)} ${t('workspace.metaSeriesHint')}`;
 
   const currentMetadataExtraFieldIds = activeBookType === 'comic'
     ? ['ComicZipAddedDate', 'ComicZipModifiedDate']
@@ -2812,19 +2813,19 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
           </div>
           <div className="meta-top-actions">
             <div className="meta-top-action-buttons">
-                <button className="meta-btn" title={t('t3_btn_reset_series')} onClick={handleResetActive} disabled={!activeItem}>
+                <button className="meta-btn" data-tooltip={seriesTooltip('t3_tt_reset_series')} onClick={handleResetActive} disabled={!activeItem}>
                     <UiIcon name="RotateCcw" size={15} />{t('workspace.metaReset')}
                 </button>
-                <button className="meta-btn" title={`${t('t3_tt_load_latest')} (D)`} onClick={handleLoadLatest} disabled={!activeItem || isWorking}>
+                <button className="meta-btn" data-tooltip={t('t3_tt_load_latest')} onClick={handleLoadLatest} disabled={!activeItem || isWorking}>
                     <UiIcon name="CloudDownload" size={15} />{t('workspace.metaLatest')}<kbd>D</kbd>
                 </button>
-                <button className="meta-btn" onClick={handleCopyMyToBatch} title={t('t3_btn_copy_orig')} disabled={!activeItem}>
+                <button className="meta-btn" data-tooltip={t('t3_tt_copy_orig')} onClick={handleCopyMyToBatch} disabled={!activeItem}>
                     <UiIcon name="CopyOutline" size={15} />{t('workspace.metaCopy')}
                 </button>
-                <button className="meta-btn-primary" title={t('t3_btn_apply_all')} onClick={handleApplyBatchToActive} disabled={!activeItem}>
+                <button className="meta-btn-primary" data-tooltip={t('t3_tt_apply_all')} onClick={handleApplyBatchToActive} disabled={!activeItem}>
                     <UiIcon name="ArrowLeft" size={15} />{t('workspace.metaApply')}<kbd>X</kbd>
                 </button>
-                <button className="meta-btn-primary" title={t('workspace.metaSeriesHint')} onClick={handleApplyBatchToSeries} disabled={!activeItem || isWorking}>
+                <button className="meta-btn-primary" data-tooltip={seriesTooltip('t3_tt_apply_series')} onClick={handleApplyBatchToSeries} disabled={!activeItem || isWorking}>
                     <UiIcon name="Layers" size={15} />{t('workspace.metaSeries')}<kbd>C</kbd>
                 </button>
             </div>
@@ -2876,15 +2877,30 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         <div className="meta-bottom-bar" onFocusCapture={deactivateMetadataTreeKeyboard}
             onMouseDownCapture={deactivateMetadataTreeKeyboard}>
           <div className="meta-bottom-left">
-            <button className="meta-btn-magic" onClick={handleAutoMatchSeries} disabled={!activeItem || isWorking}><UiIcon name="Sparkles" size={15} /> {t('t3_auto_match')}</button>
-            <button className="meta-btn" onClick={() => applyAutoFieldToSeries('Title')} disabled={!activeItem}>{t('t3_auto_title')}</button>
+            <button className="meta-btn-magic" data-tooltip={seriesTooltip('t3_tt_auto_match')}
+                onClick={handleAutoMatchSeries} disabled={!activeItem || isWorking}>
+                <UiIcon name="Sparkles" size={15} /> {t('t3_auto_match')}
+            </button>
+            <button className="meta-btn" data-tooltip={seriesTooltip('t3_tt_auto_title')}
+                onClick={() => applyAutoFieldToSeries('Title')} disabled={!activeItem}>
+                {t('t3_auto_title')}
+            </button>
             {activeBookType !== 'audio' && (
-              <button className="meta-btn" onClick={() => applyAutoFieldToSeries('Volume')} disabled={!activeItem}>{activeBookType === 'book' || activeBookType === 'pdf' ? text('t3_auto_series_number', '자동 시리즈번호 입력') : t('t3_auto_vol')}</button>
+                <button className="meta-btn" data-tooltip={seriesTooltip(activeBookType === 'comic' ? 't3_tt_auto_vol' : 't3_tt_auto_series_number')}
+                    onClick={() => applyAutoFieldToSeries('Volume')} disabled={!activeItem}>
+                    {activeBookType === 'comic' ? t('t3_auto_vol') : text('t3_auto_series_number', '자동 시리즈번호 입력')}
+                </button>
             )}
             {activeBookType === 'comic' && (
               <>
-                <button className="meta-btn" onClick={() => applyAutoFieldToSeries('Number')} disabled={!activeItem}>{t('t3_auto_chap')}</button>
-                <button className="meta-btn" onClick={() => applyAutoFieldToSeries('PageCount')} disabled={!activeItem}>{t('t3_auto_pages')}</button>
+                <button className="meta-btn" data-tooltip={seriesTooltip('t3_tt_auto_chap')}
+                    onClick={() => applyAutoFieldToSeries('Number')} disabled={!activeItem}>
+                    {t('t3_auto_chap')}
+                </button>
+                <button className="meta-btn" data-tooltip={seriesTooltip('t3_tt_auto_pages')}
+                    onClick={() => applyAutoFieldToSeries('PageCount')} disabled={!activeItem}>
+                    {t('t3_auto_pages')}
+                </button>
               </>
             )}
           </div>

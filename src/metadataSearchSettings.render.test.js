@@ -146,7 +146,7 @@ window.metadataSettingsTests = (async () => {
         },
     });
     root.render(<div style={{ height: '95vh' }}><MetadataTab config={{}} saveConfig={async () => {}}
-        t={(key, values) => translate(key, 'ko', values)} showToast={() => {}} /></div>);
+        t={(key, values) => translate(key, 'ko', values)} showToast={() => {}} /><TooltipLayer /></div>);
     await until(() => q('.meta-empty-drop'), 'Metadata tab missing');
     await frame();
     window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: { activeTab: 'metadata', action: 'load-paths', paths: ['/A'] } }));
@@ -159,6 +159,33 @@ window.metadataSettingsTests = (async () => {
         && height('.meta-search-btn') === 34, 'Metadata query controls differ from the design');
     check(height('.meta-top-action-buttons button') === 34 && height('.meta-btn-save') === 34
         && height('.meta-form-row .meta-input') === 36 && height('.meta-copy-btn') === 26, 'Editor controls differ from the design');
+    const actionsWithHelp = document.querySelectorAll('.meta-top-action-buttons button, .meta-bottom-left button');
+    const tips = ['reset_series', 'load_latest', 'copy_orig', 'apply_all', 'apply_series',
+        'auto_match', 'auto_title', 'auto_vol', 'auto_chap', 'auto_pages'];
+    check(actionsWithHelp.length === tips.length, 'Metadata action missing');
+    for (const [index, button] of actionsWithHelp.entries()) {
+        const key = 't3_tt_' + tips[index];
+        const explanation = translate(key, 'ko');
+        const target = button.querySelector('kbd, svg') || button;
+        target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+        await until(() => q('[role=tooltip]')?.id === button.getAttribute('aria-describedby'), 'Missing tooltip for ' + key);
+        const tip = q('[role=tooltip]');
+        check(!button.title && explanation !== key && tip.textContent.startsWith(explanation), 'Wrong explanation for ' + key);
+        if (index === 0 || index >= 4) {
+            check(tip.textContent.includes(translate('workspace.metaSeriesHint', 'ko')), 'Missing series scope for ' + key);
+        }
+        target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+        await until(() => !q('[role=tooltip]') && !button.hasAttribute('aria-describedby'), 'Tooltip stuck on ' + key);
+    }
+    check(!writes.length && !searches && !modal(), 'Hover triggered a metadata action');
+    row(2).click();
+    await until(() => row(2).classList.contains('selected'), 'EPUB was not focused');
+    const seriesNumber = q('.meta-bottom-left button:last-child');
+    check(seriesNumber.textContent === translate('t3_auto_series_number', 'ko')
+        && seriesNumber.dataset.tooltip.startsWith(translate('t3_tt_auto_series_number', 'ko')),
+        'Series numbering retained the comic volume tooltip');
+    row(0).click();
+    await until(() => row(0).classList.contains('selected') && field('Count'), 'Comic was not restored');
     for (const [id, heading, note] of [['SeriesGroup', '시리즈 그룹', '(세계관 묶기 등)'], ['GTIN', '상품 식별번호', '(GTIN / ISBN)']]) {
         const label = field(id, '.meta-col-label');
         const style = getComputedStyle(label);
