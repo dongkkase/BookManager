@@ -370,6 +370,10 @@ async function initializeApp() {
   configManager = new ConfigManager(getUserDataPath(), getExecutableDir(), {
     useUserData: app.isPackaged && process.platform === 'darwin',
   });
+    if (isDev && !app.isPackaged && process.platform === 'darwin') {
+        const { shareDevelopmentConfig } = await import('./developmentConfig.js');
+        shareDevelopmentConfig(configManager);
+    }
   await configManager.initialize();
 
   // i18n 초기화

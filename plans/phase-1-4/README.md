@@ -2,11 +2,11 @@
 
 [0단계 계획](../phase-0/02-implementation.md) · [앱 공통 37개](../phase-0/03-platform.md) · [대시보드 13개](../phase-0/04-library.md#dash-01) · [구현 구조](../../dev-docs/architecture/workspace.md) · [로컬 화면 기록](../../.cache/phase-1-4/index.html)
 
-기준은 보관본 3.20.0과 0단계에서 고정한 최종 C 선택 143개다. B 커맨드의 기본 틀과 A 스튜디오 대시보드를 메인 창에 연결했다. 원래 체크리스트는 비교 기준이므로 수정하지 않았다. 5단계 이후 폴더 목록과 개별 도구의 본격적인 화면 이관은 이번 범위에서 제외했다.
+기준은 보관본 3.20.0과 0단계에서 고정한 최종 C 선택 143개다. B 커맨드의 기본 틀과 A 스튜디오 대시보드를 메인 창에 연결했다. 원래 체크리스트는 비교 기준이므로 수정하지 않았다. 이 문서는 4단계 당시의 기록이다. 이후 폴더 목록과 도구 화면 적용, 당시 남은 검사 16건의 재검증과 웹 데모는 [5~12단계 기록](../phase-5-12/README.md)에서 확인한다.
 
 ## 확인 방법
 
-- 현재 앱은 `npm run electron:dev`, 보관본은 `npm run electron:dev:legacy`로 실행한다. 기존 데이터 경로를 공유하므로 한쪽을 종료한 뒤 전환한다.
+- 현재 앱은 `npm run electron:dev`, 보관본은 `npm run electron:dev:legacy`로 실행한다. macOS에서 기존 서재·설정을 공유하며 두 터미널에서 동시에 실행할 수 있다.
 - 재현 검사는 `npm run test:desktop`, `npm run test:desktop -- --empty`, `npm run test:desktop -- --legacy` 순으로 각각 실행한다. macOS에서 임시 홈, 임시 프로필, 복사한 앱과 합성 TXT 8권을 사용했다. 사용자 서재와 두 개발 명령을 직접 실행하지 않았다.
 - [실행기](../../scripts/checkDesktop.cjs)가 [합성 DB](../../scripts/regression/seed.mjs)와 [검증 세션](../../scripts/regression/session.mjs)을 준비한다. 상태와 스크린샷은 실행별로 `.cache/desktop-check/`에 보관한다. 네트워크 요청을 차단하고 특수 폴더, 루트 목록, 릴리즈 조회와 운영체제 확인창은 검증용으로 대체했다.
 - 별도의 UI 검사에서는 웹 데모 계획에 있는 가상 서재와 표지로 실제 메인 창 코드를 렌더링했다. 테스트 자료는 제품 DB와 제품 번들에 넣지 않았다. 대시보드에 보이는 수치는 해당 실행의 자료에서 집계한다.

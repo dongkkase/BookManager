@@ -13,7 +13,9 @@ for (const file of ['package.json', 'electron/bootstrap.js', 'dist/index.html', 
     }
 }
 
-// 일반 개발 실행과 같은 HOME과 Electron 기본 프로필을 사용해 서재와 단일 인스턴스 잠금을 공유한다.
+// HOME은 유지해 서재와 설정을 공유하고 Chromium 세션과 단일 인스턴스 잠금만 분리한다.
+const profile = path.join(backup, 'shared-data-profile');
+fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
 delete process.env.ELECTRON_OVERRIDE_DIST_PATH;
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
@@ -25,8 +27,9 @@ env.BOOKMANAGER_DEV_LOAD_DIST = '1';
 const { prepareElectronRuntime } = require(path.join(root, 'electron/prepareElectronRuntime.cjs'));
 const electron = prepareElectronRuntime();
 console.log(`[BookManager] 이전 빌드 ${snapshot}\n[BookManager] ${root}`);
-console.log('[BookManager] 기존 서재와 설정을 사용합니다. 다른 버전이 실행 중이면 먼저 완전히 종료하세요.');
-const child = spawn(electron, ['.', '--dev'], {
+console.log('[BookManager] 개발본과 원본 서재·설정을 공유합니다. 같은 파일 처리나 인덱스 갱신은 한쪽에서만 실행하세요.');
+const entry = process.platform === 'darwin' ? path.join(__dirname, 'legacyBootstrap.mjs') : '.';
+const child = spawn(electron, [`--user-data-dir=${profile}`, entry, '--dev'], {
     cwd: root,
     env,
     stdio: 'inherit',
