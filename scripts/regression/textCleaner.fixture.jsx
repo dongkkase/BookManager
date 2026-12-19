@@ -111,6 +111,10 @@ window.runTest = async () => {
     await checkCharacterDialog(2);
     await checkSearchHints(first, false);
     await checkSearchHints(second, true);
+    await click(first + '.is-regex');
+    await fill(first + 'input[type=search]', '숲\\s+속');
+    await until(() => find(first + '.text-cleaner-search-count').textContent === '0/2', 'original regex');
+    await click(first + '.is-regex');
     await fill(first + 'input[type=search]', '걸었다');
     find('.text-cleaner-show-find').focus();
     await click('.text-cleaner-show-find');
@@ -164,6 +168,15 @@ window.runTest = async () => {
         && find(dialog + 'footer .is-primary').disabled, 'search error stays beside label');
     await click(dialog + 'footer button:first-child');
     check(undo(view) && result().value === before, 'undo dialog replace all');
+    await fill(second + 'input[type=search]', '(?<where>숲)\\s+(속)');
+    await fill(second + 'input[type=text]', '$2\\n$<where>');
+    await until(() => find(second + '.text-cleaner-search-count').textContent.endsWith('/2'), 'result regex');
+    await click('.text-cleaner-show-find');
+    await until(() => find(dialog + 'footer .is-primary:enabled'), 'regex dialog');
+    await click(dialog + 'footer .is-primary');
+    await until(() => result().value === before.replaceAll('숲 속', '속\n숲'), 'regex named groups and line breaks');
+    await click(dialog + 'footer button:first-child');
+    check(undo(view) && result().value === before && source().value === text, 'undo regex without touching source');
     result().setSelectionRange(0, 1);
     await click('.text-cleaner-insert-toolbar button:nth-of-type(3)');
     check(result().value.length === before.length + 2 && undo(view) && result().value === before, 'paired wrap');

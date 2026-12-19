@@ -75,22 +75,30 @@ export function inferRenamePattern(filenames = []) {
 }
 
 export function normalPatternToRegex(pattern = '') {
-    let groupIndex = 0;
+    const variables = new Map();
+    let groupCount = 0;
     const source = String(pattern)
-        .split(/(%\d+)/g)
+        .split(/(%\d+|\*|\?)/g)
         .map(part => {
             if (/^%\d+$/.test(part)) {
-                groupIndex += 1;
+                variables.set(Number(part.slice(1)), ++groupCount);
                 return '(.*?)';
             }
-            return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            if (part === '*') return '.*?';
+            if (part === '?') return '.';
+            return escapeRegExp(part);
         })
         .join('');
-    return { source: `^${source}$`, groupCount: groupIndex };
+    const anchored = groupCount > 0 || /[*?]/.test(pattern);
+    return { source: anchored ? '^' + source + '$' : source, groupCount, variables };
 }
 
-export function normalReplacementToRegex(pattern = '') {
-    return String(pattern).replace(/%(\d+)/g, (_, index) => `\\${index}`);
+export function normalReplacementToRegex(pattern = '', variables) {
+    return String(pattern).replace(/\$|%(\d+)/g, (token, index) => {
+        if (token === '$') return '$$';
+        const group = variables ? variables.get(Number(index)) : index;
+        return group ? '\\' + group : token;
+    });
 }
 
 export function regexReplacementToNormal(pattern = '') {
@@ -116,8 +124,21 @@ function escapeRegExp(value = '') {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function replacementToJs(value = '') {
-    return String(value).replace(/\\(\d+)/g, (_, group) => `$${group}`);
+function regexRenameRule(pattern, replacement, caseSensitive) {
+    const expression = new RegExp(pattern, caseSensitive ? 'gu' : 'giu');
+    // An empty alternative reveals the number of captures without running the pattern.
+    const groupCount = /\\\d/.test(replacement) ? new RegExp('|' + pattern, 'u').exec('').length - 1 : 0;
+    const template = replacement.replace(/\\(\d+)/g, (token, digits) => {
+        const group = Number(digits);
+        if (!group || group > groupCount || group > 99) throw new SyntaxError(token);
+        return '$' + group;
+    });
+    return { expression, template };
+}
+
+export function previewRegexRenames(files, options) {
+    const rule = regexRenameRule(options.oldPattern, options.newPattern, options.caseSensitive);
+    return files.map((file, index) => previewRename(file, options, index, rule));
 }
 
 function pathDirname(filePath = '') {
@@ -134,50 +155,24 @@ function joinSiblingPath(filePath = '', filename = '') {
 }
 
 function applyPythonStyleWildcardPattern(currentName, oldPattern, newPattern, flags) {
-    const tokens = String(oldPattern).split(/(%\d+|\*|\?)/g).filter(Boolean);
-    const variableMap = new Map();
-    let groupIndex = 1;
-    let patternSource = '';
-
-    for (const token of tokens) {
-        if (/^%\d+$/.test(token)) {
-            variableMap.set(groupIndex, Number(token.slice(1)));
-            patternSource += '(.*?)';
-            groupIndex += 1;
-        } else if (token === '*') {
-            patternSource += '(.*?)';
-            groupIndex += 1;
-        } else if (token === '?') {
-            patternSource += '(.)';
-            groupIndex += 1;
-        } else {
-            patternSource += escapeRegExp(token);
-        }
-    }
-
-    const match = String(currentName).match(new RegExp(`^${patternSource}$`, flags));
+    const { source, variables } = normalPatternToRegex(oldPattern);
+    const match = String(currentName).match(new RegExp(source, flags + 'u'));
     if (!match) return currentName;
-
-    const extracted = new Map();
-    for (const [group, variable] of variableMap.entries()) {
-        extracted.set(variable, match[group] || '');
-    }
-    return String(newPattern).replace(/%(\d+)/g, (source, variable) => (
-        extracted.has(Number(variable)) ? extracted.get(Number(variable)) : source
+    return String(newPattern).replace(/%(\d+)/g, (token, index) => (
+        match[variables.get(Number(index))] ?? token
     ));
 }
 
-export function previewRename(file, options = {}, index = 0) {
+export function previewRename(file, options = {}, index = 0, regexRule) {
     const oldName = file.name || String(file.path || '').split(/[\\/]/).pop() || '';
     const oldPath = file.full_path || file.path || '';
     const { stem, extension } = splitName(oldName);
     const oldPattern = String(options.oldPattern || '');
     const newPattern = String(options.newPattern || '');
-    const patternIncludesExtension = Boolean(extension && (
-        (oldPattern && oldPattern.toLowerCase().includes(extension.toLowerCase()))
-        || (newPattern && newPattern.toLowerCase().includes(extension.toLowerCase()))
-    ));
-    const currentExtension = patternIncludesExtension ? '' : extension;
+    const oldHasExtension = extension && oldPattern.toLowerCase().includes(extension.toLowerCase());
+    const newHasExtension = extension && newPattern.toLowerCase().includes(extension.toLowerCase());
+    const patternIncludesExtension = oldHasExtension || (newHasExtension && !(oldPattern && options.regexMode));
+    let currentExtension = patternIncludesExtension ? '' : extension;
     let currentName = patternIncludesExtension ? oldName : stem;
     const flags = options.caseSensitive ? 'g' : 'gi';
     let status = 'ok';
@@ -186,9 +181,17 @@ export function previewRename(file, options = {}, index = 0) {
     try {
         if (oldPattern) {
             if (options.regexMode) {
-                currentName = currentName.replace(new RegExp(oldPattern, flags), replacementToJs(newPattern));
+                const { expression, template } = regexRule || regexRenameRule(oldPattern, newPattern, options.caseSensitive);
+                // A grouped extension such as \.(cbz|zip)$ is absent from the stem.
+                expression.lastIndex = 0;
+                if (currentExtension && /\\\.|\[\.\]/.test(oldPattern) && !expression.test(stem) && expression.test(oldName)) {
+                    currentName = oldName;
+                    currentExtension = '';
+                }
+                currentName = currentName.replace(expression, template);
+                if (newHasExtension && currentName.toLowerCase().endsWith(extension.toLowerCase())) currentExtension = '';
             } else if (!/%\d+|\*|\?/.test(oldPattern)) {
-                currentName = currentName.replace(new RegExp(escapeRegExp(oldPattern), flags), newPattern);
+                currentName = currentName.replace(new RegExp(escapeRegExp(oldPattern), flags), () => newPattern);
             } else {
                 currentName = applyPythonStyleWildcardPattern(
                     currentName,
@@ -215,7 +218,7 @@ export function previewRename(file, options = {}, index = 0) {
     }
 
     const newName = `${currentName}${currentExtension}`;
-    if (/[\\/:*?"<>|]/.test(newName)) status = 'invalid';
+    if (!newName || newName === '.' || newName === '..' || /[\\/:*?"<>|]/.test(newName)) status = 'invalid';
 
     return {
         oldName,

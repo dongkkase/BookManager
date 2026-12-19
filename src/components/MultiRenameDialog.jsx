@@ -3,6 +3,7 @@ import { UiIcon } from './UiIcon';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { usePreviewRows } from '../hooks/usePreviewRows';
 import { useReducedMotion } from '../hooks/useReducedMotion.js';
+import { runSearchWorker } from '../utils/runSearchWorker.js';
 import {
   folderNameRenamePattern,
   inferRenamePattern,
@@ -64,6 +65,8 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = f
     const modal = useModalAccessibility(true, () => { if (!executing) onClose(); });
     const inFlight = useRef(false);
     const [executionError, setExecutionError] = useState('');
+    const [previewError, setPreviewError] = useState('');
+    const patternSnapshot = useRef(null);
     const [columnWidths, setColumnWidths] = useState(null);
   const previewGenerationRef = useRef(0);
   const existsRef = useRef(exists);
@@ -86,35 +89,47 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = f
     const controller = new AbortController();
     const generation = previewGenerationRef.current + 1;
     previewGenerationRef.current = generation;
+    setPreviewError('');
     setPreviewing(true);
     setPreviewProgressVisible(false);
     const progressTimer = window.setTimeout(() => {
       if (previewGenerationRef.current === generation) setPreviewProgressVisible(true);
     }, 300);
     const timer = window.setTimeout(async () => {
-      const options = {
-        oldPattern,
-        newPattern,
-        caseSensitive,
-        regexMode,
-        padNumbers: padNumbersEnabled,
-        numberDigits,
-        addSequence,
-        sequenceStart,
-        sequenceDigits,
-        sequencePosition,
-      };
-      const previews = await resolveRenamePreviewConflicts(
-        renameFiles.map((file, index) => previewRename(file, options, index)),
-        existsRef.current || (targetPath => window.electronAPI?.exists?.(targetPath)),
-        controller.signal,
-      );
-      if (controller.signal.aborted || previewGenerationRef.current !== generation) return;
-      window.clearTimeout(progressTimer);
-      setRows(previews.map(row => row.status === 'ok' && row.oldName === row.newName
-          ? { ...row, status: 'unchanged' } : row));
-      setPreviewing(false);
-      setPreviewProgressVisible(false);
+        const options = {
+            oldPattern, newPattern, caseSensitive, regexMode,
+            padNumbers: padNumbersEnabled, numberDigits,
+            addSequence, sequenceStart, sequenceDigits, sequencePosition,
+        };
+        try {
+            const candidates = regexMode && oldPattern
+                ? await runSearchWorker({
+                    files: renameFiles.map(({ name, full_path, displayPath }) => ({ name, full_path, displayPath })),
+                    options,
+                }, {
+                    signal: controller.signal,
+                    createWorker: () => new Worker(new URL('../workers/renamePreviewWorker.js', import.meta.url), { type: 'module' }),
+                })
+                : renameFiles.map((file, index) => previewRename(file, options, index));
+            const previews = await resolveRenamePreviewConflicts(
+                candidates,
+                existsRef.current || (targetPath => window.electronAPI?.exists?.(targetPath)),
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            setRows(previews.map(row => row.status === 'ok' && row.oldName === row.newName
+                ? { ...row, status: 'unchanged' } : row));
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            setRows([]);
+            setPreviewError(error.code || 'search_failed');
+        } finally {
+            window.clearTimeout(progressTimer);
+            if (previewGenerationRef.current === generation && !controller.signal.aborted) {
+                setPreviewing(false);
+                setPreviewProgressVisible(false);
+            }
+        }
     }, 100);
     return () => {
       controller.abort();
@@ -135,19 +150,29 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = f
     sequenceStart,
   ]);
 
-  const toggleRegexMode = checked => {
-    if (checked) {
-      const converted = normalPatternToRegex(oldPattern);
-      setOldPattern(converted.source.replace(/^\^|\$$/g, ''));
-      setNewPattern(normalReplacementToRegex(newPattern));
-        setPreviousNewPattern(normalReplacementToRegex(previousNewPattern));
-    } else {
-      setOldPattern(regexPatternToNormal(oldPattern));
-      setNewPattern(regexReplacementToNormal(newPattern));
-        setPreviousNewPattern(regexReplacementToNormal(previousNewPattern));
-    }
-    setRegexMode(checked);
-  };
+    const toggleRegexMode = checked => {
+        const before = { oldPattern, newPattern, previousNewPattern };
+        const saved = patternSnapshot.current;
+        const converted = checked ? normalPatternToRegex(oldPattern) : null;
+        const convertReplacement = value => checked
+            ? normalReplacementToRegex(value, converted.variables) : regexReplacementToNormal(value);
+        const after = {
+            oldPattern: checked ? converted.source : regexPatternToNormal(oldPattern),
+            newPattern: convertReplacement(newPattern),
+            previousNewPattern: convertReplacement(previousNewPattern),
+        };
+        // Restore unedited fields exactly. Arbitrary regex syntax cannot be converted losslessly.
+        if (saved && saved.mode === checked) {
+            for (const key of Object.keys(before)) {
+                if (before[key] === saved.after[key]) after[key] = saved.before[key];
+            }
+        }
+        patternSnapshot.current = { mode: regexMode, before, after };
+        setOldPattern(after.oldPattern);
+        setNewPattern(after.newPattern);
+        setPreviousNewPattern(after.previousNewPattern);
+        setRegexMode(checked);
+    };
 
   const toggleFolderNameMode = checked => {
     if (checked) {
@@ -196,6 +221,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = f
   })[status] || status;
 
     const applyPreset = preset => {
+        patternSnapshot.current = null;
         const swap = preset === 'swap';
         setOldPattern(swap ? '%1 %2' : inferred.oldPattern);
         setNewPattern(swap ? '%2 %1' : inferred.newPattern);
@@ -329,7 +355,9 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, organizer = f
                                     onChange={event => setNewPattern(event.target.value)} onKeyDown={handleNewPatternKeyDown} />
                             </label>
                         </div>
-                        <p>{rulesHint}</p>
+                        {previewError
+                            ? <p role="alert" className="rename-error">{t('tools.text_cleaner.' + previewError)}</p>
+                            : <p>{rulesHint}</p>}
                         <div className="multi-rename-options multi-rename-options-primary">
                             <label><input type="checkbox" checked={caseSensitive} onChange={event => setCaseSensitive(event.target.checked)} />{t('tf_case_sensitive')}</label>
                             <label><input type="checkbox" checked={regexMode} onChange={event => toggleRegexMode(event.target.checked)} />{t('tf_use_regex')}</label>

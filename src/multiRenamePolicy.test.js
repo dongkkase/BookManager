@@ -7,6 +7,7 @@ import {
     normalPatternToRegex,
     normalReplacementToRegex,
     padNumbers,
+    previewRegexRenames,
     previewRename,
     regexPatternToNormal,
     regexReplacementToNormal,
@@ -60,6 +61,43 @@ test('일반 패턴과 정규식 치환 형식을 상호 변환한다', () => {
     assert.equal(normalReplacementToRegex('%1 New'), '\\1 New');
     assert.equal(regexPatternToNormal('Book (.*?) (\\d+)'), 'Book %1 %2');
     assert.equal(regexReplacementToNormal('\\1 New'), '%1 New');
+});
+
+test('정규식 전환은 끝의 변수와 순서가 바뀐 변수·와일드카드·리터럴의 변경 범위를 유지한다', () => {
+    const file = { name: 'Book 12.cbz', path: '/books/Book 12.cbz' };
+    for (const [oldPattern, newPattern, expected] of [
+        ['Book %1', '%1 Volume', '12 Volume.cbz'],
+        ['%1', 'X%1', 'XBook 12.cbz'],
+        ['%2 %1', '%1 %2', '12 Book.cbz'],
+        ['%1 %2', '%2 %1', '12 Book.cbz'],
+        ['Book *.cbz', '새 제목.cbz', '새 제목.cbz'],
+        ['B??k %1.cbz', '책 %1.cbz', '책 12.cbz'],
+        ['ook', 'OOK', 'BOOK 12.cbz'],
+        ['Book %1.cbz', '$1 %1.cbz', '$1 12.cbz'],
+    ]) {
+        const { source, variables } = normalPatternToRegex(oldPattern);
+        const converted = { regexMode: true, oldPattern: source, newPattern: normalReplacementToRegex(newPattern, variables) };
+        assert.equal(previewRename(file, { oldPattern, newPattern }).newName, expected);
+        assert.equal(previewRegexRenames([file], converted)[0].newName, expected);
+    }
+});
+
+test('이름 바꾸기 정규식은 확장자 그룹·대소문자·유니코드와 캡처를 처리한다', () => {
+    const file = name => ({ name, path: '/books/' + name });
+    const rename = (name, oldPattern, newPattern, caseSensitive = false) =>
+        previewRename(file(name), { regexMode: true, oldPattern, newPattern, caseSensitive });
+    assert.equal(rename('제12장.cbz', '^제(\\d+)장$', '제\\1권').newName, '제12권.cbz');
+    assert.equal(rename('제12장.cbz', '^제(\\d+)장$', '제$1권.cbz').newName, '제12권.cbz');
+    assert.equal(rename('제12장.CBZ', '^(.*)\\.(cbz|zip)$', '\\1 - \\2.rar').newName, '제12장 - CBZ.rar');
+    assert.equal(rename('책.CBZ', '\\.(cbz|zip)$', '.rar', true).newName, '책.CBZ');
+    assert.equal(rename('책.zip', '\\.(cbz|zip)$', '.cbz').newName, '책.cbz');
+    assert.equal(rename('책장😀.zip', '^(?<title>\\p{L}+).$', '$<title>').newName, '책장.zip');
+    assert.equal(rename('책장😀.zip', '😀', '').newName, '책장.zip');
+    assert.equal(rename('a1 b2.zip', '\\d', '0').newName, 'a0 b0.zip');
+    assert.equal(rename('제1장.cbz', '(', '').status, 'invalid');
+    assert.equal(rename('제1장.cbz', '(\\d+)', '\\2').status, 'invalid');
+    assert.equal(rename('책.cbz', '^.*\\.cbz$', '').status, 'invalid');
+    assert.throws(() => previewRegexRenames([file('책.cbz')], { regexMode: true, oldPattern: '[', newPattern: '' }), SyntaxError);
 });
 
 test('Python 방식으로 숫자 패딩과 순번을 미리보기에 적용한다', () => {
