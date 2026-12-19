@@ -131,12 +131,29 @@ window.metadataSettingsTests = (async () => {
         && height('.meta-search-btn') === 34, 'Metadata query controls differ from the design');
     check(height('.meta-top-action-buttons button') === 34 && height('.meta-btn-save') === 34
         && height('.meta-form-row .meta-input') === 36 && height('.meta-copy-btn') === 26, 'Editor controls differ from the design');
+    for (const [id, heading, note] of [['SeriesGroup', '시리즈 그룹', '(세계관 묶기 등)'], ['GTIN', '상품 식별번호', '(GTIN / ISBN)']]) {
+        const label = field(id, '.meta-col-label');
+        const style = getComputedStyle(label);
+        check(label.innerText === heading + '\\n' + note && style.textAlign === 'right'
+            && Math.abs(label.offsetHeight - 2 * parseFloat(style.lineHeight)) <= 1, id + ' must have two right-aligned lines');
+    }
+    for (const stepper of document.querySelectorAll('.meta-form-row .meta-stepper')) {
+        const box = stepper.parentElement.querySelector('input').getBoundingClientRect();
+        const [minus, plus] = [...stepper.children].map(button => button.getBoundingClientRect());
+        check(minus.left > box.left + box.width / 2 && minus.right <= plus.left && plus.right <= box.right,
+            'Both stepper buttons must fit on the right side of the field');
+    }
     check(getComputedStyle(q('.meta-section-tabs button.active')).backgroundImage === 'none', 'Tab still has a gradient');
     check(document.querySelectorAll('.meta-tree-file').length < 50, 'Large tree mounted all files');
     check(field('Count').value === '0', 'Numeric zero lost');
     field('Count', '.meta-copy-btn:last-child').click();
     await frame();
     check(field('Count', '.meta-col-res input').value === '0', 'Copy to batch lost zero');
+    field('Count', '.meta-col-res .meta-stepper button:last-child').click();
+    await frame();
+    field('Count', '.meta-col-res .meta-stepper button:first-child').click();
+    await frame();
+    check(field('Count', '.meta-col-res input').value === '0', 'Batch decrement did not restore zero');
     field('Count', '.meta-col-res .meta-stepper button:last-child').click();
     await frame();
     field('Count', '.meta-copy-btn:first-child').click();

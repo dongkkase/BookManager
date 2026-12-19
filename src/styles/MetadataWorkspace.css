@@ -12,7 +12,8 @@
 
 .metadata-tab {
     --meta-field-control-height: max(36px, var(--control-height));
-    --meta-label-width: clamp(94px, max(7.7vw, 7em), 146px);
+    --meta-label-min: 7em;
+    --meta-label-width: max(var(--meta-label-min), clamp(94px, 7.7vw, 146px));
     --meta-copy-action-width: 54px;
     --meta-fields: minmax(0, 1fr) var(--meta-copy-action-width) minmax(0, 1fr);
     --meta-columns: var(--meta-label-width) var(--meta-fields);
@@ -29,6 +30,8 @@
     background: var(--ui-panel);
     color: var(--ui-ink);
 }
+
+.metadata-tab:lang(en), .metadata-tab:lang(ja) { --meta-label-min: 8.5em; }
 
 .meta-left-panel,
 .meta-right-panel,
@@ -427,7 +430,13 @@
 
 .meta-column-heads, .meta-section-box:first-child .meta-section-title { display: none; }
 .meta-col-label, .meta-tag-label { font-weight: 550; color: var(--ui-muted); line-height: 1.42; overflow-wrap: anywhere; }
-.meta-field-with-stepper { position: relative; min-width: 0; }
+.meta-col-label { text-align: right; white-space: pre-line; }
+.meta-field-with-stepper {
+    --step-button: 28px;
+    --step-space: calc(2 * var(--step-button) + 6px);
+    position: relative;
+    min-width: 0;
+}
 
 .meta-form-area .meta-input {
     border-radius: 7px;
@@ -443,7 +452,12 @@
 
 .meta-form-area .meta-input.res { background: var(--meta-batch); }
 .meta-form-area .meta-input:focus-visible { border-color: var(--ui-accent); outline: 2px solid var(--ui-tint); }
-.meta-field-with-stepper:has(.meta-stepper) .meta-input { text-align: center; padding-inline: 32px; font-variant-numeric: tabular-nums; }
+.meta-field-with-stepper:has(.meta-stepper) .meta-input {
+    text-align: center;
+    /* Keep the number centered until the field needs room for eight digits. */
+    padding-inline: clamp(10px, 100% - var(--step-space) - 8ch, var(--step-space)) var(--step-space);
+    font-variant-numeric: tabular-nums;
+}
 .meta-field-with-stepper .meta-searchable-select .meta-input { padding-right: 28px; }
 .meta-form-row.tall .meta-col-label { align-self: start; padding-top: 7px; }
 .meta-stepper button, .meta-copy-btn {
@@ -452,22 +466,18 @@
     padding: 0;
     border-radius: 6px;
     color: var(--ui-muted);
-    width: 28px;
-    height: 28px;
     background: transparent;
 }
 
 .meta-col-btn { display: flex; align-items: center; gap: 2px; }
 .meta-copy-btn { width: 26px; height: 26px; color: var(--ui-accent); background: var(--ui-panel); }
-.meta-stepper button {
-    top: 3px;
-    bottom: 3px;
-    height: auto;
+.meta-stepper {
     position: absolute;
+    inset: 3px 3px 3px auto;
+    display: flex;
 }
 
-.meta-stepper button:first-child { left: 3px; }
-.meta-stepper button:last-child { right: 3px; }
+.meta-stepper button { width: var(--step-button); }
 
 .meta-choice-row, .meta-tag-editor {
     display: grid;
@@ -523,7 +533,7 @@
 
 @media (max-width: 1120px) {
     .meta-search-label { display: none; }
-    .metadata-tab { --meta-label-width: 85px; grid-template-columns: 213px minmax(0, 1fr); }
+    .metadata-tab { --meta-label-width: max(85px, var(--meta-label-min)); grid-template-columns: 213px minmax(0, 1fr); }
     .meta-search-field .meta-api-select { min-width: 105px; }
 }
 
