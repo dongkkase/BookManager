@@ -2,6 +2,7 @@ import { useGuideGuard } from '../hooks/useGuideGuard';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CoverArtwork } from '../components/CoverArtwork';
 import { SmoothCoverImage } from '../components/SmoothCoverImage';
+import { CoverPreviewDialog } from '../components/folder/CoverPreviewDialog';
 import { AudiobookMetadataEditor } from '../components/metadata/AudiobookMetadataEditor';
 import { BookMetadataEditor } from '../components/metadata/BookMetadataEditor';
 import { ComicMetadataEditor } from '../components/metadata/ComicMetadataEditor';
@@ -3192,6 +3193,7 @@ function MetadataSearchDialog({
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheError, setCacheError] = useState('');
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [coverPreview, setCoverPreview] = useState(null);
     const [savingTag, setSavingTag] = useState(false);
     const savingTagRef = useRef(false);
     const [settingsError, setSettingsError] = useState('');
@@ -3270,7 +3272,7 @@ function MetadataSearchDialog({
 
   useEffect(() => {
     const handleEscape = (event) => {
-        if (settingsOpen || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+        if (settingsOpen || coverPreview || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
         if (event.key === 'Tab' && dialogRef.current) {
             const dialog = dialogRef.current;
             const focusable = [...dialog.querySelectorAll('button, input, select, [tabindex="0"]')]
@@ -3294,7 +3296,7 @@ function MetadataSearchDialog({
 
     window.addEventListener('keydown', handleEscape, true);
     return () => window.removeEventListener('keydown', handleEscape, true);
-  }, [aiTitleMenuOpen, onClose, settingsOpen]);
+  }, [aiTitleMenuOpen, onClose, settingsOpen, coverPreview]);
 
   useEffect(() => {
     aiRequestRef.current += 1;
@@ -3580,7 +3582,7 @@ function MetadataSearchDialog({
   }, [visibleResults.length]);
 
   const handleShortcut = useCallback((event) => {
-    if (settingsOpen || savingTag || event.isComposing || event.keyCode === 229) return;
+    if (settingsOpen || coverPreview || savingTag || event.isComposing || event.keyCode === 229) return;
     if (event.defaultPrevented || event.repeat) return;
     const targetTag = String(event.target?.tagName || '').toUpperCase();
     const code = shortcutCode(event);
@@ -3614,7 +3616,7 @@ function MetadataSearchDialog({
       event.stopPropagation();
       onSelect(selected);
     }
-  }, [comicVineDetailPending, dialogApi, dialogQuery, moveSelectedResult, onSearch, onSelect, onUseCover, selected, selectedCoverUrl, state.loading, visibleResults.length, settingsOpen, savingTag]);
+  }, [comicVineDetailPending, dialogApi, dialogQuery, moveSelectedResult, onSearch, onSelect, onUseCover, selected, selectedCoverUrl, state.loading, visibleResults.length, settingsOpen, coverPreview, savingTag]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleShortcut, true);
@@ -3811,8 +3813,14 @@ function MetadataSearchDialog({
                     <>
                         <div className={`meta-api-preview-main${!selectedCoverUrl && !publicationFields.length ? ' is-compact' : ''}`}>
                             <div className="meta-cover-slot meta-api-cover-slot">
-                                <RemoteCoverImage requests={coverRequests} preview src={comicVineSearchThumbnail(rawSelected)}
-                                    className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" />
+                                <RemoteCoverImage requests={coverRequests} src={comicVineSearchThumbnail(rawSelected)}
+                                    className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover"
+                                    previewLabel={t('folder.detail.preview_title')}
+                                    onPreview={cover => setCoverPreview({
+                                        ...cover,
+                                        alt: selected.title || metadataValue(selected, 'Title'),
+                                        author: authorNames(selected),
+                                    })} />
                             </div>
                             <div className="meta-api-book-source">
                                 <div className="meta-api-origin">
@@ -3924,6 +3932,7 @@ function MetadataSearchDialog({
           </div>
         </div>
       </div>
+        {coverPreview && <CoverPreviewDialog {...coverPreview} t={t} onClose={() => setCoverPreview(null)} />}
         {settingsOpen && <MetadataSearchSettingsDialog
             settings={searchSettings} initialType={searchSettingType} onSave={onSaveSearchSettings}
             onClose={() => { setSettingsOpen(false); settingsButtonRef.current?.focus(); }}
@@ -3939,13 +3948,14 @@ function fitMetadataCover({ currentTarget: image }) {
     }
 }
 
-function RemoteCoverImage({ src, requests, preview = false, className, fallbackClassName }) {
+function RemoteCoverImage({ src, requests, className, fallbackClassName, previewLabel, onPreview }) {
     const url = String(src || '').trim();
-    const [imageSrc, setImageSrc] = useState('');
+    const preview = Boolean(onPreview);
+    const [loaded, setLoaded] = useState(null);
 
     useEffect(() => {
         if (!url) {
-            setImageSrc('');
+            setLoaded(null);
             return;
         }
         let current = true;
@@ -3964,17 +3974,34 @@ function RemoteCoverImage({ src, requests, preview = false, className, fallbackC
                 image.src = source;
                 await image.decode();
             }
-            if (current) setImageSrc(source || '');
+            if (current) setLoaded(source ? { url, src: source } : null);
         };
         load().catch(() => {
             requests.delete(url);
-            if (current) setImageSrc('');
+            if (current) setLoaded(null);
         });
         return () => { current = false; };
     }, [url, requests, preview]);
 
-    if (!url || !imageSrc) return <CoverArtwork className={fallbackClassName} />;
-    return <SmoothCoverImage src={imageSrc} alt="" className={className} onLoad={fitMetadataCover} onError={() => setImageSrc('')} />;
+    if (!url || !loaded) return <CoverArtwork className={fallbackClassName} />;
+    const artwork = <SmoothCoverImage src={loaded.src} alt="" className={className} draggable={false}
+        onLoad={fitMetadataCover} onError={() => setLoaded(null)} />;
+    if (!preview) return artwork;
+
+    const openPreview = event => {
+        const button = event.currentTarget;
+        const image = button.querySelector('img');
+        if (loaded.url !== url || !image?.naturalWidth) return;
+        // The displayed bitmap may have been resampled to thumbnail size.
+        onPreview({ src: loaded.src, sourceElement: image, returnFocusElement: button });
+    };
+    return (
+        <button type="button" className="meta-api-cover-trigger" aria-haspopup="dialog" aria-label={previewLabel}
+            disabled={loaded.url !== url} onClick={openPreview}>
+            {artwork}
+            <UiIcon name="ZoomIn" size={24} />
+        </button>
+    );
 }
 
 export { MetadataTab, MetadataSearchDialog };

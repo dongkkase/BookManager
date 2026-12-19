@@ -626,9 +626,9 @@ textarea.meta-auto-height-textarea {
 }
 
 /* Cap the actual image box, so corners and shadows follow the artwork. */
-.meta-cover-slot > img {
+.meta-cover-slot > img, .meta-api-cover-trigger > img {
     display: block;
-    width: min(100%, calc(100cqh * var(--meta-cover-ratio, 2 / 3)));
+    width: min(100cqw, calc(100cqh * var(--meta-cover-ratio, 2 / 3)));
     height: auto;
     max-height: 100%;
     aspect-ratio: var(--meta-cover-ratio, auto);
@@ -1010,6 +1010,27 @@ textarea.meta-auto-height-textarea {
     box-shadow: 0 1px 3px #0a152326, 0 8px 19px #0a15231f;
 }
 
+.meta-api-cover-trigger {
+    position: relative;
+    padding: 0;
+    border: 0;
+    border-radius: 5px 8px 8px 5px;
+    background: transparent;
+    cursor: zoom-in;
+}
+.meta-api-cover-trigger:disabled { cursor: wait; }
+.meta-api-cover-trigger .ui-icon {
+    position: absolute;
+    bottom: 8px;
+    right: 7px;
+    padding: 4px;
+    border-radius: 6px;
+    color: var(--ui-on-accent);
+    background: var(--ui-accent);
+    opacity: 0;
+}
+.meta-api-cover-trigger:enabled:is(:hover, :focus-visible) .ui-icon { opacity: 1; }
+
 .meta-api-facts {
     grid-area: facts;
     display: grid;
@@ -1128,13 +1149,13 @@ textarea.meta-auto-height-textarea {
     }
     .meta-api-preview h2 { font-size: var(--font-2xl); }
     /* 원래 2:3 영역의 높이 제한을 유지하되, 짧은 표지 아래에 빈 줄을 남기지 않습니다. */
-    .meta-api-cover-slot:has(> img) {
+    .meta-api-cover-slot:has(.meta-api-cover-trigger) {
         container-type: inline-size;
         grid-template-rows: auto;
         aspect-ratio: auto;
     }
-    .meta-api-cover-slot > img {
-        width: min(100%, min(150cqw, var(--cover-height-limit)) * var(--meta-cover-ratio, 2 / 3));
+    .meta-api-cover-trigger > img {
+        width: min(100cqw, min(150cqw, var(--cover-height-limit)) * var(--meta-cover-ratio, 2 / 3));
     }
     .meta-api-highlights { --stat-gap: 9px; }
     .meta-api-facts { margin-top: 0; gap: 6px 18px; }

@@ -27,6 +27,7 @@ import { normalizeMetadataSearchSettings } from ${JSON.stringify(`/@fs/${path.jo
 import { fontVarsForConfig } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/fontPolicy.js')}`)};
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/FolderTab.css')}`)};
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 async function until(predicate, message) {
@@ -55,7 +56,7 @@ const covers = new Map(results.map(({ id }, index) => {
 function checkCover(image, index, verticalAlign = 'center') {
     const [width, height] = coverSizes[index];
     const box = image.getBoundingClientRect();
-    const slot = image.parentElement.getBoundingClientRect();
+    const slot = image.closest('.meta-cover-slot').getBoundingClientRect();
     const scale = Math.min(slot.width / width, slot.height / height);
     check(Math.abs(box.width - width * scale) <= 1 && Math.abs(box.height - height * scale) <= 1,
         image.className + ' does not fit the full cover without bars or cropping');
@@ -347,6 +348,29 @@ window.metadataSettingsTests = (async () => {
     list()[0].click();
     await frame();
     check(preview.scrollTop > 0, 'Reselecting the same book reset the scroll position');
+    const zoomButton = q('.meta-api-cover-trigger');
+    const poster = () => q('.detail-cover-preview-dialog[open]');
+    const beforeZoom = { scroll: preview.scrollTop, requests };
+    check(zoomButton?.getAttribute('aria-label') === '표지 확대' && zoomButton.getAttribute('aria-haspopup') === 'dialog',
+        'Missing accessible cover preview control');
+    zoomButton.focus({ preventScroll: true });
+    zoomButton.click();
+    await until(() => poster()?.querySelector('.detail-cover-preview-image')?.naturalWidth, 'No large search cover');
+    await until(() => poster()?.dataset.phase === 'open', 'Cover preview did not finish opening');
+    const posterImage = poster().querySelector('.detail-cover-preview-image');
+    check(posterImage.src === covers.get(results[0].coverUrl)
+        && posterImage.offsetHeight > q('.meta-api-large-cover').offsetHeight
+        && poster().querySelector('.detail-cover-preview-caption strong').textContent === title
+        && poster().querySelector('.detail-cover-preview-author').textContent === results[0].author,
+        'Wrong image, title or author in cover preview');
+    check(poster().contains(document.activeElement), 'Preview did not take focus');
+    for (const command of ['s', 'c', 'x', 'ArrowDown', 'Escape']) key(command);
+    await frame();
+    check(!closes && !searches && !selections && loaded(0), 'Cover preview leaked background commands');
+    poster().dispatchEvent(new Event('cancel', { cancelable: true }));
+    await until(() => !poster(), 'Cover preview did not close');
+    check(document.activeElement === zoomButton && preview.scrollTop === beforeZoom.scroll && requests === beforeZoom.requests,
+        'Cover preview lost focus, scrolled or fetched the cover again');
     let flashes = 0;
     const observer = new MutationObserver(() => { if (q('.meta-api-large-no-cover')) flashes++; });
     observer.observe(q('.meta-api-preview'), { subtree: true, childList: true });
@@ -363,6 +387,10 @@ window.metadataSettingsTests = (async () => {
         const detailCover = q('.meta-api-large-cover');
         checkCover(detailCover, index, 'top');
         checkCover(list()[index].querySelector('.meta-api-thumb'), index);
+        const hitBox = q('.meta-api-cover-trigger').getBoundingClientRect();
+        const imageBox = detailCover.getBoundingClientRect();
+        check(Math.abs(hitBox.width - imageBox.width) <= 1 && Math.abs(hitBox.height - imageBox.height) <= 1,
+            'Cover trigger extends into empty space');
         if (index === 2) {
             for (const width of [480, 320]) {
                 preview.style.width = width + 'px';
@@ -379,6 +407,22 @@ window.metadataSettingsTests = (async () => {
     }
     observer.disconnect();
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);
+    const pendingUrl = 'https://example.invalid/pending';
+    let finishCover;
+    covers.set(pendingUrl, new Promise(resolve => { finishCover = resolve; }));
+    state = { ...state, results: [...results, { id: 4, title: '표지 없음', coverUrl: pendingUrl, ridiDetailResolved: true }] };
+    render();
+    await until(() => list().length === 4, 'Missing slow search result');
+    list()[3].click();
+    await until(() => q('.meta-api-cover-trigger')?.disabled, 'Previous cover is still interactive during loading');
+    q('.meta-api-cover-trigger').click();
+    finishCover('');
+    await until(() => q('.meta-api-large-no-cover'), 'Missing fallback for unavailable cover');
+    check(!poster() && !q('.meta-api-cover-trigger'), 'Opened stale cover or made fallback interactive');
+    list()[0].click();
+    state = { ...state, results };
+    render();
+    await until(() => loaded(0) && !q('.meta-api-cover-trigger').disabled, 'Real cover no longer opens after a failed request');
     const searchBounds = () => ['.meta-search-close', '.meta-ai-title-input', '.meta-run-search', '.meta-ai-title-btn',
         '.meta-api-dialog-body', '.meta-api-results-panel', '.meta-api-preview', '.meta-api-dialog-footer',
         '.meta-api-translate-btn', '.meta-api-preview h2', '.meta-api-large-cover', '.meta-api-byline', '.meta-api-facts',

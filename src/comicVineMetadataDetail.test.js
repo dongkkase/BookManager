@@ -167,7 +167,7 @@ test('selection and cover shortcuts wait for Comic Vine details', () => {
             dialogQueryInputRef: { current: null }, dialogRef: { current: null },
             selected: { id: 42 }, selectedCoverUrl: 'https://images.test/cover.jpg',
             state: { loading: false, results: [{ id: 42 }] },
-            visibleResults: [{ id: 42 }], settingsOpen: false, savingTag: false,
+            visibleResults: [{ id: 42 }], settingsOpen: false, coverPreview: null, savingTag: false,
             useCallback: callback => callback,
             shortcutCode: event => event.code, isMetadataTextInput: () => false,
             onSearch: () => {}, moveSelectedResult: () => {},
