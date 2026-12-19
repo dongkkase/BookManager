@@ -265,7 +265,8 @@ window.metadataSettingsTests = (async () => {
     observer.disconnect();
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);
     const searchBounds = () => ['.meta-search-close', '.meta-ai-title-input', '.meta-run-search', '.meta-ai-title-btn',
-        '.meta-api-dialog-body', '.meta-api-results-panel', '.meta-api-preview', '.meta-api-dialog-footer'].map(selector => {
+        '.meta-api-dialog-body', '.meta-api-results-panel', '.meta-api-preview', '.meta-api-dialog-footer',
+        '.meta-api-translate-btn', '.meta-api-preview h2', '.meta-api-large-cover', '.meta-api-preview dl'].map(selector => {
         const box = q(selector).getBoundingClientRect();
         return [box.x, box.y, box.width, box.height].join(',');
     }).join('|');
@@ -305,6 +306,32 @@ window.metadataSettingsTests = (async () => {
     q('.meta-ai-title-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until(() => !q('.meta-ai-title-option'), 'Escape did not close AI title candidates');
     check(!closes, 'Closing AI candidates also closed metadata search');
+    const translateButton = q('.meta-api-translate-btn');
+    const beforeTranslation = searchBounds();
+    for (const message of [quota, 'Translation error ' + 'a'.repeat(1200)]) {
+        let finish;
+        window.electronAPI.translateMetadata = () => new Promise(resolve => { finish = resolve; });
+        translateButton.click();
+        await until(() => translateButton.disabled, 'Translation did not start');
+        const pending = searchBounds();
+        finish({ success: false, error: message });
+        await until(() => !translateButton.disabled, 'Failed translation did not settle');
+        check(searchBounds() === beforeTranslation, 'Translation error moved the cover or details');
+        check(pending === beforeTranslation, 'Translation changed the button bounds while loading');
+        check(q('.meta-api-dialog-heading [role="alert"]')?.textContent.includes(message)
+            && !q('.meta-api-preview').textContent.includes(message), 'Translation error is not confined to the header');
+        check(q('.meta-api-large-cover') === cover && loaded(0) && !searches, 'Translation failure replaced the preview');
+    }
+    list()[1].click();
+    await until(() => loaded(1) && !q('.meta-api-header-error'), 'Translation error leaked to another result');
+    list()[0].click();
+    await until(() => loaded(0), 'Original search result was not restored');
+    window.electronAPI.translateMetadata = async result => ({ success: true, result: { ...result, title: '번역된 제목' } });
+    translateButton.click();
+    await until(() => q('.meta-api-preview h2').textContent === '번역된 제목', 'Translation retry failed');
+    check(!q('.meta-api-header-error'), 'Successful translation retained an error');
+    translateButton.click();
+    await until(() => q('.meta-api-preview h2').textContent === title, 'Original title was not restored');
     await openSettings();
     check(modal().contains(document.activeElement), 'Focus escaped the native settings dialog');
     const typeField = modal().querySelector('select');

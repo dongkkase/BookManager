@@ -3553,7 +3553,7 @@ function MetadataSearchDialog({
         ? text('meta_search_partial_failed', '일부 API 검색에 실패했습니다: {sources}', {
             sources: state.failures.map(failure => apiSourceLabel(failure.apiSource)).join(', '),
         }) : '';
-    const headerError = [aiTitleError, cacheError, settingsError].filter(Boolean).join('\n');
+    const headerError = [...new Set([translationError, aiTitleError, cacheError, settingsError].filter(Boolean))].join('\n');
     const headerMessage = [headerError, partialFailure].filter(Boolean).join('\n');
 
   const dialogMinimumSize = {
@@ -3807,19 +3807,18 @@ function MetadataSearchDialog({
                     <button
                       type="button"
                       className={`meta-api-translate-btn ${showTranslated ? 'original' : ''}`}
+                      aria-busy={translating}
                       disabled={translating || comicVineDetailPending}
                       onClick={toggleTranslation}
                     >
                       <UiIcon name="Languages" size={15} />
-                      {translating
-                        ? text('btn_translating', '번역 중...')
-                        : showTranslated
-                          ? text('btn_original_web', '원문')
-                          : text('btn_translate_web', '번역')}
+                        <span aria-hidden={translating}>
+                            {showTranslated ? text('btn_original_web', '원문') : text('btn_translate_web', '번역')}
+                        </span>
+                        <span aria-hidden={!translating}>{text('btn_translating', '번역 중...')}</span>
                     </button>
                   </div>
                   <h2>{selected.title}</h2>
-                  {translationError && <div className="meta-api-translation-error">{translationError}</div>}
                     {comicVineDetailPending && <div role="status">{text('loading', '로딩 중...')}</div>}
                     {rawSelected?.comicVineDetailError && <div className="meta-api-translation-error" role="alert">{rawSelected.comicVineDetailError}</div>}
                   <div className="meta-api-preview-main">

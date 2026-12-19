@@ -488,8 +488,8 @@ textarea.meta-auto-height-textarea {
     justify-items: center;
 }
 
-.meta-ai-title-btn > span { grid-area: 1 / 2; }
-.meta-ai-title-btn > span[aria-hidden="true"] { visibility: hidden; }
+:is(.meta-ai-title-btn, .meta-api-translate-btn) > span { grid-area: 1 / 2; }
+:is(.meta-ai-title-btn, .meta-api-translate-btn) > span[aria-hidden="true"] { visibility: hidden; }
 
 .meta-api-header-error {
     display: flex;
@@ -685,7 +685,9 @@ textarea.meta-auto-height-textarea {
     flex: none;
     margin-left: auto;
     min-height: var(--meta-action-height);
-    display: inline-flex;
+    display: inline-grid;
+    grid-template-columns: auto auto;
+    justify-items: center;
     align-items: center;
     gap: 6px;
     padding: 0 12px;
