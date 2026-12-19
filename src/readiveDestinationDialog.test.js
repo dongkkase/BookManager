@@ -527,7 +527,7 @@ test('folder transfer opens a dialog only for a running server with registered d
     const failed = folderEntryFixture(async () => { throw new Error('unavailable'); });
     await failed.run('send-readive');
     assert.deepEqual(failed.calls.navigation, [{ type: 'bookmanager:navigate', detail: { tabId: 'sharing', focus: 'readive-connection' } }]);
-    assert.deepEqual(failed.calls.toasts, ['readive.status_failed']);
+    assert.deepEqual(failed.calls.toasts, [{ key: 'readive.status_failed' }]);
 });
 
 test('late transfer status responses do not interrupt a tab the user has switched to', async () => {

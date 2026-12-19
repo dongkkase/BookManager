@@ -52,7 +52,8 @@ const items = [
     ['missing-volumes', 'tf_btn_check_missing'],
 ];
 const defaultOrder = items.map(([key]) => key);
-const libraries = ['/fixture/books'];
+const libraries = ['/fixture/books', '/fixture/comics'];
+const libraryEntries = [{ path: libraries[1], group: '문학·만화', alias: '만화' }];
 const favorites = ['/fixture/books/favorite.epub'];
 const navigation = [];
 const root = createRoot(document.getElementById('root'));
@@ -68,7 +69,7 @@ localStorage.clear();
 function renderSidebar(selected = 'authors', selectedFolderPath = '') {
     root.render(<div className="folder-tab"><div className="folder-main-area">
         <aside className="folder-left-panel" style={{ width: 280 }}><div className="sidebar-container">
-            <FolderSidebar key={++mount} t={t} libraries={libraries} favorites={favorites}
+            <FolderSidebar key={++mount} t={t} libraries={libraries} libraryEntries={libraryEntries} favorites={favorites}
                 readingListSelected={selected} selectedFolderPath={selectedFolderPath} collectionCount={2} recentReadingCount={3}
                 recentAddedCount={4} recentUpdatedCount={5} wishlistCount={6}
                 authorCount={7} annotationCount={8} missingCount={9}
@@ -305,6 +306,23 @@ window.runFolderSidebarVisibilityTest = async () => {
     check(selectedStyle.backgroundColor !== getComputedStyle(dashboard().parentElement).backgroundColor
         && Number(getComputedStyle(selectedReading).fontWeight) > Number(getComputedStyle(dashboard()).fontWeight),
         'Selected reading item needs background and type emphasis');
+    const library = document.querySelector('.sidebar-section-library');
+    const arrow = library.querySelector('.sidebar-section-toggle-indicator').getBoundingClientRect();
+    const group = library.querySelector('.library-group-header');
+    const groupLabel = document.createRange();
+    groupLabel.selectNodeContents(group);
+    const libraryRows = library.querySelectorAll('.library-list-item');
+    check(libraryRows.length === 2 && library.querySelector('.is-grouped'), 'Expected both grouped and ungrouped libraries');
+    for (const item of libraryRows) {
+        const dot = getComputedStyle(item, '::before');
+        const left = item.getBoundingClientRect().left + parseFloat(dot.left);
+        const center = left + parseFloat(dot.width) / 2;
+        const name = item.querySelector('.library-list-name').getBoundingClientRect();
+        const info = item.querySelector('.library-scan-status').getBoundingClientRect();
+        check(Math.abs(center - (arrow.left + arrow.width / 2)) <= 1, 'Library dots should line up with the collapse arrow');
+        check(Math.abs(groupLabel.getBoundingClientRect().left - left) <= 1, 'Library group and marker should share the same inset');
+        check(name.left >= arrow.right && name.left === info.left, 'Library names and counts should align inside the section');
+    }
     const treeToggle = () => document.querySelector('.sidebar-section-folders .sidebar-section-toggle-btn');
     const parent = () => document.querySelector('.folder-tree-row[aria-level="1"]');
     const child = () => document.querySelector('.folder-tree-row[aria-level="2"]');

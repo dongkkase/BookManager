@@ -420,6 +420,14 @@ window.testDone = (async () => {
     expectReleased('Explicit cancellation must release animation snapshots');
     results.push('explicit finish cancels without a stale commit');
 
+    const beforeResize = changes.length;
+    await startFlip(4);
+    renderBook({ width: 286, height: 368, preparedPage: 4 });
+    await frames(3);
+    expectVisible([4, 5], 'Resizing during a requested turn must show the destination spread');
+    check(changes.slice(beforeResize).join(',') === '4', 'Resizing during a requested turn must commit exactly once');
+    expectReleased('Resizing during a turn must release temporary canvas backing stores');
+
     const dragStarts = [];
     let dragCancels = 0;
     renderBook({ onTurnStart: index => dragStarts.push(index), onTurnCancel: () => { dragCancels += 1; } });

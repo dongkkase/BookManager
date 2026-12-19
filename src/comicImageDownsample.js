@@ -123,19 +123,22 @@ export async function paintComicDownsample({
                 cancellationReason = error;
             },
         );
-        await resizer.init?.();
-        if (canceled) {
+        const throwIfCanceled = () => {
+            if (!canceled) return;
             if (cancellationReason instanceof Error) throw cancellationReason;
             const error = new Error('Comic image resize canceled.');
             error.name = 'AbortError';
             throw error;
-        }
+        };
+        await resizer.init?.();
+        throwIfCanceled();
         await resizer.resize(source, stagingCanvas, {
             cancelToken: observeResizeCancellation(cancelToken),
             filter: 'lanczos3',
             unsharpAmount: 0,
         });
 
+        throwIfCanceled();
         canvas.width = targetWidth;
         canvas.height = targetHeight;
         const context = canvas.getContext?.('2d');

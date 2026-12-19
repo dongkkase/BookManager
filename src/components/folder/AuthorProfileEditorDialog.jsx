@@ -1,7 +1,8 @@
 import React, { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
 import { SmoothCoverImage } from '../SmoothCoverImage';
-import { authorInitials, normalizeAuthorProfile } from '../../authorCatalog.js';
+import { CoverEditorWebSearch } from './CoverEditorWebSearch';
+import { authorInitials, normalizeAuthorProfile, publicPhotoSourceUrl } from '../../authorCatalog.js';
 import { authorProfileSourceLabels } from '../../authorProfileSourceLabels.js';
 import { extractCoverImageTransfer, isCoverImagePath } from '../../coverEditorImageTransfer.js';
 import { animateCoverEditorImageArrival } from '../../coverEditorImageArrival.js';
@@ -16,8 +17,10 @@ const LABELS = {
         profileEditHint: '이름, 출생·사망 정보, 대표작과 소개를 수정하세요.', requiredName: '이름을 입력해 주세요.', dateHint: '예: 1970 또는 1970-01-01',
         query: '저자 이름 또는 작품명', source: '검색 소스', all: '전체 소스', search: '검색', searching: '검색 중…', close: '닫기',
         webSearch: '검색 창에서 선택', webHint: '자동 검색이 제한되면 검색 창에서 직접 선택하세요.',
-        googleProfileHint: '구글 검색 결과의 제목·요약을 확인하고 사용할 프로필을 선택하세요.', googlePhotoHint: '구글 목록은 썸네일입니다. 큰 사진은 검색 창에서 선택하세요.',
-        profileHint: '이름과 대표작을 확인한 뒤 사용할 프로필을 선택하세요.', photoHint: '네이버·구글 이미지와 프로필 검색 소스에서 사진을 찾습니다.',
+        googleProfileHint: '구글 검색 결과의 제목·요약을 확인하고 사용할 프로필을 선택하세요.', googlePhotoHint: '사진을 왼쪽으로 끌어 놓거나 우클릭해 ‘프로필 사진으로 선택’을 누르세요.',
+        googleReady: '검색 버튼이나 Enter 키로 Google 이미지를 검색하세요.', dropPhoto: '사진을 여기에 끌어 놓으세요.',
+        allPhotoHint: 'Google 이미지는 검색 소스에서 Google을 선택해 따로 검색하세요.',
+        profileHint: '이름과 대표작을 확인한 뒤 사용할 프로필을 선택하세요.', photoHint: '검색 결과에서 사진을 선택하면 왼쪽에서 확인하고 편집할 수 있습니다.',
         searchHint: '검색어와 소스를 선택하고 검색하세요.', empty: '검색 결과가 없습니다. 다른 검색어를 입력해 보세요.',
         selectHint: '검색 결과를 선택하면 상세 정보를 확인할 수 있습니다.', selectPhotoHint: '사진을 선택하면 미리 보고 편집할 수 있습니다.',
         selectProfile: '이 프로필 선택', editSelectedProfile: '이 프로필 편집', selectPhoto: '이 사진 사용', edit: '사진 편집', current: '현재 사진 편집',
@@ -44,8 +47,10 @@ const LABELS = {
         profileEditHint: 'Edit the name, birth and death information, notable work, and biography.', requiredName: 'Enter a name.', dateHint: 'e.g. 1970 or 1970-01-01',
         query: 'Author name or book title', source: 'Search source', all: 'All sources', search: 'Search', searching: 'Searching…', close: 'Close',
         webSearch: 'Choose in search window', webHint: 'If automatic search is restricted, choose a result in the search window.',
-        googleProfileHint: 'Review Google result titles and snippets before choosing a profile.', googlePhotoHint: 'Google lists thumbnails. Choose a larger photo in the search window.',
-        profileHint: 'Check the name and notable works before choosing a profile.', photoHint: 'Find photos in Naver Images, Google Images, and profile sources.',
+        googleProfileHint: 'Review Google result titles and snippets before choosing a profile.', googlePhotoHint: 'Drag a photo to the left or right-click it and choose “Use as profile photo”.',
+        googleReady: 'Click Search or press Enter to see Google Images results here.', dropPhoto: 'Drop a photo here.',
+        allPhotoHint: 'To search Google Images separately, choose Google from the source list.',
+        profileHint: 'Check the name and notable works before choosing a profile.', photoHint: 'Select a photo from the results to preview and edit it on the left.',
         searchHint: 'Choose a source and enter a search term.', empty: 'No results found. Try another search.',
         selectHint: 'Select a result to view its details.', selectPhotoHint: 'Select a photo to preview and edit it.',
         selectProfile: 'Use this profile', editSelectedProfile: 'Edit this profile', selectPhoto: 'Use this photo', edit: 'Edit photo', current: 'Edit current photo',
@@ -72,8 +77,10 @@ const LABELS = {
         profileEditHint: '名前、生没情報、代表作、紹介を編集してください。', requiredName: '名前を入力してください。', dateHint: '例：1970 または 1970-01-01',
         query: '著者名または作品名', source: '検索ソース', all: 'すべてのソース', search: '検索', searching: '検索中…', close: '閉じる',
         webSearch: '検索ウィンドウで選択', webHint: '自動検索が制限される場合は検索ウィンドウで直接選択してください。',
-        googleProfileHint: 'Google検索結果のタイトルと要約を確認してプロフィールを選択してください。', googlePhotoHint: 'Googleの一覧はサムネイルです。大きな写真は検索ウィンドウで選択してください。',
-        profileHint: '名前と代表作を確認してプロフィールを選択してください。', photoHint: 'Naver画像、Google画像、プロフィールの検索ソースから写真を探します。',
+        googleProfileHint: 'Google検索結果のタイトルと要約を確認してプロフィールを選択してください。', googlePhotoHint: '写真を左側にドラッグするか、右クリックして「プロフィール写真に選択」を選んでください。',
+        googleReady: '検索ボタンまたはEnterキーを押すと、ここにGoogle画像検索の結果が表示されます。', dropPhoto: 'ここに写真をドロップしてください。',
+        allPhotoHint: 'Google画像は検索ソースからGoogleを選択して個別に検索してください。',
+        profileHint: '名前と代表作を確認してプロフィールを選択してください。', photoHint: '検索結果の写真を選ぶと、左側で確認・編集できます。',
         searchHint: '検索語とソースを選択して検索してください。', empty: '結果がありません。別のキーワードを入力してください。',
         selectHint: '検索結果を選択すると詳細を確認できます。', selectPhotoHint: '写真を選択してプレビューと編集ができます。',
         selectProfile: 'このプロフィールを使用', editSelectedProfile: 'このプロフィールを編集', selectPhoto: 'この写真を使用', edit: '写真を編集', current: '現在の写真を編集',
@@ -168,7 +175,13 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
         topWork: draftSource?.topWork || '', description: draftSource?.description || '',
     };
     const hasDraftName = Boolean(draft.name.replace(/<[^>]*>/g, '').trim());
-    const [source, setSource] = useState('all');
+    const [profileSource, setProfileSource] = useState('all');
+    const [photoSource, setPhotoSource] = useState('google');
+    const [googleSearch, setGoogleSearch] = useState(null);
+    const source = tab === 'photo' ? photoSource : profileSource;
+    const googlePhotos = tab === 'photo' && source === 'google';
+    const photoHint = googlePhotos ? labels.googlePhotoHint : source === 'all' ? labels.allPhotoHint : labels.photoHint;
+    const canOpenWindow = source === 'namuwiki' || (tab === 'profile' && source === 'google');
     const [query, setQuery] = useState(author.name);
     const [searchedQuery, setSearchedQuery] = useState('');
     const [results, setResults] = useState(null);
@@ -274,6 +287,8 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
         setResults(null);
         setSelected(null);
         setNextStart(null);
+        setGoogleSearch(null);
+        setDragging(false);
         setError('');
         setNotice('');
     };
@@ -281,7 +296,6 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
         if (busy || editing || value === tab) return;
         resetSearch();
         setTab(value);
-        if (value === 'profile' && source === 'naver') setSource('all');
     };
     const updateDraft = (field, value) => setProfileDraft(current => ({ ...(current || draft), [field]: value }));
     const editSelectedProfile = () => {
@@ -297,6 +311,11 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
     };
     const search = async (start = 1) => {
         if (busy || searching || !query.trim()) return;
+        if (googlePhotos) {
+            setError('');
+            setGoogleSearch({ selectionKey: author.key, query: query.trim() });
+            return;
+        }
         const request = ++requestRef.current;
         const text = start === 1 ? query.trim() : searchedQuery;
         const photos = tab === 'photo';
@@ -341,7 +360,7 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
         setSearching(false);
     };
     const searchInWindow = async () => {
-        if (busy || searching || !query.trim() || !['google', 'namuwiki'].includes(source)) return;
+        if (busy || searching || !query.trim() || !canOpenWindow) return;
         const request = ++requestRef.current;
         setSearching(true);
         setError('');
@@ -427,7 +446,14 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
             if (!value?.success || !value.photo || !value.dataUrl) throw value || new Error();
             setSelected(null);
             const nextPhoto = { ...value, title: file?.name || labels.local, edited: false };
-            setImageArrival({ id: request, image: nextPhoto, previousPhoto: photo });
+            if (googlePhotos && googleSearch && url) {
+                const term = googleSearch.query;
+                const sourceUrl = publicPhotoSourceUrl(importedImage?.sourceUrl || url)
+                    || 'https://www.google.com/search?' + new URLSearchParams({ udm: '2', q: term });
+                nextPhoto.photo = { id: value.photo.id, source: 'google', sourceUrl, query: term };
+                nextPhoto.title = term;
+            }
+            if (tab === 'upload') setImageArrival({ id: request, image: nextPhoto, previousPhoto: photo });
             setPhoto(nextPhoto);
         } catch (failure) {
             if (mountedRef.current && request === photoRequestRef.current) setError(errorText(failure, labels, 'imageFailed'));
@@ -505,7 +531,19 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
     };
     const chosenProfile = tab === 'profile' ? selected?.profile : null;
     const previewPhoto = imageArrival ? imageArrival.previousPhoto : photo;
-    const preview = <div className="author-editor-preview" aria-busy={loadingPhoto}>
+    const dropHandlers = {
+        onDragEnter(event) { event.preventDefault(); if (!busy && !editing) setDragging(true); },
+        onDragOver(event) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = busy || editing ? 'none' : 'copy'; },
+        onDragLeave(event) { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); },
+        onDrop(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            setDragging(false);
+            void upload(extractCoverImageTransfer(event.dataTransfer));
+        },
+    };
+    const preview = <div className={`author-editor-preview${googlePhotos ? ' is-google-drop' : ''}${googlePhotos && dragging ? ' is-dragging' : ''}`}
+        aria-busy={loadingPhoto} {...(googlePhotos ? dropHandlers : {})}>
         {chosenProfile ? <>
             <div className="author-editor-profile-summary">
                 <CandidateImage key={selected.id} candidate={selected} labels={labels} />
@@ -524,18 +562,26 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
             <div className="author-editor-photo-caption"><strong>{photo.title}</strong><small>{photo.edited ? labels.edited : photo.photo.source === 'local' ? labels.local : sources[photo.photo.source] || sources[selected?.source]}</small></div>
             <div className="author-editor-credit"><SourceLink url={photo.photo.imageSourceUrl || photo.photo.sourceUrl}>{labels.imageSource}</SourceLink><span>{[photo.photo.imageArtist, photo.photo.imageLicense].filter(Boolean).join(' · ')}</span></div>
             <button ref={editRef} type="button" className="author-editor-edit" disabled={busy} onClick={() => setEditing(true)}><FaIcon name="pen" />{labels.edit}</button>
-        </> : <div className="author-editor-empty" role={loadingPhoto ? 'status' : undefined}><FaIcon name={tab === 'profile' ? 'user' : 'image'} size={32} /><p>{loadingPhoto ? labels.loadingPhoto : tab === 'profile' ? labels.selectHint : labels.selectPhotoHint}</p></div>}
+        </> : <div className="author-editor-empty" role={loadingPhoto ? 'status' : undefined}><FaIcon name={tab === 'profile' ? 'user' : 'image'} size={32} /><p>{loadingPhoto ? labels.loadingPhoto : tab === 'profile' ? labels.selectHint : googlePhotos ? labels.dropPhoto : labels.selectPhotoHint}</p></div>}
     </div>;
     const tabs = ['edit', 'profile', 'photo', 'upload'];
-    return <dialog ref={dialogRef} className="author-editor-dialog" tabIndex={-1} role="dialog" aria-labelledby={titleId} aria-modal="true"
+    return <dialog ref={dialogRef} className="author-editor-dialog" lang={language} tabIndex={-1} role="dialog" aria-labelledby={titleId} aria-modal="true"
         onClick={event => { if (event.target === event.currentTarget) close(); }}
         onDragEnter={event => { event.preventDefault(); event.stopPropagation(); }}
         onDragOver={event => {
             event.preventDefault();
             event.stopPropagation();
-            if (!event.target.closest('.author-editor-upload')) event.dataTransfer.dropEffect = 'none';
+            event.dataTransfer.dropEffect = 'none';
         }}
         onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
+        onPaste={event => {
+            if (!googlePhotos || busy || editing || event.target.closest('input, textarea, [contenteditable]')) return;
+            const transfer = extractCoverImageTransfer(event.clipboardData);
+            if (!transfer) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void upload(transfer);
+        }}
         onKeyDown={event => {
             if (event.target.closest('dialog') !== dialogRef.current) {
                 if (event.key === 'Escape') event.stopPropagation();
@@ -571,16 +617,21 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
             </div>
             <section id={`${titleId}-panel`} role="tabpanel" aria-labelledby={`${titleId}-${tab}`} className="author-editor-panel">
                 {(tab === 'profile' || tab === 'photo') && <form className="author-editor-search" onSubmit={event => { event.preventDefault(); void search(); }}>
-                    <select aria-label={labels.source} value={source} disabled={busy || searching} onChange={event => { resetSearch(); setPhoto(null); setSource(event.target.value); }}>
+                    <select aria-label={labels.source} value={source} disabled={busy || searching} onChange={event => {
+                        resetSearch();
+                        setPhoto(null);
+                        if (tab === 'photo') setPhotoSource(event.target.value);
+                        else setProfileSource(event.target.value);
+                    }}>
                         <option value="all">{labels.all}</option>
                         {Object.entries(sources).filter(([value]) => tab === 'photo' || value !== 'naver').map(([value, name]) => <option key={value} value={value}>{name}</option>)}
                     </select>
                     <input ref={inputRef} value={query} maxLength={200} onChange={event => setQuery(event.target.value)} aria-label={labels.query} placeholder={labels.query} disabled={busy} />
-                    <button type="submit" disabled={busy || searching || !query.trim()}><FaIcon name="search" />{searching ? labels.searching : labels.search}</button>
-                    {['google', 'namuwiki'].includes(source) && <button type="button" title={labels.webHint} disabled={busy || searching || !query.trim()} onClick={() => void searchInWindow()}><FaIcon name="externalLink" />{labels.webSearch}</button>}
+                    <button type="submit" disabled={busy || searching || !query.trim() || (googlePhotos && !window.electronAPI?.coverEditorWebSearch)}><FaIcon name="search" />{searching ? labels.searching : labels.search}</button>
+                    {canOpenWindow && <button type="button" title={labels.webHint} disabled={busy || searching || !query.trim()} onClick={() => void searchInWindow()}><FaIcon name="externalLink" />{labels.webSearch}</button>}
                 </form>}
                 <p className="author-editor-hint">{tab === 'edit' ? labels.profileEditHint : tab === 'profile' ? source === 'google' ? labels.googleProfileHint : labels.profileHint
-                    : tab === 'photo' ? source === 'google' ? labels.googlePhotoHint : labels.photoHint : labels.editHint}</p>
+                    : tab === 'photo' ? photoHint : labels.editHint}</p>
                 {error && <p className="author-editor-message is-error" role="alert">{error}</p>}
                 {notice && <p className="author-editor-message" role="status">{notice}</p>}
                 {tab === 'edit' ? <form className="author-editor-profile-form" aria-label={labels.editProfile}
@@ -595,18 +646,18 @@ export function AuthorProfileEditorDialog({ author, profile, initialTab = 'profi
                                 onChange={event => updateDraft(field, event.target.value)} />}
                     </label>)}
                     {draftSource?.sourceUrl && <div className="author-editor-profile-source"><span>{labels.sourceLink}</span><SourceLink url={draftSource.sourceUrl}>{sources[draftSource.provider]}</SourceLink></div>}
-                </form> : <div className={`author-editor-body${tab !== 'profile' ? ' is-photo-layout' : ''}${tab === 'upload' ? ' is-upload' : ''}`}>
+                </form> : <div className={`author-editor-body${tab !== 'profile' ? ' is-photo-layout' : ''}${tab === 'upload' ? ' is-upload' : ''}${googlePhotos ? ' is-google-search' : ''}`}>
                     {tab !== 'profile' && preview}
                     {tab === 'upload' ? <div ref={uploadRef} className={`author-editor-upload${dragging ? ' is-dragging' : ''}`}
-                        onDragEnter={event => { event.preventDefault(); if (!busy) setDragging(true); }}
-                        onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? 'none' : 'copy'; }}
-                        onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
-                        onDrop={event => { event.preventDefault(); event.stopPropagation(); setDragging(false); void upload(extractCoverImageTransfer(event.dataTransfer)); }}>
+                        {...dropHandlers}>
                         <FaIcon name="image" size={36} /><p>{labels.uploadHint}</p>
                         <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>{labels.chooseFile}</button>
                         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp" aria-label={labels.upload} hidden onChange={event => void upload(extractCoverImageTransfer({ files: event.target.files }, { allowUrls: false }))} />
                         <small>{labels.formats}</small>
-                    </div> : <div className={`author-editor-results${tab === 'photo' ? ' is-gallery' : ''}`} aria-label={labels.results} aria-busy={searching}>
+                    </div> : googlePhotos ? <CoverEditorWebSearch purpose="author-photo" query={googleSearch?.query || ''}
+                        selectionKey={author.key} searchRequest={googleSearch} active={!editing} disabled={busy}
+                        onSelectImage={upload} hint={labels.googleReady} t={t} />
+                        : <div className={`author-editor-results${tab === 'photo' ? ' is-gallery' : ''}`} aria-label={labels.results} aria-busy={searching}>
                         {searching && !results && <p className="author-editor-empty" role="status">{labels.searching}</p>}
                         {!searching && (!results || !results.length) && <p className="author-editor-empty">{results ? labels.empty : labels.searchHint}</p>}
                         {results?.map(candidate => <button key={`${candidate.source}:${candidate.id}`} type="button"

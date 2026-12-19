@@ -42,6 +42,7 @@ const MENU_LABELS = {
     en: ['Use as cover', 'Copy image', 'Copy image address', 'Back', 'Reload'],
     ja: ['表紙に選択', '画像をコピー', '画像のアドレスをコピー', '戻る', '再読み込み'],
 };
+const AUTHOR_PHOTO_LABELS = { ko: '프로필 사진으로 선택', en: 'Use as profile photo', ja: 'プロフィール写真に選択' };
 
 const GOOGLE_SEARCH_SCROLLBARS = `
     [data-bookmanager-scroll-recovery] {
@@ -109,7 +110,7 @@ export function registerCoverEditorWebSearchIpc({ ipcMain, electron, getMainWind
             state.attached = true;
         }
     };
-    const create = (window, id, engine) => {
+    const create = (window, id, engine, purpose) => {
         dispose(current);
         const view = new BrowserView({ webPreferences: {
             partition: 'persist:cover-editor-web-search', nodeIntegration: false, contextIsolation: true,
@@ -117,7 +118,7 @@ export function registerCoverEditorWebSearchIpc({ ipcMain, electron, getMainWind
         } });
         view.setBackgroundColor('#232323');
         const contents = view.webContents;
-        const state = { id, window, sender: window.webContents, view, engine, status: 'loading', visible: false, attached: false };
+        const state = { id, window, sender: window.webContents, view, engine, purpose, status: 'loading', visible: false, attached: false };
         current = state;
         state.close = () => dispose(state);
         state.navigate = (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) dispose(state); };
@@ -169,11 +170,13 @@ export function registerCoverEditorWebSearchIpc({ ipcMain, electron, getMainWind
         contents.on('render-process-gone', fail);
         contents.on('context-menu', (_event, params) => {
             if (state.disposed || !state.attached) return;
-            const labels = MENU_LABELS[getLanguage()] || MENU_LABELS.ko;
+            const language = getLanguage();
+            const labels = MENU_LABELS[language] || MENU_LABELS.ko;
+            const selectLabel = state.purpose === 'author-photo' ? AUTHOR_PHOTO_LABELS[language] || AUTHOR_PHOTO_LABELS.ko : labels[0];
             const image = params.mediaType === 'image' && /^(https?:|data:image\/)/i.test(params.srcURL);
             const act = callback => () => { if (!state.disposed && state.attached) callback(); };
             const items = image ? [
-                { label: labels[0], click: act(() => publish(state, { imageUrl: params.srcURL })) },
+                { label: selectLabel, click: act(() => publish(state, { imageUrl: params.srcURL })) },
                 { label: labels[1], click: act(() => contents.copyImageAt(params.x, params.y)) },
                 { label: labels[2], click: act(() => clipboard.writeText(params.srcURL)) },
                 { type: 'separator' },
@@ -205,8 +208,9 @@ export function registerCoverEditorWebSearchIpc({ ipcMain, electron, getMainWind
             }
             if (request.action !== 'search') throw new Error('Invalid image search action.');
             const url = coverEditorWebSearchUrl({ ...request, language: getLanguage() });
-            const state = current?.id === request.id && current.engine === request.engine && !current.view.webContents.isDestroyed()
-                ? current : create(window, request.id, request.engine);
+            const purpose = request.purpose === 'author-photo' ? 'author-photo' : 'cover';
+            const state = current?.id === request.id && current.engine === request.engine && current.purpose === purpose && !current.view.webContents.isDestroyed()
+                ? current : create(window, request.id, request.engine, purpose);
             state.bounds = request.bounds;
             state.visible = request.visible === true;
             state.status = 'loading';

@@ -6,6 +6,7 @@ import { applyReadingActionStates, resolveReadingActionPaths } from './folderRea
 import { readViewerFileStatus } from './viewerStatusState.js';
 import { resolveReadiveResumePage } from './readiveViewerResume.js';
 import { translate } from './utils/i18n.js';
+import { resolveToastMessage } from './toastPolicy.js';
 
 function storageFixture(values) {
     const data = new Map(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)]));
@@ -152,7 +153,7 @@ test('실제 폴더 액션은 중복 실행을 막고 저장·화면 갱신 및 
         resolveReadingActionPaths,
         selectedEntryObjects: [{ path: filePath }],
         setReadingActionBusy: busy => calls.push(['busy', busy]),
-        showToast: text => calls.push(['toast', text]),
+        showToast: notice => calls.push(['toast', typeof notice === 'string' ? notice : resolveToastMessage(notice, context.t)]),
         t: (key, args = []) => `${key}:${args.join(',')}`,
         window: { localStorage: storage, electronAPI: { updateReadingProgress: async (paths, action) => {
             calls.push(['update', paths, action]);

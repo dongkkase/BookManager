@@ -60,7 +60,7 @@ function fractionValue(current, total) {
     return totalText ? `${currentText} / ${totalText}` : currentText;
 }
 
-const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
+const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onSearchAuthor, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
     const [imageError, setImageError] = useState(false);
     const { contentRef, scrollRef } = useDetailContentHeight(selectedFile, onContentHeightChange);
 
@@ -122,7 +122,7 @@ const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEd
     const audiobookFields = [
         ['star', t('col_rating'), detailMetadataValue(selectedFile, 'rating', 'CommunityRating')],
         ['clock', t('folder.detail.reading_time'), detailReadingTime(selectedFile, t)],
-        ['user', metadataText(t, 'audio_f_artist', '아티스트'), artist, true],
+        ['user', metadataText(t, 'audio_f_artist', '아티스트'), artist, true, 'authors'],
         ['book', metadataText(t, 'audio_f_album', '앨범'), album],
         ['users', metadataText(t, 'audio_f_album_artist', '앨범 아티스트'), albumArtist],
         ['user', metadataText(t, 'audio_f_composer', '작곡가'), composer],
@@ -161,11 +161,11 @@ const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEd
                     </div>
 
                     <div className="detail-metadata-section">
-                        <DetailHeading file={selectedFile} title={title} series={series || album}
+                        <DetailHeading file={selectedFile} onSearchAuthor={onSearchAuthor} t={t} title={title} series={series || album}
                             author={artist} tags={tags} tagLabel={tagLabel} />
 
                         <div className="detail-info-card">
-                            <DetailFieldGroup fields={audiobookFields} onEditRating={onEditRating} t={t} />
+                            <DetailFieldGroup fields={audiobookFields} onEditRating={onEditRating} onSearchAuthor={onSearchAuthor} t={t} />
                             <section className="detail-extra audiobook-technical-details">
                                 <DetailLine icon="clock" label={metadataText(t, 'audio_f_duration', '재생 시간')} value={duration} inline />
                                 <DetailLine icon="towerBroadcast" label={metadataText(t, 'audio_f_bitrate', '비트레이트')} value={bitrate} inline />

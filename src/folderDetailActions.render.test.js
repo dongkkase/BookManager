@@ -42,7 +42,7 @@ const makeBook = (name, title, ext = '.epub') => ({
     path: '/fixture/' + name + ext, full_path: '/fixture/' + name + ext, name: name + ext,
     title, ext, size: 2048, exists: true, has_metadata: true, rating: '3',
 });
-const first = makeBook('first', '첫 번째 책');
+const first = { ...makeBook('first', '첫 번째 책', '.cbz'), writer: '김작가 | 이작가', penciller: '김작가; 박그림', cover_artist: '최표지' };
 const current = makeBook('current', '상세 작업 대상');
 const unsupported = makeBook('unsupported', '지원하지 않는 형식', '.mobi');
 const folders = ['Series 1', 'Series 2'].map(name => ({ ...makeBook(name, name, ''), isDirectory: true }));
@@ -299,6 +299,16 @@ window.runFolderDetailActionTests = async () => {
         'Deselecting the active book did not restore the one remaining folder');
     clickVisible(document.querySelector('.detail-panel-heading button:last-child'));
     await until(() => document.querySelector('.folder-detail-panel.empty') && !selectedPaths().length, 'Clearing the last selection did not show the empty panel');
+    const viewerCount = viewerPaths.length;
+    row(first).click();
+    await until(() => activePanel()?.querySelector('.metadata-value .detail-author-link'), 'Comic creator names must be searchable');
+    const creators = [...activePanel().querySelectorAll('.metadata-value .detail-author-link')];
+    check(creators.map(item => item.textContent).join('/') === '김작가/이작가/박그림/최표지', 'Creator names were not separated and deduplicated');
+    check(creators[2].getAttribute('aria-label') === '저자에서 박그림 검색', 'Creator actions must name the search target');
+    clickVisible(creators[2]);
+    await until(() => document.querySelector('.authors-browser .author-empty') && document.querySelector('.search-input')?.value === '박그림',
+        'Searching an unregistered creator should keep their name and show an empty author list');
+    check(viewerPaths.length === viewerCount, 'Searching a creator opened the viewer');
     root.unmount();
     return { layouts: ['bottom', 'right'], actions: 8, progressChanges: progressRequests.length, ratingSaves: ratingRequests.length, folderTargets: folders.length };
 };

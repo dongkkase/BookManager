@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
 
-export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searchRequest, active, disabled, onSelectImage, t }) {
+export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searchRequest, active, disabled, onSelectImage, t, purpose = 'cover', hint }) {
     const [engine, setEngine] = useState('google');
     const [status, setStatus] = useState('idle');
     const componentId = React.useId();
@@ -101,7 +101,7 @@ export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searc
         syncRef.current();
         setStatus('loading');
         try {
-            const result = await window.electronAPI.coverEditorWebSearch({ id, action: 'search', engine, query: query.trim(), ...layoutRef.current });
+            const result = await window.electronAPI.coverEditorWebSearch({ id, action: 'search', engine, purpose, query: query.trim(), ...layoutRef.current });
             if (result?.error) setStatus('error');
         } catch { setStatus('error'); }
     };
@@ -109,6 +109,13 @@ export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searc
     useEffect(() => {
         if (searchRequest && searchRequest.selectionKey === selectionKey) void search();
     }, [searchRequest]);
+
+    const surface = <div ref={surfaceRef} className="cover-editor-web-surface" aria-label={t('cover_editor_web_results')}>
+        <p className="cover-editor-note" role="status">{!available ? t('cover_editor_web_unavailable')
+            : status === 'error' ? t('cover_editor_web_failed') : status === 'loading' ? t('cover_editor_web_loading')
+                : hint || t('cover_editor_web_hint')}</p>
+    </div>;
+    if (purpose === 'author-photo') return surface;
 
     return <section className="cover-editor-web-search" aria-label={t('cover_editor_web_title')}>
         <form className="cover-editor-search cover-editor-web-toolbar" onSubmit={search}>
@@ -129,9 +136,6 @@ export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searc
                 <FaIcon name="search" /> {t('t3_btn_search')}
             </button>
         </form>
-        <div ref={surfaceRef} className="cover-editor-web-surface" aria-label={t('cover_editor_web_results')}>
-            <p className="cover-editor-note" role="status">{t(!available ? 'cover_editor_web_unavailable'
-                : status === 'error' ? 'cover_editor_web_failed' : status === 'loading' ? 'cover_editor_web_loading' : 'cover_editor_web_hint')}</p>
-        </div>
+        {surface}
     </section>;
 }

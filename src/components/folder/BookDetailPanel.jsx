@@ -25,7 +25,7 @@ function metadataText(t, key, fallback) {
     return translated && translated !== key ? translated : fallback;
 }
 
-const BookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
+const BookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onSearchAuthor, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
     const [imageError, setImageError] = useState(false);
     const { contentRef, scrollRef } = useDetailContentHeight(selectedFile, onContentHeightChange);
 
@@ -66,7 +66,7 @@ const BookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRat
     const tagLabel = metadataText(t, 't3_f_genre_keywords_categories', '장르/키워드/카테고리');
     const bookFields = [
         ['fileLines', metadataText(t, 't3_f_series_number', '시리즈번호'), volume],
-        ['user', metadataText(t, 't3_f_writer', '작가'), creators, true],
+        ['user', metadataText(t, 't3_f_writer', '작가'), creators, true, 'authors'],
         ['building', metadataText(t, 't3_f_pub', '출판사'), publisher],
         ['calendar', metadataText(t, 'book_detail_publish_date', '발행일'), publicationDate],
         ['tag', metadataText(t, 't3_f_isbn', 'ISBN'), isbn],
@@ -104,11 +104,11 @@ const BookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRat
                     </div>
 
                     <div className="detail-metadata-section">
-                        <DetailHeading file={selectedFile} title={title} series={series}
+                        <DetailHeading file={selectedFile} onSearchAuthor={onSearchAuthor} t={t} title={title} series={series}
                             author={creators} tags={tags} tagLabel={tagLabel} />
 
                         <div className="detail-info-card">
-                            <DetailFieldGroup fields={bookFields} onEditRating={onEditRating} t={t} />
+                            <DetailFieldGroup fields={bookFields} onEditRating={onEditRating} onSearchAuthor={onSearchAuthor} t={t} />
                             <section className="detail-extra">
                                 <DetailLine icon="fileLines" label={metadataText(t, 't3_f_book_description', '책설명')} value={summary} plain />
                             </section>

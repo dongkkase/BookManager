@@ -754,7 +754,7 @@ function App() {
                 : await window.electronAPI.openExternal(DISCORD_URL);
             if (result === false || result?.success === false) throw new Error('External link failed');
         } catch {
-            showToast(t('viewer.link.open_external_failed'));
+            showToast({ key: 'viewer.link.open_external_failed' });
         }
     };
     const chooseCommand = ({ type, target, fromGuide }) => {
@@ -1198,7 +1198,7 @@ function App() {
           showToast={showToast}
         />
       )}
-      <Toast toast={toast} onClose={() => setToast(null)} t={t} />
+      <Toast toast={toast} onClose={setToast} t={t} />
       <TooltipLayer />
     </div>
   );

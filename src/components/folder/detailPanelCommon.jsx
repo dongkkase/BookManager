@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
 import { UiIcon } from '../UiIcon';
+import { authorNames } from '../../authorCatalog';
 import { fileExtensionLabel } from '../../folderBrowseState';
 import { resolveBookType } from '../../metadata/metadataTypes';
 import {
@@ -156,14 +157,37 @@ export function useDetailContentHeight(selectedFile, onContentHeightChange) {
     return { contentRef, scrollRef };
 }
 
-export function DetailHeading({ file, title, series, author, tags, tagLabel }) {
+function DetailAuthorNames({ value, onSearchAuthor, t }) {
+    if (!onSearchAuthor) return value;
+    const names = authorNames({ writer: Array.isArray(value) ? value.join(', ') : value });
+    return (
+        <span className="detail-author-names">
+            {names.map((name, index) => {
+                const label = t('folder.detail.search_author', { name });
+                return (
+                    <React.Fragment key={name}>
+                        {index > 0 && ', '}
+                        {name === '-' ? name : (
+                            <button type="button" className="detail-author-link" title={label} aria-label={label}
+                                onClick={() => onSearchAuthor(name)}>
+                                {name}
+                            </button>
+                        )}
+                    </React.Fragment>
+                );
+            })}
+        </span>
+    );
+}
+
+export function DetailHeading({ file, title, series, author, tags, tagLabel, onSearchAuthor, t }) {
     const format = fileExtensionLabel(file);
     return (
         <div className="detail-heading">
             {series && series !== title && <div className="detail-series">{series}</div>}
             <div className="detail-title">{title || '-'}</div>
             <div className="detail-byline">
-                {author && <span>{author}</span>}
+                {author && <DetailAuthorNames value={author} onSearchAuthor={onSearchAuthor} t={t} />}
                 {format && <span className="detail-format">{format}</span>}
                 {tags.length > 0 && (
                     <div className="detail-tags" aria-label={tagLabel} title={tagLabel}>
@@ -175,7 +199,7 @@ export function DetailHeading({ file, title, series, author, tags, tagLabel }) {
     );
 }
 
-export function DetailFieldGroup({ fields, onEditRating, t }) {
+export function DetailFieldGroup({ fields, onEditRating, onSearchAuthor, t }) {
     return (
         <div className="metadata-grid">
             {fields.map(([icon, label, value, emptyWhenMissing, type]) => (
@@ -185,7 +209,9 @@ export function DetailFieldGroup({ fields, onEditRating, t }) {
                         <span>{label}</span>
                     </div>
                     <div className="metadata-value" title={formatDetailValue(value)}>
-                        {type === 'link' && isExternalHttpLink(value) ? (
+                        {type === 'authors' && value ? (
+                            <DetailAuthorNames value={value} onSearchAuthor={onSearchAuthor} t={t} />
+                        ) : type === 'link' && isExternalHttpLink(value) ? (
                             <span
                                 className="metadata-link-value"
                                 role="link"

@@ -107,7 +107,7 @@
     color: var(--ui-ink);
 }
 
-:is(.guide-topics, .guide-platform, .release-hub-nav) [aria-pressed="true"] {
+:is(.guide-topics, .guide-platform, .release-hub-nav) :is([aria-pressed="true"], [aria-selected="true"]) {
     background: var(--ui-tint);
     color: var(--ui-accent);
     font-weight: 690;

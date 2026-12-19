@@ -22,6 +22,7 @@ test('표지 도구의 검색어·반분 레이아웃과 실제 내장 페이지
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { CoverEditorDialog } from ${source('src/components/folder/CoverEditorDialog.jsx')};
+import { AuthorProfileEditorDialog } from ${source('src/components/folder/AuthorProfileEditorDialog.jsx')};
 import { translate } from ${source('src/utils/i18n.js')};
 import { applyMotionPreference } from ${source('src/motionPolicy.js')};
 import ${source('src/styles/global.css')};
@@ -40,6 +41,13 @@ window.electronAPI = { ...window.searchAPI,
         return { imagePath: '/temporary/cover.png', imageVersion: 'v1', dataUrl: image, width: 200, height: 300, size: 1000 };
     },
     releaseCoverEditorImages: async () => {},
+    importAuthorPhoto: async ({ dataUrl, photo }) => ({ success: true, dataUrl, photo: { source: 'local', ...photo, id: 'a'.repeat(64) } }),
+};
+window.openPhotoSearch = () => {
+    window.root = createRoot(document.getElementById('root'));
+    window.root.render(<AuthorProfileEditorDialog author={{ key: 'author', name: '테스트 작가' }} initialTab="photo"
+        t={(key, values) => translate(key, 'ko', values)} onClose={() => window.root.unmount()}
+        onSavePhoto={async photo => { window.savedPhoto = photo; window.root.unmount(); return true; }} />);
 };
 window.setQuery = value => {
     const input = document.querySelector('.cover-editor-web-toolbar input');
@@ -267,6 +275,42 @@ app.whenReady().then(async () => {
     const lastContents = view().webContents;
     await run('window.root.unmount()');
     await until(() => lastContents.isDestroyed(), 'Leaving the tool must dispose the page');
+    window.setContentSize(1200, 880);
+    await run('window.openPhotoSearch()');
+    const photoForm = "document.querySelector('.author-editor-search')";
+    await until(() => run(photoForm + "?.querySelector('select').value === 'google'"), 'Author search did not default to Google');
+    assert.equal(view(), undefined);
+    await run(photoForm + '.requestSubmit()');
+    await until(() => view() && !view().webContents.isLoading(), 'The author search did not attach to its dialog');
+    const authorView = view();
+    const authorPage = authorView.webContents;
+    assert.equal(authorView.webContents.session, searchSession);
+    const photoUrl = new URL(authorView.webContents.getURL());
+    assert.equal(photoUrl.searchParams.get('q'), '테스트 작가');
+    assert.equal(photoUrl.searchParams.get('udm'), '2');
+    assert.equal(BrowserWindow.getAllWindows().length, 1);
+    const photoBounds = await run("document.querySelector('.cover-editor-web-surface').getBoundingClientRect().toJSON()");
+    const actual = authorView.getBounds();
+    for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(actual[key] - photoBounds[key]) <= 1);
+    assert.ok(await run("document.querySelector('.author-editor-preview').getBoundingClientRect().right <= " + (actual.x + 1)));
+    const previousSearches = searches;
+    await run(photoForm + '.requestSubmit()');
+    await until(() => searches > previousSearches && !authorView.webContents.isLoading(), 'Repeat search did not reuse the existing Google page');
+    assert.equal(view(), authorView);
+    authorView.webContents.emit('context-menu', {}, { mediaType: 'image', srcURL: 'https://images.example/author.png', x: 30, y: 20 });
+    assert.equal(menu[0].label, '프로필 사진으로 선택');
+    menu[0].click();
+    await until(() => run("!!document.querySelector('.author-editor-photo-stage img')"), 'The chosen image did not appear in the profile preview');
+    assert.equal(await run('window.savedPhoto'), undefined);
+    await run("document.querySelector('.author-editor-edit').click()");
+    await until(() => !view() && !authorPage.isDestroyed(), 'Editing should temporarily hide the Google page');
+    await until(() => run("!!document.querySelector('.ee-image-edit-dialog[open] .ee-image-edit-footer .ee-primary:not(:disabled)')"), 'Image editor did not load the chosen photo');
+    await run("document.querySelector('.ee-image-edit-footer .ee-primary').click()");
+    await until(() => view() === authorView, 'Closing the image editor must restore the search');
+    await run("document.querySelector('.author-editor-footer .primary').click()");
+    await until(() => authorPage.isDestroyed(), 'Saving the profile photo must close the page');
+    assert.equal(await run('window.savedPhoto.sourceUrl'), 'https://images.example/author.png');
+    assert.equal(await run('window.savedPhoto.source'), 'google');
     service.dispose();
     window.destroy();
     console.log('COVER_WEB_SEARCH_OK');

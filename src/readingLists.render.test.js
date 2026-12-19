@@ -20,6 +20,7 @@ test('읽기 목록에서 파일·폴더 등록과 열기, 컬렉션 관리 및 
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { resolveToastMessage } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/toastPolicy.js')}`)};
 import { FolderTab } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/FolderTab.jsx')}`)};
 import { AppSupportActions } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/components/AppSupportActions.jsx')}`)};
 import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/motionPolicy.js')}`)};
@@ -51,6 +52,7 @@ const scannedPaths = [];
 const viewerPaths = [];
 const revealedPaths = [];
 const notices = [];
+const collectNotice = notice => notices.push(typeof notice === 'string' ? notice : resolveToastMessage(notice, t));
 const coverSource = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#4386ad"/></svg>');
 book.cover = coverSource + '#book';
 const previewRequests = [];
@@ -126,8 +128,8 @@ window.electronAPI = {
 };
 const root = createRoot(document.getElementById('root'));
 root.render(<>
-    <div style={{ position: 'fixed', top: 0, right: 0, zIndex: 500 }}><AppSupportActions t={t} showToast={notice => notices.push(notice)} /></div>
-    <FolderTab config={{ libraries: [], folder_view_mode: 'table' }} t={t} saveConfig={async () => {}} showToast={notice => notices.push(notice)} />
+    <div style={{ position: 'fixed', top: 0, right: 0, zIndex: 500 }}><AppSupportActions t={t} showToast={collectNotice} /></div>
+    <FolderTab config={{ libraries: [], folder_view_mode: 'table' }} t={t} saveConfig={async () => {}} showToast={collectNotice} />
 </>);
 const button = (text, scope = document) => [...scope.querySelectorAll('button')].find(item => !item.closest('[inert]')
     && (item.textContent.trim() === text || item.querySelector('.recent-reading-list-main')?.textContent.trim() === text));

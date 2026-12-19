@@ -396,7 +396,7 @@
     }
 }
 
-/* The viewport observer recalculates paper geometry only once per panel change. */
+/* Keep controls reachable while the side panels overlay the reading surface. */
 @media (min-width: 1240px) {
     .viewer-app:has(> .viewer-position) {
         --reader-start: 0px;
@@ -411,7 +411,7 @@
         --reader-end: 340px;
     }
 
-    .viewer-app:has(> .viewer-position) > :is(.viewer-content, .viewer-position, .viewer-slide-nav) {
+    .viewer-app:has(> .viewer-position) > :is(.viewer-position, .viewer-slide-nav) {
         margin-inline: var(--reader-start) var(--reader-end);
     }
 }

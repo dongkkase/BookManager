@@ -146,6 +146,24 @@ test('paintComicDownsample uses Lanczos3 in a staging Canvas and commits the com
     assert.equal(staging.height, 1);
 });
 
+test('완료 직전 취소한 축소 작업은 표시 중인 캔버스를 교체하지 않는다', async () => {
+    const output = { width: 720, height: 1080, getContext: () => assert.fail('Canceled resize reached visible canvas') };
+    const staging = {};
+    const error = Object.assign(new Error('Resize superseded'), { name: 'AbortError' });
+    let cancel;
+    const cancelToken = new Promise((_, reject) => { cancel = reject; });
+    await assert.rejects(paintComicDownsample({
+        source: { naturalWidth: 1600, naturalHeight: 2400 },
+        canvas: output,
+        target: { width: 480, height: 720 },
+        createCanvas: () => staging,
+        cancelToken,
+        resizer: { async resize() { cancel(error); } },
+    }), error);
+    assert.deepEqual([output.width, output.height], [720, 1080]);
+    assert.deepEqual([staging.width, staging.height], [1, 1]);
+});
+
 test('paintComicDownsample keeps the previous Canvas when resizing fails and releases staging memory', async () => {
     const output = {
         width: 320,

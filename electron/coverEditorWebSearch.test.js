@@ -92,6 +92,7 @@ test('주 창 요청만 허용하고 검색 페이지를 격리하며 숨김·�
     assert.deepEqual(view.open({ url: 'https://evil.test/' }), { action: 'deny' });
     assert.match(view.url, /google.com/);
     view.webContents.emit('context-menu', {}, { mediaType: 'image', srcURL: 'https://images.example/cover.png', x: 20, y: 30 });
+    assert.equal(state.menu[0].label, '표지로 선택');
     state.menu[0].click();
     assert.equal(state.sent.at(-1).imageUrl, 'https://images.example/cover.png');
     state.menu[1].click();
@@ -110,6 +111,31 @@ test('주 창 요청만 허용하고 검색 페이지를 격리하며 숨김·�
     assert.equal(state.attached.size, 0);
     assert.equal(state.session.listenerCount('will-download'), 0);
     assert.equal(state.event.sender.listenerCount('did-start-navigation'), 0);
+});
+
+test('저자 사진은 표지 검색 세션을 공유하고 우클릭 선택은 현재 프로필 화면에만 전달한다', () => {
+    const state = fixture();
+    state.call(state.search);
+    const cover = state.views[0];
+    const request = { ...state.search, id: 'author', purpose: 'author-photo', query: '한강' };
+    state.call(request);
+    const photo = state.views[1];
+    assert.equal(cover.closed, true);
+    assert.equal(photo.options.webPreferences.partition, cover.options.webPreferences.partition);
+    assert.equal(new URL(photo.url).searchParams.get('q'), '한강');
+    state.call({ ...request, query: '한강 작가' });
+    assert.equal(state.views.length, 2);
+    assert.equal(new URL(photo.url).searchParams.get('q'), '한강 작가');
+    photo.webContents.emit('context-menu', {}, { mediaType: 'image', srcURL: 'https://images.example/portrait.jpg' });
+    assert.equal(state.menu[0].label, '프로필 사진으로 선택');
+    state.menu[0].click();
+    assert.equal(state.sent.at(-1).id, 'author');
+    assert.equal(state.sent.at(-1).imageUrl, 'https://images.example/portrait.jpg');
+    state.call({ id: 'author', action: 'close' });
+    const count = state.sent.length;
+    state.menu[0].click();
+    assert.equal(state.sent.length, count);
+    assert.equal(photo.closed, true);
 });
 
 test('스크롤 보정은 Google 검색 페이지와 복구 대상으로 표시한 요소에만 적용한다', () => {

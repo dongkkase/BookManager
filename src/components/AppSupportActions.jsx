@@ -10,6 +10,12 @@ const MUG_HEART_PATH = 'M184 48C170.7 48 160 58.7 160 72C160 110.9 183.4 131.4 1
 const SUPPORT_PULSE_INTERVAL = 10_000;
 const SUPPORT_PULSE_DURATION = 1000;
 
+function isVisible(element) {
+    if (element.closest('[hidden], [aria-hidden="true"]')) return false;
+    return element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })
+        ?? (element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
+}
+
 function SupportButtonVisual({ children }) {
     return (
         <span className="app-support-button-visual" aria-hidden="true">
@@ -33,9 +39,10 @@ export function AppSupportActions({ t, showToast }) {
         let reset;
         const interval = window.setInterval(() => {
             const actions = actionsRef.current;
-            if (!actions || document.hidden || !document.hasFocus() || actions.closest('[inert]')) return;
-            if (actions.matches(':hover, :focus-within')) return;
-            if (document.querySelector('dialog[open], .menu-surface, .ui-palette-menu, [aria-modal="true"]:not([hidden] *, [aria-hidden="true"] *)')) return;
+            if (!actions || document.hidden || actions.closest('[inert]') || !isVisible(actions)) return;
+            if (actions.matches(':hover') || actions.querySelector(':focus-visible')) return;
+            const layers = document.querySelectorAll('dialog[open], .menu-surface, .ui-palette-menu, [aria-modal="true"]');
+            if (Array.from(layers).some(isVisible)) return;
             setPulse(next);
             next = next === 'star' ? 'sponsor' : 'star';
             reset = window.setTimeout(() => setPulse(null), SUPPORT_PULSE_DURATION);

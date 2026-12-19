@@ -25,7 +25,7 @@ function metadataText(t, key, fallback) {
     return translated && translated !== key ? translated : fallback;
 }
 
-const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
+const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onSearchAuthor, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
     const [imageError, setImageError] = useState(false);
     const { contentRef, scrollRef } = useDetailContentHeight(selectedFile, onContentHeightChange);
 
@@ -62,7 +62,7 @@ const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRati
     const publicationDate = detailPublicationDate(selectedFile);
     const keywordLabel = metadataText(t, 'pdf_f_keywords', '키워드');
     const pdfFields = [
-        ['user', metadataText(t, 't3_f_writer', '저자'), author, true],
+        ['user', metadataText(t, 't3_f_writer', '저자'), author, true, 'authors'],
         ['building', metadataText(t, 't3_f_pub', '출판사'), publisher],
         ['calendar', metadataText(t, 'book_detail_publish_date', '발행일'), publicationDate],
         ['tag', metadataText(t, 't3_f_isbn', 'ISBN'), isbn],
@@ -104,11 +104,11 @@ const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRati
                     </div>
 
                     <div className="detail-metadata-section">
-                        <DetailHeading file={selectedFile} title={title} author={author}
+                        <DetailHeading file={selectedFile} onSearchAuthor={onSearchAuthor} t={t} title={title} author={author}
                             tags={keywords} tagLabel={keywordLabel} />
 
                         <div className="detail-info-card">
-                            <DetailFieldGroup fields={pdfFields} onEditRating={onEditRating} t={t} />
+                            <DetailFieldGroup fields={pdfFields} onEditRating={onEditRating} onSearchAuthor={onSearchAuthor} t={t} />
                             <section className="detail-extra">
                                 <DetailLine icon="fileLines" label={metadataText(t, 'pdf_f_subject_description', '주제/설명')} value={summary} plain />
                             </section>

@@ -85,6 +85,8 @@ const releasedImages = [];
 const confirmations = [];
 const profilePhotoSaves = [];
 const webSearches = [];
+const embeddedRequests = [];
+const embeddedListeners = new Set();
 let webSearchResult = { cancelled: true };
 let confirmationChoice = 'yes';
 let confirmationGate = null;
@@ -105,6 +107,8 @@ const store = {
     useAutomatic: () => true,
 };
 window.electronAPI = {
+    coverEditorWebSearch: async request => { embeddedRequests.push(request); return { success: true }; },
+    onCoverEditorWebSearchState: callback => { embeddedListeners.add(callback); return () => embeddedListeners.delete(callback); },
     openAuthorWebSearch: async request => { webSearches.push(request); return webSearchResult; },
     cancelAuthorWebSearch: async () => ({ success: true }),
     showMessage: async options => { await pause(20); confirmations.push(options); if (confirmationGate) await confirmationGate; return confirmationChoice; },
@@ -172,12 +176,15 @@ const assertGalleryContents = () => {
 const assertPhotoLayout = (upload = false) => {
     const body = dialog().querySelector('.author-editor-body');
     const preview = body.querySelector('.author-editor-preview');
-    const content = body.querySelector(upload ? '.author-editor-upload' : '.author-editor-results');
+    const google = body.classList.contains('is-google-search');
+    const content = body.querySelector(upload ? '.author-editor-upload' : google ? '.cover-editor-web-surface' : '.author-editor-results');
     const previewBounds = preview.getBoundingClientRect();
     const contentBounds = content.getBoundingClientRect();
     check(body.firstElementChild === preview && previewBounds.right <= contentBounds.left + 1,
         'Photo preview must appear before the search or upload area in both reading and visual order');
-    check(Math.abs(previewBounds.width - 250) < 1, 'The photo preview column must remain 250 pixels wide');
+    const expectedWidth = google ? Math.min(250, body.clientWidth * 0.35) : 250;
+    check(Math.abs(previewBounds.width - expectedWidth) < 1, 'The photo preview must leave the web results enough space');
+    if (google) check(contentBounds.width > 250 && contentBounds.height > 150, 'Embedded image search needs usable bounds');
     const previewStyle = getComputedStyle(preview);
     check(previewStyle.alignItems === 'center' && previewStyle.textAlign === 'center', 'Photo preview contents must be horizontally centered');
     for (const node of preview.querySelectorAll('.author-editor-photo-stage, .author-editor-photo-caption, .author-editor-credit, .author-editor-edit')) {
@@ -189,7 +196,7 @@ const assertPhotoLayout = (upload = false) => {
     if (editButton) check(Math.abs(editButton.getBoundingClientRect().width - (preview.clientWidth - parseFloat(previewStyle.paddingLeft) - parseFloat(previewStyle.paddingRight))) < 1,
         'The photo edit button must span the full preview content width');
     for (const node of [body, preview, content]) check(node.scrollWidth <= node.clientWidth + 1, 'Photo panels must not overflow horizontally');
-    if (!upload) {
+    if (!upload && !google) {
         check(content.classList.contains('is-gallery') && getComputedStyle(content).display === 'grid', 'Photo search results must use a gallery grid');
         for (const thumb of content.querySelectorAll('.author-editor-result-image')) {
             const bounds = thumb.getBoundingClientRect();
@@ -310,6 +317,13 @@ window.runProfileEditorTests = async () => {
     const photoTrigger = button('사진 변경');
     click(photoTrigger);
     await until(() => dialog()?.open && selectedTab() === '프로필 사진 찾기', 'Photo overlay should open photo search');
+    const photoSource = () => dialog().querySelector('select[aria-label="검색 소스"]');
+    check(photoSource().value === 'google' && !button('검색 창에서 선택', dialog()), 'Photo search must default to embedded Google without a popup');
+    check(!embeddedRequests.some(request => request.action === 'search'), 'Opening the photo tab must not send the author name');
+    assertPhotoLayout();
+    await capture('photo-google-idle');
+    changeValue(photoSource(), 'all');
+    await until(() => dialog().querySelector('.author-editor-results'), 'Changing to all sources must restore the gallery');
     click(button('검색', dialog()));
     await until(() => dialog().querySelectorAll('.author-editor-result').length >= 4, 'Photo search should include Naver and all profile photo sources');
     await until(() => [...dialog().querySelectorAll('.is-gallery img')].some(image => image.complete && image.naturalWidth > 1),
@@ -546,6 +560,11 @@ window.runProfileEditorTests = async () => {
     await capture('narrow-modal');
     click(button('프로필 사진 찾기', dialog()));
     await until(() => selectedTab() === '프로필 사진 찾기', 'Narrow photo search should open');
+    check(photoSource().value === 'google', 'A new profile edit session must start photo search on Google');
+    assertPhotoLayout();
+    await capture('narrow-photo-google');
+    changeValue(photoSource(), 'all');
+    await until(() => dialog().querySelector('.is-gallery'), 'Narrow alternative source search must remain available');
     click(button('검색', dialog()));
     await until(() => dialog().querySelectorAll('.author-editor-result').length >= 4, 'Narrow photo results should load');
     assertGalleryContents();
@@ -894,6 +913,49 @@ window.runProfileEditorTests = async () => {
         check(editField('소개').value === '직접 선택한 프로필', 'The selected web introduction should reach the edit draft');
         click(button('프로필 사진 찾기', dialog()));
         await until(() => selectedTab() === '프로필 사진 찾기', 'Web photo search should open');
+        check(photoSource().value === 'google', 'Profile search must not change the default photo search source');
+        if (provider === 'google') {
+            const searchCount = searches.length;
+            const popupCount = webSearches.length;
+            const saveCount = saves.length;
+            const term = '가쇼 쇼지 작가';
+            const field = dialog().querySelector('.author-editor-search input');
+            changeValue(field, term);
+            await pause(0);
+            click(button('검색', dialog()));
+            await until(() => embeddedRequests.some(request => request.action === 'search'), 'No embedded search request');
+            const request = embeddedRequests.findLast(item => item.action === 'search');
+            check(request.engine === 'google' && request.purpose === 'author-photo' && request.query === term && request.visible, 'The embedded Google search must use the author query and a visible surface');
+            check(searches.length === searchCount && webSearches.length === popupCount && !button('검색 창에서 선택', dialog()), 'Google photo lookup must not query other sources or open a search window');
+            changeValue(field, '아직 검색하지 않은 이름');
+            await pause(0);
+            const deliver = url => embeddedListeners.forEach(listener => listener({ id: request.id, status: 'ready', imageUrl: url }));
+            const preview = dialog().querySelector('.author-editor-preview');
+            const drop = new DataTransfer();
+            drop.setData('text/html', '<img src="' + dataUrl + '">');
+            preview.dispatchEvent(new DragEvent('drop', { dataTransfer: drop, bubbles: true, cancelable: true }));
+            await until(() => preview.querySelector('img') && !button('이 사진 사용', dialog()).disabled, 'A Google image dropped onto the left should be editable');
+            check(preview.querySelector('.author-editor-credit a').href.startsWith('https://www.google.com/search?'), 'An inline result must retain a safe Google source link');
+            deliver('https://images.example.test/unavailable.png');
+            await until(() => dialog().querySelector('[role="alert"]'), 'A failed Google image import must explain the error');
+            check(preview.querySelector('img') && !button('이 사진 사용', dialog()).disabled, 'Failure must preserve the previous preview');
+            const portraitUrl = 'https://example.com/chosen.png';
+            deliver(portraitUrl);
+            await until(() => preview.querySelector('.author-editor-credit a')?.href === portraitUrl, 'Right-click selection must update the preview source');
+            check(previewImports.at(-1).url === portraitUrl && releasedImages.some(value => value.imagePath === previewImports.at(-1).imagePath), 'Google preview must use the validated importer and release the temporary file');
+            check(saves.length === saveCount && !dialog().querySelector('[role="alert"]'), 'Preview must not save until confirmed');
+            assertPhotoLayout();
+            await capture('photo-google-preview');
+            click(button('이 사진 사용', dialog()));
+            await until(() => !dialog() && !embeddedListeners.size, 'Saving must close the embedded search');
+            const override = saves.at(-1).photoOverride;
+            check(saves.at(-1).id === original.id && override.source === 'google' && override.sourceUrl === portraitUrl && override.query === term,
+                'Google photo must preserve profile identity and use the submitted search term');
+            check(embeddedRequests.some(item => item.id === request.id && item.action === 'close'), 'The embedded page must close after saving');
+            continue;
+        }
+        changeValue(photoSource(), provider);
+        await until(() => dialog().querySelector('.is-gallery'), 'Non-Google sources must still use their original gallery');
         click(button('검색', dialog()));
         await until(() => dialog().querySelectorAll('.author-editor-result').length === 1, 'Web source photos should populate the gallery');
         check(searches.at(-1).options.photos === true, 'Photo search must reach the image-search path');

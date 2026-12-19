@@ -424,7 +424,9 @@ export function createAuthorProfileService({ requestJson = requestAuthorProfiles
             if (source !== 'all' && !SOURCE_IDS.includes(source)) throw profileError('AUTHOR_PROFILE_INVALID_SOURCE');
             const allSources = options?.allSources === true || source !== 'all';
             if (allSources && source === 'all') {
-                const sources = ['wikidata', 'wikipedia', 'openlibrary', ...Object.keys(webSearchers)];
+                // Google 사진은 사용자가 연 내장 검색 화면에서만 선택한다.
+                const sources = ['wikidata', 'wikipedia', 'openlibrary', ...Object.keys(webSearchers)]
+                    .filter(provider => !options?.photos || provider !== 'google');
                 const settled = await Promise.allSettled(sources.map(provider => service.search(query, { source: provider, photos: options?.photos === true })));
                 const failedSources = [];
                 const profiles = [];

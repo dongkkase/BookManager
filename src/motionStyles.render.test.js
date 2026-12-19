@@ -17,7 +17,11 @@ test('모션 설정은 OS 설정과 독립적으로 CSS 효과를 제어하고 �
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'motion-styles-test-'));
     try {
         const renderer = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { Toast } from './src/components/Toast.jsx';
 import { applyMotionPreference, initializeMotionPreference } from './src/motionPolicy.js';
+import './src/styles/AppAppearance.css';
 import '@fortawesome/fontawesome-svg-core/styles.css';
 import './src/styles/global.css';
 import './src/styles/App.css';
@@ -44,8 +48,6 @@ document.body.innerHTML = \`
     <div class="cover-editor-candidate"><span id="highlight" class="cover-editor-arrival-highlight"></span></div>
     <div class="rating-editor-star hovered"><div id="rating" class="rating-editor-star-visual"></div><svg class="is-bursting"></svg></div>
     <div class="rating-editor-sparks"><span></span></div>
-    <div id="toast" class="app-toast">Saved</div>
-    <div id="viewerToast" class="viewer-toast">Saved</div>
     <div id="scan" class="app-library-scan-card">Scanning</div>
     <div id="drop" class="app-file-drop-hover">Drop files</div>
     <div id="metadata" class="meta-api-dialog-backdrop"></div>
@@ -86,7 +88,7 @@ window.verifyMotion = async (preference, systemReduced) => {
         check(style('loading').opacity === '1', label + ': loading indicator must remain visible');
         check(style('detail').opacity === '0', label + ': outgoing detail must be hidden');
         check(style('highlight').opacity === '0', label + ': finished highlight must not persist');
-        for (const id of ['toast', 'viewerToast', 'scan', 'drop']) {
+        for (const id of ['scan', 'drop']) {
             check(style(id).opacity === '1', label + ': content must remain visible: ' + id);
         }
         const section = document.getElementById('section');
@@ -102,6 +104,48 @@ window.verifyMotion = async (preference, systemReduced) => {
         check(style('nativeMenu').display === 'none', label + ': native menu must be hidden');
     }
     return { preference, systemReduced, reduced };
+};
+window.verifyToasts = async () => {
+    document.body.replaceChildren();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const closed = [];
+    const onClose = () => closed.push(true);
+    const show = async (toast, viewer = false) => {
+        root.render(React.createElement(Toast, { toast, viewer, onClose, t: () => '저장했습니다.' }));
+        await frame();
+        await frame();
+        return host.querySelector('[role="status"]');
+    };
+    applyMotionPreference('full');
+    document.documentElement.dataset.appMode = 'light';
+    const saved = { key: 'msg_rename_success', id: 1, duration: 6000 };
+    const notice = await show(saved);
+    check(notice.classList.contains('app-toast') && notice.dataset.tone === 'success', 'Main toast tone');
+    check(notice.querySelector('.toast-symbol svg') && notice.textContent === '저장했습니다.', 'Localized success icon');
+    check(getComputedStyle(notice).pointerEvents === 'none', 'Toast must not intercept clicks');
+    await wait(2700);
+    check(!closed.length && Number(getComputedStyle(notice).opacity) > 0.99, 'Long toast disappeared at the default duration');
+    const light = getComputedStyle(notice).backgroundColor;
+    document.documentElement.dataset.appMode = 'dark';
+    applyMotionPreference('reduced');
+    await frame();
+    await frame();
+    check(getComputedStyle(notice).opacity === '1' && !notice.getAnimations().length, 'Reducing motion must keep the message visible');
+    check(getComputedStyle(notice).backgroundColor !== light, 'Toast did not follow theme changes');
+    const warning = await show({ id: 2, tone: 'warning', message: '확인해 주세요.\\n' + '경로/'.repeat(65), duration: 180 });
+    check(warning.dataset.tone === 'warning' && !warning.getAnimations().length, 'Reduced warning toast');
+    check(warning.scrollWidth <= warning.clientWidth && warning.getBoundingClientRect().width <= 640, 'Long path must wrap');
+    const reader = await show({ id: 3, tone: 'error', message: '텍스트를 복사할 수 없습니다.', duration: 500 }, true);
+    check(reader.classList.contains('viewer-toast') && reader.dataset.tone === 'error', 'Viewer toast tone');
+    check(reader.parentElement.getAttribute('aria-live') === 'polite' && getComputedStyle(reader).opacity === '1', 'Viewer live region');
+    await wait(230);
+    check(!closed.length, 'The previous message closed the new toast');
+    await wait(350);
+    check(closed.length === 1, 'The active toast should close once');
+    root.unmount();
 };
 window.verifySystemChange = async expected => {
     await frame();
@@ -141,6 +185,7 @@ app.whenReady().then(async () => {
         await window.webContents.executeJavaScript('window.verifySystemChange("full")');
         await emulate('reduce');
         await window.webContents.executeJavaScript('window.verifySystemChange("reduced")');
+        await window.webContents.executeJavaScript('window.verifyToasts()');
         process.stdout.write('MOTION_STYLES_RESULT=' + JSON.stringify(results) + '\\n');
         app.exit(0);
     } catch (error) {

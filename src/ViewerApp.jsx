@@ -44,6 +44,7 @@ import { createWebtoonDetectionSession } from './viewerWebtoonDetection';
 import { loadViewerWebtoonDecision } from './loadViewerWebtoonDecision';
 import { applyMotionPreference } from './motionPolicy';
 import { useReducedMotion } from './hooks/useReducedMotion';
+import { Toast } from './components/Toast';
 import { useReadingActivity } from './hooks/useReadingActivity';
 import { useViewerTtsTransition } from './hooks/useViewerTtsTransition';
 import { comicDownsampleTarget, paintComicDownsample } from './comicImageDownsample';
@@ -88,6 +89,7 @@ import toolbarIcon from './images/toolbar.svg';
 import voiceSelectionIcon from './images/voice_selection.svg';
 import { getCurrentLanguage, setLanguage, translate } from './utils/i18n';
 import './styles/AppAppearance.css';
+import './styles/WorkspaceGuide.css';
 import './styles/viewer.css';
 import './styles/ViewerWorkspace.css';
 
@@ -849,12 +851,12 @@ async function speakDetachedRemoteTts(
 ) {
   const createRemoteTts = getRemoteTtsApi(settings.engine);
   if (typeof createRemoteTts !== 'function') {
-    onToast?.(remoteTtsToastMessage({ code: remoteTtsCode(settings.engine, 'UNSUPPORTED') }, settings.engine));
+    onToast?.(remoteTtsToastMessage({ code: remoteTtsCode(settings.engine, 'UNSUPPORTED') }, settings.engine), 'warning');
     return;
   }
   const chunks = splitTtsTextIntoChunks(text, remoteTtsMaxInputLength(settings.engine), settings.engine === 'supertonic', prepared);
   if (chunks.length === 0) {
-    onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'));
+    onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'), 'warning');
     return;
   }
   detachedRemoteTtsToken += 1;
@@ -890,7 +892,7 @@ async function speakDetachedRemoteTts(
       if (playbackResult === 'cancelled') return;
     }
   } catch (error) {
-    if (detachedRemoteTtsToken === token) onToast?.(remoteTtsToastMessage(error, settings.engine));
+    if (detachedRemoteTtsToken === token) onToast?.(remoteTtsToastMessage(error, settings.engine), 'error');
   }
 }
 
@@ -1149,11 +1151,11 @@ function ViewerFlipBook({
     getStepSizeForIndex,
     shouldSplitSinglePage,
   }), [getStepSizeForIndex, normalizedPageCount, readingDirection, shouldSplitSinglePage, spread]);
-    // Remap the displayed source when the spread structure or page dimensions change.
+    // Page size changes update the existing leaves without restarting image requests.
   const structureKey = useMemo(() => buildFlipBookStructureKey(model.entries), [model.entries]);
   const currentSourceIndex = clamp(Number(currentPageIndex) || 0, 0, Math.max(0, normalizedPageCount - 1));
   const currentBookIndex = model.pageToBookIndex.get(currentSourceIndex) ?? 0;
-  const flipBookMountKey = `${bookKey}-${spread ? 'spread' : 'single'}-${readingDirection}-${normalizedPageSize.width}x${normalizedPageSize.height}-${normalizedPageCount}-${structureKey}`;
+  const flipBookMountKey = `${bookKey}-${spread ? 'spread' : 'single'}-${readingDirection}-${normalizedPageCount}-${structureKey}`;
   const displayedSourceIndexRef = useRef(currentSourceIndex);
   const [ambientBookIndex, setAmbientBookIndex] = useState(() => currentBookIndex);
   const [displayedBookIndex, setDisplayedBookIndex] = useState(() => currentBookIndex);
@@ -3281,7 +3283,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
       onMoveToPage?.(nextSpeakablePage.pageIndex);
     },
     onError: message => {
-      onToast?.(message || viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'));
+      onToast?.(message || viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'), 'error');
     },
   });
   const voices = state.voices?.length > 0 ? state.voices : availableVoices;
@@ -3410,7 +3412,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
     try {
         saveJson(VIEWER_TTS_SETTINGS_KEY, settings);
     } catch {
-        onToast?.(viewerText('viewer.tts.supertonic_details.save_error', 'TTS 설정을 저장하지 못했습니다. 저장 공간을 확인하거나 가져온 스타일을 해제하세요.'));
+        onToast?.(viewerText('viewer.tts.supertonic_details.save_error', 'TTS 설정을 저장하지 못했습니다. 저장 공간을 확인하거나 가져온 스타일을 해제하세요.'), 'error');
     }
   }, [onToast, settings]);
 
@@ -3668,17 +3670,17 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
   const playOpenAiSpeech = useCallback(async () => {
     const initialPage = hasText ? { pageIndex, text: speechText } : nextSpeakablePage;
     if (!initialPage) {
-      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'));
+      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'), 'warning');
       return;
     }
     const createRemoteTts = getRemoteTtsApi(settings.engine);
     if (typeof createRemoteTts !== 'function') {
-      onToast?.(remoteTtsToastMessage({ code: remoteTtsCode(settings.engine, 'UNSUPPORTED') }, settings.engine));
+      onToast?.(remoteTtsToastMessage({ code: remoteTtsCode(settings.engine, 'UNSUPPORTED') }, settings.engine), 'warning');
       return;
     }
     const chunks = splitTtsTextIntoChunks(initialPage.text, remoteTtsMaxInputLength(settings.engine), settings.engine === 'supertonic', true);
     if (chunks.length === 0) {
-      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'));
+      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'), 'warning');
       return;
     }
     stopOpenAiSpeech();
@@ -3720,7 +3722,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
       openAiAudioRef.current = null;
       setOpenAiState({ status: 'idle', currentChunk: 0, totalChunks: 0 });
       if (error?.name === 'AbortError' || error?.code === 'TTS_CANCELLED') return;
-      onToast?.(openAiTtsErrorMessage(error));
+      onToast?.(openAiTtsErrorMessage(error), 'error');
     }
   }, [hasText, language, loadRemoteTtsPageAudio, nextSpeakablePage, onToast, openAiTtsErrorMessage, pageIndex, playOpenAiAudioDataUrl, settings, speechText, stopOpenAiSpeech]);
 
@@ -3743,7 +3745,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
     if (playPromise?.then) {
       playPromise
         .then(() => setOpenAiState(current => ({ ...current, status: 'playing' })))
-        .catch(error => onToast?.(openAiTtsErrorMessage(error)));
+        .catch(error => onToast?.(openAiTtsErrorMessage(error), 'error'));
     } else {
       setOpenAiState(current => ({ ...current, status: 'playing' }));
     }
@@ -3869,7 +3871,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
       }
     } catch {
       if (voicePreviewRunRef.current === previewRunId) {
-        onToast?.(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'));
+        onToast?.(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'), 'error');
       }
     } finally {
       if (voicePreviewRunRef.current === previewRunId) {
@@ -3936,7 +3938,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
 
   const handlePlayPause = useCallback(() => {
     if (!hasPlayableText) {
-      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'));
+      onToast?.(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'), 'warning');
       return;
     }
     if (previewingVoiceValue) stopVoicePreview();
@@ -4437,13 +4439,9 @@ function ViewerHelpModal({ open, onClose }) {
   const renderRows = rows => (
     <div className="viewer-help-list">
       {rows.map(row => (
-        <div key={`${row.title || row.key || row.keys?.join('|')}-${row.description}`} className="viewer-help-row">
+        <div key={`${row.title}-${row.description}`} className="viewer-help-row">
           <div className="viewer-help-row-title">
-            {row.keys ? (
-              <span className="viewer-help-shortcut-keys">
-                {row.keys.map(key => <kbd key={key}>{key}</kbd>)}
-              </span>
-            ) : row.key ? <kbd>{row.key}</kbd> : <span className="viewer-help-toolbar-icon">{renderHelpIcon(row)}</span>}
+            <span className="viewer-help-toolbar-icon">{renderHelpIcon(row)}</span>
             {row.title ? <strong>{row.title}</strong> : null}
           </div>
           <p>{row.description}</p>
@@ -4473,7 +4471,7 @@ function ViewerHelpModal({ open, onClose }) {
             <FaIcon name="xmark" />
           </button>
         </div>
-        <div className="viewer-help-tabs" role="tablist">
+        <div className="viewer-help-tabs guide-topics" role="tablist">
           {tabs.map(tab => (
             <button
               key={tab.id}
@@ -4488,7 +4486,22 @@ function ViewerHelpModal({ open, onClose }) {
           ))}
         </div>
         <div className="viewer-help-content" role="tabpanel">
-          {activeTab === 'shortcuts' ? renderRows(shortcutRows) : null}
+            {activeTab === 'shortcuts' && (
+                <div className="guide-results viewer-help-shortcuts">
+                    <section>
+                        <dl>
+                            {shortcutRows.map(row => (
+                                <div key={row.key || row.keys.join('|')}>
+                                    <dt>{row.description}</dt>
+                                    <dd className="viewer-help-row-title viewer-help-shortcut-keys">
+                                        {(row.keys || [row.key]).map(key => <kbd key={key}>{key}</kbd>)}
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </section>
+                </div>
+            )}
             {activeTab === 'toolbar' ? <>
                 <p className="viewer-help-intro">{viewerText('viewer.help.toolbar_tooltips', '버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.')}</p>
                 {renderRows(toolbarRows)}
@@ -5356,6 +5369,11 @@ function ComicPageFrame({
   const ambientCanvasRef = useRef(null);
   const qualityCanvasRef = useRef(null);
   const qualityScheduleRef = useRef(null);
+    const qualityLayoutRef = useRef(null);
+    useEffect(() => {
+        qualityLayoutRef.current = { width: frameStyle?.width, height: frameStyle?.height, scale: qualityScale };
+        qualityScheduleRef.current?.();
+    }, [frameStyle?.width, frameStyle?.height, qualityScale]);
   const [qualityReady, setQualityReady] = useState(false);
   const [qualitySettled, setQualitySettled] = useState(!highQuality);
 
@@ -5416,9 +5434,10 @@ function ComicPageFrame({
       const hasObservedDevicePixelSize = Boolean(
         observedDevicePixelSize?.width > 0 && observedDevicePixelSize?.height > 0
       );
-      const normalizedQualityScale = Math.max(0.02, Number(qualityScale) || 1);
-      const styledWidth = Number.parseFloat(String(frameStyle?.width || ''));
-      const styledHeight = Number.parseFloat(String(frameStyle?.height || ''));
+        const layout = qualityLayoutRef.current;
+        const normalizedQualityScale = Math.max(0.02, Number(layout.scale) || 1);
+        const styledWidth = Number.parseFloat(layout.width);
+        const styledHeight = Number.parseFloat(layout.height);
       const measuredDisplayWidth = rect.width > 0
         ? rect.width
         : (Number.isFinite(styledWidth) ? styledWidth * normalizedQualityScale : rect.width);
@@ -5490,7 +5509,6 @@ function ComicPageFrame({
       }, Math.max(0, Number(delay) || 0));
     };
 
-    qualityScheduleRef.current = scheduleHighQualityRender;
     if (!highQuality) {
       releaseCanvas();
       setQualityReady(false);
@@ -5501,6 +5519,7 @@ function ComicPageFrame({
       };
     }
 
+    qualityScheduleRef.current = scheduleHighQualityRender;
     const image = imageRef.current;
     if (image?.complete && image.naturalWidth > 0) scheduleHighQualityRender(0);
     let observer = null;
@@ -5537,7 +5556,7 @@ function ComicPageFrame({
       window.removeEventListener('resize', handleWindowResize);
       qualityScheduleRef.current = null;
     };
-  }, [frameStyle?.height, frameStyle?.width, highQuality, imageFit, qualityScale, src]);
+  }, [highQuality, imageFit, src]);
 
     useEffect(() => {
         const canvas = qualityCanvasRef.current;
@@ -6230,7 +6249,6 @@ function ViewerApp() {
   const pageTurnSequenceRef = useRef(0);
   const bookPageTurnTargetRef = useRef(null);
     const bookPageDragActiveRef = useRef(false);
-  const viewerToastTimerRef = useRef(null);
   const toolbarPeekTimerRef = useRef(null);
   const lastPageHintRef = useRef('');
   const loadComicPageRef = useRef(null);
@@ -6834,18 +6852,10 @@ function ViewerApp() {
     const page = pages[index];
     return Boolean(page?.name && comicSinglePageNameSet.has(page.name));
   }, [comicSinglePageNameSet, pages]);
-  const showViewerToast = useCallback(message => {
+  const showViewerToast = useCallback((message, tone = 'info') => {
     const normalizedMessage = String(message || '').trim();
     if (!normalizedMessage) return;
-    if (viewerToastTimerRef.current) {
-      window.clearTimeout(viewerToastTimerRef.current);
-      viewerToastTimerRef.current = null;
-    }
-    setViewerToast({ id: Date.now(), message: normalizedMessage });
-    viewerToastTimerRef.current = window.setTimeout(() => {
-      setViewerToast(null);
-      viewerToastTimerRef.current = null;
-    }, 3200);
+    setViewerToast({ id: Date.now(), message: normalizedMessage, tone, duration: 3200 });
   }, []);
   const showNextBookHint = useCallback(() => {
     if (!hasNextBook) return;
@@ -7744,10 +7754,6 @@ function ViewerApp() {
     setImageLightbox(null);
     setBookmarkEditorOpen(false);
     setBookmarkMenuOpen(false);
-    if (viewerToastTimerRef.current) {
-      window.clearTimeout(viewerToastTimerRef.current);
-      viewerToastTimerRef.current = null;
-    }
     setViewerToast(null);
     lastPageHintRef.current = '';
     setError('');
@@ -7953,10 +7959,6 @@ function ViewerApp() {
   useEffect(() => () => {
     loadSequenceRef.current += 1;
     clearPageTurnRuntime();
-    if (viewerToastTimerRef.current) {
-      window.clearTimeout(viewerToastTimerRef.current);
-      viewerToastTimerRef.current = null;
-    }
     clearDocumentFrame();
   }, [clearDocumentFrame, clearPageTurnRuntime]);
 
@@ -8047,10 +8049,8 @@ function ViewerApp() {
             && (autoZoom.viewportWidth !== nextWidth || autoZoom.viewportHeight !== nextHeight)) {
             autoZoom.resizeAnchor = createScrollZoomAnchor();
         }
-      setReaderViewport({
-        width: nextWidth,
-        height: nextHeight,
-      });
+        setReaderViewport(current => current.width === nextWidth && current.height === nextHeight
+            ? current : { width: nextWidth, height: nextHeight });
     };
     updateViewport();
     const node = scrollRef.current;
@@ -8921,11 +8921,11 @@ function ViewerApp() {
         if (!selectionMenu?.text) return;
         try {
             await navigator.clipboard.writeText(selectionMenu.text);
-            showViewerToast(viewerText('viewer.context.copy_success', '텍스트를 복사했습니다.'));
+            showViewerToast(viewerText('viewer.context.copy_success', '텍스트를 복사했습니다.'), 'success');
             setSelectionMenu(null);
             clearNativeSelection();
         } catch {
-            showViewerToast(viewerText('viewer.context.copy_failed', '텍스트를 복사할 수 없습니다.'));
+            showViewerToast(viewerText('viewer.context.copy_failed', '텍스트를 복사할 수 없습니다.'), 'error');
         }
     }, [clearNativeSelection, selectionMenu?.text, showViewerToast]);
 
@@ -9008,7 +9008,7 @@ function ViewerApp() {
         window.open(safeUrl, '_blank', 'noopener,noreferrer');
       }
     } catch {
-      showViewerToast(viewerText('viewer.link.open_external_failed', '외부 링크를 열 수 없습니다.'));
+      showViewerToast(viewerText('viewer.link.open_external_failed', '외부 링크를 열 수 없습니다.'), 'error');
     }
   }, [showViewerToast]);
 
@@ -9077,7 +9077,7 @@ function ViewerApp() {
     if (selectionTtsLoading) return;
     const text = typeof selectionMenu?.ttsText === 'string' ? selectionMenu.ttsText : normalizeTtsText(selectionMenu?.text, true);
     if (!text) {
-      showViewerToast(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'));
+      showViewerToast(viewerText('viewer.tts.no_text', '읽을 텍스트가 없습니다.'), 'warning');
       return;
     }
     const sourceSelectionMenu = selectionMenu;
@@ -9122,7 +9122,7 @@ function ViewerApp() {
       const synth = window.speechSynthesis;
       if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
         finishSelectionTtsLoading();
-        showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'));
+        showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'), 'error');
         return;
       }
       const voices = synth.getVoices?.() || [];
@@ -9139,13 +9139,13 @@ function ViewerApp() {
       utterance.onend = finishSelectionTtsLoading;
       utterance.onerror = () => {
         finishSelectionTtsLoading();
-        showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'));
+        showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'), 'error');
       };
       synth.cancel?.();
       synth.speak(utterance);
     } catch {
       finishSelectionTtsLoading();
-      showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'));
+      showViewerToast(viewerText('viewer.tts.error', 'TTS 재생 중 오류가 발생했습니다.'), 'error');
     }
     }, [clearNativeSelection, epubAudioPlayer.pause, selectionMenu, selectionTtsLoading, session?.id, session?.preview, showViewerToast, viewerLanguage]);
 
@@ -11096,13 +11096,7 @@ function ViewerApp() {
             />
         )}
       {renderReaderMeasurementStage()}
-      {viewerToast && (
-        <div className="viewer-toast-layer" aria-live="polite" aria-atomic="true">
-          <div key={viewerToast.id} className="viewer-toast" role="status">
-            {viewerToast.message}
-          </div>
-        </div>
-      )}
+      <Toast toast={viewerToast} onClose={setViewerToast} viewer />
       {slideNavAvailable && (
         <div className={`viewer-slide-nav ${slideNavOpen ? 'is-open' : 'is-closed'}`}>
           <button

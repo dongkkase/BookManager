@@ -475,6 +475,22 @@ test('수동 검색은 선택한 국내 소스만 호출하며 자동 조회는 
     await assert.rejects(service.search('한강', { source: 'https://attacker.test' }), { code: 'AUTHOR_PROFILE_INVALID_SOURCE' });
 });
 
+test('사진 전체 소스에서는 Google 별도 창을 열지 않고 일반 프로필 검색은 Google을 유지한다', async () => {
+    const calls = [];
+    const service = createAuthorProfileService({
+        requestJson: async value => emptyResponse(new URL(value)),
+        sleep: async () => {},
+        webSearchers: {
+            google: async () => { calls.push('google'); return []; },
+            namuwiki: async () => { calls.push('namuwiki'); return []; },
+        },
+    });
+    await service.search('작가', { allSources: true, source: 'all', photos: true });
+    assert.deepEqual(calls, ['namuwiki']);
+    await service.search('다른 작가', { allSources: true, source: 'all' });
+    assert.deepEqual(calls.slice(1).sort(), ['google', 'namuwiki']);
+});
+
 test('전체 수동 검색은 추가 출처를 포함하고 실패한 소스 이름을 결과와 함께 제공한다', async () => {
     let failures = true;
     const service = createAuthorProfileService({

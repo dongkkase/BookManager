@@ -152,7 +152,7 @@ test('폴더 보기 설정의 지연 저장 실패는 알림 한 번으로 끝�
     };
     const effect = sourceBetween(folderSource,
         'useEffect(() => {\n    if (!restoredViewSettingsRef.current)',
-        '\n\n  useEffect');
+        '\n\n');
     const render = effectFixture(effect, context);
     const runTimers = () => {
         const pending = [...timers.values()];

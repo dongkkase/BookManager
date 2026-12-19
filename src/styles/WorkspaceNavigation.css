@@ -178,15 +178,20 @@
     outline: 2px solid var(--ui-focus);
 }
 
+[data-app-mode] .sidebar-section-library {
+    --library-marker-offset: 14px;
+}
+
 [data-app-mode] .folder-sidebar .library-group-header {
-    padding: 6px 5px 3px;
+    border-left: 0;
+    padding: 6px 5px 3px var(--library-marker-offset);
     color: var(--ui-muted);
     font-size: var(--font-xs);
     font-weight: 660;
 }
 
 [data-app-mode] .folder-sidebar .nav-list > li.library-list-item {
-    padding: 3px 2px 3px 9px;
+    padding: 3px 2px 3px var(--library-marker-offset);
     position: relative;
 }
 
@@ -196,7 +201,7 @@
     align-items: stretch;
     width: 100%;
     text-align: left;
-    padding-inline-start: 10px;
+    padding-inline-start: 11px;
     gap: 2px;
     background: transparent;
     color: inherit;
@@ -213,7 +218,7 @@
 [data-app-mode] .library-list-item::before {
     content: '';
     position: absolute;
-    left: 9px;
+    left: var(--library-marker-offset);
     top: calc(.7em + 1px);
     width: 5px;
     height: 5px;

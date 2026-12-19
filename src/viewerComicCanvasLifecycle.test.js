@@ -47,6 +47,7 @@ function fixture() {
     let mounted = true;
     let tree;
     let timerSequence = 0;
+    let scheduledDelay;
     let updatesAfterUnmount = 0;
     const props = {
         page: { name: 'page.jpg', basename: 'page.jpg' }, index: 0,
@@ -90,7 +91,12 @@ function fixture() {
     };
     const window = {
         devicePixelRatio: 1,
-        setTimeout(callback) { const id = ++timerSequence; timers.set(id, callback); return id; },
+        setTimeout(callback, delay) {
+            scheduledDelay = delay;
+            const id = ++timerSequence;
+            timers.set(id, callback);
+            return id;
+        },
         clearTimeout(id) { timers.delete(id); },
         addEventListener(_name, callback) { listeners.add(callback); },
         removeEventListener(_name, callback) { listeners.delete(callback); },
@@ -154,6 +160,8 @@ function fixture() {
         canvas, image, pending,
         get ready() { return tree.props['data-high-quality-ready'] === 'true'; },
         get resourceCount() { return timers.size + observers.size + listeners.size; },
+        get delay() { return scheduledDelay; },
+        get observer() { return observers.values().next().value; },
         get updatesAfterUnmount() { return updatesAfterUnmount; },
         render,
         async startRender() {
@@ -181,10 +189,16 @@ test('같은 만화의 크기와 배율 변경은 기존 HQ 캔버스를 유지�
     await f.startRender();
     await f.complete();
     const previous = f.canvas.bitmap;
+    const observer = f.observer;
+    assert.equal(f.delay, 0);
     assert.equal(f.ready, true);
     assert.equal(f.canvas.width, 200);
 
+    f.render({ frameStyle: { width: '280px', height: '420px' } });
     f.render({ frameStyle: { width: '300px', height: '450px' }, qualityScale: 1.5 });
+    assert.equal(f.delay, 120);
+    assert.equal(f.observer, observer);
+    assert.equal(f.resourceCount, 3, 'A resize burst should retain one observer, listener and timer');
     assert.equal(f.ready, true);
     assert.equal(f.canvas.bitmap, previous);
     assert.equal(f.canvas.width, 200);

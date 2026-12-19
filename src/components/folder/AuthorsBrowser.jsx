@@ -264,7 +264,7 @@ function AuthorDetail({ author, profile, profileStatus, hasOverride, onAutomatic
                     onClick={() => onSelectBook?.(file)} onDoubleClick={() => onOpenFile(file)}>
                     {layout === 'grid' ? <div className="thumbnail-cover-card">
                         <CoverImage src={file.cover} file={file} className="thumb-image" t={t} showLoadingIndicator={false} />
-                        <span className="thumb-label">{file.title || file.name}</span>
+                        <span className="thumb-label" title={file.title || file.name}>{file.title || file.name}</span>
                     </div> : <>
                         <CoverImage src={file.cover} file={file} className="author-book-cover" t={t} showLoadingIndicator={false} />
                         <span className="author-book-description"><strong>{file.title || file.name}</strong>

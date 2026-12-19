@@ -20,7 +20,7 @@ import {
     useDetailContentHeight,
 } from './detailPanelCommon';
 
-const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
+const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRating, onSearchAuthor, onOpenFile, onMore, moreMenuOpen = false, isActive = true, t }) => {
     const [imageError, setImageError] = useState(false);
     const { contentRef, scrollRef } = useDetailContentHeight(selectedFile, onContentHeightChange);
 
@@ -48,7 +48,7 @@ const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRa
         selectedFile.cover_artist,
     ).join(', ');
     const leftFields = [
-        ['user', t('col_creators'), creators, true],
+        ['user', t('col_creators'), creators, true, 'authors'],
         ['building', t('col_publisher'), selectedFile.publisher],
         ['fileLines', t('col_page_count'), selectedFile.page_count],
         ['clock', t('folder.detail.reading_time'), detailReadingTime(selectedFile, t)],
@@ -88,11 +88,11 @@ const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRa
                     </div>
 
                     <div className="detail-metadata-section">
-                        <DetailHeading file={selectedFile} title={selectedFile.title || selectedFile.name} series={selectedFile.series}
+                        <DetailHeading file={selectedFile} onSearchAuthor={onSearchAuthor} t={t} title={selectedFile.title || selectedFile.name} series={selectedFile.series}
                             author={selectedFile.writer || selectedFile.author || creators} tags={tags} />
 
                         <div className="detail-info-card">
-                            <DetailFieldGroup fields={leftFields} onEditRating={onEditRating} t={t} />
+                            <DetailFieldGroup fields={leftFields} onEditRating={onEditRating} onSearchAuthor={onSearchAuthor} t={t} />
                             <section className="detail-extra">
                                 <DetailLine icon="fileLines" label={t('col_summary')} value={selectedFile.description || t('info_no_summary')} plain />
                                 <DetailLine icon="users" label={t('col_characters')} value={selectedFile.characters} inline />

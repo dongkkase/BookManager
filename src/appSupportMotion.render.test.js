@@ -196,7 +196,35 @@ window.supportMotion = {
         check(external.length === (kind === 'star' ? 1 : 2), kind + ': expected one request per click');
         check(external.at(-1)?.url === (kind === 'star' ? GITHUB_URL : SPONSOR_URL), kind + ': incorrect external URL');
     },
+    async verifyPulseGuards() {
+        const actions = button('star').closest('.app-support-actions');
+        const menu = document.createElement('div');
+        menu.className = 'menu-surface';
+        document.body.appendChild(menu);
+        try {
+            await this.tick(null);
+            menu.style.display = 'none';
+            actions.inert = true;
+            await this.tick(null);
+            actions.inert = false;
+            Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            await this.tick(null);
+            delete document.hidden;
+            await this.tick('star');
+        } finally {
+            delete document.hasFocus;
+            delete document.hidden;
+            actions.inert = false;
+            menu.remove();
+        }
+    },
+    async verifyClickFocus() {
+        check(document.activeElement === button('star') && !button('star').matches(':focus-visible'), 'Expected residual pointer focus');
+        await this.tick('star');
+    },
     async tick(expected) {
+        const previousLinks = external.length;
         check(pulseTimer, 'missing automatic highlight interval');
         pulseTimer();
         await frame();
@@ -206,7 +234,7 @@ window.supportMotion = {
         if (expected) {
             check(active[0] === button(expected), 'expected highlight on ' + expected);
             check(styles(expected).icon.animationName === 'app-support-icon-pop', expected + ': hover animation missing');
-            check(!document.querySelector('[role="tooltip"]') && external.length === 0, 'automatic highlight triggered an action');
+            check(!document.querySelector('[role="tooltip"]') && external.length === previousLinks, 'automatic highlight triggered an action');
         }
     },
     verifyPaused() {
@@ -276,7 +304,7 @@ app.whenReady().then(async () => {
             }
         }
         await run('apply("full")');
-        await run('tick("star")');
+        await run('verifyPulseGuards()');
         await pause(1100);
         await run('verifyStatic("star")');
         await move('star');
@@ -362,6 +390,8 @@ app.whenReady().then(async () => {
         await move('star');
         await click('star');
         await run('verifyExternal("star")');
+        await move(null);
+        await run('verifyClickFocus()');
         await move('sponsor');
         await click('sponsor');
         await run('verifyExternal("sponsor")');

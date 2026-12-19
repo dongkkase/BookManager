@@ -4,6 +4,7 @@ import {
     TOAST_DUPLICATE_WINDOW_MS,
     createToastDescriptor,
     resolveToastMessage,
+    resolveToastTone,
     shouldShowToast,
     toastIdentity,
 } from './toastPolicy.js';
@@ -49,4 +50,27 @@ test('번역 키와 인자가 같은 Toast는 같은 알림으로 판정한다',
     const second = createToastDescriptor({ key: 'tf_toast_missing', values: [2] });
 
     assert.equal(toastIdentity(first), toastIdentity(second));
+});
+
+test('표시 언어와 무관하게 번역 키로 토스트 상태를 정하고 출처가 지정한 상태를 우선한다', () => {
+    for (const [key, tone] of [
+        ['msg_rename_success', 'success'], ['tab_sharing_url_copied', 'success'], ['setting_update_index_msg', 'success'],
+        ['tf_toast_missing', 'warning'], ['t3_msg_search_keyword_required', 'warning'],
+        ['config_save_failed', 'error'], ['folder_tag_load_error', 'error'], ['viewer.toast.next_book_hint', 'info'],
+    ]) {
+        const descriptor = createToastDescriptor({ key, values: [2] });
+        assert.equal(resolveToastTone(descriptor), tone, key);
+    }
+    assert.equal(resolveToastTone(createToastDescriptor({ key: 'config_save_failed', tone: 'warning' })), 'warning');
+    assert.equal(resolveToastTone(createToastDescriptor({ key: 'custom', tone: 'unknown' })), 'info');
+    assert.equal(resolveToastTone(createToastDescriptor('error.pdf')), 'info');
+    assert.equal(resolveToastTone(null), 'info');
+});
+
+test('토스트의 색상과 아이콘은 기존 중복 판단이나 사용자 지정 시간에 영향을 주지 않는다', () => {
+    const short = createToastDescriptor({ key: 'demo', suffix: ' (1)' });
+    const long = createToastDescriptor({ key: 'demo', suffix: ' (1)', tone: 'success' }, 6000);
+    assert.equal(long.duration, 6000);
+    assert.equal(toastIdentity(short), toastIdentity(long));
+    assert.equal(resolveToastMessage(long, () => '저장했습니다.'), '저장했습니다. (1)');
 });

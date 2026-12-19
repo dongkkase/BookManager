@@ -1685,38 +1685,6 @@ body,
   user-select: none;
 }
 
-.viewer-toast-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0 24px 82px;
-  pointer-events: none;
-}
-
-.viewer-toast {
-  max-width: min(680px, calc(100vw - 48px));
-  padding: 10px 18px;
-  border: 1px solid rgba(52, 152, 219, 0.72);
-  border-radius: 8px;
-  background: rgba(28, 33, 38, 0.94);
-  color: #f5f8fb;
-  font-size: var(--font-base);
-  font-weight: 700;
-  line-height: 1.45;
-  text-align: center;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
-  animation: viewer-toast-life 3.2s ease both;
-}
-
-@keyframes viewer-toast-life {
-  0% { opacity: 0; transform: translateY(8px); }
-  12%, 84% { opacity: 1; transform: translateY(0); }
-  100% { opacity: 0; transform: translateY(4px); }
-}
-
 .viewer-content.is-page-mode {
   overflow: hidden;
   scrollbar-width: none;
@@ -4263,35 +4231,16 @@ body,
 }
 
 .viewer-help-tabs {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  padding: 12px 16px 0;
-  border-bottom: 1px solid var(--ui-line);
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    margin: 0;
+    overflow-x: auto;
+    padding: 12px 20px 2px;
+    font-size: var(--font-sm);
 }
 
 .viewer-help-tabs button {
-  min-height: 32px;
-  flex: 0 0 auto;
-  padding: 0 11px;
-  border: 1px solid var(--ui-line);
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-  background: var(--ui-card);
-  color: var(--ui-ink);
-  cursor: pointer;
-  font-size: var(--font-sm);
-}
-
-.viewer-help-tabs button:hover {
-  background: var(--ui-hover);
-}
-
-.viewer-help-tabs button.is-active {
-  border-color: var(--ui-accent);
-  background: var(--ui-tint);
-  color: var(--ui-accent);
+    flex: 0 0 auto;
 }
 
 .viewer-help-content {
@@ -4333,13 +4282,28 @@ body,
   color: var(--ui-ink);
 }
 
-.viewer-help-shortcut-keys {
-  min-width: 0;
-  max-width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+.viewer-help-shortcuts {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    overflow: visible;
+    font-size: var(--font-sm);
+}
+
+.viewer-help-shortcuts section {
+    padding-block: 8px;
+}
+
+.viewer-help-shortcuts dt {
+    word-break: keep-all;
+}
+
+.viewer-help-shortcuts .viewer-help-shortcut-keys {
+    flex: none;
+    max-width: 38%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
 }
 
 .viewer-help-row-title strong {
@@ -4352,23 +4316,22 @@ body,
 }
 
 .viewer-help-row-title kbd {
-  min-width: 0;
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding: 4px 7px;
-  border: 1px solid var(--ui-edge);
-  border-radius: 5px;
-  background: var(--ui-bg);
-  color: var(--ui-ink);
-  font-family: var(--font-mono, Consolas, monospace);
-  font-size: var(--font-sm);
-  line-height: 1.2;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: 100%;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    .viewer-help-shortcuts dl div {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .viewer-help-shortcuts .viewer-help-shortcut-keys {
+        max-width: 100%;
+    }
 }
 
 .viewer-help-toolbar-icon {

@@ -446,6 +446,27 @@ window.checkComicResourceEffect = async ({ effect }) => {
         && !document.querySelector('.viewer-comic-stage.has-page-effect, [data-curl-animating]'), 'Page effect did not finish: ' + effect);
     await until(() => loadedBodyImages().some(image => Number(image.closest('[data-page-index]')?.dataset.pageIndex) > 0), 'Advanced page was not displayed');
     await settle();
+    if (effect === 'page') {
+        const visibleImages = () => [...document.querySelectorAll('[data-curl-visible="true"] .viewer-comic-image')];
+        const images = visibleImages();
+        const urls = images.map(image => image.currentSrc);
+        const page = document.querySelector('.viewer-title small').textContent;
+        const height = scroll().clientHeight;
+        check(images.length > 0 && urls.every(Boolean), 'Expected a decoded spread before resizing');
+        for (const pinned of [false, true]) {
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+            const start = performance.now();
+            do {
+                await frame();
+                const visible = visibleImages();
+                check(visible.length === images.length && visible.every((image, index) =>
+                    image === images[index] && image.currentSrc === urls[index] && image.complete && image.naturalWidth > 0),
+                    'Toolbar resize discarded a visible page or restarted its image request');
+            } while (performance.now() - start < 300);
+            check(pinned ? scroll().clientHeight === height : scroll().clientHeight > height, 'Tab did not resize the reading area');
+            check(document.querySelector('.viewer-title small').textContent === page, 'Resizing changed the current spread');
+        }
+    }
     const stats = bounded('effect-' + effect);
     const prefs = JSON.parse(localStorage.getItem('bookmanager-viewer-prefs:comic'));
     check(prefs.readerSettings.pageEffect === effect, 'Selected page effect was changed');

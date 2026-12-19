@@ -118,7 +118,7 @@ export function authorHue(name) {
     return Array.from(authorKey(name)).reduce((hash, letter) => (hash * 31 + letter.codePointAt(0)) % 360, 0);
 }
 
-function publicPhotoSourceUrl(value) {
+export function publicPhotoSourceUrl(value) {
     if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f\\]/.test(value)) return '';
     try {
         const url = new URL(value);

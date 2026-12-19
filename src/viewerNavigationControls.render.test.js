@@ -97,6 +97,45 @@ async function checkTooltip(target, placement) {
     target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await settle();
 }
+async function checkPanelOverlay(type, label) {
+    const bounds = () => {
+        const page = document.querySelector('.viewer-content :is(.viewer-comic-image, .viewer-text-page, .viewer-pdf-canvas-wrap)');
+        const rect = page.getBoundingClientRect();
+        return JSON.stringify([document.querySelector('.viewer-content').clientWidth, rect.x, rect.y, rect.width, rect.height, progress()]);
+    };
+    const panels = [['settings', button('.viewer-toolbar', '뷰어 설정') || button('.viewer-toolbar', '읽기 설정')]];
+    if (type !== 'comic') panels.push(['navigation', button('.viewer-toolbar', '목차 및 검색')]);
+    for (const [name, trigger] of panels) {
+        const before = bounds();
+        trigger.click();
+        const selector = '.viewer-' + name + '-panel.is-open';
+        await until(() => document.querySelector(selector), label + ': panel unavailable ' + name);
+        await settle();
+        check(bounds() === before, label + ': opening ' + name + ' moved the page ' + before + ' -> ' + bounds());
+        key('Escape');
+        await until(() => !document.querySelector(selector), label + ': Escape did not close ' + name);
+        await settle();
+        check(bounds() === before, label + ': closing ' + name + ' moved the page');
+    }
+}
+async function checkShortcutGuide(label) {
+    button('.viewer-toolbar', '사용법').click();
+    await until(() => document.querySelector('.viewer-help-shortcuts kbd'), label + ': shortcut list missing');
+    const guide = document.querySelector('.viewer-help-shortcuts');
+    const keys = [...guide.querySelectorAll('kbd')];
+    const rows = [...guide.querySelectorAll('dl > div')];
+    check(keys[0].textContent === 'Tab' && keys.at(-1).textContent === 'Esc', label + ': shortcut labels changed');
+    check(rows.every(row => row.firstElementChild.matches('dt') && row.lastElementChild.matches('dd')), label + ': shortcut order changed');
+    check(getComputedStyle(rows[1]).borderTopWidth === '1px' && getComputedStyle(keys[0]).borderBottomWidth === '2px', label + ': guide styles missing');
+    check([guide, ...rows, ...keys].every(node => node.scrollWidth <= node.clientWidth + 1), label + ': shortcuts overflow');
+    const tabs = document.querySelectorAll('.viewer-help-tabs button');
+    tabs[1].click();
+    await until(() => document.querySelector('.viewer-help-toolbar-icon'), label + ': missing toolbar help');
+    tabs[0].click();
+    await until(() => document.querySelector('.viewer-help-shortcuts kbd'), label + ': shortcut list did not return');
+    key('Escape');
+    await until(() => !document.querySelector('.viewer-help-modal'), label + ': shortcut dialog did not close');
+}
 window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = 'reading-natural', flowMode = 'single', coverFirst = false }) => {
     const label = [type, direction, arrowMode, flowMode, coverFirst, innerWidth].join('/');
     localStorage.clear();
@@ -121,6 +160,10 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
             check(bounds.top >= headerEnd - 1 && bounds.bottom <= stripTop + 1,
                 label + ': page clipped by toolbar or slide strip ' + JSON.stringify([headerEnd, bounds.top, bounds.bottom, stripTop]));
         }
+    }
+    if (flowMode === 'spread' || (type === 'comic' && flowMode === 'single' && arrowMode === 'reading-natural')) {
+        await checkPanelOverlay(type, label);
+        if (flowMode === 'single') await checkShortcutGuide(label);
     }
     const toolbar = '.viewer-toolbar';
     const slide = '.viewer-slide-controls';

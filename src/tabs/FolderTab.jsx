@@ -910,7 +910,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   // --- 검색 상태 ---
     const handleSearchHistorySaveError = useCallback(error => {
         console.error('검색 기록 저장 실패:', error);
-        showToast?.(t('folder_search_history_save_error'));
+        showToast?.({ key: 'folder_search_history_save_error' });
     }, [showToast, t]);
     const {
         searchHistory,
@@ -985,7 +985,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     } catch (error) {
       if (folderTagRequestRef.current !== requestId) return;
       console.error('태그 메타데이터 조회 실패:', error);
-      showToast?.(t('folder_tag_load_error', [error?.message || t('msg_failed')]));
+      showToast?.({ key: 'folder_tag_load_error', values: [error?.message || t('msg_failed')] });
     } finally {
       if (folderTagRequestRef.current === requestId) {
         setFolderTagLoading(false);
@@ -1028,7 +1028,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     } catch (error) {
       if (folderTagRequestRef.current !== requestId) return;
       console.error('태그 검색 실패:', error);
-      showToast?.(t('folder_tag_load_error', [error?.message || t('msg_failed')]));
+      showToast?.({ key: 'folder_tag_load_error', values: [error?.message || t('msg_failed')] });
     } finally {
       if (folderTagRequestRef.current === requestId) {
         setFolderTagLoading(false);
@@ -1058,7 +1058,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       return status;
     } catch (error) {
       console.error('내용 인덱스 상태 조회 실패:', error);
-      showToast?.(t('folder_content_index_error', [error?.message || t('msg_failed')]));
+      showToast?.({ key: 'folder_content_index_error', values: [error?.message || t('msg_failed')] });
       return null;
     }
   }, [libraries, showToast, t]);
@@ -1075,7 +1075,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       if (status) setContentIndexStatus(status);
     } catch (error) {
       console.error('내용 인덱싱 실패:', error);
-      showToast?.(t('folder_content_index_error', [error?.message || t('msg_failed')]));
+      showToast?.({ key: 'folder_content_index_error', values: [error?.message || t('msg_failed')] });
     } finally {
       setContentIndexActionLoading(false);
       void refreshContentIndexStatus();
@@ -1100,7 +1100,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       }
     } catch (error) {
       console.error('내용 인덱스 삭제 실패:', error);
-      showToast?.(t('folder_content_index_error', [error?.message || t('msg_failed')]));
+      showToast?.({ key: 'folder_content_index_error', values: [error?.message || t('msg_failed')] });
     } finally {
       setContentIndexActionLoading(false);
     }
@@ -1267,7 +1267,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           console.error('라이브러리 검색 실패:', error);
           setSearchWarning('workspace.librarySearchFailed');
           if (searchScope !== 'metadata') {
-            showToast?.(t('folder_content_index_error', [error?.message || t('msg_failed')]));
+            showToast?.({ key: 'folder_content_index_error', values: [error?.message || t('msg_failed')] });
           }
           React.startTransition(() => {
             setLibrarySearchResults(current => (
@@ -1623,8 +1623,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const resetRecentListOptions = useCallback(() => {
         changeRecentListOptions(defaultRecentListOptions(folderSource));
         resetSearchQuery();
-        showToast?.(t('reading_lists.filters_reset'));
-    }, [changeRecentListOptions, folderSource, resetSearchQuery, showToast, t]);
+        showToast?.({ key: 'reading_lists.filters_reset' });
+    }, [changeRecentListOptions, folderSource, resetSearchQuery, showToast]);
   const activeSelectedFile = selectedFileData();
     const {
         file: authorBookFile, selectedPath: authorBookPath, selectFile: selectAuthorBookFile,
@@ -1645,7 +1645,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const showDetailPanel = Boolean(detailSelectedFile)
         || (!isCatalogView && readingListKind !== 'collections' && filteredFileData.length > 0);
     useEffect(() => {
-        if (authorBookError) showToast?.(t('reading_lists.book_details_failed'));
+        if (authorBookError) showToast?.({ key: 'reading_lists.book_details_failed' });
     }, [authorBookError, showToast, t]);
     const fitFirstRow = !manualDetailHeight && !isCatalogView && !isDetailPanelRight && viewMode !== 'table';
     const preferredDetailHeight = resolveDetailHeight(detailPanelHeight, contentAreaHeight);
@@ -1825,6 +1825,12 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         if (kind === readingListKind && collectionId === selectedCollectionId && !['dashboard', 'authors', 'annotations'].includes(kind)) void refreshReadingList();
     }, [cancelFolderLocationRestore, captureShelfLocation, clearSelection, folderSource, isAnnotations, readingListKind, refreshReadingList, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage, selectedCollectionId]);
 
+    const handleSearchAuthor = useCallback(name => {
+        authorBackRef.current?.();
+        handleSelectReadingList('authors');
+        setAppliedSearchQuery(name);
+    }, [handleSelectReadingList]);
+
     const changeListMembership = useCallback(async (action, paths, { preserveSelection = false } = {}) => {
         if (!paths.length || listMembershipBusyRef.current) return;
         listMembershipBusyRef.current = true;
@@ -1838,7 +1844,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 return;
             }
             const message = action.endsWith('-remove') ? 'removed' : result.matchedCount === 0 ? 'no_books' : 'added';
-            showToast?.(t(`reading_lists.${action.startsWith('wishlist-') ? `wishlist_${message}` : message}`, [result.changes]));
+            showToast?.({ key: `reading_lists.${action.startsWith('wishlist-') ? `wishlist_${message}` : message}`, values: [result.changes] });
         } catch (error) {
             showToast?.(error.message || t('reading_lists.save_failed'));
         } finally {
@@ -2377,7 +2383,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         }
         if (!stat?.isDirectory) {
             if (requestId === folderNavigationRequestRef.current && ['tree', 'library', 'shortcut'].includes(options.source)) {
-                showToast?.(t('fm_error_desc'));
+                showToast?.({ key: 'fm_error_desc', tone: 'error' });
             }
             return false;
         }
@@ -3286,7 +3292,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           return;
         }
         if (stat?.isFile) {
-          if ((paths?.length || 0) > 1) showToast?.(t('folder.drop.first_file_only'));
+          if ((paths?.length || 0) > 1) showToast?.({ key: 'folder.drop.first_file_only' });
           await new Promise(resolve => window.setTimeout(resolve, 0));
             if (document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop')) return;
           await openFileInViewer(droppedPath);
@@ -3377,7 +3383,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }
     const nextPath = replaceBasename(target, policy.name);
     if (await window.electronAPI?.exists?.(nextPath)) {
-      showToast?.(t('msg_rename_dup'));
+      showToast?.({ key: 'msg_rename_dup' });
       return;
     }
     const result = await runInternalFileAction(
@@ -3425,7 +3431,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       return [{ src: source, dest: joinPath(parentPath(source), coreTitle, basename(source)) }];
     });
     if (plans.length === 0) {
-      showToast?.(t('tf_empty_no_data'));
+      showToast?.({ key: 'tf_empty_no_data' });
       return;
     }
     setSeriesMovePreview(plans);
@@ -3465,7 +3471,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     );
     setSeriesMovePreview(null);
     if (result?.successCount > 0) {
-      showToast?.(t('msg_series_grouped', [result.successCount]));
+      showToast?.({ key: 'msg_series_grouped', values: [result.successCount] });
       clearSelection();
       handleRefresh();
     } else {
@@ -3627,7 +3633,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           await window.electronAPI?.removeEmptyTree?.(selectedFolderPath);
           selectedFolderRemoved = !(await window.electronAPI?.exists?.(selectedFolderPath));
         }
-        showToast?.(t('msg_move_lib_done', [result.successCount]));
+        showToast?.({ key: 'msg_move_lib_done', values: [result.successCount] });
         clearSelection();
         const completedMoves = Array.isArray(result.completedMoves) ? result.completedMoves : [];
         const affectedLibraries = [...new Set([
@@ -3762,7 +3768,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         language: config?.language || config?.lang || 'ko',
       });
     } else if (result?.successCount > 0) {
-      showToast?.(t('msg_multi_rename_done', [result.successCount]));
+      showToast?.({ key: 'msg_multi_rename_done', values: [result.successCount] });
     }
     return result;
   }, [config?.language, config?.lang, handleRefresh, runInternalFileAction, showToast, t]);
@@ -4021,12 +4027,12 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 const viewerOpen = result.errors.some(error => error.code === 'READING_VIEWER_OPEN');
                 showToast?.(viewerOpen ? `${summary} ${t('folder.reading.viewer_open')}` : summary);
             } else if (result.states.length > 0) {
-                showToast?.(t(action === 'mark-read' ? 'folder.reading.marked' : 'folder.reading.reset_done', [result.states.length]));
+                showToast?.({ key: action === 'mark-read' ? 'folder.reading.marked' : 'folder.reading.reset_done', values: [result.states.length] });
             } else {
-                showToast?.(t('folder.reading.no_files'));
+                showToast?.({ key: 'folder.reading.no_files' });
             }
         } catch (error) {
-            showToast?.(t('folder.reading.failed', [error?.message || t('msg_failed')]));
+            showToast?.({ key: 'folder.reading.failed', values: [error?.message || t('msg_failed')] });
         } finally {
             readingActionBusyRef.current = false;
             setReadingActionBusy(false);
@@ -4068,7 +4074,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         } catch {
             if (!isFolderTabVisible()) return;
             openReadiveSharing();
-            showToast?.(t('readive.status_failed'));
+            showToast?.({ key: 'readive.status_failed' });
         }
     } else if (action === 'remove-recent') {
       await removeRecentReading(menu.file?.full_path || menu.file?.path);
@@ -4547,7 +4553,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             await saveConfig?.({ folder_saved_layouts: currentLayouts });
             return true;
         } catch (error) {
-            showToast?.(t('config_save_failed').replace('{msg}', error?.message || String(error)));
+            showToast?.({ key: 'config_save_failed', values: { msg: error?.message || String(error) } });
             return false;
         } finally {
             layoutDeleteBusyRef.current = false;
@@ -5302,6 +5308,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     onSettled={ensureActiveSelectionVisible}
                 >
                     <DetailPanel position={detailPanelPosition}
+                        onSearchAuthor={handleSearchAuthor}
                         onClearSelection={isCatalogView ? () => handleAuthorBookSelect(null) : clearSelection}
                         onSelectionActions={isCatalogView ? undefined : showSelectedFileActions}
                         selection={hasBatchSelection ? {

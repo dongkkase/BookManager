@@ -3231,6 +3231,39 @@ body.is-reordering-table-column {
     letter-spacing: .035em;
 }
 
+.detail-author-names {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.detail-author-link {
+    text-indent: 0;
+    max-width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--ui-accent, var(--accent));
+    font: inherit;
+    line-height: inherit;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.detail-author-link:is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.detail-author-link:focus-visible {
+    outline: 2px solid var(--ui-accent, var(--accent));
+    outline-offset: -1px;
+}
+
 .detail-byline:empty {
     display: none;
 }

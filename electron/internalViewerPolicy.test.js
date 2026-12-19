@@ -965,10 +965,13 @@ test('뷰어 인접권 버튼은 사용 가능할 때만 동작한다', () => {
     assert.match(viewerAppSource, /if \(delta > 0 && pageCount > 0 && flowMode !== 'scroll' && isForwardBoundaryIndex\(currentIndex\)\)/);
     assert.match(viewerAppSource, /moveAdjacentBook\(1\);\s*return;/);
     assert.match(viewerAppSource, /const nextPageDisabled = pageCount <= 0 \|\| \(atForwardBoundary && !hasNextBook\)/);
-    assert.match(viewerAppSource, /viewer-toast-layer/);
-    assert.match(viewerAppSource, /role="status"/);
-    assert.match(viewerStyleSource, /\.viewer-toast-layer/);
-    assert.match(viewerStyleSource, /\.viewer-toast/);
+    const toastSource = readFileSync(path.join(projectRoot, 'src', 'components', 'Toast.jsx'), 'utf8');
+    const toastStyle = readFileSync(path.join(projectRoot, 'src', 'styles', 'Toast.css'), 'utf8');
+    assert.match(viewerAppSource, /<Toast toast=\{viewerToast\} onClose=\{setViewerToast\} viewer/);
+    assert.match(toastSource, /viewer \? 'viewer-toast'/);
+    assert.match(toastSource, /role="status"/);
+    assert.match(toastStyle, /\.viewer-toast-layer/);
+    assert.match(toastStyle, /\.viewer-toast\s*\{/);
 });
 
 test('뷰어 세션은 만화책, PDF, EPUB, TXT 형식을 분기한다', () => {

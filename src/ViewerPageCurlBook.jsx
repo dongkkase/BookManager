@@ -322,7 +322,7 @@ const ViewerPageCurlBook = forwardRef(function ViewerPageCurlBook({
         };
         interactionRef.current = {
             cancel, pointerDown,
-            reduceMotion: () => {
+            settleTurn: () => {
                 const runtime = runtimeRef.current;
                 if (runtime.drag && (!runtime.drag.released || !runtime.drag.complete)) cancel();
                 else if (runtime.target !== null) commit(runtime.target);
@@ -347,10 +347,6 @@ const ViewerPageCurlBook = forwardRef(function ViewerPageCurlBook({
     }, []);
 
     useLayoutEffect(() => {
-        interactionRef.current?.cancel();
-    }, [width, height, spread]);
-
-    useLayoutEffect(() => {
         if (!reindexed) return;
         previousRevision.current = indexRevision;
         interactionRef.current?.cancel({ notify: false });
@@ -359,7 +355,11 @@ const ViewerPageCurlBook = forwardRef(function ViewerPageCurlBook({
     }, [reindexed, indexRevision, preparedPage]);
 
     useLayoutEffect(() => {
-        if (reducedMotion) interactionRef.current?.reduceMotion();
+        interactionRef.current?.settleTurn();
+    }, [width, height, spread]);
+
+    useLayoutEffect(() => {
+        if (reducedMotion) interactionRef.current?.settleTurn();
         else if (runtimeRef.current.drag) interactionRef.current?.cancel();
     }, [reducedMotion]);
 

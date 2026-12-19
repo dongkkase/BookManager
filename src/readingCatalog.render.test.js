@@ -305,6 +305,25 @@ async function nativeEscape() {
     await new Promise(resolve => { window.continueEscape = resolve; console.log('CATALOG_ESCAPE'); });
     await frame();
 }
+function checkOwnedBookGrid() {
+    const panel = document.querySelector('.author-books');
+    const style = getComputedStyle(panel);
+    const contentBottom = panel.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
+    const books = panel.querySelectorAll('.author-book-shelf.is-grid .author-book');
+    check(books.length === 2, 'Expected both a short and a long title in the owned book grid');
+    for (const book of books) {
+        const item = book.getBoundingClientRect();
+        const image = book.querySelector('.thumb-image').getBoundingClientRect();
+        const label = book.querySelector('.thumb-label');
+        const title = label.getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(label).lineHeight);
+        check(Math.abs(image.height - image.width * 1.42) < 1, 'The title must not change the cover aspect ratio');
+        check(title.top > image.bottom && title.height >= line - 1 && title.height <= 2 * line + 1, 'Owned book titles must occupy one or two lines below their covers');
+        check(label.title === label.textContent, 'The full owned book title must remain available on hover');
+        check(title.bottom <= item.bottom + 1 && title.right <= item.right + 1, 'Owned book titles must fit inside their grid items');
+        check(title.bottom <= contentBottom + 1, 'Owned book titles must leave the bottom padding of the panel clear');
+    }
+}
 function checkProfileLayout(narrow = false) {
     const profile = document.querySelector('.author-profile');
     const bounds = profile.getBoundingClientRect();
@@ -465,7 +484,7 @@ window.catalogResult = (async () => {
     const gridBooks = [...document.querySelectorAll('.author-book-shelf.is-grid .author-book')];
     check(gridBooks.every(book => book.classList.contains('thumbnail-item')), 'Owned books must use the existing thumbnail cards');
     check(getComputedStyle(gridBooks[1].querySelector('.thumb-image img')).objectFit === 'cover', 'Owned books must use the existing thumbnail artwork style');
-    check(getComputedStyle(gridBooks[1].querySelector('.thumb-label')).position === 'absolute', 'Thumbnail titles must overlay their covers');
+    checkOwnedBookGrid();
     check(!document.querySelector('.author-book-format'), 'Owned books must not show file format badges');
     const ownedBook = document.querySelector('[data-author-book-path="' + files[0].path + '"]');
     const ownedCover = ownedBook.querySelector('.thumbnail-cover-card');
@@ -513,6 +532,24 @@ window.catalogResult = (async () => {
     setInput(ownedBookSearch, ''); await frame();
     document.querySelector('.author-book').click();
     await until(() => document.querySelector('#folder-detail-panel'), 'Selecting a filtered book did not reopen its details');
+    const coauthoredBook = () => document.querySelector('[data-author-book-path="' + files[1].path + '"]');
+    coauthoredBook().click();
+    const activeDetail = () => document.querySelector('#folder-detail-panel .detail-panel-layer:not(.is-outgoing)');
+    await until(() => activeDetail()?.querySelectorAll('.metadata-value .detail-author-link').length === 2, 'Co-authors should be individual actions');
+    await nativeEnter(activeDetail().querySelectorAll('.metadata-value .detail-author-link')[1]);
+    await until(() => authorCard('김초엽') && document.querySelectorAll('.author-card').length === 1 && document.querySelector('.search-input').value === '김초엽',
+        'Keyboard selection should search just the second author');
+    await nativeEnter(authorCard('김초엽'));
+    await until(coauthoredBook, 'Could not open a book from filtered author results');
+    coauthoredBook().click();
+    await until(() => activeDetail()?.querySelectorAll('.detail-byline .detail-author-link').length === 2, 'Byline should also show searchable names');
+    activeDetail().querySelectorAll('.detail-byline .detail-author-link')[1].click();
+    await until(() => authorCard('김초엽') && !document.querySelector('#folder-detail-panel') && document.querySelector('.search-input').value === '김초엽',
+        'Repeating the current search from the byline did not return to the author list');
+    await nativeEnter(authorCard('김초엽'));
+    await until(coauthoredBook, 'Could not reopen the author after searching from details');
+    coauthoredBook().click();
+    await until(() => document.querySelector('#folder-detail-panel'), 'Could not restore the book details');
     setInput(document.querySelector('.search-input'), 'Jane'); await frame();
     document.querySelector('.search-input').form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await until(() => document.querySelectorAll('.author-card').length === 1, 'Global author search did not return to matching list');
@@ -974,6 +1011,12 @@ window.catalogResult = (async () => {
     check(authors.scrollWidth <= authors.clientWidth + 1, 'Narrow author detail overflow horizontally');
     document.querySelector('.author-books').scrollIntoView({ block: 'end' });
     await capture('author-books-grid-narrow', true);
+    const shelf = document.querySelector('.author-book-shelf.is-grid');
+    shelf.style.maxWidth = '260px';
+    shelf.style.setProperty('--font-sm', '19px');
+    checkOwnedBookGrid();
+    shelf.style.removeProperty('--font-sm');
+    shelf.style.removeProperty('max-width');
     await click('목록 보기');
     document.querySelector('.author-books').scrollIntoView({ block: 'start' });
     await capture('author-books-list-narrow', true);
