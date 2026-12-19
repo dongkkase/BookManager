@@ -31,9 +31,17 @@ export function getFolderLocation(locations, folderPath) {
 }
 
 export function resolveFolderLocation(location = {}, files = [], { viewMode, layoutKey, revealPath = '' } = {}) {
-    const pathsByKey = new Map(files.filter(file => file?.path)
-        .map(file => [pathComparisonKey(file.path), file.path]));
-    const currentPath = value => value ? pathsByKey.get(pathComparisonKey(value)) || '' : '';
+    let pathsByKey;
+    const currentPath = value => {
+        if (!value) return '';
+        if (!pathsByKey) {
+            pathsByKey = new Map();
+            for (const file of files) {
+                if (file?.path) pathsByKey.set(pathComparisonKey(file.path), file.path);
+            }
+        }
+        return pathsByKey.get(pathComparisonKey(value)) || '';
+    };
     const selectedPaths = revealPath
         ? [currentPath(revealPath)].filter(Boolean)
         : (location.selectedPaths || []).map(currentPath).filter(Boolean);

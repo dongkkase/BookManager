@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FaIcon } from '../components/FaIcon';
 import { SmoothCoverImage } from '../components/SmoothCoverImage';
-import { parseReleaseMarkdown } from '../releasePolicy';
+import WorkspaceGuide from '../components/WorkspaceGuide';
+import { UiIcon } from '../components/UiIcon';
+import { TABS } from '../appShell';
+import { parseReleaseMarkdown, tabsForReleaseBlocks } from '../releasePolicy';
 import { releaseNotificationKey } from '../releaseNotificationPolicy';
 import { isMotionReduced, subscribeMotionPreference } from '../motionPolicy';
 import '../styles/ReleaseTab.css';
@@ -46,11 +48,25 @@ function MarkdownList({ items, onOpenExternal }) {
     );
 }
 
-function ReleaseImage({ image, onOpenExternal }) {
+function ReleaseImage({ image, onOpenExternal, t }) {
+    const placeholder = useRef(null);
+    const [inRange, setInRange] = useState(false);
+    useEffect(() => {
+        if (!placeholder.current) return undefined;
+        const observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) {
+                observer.disconnect();
+                setInRange(true);
+            }
+        }, { rootMargin: '480px' });
+        observer.observe(placeholder.current);
+        return () => observer.disconnect();
+    }, []);
     const [imageSrc, setImageSrc] = useState('');
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
+        if (!inRange) return undefined;
         let cancelled = false;
         setImageSrc('');
         setFailed(false);
@@ -73,10 +89,11 @@ function ReleaseImage({ image, onOpenExternal }) {
         return () => {
             cancelled = true;
         };
-    }, [image.src]);
+    }, [image.src, inRange]);
 
     if (!imageSrc && !failed) {
-        return <div className="release-image-loading" aria-hidden="true" />;
+        return <div className="release-image-loading" ref={placeholder} aria-hidden="true"
+            style={image.width && image.height ? { aspectRatio: image.width + ' / ' + image.height, maxWidth: image.width } : undefined} />;
     }
     if (failed) {
         return (
@@ -85,7 +102,7 @@ function ReleaseImage({ image, onOpenExternal }) {
                 className="release-image-fallback"
                 onClick={() => onOpenExternal(image.src)}
             >
-                {image.alt || 'Image'}
+                {image.alt || t('workspace.releaseImage')}
             </button>
         );
     }
@@ -93,7 +110,7 @@ function ReleaseImage({ image, onOpenExternal }) {
         <button
             type="button"
             className="release-image-button"
-            aria-label={image.alt || 'Image'}
+            aria-label={image.alt || t('workspace.releaseImage')}
             onClick={() => onOpenExternal(image.src)}
         >
             <SmoothCoverImage
@@ -110,10 +127,11 @@ function ReleaseImage({ image, onOpenExternal }) {
     );
 }
 
-function MarkdownBody({ markdown, onOpenExternal }) {
+function MarkdownBody({ markdown, onOpenExternal, onChoose, t }) {
     const blocks = useMemo(() => parseReleaseMarkdown(markdown), [markdown]);
 
-    return blocks.map((block, index) => {
+    const targets = useMemo(() => tabsForReleaseBlocks(blocks), [blocks]);
+    const content = blocks.map((block, index) => {
         const key = `${block.type}-${index}`;
         if (block.type === 'heading') {
             const Heading = block.level === 1 ? 'h2' : 'h3';
@@ -136,6 +154,7 @@ function MarkdownBody({ markdown, onOpenExternal }) {
                 <ReleaseImage
                     key={key}
                     image={block}
+                    t={t}
                     onOpenExternal={onOpenExternal}
                 />
             );
@@ -146,6 +165,18 @@ function MarkdownBody({ markdown, onOpenExternal }) {
             </p>
         );
     });
+    return (
+        <>
+            {content}
+            {onChoose && targets.map(target => (
+                <button key={target} className="release-destination"
+                    onClick={() => onChoose({ type: 'tab', target, fromGuide: true })}>
+                    {t(TABS.find(tab => tab.id === target).labelKey)}
+                    <UiIcon name="ArrowRight" size={14} />
+                </button>
+            ))}
+        </>
+    );
 }
 
 function getReleaseScrollInset(navigation) {
@@ -163,7 +194,23 @@ function revealVersionInList(list, active) {
     else if (activeRect.right > listRect.right) list.scrollLeft += activeRect.right - listRect.right;
 }
 
-function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewed }) {
+const pages = [
+    ['releases', 'History', 'release'],
+    ['keyboard', 'Keyboard', 'guideTitle'],
+    ['help', 'CircleHelp', 'help'],
+];
+
+function ReleaseTab({
+    t, isActive, releases, loading, loadError, unread, onViewed,
+    appVersion, updateInfo, onVersionClick, refreshing, onRefresh, onChoose, showToast, blocked,
+}) {
+    const [section, setSection] = useState('releases');
+    const visible = section === 'releases' && isActive;
+    const tabs = useRef(new Map());
+    const changeSection = id => {
+        setSection(id);
+        tabs.current.get(id)?.focus({ preventScroll: true });
+    };
     const [error, setError] = useState('');
     const [highlighted, setHighlighted] = useState(() => new Set());
     const [activeReleaseId, setActiveReleaseId] = useState(null);
@@ -177,7 +224,7 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
 
     useEffect(() => {
         const scrollArea = scrollAreaRef.current;
-        if (!isActive || loading || !scrollArea || releases.length === 0) return undefined;
+        if (!visible || loading || !scrollArea || releases.length === 0) return undefined;
         let frame = 0;
         let settleTimer = 0;
         const updateActiveRelease = () => {
@@ -249,7 +296,7 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
             scrollArea.removeEventListener('wheel', interruptNavigation);
             scrollArea.removeEventListener('touchstart', interruptNavigation);
         };
-    }, [isActive, loading, releases]);
+    }, [visible, loading, releases]);
 
     const scrollToRelease = id => {
         const scrollArea = scrollAreaRef.current;
@@ -269,9 +316,9 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
             setHighlighted(current => current.size ? new Set() : current);
             return undefined;
         }
-        if (loading || loadError || releases.length === 0) return undefined;
+        if (!visible || blocked || loading || loadError || releases.length === 0) return undefined;
         const markVisible = () => {
-            if (document.visibilityState === 'hidden') return;
+            if (document.visibilityState === 'hidden' || document.hasFocus?.() === false) return;
             if (unread.length > 0) {
                 setHighlighted(current => new Set([...current, ...unread.map(releaseNotificationKey)]));
             }
@@ -279,29 +326,76 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
         };
         markVisible();
         document.addEventListener('visibilitychange', markVisible);
-        return () => document.removeEventListener('visibilitychange', markVisible);
-    }, [isActive, loading, loadError, releases, unread, onViewed]);
+        document.defaultView?.addEventListener('focus', markVisible);
+        return () => {
+            document.removeEventListener('visibilitychange', markVisible);
+            document.defaultView?.removeEventListener('focus', markVisible);
+        };
+    }, [isActive, blocked, visible, loading, loadError, releases, unread, onViewed]);
 
-    const openExternal = url => {
-        window.electronAPI?.openExternal?.(url).catch(openError => {
-            setError(openError.message || 'OPEN_EXTERNAL_FAILED');
-        });
+    const openExternal = async url => {
+        setError('');
+        try {
+            const result = await window.electronAPI.openExternal(url);
+            if (result === false || result?.success === false) throw new Error('OPEN_EXTERNAL_FAILED');
+        } catch {
+            if (showToast) showToast(t('viewer.link.open_external_failed'));
+            else setError(t('viewer.link.open_external_failed'));
+        }
     };
 
     return (
         <div className="release-tab">
-            <div className="release-scroll-area" ref={scrollAreaRef}>
+            <div className="release-hub-heading">
+                <h1>{t('workspace.' + (section === 'releases' ? 'releaseTitle' : section === 'keyboard' ? 'guideTitle' : 'help'))}</h1>
+                <div className="release-hub-nav" role="group" aria-label={t('workspace.releaseTitle')}>
+                    {pages.map(([id, icon, key]) => (
+                        <button key={id} ref={button => {
+                            if (button) tabs.current.set(id, button);
+                            else tabs.current.delete(id);
+                        }} aria-pressed={section === id} onClick={() => changeSection(id)}>
+                            <UiIcon name={icon} size={15} />{t('workspace.' + key)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            {section !== 'releases' && (
+                <WorkspaceGuide section={section} onSection={changeSection} onChoose={onChoose} showToast={showToast} t={t} />
+            )}
+            <div className="release-scroll-area" hidden={section !== 'releases'} ref={scrollAreaRef}>
+                <section className="release-summary">
+                    <span className="release-emblem"><UiIcon name="BookOpen" size={24} /></span>
+                    <strong>BookManager <span>{appVersion || '–'}</span></strong>
+                    <div className="release-actions">
+                        {updateInfo?.available && <span>{t('workspace.updateAvailable')} {updateInfo.latestVersion}</span>}
+                        <button className="ui-icon-button" disabled={refreshing || loading}
+                            aria-label={t('workspace.releaseRefresh')} data-tooltip={t('workspace.releaseRefresh')} onClick={onRefresh}>
+                            <UiIcon name="RefreshCw" />
+                        </button>
+                        <button className="btn btn-primary" onClick={onVersionClick} disabled={!appVersion || loading}>
+                            <UiIcon name={updateInfo?.available ? 'Download' : 'History'} size={15} />
+                            {t(updateInfo?.available ? 'msg_update_prompt_title' : 'workspace.releaseOpen')}
+                        </button>
+                    </div>
+                </section>
+                {error && <div className="release-error compact" role="alert">{error}</div>}
                 <div className={`release-page-layout${!loading && releases.length > 0 ? ' has-version-nav' : ''}`}>
                     <div className="release-content-container" ref={contentRef}>
                         {loading ? (
                             <div className="release-loading">{t('msg_loading_list')}</div>
                         ) : releases.length === 0 ? (
-                            <div className="release-error">{t('msg_release_load_fail')}</div>
+                            <div className="release-placeholder" role="status">
+                                <UiIcon name={loadError ? 'AlertCircle' : 'History'} size={25} />
+                                <p>{t(loadError ? 'msg_release_load_fail' : 'workspace.releaseEmpty')}</p>
+                                <button className="btn btn-secondary" disabled={refreshing} onClick={onRefresh}>
+                                    {t(refreshing ? 'msg_loading_list' : 'workspace.releaseRefresh')}
+                                </button>
+                            </div>
                         ) : (
                             <>
-                                {(error || loadError) && (
-                                    <div className="release-error compact">
-                                        {t('msg_release_load_fail')}
+                                {(loadError || refreshing) && (
+                                    <div className="release-error compact" role="status">
+                                        {t(refreshing ? 'msg_loading_list' : 'workspace.releaseOffline')}
                                     </div>
                                 )}
                                 {releases.map(item => (
@@ -315,13 +409,13 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
                                         className={`release-card${highlighted.has(releaseNotificationKey(item)) ? ' is-new' : ''}`}
                                     >
                                         <div className="release-card-title">
-                                            <FaIcon name="archive" size={18} />
+                                            <UiIcon name="History" size={18} />
                                             <span>{item.name}</span>
                                             {highlighted.has(releaseNotificationKey(item)) && <span className="release-new-badge">NEW</span>}
                                             {item.date && <span className="release-card-date">({item.date})</span>}
                                         </div>
                                         <div className="release-card-body">
-                                            <MarkdownBody markdown={item.body} onOpenExternal={openExternal} />
+                                            <MarkdownBody markdown={item.body} onChoose={onChoose} t={t} onOpenExternal={openExternal} />
                                         </div>
                                         {item.url && (
                                             <button
@@ -356,6 +450,7 @@ function ReleaseTab({ t, isActive, releases, loading, loadError, unread, onViewe
                                         onClick={() => scrollToRelease(item.id)}
                                     >
                                         <span className="release-version-name">{item.tag || item.name}</span>
+                                        {item.date && <time dateTime={item.date}>{item.date}</time>}
                                         {highlighted.has(releaseNotificationKey(item)) && <span className="release-version-new-dot" aria-label="NEW" />}
                                     </button>
                                 ))}

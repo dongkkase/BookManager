@@ -277,3 +277,35 @@ test('정상 행만 rename map에 포함한다', () => {
         { status: 'conflict', path: '/d', targetPath: '/e', oldName: 'd', newName: 'e' },
     ]), { '/a': '/b' });
 });
+
+test('rename preview bounds outstanding checks and stops stale work without changing duplicate order', async () => {
+    const rows = Array.from({ length: 120 }, (_, n) => ({
+        path: '/fixture/' + n, targetPath: '/result/' + (n % 100), status: 'ok',
+    }));
+    let active = 0;
+    let peak = 0;
+    let checked = 0;
+    const exists = async path => {
+        active += 1;
+        peak = Math.max(active, peak);
+        checked += 1;
+        await new Promise(resolve => setTimeout(resolve, path === '/result/0' ? 20 : 1));
+        active -= 1;
+        if (path === '/result/3') throw new Error('Permission');
+        return path === '/result/4';
+    };
+    const result = await resolveRenamePreviewConflicts(rows, exists);
+    assert.equal(checked, 100);
+    assert.ok(peak <= 8);
+    assert.equal(result[0].status, 'ok');
+    assert.equal(result[100].status, 'conflict');
+    assert.equal(result[3].error, 'Permission');
+    assert.equal(result[3].status, 'error');
+    assert.equal(result[4].status, 'conflict');
+    checked = 0;
+    const controller = new AbortController();
+    const pending = resolveRenamePreviewConflicts(rows, exists, controller.signal);
+    controller.abort();
+    assert.deepEqual(await pending, []);
+    assert.ok(checked <= 8);
+});

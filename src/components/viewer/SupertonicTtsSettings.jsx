@@ -41,27 +41,27 @@ export function SupertonicTtsSettings({ value, voices, baseVoice, text, onChange
             <summary>{t('title', 'Supertonic 낭독 스타일')}</summary>
             <div className="viewer-supertonic-settings-body">
                 <p>{t('description', '일반 문장·대사·속마음에 사용할 스타일을 선택하세요. 선택한 음성에 스타일별 속도와 쉼을 적용합니다.')}</p>
-                <label className="viewer-supertonic-check">
-                    <input type="checkbox" checked={value.dialogueEnabled}
-                        onChange={event => patch({ dialogueEnabled: event.target.checked })} />
-                    {t('dialogue_enabled', '큰따옴표 안의 대사 자동 구분')}
-                </label>
-                <label className="viewer-supertonic-check">
-                    <input type="checkbox" checked={value.thoughtEnabled}
-                        onChange={event => patch({ thoughtEnabled: event.target.checked })} />
-                    {t('thought_enabled', '작은따옴표·백틱 안의 속마음 자동 구분')}
-                </label>
-                <p>{t('thought_hint', '속마음은 조금 느리게 읽습니다. 대사 안의 인용은 대사로 읽으며, 자동 구분을 끄면 일반 문장 설정을 사용합니다.')}</p>
                 <div className="viewer-supertonic-profiles">
                     {['narration', 'dialogue', 'thought'].map(name => {
                         const profile = value[name];
                         const label = name === 'narration' ? t('narration', '일반 문장')
                             : name === 'dialogue' ? t('dialogue', '대사') : t('thought', '속마음');
                         const presetId = supertonicReadingPresetId(profile);
+                        const enabledKey = name === 'narration' ? null : `${name}Enabled`;
+                        const hint = name === 'dialogue'
+                            ? t('dialogue_enabled', '큰따옴표 안의 대사 자동 구분')
+                            : t('thought_enabled', '작은따옴표·백틱 안의 속마음 자동 구분');
                         return (
-                            <fieldset key={name}
-                                disabled={importing || (name === 'dialogue' && !value.dialogueEnabled) || (name === 'thought' && !value.thoughtEnabled)}>
-                                <legend>{label}</legend>
+                            <fieldset key={name} disabled={importing || (enabledKey && !value[enabledKey])}>
+                                <legend>
+                                    {enabledKey ? (
+                                        <label className="viewer-supertonic-check" title={hint}>
+                                            {label}
+                                            <input type="checkbox" aria-label={hint} checked={value[enabledKey]} disabled={importing}
+                                                onChange={event => patch({ [enabledKey]: event.target.checked })} />
+                                        </label>
+                                    ) : label}
+                                </legend>
                                 <label className="viewer-supertonic-voice">
                                     <span>{t('style', '낭독 스타일')}</span>
                                     <select value={presetId} aria-label={`${label} ${t('style', '낭독 스타일')}`}
@@ -81,7 +81,7 @@ export function SupertonicTtsSettings({ value, voices, baseVoice, text, onChange
                                     <select value={profile.customStyle ? 'custom' : profile.voice}
                                         aria-label={`${label} ${t('voice', '음성')}`}
                                         onChange={event => patchProfile(name, { voice: event.target.value, customStyle: null })}>
-                                        <option value="">{t('base_voice', '선택한 기본 음성')} ({voices.find(voice => voice.id === baseVoice)?.label})</option>
+                                        <option value="">{t('base_voice', '선택한 기본 음성')} ({voices.find(voice => voice.id === baseVoice)?.label || baseVoice})</option>
                                         {voices.map(voice => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
                                         {profile.customStyle && <option value="custom">{profile.customStyle.name}</option>}
                                     </select>
@@ -119,32 +119,42 @@ export function SupertonicTtsSettings({ value, voices, baseVoice, text, onChange
                         );
                     })}
                 </div>
+                <p>
+                    {t('dialogue_enabled', '큰따옴표 안의 대사 자동 구분')} · {t('thought_enabled', '작은따옴표·백틱 안의 속마음 자동 구분')}<br />
+                    {t('thought_hint', '속마음은 조금 느리게 읽습니다. 대사 안의 인용은 대사로 읽으며, 자동 구분을 끄면 일반 문장 설정을 사용합니다.')}
+                </p>
                 <p>{t('playback_hint', '전체 재생 배속은 위쪽 속도 설정에서 조절합니다.')}</p>
                 {importError && <p role="alert" className="viewer-supertonic-error">{importError}</p>}
-                <label className="viewer-supertonic-effect-mode">
-                    <span>{t('effects', '비명 표현')}</span>
-                    <select value={value.effectsMode} onChange={event => patch({ effectsMode: event.target.value })}>
-                        <option value="original">{t('effects_original', '원문대로 읽기')}</option>
-                        <option value="shorten">{t('effects_shorten', '짧고 작게 읽기')}</option>
-                        <option value="skip">{t('effects_skip', '생략')}</option>
-                    </select>
-                </label>
-                <p>{t('effects_hint', '아아악·으아악처럼 인식되는 비명에만 적용합니다. 웃음과 책의 원문은 유지합니다.')}</p>
-                {value.effectsMode === 'shorten' && (
-                    <div className="viewer-supertonic-effects">
-                        <label className="viewer-supertonic-check">
-                            <input type="checkbox" checked={value.effectsSoften}
-                                onChange={event => patch({ effectsSoften: event.target.checked })} />
-                            {t('soften', '비명 고음 완화')}
+                <div className="viewer-supertonic-mix">
+                    <div>
+                        <label className="viewer-supertonic-effect-mode">
+                            <span>{t('effects', '비명 표현')}</span>
+                            <select value={value.effectsMode} onChange={event => patch({ effectsMode: event.target.value })}>
+                                <option value="original">{t('effects_original', '원문대로 읽기')}</option>
+                                <option value="shorten">{t('effects_shorten', '짧고 작게 읽기')}</option>
+                                <option value="skip">{t('effects_skip', '생략')}</option>
+                            </select>
                         </label>
-                        {range(t('volume', '비명 음량'), value.effectsVolume * 100, 10, 100, 5,
-                            volume => patch({ effectsVolume: volume / 100 }), '%')}
-                        {range(t('max_seconds', '비명 최대 길이'), value.effectsMaxSeconds, 0.5, 5, 0.5,
-                            effectsMaxSeconds => patch({ effectsMaxSeconds }), t('seconds', '초'))}
+                        <p>{t('effects_hint', '아아악·으아악처럼 인식되는 비명에만 적용합니다. 웃음과 책의 원문은 유지합니다.')}</p>
                     </div>
-                )}
-                {range(t('steps', '합성 단계'), value.totalStep, 2, 12, 1, totalStep => patch({ totalStep }))}
-                <p>{t('steps_hint', '단계가 높을수록 생성 시간이 늘어납니다. 기본값은 8입니다.')}</p>
+                    {value.effectsMode === 'shorten' && (
+                        <div className="viewer-supertonic-effects">
+                            <label className="viewer-supertonic-check">
+                                <input type="checkbox" checked={value.effectsSoften}
+                                    onChange={event => patch({ effectsSoften: event.target.checked })} />
+                                {t('soften', '비명 고음 완화')}
+                            </label>
+                            {range(t('volume', '비명 음량'), value.effectsVolume * 100, 10, 100, 5,
+                                volume => patch({ effectsVolume: volume / 100 }), '%')}
+                            {range(t('max_seconds', '비명 최대 길이'), value.effectsMaxSeconds, 0.5, 5, 0.5,
+                                effectsMaxSeconds => patch({ effectsMaxSeconds }), t('seconds', '초'))}
+                        </div>
+                    )}
+                    <div>
+                        {range(t('steps', '합성 단계'), value.totalStep, 2, 12, 1, totalStep => patch({ totalStep }))}
+                        <p>{t('steps_hint', '단계가 높을수록 생성 시간이 늘어납니다. 기본값은 8입니다.')}</p>
+                    </div>
+                </div>
                 <div className="viewer-supertonic-footer">
                     <button type="button" onClick={() => onPreview('sample')}>{t('sample', '일반 문장·대사·속마음·비명 미리듣기')}</button>
                     <button type="button" disabled={importing} onClick={() => {

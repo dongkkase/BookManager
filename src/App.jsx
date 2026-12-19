@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { UiIcon } from './components/UiIcon';
+import { ToolHeadingHost } from './components/ToolHeading';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
 import { TaskDropFan } from './components/TaskDropFan';
-import { JOB_TABS, isMenuShortcut, taskDropSnapshot } from './workspaceCommands';
+import { formatQueueSize } from './archiveWorkspace';
+import { JOB_TABS, TAB_ICONS, isMenuShortcut, taskDropSnapshot } from './workspaceCommands';
 import { formatPrimaryShortcut } from './interactionPolicy';
 import { TabBar } from './components/TabBar';
+import { UpdateDialog } from './components/UpdateDialog';
 import { SettingsModal } from './components/SettingsModal';
 import { currentLibraryWork, stopLibraryWork, updateFolderIndex } from './libraryIndexWork';
 import { WorkspaceLock } from './components/WorkspaceLock';
@@ -17,6 +20,7 @@ import { Toast } from './components/Toast';
 import { TooltipLayer } from './components/TooltipLayer';
 import { useConfig } from './hooks/useConfig';
 import { useI18n } from './hooks/useI18n';
+import { canLeaveForGuide } from './hooks/useGuideGuard';
 import { useReleaseUpdates } from './hooks/useReleaseUpdates';
 import { useLockScanQueue } from './hooks/useLockScanQueue';
 import { translateKnownText } from './utils/i18n';
@@ -63,6 +67,7 @@ import {
 import './styles/App.css';
 import './styles/AppAppearance.css';
 import './styles/Workspace.css';
+import './styles/SettingsWorkspace.css';
 
 function lazyTab(loader, exportName) {
   return React.memo(React.lazy(() => loader().then(module => ({
@@ -95,6 +100,7 @@ function isSameStatusState(left = {}, right = {}) {
 function App() {
   const [activeTab, setActiveTab] = useState('folder');
     const [activeTool, setActiveTool] = useState(null);
+    const [toolHeading, setToolHeading] = useState(null);
     const [dragSnapshot, setDragSnapshot] = useState(null);
     const beginFileDrag = useCallback(entries => setDragSnapshot(taskDropSnapshot(entries)), []);
     const endFileDrag = useCallback(() => setDragSnapshot(null), []);
@@ -115,7 +121,12 @@ function App() {
   const [settingsNavigationRequest, setSettingsNavigationRequest] = useState(0);
   const [toast, setToast] = useState(null);
   const [appVersion, setAppVersion] = useState('');
-  const [isUpdating, setIsUpdating] = useState(false);
+    const [updateRequest, setUpdateRequest] = useState(null);
+    const updatePending = useRef(false);
+    const preparedUpdate = useRef(null);
+    const updateTrigger = useRef(null);
+    const isUpdating = updateRequest?.phase === 'preparing';
+    const modalBlocked = useRef(false);
   const [workingTab, setWorkingTab] = useState(null);
   const [toolbarStates, setToolbarStates] = useState({});
   const [statusStates, setStatusStates] = useState({});
@@ -166,16 +177,18 @@ function App() {
   );
   const isAppLocked = Boolean(effectiveWorkingTab);
   const isWorking = effectiveWorkingTab === activeTab;
-    const dropInteractionBlocked = isAppLocked || showSettings || Boolean(menu);
+    const dropInteractionBlocked = isAppLocked || showSettings || Boolean(updateRequest || menu);
     const backgroundInert = dropInteractionBlocked ? '' : undefined;
 
     React.useLayoutEffect(() => {
-        navigationBlocked.current = isAppLocked || showSettings;
-        if (isAppLocked || showSettings) {
+        modalBlocked.current = showSettings || Boolean(updateRequest);
+        navigationBlocked.current = isAppLocked || modalBlocked.current;
+        if (navigationBlocked.current) {
             setMenu(null);
             setDragSnapshot(null);
         }
-    }, [isAppLocked, showSettings]);
+        if (isAppLocked && updateRequest && !updatePending.current) setUpdateRequest(null);
+    }, [isAppLocked, showSettings, updateRequest]);
 
     useEffect(() => {
         const toggleMenu = event => {
@@ -325,7 +338,7 @@ function App() {
       const { tabId, sequence, ...state } = event.detail || {};
       if (!TABS.some(tab => tab.id === tabId) || !acceptsWorkUpdate(lastStatusEvents.current[tabId], event.detail)) return;
       lastStatusEvents.current[tabId] = event.detail;
-      navigationBlocked.current = Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
+      navigationBlocked.current = modalBlocked.current || Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
       setStatusStates(current => (
         isSameStatusState(current[tabId], state)
           ? current
@@ -471,13 +484,13 @@ function App() {
   }, [activeTab, dispatchTabAction, dropInteractionBlocked, scheduleLastTabSave]);
 
   const openSettings = useCallback((tab = 'basic', source = 'menu', focus = null) => {
-    if (isAppLocked || languageSaving.current) return;
+    if (isAppLocked || updatePending.current || updateRequest || languageSaving.current) return;
     setSettingsInitialTab(tab);
         setSettingsInitialFocus(tab === 'folder' && focus === 'library-setup' ? focus : null);
     setSettingsNavigationRequest(current => current + 1);
     setShowSettings(true);
         if (!showSettings) trackTelemetry('menu_opened', { menu: 'settings', source });
-  }, [isAppLocked, showSettings]);
+  }, [isAppLocked, showSettings, updateRequest]);
 
   const handleSettings = useCallback(() => {
     openSettings('basic');
@@ -519,7 +532,7 @@ function App() {
       if (!TABS.some(tab => tab.id === tabId)) return;
       if (nextWorking) pendingWorkingTab.current = tabId;
       else if (pendingWorkingTab.current === tabId) pendingWorkingTab.current = null;
-      navigationBlocked.current = Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
+      navigationBlocked.current = modalBlocked.current || Boolean(resolveEffectiveWorkingTab(pendingWorkingTab.current, lastStatusEvents.current));
       setWorkingTab(pendingWorkingTab.current);
     };
     window.addEventListener('bookmanager:working-state', handleWorkingState);
@@ -723,15 +736,36 @@ function App() {
         }
     };
 
-    const chooseCommand = ({ type, target }) => {
+    const openWorkspaceTab = target => {
+        handleTabChange(target);
+        if (target === 'tools' && activeTool === 'epub-editor' && !navigationBlocked.current) {
+            dispatchTabAction('tools', { action: 'tool-catalog', activeTab: 'tools' });
+        }
+    };
+    const openSupportLink = async target => {
+        try {
+            if (!window.electronAPI?.openExternal) throw new Error('Missing link handler');
+            const result = target === 'manual'
+                ? await window.electronAPI.openExternal(MANUAL_URL)
+                : await window.electronAPI.openExternal(DISCORD_URL);
+            if (result === false || result?.success === false) throw new Error('External link failed');
+        } catch {
+            showToast(t('viewer.link.open_external_failed'));
+        }
+    };
+    const chooseCommand = ({ type, target, fromGuide }) => {
         if (navigationBlocked.current) return;
+        if (fromGuide && type !== 'help' && !canLeaveForGuide()) {
+            showToast(t('workspace.guideBlocked'));
+            return;
+        }
         if (type === 'help' && target === 'keyboard') {
             setMenu('keyboard');
             return;
         }
         setMenu(null);
         if (type === 'setting') openSettings(target);
-        if (type === 'tab') handleTabChange(target);
+        if (type === 'tab') openWorkspaceTab(target);
         if (type === 'shelf') {
             handleTabChange('folder');
             dispatchTabAction('folder', { action: 'open-shelf', activeTab: 'folder', shelf: target });
@@ -740,7 +774,7 @@ function App() {
             handleTabChange('tools');
             dispatchTabAction('tools', { action: 'open-tool', activeTab: 'tools', toolId: target });
         }
-        if (type === 'help') window.electronAPI?.openExternal?.(target === 'manual' ? MANUAL_URL : DISCORD_URL);
+        if (type === 'help') void openSupportLink(target);
     };
     const cancelWork = () => {
         if (effectiveWorkingTab === 'folder' && currentLibraryWork()) {
@@ -793,72 +827,57 @@ function App() {
     .join('\n');
     const showRunButton = !isAppLocked && (activeTab === 'organizer' || activeTab === 'renamer');
   const showProgress = lockStatus.phase !== 'idle';
-  const handleVersionClick = useCallback(async () => {
-    if (updateInfo.available) {
-      const response = await window.electronAPI?.showMessage?.({
-        type: 'question',
-        title: t('msg_update_prompt_title'),
-        message: t('msg_update_install_prompt', [updateInfo.latestVersion]),
-        buttons: 'yes-no',
-        defaultChoice: 'no',
-        language,
-      });
-      if (!shouldOpenUpdatePage(response)) return;
-
-      setIsUpdating(true);
-      try {
-        const result = await window.electronAPI?.installUpdate?.({
-          latestVersion: updateInfo.latestVersion,
-          assets: updateInfo.assets || [],
+    const handleVersionClick = event => {
+        if (navigationBlocked.current || updatePending.current || menu) return;
+        updateTrigger.current = event.currentTarget;
+        setUpdateRequest({
+            info: preparedUpdate.current || updateInfo,
+            version: appVersion,
+            phase: preparedUpdate.current ? 'waiting' : 'confirm',
+            defaultChoice: 'no',
         });
-        if (!result?.success) {
-          const errorKeyByCode = {
-            NOT_PACKAGED: 'msg_update_not_packaged',
-            UNSUPPORTED_PLATFORM: 'msg_update_unsupported',
-            ASSET_NOT_FOUND: 'msg_update_asset_missing',
-            DOWNLOAD_URL_BLOCKED: 'msg_update_asset_missing',
-            TARGET_NOT_FOUND: 'msg_update_target_missing',
-            TARGET_NOT_WRITABLE: 'msg_update_target_not_writable',
-            EXTRACTED_APP_NOT_FOUND: 'msg_update_extract_missing',
-          };
-          const errorKey = errorKeyByCode[result?.code];
-          const message = errorKey
-            ? t(errorKey)
-            : t('msg_update_failed', [result?.message || result?.code || 'Unknown error']);
-          await window.electronAPI?.showMessage?.({
-            type: 'error',
-            title: t('msg_update_prompt_title'),
-            message,
-            language,
-          });
+    };
+    const closeUpdate = () => {
+        setUpdateRequest(null);
+        const trigger = updateTrigger.current;
+        updateTrigger.current = null;
+        requestAnimationFrame(() => {
+            if (!navigationBlocked.current && trigger?.isConnected) trigger.focus({ preventScroll: true });
+        });
+    };
+    const answerUpdate = async response => {
+        if (!updateRequest || updatePending.current) return;
+        if (!shouldOpenUpdatePage(response) || updateRequest.phase === 'waiting') {
+            closeUpdate();
+            return;
         }
-      } catch (error) {
-        await window.electronAPI?.showMessage?.({
-          type: 'error',
-          title: t('msg_update_prompt_title'),
-          message: t('msg_update_failed', [error.message || String(error)]),
-          language,
-        });
-      } finally {
-        setIsUpdating(false);
-      }
-      return;
-    }
-
-    const response = await window.electronAPI?.showMessage?.({
-      type: 'question',
-      title: t('msg_update_prompt_title'),
-      message: t('msg_update_prompt'),
-      buttons: 'yes-no',
-      defaultChoice: 'no',
-      language,
-    });
-    if (!shouldOpenUpdatePage(response)) return;
-    window.electronAPI?.openExternal?.(
-      updateInfo.available && updateInfo.url ? updateInfo.url : RELEASES_URL,
-    );
-  }, [language, t, updateInfo]);
-
+        if (isAppLocked || showSettings) return;
+        const { info } = updateRequest;
+        updatePending.current = true;
+        try {
+            if (!info.available) {
+                const result = await window.electronAPI.openExternal(RELEASES_URL);
+                if (result === false || result?.success === false) throw new Error('External link failed');
+                closeUpdate();
+                return;
+            }
+            setUpdateRequest({ ...updateRequest, phase: 'preparing', error: null });
+            const result = await window.electronAPI.installUpdate({
+                latestVersion: info.latestVersion,
+                assets: info.assets || [],
+            });
+            if (!result?.success) {
+                setUpdateRequest({ ...updateRequest, phase: 'confirm', error: result || {} });
+                return;
+            }
+            preparedUpdate.current = info;
+            setUpdateRequest({ ...updateRequest, phase: 'waiting', error: null });
+        } catch (error) {
+            setUpdateRequest({ ...updateRequest, phase: 'confirm', error: error || {} });
+        } finally {
+            updatePending.current = false;
+        }
+    };
   return (
     <div
       className={`app-container ${language}`}
@@ -898,7 +917,7 @@ function App() {
                     </button>
                 )}
             </div>
-            <TabBar tabs={translatedTabs} activeTab={activeTab} onTabChange={handleTabChange}
+            <TabBar tabs={translatedTabs} activeTab={activeTab} onTabChange={openWorkspaceTab}
                 onTabDrop={handleTabDrop} disabled={dropInteractionBlocked}
                 releaseNotice={releaseUpdates.unread[0]} t={t}
                 epubActive={activeTab === 'tools' && activeTool === 'epub-editor'}
@@ -921,31 +940,44 @@ function App() {
                     <UiIcon name="Keyboard" />
                 </button>
                 <button className="ui-icon-button top-btn-settings" data-tooltip={t('settings_btn')}
-                    aria-label={t('settings_btn')} disabled={isAppLocked || isLanguageSaving} onClick={handleSettings}>
+                    aria-label={t('settings_btn')} aria-haspopup="dialog" aria-expanded={showSettings}
+                    disabled={isAppLocked || isLanguageSaving} onClick={handleSettings}>
                     <UiIcon name="Settings" />
                 </button>
             </div>
         </header>
         {(JOB_TABS.includes(activeTab) || activeToolbarState.fileActionsEnabled) && (
-            <div className="workspace-toolbar" role="group" aria-label={t('workspace.actions')} inert={backgroundInert}>
+            <div className="workspace-toolbar" data-queue={activeTab} role="group" aria-label={t('workspace.actions')} inert={backgroundInert}>
+                {activeTab === 'tools' && <div className="workspace-tool-title" ref={setToolHeading} />}
+                {JOB_TABS.includes(activeTab) && (
+                    <h1 className="workspace-queue-title">
+                        <UiIcon name={TAB_ICONS[activeTab]} size={22} />
+                        {translatedTabs.find(tab => tab.id === activeTab)?.label}
+                        <span className="queue-count">{t(activeTab === 'organizer' ? 'workspace.numGroups' : 'workspace.numFiles',
+                            [(activeToolbarState.groupCount ?? activeToolbarState.totalCount ?? 0).toLocaleString(language)])}</span>
+                    </h1>
+                )}
                 <button className="ui-button" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-folder')}>
                     <UiIcon name="FolderPlus" />{t('add_folder')}
                 </button>
                 <button className="ui-button" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-file')}>
                     <UiIcon name="FilePlus2" />{t('add_file')}
                 </button>
-                <button className="ui-button is-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0} onClick={() => dispatchAppAction('remove-selected')}>
-                    <UiIcon name="Minus" />{t('remove_sel')}
+                <button className="ui-button" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems}
+                    onClick={() => dispatchAppAction('toggle-all')} title={t('toggle_all')}>
+                    <UiIcon name={activeToolbarState.allChecked ? 'SquareCheck' : 'Square'} />
+                    {t(activeToolbarState.hasItems && activeToolbarState.allChecked ? 'workspace.uncheckAll' : 'workspace.checkAll')}
+                </button>
+                <button className="ui-button is-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0}
+                    data-tooltip={t('workspace.removeNote')} onClick={() => dispatchAppAction('remove-selected')}>
+                    <UiIcon name="Trash2" />{t('workspace.checkRemove')}
                 </button>
                 <button className="ui-button is-danger" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('clear-all')}>
-                    <UiIcon name="FolderX" />{t('clear_all')}
-                </button>
-                <button className="ui-button" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('toggle-all')}>
-                    <UiIcon name={activeToolbarState.allChecked ? 'SquareCheck' : 'Square'} />{t('toggle_all')}
+                    <UiIcon name="X" />{t('clear_all')}
                 </button>
             </div>
         )}
-      <div className="app-content" ref={fileDropAreaRef} inert={menu || showSettings ? '' : undefined}>
+      <div className="app-content" ref={fileDropAreaRef} inert={menu || showSettings || updateRequest ? '' : undefined}>
         <div className={`app-tab-panel ${activeTab === 'folder' && isWorking ? 'is-working' : ''}`} hidden={activeTab !== 'folder'}>
           {loadedTabs.has('folder') && (
             <React.Suspense fallback={<TabLoading t={t} />}>
@@ -977,14 +1009,16 @@ function App() {
         <div className={`app-tab-panel ${activeTab === 'tools' && isWorking ? 'is-working' : ''}`} hidden={activeTab !== 'tools'}>
           {loadedTabs.has('tools') && (
             <React.Suspense fallback={<TabLoading t={t} />}>
-              <MemoToolsTab config={config} saveConfig={setConfig} t={t} onOpenTab={handleTabChange} showToast={showToast} onToolChange={setActiveTool} />
+              <ToolHeadingHost.Provider value={toolHeading}>
+                  <MemoToolsTab config={config} saveConfig={setConfig} t={t} onOpenTab={handleTabChange} showToast={showToast} onToolChange={setActiveTool} />
+              </ToolHeadingHost.Provider>
             </React.Suspense>
           )}
         </div>
         <div className="app-tab-panel" hidden={activeTab !== 'sharing'}>
           {loadedTabs.has('sharing') && (
             <React.Suspense fallback={<TabLoading t={t} />}>
-                <MemoSharingTab config={config} saveConfig={setConfig} t={t} showToast={showToast} attentionRequest={readiveConnectionAttention} isActive={activeTab === 'sharing'} />
+                <MemoSharingTab config={config} saveConfig={setConfig} reloadConfig={reloadConfig} t={t} showToast={showToast} attentionRequest={readiveConnectionAttention} isActive={activeTab === 'sharing'} />
             </React.Suspense>
           )}
         </div>
@@ -993,6 +1027,9 @@ function App() {
             <React.Suspense fallback={<TabLoading t={t} />}>
               <MemoReleaseTab t={t} isActive={activeTab === 'releases'} releases={releaseUpdates.releases}
                   loading={releaseUpdates.loading} loadError={releaseUpdates.error} unread={releaseUpdates.unread}
+                  refreshing={releaseUpdates.refreshing} onRefresh={releaseUpdates.refreshNow}
+                  appVersion={appVersion} updateInfo={updateInfo} onVersionClick={handleVersionClick}
+                  blocked={dropInteractionBlocked} onChoose={chooseCommand} showToast={showToast}
                   onViewed={releaseUpdates.markViewed} />
             </React.Suspense>
           )}
@@ -1016,7 +1053,27 @@ function App() {
             </WorkspaceLock>
         )}
 
-      <div className="app-bottom-bar" inert={menu || showSettings ? '' : undefined}>
+        {showRunButton && (
+            <div className="archive-run-bar" inert={backgroundInert}>
+                <div className="archive-totals" role="status">
+                    <strong>{t('workspace.checkedItems', [activeToolbarState.checkedCount.toLocaleString(language)])}</strong>
+                    <span>{t(activeTab === 'organizer' ? 'workspace.numEntries' : 'workspace.numPages',
+                        [(activeToolbarState.outputCount || 0).toLocaleString(language)])}</span>
+                    <span>{formatQueueSize(activeToolbarState.sizeMb)}</span>
+                    {activeToolbarState.marked > 0 && <b>{t('workspace.numMarked', [activeToolbarState.marked])}</b>}
+                </div>
+                <div className="archive-run-note" tabIndex={0} data-tooltip={t('workspace.sourceReplacement') + ' ' + t('workspace.skipNote')}>
+                    <UiIcon name="Info" size={14} />
+                    <span>{t(config?.backup_on ? 'workspace.keptBackup' : 'workspace.noBackup')}</span>
+                    <span>{t('workspace.queueReset', [t(activeTab === 'organizer' ? 'workspace.resetOrganizer' : 'workspace.resetRenamer')])}</span>
+                </div>
+                <button className="app-run-button" disabled={!activeStatus.canRun}
+                    onClick={() => dispatchAppAction('run-current')}>
+                    <UiIcon name="Play" />{t('run_btn')}
+                </button>
+            </div>
+        )}
+      <div className="app-bottom-bar" inert={menu || showSettings || updateRequest ? '' : undefined}>
         <div className="app-status-area">
           {runningServers.length > 0 && (
             <>
@@ -1066,12 +1123,12 @@ function App() {
                 className="top-btn"
                 data-tooltip={t('btn_issue') + ' · Discord'}
                 aria-label={t('btn_issue')}
-                onClick={() => window.electronAPI?.openExternal?.(DISCORD_URL)}
+                onClick={() => openSupportLink('issue')}
               >
                 <FaIcon name="discord" />
                 <span>{t('btn_issue')}</span>
               </button>
-              <button className="top-btn" aria-label={t('btn_manual')} data-tooltip={t('btn_manual')} onClick={() => window.electronAPI?.openExternal?.(MANUAL_URL)}><UiIcon name="BookOpen" size={15} /><span>{t('btn_manual')}</span></button>
+              <button className="top-btn" aria-label={t('btn_manual')} data-tooltip={t('btn_manual')} onClick={() => openSupportLink('manual')}><UiIcon name="BookOpen" size={15} /><span>{t('btn_manual')}</span></button>
                 <label
                     className="top-btn top-btn-icon top-language-switcher"
                     title={`${t('lang_lbl')} ${LANGUAGE_NAMES[language]}`}
@@ -1092,16 +1149,6 @@ function App() {
                 </label>
             {menu !== 'help' && <AppSupportActions t={t} showToast={showToast} />}
         </div>
-        {showRunButton && (
-          <button
-            className="app-run-button"
-            disabled={!activeStatus.canRun}
-            onClick={() => dispatchAppAction('run-current')}
-          >
-            <FaIcon name="rocket" size={16} />
-            {t('run_btn')}
-          </button>
-        )}
         {audioMiniPlayerState && (
           <AudiobookMiniPlayer
             state={audioMiniPlayerState}
@@ -1114,7 +1161,8 @@ function App() {
         {dragSnapshot?.count > 0 && !dropInteractionBlocked && (
             <TaskDropFan snapshot={dragSnapshot} tabs={translatedTabs} onDrop={handleTabDrop} onClose={endFileDrag} t={t} />
         )}
-      {menu && !isAppLocked && !showSettings && (
+        {updateRequest && <UpdateDialog request={updateRequest} t={t} onAnswer={answerUpdate} />}
+      {menu && !isAppLocked && !showSettings && !updateRequest && (
           <WorkspaceMenu key={menu} kind={menu} t={t} showToast={showToast} onChoose={chooseCommand} onClose={() => setMenu(null)} />
       )}
       {showSettings && (

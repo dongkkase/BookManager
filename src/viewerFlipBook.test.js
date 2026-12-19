@@ -546,5 +546,5 @@ test('두장보기 Home과 End 이동은 진행 중인 애니메이션을 끝내
     assert.doesNotMatch(viewerSource, /flipBookRef\.current\?\.flip\?\.\(currentBookIndex\)/);
     assert.match(viewerSource, /event\.key === 'Home'[\s\S]*?goBoundaryPage\(-1\)/);
     assert.match(viewerSource, /event\.key === 'End'[\s\S]*?goBoundaryPage\(1\)/);
-    assert.match(viewerSource, /const goBoundaryPage = useCallback\(delta => \{\s*if \(deferEpubJump\('boundary', delta\)\) return;\s*cancelMotion\(\);\s*setAbsolutePageJumpSequence\(current => current \+ 1\);\s*goNavigationPage\(delta < 0 \? 0 : Math\.max\(0, pageCount - 1\)\)/);
+    assert.match(viewerSource, /const goBoundaryPage = useCallback\(delta => \{\s*if \(deferEpubJump\('boundary', delta\)\) return;\s*cancelMotion\(\);\s*setAbsolutePageJumpSequence\(current => current \+ 1\);\s*goNavigationPage\(delta < 0 \? 0 : Math\.max\(0, pageCount - 1\), \{ alignEnd: delta > 0 \}\)/);
 });

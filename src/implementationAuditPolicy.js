@@ -82,7 +82,17 @@ export const IMPLEMENTATION_AUDIT_TARGETS = Object.freeze([
     {
         file: 'src/tabs/SharingTab.jsx',
         scope: 'OPDS/Web/WebDAV UI',
-        fragments: ['SharingTab', 'opds', 'web', 'webdav', 'startServer', 'stopServer'],
+        fragments: ['SharingTab', 'sharingProtocols', 'useSharingServers', 'webdav', 'ReadiveConnectionPanel'],
+    },
+    {
+        file: 'src/sharingWorkspace.js',
+        scope: '공유 경로와 기본 포트',
+        fragments: ['sharingProtocols', 'opds', 'web', 'webdav', 'connectionUrl'],
+    },
+    {
+        file: 'src/hooks/useSharingServers.js',
+        scope: '프로토콜별 실행과 중지',
+        fragments: ['useSharingServers', 'getServerStatus', 'startServer', 'stopServer', 'changeAddress'],
     },
     {
         file: 'src/tabs/ReleaseTab.jsx',

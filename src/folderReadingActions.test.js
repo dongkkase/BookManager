@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { updateReadingSelection } from './readingListBatches.js';
 import { applyReadingActionStates, resolveReadingActionPaths } from './folderReadingActions.js';
 import { readViewerFileStatus } from './viewerStatusState.js';
 import { resolveReadiveResumePage } from './readiveViewerResume.js';
@@ -146,6 +147,7 @@ test('실제 폴더 액션은 중복 실행을 막고 저장·화면 갱신 및 
     const context = {
         useCallback: callback => callback,
         readingActionBusyRef: ref,
+        updateReadingSelection,
         readingLibraryPathsRef: { current: ['/books'] },
         resolveReadingActionPaths,
         selectedEntryObjects: [{ path: filePath }],

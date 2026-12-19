@@ -1,6 +1,18 @@
 import { getCurrentLanguage } from '../../../utils/i18n';
 
 const messages = {
+    continueEditing: ['편집 계속하기', 'Continue editing', '編集を続ける'],
+    recentManuscript: ['작업 중인 책', 'Last manuscript', '編集中の本'],
+    newProject: ['새 프로젝트', 'New project', '新規プロジェクト'],
+    importAndOpen: ['가져오기 및 열기', 'Import and open', '読み込みと開く'],
+    openProjectHint: ['저장한 .bmepub 프로젝트를 이어서 편집합니다.', 'Continue a saved .bmepub project.', '保存した .bmepub プロジェクトの編集を続けます。'],
+    assetPreview: ['자료 미리보기', 'Preview asset', '素材のプレビュー'],
+    useAsset: ['본문에 삽입', 'Insert in chapter', '本文に挿入'],
+    useFont: ['책에 적용', 'Apply to book', '本に適用'],
+    sourceCompare: ['나란히 보기', 'Side by side', '並べて表示'],
+    sourceOnly: ['코드만 보기', 'Code only', 'コードのみ'],
+    panelLinks: ['프로젝트 패널', 'Project panels', 'プロジェクトパネル'],
+    projectOverview: ['출력 구성', 'Export details', '出力内容'],
     removeBlankLines: ['빈 줄 삭제', 'Remove blank lines', '空行を削除'],
     blankLinesHint: ['빈 문단과 공백·탭만 있는 줄을 정리합니다. 문장이 있는 줄의 줄바꿈과 글자 서식은 유지합니다.', 'Remove empty paragraphs and lines containing only spaces or tabs. Keep line breaks between non-empty lines and text formatting.', '空の段落と空白・タブのみの行を整理します。本文のある行の改行と文字の書式は保持します。'],
     blankLinesScope: ['적용 범위', 'Scope', '適用範囲'],

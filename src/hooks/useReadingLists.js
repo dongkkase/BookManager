@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeFolderFileCacheUpdate } from './useFolderScan.js';
+import { readingListRequest } from '../readingListBatches.js';
 import { prepareAuthorCatalog } from '../authorCatalog.js';
 
 const EMPTY_FILES = [];
@@ -205,7 +206,7 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
         };
     }, [invalidateCatalog, invalidateInactiveLists, refreshCatalog, refreshOverview]);
     const mutate = useCallback(async request => {
-        const result = await window.electronAPI?.readingLists?.(request);
+        const result = await readingListRequest(window.electronAPI, request);
         if (!result?.success) {
             const key = ['duplicate_name', 'invalid_name', 'list_not_found'].includes(result?.error) ? result.error : 'save_failed';
             throw new Error(t(`reading_lists.${key}`));
@@ -223,7 +224,7 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             setOverview(current => current.previewRevision !== previewRevision ? current : ({
                 ...current,
                 collections: current.collections.map(collection => collection.collectionId === file.collectionId
-                    ? { ...collection, cover: file.cover, thumb_path: file.thumb_path, cover_file_path: file.cover_file_path }
+                    ? { ...collection, cover: file.cover, folder_covers: file.folder_covers, thumb_path: file.thumb_path, cover_file_path: file.cover_file_path }
                     : collection),
             }));
             return;
@@ -260,6 +261,8 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
         overviewError,
         overviewLoading,
         overviewLoaded: overview.previewRevision > 0,
+        listLoaded: listId === 'collections' ? overview.previewRevision > 0
+            : visibleSnapshot?.id === listId && (localFiles !== null || visibleSnapshot.libraryScopeKey === libraryScopeKey),
         refresh,
         refreshOverview,
         mutate,

@@ -1,0 +1,421 @@
+/* Reader chrome follows the app. Paper, highlights and the surrounding canvas keep their own palette. */
+.viewer-app :is(.viewer-toolbar, .viewer-position, .viewer-navigation-panel, .viewer-settings-panel, .viewer-modal, .viewer-selection-toolbar, .viewer-slide-nav) {
+    color: var(--ui-ink);
+    letter-spacing: -0.015em;
+    font-variant-numeric: tabular-nums;
+}
+
+.viewer-toolbar {
+    align-items: center;
+    min-height: 50px;
+    padding: 7px 14px;
+    background: var(--ui-bg);
+    border-color: var(--ui-line);
+}
+
+.viewer-toolbar .viewer-title {
+    align-items: center;
+    gap: 12px;
+}
+
+.viewer-title span {
+    font-size: var(--font-md);
+    font-weight: 700;
+}
+
+.viewer-title small {
+    color: var(--ui-muted);
+    white-space: nowrap;
+}
+
+.viewer-toolbar .viewer-tool-cluster {
+    gap: 1px;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.viewer-toolbar .viewer-tool-cluster:has(> .viewer-tool-button ~ .viewer-tool-button),
+.viewer-toolbar .viewer-tool-cluster:has(> .viewer-zoom-control) {
+    border-color: var(--ui-line);
+    padding: 2px;
+    border-radius: 9px;
+}
+
+.viewer-toolbar .viewer-tool-cluster .viewer-tool-button {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--ui-muted);
+    font-weight: 600;
+}
+
+.viewer-toolbar .viewer-tool-cluster .viewer-tool-button:hover:not(:disabled) {
+    color: var(--ui-ink);
+    background: var(--ui-hover);
+}
+
+.viewer-toolbar .viewer-tool-cluster .viewer-tool-button.is-active,
+.viewer-toolbar .viewer-tool-cluster .viewer-tool-button.is-active:hover:not(:disabled) {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+}
+
+.viewer-toolbar .viewer-tool-button.viewer-toolbar-toggle {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+}
+
+[data-app-mode="light"] :is(img.viewer-tool-icon-image, .viewer-tts-action-icon, .viewer-dropdown-icon-image) {
+    filter: brightness(0) opacity(0.72);
+}
+
+.viewer-tool-button .viewer-tool-icon-image.viewer-icon-mask {
+    flex: 0 0 auto;
+    background-color: currentColor;
+    filter: none;
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-size: contain;
+}
+
+.viewer-app :is(button, input, select):focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 1px;
+}
+
+.viewer-app .viewer-initial-render-loading-indicator {
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    border-radius: 14px;
+    line-height: 1.5;
+    box-shadow: var(--ui-floating);
+}
+
+.viewer-app .viewer-position {
+    z-index: 23;
+    flex: 0 0 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 64px;
+    border-top: 1px solid var(--ui-line);
+    background: var(--ui-bg);
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    white-space: nowrap;
+    user-select: none;
+}
+
+.viewer-position input[type="text"] {
+    width: 7ch;
+    height: 26px;
+    padding: 0 5px;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    text-align: center;
+    color: var(--ui-ink);
+    background: var(--ui-panel);
+    font: inherit;
+    font-weight: 600;
+}
+
+.viewer-position input[type="range"] {
+    max-width: 930px;
+    flex: 1 1 auto;
+    min-width: 36px;
+    margin: 0 10px;
+    height: 24px;
+    accent-color: var(--ui-accent);
+    touch-action: none;
+    cursor: pointer;
+}
+
+.viewer-position input:disabled {
+    cursor: default;
+}
+
+.viewer-position strong {
+    min-width: 5ch;
+    color: var(--ui-accent);
+}
+
+.viewer-app:has(.viewer-position) .viewer-slide-nav {
+    bottom: 42px;
+    z-index: 24;
+}
+
+.viewer-app .viewer-slide-nav.is-open {
+    background: var(--ui-panel);
+    border-top-color: var(--ui-line);
+    box-shadow: var(--ui-shadow);
+}
+
+.viewer-app:has(.viewer-position) .viewer-slide-toggle {
+    inset: auto 14px -37px auto;
+    transform: none;
+    border-radius: 8px;
+    height: 32px;
+    width: 38px;
+    opacity: 1;
+    border-color: transparent;
+    color: var(--ui-muted);
+    background: var(--ui-soft);
+    box-shadow: none;
+}
+
+.viewer-app:has(.viewer-position) .viewer-slide-toggle:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+}
+
+.viewer-app .viewer-slide-thumb,
+.viewer-app .viewer-slide-buttons .viewer-tool-button {
+    background: var(--ui-bg);
+    border-color: var(--ui-line);
+    color: var(--ui-ink);
+    box-shadow: var(--ui-shadow);
+}
+
+.viewer-app .viewer-slide-thumb:is(:hover, .is-active, :focus-visible),
+.viewer-app .viewer-slide-buttons .viewer-tool-button:hover:not(:disabled) {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    box-shadow: 0 0 0 1px var(--ui-accent);
+}
+
+.viewer-app .viewer-navigation-panel {
+    width: min(340px, 94vw);
+}
+
+.viewer-navigation-header {
+    padding: 20px 48px 18px 18px;
+    gap: 16px;
+}
+
+.viewer-navigation-thumb {
+    background: var(--ui-soft);
+    border-color: var(--ui-line);
+    border-radius: 6px;
+    box-shadow: var(--ui-shadow);
+}
+
+.viewer-navigation-title {
+    font-size: var(--font-md);
+}
+
+.viewer-navigation-search input {
+    border-radius: 8px;
+    min-height: 32px;
+}
+
+.viewer-navigation-tabs {
+    margin: 12px 14px;
+    padding: 3px;
+    gap: 2px;
+    background: var(--ui-soft);
+    border: 0;
+    border-radius: 9px;
+}
+
+.viewer-navigation-tabs button:nth-child(n) {
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ui-muted);
+    font-weight: 600;
+}
+
+.viewer-navigation-tabs button:hover {
+    color: var(--ui-ink);
+}
+
+.viewer-navigation-tabs button.is-active {
+    color: var(--ui-accent);
+    background: var(--ui-card);
+    box-shadow: var(--ui-shadow);
+}
+
+.viewer-navigation-list {
+    padding: 0 14px 14px;
+}
+
+.viewer-navigation-list-item {
+    min-height: 40px;
+    border-radius: 8px;
+}
+
+.viewer-navigation-list-item span {
+    font-size: var(--font-base);
+}
+
+.viewer-navigation-list-item.is-active {
+    font-weight: 650;
+    box-shadow: none;
+}
+
+.viewer-navigation-list-item.is-active small {
+    color: inherit;
+}
+
+.viewer-navigation-list-item.is-search-result,
+.viewer-navigation-list-row {
+    margin-bottom: 6px;
+    border: 1px solid var(--ui-line);
+    border-radius: 9px;
+    padding: 8px;
+}
+
+.viewer-navigation-list-item.is-search-result mark {
+    font-weight: 700;
+}
+
+.viewer-app :is(.viewer-settings-panel, .viewer-navigation-panel) {
+    background: var(--ui-bg);
+    box-shadow: var(--ui-floating);
+}
+
+.viewer-settings-header {
+    background: var(--ui-bg);
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.viewer-settings-header h2,
+.viewer-modal-header h2 {
+    font-size: var(--font-xl);
+    font-weight: 720;
+}
+
+.viewer-app :is(.viewer-settings-header button, .viewer-navigation-close, .viewer-modal-header button) {
+    border: 0;
+    border-radius: 8px;
+    background: var(--ui-soft);
+    color: var(--ui-muted);
+    box-shadow: none;
+}
+
+.viewer-app :is(.viewer-settings-header button, .viewer-navigation-close, .viewer-modal-header button):hover {
+    background: var(--ui-hover);
+    color: var(--ui-ink);
+}
+
+.viewer-app :is(.viewer-settings-section h3, .viewer-reader-settings-group legend, .viewer-range-setting strong) {
+    color: var(--ui-accent);
+    font-weight: 650;
+}
+
+.viewer-app :is(.viewer-settings-reset, .viewer-dropdown-button, .viewer-theme-swatches button, .viewer-background-mode, .viewer-segmented-buttons) {
+    border-radius: 8px;
+}
+
+.viewer-app :is(.viewer-modal, .viewer-bookmark-menu, .viewer-selection-toolbar) {
+    border-radius: 14px;
+    box-shadow: var(--ui-floating);
+}
+
+.viewer-bookmark-menu {
+    width: min(318px, 88vw);
+    max-height: min(420px, 68vh);
+    padding: 10px;
+}
+
+.viewer-bookmark-menu button {
+    min-height: 32px;
+    border: 0;
+    border-radius: 7px;
+}
+
+.viewer-bookmark-menu > button:first-child {
+    font-weight: 650;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+}
+
+.viewer-bookmark-list button {
+    padding: 10px;
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-line);
+    color: var(--ui-ink);
+    line-height: 1.55;
+}
+
+.viewer-bookmark-menu button:hover {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+}
+
+.viewer-modal-backdrop {
+    background: var(--ui-scrim);
+    backdrop-filter: blur(5px);
+}
+
+.viewer-modal-header {
+    padding: 20px 22px 0;
+}
+
+.viewer-help-row-title {
+    color: var(--ui-accent);
+}
+
+@media (min-width: 1120px) {
+    .viewer-toolbar {
+        flex-wrap: nowrap;
+    }
+
+    .viewer-toolbar .viewer-title {
+        flex: 1 1 180px;
+    }
+
+    .viewer-toolbar .viewer-tool-group {
+        flex: 0 0 auto;
+    }
+}
+
+@media (max-width: 1119px) {
+    .viewer-toolbar .viewer-tool-group {
+        justify-content: center;
+        gap: 5px;
+    }
+
+    .viewer-toolbar .viewer-title small {
+        display: block;
+    }
+
+    .viewer-toolbar .viewer-tool-cluster {
+        gap: 0;
+    }
+}
+
+@media (max-width: 720px) {
+    .viewer-app .viewer-position {
+        padding: 0 60px 0 10px;
+        gap: 6px;
+    }
+}
+
+/* The viewport observer recalculates paper geometry only once per panel change. */
+@media (min-width: 1240px) {
+    .viewer-app:has(> .viewer-position) {
+        --reader-start: 0px;
+        --reader-end: 0px;
+    }
+
+    .viewer-app:has(> .viewer-position):has(> .viewer-navigation-panel.is-open) {
+        --reader-start: 340px;
+    }
+
+    .viewer-app:has(> .viewer-position):has(> .viewer-settings-panel.is-open) {
+        --reader-end: 340px;
+    }
+
+    .viewer-app:has(> .viewer-position) > :is(.viewer-content, .viewer-position, .viewer-slide-nav) {
+        margin-inline: var(--reader-start) var(--reader-end);
+    }
+}
+
+.viewer-app :is(.viewer-settings-panel, .viewer-navigation-panel)[aria-hidden="true"] {
+    box-shadow: none;
+}

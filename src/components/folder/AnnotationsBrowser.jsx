@@ -277,6 +277,27 @@ export default function AnnotationsBrowser({ catalog = EMPTY_CATALOG, onRefresh,
             <button type="button" onClick={onRefresh}>{labels.retry}</button>
         </div>}
         <div className="annotations-layout" ref={scrollRef}>
+            <section className="annotation-timeline">
+                <div>
+                    <h3>{labels.months}</h3>
+                    <small>{shortMonthFormatter.format(summary.months[0].timestamp)} – {shortMonthFormatter.format(summary.months[11].timestamp)}</small>
+                </div>
+                <div className="annotations-chart" role="group" aria-label={labels.filteredMonth}>
+                    {summary.months.map(month => {
+                        const label = `${monthFormatter.format(month.timestamp)} · ${number(month.count)}${labels.marks}`;
+                        return (
+                            <button type="button" className={`annotations-chart-column${monthKey === month.key ? ' is-active' : ''}`}
+                                key={month.key} title={label} aria-label={label}
+                                aria-pressed={monthKey === month.key} disabled={!month.count}
+                                onClick={() => setMonthKey(current => current === month.key ? '' : month.key)}>
+                                <span style={{ height: month.count ? `${Math.max(5, month.count / maxMonth * 100)}%` : '2px' }}
+                                    className={month.count ? 'has-marks' : ''} />
+                                <small>{new Date(month.timestamp).getMonth() + 1}</small>
+                            </button>
+                        );
+                    })}
+                </div>
+            </section>
             <main className="annotations-feed">
                 {(color || selectedBook || style || selectedMonth) && <div className="annotations-active-filters">
                     {color && <button type="button" onClick={() => setColor('')} aria-label={`${labels.filteredColor}: ${labels[color]} · ${labels.reset}`}>
@@ -321,15 +342,6 @@ export default function AnnotationsBrowser({ catalog = EMPTY_CATALOG, onRefresh,
                     <section className="annotations-summary-total">
                         <span>{labels.library}</span>
                         <div><strong>{number(summary.total)}</strong><span>{labels.marks.trim()}</span><i /><strong>{number(summary.bookCount)}</strong><span>{labels.books.trim()}</span></div>
-                    </section>
-                    <section className="annotations-summary-section">
-                        <h3>{labels.months}</h3>
-                        <div className="annotations-chart" role="group" aria-label={labels.filteredMonth}>
-                            {summary.months.map(month => <button type="button" className={`annotations-chart-column${monthKey === month.key ? ' is-active' : ''}`} key={month.key} title={`${monthFormatter.format(month.timestamp)} · ${number(month.count)}${labels.marks}`} aria-label={`${monthFormatter.format(month.timestamp)} · ${number(month.count)}${labels.marks}`} aria-pressed={monthKey === month.key} disabled={!month.count} onClick={() => setMonthKey(current => current === month.key ? '' : month.key)}>
-                                <span style={{ height: month.count ? `${Math.max(5, month.count / maxMonth * 100)}%` : '2px' }} className={month.count ? 'has-marks' : ''} />
-                            </button>)}
-                        </div>
-                        <div className="annotations-chart-labels"><span>{shortMonthFormatter.format(summary.months[0].timestamp)}</span><span>{shortMonthFormatter.format(summary.months[11].timestamp)}</span></div>
                     </section>
                     <section className="annotations-summary-section">
                         <h3>{labels.colors}</h3>

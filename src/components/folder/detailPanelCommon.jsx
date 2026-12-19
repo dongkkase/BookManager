@@ -302,3 +302,24 @@ export function DetailLine({ icon, label, value, plain = false, inline = false }
         </div>
     );
 }
+
+export function DuplicateDetails({ rows, t }) {
+    if (!rows.length) return null;
+    return (
+        <section className="detail-duplicates">
+            <h4>{t('dup_match_found', [rows.length])}</h4>
+            {rows.map(item => (
+                <div key={`${item.path}-${item.name}`}>
+                    <span>{item.ratio}%</span>
+                    <strong>
+                        {item.name}
+                        {item.size != null && <small title={`${item.size.toLocaleString()} B`}>
+                            {item.size === 0 ? '0 B' : formatSize(item.size)}
+                        </small>}
+                    </strong>
+                    <code>{item.path}</code>
+                </div>
+            ))}
+        </section>
+    );
+}

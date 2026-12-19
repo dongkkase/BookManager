@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { dropdownVerticalPlacement } from '../../interactionPolicy';
+import { UiIcon } from '../UiIcon.jsx';
 import { FaIcon } from '../FaIcon';
 import MenuSurface from '../MenuSurface';
 
@@ -23,6 +24,8 @@ function focusMenuItem(menu, item) {
 export function ToolbarDropdown({
     buttonClassName = '',
     buttonLabel,
+    icon,
+    displayLabel,
     children,
     open,
     setOpen,
@@ -185,8 +188,9 @@ export function ToolbarDropdown({
                 onClick={() => updateOpen(!isOpen)}
                 onKeyDown={handleTriggerKeyDown}
             >
-                <span className="toolbar-dropdown-label">{label}</span>
-                <FaIcon name="caret-down" size={9} />
+                {icon && <UiIcon name={icon} size={15} />}
+                <span className="toolbar-dropdown-label">{displayLabel || label}</span>
+                {icon ? <UiIcon name="ChevronDown" size={12} /> : <FaIcon name="caret-down" size={9} />}
             </button>
             {typeof document !== 'undefined' && createPortal(
                 <MenuSurface

@@ -1,5 +1,7 @@
-import React, { useMemo, forwardRef, useRef, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, forwardRef, useRef, useState, useEffect } from 'react';
 import { FaIcon } from '../FaIcon';
+import { collectionContents } from '../../folderBrowseState';
+import { FileGroupToggle } from './FolderBrowseControls.jsx';
 import { normalizeColumnLayout } from '../../folderColumnLayout';
 import {
     buildVirtualTableRows,
@@ -7,12 +9,9 @@ import {
     normalizeViewScales,
     shouldVirtualizeFolderItems,
 } from '../../folderViewState';
-import { useRafRubberSelection } from '../../hooks/useRafRubberSelection';
+import { useFileMarquee } from '../../hooks/useFileMarquee';
 import { useFolderNavigationRestore } from '../../hooks/useFolderNavigationRestore';
-import {
-    applyImmediateSingleSelection,
-    isPlainPrimaryClick,
-} from '../../selectionVisualFeedback';
+import { FolderThumbnailLayers } from './FolderThumbnailLayers';
 import { CoverImage, coverImageKey } from './CoverImage';
 import { FolderEmptyState } from './FolderEmptyState';
 import {
@@ -55,6 +54,7 @@ const FileTableView = forwardRef(({
   dupFiles = [],
   onSort,
   onSelect,
+    onToggleGroup,
   onOpenFile,
   onDragSelect,
   onFileDragStart,
@@ -364,45 +364,16 @@ const FileTableView = forwardRef(({
         onOpenFile?.(file, event, index);
     };
 
-    const handleRowMouseDown = (file, event, index) => {
-        if (event.button !== 0 || !onSelect || !file.path) return;
-        if (isPlainPrimaryClick(event)) {
-            applyImmediateSingleSelection(ref?.current, event.currentTarget, '[data-file-path]');
-        }
-    };
-
     const handleRowMouseUp = (file, event, index) => {
         if (event.button !== 0 || !onSelect || !file.path) return;
         if (rubberSelectRef.current.moved) return;
         onSelect(file.path, event, index);
     };
 
-    const getRubberContainer = useCallback(() => ref?.current || null, [ref]);
-    const selectRubberPaths = useCallback(paths => onDragSelect?.(paths), [onDragSelect]);
-    const rubberSelection = useRafRubberSelection({
-        getContainer: getRubberContainer,
-        stateRef: rubberSelectRef,
-        itemSelector: '[data-file-path]',
-        itemPath: element => element.dataset.filePath,
-        selectionBoxRef,
-        onSelectPaths: selectRubberPaths,
+    const marquee = useFileMarquee({
+        stateRef: rubberSelectRef, selectionBoxRef, selectedFileLookup, onDragSelect,
+        containerRef: ref, rowHeight, tableRows,
     });
-
-    const startRubberSelection = (event) => {
-        if (event.button !== 0 || event.target.closest('thead')) return;
-        rubberSelection.begin();
-        rubberSelectRef.current = {
-            active: true,
-            moved: false,
-            startX: event.clientX,
-            startY: event.clientY,
-        };
-    };
-
-    const stopRubberSelection = () => {
-        rubberSelection.commit();
-        rubberSelectRef.current.active = false;
-    };
 
   const renderHeaderLabel = column => {
     const icon = HEADER_ICON_BY_COLUMN[column.key];
@@ -419,20 +390,28 @@ const FileTableView = forwardRef(({
             column.key === 'name' ? 'file-name-cell' : '',
         ].filter(Boolean).join(' ');
         if (column.key === 'cover') {
+            const cover = (
+                <CoverImage
+                    file={file}
+                    key={coverImageKey(file)}
+                    src={file.cover}
+                    alt={file.name || ''}
+                    className="table-cover-image"
+                    t={t}
+                    iconSize={file.isDirectory ? 24 : 14}
+                    isDirectory={file.isDirectory}
+                    showFolderBadge={false}
+                    showLoadingIndicator={visibleCoverPathSet.has(file.path)}
+                />
+            );
             return (
                 <td key={column.key} className="cover-cell">
-                    <CoverImage
-                        file={file}
-                        key={coverImageKey(file)}
-                        src={file.cover}
-                        alt={file.name || ''}
-                        className="table-cover-image"
-                        t={t}
-                        iconSize={file.isDirectory ? 24 : 14}
-                        isDirectory={file.isDirectory}
-                        showFolderBadge={false}
-                        showLoadingIndicator={visibleCoverPathSet.has(file.path)}
-                    />
+                    {file.isDirectory ? (
+                        <div className="table-cover-stack folder-item-cover-card">
+                            <FolderThumbnailLayers file={file} />
+                            {cover}
+                        </div>
+                    ) : cover}
                 </td>
             );
         }
@@ -448,7 +427,7 @@ const FileTableView = forwardRef(({
                 );
             }
             if (column.key === 'ext' || column.key === 'format') {
-                const value = t('folder_item_type');
+                const value = file.collectionId ? t('reading_lists.collections') : t('folder_item_type');
                 return <td key={column.key} className={className} title={value}><span className="file-table-format is-folder">{value}</span></td>;
             }
             if (dateColumnKeys.has(column.key)) {
@@ -456,11 +435,11 @@ const FileTableView = forwardRef(({
                 return <td key={column.key} className={className} title={value}>{value}</td>;
             }
             if (column.key === 'size') {
-                const value = formatSize(file.size);
+                const value = file.collectionId ? collectionContents(file, t) : formatSize(file.size);
                 return <td key={column.key} className={className} title={value}>{value}</td>;
             }
             if (column.key === 'folder_path' || column.key === 'path' || column.key === 'full_path') {
-                const value = file[column.key] ?? file.path ?? '';
+                const value = file.collectionId ? t('reading_lists.collections') : file[column.key] ?? file.path ?? '';
                 return <td key={column.key} className={className} title={String(value)}>{value}</td>;
             }
             return <td key={column.key} className={className} />;
@@ -548,14 +527,7 @@ const FileTableView = forwardRef(({
 	        }
 	        if (event.target === event.currentTarget) onClearSelection?.();
 	      }}
-	      onMouseDown={startRubberSelection}
-	      onMouseMove={rubberSelection.update}
-	      onMouseLeave={() => {
-	        stopRubberSelection();
-	      }}
-	      onMouseUp={() => {
-	        stopRubberSelection();
-	      }}
+            onMouseDown={marquee.begin}
 	    >
       <table className="file-table" style={{ width: `${Math.max(tableWidth, 1)}px`, '--folder-row-height': `${rowHeight}px`, '--folder-cover-size': `${coverSize}px` }}>
         <colgroup>
@@ -645,8 +617,7 @@ const FileTableView = forwardRef(({
                     return (
                       <tr key={row.key || `group-${virtualStartIndex + relativeIndex}`} className="group-header-row">
                         <td colSpan={columns.length}>
-                          <span className="group-folder-icon"><FaIcon name="folder" /></span>
-                          {t('group_header', [row.group.name, row.group.files.length])}
+                          <FileGroupToggle group={row.group} t={t} onToggle={onToggleGroup} />
                         </td>
                       </tr>
                     );
@@ -657,14 +628,13 @@ const FileTableView = forwardRef(({
                 <tr
                   key={file.path || fileIndex}
                   data-file-path={file.path}
-                  draggable={Boolean(file.full_path || file.path)}
+                  draggable={!file.collectionId && Boolean(file.full_path || file.path)}
                   className={`file-row ${fileIndex % 2 ? 'is-alternate' : ''} ${selectedFileLookup.has(file.path) ? 'selected' : ''} ${activeSelectedPath === file.path ? 'active-selection' : ''} ${file.dup_count > 0 ? 'has-duplicate' : ''}`}
                   aria-selected={selectedFileLookup.has(file.path)}
-                  onMouseDown={(event) => handleRowMouseDown(file, event, fileIndex)}
                   onMouseUp={(event) => handleRowMouseUp(file, event, fileIndex)}
                   onClick={(event) => handleRowClick(file, event, fileIndex)}
                   onDoubleClick={(event) => handleRowDoubleClick(file, event, fileIndex)}
-                  onDragStart={(event) => onFileDragStart?.(event, file)}
+                  onDragStart={(event) => marquee.drag(event, file, onFileDragStart)}
                   onContextMenu={(event) => onContextMenu?.(event, file, fileIndex)}
                 >
                   {columns.map(column => renderCell(file, column))}
@@ -682,8 +652,7 @@ const FileTableView = forwardRef(({
               {group.name && (
                 <tr className="group-header-row">
                   <td colSpan={columns.length}>
-                    <span className="group-folder-icon"><FaIcon name="folder" /></span>
-                    {t('group_header', [group.name, group.files.length])}
+                    <FileGroupToggle group={group} t={t} onToggle={onToggleGroup} />
                   </td>
                 </tr>
               )}
@@ -693,14 +662,13 @@ const FileTableView = forwardRef(({
 	                <tr
 	                  key={file.path || index}
 	                  data-file-path={file.path}
-                      draggable={Boolean(file.full_path || file.path)}
+                      draggable={!file.collectionId && Boolean(file.full_path || file.path)}
                       className={`file-row ${fileIndex % 2 ? 'is-alternate' : ''} ${selectedFileLookup.has(file.path) ? 'selected' : ''} ${activeSelectedPath === file.path ? 'active-selection' : ''} ${file.dup_count > 0 ? 'has-duplicate' : ''}`}
                       aria-selected={selectedFileLookup.has(file.path)}
-	                  onMouseDown={(event) => handleRowMouseDown(file, event, fileIndex)}
                       onMouseUp={(event) => handleRowMouseUp(file, event, fileIndex)}
 	                  onClick={(event) => handleRowClick(file, event, fileIndex)}
                       onDoubleClick={(event) => handleRowDoubleClick(file, event, fileIndex)}
-	                  onDragStart={(event) => onFileDragStart?.(event, file)}
+                      onDragStart={(event) => marquee.drag(event, file, onFileDragStart)}
 	                  onContextMenu={(event) => onContextMenu?.(event, file, fileIndex)}
 	                >
 	                  {columns.map(column => renderCell(file, column))}

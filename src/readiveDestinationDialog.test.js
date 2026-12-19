@@ -486,7 +486,7 @@ test('queued, receiving and completed transfers show the current progress withou
 function folderEntryFixture(getStatus) {
     const source = fs.readFileSync(new URL('./tabs/FolderTab.jsx', import.meta.url), 'utf8');
     const openSharingBody = source.match(/const openReadiveSharing = useCallback\(\(\) => \{([\s\S]*?)\n    \}, \[/)?.[1];
-    const actionBody = source.match(/const handleContextAction = useCallback\(async \(action\) => \{([\s\S]*?)\n  \}, \[/)?.[1];
+    const actionBody = source.match(/const handleContextAction = useCallback\(async \(action, menu = contextMenu\) => \{([\s\S]*?)\n  \}, \[/)?.[1];
     assert.ok(openSharingBody);
     assert.ok(actionBody);
     const calls = { paths: [], navigation: [], toasts: [] };
@@ -509,7 +509,7 @@ function folderEntryFixture(getStatus) {
         showToast: message => calls.toasts.push(message),
         t: key => key,
     });
-    const run = new Function(...Object.keys(scope), `return async action => {${actionBody}}`)(...Object.values(scope));
+    const run = new Function(...Object.keys(scope), `return async (action, menu = contextMenu) => {${actionBody}}`)(...Object.values(scope));
     return { calls, state, run, openSharing: scope.openReadiveSharing };
 }
 
@@ -573,7 +573,7 @@ test('sharing attention survives the first lazy mount and resets on manual or or
         setReadiveConnectionAttention: value => { scope.readiveConnectionAttention = value; },
         scheduleLastTabSave() {}, dispatchTabAction() {}, trackTelemetry() {}, source: 'menu',
         React: { createElement: hooks().react.createElement, Suspense: 'Suspense' },
-        MemoSharingTab: 'Sharing', TabLoading: 'Loading', config: {}, setConfig() {}, t: key => key, showToast() {},
+        MemoSharingTab: 'Sharing', TabLoading: 'Loading', config: {}, setConfig() {}, reloadConfig() {}, t: key => key, showToast() {},
     };
     const navigate = detail => new Function(...Object.keys(scope), 'event', navigateBody)(...Object.values(scope), { detail });
     const changeTab = tabId => new Function(...Object.keys(scope), 'tabId', tabChangeBody)(...Object.values(scope), tabId);

@@ -957,12 +957,50 @@ function epubCssRulesForElement(ruleIndex, tagName = '', className = '') {
         .map(index => ruleIndex.cssRules[index]);
 }
 
-function epubStyleForElement(tagName = '', attrs = {}, cssRules = [], ruleIndex = null) {
+// A hidden caption inside one kind of figure must not suppress every caption in the book.
+// Keep unsupported selectors in the original stylesheet instead of applying them globally.
+function matchesHiddenTextScope(selector, tagName, attrs, ancestors) {
+    const parts = selector.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/);
+    const matches = (part, name, attributes) => {
+        let allowed = true;
+        const simple = part.replace(/\[([\w:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/g,
+            (_, key, double, single, plain) => {
+                const expected = double ?? single ?? plain;
+                const attribute = key.toLowerCase();
+                if (!Object.hasOwn(attributes, attribute) || (expected !== undefined && attributes[attribute] !== expected)) allowed = false;
+                return '';
+            });
+        if (!allowed || /[\[\]:+~]/.test(simple)) return false;
+        const id = simple.match(/#([^.#]+)/)?.[1];
+        if (id && attributes.id !== id) return false;
+        return !simple || (id && simple === '#' + id) || selectorMatchesEpubElement(simple, name, attributes.class);
+    };
+    if (!matches(parts.pop(), tagName, attrs)) return false;
+    let index = ancestors.length - 1;
+    while (parts.length) {
+        const direct = parts.at(-1) === '>';
+        if (direct) parts.pop();
+        const parent = parts.pop();
+        if (!parent) return false;
+        while (index >= 0 && !matches(parent, ancestors[index].tagName, ancestors[index].attrs)) {
+            if (direct) return false;
+            index -= 1;
+        }
+        if (index < 0) return false;
+        index -= 1;
+    }
+    return true;
+}
+
+function epubStyleForElement(tagName = '', attrs = {}, cssRules = [], ruleIndex = null, ancestors = []) {
     const style = {};
     const className = sanitizeEpubClassName(attrs.class || '');
     const candidateRules = ruleIndex ? epubCssRulesForElement(ruleIndex, tagName, className) : cssRules;
     for (const rule of candidateRules) {
-        if (rule.selectors.some(selector => selectorMatchesEpubElement(selector, tagName, className))) {
+        const hidesText = epubStyleHidesText(rule.style);
+        if (rule.selectors.some(selector => hidesText
+            ? matchesHiddenTextScope(selector, tagName, attrs, ancestors)
+            : selectorMatchesEpubElement(selector, tagName, className))) {
             Object.assign(style, rule.style);
         }
     }
@@ -988,11 +1026,13 @@ function epubBodyHtmlFromDocument(html = '') {
     return bodyMatch?.[1] || source;
 }
 
-function normalizeEpubTextNode(value = '') {
+function normalizeEpubTextNode(value, previous) {
     const decoded = decodeEpubEntities(value);
     if (/\u00a0/.test(decoded) && !decoded.replace(/[\s\u00a0]+/g, '')) return '\u00a0';
     const text = decoded.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
-    return text.trim() ? text : '';
+    if (text.trim()) return text;
+    // Indentation between structural elements is not a child or a narration cue.
+    return previous && !EPUB_BLOCK_HTML_TAGS.has(previous.tagName) && !/[\r\n]/.test(value) ? ' ' : '';
 }
 
 function textFromEpubNodes(nodes = [], preserveEdges = false) {
@@ -1002,7 +1042,7 @@ function textFromEpubNodes(nodes = [], preserveEdges = false) {
         if (node.hiddenText) return '';
         if (node.tagName === 'br') return '\n';
         if (node.tagName === 'img') return '';
-        return textFromEpubNodes(node.children || [], preserveEdges || Boolean(node.audioRangeId) || Boolean(epubTtsAnnotation(node.attributes)));
+        return textFromEpubNodes(node.children || [], true);
     }).join('').replace(/[ \t\r\f\v]+/g, ' ').replace(/\n{3,}/g, '\n\n');
     if (/\u00a0/.test(text) && !text.replace(/[\s\u00a0]+/g, '')) return '\u00a0';
     return preserveEdges ? text : text.trim();
@@ -1051,13 +1091,14 @@ function parseSafeEpubHtmlNodes(fragment = '', entryName = '', session, entries 
     const root = { tagName: 'root', children: [] };
     const stack = [root];
     const cssRuleIndex = indexEpubCssRules(cssRules);
+    const ancestors = [];
     const tokenPattern = /<\/?[\p{L}_:][\p{L}\p{N}\p{M}_.:-]*(?:\s+[^<>]*)?\s*\/?>|[^<]+/gu;
 
     for (const match of stripEpubHtmlComments(fragment).matchAll(tokenPattern)) {
         const token = match[0];
         const currentParent = stack[stack.length - 1];
         if (!token.startsWith('<')) {
-            const text = normalizeEpubTextNode(token);
+            const text = normalizeEpubTextNode(token, currentParent.children.at(-1));
             if (text) currentParent.children.push({ type: 'text', text });
             continue;
         }
@@ -1070,6 +1111,7 @@ function parseSafeEpubHtmlNodes(fragment = '', entryName = '', session, entries 
             for (let index = stack.length - 1; index > 0; index -= 1) {
                 if ((stack[index].sourceTagName || stack[index].tagName) === sourceTagName) {
                     stack.length = index;
+                    ancestors.length = index - 1;
                     break;
                 }
             }
@@ -1098,7 +1140,7 @@ function parseSafeEpubHtmlNodes(fragment = '', entryName = '', session, entries 
         const style = epubStyleWithSizeAttributes(
             tagName,
             attrs,
-            epubStyleForElement(sourceTagName, attrs, cssRules, cssRuleIndex),
+            epubStyleForElement(sourceTagName, attrs, cssRules, cssRuleIndex, ancestors),
         );
         const className = sanitizeEpubClassName(attrs.class || '');
         const anchorId = sanitizeEpubIdentifier(attrs.id || attrs.name || '');
@@ -1153,6 +1195,7 @@ function parseSafeEpubHtmlNodes(fragment = '', entryName = '', session, entries 
         currentParent.children.push(node);
         if (!EPUB_VOID_HTML_TAGS.has(tagName) && !/\/\s*>$/.test(token)) {
             stack.push(node);
+            ancestors.push({ tagName: sourceTagName, attrs });
         }
     }
 

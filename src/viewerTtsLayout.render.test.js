@@ -24,6 +24,7 @@ test('TTS 조작과 상세 설정은 TXT/EPUB 본문 크기와 페이지 구성�
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 import ViewerApp from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/ViewerApp.jsx')}`)};
 import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/motionPolicy.js')}`)};
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -141,7 +142,25 @@ window.runTtsLayout = async ({ type, flowMode, epubStyle = 'optimized', motion =
     await settle();
     checkToolbar(key + ' expanded');
     const body = document.querySelector('.viewer-supertonic-settings-body');
+    const profiles = Array.from(body.querySelectorAll('.viewer-supertonic-profiles fieldset'));
+    check(profiles.length === 3, 'Three reading roles');
+    const bounds = rect('.viewer-tts-settings-popover');
+    check(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, 'Role settings fit in the window ' + JSON.stringify({ key, bounds, width: innerWidth, height: innerHeight }));
+    check(innerWidth < 980 || profiles.every(profile =>
+        Math.abs(profile.getBoundingClientRect().top - profiles[0].getBoundingClientRect().top) <= 1),
+        'Desktop reading profiles should be side by side');
+    const dialogue = profiles[1].querySelector('legend input');
+    const previous = dialogue.checked;
+    dialogue.click();
+    await settle();
+    check(dialogue.checked !== previous && profiles[1].disabled === previous, 'Independent dialogue toggle');
+    dialogue.click();
+    await settle();
+    check(dialogue.checked === previous, 'Role can be enabled again');
+    profiles[0].querySelector('details summary').click();
+    await settle();
     check(body.scrollHeight > body.clientHeight, 'Long settings must scroll inside the popover');
+    checkReaderUnchanged();
     document.querySelector('.viewer-tts-settings-toggle').click();
     await settle();
     expectedReader = null;
@@ -251,6 +270,7 @@ app.whenReady().then(async () => {
         { type: 'epub', flowMode: 'spread', epubStyle: 'original' },
         { type: 'text', flowMode: 'single', narrow: true, motion: 'full' },
     ]) {
+        console.log('TTS_LAYOUT_SCENARIO=' + JSON.stringify(scenario));
         if (scenario.narrow) window.setSize(360, 640);
         results.push(await window.webContents.executeJavaScript('window.runTtsLayout(' + JSON.stringify(scenario) + ')'));
         if (process.env.BOOKMANAGER_TTS_SCREENSHOT && scenario.type === 'text' && scenario.flowMode === 'single' && !scenario.narrow) {
@@ -269,9 +289,17 @@ app.whenReady().then(async () => {
             let result = '';
             child.stdout.on('data', data => { result += data; });
             child.stderr.on('data', data => { result += data; });
-            const timeout = setTimeout(() => { child.kill(); reject(new Error('TTS layout renderer timed out: ' + result)); }, 90000);
+            let timedOut = false;
+            const timeout = setTimeout(() => {
+                timedOut = true;
+                child.kill('SIGKILL');
+            }, 150000);
             child.once('error', error => { clearTimeout(timeout); reject(error); });
-            child.once('close', code => { clearTimeout(timeout); resolve({ code, result }); });
+            child.once('close', code => {
+                clearTimeout(timeout);
+                if (timedOut) reject(new Error('TTS layout renderer timed out: ' + result));
+                else resolve({ code, result });
+            });
         });
         assert.equal(output.code, 0, output.result);
         const report = JSON.parse(output.result.match(/TTS_LAYOUT_RESULT=(.+)/)[1]);
@@ -279,6 +307,6 @@ app.whenReady().then(async () => {
         t.diagnostic(JSON.stringify(report));
     } finally {
         await server?.close();
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
     }
 });

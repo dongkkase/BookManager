@@ -188,3 +188,11 @@ test('UNC 상위 폴더는 공유 폴더를 루트로 취급한다', () => {
     assert.equal(parentFolderPath('//server/share/Books'), '//server/share');
     assert.equal(parentFolderPath('//server/share/'), '');
 });
+
+test('선택 없이 위치만 복원할 때 전체 경로를 재분류하지 않는다', () => {
+    const files = [{ get path() { throw new Error('unexpected path read'); } }];
+    const result = resolveFolderLocation({ viewMode: 'tile', scrollTop: 700 }, files, { viewMode: 'tile' });
+    assert.equal(result.scrollTop, 700);
+    assert.equal(result.activePath, '');
+    assert.deepEqual(result.selectedPaths, []);
+});

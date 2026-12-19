@@ -143,7 +143,7 @@ function viewContext(options = {}) {
         'folderTagFacetScopeKey', 'searchSubmitToken', 'missingRefreshVersion',
         'recentReadingError', 'recentReadingLoaded', 'folderTagSelections', 'folderTagMatchMode',
         'folderTagResultScopeKey', 'showFolderTagSearchDialog', 'showContentIndexSearchHint',
-        'treeRefreshToken', 'isRefreshingTree',
+        'treeRefreshToken', 'isRefreshingTree', 'searchWarning',
     ]) context[`set${key[0].toUpperCase()}${key.slice(1)}`] = value => {
         state[key] = typeof value === 'function' ? value(state[key]) : value;
     };

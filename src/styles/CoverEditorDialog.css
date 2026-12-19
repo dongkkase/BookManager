@@ -16,9 +16,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     max-height: calc(100dvh - 48px);
     min-width: 0;
     overflow: hidden;
-    color: #e6e6e6;
-    background: #252525;
-    border: 1px solid #555;
+    color: var(--ui-ink);
+    background: var(--ui-card);
+    border: 1px solid var(--ui-edge);
     border-radius: 10px;
     box-shadow: 0 18px 60px #0008;
     outline: none;
@@ -37,7 +37,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-header {
     justify-content: space-between;
-    border-bottom: 1px solid #444;
+    border-bottom: 1px solid var(--ui-hover);
 }
 
 .cover-editor-header > div {
@@ -53,7 +53,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-header .cover-editor-help-button {
     min-width: 34px;
-    color: #a7d8f4;
+    color: var(--ui-accent);
     font-weight: 700;
 }
 
@@ -67,7 +67,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #aaa;
+    color: var(--ui-muted);
 }
 
 .cover-editor-body {
@@ -94,7 +94,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     align-items: center;
     gap: 8px;
     margin: 0 0 12px;
-    color: #e6e6e6;
+    color: var(--ui-ink);
     font-size: var(--font-sm);
     font-weight: 600;
 }
@@ -106,8 +106,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     width: 22px;
     height: 22px;
     flex: 0 0 22px;
-    color: #bcd9ec;
-    background: #2b404d;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
     border-radius: 50%;
     font-size: var(--font-xs);
     font-weight: 600;
@@ -136,7 +136,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: #aaa;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     font-weight: 400;
 }
@@ -151,9 +151,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     gap: 10px;
     min-width: 0;
     padding: 7px 10px;
-    color: #ccc;
-    background: #222;
-    border: 1px solid #3c3c3c;
+    color: var(--ui-muted);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-hover);
     border-radius: 5px;
     cursor: pointer;
     list-style: none;
@@ -164,7 +164,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-batch > summary:focus-visible {
-    outline: 2px solid #4db8ff;
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
@@ -173,7 +173,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex-shrink: 0;
     align-items: center;
     gap: 7px;
-    color: #e6e6e6;
+    color: var(--ui-ink);
     font-size: var(--font-xs);
     font-weight: 600;
 }
@@ -182,8 +182,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 1.4em;
     padding: 1px 5px;
     border-radius: 4px;
-    color: #bcd9ec;
-    background: #2c3b45;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
@@ -194,7 +194,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    color: #aaa;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
 }
 
@@ -206,7 +206,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-batch-chevron {
     flex-shrink: 0;
-    color: #929292;
+    color: var(--ui-muted);
 }
 
 .cover-editor-batch[open] .cover-editor-batch-chevron {
@@ -223,13 +223,13 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     padding: 0;
     overflow-y: auto;
     list-style: none;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 6px;
-    background: #1e1e1e;
+    background: var(--ui-bg);
 }
 
 .cover-editor-file-list li + li {
-    border-top: 1px solid #3d3d3d;
+    border-top: 1px solid var(--ui-soft);
 }
 
 .cover-editor-file-row {
@@ -247,7 +247,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     padding: 7px 10px;
     border: 0;
     border-radius: 0;
-    color: #e6e6e6;
+    color: var(--ui-ink);
     background: transparent;
     text-align: left;
     font: inherit;
@@ -257,7 +257,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-file-choice:hover,
 .cover-editor-file-choice[aria-pressed="true"],
 .cover-editor-file-detail-toggle:hover {
-    background: #293e4b;
+    background: var(--ui-tint);
 }
 
 .cover-editor-file-detail-toggle {
@@ -265,9 +265,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 32px;
     padding: 5px 8px;
     border: 0;
-    border-left: 1px solid #343434;
+    border-left: 1px solid var(--ui-soft);
     border-radius: 0;
-    color: #a8b9c5;
+    color: var(--ui-muted);
     background: transparent;
 }
 
@@ -285,8 +285,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-file-status {
     padding: 1px 5px;
-    color: #b7c8d2;
-    background: #2b3135;
+    color: var(--ui-muted);
+    background: var(--ui-soft);
     border-radius: 3px;
     font-size: var(--font-xs);
     line-height: 1.5;
@@ -294,16 +294,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-file-list .is-success .cover-editor-file-status:not(.has-warning) {
-    color: #b9d9c5;
-    background: #293830;
+    color: var(--ui-success);
+    background: var(--ui-success-soft);
 }
 
 .cover-editor-file-result {
     margin: 0;
     padding: 8px 10px 10px;
-    border-top: 1px solid #343434;
-    background: #202020;
-    color: #b5bec4;
+    border-top: 1px solid var(--ui-soft);
+    background: var(--ui-panel);
+    color: var(--ui-muted);
     overflow-wrap: anywhere;
     font-size: var(--font-xs);
     line-height: 1.5;
@@ -313,18 +313,18 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-file-list .has-error .cover-editor-file-status,
 .cover-editor-batch-issue.has-error,
 .cover-editor-footer-status.has-error {
-    color: #ffb7b7;
+    color: var(--ui-danger);
 }
 
 .cover-editor-file-status.has-warning,
 .cover-editor-batch-issue.has-warning,
 .cover-editor-result-warning,
 .cover-editor-footer-status.has-warning {
-    color: #e4c68f;
+    color: var(--ui-warning);
 }
 
 .cover-editor-file-status.has-warning {
-    background: #3c3427;
+    background: var(--ui-warning-soft);
 }
 
 .cover-editor-file-result p,
@@ -340,9 +340,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     height: clamp(190px, 31vh, 280px);
     padding: 10px;
     box-sizing: border-box;
-    color: #aaa;
-    background: #191919;
-    border: 1px solid #454545;
+    color: var(--ui-muted);
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-line);
     border-radius: 7px;
     overflow: hidden;
     text-align: center;
@@ -365,7 +365,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     max-width: calc(100% - 24px);
     padding: 4px 10px;
     box-sizing: border-box;
-    color: #e6e6e6;
+    color: var(--ui-ink);
     background: rgba(25, 25, 25, 0.85);
     border-radius: 4px;
     transform: translateX(-50%);
@@ -385,18 +385,18 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-dialog input:focus-visible,
 .cover-editor-dialog summary:focus-visible,
 .cover-editor-dialog .cover-editor-feedback:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
 .cover-editor-dialog .cover-editor-drop {
-    border: 2px dashed #5e7889;
-    background: #202b32;
+    border: 2px dashed var(--ui-edge);
+    background: var(--ui-hover);
 }
 
 .cover-editor-dialog .cover-editor-candidate.has-image {
-    border: 1px solid #5e7889;
-    background: #191f23;
+    border: 1px solid var(--ui-edge);
+    background: var(--ui-panel);
 }
 
 .cover-editor-candidate > span {
@@ -409,7 +409,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-candidate svg {
     font-size: calc(26px * var(--font-scale, 1));
-    color: #91c5e2;
+    color: var(--ui-accent);
 }
 
 .cover-editor-candidate strong {
@@ -420,8 +420,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-dialog .cover-editor-drop:hover:not(:disabled),
 .cover-editor-dialog .cover-editor-drop.is-dragging {
-    background: #293e4b;
-    border-color: #8bcdf4;
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
 }
 
 .cover-editor-preview-actions {
@@ -451,9 +451,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex-shrink: 0;
     min-height: 30px;
     padding: 5px 10px;
-    color: #e6e6e6;
-    background: #333;
-    border: 1px solid #555;
+    color: var(--ui-ink);
+    background: var(--ui-soft);
+    border: 1px solid var(--ui-edge);
     border-radius: 5px;
 }
 
@@ -467,16 +467,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex-direction: column;
     min-width: 0;
     padding: 14px;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 7px;
-    background: #212121;
+    background: var(--ui-panel);
 }
 
 .cover-editor-source-buttons {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0;
-    border-bottom: 1px solid #454545;
+    border-bottom: 1px solid var(--ui-line);
 }
 
 .cover-editor-source-buttons button {
@@ -484,7 +484,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-height: 38px;
     margin-bottom: -1px;
     padding: 6px 12px;
-    color: #aaa;
+    color: var(--ui-muted);
     background: transparent;
     border: 0;
     border-bottom: 2px solid transparent;
@@ -498,14 +498,14 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-source-buttons button:hover:not(:disabled) {
-    color: #e3f3ff;
-    background: #292929;
+    color: var(--ui-ink);
+    background: var(--ui-card);
 }
 
 .cover-editor-source-buttons button[aria-selected="true"] {
-    color: #e3f3ff;
+    color: var(--ui-ink);
     background: transparent;
-    border-bottom-color: #8bcdf4;
+    border-bottom-color: var(--ui-accent);
 }
 
 .cover-editor-source-buttons button:focus-visible {
@@ -540,7 +540,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 0;
     min-height: 0;
     padding-left: 10px;
-    border-left: 1px solid #454545;
+    border-left: 1px solid var(--ui-line);
 }
 
 .cover-editor-web-toolbar {
@@ -572,8 +572,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 0;
     min-height: 80px;
     overflow: hidden;
-    background: #232323;
-    border: 1px solid #3b3b3b;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
 }
 
 .cover-editor-web-surface .cover-editor-note {
@@ -595,7 +595,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-local-picker > svg {
-    color: #8facbf;
+    color: var(--ui-accent);
 }
 
 .cover-editor-local-picker .cover-editor-note {
@@ -605,7 +605,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-local-picker small {
     max-width: 230px;
-    color: #929da4;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     line-height: 1.6;
 }
@@ -613,9 +613,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-sources .cover-editor-browse {
     min-height: 36px;
     padding: 8px 12px;
-    color: #e5f3fb;
-    background: #29475a;
-    border-color: #4b7893;
+    color: var(--ui-ink);
+    background: var(--ui-tint);
+    border-color: var(--ui-edge);
     border-style: solid;
     border-width: 1px;
     border-radius: 5px;
@@ -623,8 +623,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-sources .cover-editor-browse:hover:not(:disabled) {
-    background: #345a70;
-    border-color: #83b5d2;
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
 }
 
 .cover-editor-search-toolbar {
@@ -648,7 +648,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-search-label {
-    color: #fff;
+    color: var(--ui-ink);
     font-size: var(--font-sm);
     font-weight: 800;
     white-space: nowrap;
@@ -659,16 +659,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 105px;
     padding: 6px 8px;
     box-sizing: border-box;
-    color: #fff;
-    background: #383838;
-    border: 1px solid #575757;
+    color: var(--ui-ink);
+    background: var(--ui-soft);
+    border: 1px solid var(--ui-edge);
     border-radius: 4px;
     font-size: var(--font-sm);
     font-weight: 400;
 }
 
 .cover-editor-search-api:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
@@ -687,14 +687,14 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-search-field {
     position: relative;
     min-width: 0;
-    background: #383838;
-    border: 1px solid #575757;
+    background: var(--ui-soft);
+    border: 1px solid var(--ui-edge);
     border-radius: 4px;
 }
 
 .cover-editor-search-field:focus-within {
-    border-color: #8bcdf4;
-    outline: 2px solid #8bcdf4;
+    border-color: var(--ui-accent);
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
@@ -704,7 +704,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 0;
     padding: 6px 30px 6px 8px;
     box-sizing: border-box;
-    color: #fff;
+    color: var(--ui-ink);
     background: transparent;
     border: 0;
     border-radius: 4px;
@@ -729,7 +729,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     height: 24px;
     min-height: 24px;
     padding: 0;
-    color: #aaa;
+    color: var(--ui-muted);
     background: transparent;
     border: 0;
     border-radius: 50%;
@@ -749,9 +749,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     gap: 6px;
     min-height: var(--control-height-lg);
     padding: 0 13px;
-    color: #fff;
-    background: #3b3b3b;
-    border: 1px solid #454545;
+    color: var(--ui-ink);
+    background: var(--ui-line);
+    border: 1px solid var(--ui-line);
     border-radius: 6px;
     font-size: var(--font-sm);
     font-weight: 800;
@@ -769,13 +769,13 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-sources .cover-editor-search-field button:hover:not(:disabled) {
-    color: #fff;
-    background: #3a3a3a;
+    color: var(--ui-ink);
+    background: var(--ui-card);
 }
 
 .folder-tab .cover-editor-dialog .cover-editor-search-field button:focus-visible {
-    color: #fff;
-    outline: 1px solid #6ca6c7;
+    color: var(--ui-ink);
+    outline: 1px solid var(--ui-accent);
     outline-offset: -1px;
 }
 
@@ -783,9 +783,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-search-results,
 .cover-editor-archive-list {
     box-sizing: border-box;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 5px;
-    background: #191919;
+    background: var(--ui-bg);
 }
 
 .cover-editor-search-loading {
@@ -849,8 +849,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-search-results button[aria-pressed="true"],
 .cover-editor-archive-list button:hover:not(:disabled),
 .cover-editor-archive-list button[aria-pressed="true"] {
-    background: #253b48;
-    border-color: #81b0cc;
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
 }
 
 .cover-editor-search-artwork {
@@ -862,10 +862,10 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     width: 100%;
     aspect-ratio: 1 / 1.42;
     overflow: hidden;
-    border: 1px solid #111;
+    border: 1px solid var(--ui-bg);
     border-radius: 5px;
-    background: #1c1c1c;
-    color: #8397a4;
+    background: var(--ui-bg);
+    color: var(--ui-edge);
 }
 
 .cover-editor-search-artwork img {
@@ -875,7 +875,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     height: 100%;
     object-fit: cover;
     object-position: center;
-    background: #1c1c1c;
+    background: var(--ui-bg);
 }
 
 .cover-editor-search-overlay {
@@ -909,19 +909,19 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-search-author {
-    color: #ddd;
+    color: var(--ui-ink);
     -webkit-line-clamp: 1;
 }
 
 .cover-editor-search-results small {
-    color: #b8d5e8;
+    color: var(--ui-accent);
     font-size: var(--font-xs);
 }
 
 .cover-editor-search-dimensions {
     width: 100%;
     overflow: hidden;
-    color: #a9b8c2;
+    color: var(--ui-muted);
     text-align: center;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -934,7 +934,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: #d6e8f3;
+    color: var(--ui-accent);
     font-size: var(--font-xs);
 }
 
@@ -948,7 +948,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     right: 0;
     z-index: 1;
     padding: 1px 4px;
-    color: #e2edf5;
+    color: var(--ui-ink);
     background: #151c22d9;
     border-radius: 0 0 0 3px;
     font-variant-numeric: tabular-nums;
@@ -964,11 +964,11 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-pagination > span {
     flex: 1;
-    color: #b7c8d2;
+    color: var(--ui-muted);
 }
 
 .cover-editor-archive-error {
-    color: #ffb7b7;
+    color: var(--ui-danger);
     overflow-wrap: anywhere;
     font-size: var(--font-xs);
 }
@@ -977,7 +977,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 0;
     margin: 18px 0 0;
     padding: 10px 12px 12px;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 6px;
 }
 
@@ -992,7 +992,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 10px;
-    color: #ccc;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
 }
 
@@ -1000,15 +1000,15 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     max-width: 100%;
     min-height: 28px;
     padding: 3px 6px;
-    color: #e6e6e6;
-    background: #202020;
-    border: 1px solid #555;
+    color: var(--ui-ink);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-edge);
     border-radius: 4px;
     font: inherit;
 }
 
 .cover-editor-scope select:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
@@ -1016,7 +1016,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex: 0 0 auto;
     margin: 0;
     padding: 6px 10px;
-    color: #aaa;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     line-height: 1.5;
 }
@@ -1034,31 +1034,31 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     align-items: center;
     gap: 4px 7px;
     padding: 9px;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 5px;
     cursor: pointer;
 }
 
 .cover-editor-modes label:has(input:checked) {
-    border-color: #577c93;
-    background: #253540;
+    border-color: var(--ui-edge);
+    background: var(--ui-tint);
 }
 
 .cover-editor-modes input {
     margin: 0;
-    accent-color: #5aa9db;
+    accent-color: var(--ui-accent);
 }
 
 .cover-editor-options > p {
     margin: 2px 0 8px;
-    color: #b7c8d2;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     line-height: 1.6;
 }
 
 .cover-editor-modes small {
     grid-column: 2;
-    color: #aaa;
+    color: var(--ui-muted);
     line-height: 1.5;
 }
 
@@ -1080,7 +1080,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-option-toggle:has(input:focus-visible) {
-    outline: 2px solid #8ecaf0;
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 
@@ -1092,7 +1092,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-note,
 .cover-editor-notice {
     margin: 7px 0;
-    color: #b7c8d2;
+    color: var(--ui-muted);
     line-height: 1.6;
     font-size: var(--font-xs);
 }
@@ -1106,8 +1106,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-error {
-    color: #ffb7b7;
-    background: #482a2a;
+    color: var(--ui-danger);
+    background: var(--ui-danger-soft);
 }
 
 .cover-editor-dialog > .cover-editor-feedback {
@@ -1121,21 +1121,21 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-result-details {
     padding: 8px 10px;
-    color: #b5bec4;
-    border-left: 2px solid #526777;
-    background: #202020;
+    color: var(--ui-muted);
+    border-left: 2px solid var(--ui-edge);
+    background: var(--ui-panel);
     overflow-wrap: anywhere;
     font-size: var(--font-xs);
     line-height: 1.6;
 }
 
 .cover-editor-result-details:focus-visible {
-    outline: 2px solid #4db8ff;
+    outline: 2px solid var(--ui-accent);
     outline-offset: -2px;
 }
 
 .cover-editor-footer {
-    border-top: 1px solid #444;
+    border-top: 1px solid var(--ui-hover);
 }
 
 .cover-editor-footer-status {
@@ -1145,7 +1145,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     align-items: center;
     gap: 4px 12px;
     min-width: 0;
-    color: #aaa;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     line-height: 1.5;
 }
@@ -1162,16 +1162,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-footer-status small {
     display: block;
-    color: #bbb;
+    color: var(--ui-muted);
     font-size: inherit;
 }
 
 .cover-editor-footer-status.is-success {
-    color: #b9d9c5;
+    color: var(--ui-success);
 }
 
 .cover-editor-footer-status.is-working {
-    color: #bcd9ec;
+    color: var(--ui-accent);
 }
 
 .cover-editor-dialog .cover-editor-footer .cover-editor-result-link,
@@ -1184,7 +1184,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     padding: 2px 0;
     border: 0;
     border-radius: 0;
-    color: #a8cee6;
+    color: var(--ui-accent);
     background: transparent;
     font-size: var(--font-xs);
     font-weight: 400;
@@ -1192,15 +1192,15 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .folder-tab .cover-editor-dialog[data-folder-modal] .cover-editor-footer .cover-editor-result-link:hover {
-    color: #d1ecff;
+    color: var(--ui-accent);
     background: transparent;
     text-decoration: underline;
 }
 
 .cover-editor-footer .cover-editor-save {
     color: white;
-    background: #236a95;
-    border-color: #3986b5;
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
 }
 
 .cover-editor-help-backdrop {
@@ -1221,9 +1221,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     max-width: calc(100vw - 40px);
     max-height: calc(100dvh - 40px);
     min-height: 0;
-    color: #f0f0f0;
-    background: #242424;
-    border-color: #454545;
+    color: var(--ui-ink);
+    background: var(--ui-card);
+    border-color: var(--ui-line);
     border-radius: 8px;
     box-shadow: 0 18px 48px rgb(0 0 0 / 50%);
     line-height: 1.5;
@@ -1232,8 +1232,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-help-dialog > .cover-editor-header {
     min-height: 44px;
     padding: 8px 16px;
-    border-color: #454545;
-    background: #202020;
+    border-color: var(--ui-line);
+    background: var(--ui-panel);
     font-size: var(--font-md);
     font-weight: 600;
 }
@@ -1255,7 +1255,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     height: 28px;
     min-height: 28px;
     padding: 0;
-    color: #b5b5b5;
+    color: var(--ui-muted);
     background: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
@@ -1264,8 +1264,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-help-dialog .cover-editor-header button:hover:not(:disabled) {
-    color: #fff;
-    background: #4b4b4b;
+    color: var(--ui-ink);
+    background: var(--ui-hover);
 }
 
 .cover-editor-help-dialog > .cover-editor-help-body {
@@ -1282,26 +1282,26 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-help-body:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: -3px;
 }
 
 .cover-editor-help-body > section + section {
     margin-top: 20px;
     padding-top: 16px;
-    border-top: 1px solid #454545;
+    border-top: 1px solid var(--ui-line);
 }
 
 .cover-editor-help-body h3 {
     margin: 0 0 10px;
     font-size: var(--font-sm);
     font-weight: 600;
-    color: #f0f0f0;
+    color: var(--ui-ink);
 }
 
 .cover-editor-help-body p {
     margin: 8px 0 0;
-    color: #b5b5b5;
+    color: var(--ui-muted);
 }
 
 .cover-editor-help-body .cover-editor-help-intro {
@@ -1318,7 +1318,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-help-steps li::marker {
-    color: #b5b5b5;
+    color: var(--ui-muted);
 }
 
 .cover-editor-help-steps strong {
@@ -1346,13 +1346,13 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-help-table th,
 .cover-editor-help-table td {
     padding: 8px 10px;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     vertical-align: top;
 }
 
 .cover-editor-help-table thead th {
-    background: #1b1b1b;
-    color: #f0f0f0;
+    background: var(--ui-panel);
+    color: var(--ui-ink);
     font-weight: 600;
 }
 
@@ -1365,7 +1365,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-help-table tbody th {
-    background: #202020;
+    background: var(--ui-panel);
     font-weight: 600;
 }
 
@@ -1373,16 +1373,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     display: inline-block;
     padding: 2px 6px;
     border-radius: 4px;
-    color: #e0e0e0;
-    background: #3d3d3d;
+    color: var(--ui-ink);
+    background: var(--ui-soft);
 }
 
 .cover-editor-help-body .cover-editor-help-note {
     margin-top: 12px;
     padding: 10px 12px;
-    border-left: 3px solid #606060;
-    background: #1b1b1b;
-    color: #b5b5b5;
+    border-left: 3px solid var(--ui-edge);
+    background: var(--ui-panel);
+    color: var(--ui-muted);
 }
 
 .cover-editor-help-options {
@@ -1396,12 +1396,12 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-help-options dt {
     margin-bottom: 4px;
     font-weight: 600;
-    color: #f0f0f0;
+    color: var(--ui-ink);
 }
 
 .cover-editor-help-options dd {
     margin: 0;
-    color: #b5b5b5;
+    color: var(--ui-muted);
 }
 
 .cover-editor-help-dialog > .cover-editor-footer {
@@ -1410,8 +1410,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     justify-content: flex-end;
     gap: 8px;
     padding: 12px 16px;
-    border-color: #454545;
-    background: #202020;
+    border-color: var(--ui-line);
+    background: var(--ui-panel);
 }
 
 .cover-editor-help-dialog.cover-editor-dialog .cover-editor-footer > button {
@@ -1420,9 +1420,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-height: var(--control-height-lg);
     height: auto;
     padding: 6px 14px;
-    color: #f0f0f0;
-    background: #3d3d3d;
-    border: 1px solid #454545;
+    color: var(--ui-ink);
+    background: var(--ui-soft);
+    border: 1px solid var(--ui-line);
     border-radius: 4px;
     font-size: var(--font-sm);
     font-weight: 600;
@@ -1430,9 +1430,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-help-dialog.cover-editor-dialog .cover-editor-footer > button:hover:not(:disabled) {
-    color: #fff;
-    background: #4b4b4b;
-    border-color: #606060;
+    color: var(--ui-ink);
+    background: var(--ui-hover);
+    border-color: var(--ui-edge);
 }
 
 .cover-editor-filename-dialog > .cover-editor-filename-body {
@@ -1445,19 +1445,19 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-filename-body:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: -3px;
 }
 
 .cover-editor-filename-source {
     margin: 0 0 8px;
-    color: #f0f0f0;
+    color: var(--ui-ink);
     font-weight: 600;
 }
 
 .cover-editor-filename-note {
     margin: 8px 0;
-    color: #b5b5b5;
+    color: var(--ui-muted);
 }
 
 .cover-editor-filename-table-scroll {
@@ -1465,7 +1465,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     margin-top: 12px;
     overflow: auto;
     overscroll-behavior: contain;
-    border: 1px solid #454545;
+    border: 1px solid var(--ui-line);
     border-radius: 4px;
 }
 
@@ -1483,22 +1483,22 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-filename-table td {
     width: 50%;
     padding: 8px 10px;
-    border-bottom: 1px solid #454545;
+    border-bottom: 1px solid var(--ui-line);
     vertical-align: top;
     overflow-wrap: anywhere;
 }
 
 .cover-editor-filename-table th + th,
 .cover-editor-filename-table td + td {
-    border-left: 1px solid #454545;
+    border-left: 1px solid var(--ui-line);
 }
 
 .cover-editor-filename-table thead th {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: #1b1b1b;
-    color: #f0f0f0;
+    background: var(--ui-panel);
+    color: var(--ui-ink);
     font-weight: 600;
 }
 
@@ -1558,9 +1558,9 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-width: 0;
     min-height: 0;
     height: 100%;
-    padding: 8px 12px 10px;
+    padding: 0 20px 12px;
     box-sizing: border-box;
-    background: #1b1b1b;
+    background: var(--ui-panel);
 }
 
 .cover-editor-dialog.cover-editor-embedded {
@@ -1601,7 +1601,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     padding: 4px 7px;
     font-size: var(--font-xs);
     background: transparent;
-    border-color: #454545;
+    border-color: var(--ui-line);
 }
 
 .cover-editor-embedded .cover-editor-help-button {
@@ -1609,7 +1609,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     min-height: 26px;
     padding: 3px 7px;
     background: transparent;
-    border-color: #454545;
+    border-color: var(--ui-line);
     font-size: var(--font-sm);
 }
 
@@ -1621,8 +1621,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-tool-workspace {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: clamp(238px, 19vw, 330px) minmax(0, 1fr);
+    gap: 12px;
     height: 100%;
     min-height: 0;
 }
@@ -1668,7 +1668,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     left: 0;
     right: 0;
     height: 2px;
-    background: var(--accent, #3498db);
+    background: var(--accent, var(--ui-accent));
     border-radius: 1px;
     opacity: 0;
     transform: translateY(-50%);
@@ -1683,7 +1683,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     left: 50%;
     width: 2px;
     height: 2px;
-    color: var(--muted, #b7c8c8);
+    color: var(--muted, var(--ui-muted));
     background: currentColor;
     border-radius: 50%;
     box-shadow: -4px 0 0 currentColor, 4px 0 0 currentColor;
@@ -1702,7 +1702,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-panel-resizer:not([aria-disabled="true"]):hover::after,
 .cover-editor-panel-resizer:not([aria-disabled="true"]):focus-visible::after,
 .cover-editor-tool-main.is-resizing > .cover-editor-panel-resizer::after {
-    color: var(--text, #f0f0f0);
+    color: var(--text, var(--ui-ink));
     opacity: 1;
 }
 
@@ -1725,8 +1725,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-embedded .cover-editor-sources {
     min-height: 0;
     padding: 9px;
-    background: #252525;
-    border: 1px solid #3b3b3b;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
     border-radius: 7px;
     box-sizing: border-box;
 }
@@ -1751,7 +1751,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     flex: 1;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(220px, 360px) auto minmax(220px, 360px);
+    grid-template-rows: minmax(204px, 1fr) auto minmax(218px, 1fr);
     align-content: start;
     gap: 0;
 }
@@ -1827,8 +1827,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     align-items: center;
     gap: 6px 14px;
     padding: 7px 10px;
-    border-bottom: 1px solid #3b3b3b;
-    background: #292929;
+    border-bottom: 1px solid var(--ui-line);
+    background: var(--ui-card);
 }
 
 .cover-editor-embedded .cover-editor-toggle-all {
@@ -1837,6 +1837,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-embedded .cover-editor-options {
     display: flex;
+    width: auto;
+    flex: 1;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
@@ -1902,7 +1904,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-tool-files > .renamer-table-count {
     border: 0;
-    border-top: 1px solid #3b3b3b;
+    border-top: 1px solid var(--ui-line);
     border-radius: 0;
 }
 
@@ -1914,16 +1916,16 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     gap: 5px;
     min-height: 28px;
     padding: 4px 8px;
-    border: 1px solid #555;
+    border: 1px solid var(--ui-edge);
     border-radius: 4px;
-    color: #e6e6e6;
-    background: #3a3a3a;
+    color: var(--ui-ink);
+    background: var(--ui-card);
     font: inherit;
     font-size: var(--font-xs);
 }
 
 .cover-editor-tool-files .cover-editor-file-table {
-    flex: 0 0 clamp(120px, 18vh, 156px);
+    flex: 0 0 clamp(130px, 27vh, 432px);
     contain: strict;
     border: 0;
     border-radius: 0;
@@ -1935,12 +1937,12 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-file-table .cover-editor-group-row td {
     padding: 4px 6px;
-    background: #30343a;
-    border-bottom: 1px solid #494e56;
+    background: var(--ui-panel);
+    border-bottom: 1px solid var(--ui-line);
 }
 
 .cover-editor-file-table .cover-editor-group-row.is-active td {
-    background: #303e49;
+    background: var(--ui-tint);
 }
 
 .cover-editor-group-heading {
@@ -1956,7 +1958,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     gap: 6px;
     min-height: 26px;
     padding: 3px 5px;
-    color: #ddd;
+    color: var(--ui-ink);
     background: transparent;
     border: 0;
     border-radius: 3px;
@@ -1965,11 +1967,11 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-group-heading button:hover:not(:disabled) {
-    background: #ffffff12;
+    background: var(--ui-hover);
 }
 
 .cover-editor-group-heading button:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: -2px;
 }
 
@@ -1980,8 +1982,8 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-group-heading .cover-editor-group-remove:hover:not(:disabled) {
-    color: #f2a7a7;
-    background: #f2a7a712;
+    color: var(--ui-danger);
+    background: var(--ui-danger-soft);
 }
 
 .cover-editor-group-heading .cover-editor-group-select {
@@ -2006,7 +2008,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-group-path,
 .cover-editor-group-count,
 .cover-editor-group-status {
-    color: #aaa;
+    color: var(--ui-muted);
     font-size: var(--font-xs);
 }
 
@@ -2019,7 +2021,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-active-group {
     display: block;
     overflow: hidden;
-    color: #b6daef;
+    color: var(--ui-accent);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -2027,10 +2029,10 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-file-table .cover-editor-filename-preview-button {
     min-height: 22px;
     padding: 2px 6px;
-    border: 1px solid #555;
+    border: 1px solid var(--ui-edge);
     border-radius: 4px;
-    color: #e6e6e6;
-    background: #3a3a3a;
+    color: var(--ui-ink);
+    background: var(--ui-card);
     font: inherit;
     font-size: var(--font-xs);
     line-height: 1.2;
@@ -2038,15 +2040,15 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-file-table .cover-editor-filename-preview-button:hover:not(:disabled) {
-    color: #fff;
-    background: #4b4b4b;
-    border-color: #606060;
+    color: var(--ui-ink);
+    background: var(--ui-hover);
+    border-color: var(--ui-edge);
 }
 
 .cover-editor-tool-files > .cover-editor-note {
     margin: 0;
     padding: 4px 9px;
-    border-top: 1px solid #3b3b3b;
+    border-top: 1px solid var(--ui-line);
 }
 
 .cover-editor-tool-empty {
@@ -2081,7 +2083,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 .cover-editor-embedded .cover-editor-source-buttons {
     flex-shrink: 0;
     min-width: 0;
-    grid-template-columns: repeat(3, minmax(0, 160px));
+    grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
 }
 
 .cover-editor-embedded .cover-editor-source-buttons button {
@@ -2111,7 +2113,7 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 }
 
 .cover-editor-embedded .cover-editor-local-picker:focus-visible {
-    outline: 2px solid #8bcdf4;
+    outline: 2px solid var(--ui-accent);
     outline-offset: -2px;
     border-radius: 4px;
 }
@@ -2159,15 +2161,15 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     gap: 8px;
     margin-top: 6px;
     padding: 6px 9px;
-    border: 1px solid #3b3b3b;
+    border: 1px solid var(--ui-line);
     border-radius: 6px;
-    background: #252525;
+    background: var(--ui-card);
 }
 
 .cover-editor-embedded .cover-editor-footer > .cover-editor-save {
-    color: #fff;
-    background: #236a95;
-    border-color: #3986b5;
+    color: var(--ui-on-accent);
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
 }
 
 .cover-editor-embedded > .cover-editor-feedback {
@@ -2196,4 +2198,328 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 @media (max-width: 520px) {
     .cover-editor-embedded .cover-editor-sources { display: flex; }
+}
+
+/* Shared tool workspace, including the full-height splitter and the two independent previews. */
+.workspace-tool-title .cover-editor-header {
+    justify-content: flex-start;
+    border: 0;
+    padding: 0;
+    background: transparent;
+}
+
+.workspace-tool-title .cover-editor-help-button {
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    border: 1px solid var(--ui-line);
+    border-radius: 50%;
+    height: 22px;
+    min-width: 22px;
+    padding: 0;
+}
+
+.cover-editor-embedded .cover-editor-comparison {
+    padding: 0;
+    background: transparent;
+    border: 0;
+}
+
+.cover-editor-embedded .cover-editor-preview,
+.cover-editor-embedded .cover-editor-tool-files,
+.cover-editor-embedded .cover-editor-sources,
+.cover-editor-embedded > .cover-editor-footer {
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
+    border-radius: 13px;
+    overflow: hidden;
+    box-shadow: var(--ui-shadow);
+}
+
+.cover-editor-embedded .cover-editor-preview-divider {
+    background: transparent;
+    margin: 5px;
+}
+
+.cover-editor-embedded .cover-editor-preview h3 {
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    margin: 0;
+    color: var(--ui-ink);
+    font-size: var(--font-sm);
+    font-weight: 670;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.cover-editor-embedded .cover-editor-preview-name {
+    padding: 3px 6px;
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+    background: var(--ui-panel);
+    font-weight: 500;
+    border-radius: 6px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+.cover-editor-embedded .cover-editor-preview:last-child h3,
+.cover-editor-embedded .cover-editor-preview:last-child .cover-editor-preview-name { color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-image,
+.cover-editor-embedded .cover-editor-candidate.has-image {
+    flex: 1 1 0;
+    align-items: center;
+    background: var(--ui-panel);
+    padding: 10px;
+    min-height: 72px;
+    max-height: none;
+}
+
+.cover-editor-embedded .cover-editor-image.cover-editor-candidate {
+    background: color-mix(in srgb, var(--ui-tint) 64%, var(--ui-card));
+}
+
+.cover-editor-embedded .cover-editor-image img:not(.cover-editor-no-image) {
+    filter: drop-shadow(0 3px 4px #101f341d);
+    border-radius: 6px;
+}
+
+.cover-editor-embedded .cover-editor-preview-actions {
+    padding: 6px 12px;
+    min-height: 24px;
+    margin: 0;
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+}
+
+.cover-editor-embedded .cover-editor-preview-actions > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cover-editor-embedded .cover-editor-preview-actions b { margin-left: 9px; font-weight: 570; color: var(--ui-accent); }
+.cover-editor-embedded :is(.cover-editor-candidate-actions, .cover-editor-current-actions) { padding: 0 12px 9px; }
+.cover-editor-embedded .cover-editor-preview-actions button {
+    flex: 1;
+    border-color: var(--ui-line);
+    border-radius: 7px;
+    min-height: 29px;
+    white-space: nowrap;
+}
+
+.cover-editor-embedded .cover-editor-candidate-actions button:last-child { color: var(--ui-accent); background: var(--ui-tint); border-color: transparent; }
+.cover-editor-embedded .cover-editor-preview-actions button:hover:not(:disabled) { border-color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-options-toolbar { gap: 6px; padding: 9px 12px; background: transparent; }
+.cover-editor-embedded .cover-editor-options { gap: 6px 12px; }
+.cover-editor-embedded .cover-editor-options > p { flex: 0 1 auto; max-width: 38%; font-size: var(--font-xs); }
+.cover-editor-embedded .cover-editor-scope { flex: none; gap: 6px; }
+.cover-editor-embedded .cover-editor-scope select { min-height: var(--control-height); border-color: var(--ui-line); border-radius: 7px; }
+.cover-editor-embedded .cover-editor-modes { gap: 0; }
+.cover-editor-embedded .cover-editor-modes label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: var(--control-height);
+    padding: 3px 8px;
+    cursor: pointer;
+    color: var(--ui-muted);
+    border-radius: 0;
+    border: 1px solid var(--ui-line);
+}
+
+.cover-editor-embedded .cover-editor-modes label:has(:checked) { color: var(--ui-accent); background: var(--ui-tint); }
+.cover-editor-embedded .cover-editor-modes label:first-child { border-radius: 7px 0 0 7px; }
+.cover-editor-embedded .cover-editor-modes label:last-child { border-radius: 0 7px 7px 0; border-left: 0; }
+.cover-editor-embedded .cover-editor-modes input { margin: 0; }
+.cover-editor-embedded .cover-editor-checks { gap: 6px; }
+.cover-editor-embedded .cover-editor-option-toggle { font-weight: 540; padding-inline: 6px; }
+.cover-editor-embedded .renamer-btn-toggle { flex: none; height: auto; min-height: var(--control-height); font-size: var(--font-xs); border-radius: 7px; }
+.cover-editor-embedded .cover-editor-scope-hint { margin: 0; padding: 6px 12px; background: var(--ui-panel); color: var(--ui-muted); font-size: var(--font-xs); }
+.cover-editor-embedded .cover-editor-active-group { display: inline; margin-left: 10px; color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-file-table { overflow-anchor: none; overscroll-behavior: contain; }
+.cover-editor-file-table .renamer-table { font-weight: 530; --cover-head: max(34px, var(--control-height)); }
+.cover-editor-file-table .renamer-table th {
+    height: var(--cover-head);
+    color: var(--ui-muted);
+    border: 0;
+    border-block: 1px solid var(--ui-line);
+    text-align: center;
+    z-index: 3;
+    font-size: var(--font-xs);
+    font-weight: 600;
+}
+
+.cover-editor-file-table .renamer-table th:first-child { text-align: left; padding-left: 16px; }
+.cover-editor-file-table .renamer-table td {
+    height: max(39px, calc(var(--control-height) + 4px));
+    padding: 0 6px;
+    border: 0;
+    border-bottom: 1px solid var(--ui-line);
+    font-size: var(--font-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.cover-editor-file-table .renamer-table .cover-table-spacer td {
+    border: 0;
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+}
+
+.cover-editor-file-table .renamer-table .cover-editor-group-row td {
+    position: sticky;
+    top: var(--cover-head);
+    z-index: 2;
+    background: var(--ui-panel);
+    height: max(36px, var(--control-height));
+    padding: 0 8px;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.cover-editor-file-table .cover-editor-group-row.is-active .cover-editor-group-select { color: var(--ui-accent); }
+.cover-editor-file-table .renamer-table .renamer-file-cell { gap: 9px; padding-left: 15px; }
+.cover-editor-file-table .renamer-table tr.selected td { background: var(--ui-tint); }
+.cover-editor-file-table .renamer-table tr.selected td:first-child { box-shadow: inset 3px 0 var(--ui-accent); color: var(--ui-accent); }
+.cover-editor-file-table .renamer-table tr[data-cover-file] { cursor: pointer; }
+.cover-editor-file-table .renamer-table tr[data-cover-file]:not(.selected):hover td { background: var(--ui-hover); }
+.cover-editor-file-table .cover-state { font-size: var(--font-xs); color: var(--ui-warning); }
+.cover-editor-file-table .cover-state::before { content: "•"; margin-right: 5px; }
+.cover-editor-file-table .cover-state:is([data-status="cover_editor_cover_assigned"], [data-status="cover_editor_status_saved"]) { color: var(--ui-success); }
+.cover-editor-file-table .cover-state[data-status$="_failed"] { color: var(--ui-danger); }
+.cover-editor-file-table .cover-storage { flex: none; padding: 2px 5px; color: var(--ui-warning); background: var(--ui-warning-soft); border-radius: 4px; }
+.cover-editor-file-table .cover-editor-filename-preview-button { background: transparent; border: 0; color: var(--ui-accent); }
+.cover-editor-tool-files > .renamer-table-count { background: var(--ui-panel); color: var(--ui-muted); font-weight: 530; font-size: var(--font-xs); }
+
+.cover-editor-embedded .cover-editor-sources { padding: 0; }
+.cover-editor-embedded .cover-editor-source-buttons {
+    display: grid;
+    align-items: center;
+    gap: 0;
+    margin: 0;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.cover-editor-embedded .cover-editor-source-buttons button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    font-weight: 560;
+    padding: 7px 13px;
+    min-height: max(39px, var(--control-height));
+    border: 0;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+}
+
+.cover-editor-embedded .cover-editor-source-buttons button[aria-selected="true"] {
+    color: var(--ui-accent);
+    border-color: var(--ui-accent);
+    background: linear-gradient(transparent, var(--ui-tint));
+}
+
+.cover-source-selection {
+    text-align: end;
+    color: var(--ui-muted);
+    font-size: var(--font-xs);
+    margin-inline: 10px 16px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.cover-editor-embedded .cover-editor-source-panel { margin-top: 0; padding: 12px; }
+.cover-editor-embedded .cover-editor-local-split { gap: 14px; }
+.cover-editor-embedded .cover-editor-local-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--ui-edge);
+    border-radius: 10px;
+    background: var(--ui-panel);
+    padding: 15px;
+    gap: 9px;
+    text-align: center;
+    color: var(--ui-muted);
+}
+
+.cover-editor-embedded .cover-editor-local-picker strong { color: var(--ui-ink); font-size: var(--font-base); }
+.cover-editor-embedded .cover-editor-local-picker svg { color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-local-picker p { max-width: 410px; line-height: 1.5; text-wrap: pretty; }
+.cover-editor-embedded .cover-editor-local-picker button {
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
+    font-size: var(--font-sm);
+    min-height: var(--control-height);
+    border-radius: 7px;
+}
+
+.cover-editor-embedded .cover-editor-local-picker button:hover:not(:disabled) { color: var(--ui-accent); border-color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-search-results, .cover-editor-embedded .cover-editor-archive-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr));
+    border-radius: 8px;
+    background: var(--ui-panel);
+}
+
+.cover-editor-embedded .cover-editor-sources :is(input, select, .cover-editor-search-submit) {
+    background: var(--ui-card);
+    border-color: var(--ui-line);
+    border-radius: 7px;
+    font-weight: 540;
+    min-height: var(--control-height);
+}
+
+.cover-editor-embedded .cover-editor-sources button.cover-editor-search-submit {
+    background: var(--ui-accent);
+    color: var(--ui-on-accent);
+    border-color: transparent;
+}
+
+/* Electron checks all four corners before it can place a rectangular web view here. */
+.cover-editor-embedded .cover-editor-web-surface { border: 1px solid var(--ui-line); border-radius: 0; background: var(--ui-panel); }
+.cover-editor-embedded .cover-editor-web-search { border: none; }
+.cover-editor-embedded .cover-editor-source-panel ul li button { color: var(--ui-ink); background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 9px; }
+.cover-editor-embedded .cover-editor-source-panel ul li button[aria-pressed="true"] {
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
+    box-shadow: inset 0 0 0 1px var(--ui-accent);
+}
+
+.cover-editor-embedded .cover-editor-source-panel ul li button:hover:not(:disabled) { border-color: var(--ui-accent); }
+.cover-editor-embedded > .cover-editor-footer { gap: 14px; padding: 10px 14px; margin-top: 12px; }
+.cover-ready-meter { display: flex; align-items: center; gap: 10px; color: var(--ui-ink); min-width: 0; font-size: var(--font-xs); }
+.cover-ready-meter progress { width: clamp(72px, 11vw, 230px); height: 8px; accent-color: var(--ui-accent); }
+.cover-editor-embedded .cover-editor-footer > .cover-editor-save {
+    padding: 7px 16px;
+    min-height: max(36px, var(--control-height));
+    font-size: var(--font-sm);
+    font-weight: 630;
+    border-radius: 8px;
+}
+
+@media (max-width: 1240px), (max-height: 759px) {
+    .cover-editor-tool { padding: 0 12px 10px; }
+    .cover-editor-tool-workspace { grid-template-columns: minmax(204px, 20vw) minmax(0,1fr); gap: 9px; }
+    .cover-editor-embedded .cover-editor-options { gap: 6px; }
+    .cover-editor-embedded .cover-editor-options-toolbar { padding: 6px; }
+    .cover-editor-embedded .cover-editor-scope-hint { padding: 4px 9px; }
+    .cover-editor-embedded .cover-editor-preview h3 { padding: 6px 10px; }
+    .cover-editor-embedded > .cover-editor-footer { margin-top: 8px; padding-block: 7px; }
+    .cover-editor-embedded .cover-editor-source-panel { padding: 8px; }
+    .cover-editor-tool-files .cover-editor-file-table { flex-basis: clamp(125px, 23vh, 315px); }
+}
+
+@media (max-width: 870px) {
+    .cover-editor-tool-workspace { grid-template-columns: minmax(0, 1fr); }
+    .cover-editor-embedded .cover-editor-previews { min-height: 230px; }
+    .cover-editor-embedded .cover-editor-tool-main { min-height: 510px; }
+    .cover-editor-embedded .cover-editor-sources { display: grid; }
 }

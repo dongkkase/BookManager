@@ -43,6 +43,9 @@ export function dropdownVerticalPlacement(triggerRect, menuHeight, viewportHeigh
 }
 
 export function shouldHandleGlobalShortcut(event) {
+    const activation = event?.key === 'Enter' || event?.key === ' ';
+    if (activation && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && ['BUTTON', 'A', 'SUMMARY'].includes(event.target?.tagName?.toUpperCase())) return false;
     return !event?.defaultPrevented
         && !event?.repeat
         && !event?.isComposing && !event?.nativeEvent?.isComposing && event?.keyCode !== 229

@@ -115,16 +115,27 @@ const countSubscriptions = () => Object.fromEntries(ipcMain.eventNames()
 async function checkWorkspace(main, runMain) {
     const query = selector => 'document.querySelector(' + JSON.stringify(selector) + ')';
     const visible = selector => until(() => runMain('!!' + query(selector) + '?.getClientRects().length'), selector);
+    const checkFocus = async selector => {
+        await visible(selector);
+        const state = await until(() => runMain(`(() => {
+            const target = ${query(selector)};
+            if (!target || target !== document.activeElement) return false;
+            return { activeWindow: document.hasFocus(), cssFocus: target.matches(':focus') };
+        })()`), 'focus ' + selector);
+        // A background BrowserWindow keeps the DOM focus target without matching :focus.
+        if (state.activeWindow) assert(state.cssFocus);
+        workspace.focus[selector] = state;
+    };
     const click = async selector => {
         await visible(selector);
         await runMain(query(selector) + '.click()');
     };
-    const workspace = { visited: [], palette: [], restored: false, sameSession: false };
+    const workspace = { visited: [], palette: [], focus: {}, restored: false, sameSession: false };
     report.workspace = workspace;
     assert.equal(await runMain('document.documentElement.dataset.appMode'), 'light');
     assert.equal(await runMain('document.documentElement.dataset.appAccent'), 'blue');
     await click('.workspace-menu-button');
-    await visible('.ui-command input:focus');
+    await checkFocus('.ui-command input');
     await runMain("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', cancelable: true }))");
     await until(() => runMain("!document.querySelector('.ui-command')"), 'command closed');
     if (!empty) {
@@ -155,7 +166,7 @@ async function checkWorkspace(main, runMain) {
         workspace.palette.push(color);
     }
     await runMain("document.querySelector('.ui-palette-menu').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', cancelable: true }))");
-    await visible('.ui-palette > button:focus');
+    await checkFocus('.ui-palette > button');
     await click('.ui-palette + button');
     await until(async () => {
         const config = await runMain('window.electronAPI.getConfig()');
@@ -233,7 +244,10 @@ async function check() {
     }
     await capture(viewer, 'viewer');
     if (report.workspace && !empty) {
-        assert.equal(await evaluate(viewer, 'document.documentElement.hasAttribute("data-app-mode")'), false);
+        report.workspace.viewerTheme = await evaluate(viewer, `({
+            mode: document.documentElement.dataset.appMode, accent: document.documentElement.dataset.appAccent,
+        })`);
+        assert.deepEqual(report.workspace.viewerTheme, { mode: 'dark', accent: 'mint' });
         assert.equal(await evaluate(viewer, 'window.viewerAPI.openTtsSettings().then(result => result.success)'), true);
         await until(() => runMain("!!document.querySelector('#settings-tab-ttsApi[aria-selected=true]')"), 'TTS settings');
         await runMain("document.querySelector('.settings-modal-content .modal-close').click()");

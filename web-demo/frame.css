@@ -1,0 +1,16 @@
+.sample-message {
+    width: min(460px, 90vw);
+    margin: auto;
+    border-radius: 15px;
+    border: 1px solid var(--app-border, #dce3f0);
+    padding: 23px;
+    color: var(--app-text, #19243d);
+    background: var(--app-panel, white);
+    box-shadow: 0 26px 80px #0b193337;
+}
+.sample-message::backdrop { background: #0c193980; backdrop-filter: blur(4px); }
+.sample-message h2 { font-size: 17px; }
+.sample-message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 16px 0; font-size: 14px; max-height: 42vh; overflow: auto; }
+.sample-message div { display: flex; justify-content: flex-end; gap: 8px; }
+.sample-message button { border: 1px solid var(--app-border, #dce3f0); padding: 8px 18px; border-radius: 7px; cursor: pointer; color: inherit; background: transparent; }
+.sample-message button:last-child { background: #215fc9; color: white; }

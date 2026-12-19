@@ -5,6 +5,7 @@ import {
     folderSelectionTarget,
     nextSelectionIndex,
     selectedFilesSize,
+    summarizeFolderSelection,
 } from './folderSelectionState.js';
 
 test('선택 조회를 사용하지 않는 목록 갱신은 파일 인덱스를 만들지 않는다', () => {
@@ -113,4 +114,31 @@ test('선택된 파일만 용량 합계에 포함한다', () => {
         { path: '/a', size: 100 },
         { path: '/b', size: 250 },
     ], ['/b']), 250);
+});
+
+test('전체 선택은 경로 맵 없이 같은 순서로 파일 작업과 용량을 집계한다', () => {
+    const files = Array.from({ length: 128640 }, (_, i) => ({ path: String(i), size: i + 1 }));
+    const paths = files.map(file => file.path);
+    const result = summarizeFolderSelection(files, paths, new Set(paths), { getFile: () => assert.fail('lookup') });
+    assert.equal(result.remaining, null);
+    assert.equal(result.selectedFileObjects.length, paths.length);
+    assert.equal(result.selectedEntryObjects.at(-1), files.at(-1));
+    assert.equal(result.hasSelectedDirectories, false);
+    assert.equal(result.selectedFilesTotalBytes, files.length * (files.length + 1) / 2);
+});
+
+test('재정렬·폴더·컬렉션·사라진 경로가 섞여도 유효한 선택 순서와 대상을 구분한다', () => {
+    const files = [
+        { path: 'a', size: '3' }, { path: 'b', size: 5, isDirectory: true }, { path: 'c', collectionId: 'list' },
+    ];
+    const summarize = paths => summarizeFolderSelection(files, paths, new Set(paths), createFileSelectionLookup(files));
+    const result = summarize(['c', 'gone', 'b', 'gone2', 'a']);
+    assert.deepEqual(result.remaining, ['c', 'b', 'a']);
+    assert.equal(result.selectedFilesTotalBytes, 8);
+    assert.equal(result.hasSelectedDirectories, true);
+    assert.deepEqual(result.selectedFileObjects, [files[0]]);
+    assert.deepEqual(result.selectedEntryObjects, [files[1], files[0]]);
+    assert.deepEqual(summarize(['gone']).remaining, []);
+    assert.deepEqual(summarize(['c', 'b', 'a']).selectedEntryObjects, [files[1], files[0]]);
+    assert.deepEqual(summarize(['a', 'b', 'c']).selectedFileObjects, [files[0]]);
 });

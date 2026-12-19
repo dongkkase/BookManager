@@ -12,6 +12,7 @@ import {
     readZipEntryFromFile,
 } from '../core/zipArchive.js';
 import { translate } from '../../src/utils/i18n.js';
+import { renamerConflicts } from '../../src/renamerPolicy.js';
 import { appendFileOperationLog, readOperationFileState } from '../fileOperationLog.js';
 import { resolveArchiveResultPaths } from '../archiveResultPaths.js';
 
@@ -1384,6 +1385,12 @@ async function renameArchiveEntriesDirectly(sourcePath, pairs, targetExt, option
   }
 }
 
+function duplicateEntryError(options) {
+    const error = new Error(taskText(options.lang, 'workspace.duplicateEntry'));
+    error.code = 'ARCHIVE_DUPLICATE_ENTRY';
+    return withErrorStage(error, 'rename-entries');
+}
+
 async function processRenamerItem(item, options) {
   const sevenZExe = options.sevenZExe;
   if (!sevenZExe) throw withErrorStage(missingToolError('7z', missingBinaryMessage('7z')), 'prepare');
@@ -1406,6 +1413,9 @@ async function processRenamerItem(item, options) {
     error.code = 'ARCHIVE_NO_ENTRIES';
     throw withErrorStage(error, 'prepare');
   }
+    if (renamerConflicts(item.entries || [], options.flattenFolders, process.platform).size) {
+        throw duplicateEntryError(options);
+    }
   const renamePairs = plannedMoves
     .filter(pair => pair.oldPath !== pair.newPath);
     const renamePaths = renamePairs.flatMap(pair => [pair.oldPath, pair.newPath]);
@@ -1523,7 +1533,8 @@ async function processRenamerItem(item, options) {
     stage = 'rename-entries';
     for (const move of moves) {
       if (options.shouldCancel?.()) return { cancelled: true, message: filename };
-      if (fs.existsSync(move.targetAbs)) await fsp.rm(move.targetAbs, { force: true });
+        // A conversion fallback may have changed the extension after the initial check.
+        if (fs.existsSync(move.targetAbs)) throw duplicateEntryError(options);
       await fsp.rename(move.tempAbs, move.targetAbs);
     }
 

@@ -8,6 +8,7 @@ import {
 import {
     DetailCoverFrame,
     DetailFieldGroup,
+    DuplicateDetails,
     DetailLine,
     DetailOpenButton,
     detailMetadataValue,
@@ -118,18 +119,7 @@ const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRati
                             </section>
                         </div>
 
-                        {duplicates.length > 0 && (
-                            <section className="detail-duplicates">
-                                <h4>{t('dup_match_found', [duplicates.length])}</h4>
-                                {duplicates.map(item => (
-                                    <div key={`${item.path}-${item.name}`}>
-                                        <span>{item.ratio}%</span>
-                                        <strong>{item.name}</strong>
-                                        <code>{item.path}</code>
-                                    </div>
-                                ))}
-                            </section>
-                        )}
+                        <DuplicateDetails rows={duplicates} t={t} />
                     </div>
                 </div>
             </div>

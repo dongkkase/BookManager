@@ -29,6 +29,7 @@ node_modules/
 # Build output and bundler caches
 build/
 dist/
+/dist-demo/
 dist-electron/
 out/
 release/

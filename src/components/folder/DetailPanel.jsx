@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FaIcon } from '../FaIcon';
+import { SelectionSummary } from './SelectionSummary';
 import { CoverArtwork } from '../CoverArtwork';
 import { SmoothCoverImage } from '../SmoothCoverImage';
 import { resolveBookType } from '../../metadata/metadataTypes';
@@ -182,7 +183,7 @@ const SelectedDetailPanel = (props) => {
     const currentPanel = panels[0];
 
     if (currentPanel.selectionKey !== selectionKey) {
-        setPanels([{ id: currentPanel.id + 1, selectionKey, selectedFile, onEditRating: props.onEditRating }, ...(reducedMotion ? [] : panels)]);
+        setPanels([{ id: currentPanel.id + 1, selectionKey, selectedFile, onEditRating: props.onEditRating }, ...(reducedMotion ? [] : panels.slice(0, 1))]);
     } else if (currentPanel.selectedFile !== selectedFile || (reducedMotion && panels.length > 1)) {
         setPanels([{ ...currentPanel, selectedFile }, ...(reducedMotion ? [] : panels.slice(1))]);
     }
@@ -227,6 +228,16 @@ const SelectedDetailPanel = (props) => {
 };
 
 const DetailPanel = React.memo((props) => {
+    if (props.selectedFile && props.selection) {
+        return (
+            <div className="browse-selection">
+                <div className="browse-selection-current" role="region" aria-label={props.t('workspace.activeDetails')}>
+                    <SelectedDetailPanel {...props} />
+                </div>
+                <SelectionSummary {...props.selection} t={props.t} />
+            </div>
+        );
+    }
     if (props.selectedFile) return <SelectedDetailPanel {...props} />;
 
     return (

@@ -8,6 +8,7 @@ const sources = {
     folder: fs.readFileSync(new URL('./tabs/FolderTab.jsx', import.meta.url), 'utf8'),
     multiRenameDialog: fs.readFileSync(new URL('./components/MultiRenameDialog.jsx', import.meta.url), 'utf8'),
     fileTable: fs.readFileSync(new URL('./components/folder/FileTableView.jsx', import.meta.url), 'utf8'),
+    folderGrid: fs.readFileSync(new URL('./hooks/useFolderGrid.js', import.meta.url), 'utf8'),
     thumbnailView: fs.readFileSync(new URL('./components/folder/ThumbnailView.jsx', import.meta.url), 'utf8'),
     tileView: fs.readFileSync(new URL('./components/folder/TileView.jsx', import.meta.url), 'utf8'),
     coverImage: fs.readFileSync(new URL('./components/folder/CoverImage.jsx', import.meta.url), 'utf8'),
@@ -90,12 +91,17 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
     assertInventory('fileTable', [
         ['리스트 보이는 항목 표지 요청', 'onVisibleFilesChange?.(visibleCoverRows)'],
     ]);
-    assertInventory('thumbnailView', [
-        ['썸네일 보이는 항목 표지 요청', 'onVisibleFilesChange?.(visibleCoverItems)'],
+    assertInventory('folderGrid', [
+        ['화면 근처 표지 조회', 'layout.visible(viewport.scrollTop)'],
+        ['현재 창에 있는 표지 요청', 'onVisibleFilesChange?.(items)'],
     ]);
-    assertInventory('tileView', [
-        ['타일 보이는 항목 표지 요청', 'onVisibleFilesChange?.(visibleCoverItems)'],
-    ]);
+    for (const view of ['thumbnailView', 'tileView']) {
+        const grid = sources[view].match(/useFolderGrid\(\{([^}]*)\}\)/)?.[1] || '';
+        for (const handler of ['onScroll', 'onVisibleFilesChange', 'onFirstRowHeightChange']) {
+            assert.ok(grid.split(',').some(value => value.trim() === handler), view + '의 ' + handler + ' 전달');
+        }
+        if (view === 'tileView') assert.match(grid, /\btiles\s*:\s*true\b/);
+    }
     assertInventory('organizer', [
         ['구조 정리 출력 경로', 'item.out_path'],
         ['구조 정리 하위 항목 다중 선택', 'useFileSelection(visibleVolumeRows)'],
@@ -103,13 +109,13 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
         ['구조 정리 탭 숨김 상태 단축키 차단', 'isOrganizerTabVisible'],
         ['구조 정리 작업 리스트 키보드 포커스', 'tabIndex={0}'],
         ['구조 정리 원본 디렉터리 그룹', 'groupOrganizerItems(fileList, runtimePlatform)'],
-        ['구조 정리 1뎁스 폴더 아이콘', 'name="folder"'],
-        ['구조 정리 2뎁스 file-zipper 아이콘', 'name="file-zipper"'],
+        ['구조 정리 1뎁스 폴더 아이콘', 'className="org-icon"><UiIcon name="Folder"'],
+        ['구조 정리 2뎁스 압축 파일 아이콘', 'className="org-icon"><UiIcon name="FileArchive"'],
     ]);
     assertInventory('multiRenameDialog', [
         ['여러 파일 이름 변경 기존 형식', 'value={oldPattern}'],
         ['여러 파일 이름 변경 새 형식', 'value={newPattern}'],
-        ['여러 파일 이름 변경 ESC 닫기', "event.key !== 'Escape'"],
+        ['여러 파일 이름 변경 ESC 닫기', 'useModalAccessibility(true, () => { if (!executing) onClose(); })'],
     ]);
     assertInventory('renamer', [
         ['내부 파일명 custom pattern', 'value={customText}'],
@@ -189,7 +195,8 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
     assertInventory('sharing', [
         ['서버 주소 선택', 'id="sharing-server-address"'],
         ['공유 서버 포트 수정 안내', 'tab_sharing_port_desc'],
-        ['Web 서버 포트', 'id="web-port"'],
+        ['프로토콜별 서버 포트', 'id={`${key}-port`}'],
+        ['프로토콜별 서버 카드', 'sharingProtocols.map('],
         ['WebDAV 아이디', 'id="webdav-id"'],
         ['WebDAV 비밀번호', 'id="webdav-password"'],
     ]);
@@ -202,12 +209,12 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
 test('작업 화면은 외부 링크와 아이콘 전용 환경 설정 버튼을 제공한다', () => {
     assertInventory('app', [
         ['Discord URL import', 'DISCORD_URL'],
-        ['Discord 버튼', "openExternal?.(DISCORD_URL)"],
+        ['Discord 버튼', "openExternal(DISCORD_URL)"],
         ['Discord 아이콘', 'name="discord"'],
         ['Discord 버그 신고 및 건의 문구', "t('btn_issue')"],
         ['Discord 버그 신고 및 건의 접근성 이름', "aria-label={t('btn_issue')}"],
         ['매뉴얼 URL import', 'MANUAL_URL'],
-        ['매뉴얼 버튼', "openExternal?.(MANUAL_URL)"],
+        ['매뉴얼 버튼', "openExternal(MANUAL_URL)"],
         ['매뉴얼 아이콘', 'name="BookOpen"'],
         ['매뉴얼 문구', "t('btn_manual')"],
         ['환경 설정 아이콘 전용 버튼', 'className="ui-icon-button top-btn-settings"'],
@@ -281,7 +288,7 @@ test('내부 파일명 변경 리스트는 키보드 이동과 대상 삭제를 
         ['내부 파일 리스트 포커스', 'ref={innerTableRef}'],
         ['방향키 아래 이동', "event.key === 'ArrowDown'"],
         ['대상 압축 파일 Delete 삭제', "event.key === 'Delete'"],
-        ['대상 압축 파일 삭제 컬럼', "<th style={{ width: '8%' }}>{t('btn_remove')}</th>"],
+        ['대상 압축 파일 삭제 컬럼', "{t('btn_remove')}</th>"],
         ['대상 압축 파일 행 삭제 버튼', 'className="renamer-archive-delete-btn"'],
         ['대상 압축 파일 행 삭제 동작', 'handleRemoveArchive(file.id)'],
         ['sticky 헤더 고려 선택 행 스크롤', 'scrollTableRowIntoView'],
@@ -540,10 +547,12 @@ test('폴더 커버 이미지는 보이는 항목에만 로딩 스피너를 표�
         ['테이블 커버 스피너 가시 항목 제한', 'visibleCoverPathSet.has(file.path)'],
     ]);
     assertInventory('thumbnailView', [
-        ['썸네일 커버 스피너 가시 항목 제한', 'visibleCoverPathSet.has(file.path)'],
+        ['썸네일 커버 스피너 가시 항목 제한', 'virtualRows.map(row =>'],
+        ['썸네일 커버 스피너 렌더링', 'showLoadingIndicator'],
     ]);
     assertInventory('tileView', [
-        ['타일 커버 스피너 가시 항목 제한', 'visibleCoverPathSet.has(file.path)'],
+        ['타일 커버 스피너 가시 항목 제한', 'virtualRows.map(row =>'],
+        ['타일 커버 스피너 렌더링', 'showLoadingIndicator'],
     ]);
     assertInventory('folderCss', [
         ['커버 로딩 컨테이너 상대 배치', '.folder-cover-loading'],
@@ -671,8 +680,11 @@ test('오디오북 상세보기와 메타데이터 편집기는 수정 가능 �
 });
 
 test('타일 모드는 항목 크기 변화에도 카드 레이아웃을 유지한다', () => {
+    assertInventory('folderGrid', [
+        ['타일 최소 폭은 배율 기반 계산', 'Math.max(260, 234 + size * 1.8)'],
+        ['타일 높이는 표지와 글자 크기 반영', 'Math.max(imageHeight + 18, Math.ceil(viewport.fontSize * 8.5))'],
+    ]);
     assertInventory('tileView', [
-        ['타일 최소 폭은 이미지 폭 기반 계산', 'imageWidth + Math.round'],
         ['타일 커버 카드 구조', 'tile-cover-card'],
         ['타일 이미지 높이 CSS 변수', "'--tile-image-height'"],
         ['타일 작가 출판사 장르 표시', 'tile-meta-line'],

@@ -61,10 +61,15 @@ const pages = Array.from({ length: 6 }, (_, index) => {
 const text = Array.from({ length: 100 }, (_, index) => '문단 ' + index + ' 본문을 읽으며 페이지를 이동합니다. '.repeat(8)).join('\\n\\n');
 let loadSession;
 let adjacentMoves = 0;
+const appearanceListeners = new Set();
+const refreshAppearance = config => appearanceListeners.forEach(callback => callback(config));
+let closeCount = 0;
 window.viewerAPI = {
     getCurrentSession: async () => null,
     onLoadSession: callback => { loadSession = callback; return () => {}; },
-    getConfig: async () => ({ language: 'ko', motion_preference: 'reduced' }),
+    getConfig: async () => ({ language: 'ko', motion_preference: 'reduced', app_color_mode: 'light', app_accent: 'blue' }),
+    onConfigChange: callback => { appearanceListeners.add(callback); return () => appearanceListeners.delete(callback); },
+    closeWindow: () => { closeCount += 1; },
     listComicPages: async () => ({ pages }),
     getText: async () => ({ text }),
     getEpubText: async () => ({ chapters: [{ name: 'chapter.xhtml', title: 'Chapter', text }], toc: [], fonts: [] }),
@@ -105,9 +110,24 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
     await loadSession({ id: label, type, filePath: '/fixture/' + label, fileName: 'Navigation fixture', preview: true, adjacent: { hasNext: true } });
     await until(() => document.querySelector('.viewer-slide-strip button') && !document.querySelector('.viewer-app').classList.contains('is-initial-render-loading'), label + ': reader not ready');
     await settle();
+    if (flowMode !== 'scroll') {
+        const stripTop = document.querySelector('.viewer-slide-nav').getBoundingClientRect().top;
+        const headerEnd = document.querySelector('.viewer-toolbar').getBoundingClientRect().bottom;
+        const pages = document.querySelectorAll('.viewer-content :is(.viewer-text-page, .viewer-comic-image, .viewer-pdf-canvas-wrap)');
+        check(pages.length > 0, label + ': expected a visible page');
+        for (const page of pages) {
+            const bounds = page.getBoundingClientRect();
+            if (!bounds.height || page.closest('[aria-hidden="true"]')) continue;
+            check(bounds.top >= headerEnd - 1 && bounds.bottom <= stripTop + 1,
+                label + ': page clipped by toolbar or slide strip ' + JSON.stringify([headerEnd, bounds.top, bounds.bottom, stripTop]));
+        }
+    }
     const toolbar = '.viewer-toolbar';
     const slide = '.viewer-slide-controls';
-    check(first(toolbar)?.disabled && first(slide)?.disabled, label + ': first page controls should start disabled');
+    check(first(toolbar)?.disabled && first(slide)?.disabled, label + ': first page controls should start disabled ' + JSON.stringify({
+        progress: progress(), toolbar: first(toolbar)?.disabled, slide: first(slide)?.disabled,
+        top: document.querySelector('.viewer-content').scrollTop, height: document.querySelector('.viewer-content').clientHeight,
+    }));
     const left = [...document.querySelectorAll(slide + ' .viewer-tool-button')];
     check(left.length === 4, label + ': slide navigation needs four buttons');
     check(left[0] === (direction === 'rtl' && type === 'comic' ? last(slide) : first(slide)), label + ': slide buttons do not follow reading direction');
@@ -129,8 +149,10 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
     await until(() => last(toolbar).disabled && last(slide).disabled, label + ': last-page buttons did not reach the end');
     const endProgress = progress();
     const content = document.querySelector('.viewer-content');
-    if (flowMode === 'scroll') check(content.scrollTop + content.clientHeight >= content.scrollHeight - 2, label + ': End did not reach the scroll boundary');
-    else {
+    if (flowMode === 'scroll') {
+        await settle();
+        check(content.scrollTop + content.clientHeight >= content.scrollHeight - 2, label + ': End did not reach the scroll boundary');
+    } else {
         const [current, total] = endProgress.match(/\\d+/g).map(Number);
         check(current === total || (flowMode === 'spread' && current === total - 1), label + ': last spread is incorrect');
     }
@@ -157,7 +179,40 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
     check(controls.inert && controls.getAttribute('aria-hidden') === 'true', label + ': closed navigation must not receive focus');
     last(slide).focus();
     check(document.activeElement !== last(slide), label + ': hidden navigation received focus');
-    check(adjacentMoves === 0, label + ': boundary jump opened another book');
+    if (flowMode !== 'scroll') {
+        const field = document.querySelector('.viewer-position input[type="text"]');
+        const slider = document.querySelector('.viewer-position input[type="range"]');
+        check(field && slider && !field.disabled, label + ': position bar missing');
+        check(slider.dir === (type === 'comic' ? direction : 'ltr'), label + ': slider direction mismatch');
+        const enterPage = async (page, key) => {
+            field.focus();
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, String(page));
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            await settle();
+            field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            await settle();
+        };
+        await enterPage(2, 'Escape');
+        check(first(toolbar).disabled && field.value === '1' && document.activeElement === content, label + ': cancel must restore focus without moving');
+        await enterPage(3, 'Enter');
+        await until(() => field.value === '3' && !first(toolbar).disabled, label + ': selected page number was lost');
+        const beforeAppearance = progress();
+        refreshAppearance({ language: 'ko', motion_preference: 'reduced', app_color_mode: 'dark', app_accent: 'rose' });
+        await until(() => document.documentElement.dataset.appAccent === 'rose' && document.documentElement.dataset.appMode === 'dark', label + ': appearance not applied');
+        check(progress() === beforeAppearance, label + ': changing the toolbar appearance moved the reader');
+        const mark = button(toolbar, '책갈피');
+        mark.click();
+        await settle();
+        check(mark.getAttribute('aria-expanded') === 'true', label + ': bookmark menu missing');
+        key('Escape');
+        await settle();
+        check(mark.getAttribute('aria-expanded') === 'false', label + ': Escape must close the bookmark menu');
+        key('Tab');
+        await until(() => !document.querySelector('.viewer-position'), label + ': hidden toolbar retained the position bar');
+        key('Tab');
+        await until(() => document.querySelector('.viewer-position'), label + ': toolbar did not return');
+    }
+    check(closeCount === 0 && adjacentMoves === 0, label + ': navigation closed the viewer or opened another book');
     document.querySelector('.viewer-slide-toggle').click();
     await settle();
     return label;
@@ -182,7 +237,10 @@ app.whenReady().then(async () => {
         { direction: 'rtl', flowMode: 'spread' }, { flowMode: 'spread', coverFirst: true },
         { flowMode: 'scroll' }, { type: 'text', flowMode: 'spread' },
         { type: 'epub', flowMode: 'spread' }, { type: 'pdf', flowMode: 'spread' },
-    ]) results.push(await window.webContents.executeJavaScript('window.runNavigation(' + JSON.stringify(options) + ')'));
+    ]) {
+        console.log('Checking navigation', JSON.stringify(options));
+        results.push(await window.webContents.executeJavaScript('window.runNavigation(' + JSON.stringify(options) + ')'));
+    }
     if (process.env.BOOKMANAGER_NAVIGATION_SCREENSHOT) {
         const image = await window.webContents.capturePage();
         require('fs').writeFileSync(process.env.BOOKMANAGER_NAVIGATION_SCREENSHOT + '.wide.png', image.toPNG());
@@ -215,6 +273,6 @@ app.whenReady().then(async () => {
         t.diagnostic(JSON.stringify(report));
     } finally {
         await server?.close();
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
     }
 });

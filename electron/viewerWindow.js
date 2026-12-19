@@ -1,3 +1,4 @@
+import { appAppearance } from '../src/appAppearance.js';
 import path from 'path';
 import fs from 'fs';
 import { Readable } from 'stream';
@@ -1052,6 +1053,7 @@ export function setupViewerWindowManager(options = {}) {
             lang: language,
             language,
             motion_preference: config.motion_preference || 'full',
+            ...appAppearance(config),
             readingLibraryPaths: configManager?.canPruneLibraryData?.() ? config.libraries : null,
             hasTtsOpenAiKey: Boolean(String(apiKeys.tts_openai_key || '').trim()),
             hasTtsGoogleKey: Boolean(String(apiKeys.tts_google_key || '').trim()),

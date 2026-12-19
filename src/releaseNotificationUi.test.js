@@ -29,10 +29,12 @@ function fixture() {
         useEffect: effect => effects.push(effect),
     };
     const listeners = new Map();
-    const document = { visibilityState: 'visible', addEventListener: (name, listener) => listeners.set(name, listener), removeEventListener: name => listeners.delete(name) };
+    const document = { visibilityState: 'visible', hasFocus: () => true,
+        defaultView: { addEventListener: (name, listener) => listeners.set(name, listener), removeEventListener: name => listeners.delete(name) }, addEventListener: (name, listener) => listeners.set(name, listener), removeEventListener: name => listeners.delete(name) };
     const mocks = {
         react,
-        '../components/FaIcon': { FaIcon: 'FaIcon' },
+        '../components/UiIcon': { UiIcon: 'UiIcon' },
+        '../components/WorkspaceGuide': { default: 'WorkspaceGuide' },
         '../releasePolicy': { parseReleaseMarkdown },
         '../releaseNotificationPolicy': { releaseNotificationKey },
         '../motionPolicy': motionPolicy,
@@ -76,4 +78,16 @@ test('new article highlighting remains for the current visit after the tab badge
     f.render({ isActive: false });
     tree = f.render({ isActive: true });
     assert.equal(tree.find(node => node.type === 'article').props.className, 'release-card');
+});
+
+test('다른 창이나 설정 화면 뒤의 릴리즈는 본문을 볼 수 있을 때만 읽음 처리한다', () => {
+    const f = fixture();
+    f.render({ blocked: true });
+    assert.equal(f.viewed.length, 0);
+    f.document.hasFocus = () => false;
+    f.render({ blocked: false });
+    assert.equal(f.viewed.length, 0);
+    f.document.hasFocus = () => true;
+    f.listeners.get('focus')();
+    assert.deepEqual(f.viewed, [f.items]);
 });

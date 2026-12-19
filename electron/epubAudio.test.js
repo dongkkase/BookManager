@@ -326,3 +326,23 @@ test('웹 EPUB 오디오는 변환된 URL로 실제 WAV와 range 및 HEAD 응답
         await new Promise(resolve => server.close(resolve));
     }
 });
+
+test('음원 전용 가림 규칙은 다른 설명과 낭독 단어 사이의 공백을 보존한다', async t => {
+    const { filePath } = await fixture(t);
+    await replaceZipEntry(filePath, 'OEBPS/text/chapter.xhtml', `<html><head><style>
+        .audio[data-bookmanager-audio-controls="false"] > figcaption, .folded strong {display:none}
+        .audio[data-ignore="yes"] > figcaption {font-size:0}
+    </style></head><body>
+        <figure class="audio" data-bookmanager-audio-controls="true"><figcaption>읽는 제목</figcaption></figure>
+        <figure class="audio" data-ignore="yes"><figcaption>감춘 제목</figcaption></figure>
+        <figure><figcaption>그림 설명</figcaption></figure>
+        <p class="folded"><em><strong>숨겨진 단어</strong></em>문장</p>
+        <p><strong>단어</strong> <span data-bm-tts="replace" data-bm-tts-text="씨피유">CPU</span> <em>설명</em></p>
+    </body></html>`);
+    const manager = new ViewerSessionManager();
+    const session = manager.create(filePath, { skipAdjacent: true });
+    const chapter = (await manager.getEpubText(session.id)).chapters[0];
+    assert.deepEqual(chapter.blocks.map(block => block.text), ['읽는 제목', '그림 설명', '문장', '단어 CPU 설명']);
+    const phrase = chapter.blocks.at(-1);
+    assert.equal(epubTtsText(phrase.text, phrase.ttsEdits), '단어 씨피유 설명');
+});

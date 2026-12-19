@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkedEstimate, copyGeneralSettings, createFile, createResultLog, filterResources, isCancelled, isEpub, presetSettings, resourceProcessing, sortResources } from './state.js';
+import { checkedEstimate, createBookEstimator, copyGeneralSettings, createFile, createResultLog, filterResources, isCancelled, isEpub, presetSettings, resourceProcessing, sortResources } from './state.js';
 import { estimateOptimization, resourceSettings } from '../../../../electron/epubOptimizer/model.js';
 
 const analysis = {
@@ -223,4 +223,34 @@ test('saved removal results list each removed resource with compressed size tota
     assert.match(log.stats.success[0], /- Fonts\/unused\.ttf/);
     assert.match(log.stats.success[0], /- Audio\/unused\.mp3/);
     assert.doesNotMatch(log.stats.success[0], /backupPath/);
+});
+
+test('목록 체크는 기존 예상값을 재사용하고 설정이나 재검사 결과가 다르면 다시 계산한다', () => {
+    const estimate = createBookEstimator();
+    const initial = readyFile('/a.epub');
+    const before = estimate(initial);
+    assert.equal(estimate({ ...initial, checked: false }), before);
+    const change = { ...initial, settings: { ...initial.settings, jpegQuality: 40 } };
+    const after = estimate(change);
+    assert.ok(after.estimatedSize < before.estimatedSize);
+    const recheck = { ...change, analysis: { ...analysis, size: analysis.size + 2000 } };
+    assert.equal(estimate(recheck).originalSize, analysis.size + 2000);
+    assert.equal(estimate(createFile('/pending.epub')), null);
+    const list = [change, { ...readyFile('/b.epub'), checked: false }, createFile('/pending.epub')];
+    assert.deepEqual(checkedEstimate(list, new Map(list.map(file => [file.path, estimate(file)]))), checkedEstimate(list));
+});
+
+test('절감량 집계에 미완료 파일과 예상값을 섞지 않는다', () => {
+    const files = ['a', 'b', 'c', 'd'].map(path => readyFile(path + '.epub'));
+    const outcomes = new Map([
+        ['a.epub', { status: 'saved', originalSize: 150, outputSize: 100, savedBytes: 50, outputPath: 'a.epub' }],
+        ['b.epub', { status: 'unchanged', originalSize: 50, outputSize: 50 }],
+        ['c.epub', { error: 'unavailable', originalSize: 150, outputSize: 1 }],
+        ['d.epub', { cancelled: true }],
+    ]);
+    const { summary } = createResultLog(files, outcomes, id => id, result => result.error);
+    assert.equal(summary.original, 200);
+    assert.equal(summary.output, 150);
+    assert.deepEqual(summary.items.map(item => item.status), ['saved', 'unchanged', 'failed', 'cancelled']);
+    assert.deepEqual(summary.items.map(item => item.output), [100, 50, null, null]);
 });

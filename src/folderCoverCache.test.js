@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    mergeFilesPreservingCover,
     mergeFolderFileCacheUpdate,
     mergeFolderFileCacheUpdates,
     mergeFolderFilePreservingCover,
@@ -271,4 +272,29 @@ test('뒤쪽 폴더 표지는 일반 스캔에서 유지하고 폴더 변경과 
     assert.deepEqual(mergeFolderFilePreservingCover(cached, scanned).folder_covers, cached.folder_covers);
     assert.deepEqual(mergeFolderFilePreservingCover(cached, { ...scanned, mtime: 3000 }).folder_covers, []);
     assert.deepEqual(mergeFolderFilePreservingCover(cached, { ...scanned, cover_file_path: '', folder_covers: [] }).folder_covers, []);
+});
+
+test('두 번째 스캔이 순서와 값을 보존하면 목록도 유지하고 변경한 행만 교체한다', () => {
+    const files = Array.from({ length: 5000 }, (_, i) => Object.freeze({
+        path: '/folder/' + i, title: '책 ' + i, cover: 'first', thumb_path: '', mtime: 123,
+    }));
+    Object.freeze(files);
+    const incoming = files.map(({ path, title, mtime }) => ({ path, title, mtime, cover: '' }));
+    assert.equal(mergeFilesPreservingCover(incoming, files), files);
+    incoming[3].title = '새 제목';
+    incoming[9].mtime = 120;
+    incoming[9].title = '이전 제목';
+    incoming[10].writer = undefined;
+    const changed = mergeFilesPreservingCover(incoming, files);
+    assert.notEqual(changed, files);
+    assert.equal(changed[4], files[4]);
+    assert.equal(changed[9], files[9]);
+    assert.equal(changed[3].title, '새 제목');
+    assert.equal(changed[3].cover, 'first');
+    assert.equal(Object.hasOwn(changed[10], 'writer'), true);
+    const newFile = { path: '/new' };
+    const moved = mergeFilesPreservingCover([incoming[3], incoming[3], newFile, incoming[1]], files);
+    assert.deepEqual(moved, [changed[3], newFile, files[1]]);
+    assert.equal(moved[2], files[1]);
+    assert.equal(files[3].title, '책 3');
 });

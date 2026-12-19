@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
     API_CACHE_TTL_MS,
     clearApiCache,
+    clearApiCacheLocations,
     getCachedApiResults,
     openApiCache,
     setCachedApiResults,
@@ -49,4 +50,29 @@ test('캐시 삭제는 SQLite row와 표지 이미지 파일을 함께 정리한
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('일부 검색 캐시 경로가 잘못된 경우 나머지를 비우고 부분 실패를 반환한다', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-cache-status-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const bad = path.join(root, 'not-a-directory');
+    fs.writeFileSync(bad, 'keep');
+    const images = path.join(root, 'images');
+    fs.mkdirSync(images);
+    fs.writeFileSync(path.join(images, 'cover.png'), 'fixture');
+    const legacy = path.join(root, 'old.json');
+    fs.writeFileSync(legacy, '{}');
+    const dbPath = path.join(root, 'cache.db');
+    const db = openApiCache(dbPath);
+    setCachedApiResults(db, 'source', 'title', [{ id: 'book' }]);
+    db.close();
+    const locations = [{ dbPath: path.join(root, 'unused.db'), imageDir: bad }, { dbPath, imageDir: images }];
+    assert.deepEqual(clearApiCacheLocations(locations, [legacy]), {
+        success: false, deleted: 1, deletedRows: 1, deletedFiles: 1,
+    });
+    assert.equal(fs.readFileSync(bad, 'utf8'), 'keep');
+    assert.equal(fs.existsSync(legacy), false);
+    assert.deepEqual(clearApiCacheLocations(locations.slice(1)), {
+        success: true, deleted: 0, deletedRows: 0, deletedFiles: 0,
+    });
 });

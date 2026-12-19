@@ -202,7 +202,15 @@ export class EpubEditorService {
                 if (!stat.isFile() || stat.size > MAX_DOCUMENT_BYTES + 16384) continue;
                 const data = JSON.parse(await fs.readFile(filePath, 'utf8'));
                 if (typeof data.project?.metadata?.title !== 'string' || typeof data.updatedAt !== 'string') continue;
-                result.push({ id: directory.name, title: data.project.metadata.title, updatedAt: data.updatedAt, savedPath: data.savedPath });
+                const chapters = data.recoveryVersion === 2 ? data.chapterFiles : data.project.chapters;
+                result.push({
+                    id: directory.name,
+                    title: data.project.metadata.title,
+                    updatedAt: data.updatedAt,
+                    savedPath: data.savedPath,
+                    author: typeof data.project.metadata.author === 'string' ? data.project.metadata.author : '',
+                    chapterCount: Array.isArray(chapters) ? chapters.length : 0,
+                });
             } catch { /* Incomplete recovery writes are not offered. */ }
         }
         return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);

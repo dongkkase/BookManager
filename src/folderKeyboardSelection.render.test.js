@@ -326,6 +326,6 @@ app.whenReady().then(async () => {
         for (const result of results) t.diagnostic(JSON.stringify(result));
     } finally {
         await server?.close();
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4 });
     }
 });

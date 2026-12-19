@@ -57,6 +57,10 @@ function fixture(t) {
         if (name === '../fileTools') return fileTools;
         if (name === '../appShell') return appShell;
         if (name === '../telemetry.js') return { trackTelemetry: (...args) => telemetry.push(args) };
+        if (name === '../components/TelemetryErrorBoundary') return { TelemetryErrorBoundary: 'TelemetryErrorBoundary' };
+        if (name === '../components/UiIcon') return { UiIcon: 'UiIcon' };
+        if (name === '../hooks/useReducedMotion') return { useReducedMotion: () => false };
+        if (name.startsWith('../images/')) return name;
         if (name === '../components/FaIcon') return { FaIcon: 'FaIcon' };
         if (name.endsWith('.css')) return {};
         throw new Error(`Unexpected import ${name}`);
@@ -76,6 +80,8 @@ function fixture(t) {
     return {
         props,
         telemetry,
+        cards: () => nodes(tree).filter(node => node.props?.tool).map(node => node.props.tool),
+        upcoming: () => nodes(tree).filter(node => node.type === 'li').map(node => node.props['data-tool-id']),
         tool: () => nodes(tree).find(node => node.type?.load),
         async flush() { await tick(); render(); },
         async catalog(toolId) {
@@ -153,4 +159,43 @@ test('목적 도구가 없는 전달은 활성 텍본 정리기를 유지하며 
     await app.action({ toolId: 'text-cleaner', paths: ['/books/next.txt'] });
     assert.match(String(app.tool().type.load), /TextCleanerTool/);
     assert.equal(app.tool().props.openRequest.path, '/books/next.txt');
+});
+
+test('카탈로그는 등록한 도구를 중복 없이 실행 카드와 준비 중 항목으로 분리한다', t => {
+    const app = fixture(t);
+    assert.equal(app.cards().length, 10);
+    assert.deepEqual(app.cards().map(item => item.id).sort(),
+        fileTools.FILE_TOOLS.filter(item => item.status === 'available').map(item => item.id).sort());
+    assert.deepEqual(app.cards().filter(tool => tool.target.type === 'tab').map(tool => tool.target.tabId),
+        ['organizer', 'renamer', 'metadata']);
+    assert.deepEqual(app.upcoming(), fileTools.FILE_TOOLS.filter(item => item.status === 'planned').map(item => item.id));
+});
+
+test('다른 도구로 이탈 승인 대기 중 중복 전달과 취소, 텍본 전환을 구분한다', async t => {
+    const app = fixture(t);
+    await app.catalog('text-cleaner');
+    let approve;
+    let asks = 0;
+    const clean = app.tool().props.registerBeforeLeave(() => new Promise(resolve => {
+        asks += 1;
+        approve = resolve;
+    }));
+    const action = { toolId: 'comic-tag-add', paths: ['/books/one.cbz'] };
+    await app.action(action);
+    await app.action(action);
+    await app.action({ action: 'tool-catalog' });
+    assert.equal(asks, 1);
+    approve(false);
+    await app.flush();
+    assert.match(String(app.tool().type.load), /TextCleanerTool/);
+    await app.action(action);
+    approve(true);
+    await app.flush();
+    clean();
+    assert.equal(asks, 2);
+    assert.equal(app.tool().props.mode, 'add');
+    assert.equal(app.tool().props.openRequest.token, 1);
+    await app.action({ action: 'tool-catalog' });
+    assert.equal(app.tool(), undefined);
+    assert.equal(app.cards().length, 10);
 });

@@ -101,7 +101,10 @@ test('숨겨진 오디오북 뷰어는 미니 플레이어의 재생, 일시정�
         'const infoRows = useMemo',
     );
 
-    assert.match(commandSource, /command\?\.type === 'play'[\s\S]*?\.play\(\)/);
+    assert.match(commandSource, /command\?\.type === 'play'[\s\S]*?playAudio\(audio\)/);
+    const play = sourceBetween(audiobookViewerSource, 'const playAudio = useCallback', 'const togglePlayback');
+    assert.match(play, /audio\.play\(\)\.catch[\s\S]*?audioRef\.current !== audio/);
+    assert.match(play, /playError\?\.name === 'AbortError'/);
     assert.match(commandSource, /command\?\.type === 'pause'[\s\S]*?\.pause\(\)/);
     assert.match(
         commandSource,
@@ -110,7 +113,7 @@ test('숨겨진 오디오북 뷰어는 미니 플레이어의 재생, 일시정�
     assert.match(commandSource, /command\?\.sessionId[\s\S]*?command\.sessionId !== session\?\.id/);
     assert.match(
         commandSource,
-        /useEffect\(\(\) => window\.viewerAPI\?\.onAudioMiniPlayerCommand\?\.\([\s\S]*?\), \[seekTo, session\?\.id\]\);/,
+        /useEffect\(\(\) => window\.viewerAPI\?\.onAudioMiniPlayerCommand\?\.\([\s\S]*?\), \[playAudio, seekTo, session\?\.id\]\);/,
     );
 });
 

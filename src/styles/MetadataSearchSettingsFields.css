@@ -19,8 +19,8 @@
     min-width: 0;
     padding: 8px 12px;
     color: inherit;
-    background: var(--bg-tertiary, #383838);
-    border: 1px solid var(--border-color, #555);
+    background: var(--ui-panel);
+    border: 1px solid var(--ui-line);
     border-radius: 6px;
     font: inherit;
 }
@@ -32,7 +32,7 @@
 
 .meta-search-settings-fields p {
     margin: 0 0 10px;
-    color: var(--text-secondary, #bbb);
+    color: var(--ui-muted);
     font-size: var(--font-xs);
     line-height: 1.6;
 }
@@ -49,9 +49,30 @@
     min-height: 44px;
     max-height: 130px;
     overflow-y: auto;
-    background: var(--bg-tertiary, #383838);
+    background: var(--ui-panel);
 }
 
 .meta-search-settings-fields .meta-tag-input input {
     width: auto;
+}
+
+.meta-exclusion-group {
+    padding-top: 14px;
+    margin-top: 14px;
+    border-top: 1px solid var(--ui-line);
+}
+.meta-exclusion-group h3 { display: flex; align-items: center; gap: 7px; color: var(--ui-ink); }
+.meta-exclusion-group svg { color: var(--ui-accent); }
+.meta-search-settings-fields section[data-search-setting] {
+    display: grid;
+    grid-template-columns: minmax(0, 43%) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    margin-top: 10px;
+    font-size: var(--font-xs);
+}
+.meta-search-settings-fields section[data-search-setting] p { margin: 4px 0 0; line-height: 1.36; }
+.meta-search-settings-fields .meta-tag-input { padding: 7px; border-radius: 8px; border: 1px solid var(--ui-line); }
+@media (max-width: 600px) {
+    .meta-search-settings-fields section[data-search-setting] { grid-template-columns: 1fr; gap: 6px; }
 }

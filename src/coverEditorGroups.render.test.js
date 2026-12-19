@@ -111,15 +111,34 @@ async function checkLargeList() {
     let handle;
     while (performance.now() < deadline) {
         handle = document.querySelector('.cover-editor-panel-resizer');
-        if (handle && !handle.getAttribute('aria-disabled') && document.querySelectorAll('[data-cover-file]').length === files.length) break;
+        if (handle && !handle.getAttribute('aria-disabled') && document.querySelector('[data-total-files="5000"]')) break;
         await frame();
     }
-    if (!handle || handle.getAttribute('aria-disabled') || document.querySelectorAll('[data-cover-file]').length !== files.length) {
+    if (!handle || handle.getAttribute('aria-disabled') || !document.querySelector('[data-total-files="5000"]')) {
         throw new Error('Large list did not finish loading');
     }
     await frame();
     await frame();
     const filesPanel = document.querySelector('.cover-editor-tool-files');
+    const table = filesPanel.querySelector('.cover-editor-file-table');
+    const mountedFiles = () => table.querySelectorAll('[data-cover-file]').length;
+    if (mountedFiles() < 2 || mountedFiles() > 60) throw new Error('File table did not window large queues');
+    const move = async (key, expected) => {
+        table.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const end = performance.now() + 2000;
+        while (performance.now() < end) {
+            await frame();
+            const selected = table.querySelector('[data-cover-file][aria-selected="true"]');
+            if (selected?.dataset.coverFile !== expected.full_path) continue;
+            const row = selected.getBoundingClientRect();
+            const header = table.querySelector('.cover-editor-group-row').getBoundingClientRect();
+            if (row.top >= header.bottom - 1 && row.bottom <= table.getBoundingClientRect().bottom + 1 && mountedFiles() < 60) return;
+        }
+        throw new Error('Could not reveal selected row ' + expected.full_path + ' from ' + table.scrollTop);
+    };
+    await move('End', files.at(-1));
+    await move('ArrowUp', files.at(-2));
+    await move('Home', files[0]);
     const initial = filesPanel.getBoundingClientRect().height;
     const durations = [];
     for (let index = 0; index < 30; index += 1) {
@@ -135,7 +154,7 @@ async function checkLargeList() {
     const maxFrameMs = Math.round(Math.max(...durations));
     const averageFrameMs = Math.round(durations.reduce((sum, duration) => sum + duration, 0) / durations.length);
     if (averageFrameMs > 250 || maxFrameMs > 600) throw new Error('Large list resizing stalled: ' + JSON.stringify({ averageFrameMs, maxFrameMs }));
-    return { files: files.length, maxFrameMs, averageFrameMs };
+    return { files: files.length, mounted: mountedFiles(), maxFrameMs, averageFrameMs };
 }
 
 test('folder groups render, collapse and save their own covers in the embedded tool', async t => {

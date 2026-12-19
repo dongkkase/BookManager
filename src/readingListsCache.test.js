@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { transformSync } from 'esbuild';
+import { readingListRequest } from './readingListBatches.js';
 import { prepareAuthorCatalog } from './authorCatalog.js';
 
 const compiled = transformSync(fs.readFileSync(new URL('./hooks/useReadingLists.js', import.meta.url), 'utf8'), { format: 'cjs', target: 'es2022' }).code;
@@ -89,6 +90,7 @@ async function fixture(initial = {}) {
         },
         require(name) {
             if (name === 'react') return react;
+            if (name === '../readingListBatches.js') return { readingListRequest };
             if (name === '../authorCatalog.js') return { prepareAuthorCatalog };
             assert.equal(name, './useFolderScan.js');
             return { mergeFolderFileCacheUpdate: (entry, update) => ({ ...entry, ...update }) };

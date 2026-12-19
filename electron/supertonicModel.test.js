@@ -8,6 +8,7 @@ import {
     SUPERTONIC_ARCHIVE_NAME,
     SUPERTONIC_DOWNLOAD_URL,
     SUPERTONIC_MODEL_VERSION,
+    createSupertonicModelManager,
     getSupertonicModelStatus,
     isAllowedSupertonicDownloadUrl,
     resolveSupertonicModelDir,
@@ -44,4 +45,31 @@ test('필수 모델 파일이 없으면 Supertonic을 설치되지 않은 상태
     } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
+});
+
+test('설치 도중 설정을 다시 열면 현재 진행을 읽으며 실패하면 다시 시작할 수 있다', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-state-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    let attempts = 0;
+    const manager = createSupertonicModelManager({
+        getModelDir: () => path.join(root, 'model'),
+        downloadArchive: async (_, __, update) => {
+            attempts += 1;
+            update({ phase: 'download', percent: 42 });
+            throw new Error('offline');
+        },
+    });
+    const first = manager.install();
+    const same = manager.install();
+    const snapshot = manager.status();
+    assert.equal(snapshot.installed, false);
+    assert.equal(snapshot.progress.percent, 42);
+    snapshot.progress.percent = 100;
+    assert.equal(manager.status().progress.percent, 42);
+    await Promise.all([assert.rejects(first, /offline/), assert.rejects(same, /offline/)]);
+    assert.equal(attempts, 1);
+    assert.equal(manager.status().progress, undefined);
+    await assert.rejects(manager.install(), /offline/);
+    assert.equal(attempts, 2);
+    assert.deepEqual(fs.readdirSync(root), []);
 });

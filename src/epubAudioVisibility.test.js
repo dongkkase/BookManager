@@ -234,7 +234,7 @@ window.visibilityTests = (async () => {
             cacheDir: path.join(directory, '.vite'),
             logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },
-            server: { host: '127.0.0.1', port: 0, strictPort: true, fs: { allow: [directory, projectRoot] } },
+            server: { host: '127.0.0.1', port: 0, fs: { allow: [directory, projectRoot] } },
         });
         await server.listen();
         await fs.writeFile(path.join(directory, 'main.cjs'), `

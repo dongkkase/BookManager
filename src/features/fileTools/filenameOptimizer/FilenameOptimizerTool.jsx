@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useToolHeading } from '../../../components/ToolHeading';
+import { ArchiveEmpty } from '../../../components/ArchiveEmpty';
+import { UiIcon } from '../../../components/UiIcon';
 import { FaIcon } from '../../../components/FaIcon';
 import { FileDropHoverOverlay } from '../../../components/FileDropHoverOverlay';
 import { ResultLogDialog } from '../../../components/ResultLogDialog';
@@ -35,7 +38,7 @@ function Options({ options, setOptions, disabled, text }) {
             onChange={event => set(key, event.target.checked)} />{text(key)}
     </label>;
     return <fieldset className="filename-options" disabled={disabled}>
-        <div className="cover-editor-options-toolbar">
+        <div className="filename-options-group">
             <strong>{text('scope')}</strong>
             <select className="renamer-select" aria-label={text('scope')} value={options.scope} onChange={event => set('scope', event.target.value)}>
                 {['all', 'books', 'custom'].map(key => <option value={key} key={key}>{text(key)}</option>)}
@@ -44,14 +47,16 @@ function Options({ options, setOptions, disabled, text }) {
                 value={options.custom} aria-invalid={!scanOptions(options)} onChange={event => set('custom', event.target.value)} />}
             {checkbox('recursive')}{checkbox('includeHidden')}{checkbox('includeBackup')}
         </div>
-        <div className="cover-editor-options-toolbar">
+        <div className="filename-options-group">
             <strong>{text('rules')}</strong>{checkbox('nfc')}{checkbox('jamo')}
             <span className="cover-editor-note">{text('jamoHint')}</span>
         </div>
+        <p className="filename-scope-note"><UiIcon name="Info" size={16} />{text('scopeHint')}</p>
     </fieldset>;
 }
 
 export default function FilenameOptimizerTool({ config, t, onBack, openRequest, showToast, registerBeforeLeave }) {
+    const toolHeading = useToolHeading();
     const language = config?.language || config?.lang;
     const text = useCallback((key, values) => filenameText(key, values, language), [language]);
     const [list, setList] = useState(empty);
@@ -295,20 +300,25 @@ export default function FilenameOptimizerTool({ config, t, onBack, openRequest, 
         <div className="cover-editor-tool">
             <section className="cover-editor-dialog cover-editor-embedded filename-optimizer" aria-labelledby="filename-optimizer-title"
                 aria-busy={busy} aria-hidden={locked ? 'true' : undefined} inert={locked ? '' : undefined}>
-                <header className="cover-editor-header">
+                {toolHeading(<header className="cover-editor-header" inert={locked ? true : undefined}>
                     <div className="cover-editor-tool-heading">
-                        <button type="button" className="cover-editor-tool-back" disabled={locked} onClick={onBack}>
-                            <FaIcon name="angleLeft" aria-hidden="true" />{t('tools.back')}
+                        <button type="button" className="cover-editor-tool-back" disabled={locked} onClick={onBack}
+                            aria-label={t('tools.back')} title={t('tools.back')}>
+                            <UiIcon name="ArrowLeft" size={17} />
                         </button>
-                        <h2 id="filename-optimizer-title">{t('tools.item.filename_optimizer')}</h2>
+                        <h2 id="filename-optimizer-title"><UiIcon name="FilePenLine" size={20} />{t('tools.item.filename_optimizer')}</h2>
                     </div>
                     {undoId && <button type="button" className="filename-undo" disabled={locked || checking} onClick={undo}>
                         <FaIcon name="arrowRotateLeft" aria-hidden="true" /> {t('tf_undo_rename')}
                     </button>}
-                </header>
+                </header>)}
                 <div className="cover-editor-body">
+                    <Options options={options} setOptions={setOptions} disabled={locked || checking} text={text} />
                     <section className="cover-editor-tool-files" aria-label={text('files')}>
-                        <Options options={options} setOptions={setOptions} disabled={locked || checking} text={text} />
+                        <h3 className="filename-list-heading">
+                            {text('files')}
+                            {rows.length > 0 && !stale && <span>{t('workspace.checkedItems', [toolbar.checkedCount])}</span>}
+                        </h3>
                         {paths.length > 0 && <div className="cover-editor-options-toolbar filename-overview">
                             <button type="button" className={'renamer-btn-toggle cover-editor-toggle-all' + (toolbar.allChecked && available.length ? ' active' : '')}
                                 disabled={!editable || !available.length || checking} onClick={toggleAll}>
@@ -322,11 +332,14 @@ export default function FilenameOptimizerTool({ config, t, onBack, openRequest, 
                                 <FaIcon name="rotateRight" aria-hidden="true" />{text('recheck')}
                             </button>
                         </div>}
-                        {rows.length && !stale ? <FilenameTable key={list.scanId} rows={rows} t={t} text={text}
+                        {!paths.length && settings ? <ArchiveEmpty t={t} image={dragDropImage} title={text('files')}
+                            note={text('scopeHint')} onFolder={() => add(async () => [await window.electronAPI.selectFolder(t('add_folder'))])}
+                            onFiles={() => add(() => window.electronAPI.selectFiles(t('add_file'), []))} />
+                            : rows.length && !stale ? <FilenameTable key={list.scanId} rows={rows} t={t} text={text}
                             onEdit={edit} updateRows={updateRows} disabled={locked} /> :
                             <div className="renamer-empty-state cover-editor-tool-empty">
-                                {!paths.length && <img src={dragDropImage} alt="" className="renamer-empty-image" />}
-                                <p className="renamer-empty-text" role="status">{text(!settings ? 'enterExtensions' : !paths.length ? 'empty' : stale ? 'stale' : 'noChanges')}</p>
+                                <UiIcon name={stale ? 'RefreshCw' : !settings ? 'AlertCircle' : 'Check'} size={28} />
+                                <p className="renamer-empty-text" role="status">{text(!settings ? 'enterExtensions' : stale ? 'stale' : 'noChanges')}</p>
                             </div>}
                         {paths.length > 0 && !stale && <div className="renamer-table-count" role="status">
                             {text('count', { scanned: scanned.toLocaleString(), total: rows.length, conflicts: rows.filter(row => row.conflict).length })}
@@ -335,7 +348,7 @@ export default function FilenameOptimizerTool({ config, t, onBack, openRequest, 
                 </div>
                 <footer className="cover-editor-footer">
                     <div className="cover-editor-footer-status">
-                        <span>{text(rows.length && !stale ? 'hint' : 'scopeHint')}</span>
+                        <span>{text(rows.length && !stale ? 'hint' : !paths.length ? 'empty' : 'scopeHint')}</span>
                     </div>
                     {log && <button type="button" className="cover-editor-result-link" disabled={locked} onClick={() => setDialog(log)}>{text('results')}</button>}
                     <button type="button" className="cover-editor-save" disabled={!editable || checking || !toolbar.checkedCount} onClick={execute}>

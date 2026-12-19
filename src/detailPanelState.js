@@ -21,6 +21,7 @@ export function duplicateDetailRows(file = {}) {
     return (file.duplicate_matches || []).map(match => ({
         path: match.path || match.folder || '',
         ratio: Number(match.ratio) || 0,
+        ...(Number.isFinite(match.size) && match.size >= 0 ? { size: match.size } : {}),
         name: match.name || '',
     }));
 }

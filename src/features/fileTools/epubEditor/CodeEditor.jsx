@@ -8,12 +8,12 @@ import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
 
 const highlight = HighlightStyle.define([
-    { tag: [tags.tagName, tags.typeName, tags.className], color: '#94d5ae' },
-    { tag: [tags.attributeName, tags.propertyName], color: '#adc9ff' },
-    { tag: [tags.string, tags.color, tags.number, tags.unit], color: '#f1ce91' },
-    { tag: [tags.keyword, tags.modifier, tags.meta], color: '#d4afff' },
-    { tag: tags.comment, color: '#9ba6b4', fontStyle: 'italic' },
-    { tag: [tags.punctuation, tags.operator], color: '#bbc5d3' },
+    { tag: [tags.tagName, tags.typeName, tags.className], color: 'var(--ee-code-tag)' },
+    { tag: [tags.attributeName, tags.propertyName], color: 'var(--ee-code-attribute)' },
+    { tag: [tags.string, tags.color, tags.number, tags.unit], color: 'var(--ee-code-string)' },
+    { tag: [tags.keyword, tags.modifier, tags.meta], color: 'var(--ee-code-keyword)' },
+    { tag: tags.comment, color: 'var(--ui-muted)', fontStyle: 'italic' },
+    { tag: [tags.punctuation, tags.operator], color: 'var(--ui-ink)' },
 ]);
 
 export default function CodeEditor({ states, stateKey, value, onChange, language = 'css', readOnly = false, label, apiRef }) {
@@ -35,15 +35,15 @@ export default function CodeEditor({ states, stateKey, value, onChange, language
                 EditorState.tabSize.of(4), indentUnit.of('    '), EditorView.lineWrapping,
 
                 EditorView.theme({
-                    '&': { height: '100%', backgroundColor: '#1c232b', color: '#e4e8ef', fontSize: 'var(--font-base)' },
+                    '&': { height: '100%', backgroundColor: 'var(--ui-card)', color: 'var(--ui-ink)', fontSize: 'var(--font-base)' },
                     '.cm-scroller': { overflow: 'auto', fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', lineHeight: '1.7' },
-                    '.cm-content': { padding: '12px 0', caretColor: '#ffffff' },
-                    '.cm-gutters': { backgroundColor: '#202933', color: '#a6b0bd', border: 'none' },
-                    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#ffffff08' },
-                    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: '#466482' },
-                    '.cm-cursor': { borderLeftColor: '#fff' },
-                    '&.cm-focused': { outline: '1px solid #94bba0' },
-                }, { dark: true }),
+                    '.cm-content': { padding: '12px 0', caretColor: 'var(--ui-ink)' },
+                    '.cm-gutters': { backgroundColor: 'var(--ui-panel)', color: 'var(--ui-muted)', border: 'none' },
+                    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--ui-soft)' },
+                    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'var(--ee-code-selection)' },
+                    '.cm-cursor': { borderLeftColor: 'var(--ui-ink)' },
+                    '&.cm-focused': { outline: '1px solid var(--ui-accent)' },
+                }),
             ] }),
         });
         if (apiRef) apiRef.current = {

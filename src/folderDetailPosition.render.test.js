@@ -520,6 +520,36 @@ window.runFolderDetailPositionTests = async () => {
         await resizeWindow(1200, 800);
         await until(() => near(rect(panel()).width, savedWidth), 'Growing the window did not restore the saved panel width');
     }
+    applyMotionPreference('reduced');
+    const first = () => list()?.querySelector('.thumbnail-grid [data-file-index="0"]');
+    for (const manual of [false, true]) {
+        const config = { libraries: [], folder_view_mode: 'thumbnail', folder_last_path: '/fixture',
+            ...(manual ? { folder_detail_panel_height: 210 } : {}) };
+        persisted = config;
+        const previousList = list();
+        root.render(<FolderTab key={++mountKey} config={config} t={t} saveConfig={saveConfig} showToast={() => {}} />);
+        await until(() => list() !== previousList && first()?.clientHeight > 120 && panel()?.clientHeight > 145
+            && list()?.getAttribute('aria-busy') === 'false', 'Thumbnail grid was not ready');
+        await frame();
+        await frame();
+        const previousHeight = rect(panel()).height;
+        content().style.flex = '0 0 425px';
+        await until(() => near(rect(content()).height, 425), 'Could not constrain the content height');
+        if (manual) {
+            await frame();
+            await frame();
+            check(near(rect(panel()).height, 210), 'Grid replaced a manual detail height');
+        } else {
+            await frame();
+            await frame();
+            await until(() => rect(panel()).height < previousHeight && near(rect(first()).bottom, rect(list()).bottom),
+                'Auto detail height should leave the first row visible');
+            check(rect(first()).bottom <= rect(list()).bottom + 1, 'First row caption is clipped');
+            check(!persisted.folder_detail_panel_height, 'Auto fit must not save a temporary height');
+        }
+        content().style.removeProperty('flex');
+        await until(() => near(rect(panel()).height, previousHeight), 'Growing the grid did not restore the detail height');
+    }
     root.unmount();
     return measurements;
 };

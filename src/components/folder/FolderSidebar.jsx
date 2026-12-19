@@ -5,6 +5,7 @@ import { UiIcon } from '../UiIcon';
 import MenuSurface from '../MenuSurface';
 import {
   ancestorPathsBetween,
+    treePathKey,
   chooseTreeRoot,
   isSameOrDescendantPath,
   joinTreePath,
@@ -18,7 +19,6 @@ import {
   shouldShowLibrarySyncButton,
 } from '../../folderLibraryStatus';
 import {
-  applyImmediateSingleSelection,
   scheduleAfterNextPaint,
 } from '../../selectionVisualFeedback';
 import { buildLibraryItems, groupLibraryItems } from '../../libraryPresentation.js';
@@ -350,12 +350,12 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
   const [roots, setRoots] = useState([]);
     const [folderEntries, setFolderEntries] = useState({});
   const [specialPaths, setSpecialPaths] = useState({});
-  const [selectedSource, setSelectedSource] = useState('');
   const [optimisticSelectedPath, setOptimisticSelectedPath] = useState('');
   const sidebarRef = useRef(null);
     const folderLoaderRef = useRef(null);
     const folderReaderRef = useRef(null);
-  const pendingNavigationRef = useRef(null);
+    const pendingNavigationRef = useRef(null);
+    const navigationSequence = useRef(0);
 
   const tooltipText = value => String(value || '').replace(/^[^\p{L}\p{N}]+/u, '').trimStart();
     const libraryRootPathsKey = JSON.stringify([...new Set(libraries)].sort());
@@ -441,20 +441,25 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
             </button>
         );
     }, [isSectionCollapsed, sectionToggleLabel, toggleSidebarSection]);
-  const applySidebarSelection = useCallback(event => {
-    applyImmediateSingleSelection(
-      sidebarRef.current,
-      event.currentTarget,
-      '[data-folder-sidebar-path]',
-    );
-  }, []);
-  const scheduleSidebarNavigation = useCallback(callback => {
-    pendingNavigationRef.current?.();
-    pendingNavigationRef.current = scheduleAfterNextPaint(() => {
-      pendingNavigationRef.current = null;
-      callback?.();
-    });
-  }, []);
+    const cancelSidebarNavigation = useCallback(() => {
+        navigationSequence.current += 1;
+        pendingNavigationRef.current?.();
+        pendingNavigationRef.current = null;
+        setOptimisticSelectedPath('');
+    }, []);
+    const scheduleSidebarNavigation = useCallback((path, callback) => {
+        const sequence = ++navigationSequence.current;
+        pendingNavigationRef.current?.();
+        setOptimisticSelectedPath(path);
+        pendingNavigationRef.current = scheduleAfterNextPaint(async () => {
+            pendingNavigationRef.current = null;
+            try {
+                await callback();
+            } finally {
+                if (sequence === navigationSequence.current) setOptimisticSelectedPath('');
+            }
+        });
+    }, []);
 
   const treeRoots = useMemo(() => {
     const libraryNodes = libraryItems.map(item => ({
@@ -463,8 +468,13 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
       isFolder: true,
       isLibraryRoot: true,
     }));
-    const libraryPathSet = new Set(libraryNodes.map(node => node.path));
-    const systemRoots = roots.filter(root => !libraryPathSet.has(root.path));
+    const seen = new Set(libraryNodes.map(node => treePathKey(node.path)));
+    const systemRoots = roots.filter(root => {
+        const key = treePathKey(root.path);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
     return [...libraryNodes, ...systemRoots];
   }, [libraryItems, roots]);
 
@@ -550,6 +560,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
   }, [selectedFolderPath]);
 
   useEffect(() => () => {
+    navigationSequence.current += 1;
     pendingNavigationRef.current?.();
   }, []);
 
@@ -673,34 +684,32 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                   const isSyncing = isLibraryScanning(scanState);
                   const showSyncButton = shouldShowLibrarySyncButton(scanState);
                   const selectedPath = optimisticSelectedPath || selectedFolderPath;
+                  const currentRoot = !recentReadingSelected && !readingListSelected && (selectedLibrary === idx || treePathKey(selectedPath) === treePathKey(lib));
                   const isGroupedLibrary = Boolean(group.label);
                   return (
                     <li
                       key={lib}
                       data-folder-sidebar-path={lib}
-                      className={`library-list-item ${isGroupedLibrary ? 'is-grouped' : ''} ${selectedSource === 'library' && (selectedLibrary === idx || selectedPath === lib) ? 'selected' : ''}`}
-                      onClick={(event) => {
-                        applySidebarSelection(event);
-                        setSelectedSource('library');
-                        setOptimisticSelectedPath(lib);
+                      className={`library-list-item ${isGroupedLibrary ? 'is-grouped' : ''} ${currentRoot ? 'is-current-root' : ''}`}
+                      onClick={() => {
                         if (onSelectLibrary) onSelectLibrary(idx);
-                        scheduleSidebarNavigation(() => {
-                          if (onSelectLibraryFolder) onSelectLibraryFolder(lib);
-                          else if (onSelectFolder) onSelectFolder(lib);
-                        });
+                        setExpandedFolders(current => current.has(lib) ? current : new Set(current).add(lib));
+                        scheduleSidebarNavigation(lib, () => (
+                            onSelectLibraryFolder ? onSelectLibraryFolder(lib) : onSelectFolder?.(lib)
+                        ));
                       }}
                       onContextMenu={(event) => onLibraryContextMenu?.(event, lib)}
                     >
-                      <button type="button" className="library-list-main" title={`${lib}\n${libraryMetaText}`}>
+                      <button type="button" className="library-list-main" aria-current={currentRoot ? 'location' : undefined} title={`${lib}\n${libraryMetaText}`}>
                         <span className="library-list-name" title={item.name}>{item.name}</span>
                         {showStatus && <span className={`library-scan-status ${status}`} title={libraryMetaText}>
                             {libraryDisplayFields.folders && <span className="library-scan-count">
                                 <FaIcon name="folder" size={10} title={t('folder.detail.folder_count')} />
-                                <span>{libraryFolderCounts[libraryKey] || 0}</span>
+                                <span>{Number(libraryFolderCounts[libraryKey] || 0).toLocaleString()}</span>
                             </span>}
                             {libraryDisplayFields.files && <span className="library-scan-count">
                                 <FaIcon name="file" size={10} title={t('folder.detail.file_count')} />
-                                <span>{scanState?.indexedCount || scanState?.fileCount || 0}</span>
+                                <span>{Number(scanState?.indexedCount ?? scanState?.fileCount ?? 0).toLocaleString()}</span>
                             </span>}
                             {libraryDisplayFields.updatedAt && <span className="library-scan-time">{libraryScanStatusText(t, scanState)}</span>}
                         </span>}
@@ -774,10 +783,8 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                 <button
                     type="button"
                     className="reading-list-nav-button"
-                    onClick={event => {
-                        applySidebarSelection(event);
-                        setSelectedSource('dashboard');
-                        setOptimisticSelectedPath('');
+                    onClick={() => {
+                        cancelSidebarNavigation();
                         onSelectReadingList?.('dashboard');
                     }}
                     aria-current={readingListSelected === 'dashboard' ? 'page' : undefined}
@@ -829,10 +836,8 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                         <button
                             type="button"
                             className="reading-list-nav-button"
-                            onClick={event => {
-                                applySidebarSelection(event);
-                                setSelectedSource(kind);
-                                setOptimisticSelectedPath('');
+                            onClick={() => {
+                                cancelSidebarNavigation();
                                 if (kind === 'recent-reading') onSelectRecentReading?.();
                                 else onSelectReadingList?.(kind);
                             }}
@@ -856,9 +861,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
   };
 
     const selectTreeFolder = useCallback(folderPath => {
-        setSelectedSource('tree');
-        setOptimisticSelectedPath(folderPath);
-        scheduleSidebarNavigation(() => onSelectFolder?.(folderPath, { source: 'tree' }));
+        scheduleSidebarNavigation(folderPath, () => onSelectFolder?.(folderPath, { source: 'tree' }));
     }, [onSelectFolder, scheduleSidebarNavigation]);
 
     const openTreeContextMenu = useCallback((event, node, siblingPaths) => {
@@ -885,17 +888,14 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
               <button
                 key={pathKey}
                 type="button"
+                disabled={!specialPaths[pathKey]}
                 className="folder-sidebar-icon-btn folder-sidebar-tooltip-btn"
                 aria-label={label}
                 data-tooltip={label}
                 onClick={async () => {
                   const targetPath = specialPaths[pathKey];
                   if (!targetPath) return;
-                  setOptimisticSelectedPath(targetPath);
-                  scheduleSidebarNavigation(async () => {
-                    const moved = await onSelectFolder?.(targetPath);
-                    if (moved !== false) setSelectedSource('quick');
-                  });
+                  scheduleSidebarNavigation(targetPath, () => onSelectFolder?.(targetPath, { source: 'shortcut' }));
                 }}
               >
                 <UiIcon name={icon} size={15} />

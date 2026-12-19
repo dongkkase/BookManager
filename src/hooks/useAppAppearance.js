@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { APP_ACCENTS, appAppearance, createAppearanceWriter } from '../appAppearance';
 import { fontVarsForConfig } from '../fontPolicy';
 
+const windowFonts = fontVarsForConfig();
+
 export function useAppAppearance(config, saveConfig, showToast, language) {
     const [draft, setDraft] = useState(null);
     const { app_color_mode: mode, app_accent: accent } = draft || appAppearance(config);
@@ -20,6 +22,13 @@ export function useAppAppearance(config, saveConfig, showToast, language) {
         write(next);
     }, [config, write]);
 
+    useAppearanceRoot({ app_color_mode: mode, app_accent: accent }, language, fonts);
+
+    return { mode, accent, change };
+}
+
+export function useAppearanceRoot(config, language, fonts = windowFonts) {
+    const { app_color_mode: mode, app_accent: accent } = appAppearance(config);
     useLayoutEffect(() => {
         const root = document.documentElement;
         const [ink, tint] = APP_ACCENTS[accent][mode];
@@ -36,6 +45,4 @@ export function useAppAppearance(config, saveConfig, showToast, language) {
             for (const name of Object.keys(properties)) root.style.removeProperty(name);
         };
     }, [mode, accent, fonts, language]);
-
-    return { mode, accent, change };
 }

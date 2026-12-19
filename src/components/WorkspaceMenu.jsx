@@ -2,42 +2,9 @@ import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { formatPrimaryShortcut } from '../interactionPolicy';
 import { matchWorkspaceCommands, workspaceCommands } from '../workspaceCommands';
-import { AppSupportActions } from './AppSupportActions';
 import { UiIcon } from './UiIcon';
 
-function ShortcutGuide({ t }) {
-    const shortcut = key => formatPrimaryShortcut(key, navigator.platform);
-    const sections = [
-        ['workspace.navigation', [
-            [shortcut('K'), 'workspace.menu'], ['Esc', 'workspace.closeLayer'],
-        ]],
-        ['workspace.inFolder', [
-            ['F1', 'tab1'], ['F2', 'tab2'], ['F3', 'tab3'], ['F5', 'workspace.refresh'],
-            [shortcut('L'), 'workspace.path'], [shortcut('F'), 'workspace.searchFiles'],
-            [shortcut('A'), 'workspace.selectAll'], [shortcut('I'), 'workspace.invert'],
-            [shortcut('Z'), 'workspace.undo'], ['Shift+R', 'workspace.rename'], ['1 / 2 / 3', 'workspace.modes'],
-        ]],
-        ['tab1', [
-            ['↑ ↓ / Home / End', 'workspace.move'], ['← →', 'workspace.fold'],
-            [shortcut('A'), 'workspace.selectAll'], ['Delete / Backspace', 'workspace.exclude'],
-            ['Shift+R', 'workspace.rename'],
-        ]],
-        ['tab2', [['↑ ↓ / Home / End', 'workspace.move']]],
-    ];
-    return (
-        <div className="ui-shortcuts">
-            <p>{t('workspace.editHint')}</p>
-            {sections.map(([label, keys]) => (
-                <section key={label}>
-                    <h3>{t(label)}</h3>
-                    {keys.map(([key, description]) => (
-                        <div key={key}><span>{t(description)}</span><kbd>{key}</kbd></div>
-                    ))}
-                </section>
-            ))}
-        </div>
-    );
-}
+const WorkspaceGuide = React.lazy(() => import('./WorkspaceGuide'));
 
 export function WorkspaceMenu({ kind, t, showToast, onChoose, onClose }) {
     const id = useId();
@@ -76,28 +43,21 @@ export function WorkspaceMenu({ kind, t, showToast, onChoose, onClose }) {
         <div className="ui-command-layer" onMouseDown={event => {
             if (event.target === event.currentTarget) onClose();
         }} onKeyDown={event => event.stopPropagation()}>
-            <section ref={dialog} className="ui-command" role="dialog" aria-modal="true"
+            <section ref={dialog} className={help || keyboard ? 'ui-command guide-window' : 'ui-command'} role="dialog" aria-modal="true"
                 aria-labelledby={id + '-heading'} tabIndex={-1}>
                 <div className="ui-command-heading">
                     <UiIcon name={help ? 'CircleHelp' : keyboard ? 'Keyboard' : 'Grid2X2'} size={18} />
-                    <h2 id={id + '-heading'}>{t(help ? 'workspace.help' : keyboard ? 'workspace.keyboard' : 'workspace.menu')}</h2>
+                    <h2 id={id + '-heading'}>{t(help ? 'workspace.help' : keyboard ? 'workspace.guideTitle' : 'workspace.menu')}</h2>
                     <button className="ui-icon-button" onClick={onClose} aria-label={t('workspace.close')}>
                         <UiIcon name="X" />
                     </button>
                 </div>
-                {help ? (
-                    <div className="ui-command-results">
-                        {commands.filter(command => command.type === 'help').map(command => (
-                            <button key={command.target} onClick={() => onChoose(command)}>
-                                <UiIcon name={command.icon} /><span>{command.label}</span>
-                                <UiIcon name="ChevronRight" />
-                            </button>
-                        ))}
-                        <div className="workspace-support">
-                            <AppSupportActions t={t} showToast={showToast} />
-                        </div>
-                    </div>
-                ) : keyboard ? <ShortcutGuide t={t} /> : (
+                {help || keyboard ? (
+                    <React.Suspense fallback={<p role="status">{t('msg_loading_list')}</p>}>
+                        <WorkspaceGuide section={kind} inDialog t={t} showToast={showToast} onChoose={onChoose}
+                            onSection={target => onChoose({ type: target === 'keyboard' ? 'help' : 'tab', target, fromGuide: true })} />
+                    </React.Suspense>
+                ) : (
                     <>
                         <label className="ui-command-field">
                             <UiIcon name="Search" size={18} />

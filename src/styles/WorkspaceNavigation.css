@@ -214,7 +214,20 @@
     background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-line));
 }
 
-[data-app-mode] .library-list-item.selected::before {
+[data-app-mode] .library-list-item.is-current-root .library-list-name {
+    font-weight: 670;
+    color: var(--ui-accent);
+}
+
+[data-app-mode] .folder-sidebar .library-list-item .library-menu-btn {
+    width: 22px;
+    opacity: 1;
+    margin-left: 2px;
+    transform: none;
+    pointer-events: auto;
+}
+
+[data-app-mode] .library-list-item.is-current-root::before {
     background: var(--ui-accent);
 }
 
@@ -295,7 +308,7 @@
 
 [data-app-mode] .view-container { background: var(--ui-bg); }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"] .right-toolbar,
+[data-app-mode] .folder-main-area[data-shelf="dashboard"]:not([data-path-open]) .right-toolbar,
 [data-app-mode] .folder-main-area[data-shelf="dashboard"]:not([data-path-open]) .folder-goto-path-bar {
     display: none;
 }
@@ -306,6 +319,14 @@
 
 [data-app-mode] .folder-main-area[data-shelf="dashboard"] .folder-right-panel {
     position: relative;
+}
+
+[data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .right-toolbar {
+    display: contents;
+}
+
+[data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .right-toolbar > :not(.folder-goto-path-bar) {
+    display: none;
 }
 
 [data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .folder-goto-path-bar {

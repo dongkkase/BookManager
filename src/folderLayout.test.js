@@ -4,6 +4,7 @@ import {
     clampDetailHeight,
     clampDetailWidth,
     clampSidebarWidth,
+    fitAutoDetailHeight,
     normalizeDetailPanelPosition,
     resolveDetailHeight,
     resolveDetailWidth,
@@ -24,6 +25,14 @@ test('저장된 splitter 값은 현재 컨테이너 범위 안으로 제한한�
     assert.equal(clampDetailHeight(900, 700), 420);
     assert.equal(clampDetailHeight(20, 700), 112);
     assert.equal(clampDetailHeight(260, 300), 140);
+});
+
+test('자동 상세 높이는 큰 글꼴에서도 첫 줄 표지와 제목, 구분선 자리를 남기고 복원된다', () => {
+    assert.equal(fitAutoDetailHeight(190, 415, 274), 121);
+    assert.equal(fitAutoDetailHeight(190, 360, 274), 112);
+    assert.equal(fitAutoDetailHeight(190, 800, 274), 190);
+    assert.equal(fitAutoDetailHeight(190, 0, 274), 190);
+    assert.equal(fitAutoDetailHeight(190, 380, 0), 190);
 });
 
 test('저장된 splitter 값이 있으면 기본 비율보다 우선한다', () => {

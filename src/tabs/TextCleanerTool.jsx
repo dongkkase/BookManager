@@ -1,7 +1,9 @@
+import { useGuideGuard } from '../hooks/useGuideGuard';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FaIcon } from '../components/FaIcon';
 import TextCleanerEditor from '../components/TextCleanerEditor';
 import TextCleanerSearch from '../components/TextCleanerSearch';
+import TextCleanerFindDialog from '../components/TextCleanerFindDialog';
 import TextCleanerRecentFiles from '../components/TextCleanerRecentFiles';
 import TextCleanerPresets from '../components/TextCleanerPresets';
 import { DEFAULT_TEXT_SEARCH_OPTIONS } from '../textCleanerFindReplace';
@@ -389,8 +391,11 @@ function errorMessage(t, error, fallbackKey) {
     return error?.message || t(fallbackKey);
 }
 
-export default function TextCleanerTool({ t, onBack, openRequest = null, showToast }) {
+export default function TextCleanerTool({ t, onBack, openRequest = null, showToast, registerBeforeLeave }) {
     const [fileInfo, setFileInfo] = useState(null);
+    const [findOpen, setFindOpen] = useState(false);
+    const translate = useRef(t);
+    translate.current = t;
     const [insertDialog, setInsertDialog] = useState(null);
     const [settings, setSettings] = useState(readTextCleanerSettings);
     const { options, presets } = settings;
@@ -411,6 +416,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
     const [saving, setSaving] = useState(false);
     const [manualEdited, setManualEdited] = useState(false);
     const [dirty, setDirty] = useState(false);
+    useGuideGuard(() => dirty);
     const [error, setError] = useState('');
     const [sourceSearchQuery, setSourceSearchQuery] = useState('');
     const [resultSearchQuery, setResultSearchQuery] = useState('');
@@ -558,6 +564,8 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
     }, [updateSearchHighlight]);
 
     useEffect(() => () => {
+        loadRequestIdRef.current += 1;
+        handledOpenRequestRef.current = null;
         resultInput.cancel();
         for (const job of Object.values(searchJobsRef.current)) job?.abort();
         searchJobsRef.current = { source: null, result: null, replace: null };
@@ -633,7 +641,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
             setQuoteReviewPending(false);
             if (!event.data?.ok) {
                 setQuoteReviewError(true);
-                setError(event.data?.error || t('tools.text_cleaner.error_analysis'));
+                setError(event.data?.error || translate.current('tools.text_cleaner.error_analysis'));
                 return;
             }
             const result = event.data.result;
@@ -662,7 +670,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
             setAnalyzing(false);
             setQuoteReviewPending(false);
             setQuoteReviewError(true);
-            setError(t('tools.text_cleaner.error_analysis'));
+            setError(translate.current('tools.text_cleaner.error_analysis'));
         };
         worker.postMessage({
             analysisId: analysisVersion,
@@ -675,7 +683,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
             worker.terminate();
             if (workerRef.current === worker) workerRef.current = null;
         };
-    }, [analysisVersion, clearSearchHighlight, options, restoreEditorsAfterLayout, resultInput, t]);
+    }, [analysisVersion, clearSearchHighlight, options, restoreEditorsAfterLayout, resultInput]);
 
     useEffect(() => {
         const sourceEditor = sourceAreaRef.current;
@@ -836,8 +844,22 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         return window.confirm(t('tools.text_cleaner.confirm_discard'));
     }, [dirty, t]);
 
+    useEffect(() => registerBeforeLeave?.(() => !saving && confirmDiscard()),
+        [registerBeforeLeave, saving, confirmDiscard]);
+
+    useEffect(() => {
+        if (!dirty && !saving) return undefined;
+        const preventClose = event => {
+            if (!saving && confirmDiscard()) return;
+            event.preventDefault();
+            event.returnValue = '';
+        };
+        window.addEventListener('beforeunload', preventClose);
+        return () => window.removeEventListener('beforeunload', preventClose);
+    }, [confirmDiscard, dirty, saving]);
+
     const loadFile = useCallback(async filePath => {
-        if (!filePath || !confirmDiscard()) return;
+        if (saving || !filePath || !confirmDiscard()) return;
         const requestId = loadRequestIdRef.current + 1;
         loadRequestIdRef.current = requestId;
         for (const job of Object.values(searchJobsRef.current)) job?.abort();
@@ -846,6 +868,10 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         setReplacing(false);
         resultInput.cancel();
         setInsertDialog(null);
+        setFindOpen(false);
+        setDirty(false);
+        setAnalyzing(false);
+        setManualEdited(false);
         setLoading(true);
         setError('');
         workerRef.current?.terminate();
@@ -879,6 +905,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         setResultSearchResult(EMPTY_SEARCH_RESULT);
         try {
             await waitForRendererPaint();
+            if (requestId !== loadRequestIdRef.current) return;
             const response = await window.electronAPI?.loadTextCleanerFile?.(filePath);
             if (requestId !== loadRequestIdRef.current) return;
             if (!response?.ok) throw response?.error || new Error(t('tools.text_cleaner.error_load'));
@@ -908,13 +935,13 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         } finally {
             if (requestId === loadRequestIdRef.current) setLoading(false);
         }
-    }, [clearSearchHighlight, confirmDiscard, resultInput, t]);
+    }, [clearSearchHighlight, confirmDiscard, resultInput, saving, t]);
 
     useEffect(() => {
-        if (!openRequest?.path || handledOpenRequestRef.current === openRequest.token) return;
+        if (saving || !openRequest?.path || handledOpenRequestRef.current === openRequest.token) return;
         handledOpenRequestRef.current = openRequest.token;
         loadFile(openRequest.path);
-    }, [loadFile, openRequest]);
+    }, [loadFile, openRequest, saving]);
 
     const handleChooseFile = useCallback(async () => {
         try {
@@ -1055,7 +1082,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
     }, [alignPairedEditor, resultInput, resultSearchOptions, resultSearchQuery, resultSearchResult, sourceSearchOptions, sourceSearchQuery, sourceSearchResult, updateSearchHighlight]);
 
     const handleSave = useCallback(async () => {
-        if (!fileInfo || analyzing) return;
+        if (!fileInfo || busy) return;
         setSaving(true);
         setError('');
         try {
@@ -1084,7 +1111,7 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         } finally {
             setSaving(false);
         }
-    }, [analyzing, backup, fileInfo, resultInput, showToast, t]);
+    }, [backup, busy, fileInfo, resultInput, showToast, t]);
 
     const handleReplace = useCallback(async all => {
         if (busy || !resultSearchQuery || searchJobsRef.current.replace) return;
@@ -1162,8 +1189,8 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
     }, [busy]);
 
     const handleBack = useCallback(() => {
-        if (confirmDiscard()) onBack();
-    }, [confirmDiscard, onBack]);
+        if (!saving && confirmDiscard()) onBack();
+    }, [confirmDiscard, onBack, saving]);
 
     const syncScroll = useCallback((source, target, direction) => {
         if (syncingScrollRef.current || !source || !target) return false;
@@ -1332,6 +1359,14 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
         );
     }
 
+    const resultSearch = {
+        t, query: resultSearchQuery, result: resultSearchResult, options: resultSearchOptions, disabled: busy,
+        onQueryChange: query => changeSearch('result', query, resultSearchOptions),
+        onOptionsChange: options => changeSearch('result', resultSearchQuery, options),
+        replacement, onReplacementChange: setReplacement, preserveCase, onPreserveCaseChange: setPreserveCase,
+        onReplace: handleReplace,
+        onMove: (direction, focusTarget) => moveSearch('result', direction, focusTarget),
+    };
     return (
         <section
             className="text-cleaner-tool"
@@ -1339,13 +1374,13 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
             onDrop={handleDrop}
         >
             <header className="text-cleaner-toolbar">
-                <button type="button" className="text-cleaner-back" onClick={handleBack}>
+                <button type="button" className="text-cleaner-back" onClick={handleBack} disabled={saving}>
                     <FaIcon name="chevronLeft" size={12} />
                     {t('tools.back')}
                 </button>
-                <div className="text-cleaner-file-title">
-                    <h1>{fileInfo.fileName}</h1>
-                    <span>{fileInfo.encoding.toUpperCase()} · {formatBytes(fileInfo.byteLength)}</span>
+                <div className="text-cleaner-file-title" title={fileInfo.filePath}>
+                    <h1>{t('tools.item.text_cleaner')} <span>{fileInfo.fileName}</span></h1>
+                    <span>{fileInfo.encoding.toUpperCase()} · {formatBytes(fileInfo.byteLength)} · {t('workspace.textEncoding')}</span>
                 </div>
                 <div className="text-cleaner-toolbar-actions">
                     <button type="button" onClick={handleChooseFile} disabled={busy}>
@@ -1372,76 +1407,6 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
                 </div>
             </header>
 
-            <TextCleanerPresets
-                t={t}
-                presets={presets}
-                disabled={busy}
-                onApply={handleApplyOptions}
-                onSave={handleSavePreset}
-                onDelete={handleDeletePreset}
-            />
-            <div className="text-cleaner-options" aria-label={t('tools.text_cleaner.rules')}>
-                <strong>{t('tools.text_cleaner.rules')}</strong>
-                {ruleItems.map(rule => (
-                    <React.Fragment key={rule.key}>
-                        <label title={rule.hint}>
-                            <input
-                                type="checkbox"
-                                checked={options[rule.key]}
-                                disabled={busy}
-                                onChange={() => handleRuleChange(rule.key)}
-                            />
-                            {rule.label}
-                        </label>
-                        {rule.key === 'joinBrokenLines' && <label className="text-cleaner-join-option" title={t('tools.text_cleaner.line_join_hint')}>
-                            <select
-                                aria-label={t('tools.text_cleaner.line_join_mode')}
-                                value={options.lineJoinMode}
-                                disabled={busy || !options.joinBrokenLines}
-                                onChange={event => handleRuleChange('lineJoinMode', event.target.value)}
-                            >
-                                <option value="space">{t('tools.text_cleaner.line_join_space')}</option>
-                                <option value="word">{t('tools.text_cleaner.line_join_word')}</option>
-                            </select>
-                        </label>}
-                    </React.Fragment>
-                ))}
-                <span className="text-cleaner-indent-option">
-                    <label title={t('tools.text_cleaner.rule_indent_hint')}>
-                        <input
-                            type="checkbox"
-                            checked={options.indentParagraphs}
-                            disabled={busy}
-                            onChange={() => handleRuleChange('indentParagraphs')}
-                        />
-                        {t('tools.text_cleaner.rule_indent')}
-                    </label>
-                    <select
-                        aria-label={t('tools.text_cleaner.indent_size')}
-                        value={options.paragraphIndentSize}
-                        disabled={busy || !options.indentParagraphs}
-                        onChange={event => handleRuleChange('paragraphIndentSize', Number(event.target.value))}
-                    >
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map(count => (
-                            <option key={count} value={count}>{t('tools.text_cleaner.indent_spaces', { count })}</option>
-                        ))}
-                    </select>
-                    <label title={t('tools.text_cleaner.indent_exclude_quotes_hint')}>
-                        <input
-                            type="checkbox"
-                            checked={options.indentExcludeQuotes}
-                            disabled={busy || !options.indentParagraphs}
-                            onChange={() => handleRuleChange('indentExcludeQuotes')}
-                        />
-                        {t('tools.text_cleaner.indent_exclude_quotes')}
-                    </label>
-                </span>
-                <button type="button" onClick={() => setReviewPanel('quotes')} className="text-cleaner-quote-summary">
-                    {t('tools.text_cleaner.quote_review')}{' · '}{quoteReviewPending ? t('tools.text_cleaner.quote_checking') : quoteReview.total}
-                </button>
-                <span className="text-cleaner-coming">{t('tools.text_cleaner.rule_spelling')} · {t('tools.status.planned')}</span>
-            </div>
-
             {settingsSaveFailed && (
                 <div className="text-cleaner-message is-error" role="alert">
                     {t('tools.text_cleaner.settings_save_failed')}
@@ -1453,179 +1418,248 @@ export default function TextCleanerTool({ t, onBack, openRequest = null, showToa
                 </div>
             )}
 
-            <div className="text-cleaner-insert-toolbar" role="group" aria-label={t('tools.text_cleaner.insert_title')}>
-                <strong>{t('tools.text_cleaner.insert_title')}</strong>
-                <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setInsertDialog('symbols')}>{t('tools.text_cleaner.insert_symbols')}</button>
-                <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setInsertDialog('emoji')}>{t('tools.text_cleaner.insert_emoji')}</button>
-                {TEXT_CLEANER_QUOTE_PAIRS.map(pair => <button type="button" key={pair.open} disabled={busy}
-                    title={`${t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close })}${pair.shortcutCommand ? ` (${shortcutLabel(pair.shortcutCommand)})` : ''}`}
-                    aria-label={t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close })}
-                    onMouseDown={event => event.preventDefault()}
-                    onClick={() => { if (handleInsert(pair.open, true)) resultAreaRef.current?.focus({ preventScroll: true }); }}>{pair.open}…{pair.close}</button>)}
-                <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()}
-                    onClick={() => { if (handleInsert('\n')) resultAreaRef.current?.focus({ preventScroll: true }); }}>{t('tools.text_cleaner.insert_newline')}</button>
-            </div>
-
-            <div className="text-cleaner-workspace">
-                <section className="text-cleaner-editor-pane">
-                    <header>
-                        <div className="text-cleaner-pane-heading"><strong>{t('tools.text_cleaner.original')}</strong><span>{t('tools.text_cleaner.read_only')}</span></div>
-                        <TextCleanerSearch
-                            t={t}
-                            query={sourceSearchQuery}
-                            result={sourceSearchResult}
-                            options={sourceSearchOptions}
-                            disabled={busy}
-                            onQueryChange={query => changeSearch('source', query, sourceSearchOptions)}
-                            onOptionsChange={options => changeSearch('source', sourceSearchQuery, options)}
-                            onMove={(direction, focusTarget) => (
-                                moveSearch('source', direction, focusTarget)
-                            )}
-                        />
-                    </header>
-                    <div className="text-cleaner-editor-frame">
-                        <TextCleanerEditor
-                            ref={sourceAreaRef}
-                            readOnly
-                            label={t('tools.text_cleaner.original')}
-                            onScroll={() => handleEditorScroll(
-                                sourceAreaRef.current,
-                                resultAreaRef.current,
-                                'source',
-                            )}
-                        />
-                        <span ref={sourceSearchHighlightRef} className="text-cleaner-search-highlight" hidden />
-                    </div>
-                    <footer>{t('tools.text_cleaner.line_count', { count: lineCounts.source.toLocaleString() })}</footer>
-                </section>
-                <section className="text-cleaner-editor-pane">
-                    <header>
-                        <div className="text-cleaner-pane-heading">
-                            <strong>{t('tools.text_cleaner.result')}</strong>
-                            <span>{t('tools.text_cleaner.editable')}</span>
-                            {manualEdited && <em>{t('tools.text_cleaner.manually_edited')}</em>}
-                        </div>
-                        <TextCleanerSearch
-                            t={t}
-                            query={resultSearchQuery}
-                            result={resultSearchResult}
-                            options={resultSearchOptions}
-                            disabled={busy}
-                            onQueryChange={query => changeSearch('result', query, resultSearchOptions)}
-                            onOptionsChange={options => changeSearch('result', resultSearchQuery, options)}
-                            replacement={replacement}
-                            onReplacementChange={setReplacement}
-                            preserveCase={preserveCase}
-                            onPreserveCaseChange={setPreserveCase}
-                            onReplace={handleReplace}
-                            onMove={(direction, focusTarget) => (
-                                moveSearch('result', direction, focusTarget)
-                            )}
-                        />
-                    </header>
-                    <div className="text-cleaner-editor-frame">
-                        <TextCleanerEditor
-                            ref={resultAreaRef}
-                            label={t('tools.text_cleaner.result')}
-                            readOnly={busy}
-                            quoteToolbar={{
-                                label: t('tools.text_cleaner.insert_quotes'),
-                                quoteLabel: pair => t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close }),
-                            }}
-                            onInput={handleResultInput}
-                            onCompositionStart={resultInput.compositionStart}
-                            onCompositionEnd={resultInput.compositionEnd}
-                            onScroll={() => handleEditorScroll(
-                                resultAreaRef.current,
-                                sourceAreaRef.current,
-                                'result',
-                            )}
-                        />
-                        <span ref={resultSearchHighlightRef} className="text-cleaner-search-highlight" hidden />
-                        {analyzing && <div className="text-cleaner-analyzing"><FaIcon name="spinner" className="fa-spin" size={16} />{t('tools.text_cleaner.analyzing')}</div>}
-                    </div>
-                    <footer>{t('tools.text_cleaner.line_count', { count: lineCounts.result.toLocaleString() })}</footer>
-                </section>
-            </div>
-
-            <section className="text-cleaner-change-panel" aria-label={t('tools.text_cleaner.review')}>
-                <div className="text-cleaner-review-tabs">
-                    <button type="button" aria-pressed={reviewPanel === 'changes'} onClick={() => setReviewPanel('changes')}>
-                        {t('tools.text_cleaner.changes')}
-                    </button>
-                    <button type="button" aria-pressed={reviewPanel === 'quotes'} onClick={() => setReviewPanel('quotes')}>
-                        {t('tools.text_cleaner.quote_review')}{' · '}{quoteReviewPending ? t('tools.text_cleaner.quote_checking') : quoteReview.total}
-                    </button>
-                </div>
-                {reviewPanel === 'changes' ? <>
-                <div className="text-cleaner-change-summary">
-                    <div>
-                        <strong>{t('tools.text_cleaner.changes')}</strong>
-                        <span>{t('tools.text_cleaner.change_count', { count: totalChangeCount })}</span>
-                        {changesTruncated && <span>{t('tools.text_cleaner.change_shown', { count: changes.length })}</span>}
-                        <span>{t('tools.text_cleaner.protected_count', { count: protectedLineCount })}</span>
-                    </div>
-                    <div className="text-cleaner-change-nav">
-                        <button type="button" disabled={selectedChangeIndex <= 0} onClick={() => focusChange(selectedChangeIndex - 1)} aria-label={t('tools.text_cleaner.previous_change')}>
-                            <FaIcon name="chevronLeft" size={11} />
-                        </button>
-                        <span>{changes.length ? `${selectedChangeIndex + 1} / ${changes.length}` : '0 / 0'}</span>
-                        <button type="button" disabled={selectedChangeIndex >= changes.length - 1} onClick={() => focusChange(selectedChangeIndex + 1)} aria-label={t('tools.text_cleaner.next_change')}>
-                            <FaIcon name="chevronRight" size={11} />
-                        </button>
-                    </div>
-                </div>
-                {selectedChange ? (
-                    <div className="text-cleaner-change-detail">
-                        <span className="text-cleaner-change-type">
-                            {selectedChange.type === 'blankLine'
-                                ? t('tools.text_cleaner.type_blank_line')
-                                : selectedChange.type === 'lineBreak'
-                                    ? t('tools.text_cleaner.type_line_break')
-                                    : selectedChange.type === 'indentation'
-                                        ? t('tools.text_cleaner.type_indent') : t('tools.text_cleaner.type_whitespace')}
-                            {' · '}{t('tools.text_cleaner.line_number', { line: selectedChange.line })}
+            <div className="text-cleaner-layout">
+                <aside className="text-cleaner-settings">
+                    <div className="text-cleaner-options" aria-label={t('tools.text_cleaner.rules')}>
+                        <strong>{t('tools.text_cleaner.rules')}</strong>
+                        {ruleItems.map(rule => (
+                            <React.Fragment key={rule.key}>
+                                <label title={rule.hint}>
+                                    <input
+                                        type="checkbox"
+                                        checked={options[rule.key]}
+                                        disabled={busy}
+                                        onChange={() => handleRuleChange(rule.key)}
+                                    />
+                                    {rule.label}
+                                </label>
+                                {rule.key === 'joinBrokenLines' && <label className="text-cleaner-join-option" title={t('tools.text_cleaner.line_join_hint')}>
+                                    <select
+                                        aria-label={t('tools.text_cleaner.line_join_mode')}
+                                        value={options.lineJoinMode}
+                                        disabled={busy || !options.joinBrokenLines}
+                                        onChange={event => handleRuleChange('lineJoinMode', event.target.value)}
+                                    >
+                                        <option value="space">{t('tools.text_cleaner.line_join_space')}</option>
+                                        <option value="word">{t('tools.text_cleaner.line_join_word')}</option>
+                                    </select>
+                                </label>}
+                            </React.Fragment>
+                        ))}
+                        <span className="text-cleaner-indent-option">
+                            <label title={t('tools.text_cleaner.rule_indent_hint')}>
+                                <input
+                                    type="checkbox"
+                                    checked={options.indentParagraphs}
+                                    disabled={busy}
+                                    onChange={() => handleRuleChange('indentParagraphs')}
+                                />
+                                {t('tools.text_cleaner.rule_indent')}
+                            </label>
+                            <select
+                                aria-label={t('tools.text_cleaner.indent_size')}
+                                value={options.paragraphIndentSize}
+                                disabled={busy || !options.indentParagraphs}
+                                onChange={event => handleRuleChange('paragraphIndentSize', Number(event.target.value))}
+                            >
+                                {[1, 2, 3, 4, 5, 6, 7, 8].map(count => (
+                                    <option key={count} value={count}>{t('tools.text_cleaner.indent_spaces', { count })}</option>
+                                ))}
+                            </select>
+                            <label title={t('tools.text_cleaner.indent_exclude_quotes_hint')}>
+                                <input
+                                    type="checkbox"
+                                    checked={options.indentExcludeQuotes}
+                                    disabled={busy || !options.indentParagraphs}
+                                    onChange={() => handleRuleChange('indentExcludeQuotes')}
+                                />
+                                {t('tools.text_cleaner.indent_exclude_quotes')}
+                            </label>
                         </span>
-                        <label>
-                            {t('tools.text_cleaner.before')}
-                            <textarea readOnly value={selectedChange.before} />
-                        </label>
-                        <span className="text-cleaner-change-arrow">→</span>
-                        <label>
-                            {t('tools.text_cleaner.after')}
-                            <textarea readOnly value={selectedChange.after || t(selectedChange.type === 'blankLine'
-                                ? 'tools.text_cleaner.deleted' : 'tools.text_cleaner.joined')} />
-                        </label>
+                        <button type="button" onClick={() => setReviewPanel('quotes')} className="text-cleaner-quote-summary">
+                            {t('tools.text_cleaner.quote_review')}{' · '}{quoteReviewPending ? t('tools.text_cleaner.quote_checking') : quoteReview.total}
+                        </button>
+                        <span className="text-cleaner-coming">{t('tools.text_cleaner.rule_spelling')} · {t('tools.status.planned')}</span>
                     </div>
-                ) : (
-                    <p className="text-cleaner-no-changes">{t('tools.text_cleaner.no_changes')}</p>
-                )}
-                </> : <div className="text-cleaner-quote-review">
-                    <div className="text-cleaner-change-summary">
-                        <span>{t('tools.text_cleaner.quote_hint')}</span>
-                        <div className="text-cleaner-change-nav">
-                            <button type="button" disabled={busy || quoteReviewPending || quoteReviewError || selectedQuoteIndex <= 0} onClick={() => focusQuote(selectedQuoteIndex - 1)} aria-label={t('tools.text_cleaner.previous_quote')}>
-                                <FaIcon name="chevronLeft" size={11} />
+                    <TextCleanerPresets
+                        t={t}
+                        presets={presets}
+                        disabled={busy}
+                        onApply={handleApplyOptions}
+                        onSave={handleSavePreset}
+                        onDelete={handleDeletePreset}
+                    />
+                    <p className={backup ? 'is-backed-up' : 'is-unprotected'}>
+                        {backup ? t('workspace.textBackup', { name: fileInfo.fileName.replace(/\.txt$/i, '.bak.txt') })
+                            : t('workspace.textNoBackup')}
+                    </p>
+                </aside>
+                <div className="text-cleaner-main">
+                    <div className="text-cleaner-insert-toolbar" role="group" aria-label={t('tools.text_cleaner.insert_title')}>
+                        <strong>{t('tools.text_cleaner.insert_title')}</strong>
+                        <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setInsertDialog('symbols')}>{t('tools.text_cleaner.insert_symbols')}</button>
+                        <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()} onClick={() => setInsertDialog('emoji')}>{t('tools.text_cleaner.insert_emoji')}</button>
+                        {TEXT_CLEANER_QUOTE_PAIRS.map(pair => <button type="button" key={pair.open} disabled={busy}
+                            title={`${t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close })}${pair.shortcutCommand ? ` (${shortcutLabel(pair.shortcutCommand)})` : ''}`}
+                            aria-label={t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close })}
+                            onMouseDown={event => event.preventDefault()}
+                            onClick={() => { if (handleInsert(pair.open, true)) resultAreaRef.current?.focus({ preventScroll: true }); }}>{pair.open}…{pair.close}</button>)}
+                        <button type="button" disabled={busy} onMouseDown={event => event.preventDefault()}
+                            onClick={() => { if (handleInsert('\n')) resultAreaRef.current?.focus({ preventScroll: true }); }}>{t('tools.text_cleaner.insert_newline')}</button>
+                    </div>
+
+                    <div className="text-cleaner-workspace">
+                        <section className="text-cleaner-editor-pane">
+                            <header>
+                                <div className="text-cleaner-pane-heading"><strong>{t('tools.text_cleaner.original')}</strong><span>{t('tools.text_cleaner.read_only')}</span></div>
+                                <TextCleanerSearch
+                                    t={t}
+                                    query={sourceSearchQuery}
+                                    result={sourceSearchResult}
+                                    options={sourceSearchOptions}
+                                    disabled={busy}
+                                    onQueryChange={query => changeSearch('source', query, sourceSearchOptions)}
+                                    onOptionsChange={options => changeSearch('source', sourceSearchQuery, options)}
+                                    onMove={(direction, focusTarget) => (
+                                        moveSearch('source', direction, focusTarget)
+                                    )}
+                                />
+                            </header>
+                            <div className="text-cleaner-editor-frame">
+                                <TextCleanerEditor
+                                    ref={sourceAreaRef}
+                                    readOnly
+                                    label={t('tools.text_cleaner.original')}
+                                    onScroll={() => handleEditorScroll(
+                                        sourceAreaRef.current,
+                                        resultAreaRef.current,
+                                        'source',
+                                    )}
+                                />
+                                <span ref={sourceSearchHighlightRef} className="text-cleaner-search-highlight" hidden />
+                            </div>
+                            <footer>{t('tools.text_cleaner.line_count', { count: lineCounts.source.toLocaleString() })}</footer>
+                        </section>
+                        <section className="text-cleaner-editor-pane">
+                            <header>
+                                <div className="text-cleaner-pane-heading">
+                                    <strong>{t('tools.text_cleaner.result')}</strong>
+                                    <span>{t('tools.text_cleaner.editable')}</span>
+                                    {manualEdited && <em>{t('tools.text_cleaner.manually_edited')}</em>}
+                                    <button type="button" className="text-cleaner-show-find" disabled={busy}
+                                        onClick={() => { resultInput.flush(); setFindOpen(true); }}>
+                                        <FaIcon name="search" size={11} />{t('workspace.textFind')}
+                                    </button>
+                                </div>
+                                <TextCleanerSearch {...resultSearch} />
+                            </header>
+                            <div className="text-cleaner-editor-frame">
+                                <TextCleanerEditor
+                                    ref={resultAreaRef}
+                                    label={t('tools.text_cleaner.result')}
+                                    readOnly={busy}
+                                    quoteToolbar={{
+                                        label: t('tools.text_cleaner.insert_quotes'),
+                                        quoteLabel: pair => t('tools.text_cleaner.wrap_quote', { pair: pair.open + pair.close }),
+                                    }}
+                                    onInput={handleResultInput}
+                                    onCompositionStart={resultInput.compositionStart}
+                                    onCompositionEnd={resultInput.compositionEnd}
+                                    onScroll={() => handleEditorScroll(
+                                        resultAreaRef.current,
+                                        sourceAreaRef.current,
+                                        'result',
+                                    )}
+                                />
+                                <span ref={resultSearchHighlightRef} className="text-cleaner-search-highlight" hidden />
+                                {analyzing && <div className="text-cleaner-analyzing"><FaIcon name="spinner" className="fa-spin" size={16} />{t('tools.text_cleaner.analyzing')}</div>}
+                            </div>
+                            <footer>{t('tools.text_cleaner.line_count', { count: lineCounts.result.toLocaleString() })}</footer>
+                        </section>
+                    </div>
+
+                    <section className="text-cleaner-change-panel" aria-label={t('tools.text_cleaner.review')}>
+                        <div className="text-cleaner-review-tabs">
+                            <button type="button" aria-pressed={reviewPanel === 'changes'} onClick={() => setReviewPanel('changes')}>
+                                {t('tools.text_cleaner.changes')}
                             </button>
-                            <span>{!quoteReviewPending && selectedQuote ? `${selectedQuoteIndex + 1} / ${quoteReview.issues.length}` : '0 / 0'}</span>
-                            <button type="button" disabled={busy || quoteReviewPending || quoteReviewError || selectedQuoteIndex >= quoteReview.issues.length - 1} onClick={() => focusQuote(selectedQuoteIndex + 1)} aria-label={t('tools.text_cleaner.next_quote')}>
-                                <FaIcon name="chevronRight" size={11} />
+                            <button type="button" aria-pressed={reviewPanel === 'quotes'} onClick={() => setReviewPanel('quotes')}>
+                                {t('tools.text_cleaner.quote_review')}{' · '}{quoteReviewPending ? t('tools.text_cleaner.quote_checking') : quoteReview.total}
                             </button>
                         </div>
-                    </div>
-                    {quoteReviewPending ? <p role="status">{t('tools.text_cleaner.quote_checking')}</p>
-                        : quoteReviewError ? <p role="alert">{t('tools.text_cleaner.error_analysis')}</p>
-                            : selectedQuote ? <>
-                                <button type="button" className="text-cleaner-quote-location" disabled={busy} onClick={() => focusQuote(selectedQuoteIndex)}>
-                                    {t('tools.text_cleaner.line_number', { line: selectedQuote.line })}{' · '}
-                                    {t(`tools.text_cleaner.quote_${selectedQuote.type}`, { expected: selectedQuote.expected, actual: selectedQuote.actual })}
-                                    {' · '}{t('tools.text_cleaner.quote_go')}
+                        {reviewPanel === 'changes' ? <>
+                        <div className="text-cleaner-change-summary">
+                            <div>
+                                <strong>{t('tools.text_cleaner.changes')}</strong>
+                                <span>{t('tools.text_cleaner.change_count', { count: totalChangeCount })}</span>
+                                {changesTruncated && <span>{t('tools.text_cleaner.change_shown', { count: changes.length })}</span>}
+                                <span>{t('tools.text_cleaner.protected_count', { count: protectedLineCount })}</span>
+                            </div>
+                            <div className="text-cleaner-change-nav">
+                                <button type="button" disabled={selectedChangeIndex <= 0} onClick={() => focusChange(selectedChangeIndex - 1)} aria-label={t('tools.text_cleaner.previous_change')}>
+                                    <FaIcon name="chevronLeft" size={11} />
                                 </button>
-                                <pre>{selectedQuote.preview}</pre>
-                                {quoteReview.truncated && <span>{t('tools.text_cleaner.change_shown', { count: quoteReview.issues.length })}</span>}
-                            </> : <p>{t('tools.text_cleaner.no_quote_issues')}</p>}
-                </div>}
-            </section>
+                                <span>{changes.length ? `${selectedChangeIndex + 1} / ${changes.length}` : '0 / 0'}</span>
+                                <button type="button" disabled={selectedChangeIndex >= changes.length - 1} onClick={() => focusChange(selectedChangeIndex + 1)} aria-label={t('tools.text_cleaner.next_change')}>
+                                    <FaIcon name="chevronRight" size={11} />
+                                </button>
+                            </div>
+                        </div>
+                        {selectedChange ? (
+                            <div className="text-cleaner-change-detail">
+                                <span className="text-cleaner-change-type">
+                                    {selectedChange.type === 'blankLine'
+                                        ? t('tools.text_cleaner.type_blank_line')
+                                        : selectedChange.type === 'lineBreak'
+                                            ? t('tools.text_cleaner.type_line_break')
+                                            : selectedChange.type === 'indentation'
+                                                ? t('tools.text_cleaner.type_indent') : t('tools.text_cleaner.type_whitespace')}
+                                    {' · '}{t('tools.text_cleaner.line_number', { line: selectedChange.line })}
+                                </span>
+                                <label>
+                                    {t('tools.text_cleaner.before')}
+                                    <textarea readOnly value={selectedChange.before} />
+                                </label>
+                                <span className="text-cleaner-change-arrow">→</span>
+                                <label>
+                                    {t('tools.text_cleaner.after')}
+                                    <textarea readOnly value={selectedChange.after || t(selectedChange.type === 'blankLine'
+                                        ? 'tools.text_cleaner.deleted' : 'tools.text_cleaner.joined')} />
+                                </label>
+                            </div>
+                        ) : (
+                            <p className="text-cleaner-no-changes">{t('tools.text_cleaner.no_changes')}</p>
+                        )}
+                        </> : <div className="text-cleaner-quote-review">
+                            <div className="text-cleaner-change-summary">
+                                <span>{t('tools.text_cleaner.quote_hint')}</span>
+                                <div className="text-cleaner-change-nav">
+                                    <button type="button" disabled={busy || quoteReviewPending || quoteReviewError || selectedQuoteIndex <= 0} onClick={() => focusQuote(selectedQuoteIndex - 1)} aria-label={t('tools.text_cleaner.previous_quote')}>
+                                        <FaIcon name="chevronLeft" size={11} />
+                                    </button>
+                                    <span>{!quoteReviewPending && selectedQuote ? `${selectedQuoteIndex + 1} / ${quoteReview.issues.length}` : '0 / 0'}</span>
+                                    <button type="button" disabled={busy || quoteReviewPending || quoteReviewError || selectedQuoteIndex >= quoteReview.issues.length - 1} onClick={() => focusQuote(selectedQuoteIndex + 1)} aria-label={t('tools.text_cleaner.next_quote')}>
+                                        <FaIcon name="chevronRight" size={11} />
+                                    </button>
+                                </div>
+                            </div>
+                            {quoteReviewPending ? <p role="status">{t('tools.text_cleaner.quote_checking')}</p>
+                                : quoteReviewError ? <p role="alert">{t('tools.text_cleaner.error_analysis')}</p>
+                                    : selectedQuote ? <>
+                                        <button type="button" className="text-cleaner-quote-location" disabled={busy} onClick={() => focusQuote(selectedQuoteIndex)}>
+                                            {t('tools.text_cleaner.line_number', { line: selectedQuote.line })}{' · '}
+                                            {t(`tools.text_cleaner.quote_${selectedQuote.type}`, { expected: selectedQuote.expected, actual: selectedQuote.actual })}
+                                            {' · '}{t('tools.text_cleaner.quote_go')}
+                                        </button>
+                                        <pre>{selectedQuote.preview}</pre>
+                                        {quoteReview.truncated && <span>{t('tools.text_cleaner.change_shown', { count: quoteReview.issues.length })}</span>}
+                                    </> : <p>{t('tools.text_cleaner.no_quote_issues')}</p>}
+                        </div>}
+                    </section>
+                </div>
+            </div>
+            {findOpen && <TextCleanerFindDialog search={resultSearch} text={resultTextRef.current}
+                cursor={resultAreaRef.current?.selectionStart || 0} onClose={() => setFindOpen(false)} />}
             {insertDialog && <Suspense fallback={<p role="status">{t('tools.text_cleaner.loading')}</p>}>
                 <TextCleanerInsertDialog t={t} emoji={insertDialog === 'emoji'} busy={busy} onInsert={handleInsert} onClose={() => setInsertDialog(null)} />
             </Suspense>}

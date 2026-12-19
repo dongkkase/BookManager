@@ -1,6 +1,8 @@
 import { getCurrentLanguage } from '../../../utils/i18n.js';
 
 const messages = {
+    resultTitle: ['EPUB 최적화 결과', 'EPUB optimization results', 'EPUB最適化の結果'],
+    sizeRatio: ['{percent}% 절감', '{percent}% smaller', '{percent}%削減'],
     title: ['EPUB 용량 최적화', 'EPUB size optimizer', 'EPUB容量の最適化'],
     files: ['작업 목록', 'Work list', '作業リスト'],
     addFiles: ['EPUB 파일 추가', 'Add EPUB files', 'EPUBファイルを追加'],

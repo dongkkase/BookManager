@@ -192,3 +192,22 @@ test('cancellation after writing a rename list preserves the source and removes 
     assert.deepEqual(fs.readFileSync(f.filepath), f.original);
     f.assertClean();
 });
+
+test('flattened, sanitized and normalized name collisions fail without changing the original', requires7z, async t => {
+    const f = await fixture(t, ['a/1.jpg', 'b/2.jpg']);
+    for (const [left, right] of [['표지.jpg', '표지.jpg'.normalize('NFD')], ['권:01.jpg', '권?01.jpg']]) {
+        const result = await f.run([
+            { originalPath: 'a/1.jpg', newName: left },
+            { originalPath: 'b/2.jpg', newName: right },
+        ], { flattenFolders: true });
+        assert.deepEqual(result.outputFiles, []);
+        assert.equal(getOperationErrors(result)[0].code, 'ARCHIVE_DUPLICATE_ENTRY');
+        assert.deepEqual(fs.readFileSync(f.filepath), f.original);
+        f.assertClean();
+    }
+    const result = await f.run([
+        { originalPath: 'a/1.jpg', newName: 'page.jpg' },
+        { originalPath: 'b/2.jpg', newName: 'page.jpg' },
+    ], { flattenFolders: false });
+    await assertRenamed(f, result, new Map([['a/page.jpg', 'a/1.jpg'], ['b/page.jpg', 'b/2.jpg']]));
+});

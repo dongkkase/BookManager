@@ -257,15 +257,18 @@ export function mergeFolderFilePreservingCover(currentFile, incomingFile) {
     if (Boolean(currentFile.isDirectory) !== Boolean(incomingFile.isDirectory)) return incomingFile;
     if (!shouldApplyFolderFileUpdate(currentFile, incomingFile)) return currentFile;
 
-    const merged = { ...currentFile, ...incomingFile };
     if (!incomingFile.isDirectory) {
-        return {
-            ...merged,
-            cover: incomingFile.cover || currentFile.cover || '',
-            thumb_path: incomingFile.thumb_path || currentFile.thumb_path || '',
-        };
+        const cover = incomingFile.cover || currentFile.cover || '';
+        const thumb_path = incomingFile.thumb_path || currentFile.thumb_path || '';
+        if (cover === currentFile.cover && thumb_path === currentFile.thumb_path
+            && Object.keys(incomingFile).every(key => key === 'cover' || key === 'thumb_path'
+                || (Object.hasOwn(currentFile, key) && Object.is(currentFile[key], incomingFile[key])))) {
+            return currentFile;
+        }
+        return { ...currentFile, ...incomingFile, cover, thumb_path };
     }
 
+    const merged = { ...currentFile, ...incomingFile };
     const currentMtime = Number(currentFile.mtime) || 0;
     const incomingMtime = Number(incomingFile.mtime) || 0;
     const hasIncomingPreview = Boolean(incomingFile.cover || incomingFile.thumb_path)
@@ -284,6 +287,33 @@ export function mergeFolderFilePreservingCover(currentFile, incomingFile) {
         ...(Object.hasOwn(currentFile, 'folder_covers') || Object.hasOwn(incomingFile, 'folder_covers')
             ? { folder_covers: previewSource.folder_covers || [] } : {}),
     };
+}
+
+// The second scan often returns the same paths in the same order. Keep the
+// previous array and unchanged row identities so sorting and labels stay cached.
+export function mergeFilesPreservingCover(incomingFiles, currentFiles) {
+    const incoming = uniqueFolderFiles(incomingFiles);
+    if (!Array.isArray(currentFiles) || !currentFiles.length) return incoming;
+    if (incoming.length === currentFiles.length
+        && incoming.every((file, index) => file?.path && file.path === currentFiles[index]?.path)) {
+        return mergeOrderedFiles(incoming, currentFiles);
+    }
+    const byPath = new Map();
+    for (const file of currentFiles) {
+        if (file?.path) byPath.set(file.path, file);
+    }
+    return incoming.map(file => mergeFolderFilePreservingCover(byPath.get(file?.path), file));
+}
+
+function mergeOrderedFiles(incoming, current) {
+    let result = current;
+    for (let i = 0; i < current.length; i++) {
+        const merged = mergeFolderFilePreservingCover(current[i], incoming[i]);
+        if (merged === current[i]) continue;
+        if (result === current) result = current.slice();
+        result[i] = merged;
+    }
+    return result;
 }
 
 function preserveFolderDuplicateResults(currentFile, updatedFile) {
@@ -371,6 +401,7 @@ export function useFolderScan(t) {
   const [scanProgress, setScanProgress] = useState(0);
   const [fileDataCache, setFileDataCache] = useState({});
   const [statusMessage, setStatusMessage] = useState('');
+    const [scanFailed, setScanFailed] = useState(false);
   const [abortController, setAbortController] = useState(null);
 
   const currentFolderRef = useRef(null);
@@ -399,19 +430,6 @@ export function useFolderScan(t) {
   useEffect(() => {
     fileDataCacheRef.current = fileDataCache;
   }, [fileDataCache]);
-
-  const mergeFilesPreservingCover = useCallback((incomingFiles = [], currentFiles = []) => {
-    const currentByPath = new Map(
-      (Array.isArray(currentFiles) ? currentFiles : [])
-        .filter(file => file?.path)
-        .map(file => [file.path, file])
-    );
-
-    return uniqueFolderFiles(incomingFiles).map(file => {
-      const current = currentByPath.get(file?.path);
-      return mergeFolderFilePreservingCover(current, file);
-    });
-  }, []);
 
   const getCacheKey = useCallback((folderPath, options = {}) => {
     const includeSubfolders = options.includeSubfolders ?? true;
@@ -450,6 +468,7 @@ export function useFolderScan(t) {
     }
 
     const cacheKey = getCacheKey(folderPath, options);
+    if (!silent) setScanFailed(false);
         const previousScope = scanScopeRef.current;
         if (previousScope?.cacheKey !== cacheKey) scanScopeRef.current = { cacheKey };
         const requestScope = scanScopeRef.current;
@@ -631,7 +650,10 @@ export function useFolderScan(t) {
         return files || [];
       } catch (error) {
         console.error('폴더 스캔 실패:', error);
-        if (isCurrentRequest() && !silent) setStatusMessage(t('folder.status.error') || '스캔 중 오류 발생');
+        if (isCurrentRequest() && !silent) {
+            setScanFailed(true);
+            setStatusMessage(t('folder.status.error') || '스캔 중 오류 발생');
+        }
         return [];
       }
     };
@@ -656,7 +678,7 @@ export function useFolderScan(t) {
         setScanning(false);
       }
     }
-  }, [getCacheKey, mergeFilesPreservingCover, t]);
+  }, [getCacheKey, t]);
 
   // --- 스캔 취소 ---
   const cancelScan = useCallback(async () => {
@@ -938,6 +960,7 @@ export function useFolderScan(t) {
       if (!isCurrentScanEvent(data)) return;
       const { error, message } = data || {};
       console.error('스캔 오류:', error || message);
+      setScanFailed(true);
       setScanning(false);
       setStatusMessage(message || (t('folder.status.error') || '스캔 중 오류 발생'));
     };
@@ -973,12 +996,13 @@ export function useFolderScan(t) {
       if (removeComplete) removeComplete();
       if (removeError) removeError();
     };
-  }, [limitCache, mergeFilesPreservingCover, t, touchCacheKey]);
+  }, [limitCache, t, touchCacheKey]);
 
   return {
     scanning,
     scanProgress,
     fileDataCache,
+    scanFailed,
     statusMessage,
     scanFolder,
     cancelScan,

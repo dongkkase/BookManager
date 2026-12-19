@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import FaIcon from '../FaIcon';
 import { UiIcon } from '../UiIcon';
+import { treePathKey } from '../../folderTreeState.js';
 import { buildFolderTreeRows, getFolderTreeWindow } from '../../folderTreeRows';
 
 const EMPTY_ROOTS = [];
@@ -51,7 +52,9 @@ function FolderTreeComponent({
     const nodeRows = useMemo(() => rows.filter(row => row.kind === 'node'), [rows]);
     const rowIndices = useMemo(() => new Map(rows.flatMap((row, index) => row.kind === 'node' ? [[row.key, index]] : [])), [rows]);
     const nodeIndices = useMemo(() => new Map(nodeRows.map((row, index) => [row.key, index])), [nodeRows]);
-    const selectedKey = useMemo(() => nodeRows.find(row => row.path === selectedPath)?.key, [nodeRows, selectedPath]);
+    const selectionKey = treePathKey(selectedPath);
+    const selectedKey = useMemo(() => nodeRows.find(row => row.path === selectedPath)?.key
+        ?? nodeRows.find(row => treePathKey(row.path) === selectionKey)?.key, [nodeRows, selectedPath, selectionKey]);
     const listRef = useRef(null);
     const probeRef = useRef(null);
     const containerRef = useRef(null);
@@ -163,11 +166,11 @@ function FolderTreeComponent({
         if (oldHeight === viewport.rowHeight || !list || !container) return;
         const anchor = previous.scrollTop / oldHeight * viewport.rowHeight;
         container.scrollTo({ top: container.scrollTop + anchor - viewportOffset(list, container), behavior: 'instant' });
-        const selectedIndex = rows.findIndex((row, index) => row.kind === 'node' && row.path === selectedPath
+        const selectedIndex = rows.findIndex((row, index) => row.kind === 'node' && treePathKey(row.path) === selectionKey
             && index * oldHeight < previous.scrollTop + previous.height && (index + 1) * oldHeight > previous.scrollTop);
         if (selectedIndex >= 0) scrollToRow(selectedIndex);
         else measureViewport();
-    }, [viewport.rowHeight, viewport.scrollTop, viewport.height, rows, selectedPath, scrollToRow, measureViewport]);
+    }, [viewport.rowHeight, viewport.scrollTop, viewport.height, rows, selectionKey, scrollToRow, measureViewport]);
 
     useLayoutEffect(() => {
         const visible = rowIndices.has(selectedKey);
@@ -298,7 +301,7 @@ function FolderTreeComponent({
                         </li>
                     );
                 }
-                const selected = row.path === selectedPath;
+                const selected = treePathKey(row.path) === selectionKey;
                 return (
                     <li
                         key={row.key}

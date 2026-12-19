@@ -20,7 +20,7 @@ test('metadata search settings filter results, persist tag toggles, and isolate 
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { MetadataSearchDialog } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/MetadataTab.jsx')}`)};
+import { MetadataTab, MetadataSearchDialog } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/MetadataTab.jsx')}`)};
 import { TooltipLayer } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/components/TooltipLayer.jsx')}`)};
 import { normalizeMetadataSearchSettings } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/metadataSearchSettings.js')}`)};
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
@@ -92,6 +92,85 @@ async function apply() {
     await frame();
 }
 window.metadataSettingsTests = (async () => {
+    const q = selector => document.querySelector(selector);
+    const series = (nr, group = 'A', ext = 'cbz') => {
+        const name = group + ' ' + nr + '권.' + ext;
+        const filepath = '/' + group + '/' + name;
+        const metadata = { Title: name, Series: group, Volume: nr, Count: 0 };
+        return { id: filepath, filepath, name, group, checked: nr === 1, metadata, originalMetadata: { ...metadata },
+            bookType: ext === 'epub' ? 'book' : 'comic' };
+    };
+    const rows = [series(1), series(2), series(3, 'A', 'epub'), ...Array.from({ length: 1200 }, (_, i) => series(i + 1, 'B'))];
+    const writes = [];
+    Object.assign(window.electronAPI, {
+        analyzeMetadata: async () => ({ items: rows }),
+        saveMetadata: async items => {
+            writes.push(items);
+            return { stats: { successPaths: [items[0].filepath], success: [items[0].name], error: items.slice(1).map(f => f.name), skip: [] } };
+        },
+    });
+    root.render(<div style={{ height: '95vh' }}><MetadataTab config={{}} saveConfig={async () => {}}
+        t={(key, values) => translate(key, 'ko', values)} showToast={() => {}} /></div>);
+    await until(() => q('.meta-empty-drop'), 'Metadata tab missing');
+    await frame();
+    window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: { activeTab: 'metadata', action: 'load-paths', paths: ['/A'] } }));
+    const row = n => document.querySelectorAll('.meta-tree-file')[n];
+    const field = (id, selector = '.meta-col-my input') => q('[data-meta-field="' + id + '"] ' + selector);
+    await until(() => row(1) && field('Count'), 'Metadata queue did not load');
+    check(document.querySelectorAll('.meta-tree-file').length < 50, 'Large tree mounted all files');
+    check(field('Count').value === '0', 'Numeric zero lost');
+    field('Count', '.meta-copy-btn:last-child').click();
+    await frame();
+    check(field('Count', '.meta-col-res input').value === '0', 'Copy to batch lost zero');
+    field('Count', '.meta-col-res .meta-stepper button:last-child').click();
+    await frame();
+    field('Count', '.meta-copy-btn:first-child').click();
+    await frame();
+    check(field('Count').value === '1', 'Copy to original failed');
+    row(1).querySelector('input').click();
+    await frame();
+    check(row(0).classList.contains('selected'), 'Checking a file moved the editor');
+    row(1).querySelector('input').click();
+    await frame();
+    q('.meta-settings-trigger').click();
+    await until(modal, 'Editor did not open search settings');
+    const key = (key, modifiers = {}) => window.dispatchEvent(new KeyboardEvent('keydown', {
+        key, code: 'Key' + key.toUpperCase(), bubbles: true, cancelable: true, ...modifiers,
+    }));
+    key('s', { [navigator.platform.startsWith('Mac') ? 'metaKey' : 'ctrlKey']: true });
+    key('c');
+    await frame();
+    check(!writes.length && !row(1).querySelector('.meta-file-state i'), 'Settings allowed a background command');
+    modal().querySelector('footer button').click();
+    await until(() => !modal(), 'Editor modal did not close');
+    key('c');
+    await until(() => row(1).querySelector('.meta-file-state i'), 'C skipped an unchecked comic');
+    check(!row(2).querySelector('.meta-file-state i') && !row(3).querySelector('.meta-file-state i'), 'C crossed type or group');
+    check(!writes.length, 'Applying a series must not write');
+    row(1).click();
+    await frame();
+    check(field('Count').value === '1' && field('Count', '.meta-col-res input').value === '', 'File-specific drafts crossed');
+    const save = async all => {
+        key('s', { [navigator.platform.startsWith('Mac') ? 'metaKey' : 'ctrlKey']: true, shiftKey: all });
+        await until(() => q('.result-log-close'), 'Save result not displayed');
+        q('.result-log-close').click();
+        await until(() => !q('.result-log-close'), 'Result did not close');
+    };
+    await save(false);
+    check(writes[0].length === 1 && writes[0][0].id === rows[1].id && writes[0][0].checked, 'Active save wrote wrong file');
+    check(!row(1).querySelector('.meta-file-state i'), 'Successful save still marked dirty');
+    row(3).click(); await frame();
+    field('Count', '.meta-col-my .meta-stepper button:last-child').click(); await frame();
+    await save(true);
+    check(writes[1].map(item => item.id).join('|') === [rows[0].id, rows[3].id].join('|'), 'Save all ignored checks');
+    check(row(3).querySelector('.meta-file-state i') && !row(0).querySelector('.meta-file-state i'), 'Partial save discarded work');
+    const tree = q('.meta-tree-container');
+    tree.scrollTop = tree.scrollHeight;
+    await until(() => q('[aria-posinset="1200"]'), 'End of queue not reachable');
+    q('[aria-posinset="1200"]').click();
+    await frame();
+    tree.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await until(() => q('[aria-posinset="1199"].selected'), 'Arrow at end of queue failed');
     render();
     await until(() => list().length === 3, 'Initial results missing');
     await openSettings();
@@ -171,7 +250,7 @@ window.metadataSettingsTests = (async () => {
         await until(() => !modal(), 'Translated settings failed to close');
     }
     await openSettings();
-    return { saves, searches, clears, typeIsolation: true, failureRecovery: true, tooltips: true };
+    return { saves, searches, clears, queueLength: rows.length, savedCounts: writes.map(batch => batch.length), typeIsolation: true, failureRecovery: true, tooltips: true };
 })();
 `);
         await fs.writeFile(path.join(directory, 'index.html'), '<div id="root"></div><script type="module" src="/fixture.jsx"></script>');

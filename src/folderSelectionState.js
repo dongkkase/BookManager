@@ -66,3 +66,31 @@ export function selectedFilesSize(files = [], selectedPaths = []) {
         selected.has(file.path) ? sum + (Number(file.size) || 0) : sum
     ), 0);
 }
+
+export function summarizeFolderSelection(files, paths, pathSet, lookup) {
+    const inOrder = paths.length === files.length && pathSet.size === files.length &&
+        files.every((file, index) => file?.path && file.path === paths[index]);
+    const entries = [];
+    let selectedFilesTotalBytes = 0;
+    let hasSelectedDirectories = false;
+    let remaining = null;
+    for (let i = 0; i < paths.length; i++) {
+        const file = inOrder ? files[i] : lookup.getFile(paths[i]);
+        if (!file) {
+            remaining ??= paths.slice(0, i);
+            continue;
+        }
+        remaining?.push(paths[i]);
+        selectedFilesTotalBytes += Number(file.size) || 0;
+        if (file.collectionId) continue;
+        entries.push(file);
+        if (file.isDirectory) hasSelectedDirectories = true;
+    }
+    return {
+        remaining,
+        selectedFilesTotalBytes,
+        hasSelectedDirectories,
+        selectedEntryObjects: entries,
+        selectedFileObjects: hasSelectedDirectories ? entries.filter(file => !file.isDirectory) : entries,
+    };
+}

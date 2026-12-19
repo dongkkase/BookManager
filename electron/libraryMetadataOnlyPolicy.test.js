@@ -29,6 +29,36 @@ test('라이브러리 메타데이터 추출은 제한된 병렬 처리와 분�
     assert.match(source, /skipCoverExtraction,\s*[\r\n\s]*lang,/);
 });
 
-test('7z 계열 메타데이터 전용 추출은 전체 목록 조회 없이 ComicInfo를 직접 읽는다', () => {
-    assert.match(folderScanSource, /if \(options\.skipCoverExtraction\) \{[\s\S]*\['e', '-so', '-ssc-', '-r', filePath, 'ComicInfo\.xml'\]/);
+test('7z 메타데이터 전용 경로는 루트 XML 한 개만 읽고 표지와 중복 XML은 추출하지 않는다', async () => {
+    const { readComicMetadata } = await import('./comicMetadataXml.js');
+    const extract = folderScanSource.slice(folderScanSource.indexOf('async function extractWith7Zip('),
+        folderScanSource.indexOf('async function extractEpubMetadata('));
+    const calls = [];
+    const archivePath = 'fixture.cb7';
+    const deps = {
+        path,
+        readComicMetadata,
+        parseComicInfo: data => data,
+        COMICINFO_CACHE_VERSION: 1,
+        MAX_INLINE_COVER_BYTES: 1048576,
+        IMAGE_EXTS: ['.jpg'],
+        compareComicPageNames: (a, b) => a.localeCompare(b),
+        execFileAsync: async (_command, args) => {
+            calls.push(args);
+            if (args[0] === 'l') {
+                return { stdout: ['cover.jpg', 'inside/ComicInfo.xml', 'ComicInfo.xml']
+                    .map(name => 'Path = ' + name + '\nFolder = -').join('\n\n') };
+            }
+            return { stdout: Buffer.from('<ComicInfo><Title>Root</Title></ComicInfo>') };
+        },
+    };
+    const run = new Function(...Object.keys(deps), extract + '\nreturn extractWith7Zip;')(...Object.values(deps));
+    const result = await run(archivePath, 'fake-7z', { skipCoverExtraction: true });
+    assert.equal(result.has_metadata, true);
+    assert.equal(result.Title, 'Root');
+    assert.equal(result.imageBuffer, undefined);
+    assert.deepEqual(calls, [
+        ['l', '-slt', archivePath],
+        ['e', '-so', '-spd', '-ssc', '--', archivePath, 'ComicInfo.xml'],
+    ]);
 });

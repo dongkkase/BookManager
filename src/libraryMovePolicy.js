@@ -50,6 +50,7 @@ function joinPath(base, ...parts) {
 
 export function createLibraryMovePlans(sources, targetLibrary, options = {}) {
     const { createCurrentFolder = true, folderMode = false } = options;
+    if (!targetLibrary) return [];
     return (sources || []).map(source => {
         const sourcePath = source?.full_path || source?.path || source?.src || source;
         const sourceName = basename(sourcePath);
@@ -64,7 +65,12 @@ export function createLibraryMovePlans(sources, targetLibrary, options = {}) {
             folderMode,
             cleanupRoot: folderMode ? '' : parentPath(sourcePath),
         };
-    }).filter(plan => plan.src && plan.dest && normalizeLibraryKey(plan.src) !== normalizeLibraryKey(plan.dest));
+    }).filter(plan => {
+        const source = normalizeLibraryKey(plan.src);
+        const destination = normalizeLibraryKey(plan.dest);
+        if (!source || !destination || source === destination) return false;
+        return !plan.folderMode || !destination.startsWith(`${source}/`);
+    });
 }
 
 export function applyConflictChoice(plan, choice) {

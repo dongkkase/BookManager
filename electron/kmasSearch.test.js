@@ -104,7 +104,8 @@ test('한국웹툰은 검색 화면과 같은 POST 요청 후 상세정보를 �
     assert.equal(calls[1].headers.Referer, calls[0].url.href);
     assert.equal(calls[1].headers['Content-Type'], 'application/x-www-form-urlencoded; charset=UTF-8');
     assert.equal(calls[1].options.method, 'POST');
-    assert.deepEqual(new URLSearchParams(calls[1].options.body), calls[0].url.searchParams);
+    // Compare the entire ordered form, including repeated keys, independently of Node's URL back-reference.
+    assert.deepEqual([...new URLSearchParams(calls[1].options.body)], [...calls[0].url.searchParams]);
     assert.equal(items[0].Summary, '첫 줄\n\n둘째 줄');
     assert.equal(items[0].Writer, '앵무새');
     assert.equal(items[0].AgeRating, '15세 이상');

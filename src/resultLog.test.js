@@ -76,3 +76,15 @@ test('빈 경로와 중복 파일은 건너뛰고 확인 순서와 무관하게 
     assert.ok(peak > 1 && peak <= 8);
     assert.equal(canContinueResult({}, ['', null, ' ']), false);
 });
+
+test('결과 창을 닫으면 남은 확인을 취소하고 조회에 실패한 출력만 제외한다', async () => {
+    const paths = Array.from({ length: 1000 }, (_, index) => '출력 ' + index);
+    let requests = 0;
+    const results = await filterExistingResultPaths(paths, async path => {
+        requests++;
+        if (path === paths[1]) throw new Error('경로 조회 실패');
+        return true;
+    }, () => requests < 9);
+    assert.equal(requests, 9);
+    assert.deepEqual(results, paths.slice(0, 9).filter(path => path !== paths[1]));
+});

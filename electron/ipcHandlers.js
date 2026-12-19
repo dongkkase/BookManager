@@ -1,3 +1,4 @@
+import { appAppearance } from '../src/appAppearance.js';
 import { saveItemRating } from './ratingEditor.js';
 import { revokeConfigTelemetryConsent, saveConfigWithTelemetryConsent } from './observabilityConsent.js';
 import { registerObservedHandler } from './observabilityOperations.js';
@@ -123,7 +124,7 @@ import {
   normalizeDirectoryPathForRead,
 } from './fsRoots.js';
 import {
-  clearApiCache,
+    clearApiCacheLocations,
   getCachedApiResults,
   openApiCache as openApiCacheDb,
   setCachedApiResults,
@@ -3202,14 +3203,6 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
   let cwebpExePromise = null;
   let ffmpegExePromise = null;
   let jpegtranExePromise = null;
-  const clearApiCacheSafe = (dbPath, imageDirectories = []) => {
-    try {
-      return clearApiCache(dbPath, imageDirectories);
-    } catch (error) {
-      console.warn(`[ApiCache] clearApiCache failed: ${error.message}`);
-      return { deletedRows: 0, deletedFiles: 0 };
-    }
-  };
   const openApiCacheDbSafe = () => {
     try {
       return openApiCacheDb(apiCacheDbPath());
@@ -4308,32 +4301,17 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
       path.join(configManager.userDataPath, '.api_cache.json'),
       path.join(getExecutableDir(), '.api_cache.json'),
     ];
-    const cacheResults = [
-      clearApiCacheSafe(
-        apiCacheDbPath(),
-        [apiCoverCacheDir()],
-      ),
-      clearApiCacheSafe(
-        path.join(configManager.userDataPath, '.api_cache.db'),
-        [path.join(configManager.userDataPath, 'api_cover_cache')],
-      ),
-      clearApiCacheSafe(
-        path.join(getExecutableDir(), '.api_cache.db'),
-        [path.join(getExecutableDir(), 'api_cover_cache')],
-      ),
-    ];
-    const cacheResult = cacheResults.reduce((total, result) => ({
-      deletedRows: total.deletedRows + result.deletedRows,
-      deletedFiles: total.deletedFiles + result.deletedFiles,
-    }), { deletedRows: 0, deletedFiles: 0 });
-    let deleted = 0;
-    for (const target of legacyTargets) {
-      if (fs.existsSync(target)) {
-        fs.unlinkSync(target);
-        deleted += 1;
-      }
-    }
-    return { success: true, deleted, ...cacheResult };
+    return clearApiCacheLocations([
+        { dbPath: apiCacheDbPath(), imageDir: apiCoverCacheDir() },
+        {
+            dbPath: path.join(configManager.userDataPath, '.api_cache.db'),
+            imageDir: path.join(configManager.userDataPath, 'api_cover_cache'),
+        },
+        {
+            dbPath: path.join(getExecutableDir(), '.api_cache.db'),
+            imageDir: path.join(getExecutableDir(), 'api_cover_cache'),
+        },
+    ], legacyTargets);
   });
 
   ipcMain.handle('folder:clearDupCache', async () => {
@@ -5194,6 +5172,7 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
                 lang: savedConfig.lang,
                 language: savedConfig.language,
                 motion_preference: savedConfig.motion_preference || 'full',
+                ...appAppearance(savedConfig),
                 hasTtsOpenAiKey: Boolean(String(savedApiKeys.tts_openai_key || '').trim()),
                 hasTtsGoogleKey: Boolean(String(savedApiKeys.tts_google_key || '').trim()),
                 hasSupertonicModel: supertonicModelManager.status().installed,

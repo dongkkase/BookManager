@@ -15,7 +15,8 @@ const run = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bookmanager-c
 const home = path.join(run, 'home');
 const profile = path.join(run, 'profile');
 const work = path.join(run, 'app');
-const mode = args.has('--empty') ? 'empty' : 'library';
+const performanceCheck = args.has('--performance');
+const mode = performanceCheck ? 'performance' : args.has('--empty') ? 'empty' : 'library';
 const label = legacy ? 'legacy' : 'current';
 const evidence = path.join(project, '.cache', 'desktop-check', `${new Date().toISOString().replace(/[:.]/g, '-')}-${label}-${mode}`);
 const env = {
@@ -75,13 +76,19 @@ try {
     if (fs.existsSync(path.join(source, 'public'))) copy('public');
     fs.symlinkSync(path.join(source, 'node_modules'), path.join(work, 'node_modules'), 'junction');
     const { name, productName, version } = localRequire('./package.json');
-    fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name, productName, version, type: 'module', main: 'session.mjs' }));
-    for (const name of ['session.mjs', 'seed.mjs']) fs.copyFileSync(path.join(__dirname, 'regression', name), path.join(work, name));
+    const main = performanceCheck ? 'performance.cjs' : 'session.mjs';
+    fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name, productName, version, type: 'module', main }));
+    for (const file of performanceCheck ? [main, 'libraryProbe.js'] : [main, 'seed.mjs']) {
+        fs.copyFileSync(path.join(__dirname, 'regression', file), path.join(work, file));
+    }
     if (legacy) copy('dist');
     else execute(process.execPath, [path.join(path.dirname(localRequire.resolve('vite/package.json')), 'bin', 'vite.js'), 'build']);
     fs.writeFileSync(path.join(work, 'dist', 'telemetry-config.json'), '{}');
-    execute(electron, ['seed.mjs', mode], { env: { ...env, ELECTRON_RUN_AS_NODE: '1' } });
-    execute(electron, [`--user-data-dir=${profile}`, '--disable-background-networking', work, `--check-${mode}`, `--check-${label}`]);
+    if (!performanceCheck) execute(electron, ['seed.mjs', mode], { env: { ...env, ELECTRON_RUN_AS_NODE: '1' } });
+    execute(electron, [
+        `--user-data-dir=${profile}`, '--disable-background-networking', work, `--check-${mode}`, `--check-${label}`,
+        ...(performanceCheck && args.has('--quick') ? ['--quick'] : []),
+    ], { timeout: performanceCheck ? 900000 : 90000 });
     const report = JSON.parse(fs.readFileSync(path.join(run, 'results', 'summary.json'), 'utf8'));
     if (!report.passed) throw new Error('Desktop checks did not finish.');
     if (legacy && report.resumeMatches === false) {

@@ -51,6 +51,13 @@ export function clampDetailHeight(height, containerHeight) {
     );
 }
 
+// The toolbar can wrap at larger font sizes. Measure the space below it, including the splitter.
+export function fitAutoDetailHeight(height, contentHeight, firstRowBottom) {
+    if (!(contentHeight > 0 && firstRowBottom > 0)) return height;
+    const available = Math.floor(contentHeight - DETAIL_PANEL_RESIZER_WIDTH - firstRowBottom);
+    return Math.min(height, Math.max(MIN_DETAIL_HEIGHT, available));
+}
+
 export function resolveDetailHeight(savedHeight, containerHeight) {
     const height = finiteNumber(savedHeight)
         ?? (finiteNumber(containerHeight) || 700) * DEFAULT_DETAIL_PANEL_RATIO;

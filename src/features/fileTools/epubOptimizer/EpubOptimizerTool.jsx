@@ -1,4 +1,9 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useToolHeading } from '../../../components/ToolHeading';
+import { ToolArtwork, useToolArtwork } from '../../../components/ToolArtwork';
+import { UiIcon } from '../../../components/UiIcon';
+import { TaskTableRows } from '../../../components/TaskTableRows';
+import { useTaskViewport } from '../../../hooks/useTaskViewport';
 import { FaIcon } from '../../../components/FaIcon';
 import { FileDropHoverOverlay } from '../../../components/FileDropHoverOverlay';
 import { ResultLogDialog } from '../../../components/ResultLogDialog';
@@ -9,8 +14,9 @@ import { resolveFileDropMode } from '../../../dropPolicy';
 import { shouldPlayCompletionSound } from '../../../completionSoundPolicy';
 import { collectCoverEditorFolderPaths } from '../coverEditor/coverEditorFolderPaths';
 import { normalizeSettings, resourceSettings, resourceRemovalSelected, estimateOptimization } from '../../../../electron/epubOptimizer/model.js';
+import { SizeComparison, OptimizationSummary } from './OptimizationSummary';
 import { optimizerText, optimizerError } from './labels';
-import { checkedEstimate, copyGeneralSettings, createFile, createResultLog, fileName, filterResources, formatBytes, isCancelled, isEpub, presetSettings, resourcePageSize, resourceProcessing, sortResources } from './state';
+import { checkedEstimate, createBookEstimator, copyGeneralSettings, createFile, createResultLog, fileName, filterResources, formatBytes, isCancelled, isEpub, presetSettings, resourcePageSize, resourceProcessing, sortResources } from './state';
 import dragDropImage from '../../../images/draganddrop.png';
 import '../../../styles/RenamerTab.css';
 import '../../../styles/CoverEditorDialog.css';
@@ -187,10 +193,11 @@ function SelectedWorkspace({ file, text, disabled, updateSettings, updateResourc
                 <button type="button" className="epub-optimizer-action" disabled={disabled || !checkedCount} title={text('copyHint')} onClick={copySettings}>{text('copySettings')}</button>
             </div>
             <div className="epub-optimizer-estimates" aria-live="polite" aria-atomic="true">
-                <div><span>{text('originalSize')}</span><strong>{formatBytes(estimate.originalSize)}</strong></div>
-                <div><span>{text('estimatedSize')}</span><strong>{formatBytes(estimate.estimatedSize)}</strong></div>
-                <div className="epub-optimizer-saving"><span>{text('estimatedSaving')}</span><strong>{formatBytes(estimate.savedBytes)}</strong>
-                    <small>{text('estimateRange', { min: formatBytes(estimate.minSavedBytes), max: formatBytes(estimate.maxSavedBytes) })}</small></div>
+                <SizeComparison original={estimate.originalSize} output={estimate.estimatedSize} text={text} projected />
+                <div className="epub-optimizer-saving">
+                    <span>{text('estimatedSaving')} <strong>{formatBytes(estimate.savedBytes)}</strong></span>
+                    <small>{text('estimateRange', { min: formatBytes(estimate.minSavedBytes), max: formatBytes(estimate.maxSavedBytes) })}</small>
+                </div>
             </div>
             <div className="epub-optimizer-composition" aria-label={text('originalSize')}>
                 <div className="epub-optimizer-composition-bar" aria-hidden="true">{groups.map(group => <span key={group.kind} className={`is-${group.kind}`}
@@ -307,12 +314,18 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
     const lastOpenRequestRef = useRef(null);
     const pendingRequestsRef = useRef([]);
     const tableRef = useRef(null);
-    const rowsRef = useRef(new Map());
+    const toolHeading = useToolHeading();
+    const fileRows = useTaskViewport(tableRef, files.length, '[data-optimizer-path]', { estimate: 48 });
+    const cardList = files.length <= 4;
+    const visiblePaths = useMemo(() => files.slice(fileRows.start, fileRows.end).map(file => file.path),
+        [files, fileRows.start, fileRows.end]);
+    const artwork = useToolArtwork(visiblePaths);
     const busy = Boolean(task);
     const locked = busy || resultOpen;
     const selectedFile = files.find(file => file.path === selectedPath) || files[0];
-    const estimates = useMemo(() => new Map(files.map(file => [file.path, file.analysis ? estimateOptimization(file.analysis, file.settings) : null])), [files]);
-    const totalEstimate = useMemo(() => checkedEstimate(files), [files]);
+    const estimateBook = useMemo(createBookEstimator, []);
+    const estimates = useMemo(() => new Map(files.map(file => [file.path, estimateBook(file)])), [files, estimateBook]);
+    const totalEstimate = useMemo(() => checkedEstimate(files, estimates), [files, estimates]);
     const checkedCount = files.filter(file => file.checked).length;
     const allChecked = files.length > 0 && checkedCount === files.length;
 
@@ -415,9 +428,12 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
             const previous = new Map(filesRef.current.map(file => [file.path, file]));
             const combined = normalizeDroppedPaths([...(mode === 'replace' ? [] : filesRef.current.map(file => file.path)), ...supported]);
             const inspectPaths = supported.filter(path => recheck || !previous.get(path)?.analysis);
+            const inspecting = new Set(inspectPaths);
+            const pending = new Map();
+            let lastCommit = performance.now();
             commitFiles(combined.map(path => {
                 const file = previous.get(path) || createFile(path);
-                return inspectPaths.includes(path) ? { ...file, analysis: null, error: null, outcome: null, settingsChanged: false } : file;
+                return inspecting.has(path) ? { ...file, analysis: null, error: null, outcome: null, settingsChanged: false } : file;
             }));
             setSelectedPath(current => combined.includes(current) ? current : combined[0] || '');
             for (let index = 0; index < inspectPaths.length; index += 1) {
@@ -433,10 +449,14 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
                     inspection = { error: error.message };
                 }
                 if (!mountedRef.current) return;
-                commitFiles(current => current.map(file => file.path === filePath ? {
-                    ...file, analysis: inspection?.error || !inspection?.resources ? null : inspection,
-                    error: inspection?.error || !inspection?.resources ? errorText(inspection) : null,
-                } : file));
+                const failed = inspection?.error || !inspection?.resources;
+                pending.set(filePath, { analysis: failed ? null : inspection, error: failed ? errorText(inspection) : null });
+                if (index + 1 === inspectPaths.length || performance.now() - lastCommit >= 80) {
+                    commitFiles(current => current.map(file => pending.has(file.path)
+                        ? { ...file, ...pending.get(file.path) } : file));
+                    pending.clear();
+                    lastCommit = performance.now();
+                }
             }
         } catch (error) {
             if (mountedRef.current) showToast?.(errorText(error));
@@ -584,14 +604,18 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
         if (locked || event.target.closest('input, button, select, textarea') || !files.length) return;
         const index = Math.max(0, files.findIndex(file => file.path === selectedFile?.path));
         let next;
-        if (event.key === 'ArrowDown') next = Math.min(files.length - 1, index + 1);
-        if (event.key === 'ArrowUp') next = Math.max(0, index - 1);
+        if (event.key === 'ArrowDown' || (cardList && event.key === 'ArrowRight')) next = Math.min(files.length - 1, index + 1);
+        if (event.key === 'ArrowUp' || (cardList && event.key === 'ArrowLeft')) next = Math.max(0, index - 1);
         if (event.key === 'Home') next = 0;
         if (event.key === 'End') next = files.length - 1;
         if (next !== undefined) {
             event.preventDefault();
             setSelectedPath(files[next].path);
-            rowsRef.current.get(files[next].path)?.scrollIntoView({ block: 'nearest' });
+            if (cardList) {
+                tableRef.current?.querySelectorAll('[data-optimizer-path]')[next]?.scrollIntoView({ block: 'nearest' });
+            } else {
+                fileRows.revealIndex(next);
+            }
         } else if (event.key === ' ') {
             event.preventDefault();
             changeList(current => current.map(file => file.path === selectedFile.path ? { ...file, checked: !file.checked } : file));
@@ -603,16 +627,16 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
         <div className="cover-editor-tool">
             <section className="cover-editor-dialog cover-editor-embedded epub-optimizer-tool" role="region" aria-labelledby={titleId}
                 aria-busy={busy} aria-hidden={busy || resultOpen ? 'true' : undefined} inert={busy || resultOpen ? '' : undefined}>
-                <header className="cover-editor-header"><div className="cover-editor-tool-heading">
-                    <button type="button" className="cover-editor-tool-back" disabled={locked} onClick={() => { if (!taskRef.current && !resultOpenRef.current) onBack?.(); }}>
-                        <FaIcon name="angleLeft" aria-hidden="true" />{t('tools.back')}
-                    </button><h2 id={titleId}>{text('title')}</h2>
-                </div></header>
+                {toolHeading(<header className="cover-editor-header" inert={locked ? true : undefined}><div className="cover-editor-tool-heading">
+                    <button type="button" className="cover-editor-tool-back" aria-label={t('tools.back')} title={t('tools.back')} disabled={locked} onClick={() => { if (!taskRef.current && !resultOpenRef.current) onBack?.(); }}>
+                        <UiIcon name="ArrowLeft" size={17} />
+                    </button><h2 id={titleId}><UiIcon name="SlidersHorizontal" size={20} />{text('title')}</h2>
+                </div></header>)}
                 <div className="cover-editor-body epub-optimizer-body">
                     {!files.length ? <div className="renamer-empty-state epub-optimizer-empty">
                         <img src={dragDropImage} alt="" className="renamer-empty-image" />
                         <p className="renamer-empty-text">{t('drag_drop')}</p>
-                    </div> : <section className="cover-editor-tool-files epub-optimizer-files" aria-label={text('files')}>
+                    </div> : <section className={`cover-editor-tool-files epub-optimizer-files${cardList ? ' is-cards' : ''}`} aria-label={text('files')}>
                         <div className="cover-editor-options-toolbar">
                             <button type="button" className={`renamer-btn-toggle cover-editor-toggle-all${allChecked ? ' active' : ''}`}
                                 aria-pressed={allChecked} disabled={locked || !files.length} onClick={toggleAll}><FaIcon name="checkSquare" aria-hidden="true" />{t('toggle_all')}</button>
@@ -622,33 +646,35 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
                             </label>
                         </div>
                         <div ref={tableRef} className="renamer-table-wrapper cover-editor-file-table" tabIndex={0} aria-label={text('files')} onKeyDown={handleTableKey}>
-                            <table className="renamer-table"><thead><tr>
+                            <table className="renamer-table"><thead className={cardList ? 'epub-optimizer-sr-only' : undefined}><tr>
                                 <th scope="col">{t('col_name')}</th><th scope="col" style={{ width: '14%' }}>{text('originalSize')}</th>
                                 <th scope="col" style={{ width: '15%' }}>{text('estimatedSize')}</th><th scope="col" style={{ width: '15%' }}>{text('estimatedSaving')}</th>
                                 <th scope="col" style={{ width: '15%' }}>{t('tf_col_status')}</th><th scope="col" style={{ width: 50 }}>{t('cover_editor_tool_remove')}</th>
-                            </tr></thead><tbody>{files.map(file => {
-                                const estimate = estimates.get(file.path);
-                                const status = file.error ? 'failed' : file.settingsChanged ? 'changedSettings' : isCancelled(file.outcome) ? 'cancelled'
-                                    : file.outcome?.error ? 'failed' : file.outcome?.status || (file.analysis ? 'ready' : 'pending');
-                                return <tr key={file.path} className={selectedFile?.path === file.path ? 'selected' : ''} aria-selected={selectedFile?.path === file.path}
-                                    ref={node => { if (node) rowsRef.current.set(file.path, node); else rowsRef.current.delete(file.path); }}
-                                    onClick={event => {
-                                        if (locked || event.target.closest('input, button, select, textarea')) return;
-                                        setSelectedPath(file.path);
-                                        tableRef.current?.focus({ preventScroll: true });
-                                    }}>
-                                    <td><div className="renamer-file-cell"><input type="checkbox" checked={file.checked} disabled={locked} aria-label={file.name}
-                                        onChange={() => changeList(current => current.map(entry => entry.path === file.path ? { ...entry, checked: !entry.checked } : entry))} />
-                                        <span className="renamer-file-name" title={file.path}>{file.name}</span></div></td>
-                                    <td className="renamer-cell-center">{estimate ? formatBytes(estimate.originalSize) : '—'}</td>
-                                    <td className="renamer-cell-center">{estimate ? formatBytes(estimate.estimatedSize) : '—'}</td>
-                                    <td className="renamer-cell-center">{estimate ? formatBytes(estimate.savedBytes) : '—'}</td>
-                                    <td className="renamer-cell-center" title={file.error || (file.outcome?.error ? errorText(file.outcome) : file.outcome?.outputPath) || text(status)}>{text(status)}</td>
-                                    <td className="renamer-cell-center"><button type="button" className="renamer-archive-delete-btn" disabled={locked}
-                                        aria-label={t('cover_editor_tool_remove_file', [file.name])} title={t('cover_editor_tool_remove_hint')}
-                                        onClick={() => changeList(current => current.filter(entry => entry.path !== file.path))}><FaIcon name="trash" size={11} aria-hidden="true" /></button></td>
-                                </tr>;
-                            })}</tbody></table>
+                            </tr></thead><tbody>
+                                <TaskTableRows columns={6} items={files} rows={fileRows}>{file => {
+                                    const estimate = estimates.get(file.path);
+                                    const status = file.error ? 'failed' : file.settingsChanged ? 'changedSettings' : isCancelled(file.outcome) ? 'cancelled'
+                                        : file.outcome?.error ? 'failed' : file.outcome?.status || (file.analysis ? 'ready' : 'pending');
+                                    return <tr data-optimizer-path={file.path} key={file.path} className={selectedFile?.path === file.path ? 'selected' : ''} aria-selected={selectedFile?.path === file.path}
+                                        onClick={event => {
+                                            if (locked || event.target.closest('input, button, select, textarea')) return;
+                                            setSelectedPath(file.path);
+                                            tableRef.current?.focus({ preventScroll: true });
+                                        }}>
+                                        <td><div className="renamer-file-cell"><input type="checkbox" checked={file.checked} disabled={locked} aria-label={file.name}
+                                            onChange={() => changeList(current => current.map(entry => entry.path === file.path ? { ...entry, checked: !entry.checked } : entry))} />
+                                            <ToolArtwork src={artwork.get(file.path)?.cover} icon="BookOpen" />
+                                            <span className="renamer-file-name" title={file.path}>{file.name}</span></div></td>
+                                        <td className="renamer-cell-center" title={text('originalSize')}>{estimate ? formatBytes(estimate.originalSize) : '—'}</td>
+                                        <td className="renamer-cell-center" title={text('estimatedSize')}>{estimate ? formatBytes(estimate.estimatedSize) : '—'}</td>
+                                        <td className="renamer-cell-center" title={text('estimatedSaving')}>{estimate ? formatBytes(estimate.savedBytes) : '—'}</td>
+                                        <td className="renamer-cell-center" data-file-status={status} title={file.error || (file.outcome?.error ? errorText(file.outcome) : file.outcome?.outputPath) || text(status)}>{text(status)}</td>
+                                        <td className="renamer-cell-center"><button type="button" className="renamer-archive-delete-btn" disabled={locked}
+                                            aria-label={t('cover_editor_tool_remove_file', [file.name])} title={t('cover_editor_tool_remove_hint')}
+                                            onClick={() => changeList(current => current.filter(entry => entry.path !== file.path))}><FaIcon name="trash" size={11} aria-hidden="true" /></button></td>
+                                    </tr>;
+                                }}</TaskTableRows>
+                            </tbody></table>
                         </div>
                         <div className="renamer-table-count">{text('count', { total: files.length, checked: checkedCount })}</div>
                     </section>}
@@ -667,7 +693,8 @@ export default function EpubOptimizerTool({ config, t, showToast, onBack, openRe
                 </footer>}
             </section>
             {resultOpen && resultLog && <div className="cover-editor-result-modal" onDragOver={event => { event.preventDefault(); event.stopPropagation(); }} onDrop={event => { event.preventDefault(); event.stopPropagation(); }}>
-                <ResultLogDialog result={resultLog} t={t} onClose={() => showResults(false)} />
+                <ResultLogDialog result={resultLog} t={t} title={text('resultTitle')}
+                    overview={<OptimizationSummary summary={resultLog.summary} text={text} />} onClose={() => showResults(false)} />
             </div>}
         </div>
         {dragging && <FileDropHoverOverlay dropMode={dropMode} t={t} />}

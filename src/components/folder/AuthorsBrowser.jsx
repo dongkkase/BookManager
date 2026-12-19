@@ -6,6 +6,7 @@ import { CoverImage } from './CoverImage';
 import { FolderCharacterIndex } from './FolderCharacterIndex';
 import { AuthorProfileEditorDialog } from './AuthorProfileEditorDialog';
 import { ToolbarSelect } from './ToolbarDropdown';
+import { usePreviewRows } from '../../hooks/usePreviewRows';
 import { authorHue, authorInitials, buildAuthorIndex, getAuthorCatalog, normalizeAuthorProfile } from '../../authorCatalog.js';
 import { authorProfileSourceName } from '../../authorProfileSourceLabels.js';
 import { useAuthorProfiles } from '../../hooks/useAuthorProfiles.js';
@@ -279,6 +280,39 @@ function AuthorDetail({ author, profile, profileStatus, hasOverride, onAutomatic
     </div>;
 }
 
+function AuthorDirectory({ authors, selected, onChoose, t }) {
+    const { start, end, before, after, viewportProps } = usePreviewRows(authors.length, 46);
+    const index = authors.findIndex(author => author.key === selected);
+    const { ref } = viewportProps;
+    useLayoutEffect(() => {
+        const list = ref.current;
+        if (!list || index < 0) return;
+        const unit = list.querySelector('[data-preview-row]')?.getBoundingClientRect().height || 46;
+        if (index * unit < list.scrollTop || (index + 1) * unit > list.scrollTop + list.clientHeight) {
+            list.scrollTop = Math.max(0, index * unit - (list.clientHeight - unit) / 2);
+        }
+    }, [index, ref]);
+
+    return (
+        <aside className="author-directory" aria-label={t('reading_lists.authors')}>
+            <h3>{t('reading_lists.authors')} <small>{authors.length.toLocaleString()}</small></h3>
+            <div className="author-directory-list" {...viewportProps}>
+                {before > 0 && <div style={{ height: before }} />}
+                {authors.slice(start, end).map(author => (
+                    <button key={author.key} type="button" data-preview-row
+                        aria-current={author.key === selected ? 'true' : undefined}
+                        onClick={() => onChoose(author.key)}>
+                        <span aria-hidden="true">{authorInitials(author.name)}</span>
+                        <strong title={author.name}>{author.name}</strong>
+                        <small>{author.books.length.toLocaleString()}</small>
+                    </button>
+                ))}
+                {after > 0 && <div style={{ height: after }} />}
+            </div>
+        </aside>
+    );
+}
+
 export function AuthorsBrowser({ files, query = '', language = 'ko', thumbnailScale = 50, onOpenFile, onSelectBook, selectedBookPath = '', onBackActionChange, profileStore: sharedProfileStore, t }) {
     const labels = LABELS[language] || LABELS.ko;
     const authors = useMemo(() => getAuthorCatalog(files, language), [files, language]);
@@ -408,7 +442,13 @@ export function AuthorsBrowser({ files, query = '', language = 'ko', thumbnailSc
         onBackActionChange?.(selectedAuthor ? back : null);
         return () => onBackActionChange?.(null);
     }, [back, onBackActionChange, selectedAuthor]);
+    const selectAuthor = key => {
+        if (!selectedAuthor) listScrollRef.current = rootRef.current.scrollTop;
+        setSelected(key);
+        rootRef.current.scrollTop = 0;
+    };
     return <div className="authors-browser-shell">
+        {selectedAuthor && <AuthorDirectory authors={filtered} selected={selected} onChoose={selectAuthor} t={t} />}
         <div className={`authors-browser${!selectedAuthor && index.length ? ' has-character-index' : ''}`} ref={rootRef}>
             {selectedAuthor ? <AuthorDetail key={selectedAuthor.key} author={selectedAuthor} profile={profileStore?.getProfile(selectedAuthor.key)}
                 profileStatus={profileStore?.getStatus(selectedAuthor.key)}
@@ -418,9 +458,7 @@ export function AuthorsBrowser({ files, query = '', language = 'ko', thumbnailSc
                 <div className="author-groups">{groups.map(group => <section className="author-group" key={group.key} data-author-group={group.key} aria-label={group.label}>
                     <div className="author-group-heading"><h3>{group.label}</h3><span /><small>{group.count}</small></div>
                     <div className="author-grid">{group.authors.map(author => <button type="button" className="author-card" key={author.key} data-author-key={author.key} onClick={() => {
-                        listScrollRef.current = rootRef.current.scrollTop;
-                        setSelected(author.key);
-                        rootRef.current.scrollTop = 0;
+                        selectAuthor(author.key);
                     }}>
                         <span className="author-card-image"><AuthorAvatar name={author.name} profile={profileStore?.getProfile(author.key)}
                             status={profileStore?.getStatus(author.key)} labels={labels} /><span className="author-book-count">{author.books.length}</span></span>

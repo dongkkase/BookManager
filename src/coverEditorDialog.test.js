@@ -8,6 +8,7 @@ import { coverEditorMetadataCoverUrl, coverEditorMetadataThumbnail, searchCoverE
 import { metadataSearchResultKey } from './metadataSearch.js';
 import * as metadataApiPolicy from './metadataApiPolicy.js';
 import { createCoverEditorResultLog } from './coverEditorResultLog.js';
+import * as taskListWindow from './taskListWindow.js';
 import * as coverEditorGroups from './coverEditorGroups.js';
 import { isTextEntryTarget } from './interactionPolicy.js';
 import { normalizeStatusState } from './statusState.js';
@@ -149,6 +150,12 @@ async function fixture(options = {}) {
     } };
     const mocks = { react, '../FaIcon': { FaIcon: 'Icon' }, '../SmoothCoverImage': { SmoothCoverImage: 'img' }, '../ResultLogDialog': { ResultLogDialog: 'ResultLogDialog' }, '../../coverEditorResultLog': { createCoverEditorResultLog }, '../../interactionPolicy': { isTextEntryTarget }, '../../images/noimage.png': 'noimage.png', '../../images/rainbow cat remix.gif': 'rainbow-cat.gif', '../../resourcePolicy': { DRAG_DROP_IMAGES: ['draganddrop.png'], selectRandomResource: resources => resources[0] }, '../../coverEditorSearchTitle': { coverEditorSearchTitle }, '../../coverEditorMetadataSearch': { coverEditorMetadataCoverUrl, coverEditorMetadataThumbnail, searchCoverEditorMetadata }, '../../metadataSearch': { metadataSearchResultKey }, '../../coverEditorSearchScroll': { attachCoverEditorSearchScroll: () => undefined }, '../../styles/RenamerTab.css': {}, '../../styles/CoverEditorDialog.css': {} };
     const module = { exports: {} };
+    mocks['../ToolHeading'] = { useToolHeading: () => node => node };
+    mocks['../UiIcon'] = { UiIcon: 'Icon' };
+    mocks['../../taskListWindow'] = taskListWindow;
+    mocks['../../hooks/useTaskViewport'] = {
+        useTaskViewport: () => ({ view: { root: 40, unit: 40, top: 0, height: 600 }, reveal() {} }),
+    };
     mocks['./CoverEditorPanelSplit'] = { CoverEditorPanelSplit: 'CoverEditorPanelSplit' };
     mocks['./CoverEditorWebSearch'] = { CoverEditorWebSearch: 'CoverEditorWebSearch' };
     mocks['../../coverEditorGroups'] = coverEditorGroups;
@@ -2804,7 +2811,7 @@ test('the embedded worklist uses the shared table, plain status columns, and ind
         assert.equal(value.all(node => node.props.className === 'cover-editor-file-detail-toggle').length, 0);
         assert.equal(value.all(node => node.props.className === 'cover-editor-file-badges').length, 0);
         assert.deepEqual(childrenOf(fileButton(value, 'first.cbz')).map(textContent), ['first.cbz', '12', '1.5 MB', 'cover_editor_cover_required', 'cover_editor_filename_preview', '']);
-        assert.deepEqual(childrenOf(fileButton(value, 'notes.txt')).map(textContent), ['notes.txt', '—', '1.5 MB', 'cover_editor_cover_required', 'cover_editor_filename_preview', '']);
+        assert.deepEqual(childrenOf(fileButton(value, 'notes.txt')).map(textContent), ['notes.txtworkspace.coverDB', '—', '1.5 MB', 'cover_editor_cover_required', 'cover_editor_filename_preview', '']);
         const wrapper = () => value.all(node => node.props.className === 'renamer-table-wrapper cover-editor-file-table')[0];
         assert.equal(wrapper().props.tabIndex, 0);
         fileButton(value, 'notes.txt').props.onMouseDown(event({ button: 0, target: { closest: () => null } }));

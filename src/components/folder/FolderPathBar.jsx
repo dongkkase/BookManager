@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { UiIcon } from '../UiIcon.jsx';
 import { FaIcon } from '../FaIcon';
 import { basename } from '../../utils/folderPath';
 
 export function FolderPathBar({
     value,
     virtualLocation = '',
+    idleLocation = '',
     history,
     inputRef,
     isOpen,
@@ -30,6 +32,8 @@ export function FolderPathBar({
     const listboxId = useId();
     const [activeIndex, setActiveIndex] = useState(-1);
     const showFavorite = canFavorite && !virtualLocation;
+    const parts = String(virtualLocation || idleLocation || value || '').split(/[\\/]/).map(part => part.trim()).filter(Boolean);
+    const trail = parts.length > 3 ? ['…', ...parts.slice(-3)] : parts;
 
     useEffect(() => {
         if (!isOpen) setActiveIndex(-1);
@@ -117,7 +121,7 @@ export function FolderPathBar({
                     disabled={!canGoBack}
                     onClick={onBack}
                 >
-                    <FaIcon name="angleLeft" size={14} />
+                    <UiIcon name="ChevronLeft" size={16} />
                 </button>
                 <button
                     className="folder-goto-path-icon"
@@ -127,7 +131,7 @@ export function FolderPathBar({
                     disabled={!canGoForward}
                     onClick={onForward}
                 >
-                    <FaIcon name="angleRight" size={14} />
+                    <UiIcon name="ChevronRight" size={16} />
                 </button>
                 <button
                     className="folder-goto-path-icon"
@@ -137,12 +141,12 @@ export function FolderPathBar({
                     disabled={!canGoUp}
                     onClick={onUp}
                 >
-                    <FaIcon name="angleUp" size={14} />
+                    <UiIcon name="ChevronUp" size={16} />
                 </button>
             </div>
             <div className={`folder-goto-path-control${showFavorite ? ' has-favorite' : ''}`}>
                 <label className="folder-goto-path-label" htmlFor="folder-goto-path-input">
-                    <FaIcon name="folderOpen" size={12} />
+                    <UiIcon name="FolderOpen" size={16} />
                     <span>{t('fm_title')}</span>
                     <kbd>{shortcutLabel}</kbd>
                 </label>
@@ -151,6 +155,7 @@ export function FolderPathBar({
                     ref={inputRef}
                     className="goto-path-input"
                     type="text"
+                    title={virtualLocation || value}
                     value={virtualLocation || value}
                     readOnly={Boolean(virtualLocation)}
                     placeholder={t('folder.goto.placeholder')}
@@ -173,6 +178,16 @@ export function FolderPathBar({
                     }}
                     onKeyDown={handleInputKeyDown}
                 />
+                {!!trail.length && (
+                    <span className="browse-path" aria-hidden="true">
+                        {trail.map((name, index) => (
+                            <React.Fragment key={index}>
+                                {index > 0 && <UiIcon name="ChevronRight" size={12} />}
+                                <span>{name}</span>
+                            </React.Fragment>
+                        ))}
+                    </span>
+                )}
                 {!virtualLocation && <kbd className="folder-goto-path-enter" aria-hidden="true">Enter</kbd>}
                 {showFavorite && (
                     <button

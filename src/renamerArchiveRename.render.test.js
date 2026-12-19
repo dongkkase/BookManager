@@ -107,9 +107,36 @@ window.renameTests = (async () => {
     root.render(<RenamerTab config={{ language: 'ko' }} saveConfig={() => {}} t={t} showToast={notice => calls.notices.push(notice)} />);
     await until(() => ready, 'Renamer did not become ready');
     window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: {
-        activeTab: 'renamer', action: 'drop-paths', paths: ['/fixture/first.cbz', '/fixture/second.cbz'],
+        activeTab: 'renamer', action: 'drop-paths', paths: ['/fixture/first.cbz', '/fixture/second.cbz', '/fixture/exclude.cbz'],
     } }));
     await until(() => row('/fixture/first.cbz') && row('/fixture/second.cbz') && !working, 'Fixture archives did not load');
+    const font = document.documentElement.style;
+    font.setProperty('--font-base', '20px');
+    font.setProperty('--font-sm', '19px');
+    await document.fonts.ready;
+    await frame();
+    const tables = [...document.querySelectorAll('.renamer-table-wrapper')];
+    check(tables.length === 2, 'Both tables should remain on screen');
+    for (const table of tables) {
+        check(table.clientWidth && table.scrollWidth <= table.clientWidth + 1, 'Last column requires horizontal scrolling at large font size ' + [table.clientWidth, table.scrollWidth]);
+        check([...table.querySelectorAll('th')].every(cell => cell.scrollWidth <= cell.clientWidth + 2), 'Header text overlaps at large font size');
+        check(table.clientHeight - table.querySelector('thead').clientHeight >= 36, 'Header leaves no room for rows');
+    }
+    const lastColumn = tables[0].querySelector('thead th:last-child');
+    const remove = row('/fixture/exclude.cbz').querySelector('.renamer-archive-delete-btn');
+    check(lastColumn.textContent.trim() === t('btn_remove') && remove.closest('td')?.cellIndex === lastColumn.cellIndex,
+        'Remove button must be under the last column');
+    remove.scrollIntoView({ block: 'nearest' });
+    await frame();
+    const bounds = remove.getBoundingClientRect();
+    check(remove.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)),
+        'Remove button is covered or outside the table');
+    remove.click();
+    await until(() => !row('/fixture/exclude.cbz'), 'Archive was not removed from the queue');
+    check(row('/fixture/first.cbz') && row('/fixture/second.cbz') && !calls.execute, 'Removal affected the remaining archives');
+    font.removeProperty('--font-base');
+    font.removeProperty('--font-sm');
+    await frame();
 
     await openRename();
     await document.fonts.ready;

@@ -16,7 +16,8 @@ function FolderLayerImage({ src }) {
             loading="lazy"
             decoding="async"
             draggable={false}
-            style={{ opacity: 0, transition: 'none', visibility: failed ? 'hidden' : 'visible' }}
+            hidden={failed}
+            style={{ opacity: 0, transition: 'none' }}
             onLoad={event => {
                 if (event.currentTarget.naturalWidth > 0) setLoaded(true);
             }}
@@ -27,14 +28,12 @@ function FolderLayerImage({ src }) {
 
 export function FolderThumbnailLayers({ file }) {
     const preview = useFolderCoverPreview(file);
-    const covers = preview?.folder_covers || [];
+    const covers = (preview?.folder_covers || []).filter(cover => cover?.cover).slice(0, 2);
 
     return <>
-        {[['back', covers[1]], ['middle', covers[0]]].map(([layer, cover]) => (
-            <span key={layer} className={`folder-cover-layer is-${layer}`} aria-hidden="true">
-                {cover?.cover && (
-                    <FolderLayerImage key={cover.cover} src={cover.cover} />
-                )}
+        {covers.map((cover, index) => (
+            <span key={index} className={`folder-cover-layer is-${index ? 'back' : 'middle'}`} aria-hidden="true">
+                <FolderLayerImage key={cover.cover} src={cover.cover} />
             </span>
         ))}
     </>;

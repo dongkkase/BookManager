@@ -226,6 +226,37 @@ window.runSessionRestoreTests = async () => {
     statDelay = 0;
     overviewDelay = 0;
 
+    const originalStat = window.electronAPI.stat;
+    let resolveSlow;
+    window.electronAPI.stat = async path => {
+        if (path === '/slow') return new Promise(resolve => { resolveSlow = resolve; });
+        if (path === '/offline') throw new Error('offline');
+        return originalStat(path);
+    };
+    const libraries = ['/fixture', '/slow', '/offline'];
+    savedConfig = {
+        ...baseConfig, libraries,
+        library_entries: libraries.map((path, index) => ({ path, group: '그룹 ' + index, alias: '소설' })),
+    };
+    await restart();
+    await until(() => row(folderBook.path), 'The initial physical folder should open');
+    const chooseRoot = path => document.querySelector('.library-list-item[data-folder-sidebar-path="' + path + '"] button.library-list-main').click();
+    const treePath = () => document.querySelector('.folder-tree-row.selected')?.dataset.folderSidebarPath;
+    const scanOffset = scans.length;
+    chooseRoot('/slow');
+    await until(() => resolveSlow, 'Delayed root check did not start');
+    chooseRoot('/fixture');
+    await until(() => savedConfig.last_selected_library === '/fixture' && treePath() === '/fixture', 'Library choice did not target the lower tree');
+    resolveSlow({ isDirectory: true });
+    await settle();
+    chooseRoot('/offline');
+    await settle();
+    check(scans.slice(scanOffset).every(path => path === '/fixture'), 'Late and failed roots must not run folder scans: ' + scans.slice(scanOffset).join());
+    check(!writes.some(patch => ['/slow', '/offline'].includes(patch.folder_last_path)), 'Only a valid root should be remembered');
+    check(treePath() === '/fixture' && savedConfig.folder_last_path === '/fixture' && row(folderBook.path), 'Unavailable root changed the current folder');
+    check(writes.some(patch => patch.folder_last_path === '/fixture' && patch.last_selected_library === '/fixture'), 'Library and folder must commit together');
+    window.electronAPI.stat = originalStat;
+
     savedConfig = { ...baseConfig, folder_last_source: 'unknown-page', folder_last_collection_id: 'stale-id' };
     await restart();
     await until(() => row(folderBook.path), 'Invalid saved source must preserve legacy physical-folder restoration');

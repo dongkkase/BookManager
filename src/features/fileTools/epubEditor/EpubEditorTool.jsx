@@ -1,3 +1,4 @@
+import { useGuideGuard } from '../../../hooks/useGuideGuard';
 import React, { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { SmoothCoverImage } from '../../../components/SmoothCoverImage';
 import { createPortal } from 'react-dom';
@@ -51,12 +52,16 @@ import useAssetDropIndicator from './useAssetDropIndicator';
 import PreviewViewport, { PreviewDeviceToolbar } from './PreviewViewport.jsx';
 import { attachPreviewAudio } from './previewAudio';
 import RecentProjects from './RecentProjects';
+import EditorStart from './EditorStart';
+import ProjectChecks from './ProjectChecks';
+import AssetPreviewDialog from './AssetPreviewDialog';
 import ImageAttributesDialog from './ImageAttributesDialog';
 import TtsDialog from './TtsDialog';
 import AudioRangeDialog from './AudioRangeDialog';
 import { audioRangeTransaction, captureAudioRangeSelection } from './audioRanges';
 import { ttsAnnotationTransaction, ttsHistoryEntry, restoreTtsSettings } from './ttsEditing';
 import './epubEditor.css';
+import './workspace.css';
 
 const SourceWorkspace = lazy(() => import('./SourceWorkspace'));
 const ImageEditorDialog = lazy(() => import('./ImageEditorDialog'));
@@ -141,11 +146,8 @@ export default function EpubEditorTool({ onBack, showToast, registerBeforeLeave 
         {session ? <Workspace key={session.sessionId} initial={session} onHome={() => setSession(null)} onBack={onBack} showToast={showToast} registerBeforeLeave={registerBeforeLeave} /> : <>
             <header className="ee-welcome-header"><button className="ee-button" disabled={busy} onClick={onBack}><FaIcon name="chevronLeft" />{l('back')}</button><span className="ee-brand"><FaIcon name="bookOpen" />{l('editor')}</span><button className="ee-button" disabled={busy} onClick={() => open({ action: 'open' })}><FaIcon name="folderOpen" />{l('open')}</button></header>
             <Notice value={notice} onClose={() => setNotice(null)} />
-            <div className="ee-welcome-scroll"><div className="ee-welcome-intro"><span className="ee-eyebrow">BOOKMANAGER / EPUB STUDIO</span><h1>{l('welcome')}</h1><p>{l('introduction')}</p><div className="ee-epub-import"><button className="ee-button ee-primary" disabled={busy} onClick={() => open({ action: 'importEpub' })}><FaIcon name="folderOpen" />{l('importEpub')}</button><p>{l('importEpubHint')}</p></div></div>
-                <div className="ee-template-grid">{['blank', 'essay', 'guide'].map((template, index) => <button key={template} className={`ee-template is-${template}`} disabled={busy} onClick={() => open({ action: 'create', template })}>
-                    <div className="ee-template-art"><div className="ee-template-cover"><span>0{index + 1} /</span><strong>{l(template)}</strong><div className="ee-template-lines" /><span>BOOKMANAGER</span></div></div>
-                    <div className="ee-template-info"><div><h2>{l(template)}</h2><p>{l(`${template}Hint`)}</p></div><FaIcon name="plus" size={16} /></div>
-                </button>)}</div>
+            <div className="ee-welcome-scroll">
+                <EditorStart latest={recent[0]} busy={busy} open={open} />
                 {busy && <div role="status" className="ee-loading">{l('working')}{homeProgress > 0 && ` ${homeProgress}%`}{homeOperation.current && homeProgress > 0 && homeProgress < 100 && <button className="ee-button" onClick={() => request({ action: 'cancel', operationId: homeOperation.current }).catch(error => setNotice({ text: l(error.code) }))}>{l('cancel')}</button>}</div>}
                 <RecentProjects projects={recent} busy={busy} onOpen={id => open({ action: 'restore', id })} onManage={manageRecovery} />
                 <p className="ee-local"><FaIcon name="desktop" />{l('local')}</p>
@@ -206,6 +208,9 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
     const [chapterQuery, setChapterQuery] = useState('');
     const [assetQuery, setAssetQuery] = useState('');
     const [assetKind, setAssetKind] = useState('all');
+    const [previewAssetId, setPreviewAssetId] = useState(null);
+    const previewAsset = previewAssetId && project.assets.find(asset => asset.id === previewAssetId);
+    const [compareSource, setCompareSource] = useState(true);
     const [viewport, setViewport] = useState({ id: 'responsive', width: 768, height: 1024 });
     const [previewZoom, setPreviewZoom] = useState('fit');
     const [previewScale, setPreviewScale] = useState(1);
@@ -215,6 +220,7 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
     const [recoveryRevision, setRecoveryRevision] = useState(project.revision);
     const recoveryRef = useRef(project.revision);
     const [savedRevision, setSavedRevision] = useState(initial.savedRevision);
+    useGuideGuard(() => dirty || project.revision !== savedRevision);
     const [busy, setBusy] = useState(null);
     const busyRef = useRef(null);
     const [progress, setProgress] = useState(0);
@@ -283,6 +289,8 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
         return next;
     }, [install]);
     const flush = useCallback(async () => {
+        // Let the editor observe the last DOM mutation before taking a save or navigation snapshot.
+        await Promise.resolve();
         const currentEditor = editorRef.current;
         while (currentEditor && !currentEditor.isDestroyed && currentEditor.view.composing) await new Promise(resolve => setTimeout(resolve, 30));
         return commitEditor();
@@ -783,7 +791,7 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
     };
     const focusTextFormatting = () => {
         if (compact) setShowInspector(false);
-        requestAnimationFrame(() => stageRef.current?.parentElement.querySelector('.ee-font-controls select')?.focus());
+        requestAnimationFrame(() => stageRef.current?.closest('.ee-studio')?.querySelector('.ee-font-controls select')?.focus());
     };
     const useParagraphFormat = format => {
         editor.commands.focus();
@@ -800,7 +808,7 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
         ...Object.fromEntries(['superscript', 'subscript'].map(key => [key, editAction(() => { editor.commands.focus(); toggleScript(editor, key); })])),
         color: editAction(() => { if (editor.can().setColor('#000000')) setDialog('textColor'); }),
         textBackground: editAction(() => { if (editor.can().setBackgroundColor('#fff176')) setDialog('textBackground'); }),
-        ...Object.fromEntries(['paragraphFormat', 'textStyles', 'highlight'].map(key => [key, editAction(() => { requestAnimationFrame(() => stageRef.current?.parentElement.querySelector(`[data-editor-menu="${key}"]`)?.click()); })])),
+        ...Object.fromEntries(['paragraphFormat', 'textStyles', 'highlight'].map(key => [key, editAction(() => { requestAnimationFrame(() => stageRef.current?.closest('.ee-studio')?.querySelector(`[data-editor-menu="${key}"]`)?.click()); })])),
         paragraphFormats: editAction(() => { setParagraphFormatSeed(null); setDialog('paragraphFormats'); }),
         paragraphFormatCreate: editAction(() => { setParagraphFormatSeed(paragraphFormatFromSelection(editor)); setDialog('paragraphFormats'); }),
         specialCharacters: editAction(() => setDialog('characters')), emoji: editAction(() => setDialog('emoji')),
@@ -844,13 +852,13 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
                 if (selected.length <= 200 && !selected.includes('\n')) setQuery(selected);
             }
             setSearchOpen(true);
-            requestAnimationFrame(() => stageRef.current?.parentElement.querySelector('.ee-search input')?.focus());
+            requestAnimationFrame(() => stageRef.current?.closest('.ee-studio')?.querySelector('.ee-search input')?.focus());
         }),
         commonCss: () => { setSourceTab('commonCss'); switchMode('source'); }, chapterCss: () => { setSourceTab('chapterCss'); switchMode('source'); },
         source: () => { setSourceTab('source'); switchMode('source'); }, preview: () => switchMode('preview'), previewViewer: previewInViewer,
         focusMode: () => setFocusMode(value => !value),
         shortcuts: () => setDialog('shortcuts'), toolbar: () => {
-            if (!contextToolbarRef.current?.focus()) [...(stageRef.current?.parentElement.querySelectorAll('.ee-toolbar button:not(:disabled)') || [])].find(button => !button.closest('[hidden], [popover]') && button.getClientRects().length)?.focus();
+            if (!contextToolbarRef.current?.focus()) [...(stageRef.current?.closest('.ee-studio')?.querySelectorAll('.ee-toolbar button:not(:disabled)') || [])].find(button => !button.closest('[hidden], [popover]') && button.getClientRects().length)?.focus();
         },
     };
     useEffect(() => {
@@ -871,10 +879,60 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
         window.addEventListener('keydown', keydown, true);
         return () => window.removeEventListener('keydown', keydown, true);
     });
+    const needsProof = mode === 'preview' || (mode === 'source' && compareSource);
     const previewSource = useMemo(() => {
+        if (!needsProof) return '';
         const doc = chapterXhtml(chapter, project, { inlineStyles: true, resolveAsset: asset => assetUrls.current[asset.id] || '' });
         return doc.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src blob: data:; font-src blob:; media-src blob:; style-src \'unsafe-inline\';" />');
-    }, [chapter, project, assetUrls]);
+    }, [chapter, project, assetUrls, needsProof]);
+    const insertAsset = asset => {
+        setMode('edit');
+        if (compact) setShowStructure(false);
+        if (asset.kind === 'image') editor.chain().focus().insertContent({ type: 'image', attrs: { assetId: asset.id, width: 100, align: 'center', alt: '' } }).run();
+        else if (asset.kind === 'audio') editor.chain().focus().insertContent({ type: 'audio', attrs: { assetId: asset.id, title: asset.name, kind: 'effect', loop: false } }).run();
+        else update(current => ({ ...current, style: { ...current.style, font: `font-${asset.id}` } }));
+    };
+    const showPanel = panel => {
+        const left = panel === 'assets';
+        if (left) {
+            setLeftTab(panel);
+            setShowStructure(true);
+        } else {
+            setRightTab(panel);
+            setShowInspector(true);
+        }
+        requestAnimationFrame(() => {
+            const area = left ? '.ee-sidebar' : '.ee-inspector';
+            stageRef.current?.closest('.ee-studio')?.querySelector(`${area} [aria-selected="true"]`)?.focus({ preventScroll: true });
+        });
+    };
+    const selectIssue = async issue => {
+        try {
+            if (issue.chapterId) {
+                await selectChapter(issue.chapterId);
+                if (chapterRef.current !== issue.chapterId) return;
+            }
+            if (issue.code.startsWith('CSS_')) {
+                setSourceTab(issue.chapterId ? 'chapterCss' : 'commonCss');
+                setMode('source');
+                return;
+            }
+            setMode('edit');
+            if (issue.code === 'TOC_EMPTY') {
+                setLeftTab('chapters');
+                setShowStructure(true);
+            }
+            showPanel(issue.code === 'FONT_MISSING' ? 'styles'
+                : issue.chapterId || issue.code === 'TOC_EMPTY' ? 'properties' : 'book');
+            if (issue.nodeId) {
+                editor.state.doc.descendants((node, pos) => {
+                    if (node.attrs.id === issue.nodeId) editor.chain().focus().setNodeSelection(pos).scrollIntoView().run();
+                });
+            }
+        } catch (error) {
+            report(error);
+        }
+    };
     const outline = [];
     const linkTargets = [];
     if (linkOpen) for (const item of project.chapters) {
@@ -897,7 +955,7 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
         <style>{project.assets.filter(asset => asset.kind === 'font').map(asset => `@font-face{font-family:font-${asset.id};src:url("${assetUrls.current[asset.id]}");}`).join('\n') + authoringCss('.ee-paper .tiptap ') + authoringCss('.ee-format-menu ') + dividerCss('.ee-paper .tiptap ')}</style>
         <header className="ee-header">
             <IconButton icon="chevronLeft" label={l('back')} disabled={!!busy} onClick={() => leave(onBack)} />
-            <div className="ee-book-identity"><span className="ee-book-mark"><FaIcon name="bookOpen" size={18} /></span><div><strong title={project.metadata.title}>{project.metadata.title || l('newBook')}</strong><small className={`ee-save-status is-${status}`} title={l(`${status}Hint`)}>{l(status)}</small></div></div>
+            <div className="ee-book-identity"><span className="ee-book-mark"><FaIcon name="bookOpen" size={18} /></span><div><strong title={project.metadata.title}>{project.metadata.title || l('newBook')}</strong><small className={`ee-save-status is-${status}`} title={l(`${status}Hint`)}>{l(status)} · EPUB 3{project.metadata.author && ` · ${project.metadata.author}`}</small></div></div>
             <div className="ee-header-actions"><button className="ee-button" title={shortcutLabel('shortcuts')} onClick={actions.shortcuts}><EditorIcon command="shortcuts" />{l('shortcuts')}</button><button className="ee-button" disabled={!!busy} onClick={() => leave(onHome)}>{l('leave')}</button><button className="ee-button" disabled={!!busy} title={shortcutLabel('save')} onClick={() => save()}><FaIcon name="floppy" />{l('save')}</button><IconButton icon="copy" label={`${l('saveAs')} (${shortcutLabel('saveAs')})`} disabled={!!busy} onClick={() => save(true)} /><button className="ee-button" disabled={!!busy} title={shortcutLabel('inspect')} onClick={checkBook}><FaIcon name="circleCheck" />{l('inspect')}</button><button className="ee-button ee-primary" disabled={!!busy} title={shortcutLabel('export')} onClick={exportBook}><FaIcon name="download" />{l('export')}</button></div>
         </header>
         <Notice value={notice} onClose={() => setNotice(null)} />
@@ -907,6 +965,33 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
             {initial.importWarnings.map(item => <details key={item.code}><summary>{l(item.code)} ({item.count})</summary><ul>{item.names.map(name => <li key={name}>{name}</li>)}</ul></details>)}
         </EditorDialog>}
         {importResult && <section className="ee-import-result" role="status"><div className="ee-section-heading"><p>{importResult.assets.length} {l('assetsImported')}</p><IconButton icon="xmark" label={l('close')} onClick={() => setImportResult(null)} /></div>{importResult.rejected.length > 0 && <><p>{l('assetsRejected')}</p><ul>{importResult.rejected.map((item, index) => <li key={index}>{item.name || l('file')} — {l(item.code)}</li>)}</ul></>}</section>}
+        <div className="ee-mode-bar" inert={busy ? '' : undefined}>
+            <IconButton data-panel-toggle="structure" icon="list" label={l('toggleStructure')} active={showStructure} aria-expanded={showStructure} onClick={() => setShowStructure(!showStructure)} />
+            <div className="ee-modes" role="group" aria-label={l('editor')}>
+                {['edit', 'source'].map(value => <button key={value} type="button"
+                    data-mode={value} aria-pressed={mode === value} onClick={() => switchMode(value)}>
+                    <EditorIcon command={value} />{l(value === 'edit' ? 'manuscript' : value)}
+                </button>)}
+                <div className="ee-panel-links" role="group" aria-label={l('panelLinks')}>
+                    {['assets', 'book', 'styles'].map(panel => <button key={panel} type="button"
+                        data-panel={panel} aria-expanded={panel === 'assets'
+                            ? showStructure && leftTab === panel : showInspector && rightTab === panel}
+                        onClick={() => showPanel(panel)}>{l(panel)}</button>)}
+                </div>
+                <button type="button" data-mode="preview" aria-pressed={mode === 'preview'} onClick={() => switchMode('preview')}>
+                    <EditorIcon command="preview" />{l('preview')}
+                </button>
+                <button type="button" disabled={!!busy} title={`${l('viewerPreviewHint')} (${shortcutLabel('previewViewer')})`}
+                    onClick={previewInViewer}><EditorIcon command="previewViewer" />{l('previewViewer')}</button>
+            </div>
+            {mode === 'edit' && <select className="ee-zoom" aria-label={l('zoom')} title={l('zoomHint')} value={zoom} onChange={event => { chapterScroll.enter(null); editorZoom.change(Number(event.target.value)); }}>{[...new Set([...ZOOM_PRESETS, zoom])].sort((a, b) => a - b).map(value => <option key={value} value={value}>{value}%</option>)}</select>}
+            <button type="button" className="ee-focus-toggle ee-button" aria-pressed={focusMode} title={`${l('focusModeHint')} (${shortcutLabel('focusMode')})`} onClick={actions.focusMode}><EditorIcon command={focusMode ? 'exitFocusMode' : 'focusMode'} />{l(focusMode ? 'exitFocusMode' : 'focusMode')}</button>
+            <IconButton data-panel-toggle="inspector" icon="sliders" label={l('toggleInspector')} active={showInspector} aria-expanded={showInspector} onClick={() => setShowInspector(!showInspector)} />
+        </div>
+        {mode === 'edit' && <div className="ee-tool-rack" inert={busy ? '' : undefined}>
+            <FeatureToolbar editor={editor} project={project} actions={actions} defaultColor={editor.isActive('heading') ? project.style.accent : project.style.color} canMergeChapters={project.chapters.length > 1} canUndoStructure={atomicHistoryAvailable('undo')} canRedoStructure={atomicHistoryAvailable('redo')} paragraphFormats={paragraphFormats} onApplyParagraphFormat={useParagraphFormat} />
+            {searchOpen && <SearchPanel editor={editor} chapters={project.chapters} chapterId={chapterId} scope={searchScope} onScopeChange={setSearchScope} onSelectChapter={async id => { await selectChapter(id); return chapterRef.current === id; }} onReplaceBook={replaceBookSearch} query={query} onQueryChange={setQuery} replacement={replacement} onReplacementChange={setReplacement} disabled={!!busy} onClose={() => setSearchOpen(false)} />}
+        </div>}
         <div className={`ee-workspace${showStructure ? '' : ' without-structure'}${showInspector ? '' : ' without-inspector'}`} inert={busy ? '' : undefined}>
             <aside className="ee-sidebar" aria-label={l('chapters')} hidden={!showStructure}><div className="ee-panel-tabs" role="tablist" aria-label={l('chapters')}>{['chapters', 'outline', 'assets'].map(tab => <button key={tab} role="tab" aria-selected={leftTab === tab} onClick={() => setLeftTab(tab)}>{l(tab)}</button>)}{compact && <IconButton icon="xmark" label={l('close')} onClick={() => setShowStructure(false)} />}</div>
                 <div className={`ee-panel-body${leftTab === 'chapters' ? ' is-chapters' : ''}`}>
@@ -930,42 +1015,31 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
                         <p className="ee-muted">{l(project.assets.length ? 'assetHint' : 'noAssets')}</p>
                         {project.assets.length > 0 && <div className="ee-asset-filters"><input type="search" aria-label={l('assetSearch')} placeholder={l('assetSearch')} value={assetQuery} onChange={event => setAssetQuery(event.target.value)} /><select aria-label={l('assetFilter')} value={assetKind} onChange={event => setAssetKind(event.target.value)}>{['all', 'image', 'audio', 'font'].map(kind => <option key={kind} value={kind}>{l(kind === 'all' ? 'chars_all' : kind)}</option>)}</select><small>{matchingAssets.length} / {project.assets.length}</small></div>}
                         {project.assets.length > 0 && !matchingAssets.length && <p className="ee-empty-state">{l('assetNoResults')}</p>}
-                        <div className="ee-assets">{matchingAssets.map(asset => <button
-                            key={asset.id}
-                            aria-label={asset.name}
-                            title={asset.kind === 'font' ? asset.name : `${asset.name} · ${l('assetDragHint')}`}
-                            draggable={asset.kind === 'image' || asset.kind === 'audio'}
-                            onDragStart={event => {
-                                draggedAsset.current = asset;
-                                event.dataTransfer.setData(ASSET_DRAG, JSON.stringify({ sessionId: initial.sessionId, assetId: asset.id }));
-                                event.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            onClick={() => {
-                                setMode('edit');
-                                if (compact) setShowStructure(false);
-                                if (asset.kind === 'image') editor.chain().focus().insertContent({ type: 'image', attrs: { assetId: asset.id, width: 100, align: 'center', alt: '' } }).run();
-                                else if (asset.kind === 'audio') editor.chain().focus().insertContent({ type: 'audio', attrs: { assetId: asset.id, title: asset.name, kind: 'effect', loop: false } }).run();
-                                else update(current => ({ ...current, style: { ...current.style, font: `font-${asset.id}` } }));
-                            }}
-                        >{asset.kind === 'image' ? <SmoothCoverImage draggable={false} src={assetUrls.current[asset.id]} alt="" /> : <strong style={{ fontFamily: `font-${asset.id}` }}>{asset.kind === 'audio' ? <EditorIcon command="addAudio" /> : 'Aa'}</strong>}<span>{asset.name}</span></button>)}</div>
+                        <div className="ee-assets">{matchingAssets.map(asset => <div key={asset.id} className="ee-asset-item">
+                            <button
+                                aria-label={asset.name}
+                                title={asset.kind === 'font' ? asset.name : `${asset.name} · ${l('assetDragHint')}`}
+                                draggable={asset.kind === 'image' || asset.kind === 'audio'}
+                                onDragStart={event => {
+                                    draggedAsset.current = asset;
+                                    event.dataTransfer.setData(ASSET_DRAG, JSON.stringify({ sessionId: initial.sessionId, assetId: asset.id }));
+                                    event.dataTransfer.effectAllowed = 'copy';
+                                }}
+                                onClick={() => insertAsset(asset)}
+                            >{asset.kind === 'image' ? <SmoothCoverImage draggable={false} src={assetUrls.current[asset.id]} alt="" /> : <strong style={{ fontFamily: `font-${asset.id}` }}>{asset.kind === 'audio' ? <EditorIcon command="addAudio" /> : 'Aa'}</strong>}<span>{asset.name}</span></button>
+                            <button type="button" className="ee-preview-asset" title={l('assetPreview')}
+                                aria-label={`${l('assetPreview')} · ${asset.name}`}
+                                onClick={() => { setPreviewAssetId(asset.id); setDialog('assetPreview'); }}>
+                                <FaIcon name="eye" size={12} />
+                            </button>
+                        </div>)}</div>
                     </>}
                 </div>
                 <button className="ee-sidebar-book" onClick={() => { setRightTab('book'); setShowInspector(true); }}><FaIcon name="book" />{l('book')}<FaIcon name="chevronRight" size={10} /></button>
             </aside>
             <main className={`ee-main is-${mode}`}>
-                <div className="ee-mode-bar">
-                    <IconButton data-panel-toggle="structure" icon="list" label={l('toggleStructure')} active={showStructure} aria-expanded={showStructure} onClick={() => setShowStructure(!showStructure)} />
-                    <div className="ee-modes" role="tablist" aria-label={l('editor')}>{['edit', 'preview', 'source'].map(value => <React.Fragment key={value}><button role="tab" aria-selected={mode === value} onClick={() => switchMode(value)}><EditorIcon command={value} />{l(value)}</button>{value === 'preview' && <button type="button" disabled={!!busy} title={`${l('viewerPreviewHint')} (${shortcutLabel('previewViewer')})`} onClick={previewInViewer}><EditorIcon command="previewViewer" />{l('previewViewer')}</button>}</React.Fragment>)}</div>
-                    {mode === 'edit' && <select className="ee-zoom" aria-label={l('zoom')} title={l('zoomHint')} value={zoom} onChange={event => { chapterScroll.enter(null); editorZoom.change(Number(event.target.value)); }}>{[...new Set([...ZOOM_PRESETS, zoom])].sort((a, b) => a - b).map(value => <option key={value} value={value}>{value}%</option>)}</select>}
-                    <button type="button" className="ee-focus-toggle ee-button" aria-pressed={focusMode} title={`${l('focusModeHint')} (${shortcutLabel('focusMode')})`} onClick={actions.focusMode}><EditorIcon command={focusMode ? 'exitFocusMode' : 'focusMode'} />{l(focusMode ? 'exitFocusMode' : 'focusMode')}</button>
-                    <IconButton data-panel-toggle="inspector" icon="sliders" label={l('toggleInspector')} active={showInspector} aria-expanded={showInspector} onClick={() => setShowInspector(!showInspector)} />
-                </div>
                 {mode === 'preview' && <PreviewDeviceToolbar viewport={viewport} onViewportChange={value => { chapterScroll.enter(null); setViewport(value); }} zoom={previewZoom} scale={previewScale} onZoomChange={value => { chapterScroll.enter(null); if (value === 'fit') setPreviewZoom('fit'); else { setPreviewZoom(value); editorZoom.change(value); } }} theme={previewTheme} onThemeChange={setPreviewTheme} />}
-                {mode === 'edit' && <>
-                    <FeatureToolbar editor={editor} project={project} actions={actions} defaultColor={editor.isActive('heading') ? project.style.accent : project.style.color} canMergeChapters={project.chapters.length > 1} canUndoStructure={atomicHistoryAvailable('undo')} canRedoStructure={atomicHistoryAvailable('redo')} paragraphFormats={paragraphFormats} onApplyParagraphFormat={useParagraphFormat} />
-                    {searchOpen && <SearchPanel editor={editor} chapters={project.chapters} chapterId={chapterId} scope={searchScope} onScopeChange={setSearchScope} onSelectChapter={async id => { await selectChapter(id); return chapterRef.current === id; }} onReplaceBook={replaceBookSearch} query={query} onQueryChange={setQuery} replacement={replacement} onReplacementChange={setReplacement} disabled={!!busy} onClose={() => setSearchOpen(false)} />}
-                </>}
-                <div className="ee-stage" ref={stageRef} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) assetDrop.clear(); }}>
+                <div className={`ee-stage${mode === 'source' && compareSource ? ' with-proof' : ''}`} ref={stageRef} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) assetDrop.clear(); }}>
                     {mode !== 'source' && (chapterIndex > 0 || mode === 'preview') && <button type="button" className="ee-chapter-boundary is-previous" disabled={chapterIndex === 0} onClick={() => navigateChapter(-1)}><FaIcon name="angleUp" /><span><strong>{l('previousChapter')}{chapterIndex > 0 && ` · ${project.chapters[chapterIndex - 1].title || l('chapter')}`}</strong><small>{l('scrollPreviousChapter')}</small></span></button>}
                     <div className="ee-paper" hidden={mode !== 'edit'} style={paperStyle}>
                         <div className="ee-paper-label">{String(project.chapters.findIndex(item => item.id === chapter.id) + 1).padStart(2, '0')} / {l('chapter')}</div>
@@ -992,19 +1066,33 @@ function Studio({ initial, assetUrls, loadAsset, onHome, onBack, showToast, regi
                             else { previewAnchor.current = match[2]; selectChapter(match[1]); }
                         });
                     }} /></PreviewViewport>}
-                    {mode === 'source' && <Suspense fallback={<p className="ee-muted">{l('working')}</p>}><SourceWorkspace codeStates={codeStates.current} project={project} chapter={chapter} tab={sourceTab} setTab={setSourceTab} update={update} onPreview={() => switchMode('preview')} onViewerPreview={previewInViewer} busy={!!busy} /></Suspense>}
+                    {mode === 'source' && <Suspense fallback={<p className="ee-muted">{l('working')}</p>}><SourceWorkspace compare={compareSource} setCompare={setCompareSource} codeStates={codeStates.current} project={project} chapter={chapter} tab={sourceTab} setTab={setSourceTab} update={update} onPreview={() => switchMode('preview')} onViewerPreview={previewInViewer} busy={!!busy} /></Suspense>}
+                    {mode === 'source' && compareSource && <iframe className="ee-source-proof" title={l('preview')}
+                        sandbox="allow-same-origin" srcDoc={previewSource} onLoad={event => {
+                            event.currentTarget.contentDocument?.addEventListener('click', click => {
+                                if (click.target.closest('a')) click.preventDefault();
+                            });
+                        }} />}
                     {mode !== 'source' && (chapterIndex < project.chapters.length - 1 || mode === 'preview') && <button type="button" className="ee-chapter-boundary is-next" disabled={chapterIndex === project.chapters.length - 1} onClick={() => navigateChapter(1)}><FaIcon name="angleDown" /><span><strong>{l('nextChapter')}{chapterIndex < project.chapters.length - 1 && ` · ${project.chapters[chapterIndex + 1].title || l('chapter')}`}</strong><small>{l('scrollNextChapter')}</small></span></button>}
                 </div>
                 <ElementDragHandle editor={editor} stageRef={stageRef} chapterId={chapterId} enabled={!busy && !dialog && mode === 'edit'} />
                 <ContextToolbar editor={editor} stageRef={stageRef} enabled={!busy && !dialog && mode === 'edit'} actions={actions} defaultColor={editor.isActive('heading') ? project.style.accent : project.style.color} linkOpen={linkOpen} linkForm={linkForm} onCloseLink={() => setLinkOpen(false)} apiRef={contextToolbarRef} />
                 <QuoteContextMenu editor={editor} enabled={mode === 'edit' && !dialog && !busy} actions={actions} />
-                <footer className="ee-document-footer"><span aria-live="polite">{chapterIndex + 1} / {project.chapters.length} · {chapter.title}</span><span>{chapterCharacters(chapter.content).toLocaleString()} {l('chars')}<i />EPUB 3</span></footer>
+                <footer className="ee-document-footer">
+                    <button type="button" disabled={!chapterIndex} onClick={() => navigateChapter(-1)}><FaIcon name="chevronLeft" size={11} />{l('previousChapter')}</button>
+                    <span aria-live="polite">{chapterIndex + 1} / {project.chapters.length} · {chapter.title}</span><span>{chapterCharacters(chapter.content).toLocaleString()} {l('chars')}<i />EPUB 3</span>
+                    <button type="button" disabled={chapterIndex >= project.chapters.length - 1}
+                        onClick={() => navigateChapter(1)}>{l('nextChapter')}<FaIcon name="chevronRight" size={11} /></button>
+                </footer>
             </main>
             <Inspector onClose={compact ? () => setShowInspector(false) : undefined} hidden={!showInspector} tab={rightTab} setTab={setRightTab} project={project} update={update} editor={editor} chapter={chapter} assetUrls={assetUrls.current} onAddAsset={addAsset} onCss={actions.commonCss} onChapterCss={actions.chapterCss} onFootnote={openFootnote} onMedia={actions.media} onAudioRange={openAudioRange} onUnlinkAudioRange={unlinkAudioRange} onFormat={focusTextFormatting} editing={mode === 'edit'} />
         </div>
-        {issues && <section className="ee-checks"><div className="ee-section-heading"><h3>{l('inspect')}<small>{l('checkHint')}</small></h3><IconButton icon="xmark" label={l('close')} onClick={() => setIssues(null)} /></div>{issues.length > 0 && <p className="ee-check-summary">{l('failure')} {issues.filter(issue => issue.severity === 'error').length} · {l('warning')} {issues.filter(issue => issue.severity !== 'error').length}</p>}{issues.length ? <div className="ee-check-list">{issues.map((issue, index) => <button key={index} className={`is-${issue.severity}`} onClick={async () => { if (issue.chapterId) await selectChapter(issue.chapterId); if (issue.code.startsWith('CSS_')) { setSourceTab(issue.chapterId ? 'chapterCss' : 'commonCss'); setMode('source'); } else { setMode('edit'); setRightTab(issue.chapterId ? 'properties' : 'book'); setShowInspector(true); } if (issue.nodeId) editor.state.doc.descendants((node, pos) => { if (node.attrs.id === issue.nodeId) editor.chain().focus().setNodeSelection(pos).scrollIntoView().run(); }); }}><span>{l(issue.severity === 'error' ? 'failure' : 'warning')}</span><span className="ee-check-detail"><strong>{issue.chapterId ? project.chapters.find(item => item.id === issue.chapterId)?.title || l('chapter') : l('book')}</strong>{l(issue.code)}</span><FaIcon name="chevronRight" size={10} /></button>)}</div> : <p>{l('checked')}</p>}</section>}
-        {exportedPath && <div className="ee-export-result"><span>{exportedPath}</span><button className="ee-button" onClick={() => window.electronAPI?.openInternalViewer?.(exportedPath)}>{l('openResult')}</button></div>}
+        {issues && <ProjectChecks issues={issues} project={project} onSelect={selectIssue} close={() => setIssues(null)} />}
+        {exportedPath && <div className="ee-export-result"><span>{exportedPath}</span><button className="ee-button" onClick={() => window.electronAPI?.openInternalViewer?.(exportedPath)}>{l('openResult')}</button><IconButton icon="xmark" label={l('close')} onClick={() => setExportedPath(null)} /></div>}
         {['imageAlt', 'imageSize'].includes(dialog) && <ImageAttributesDialog editor={editor} mode={dialog === 'imageAlt' ? 'alt' : 'size'} onClose={() => setDialog(null)} />}
+        {dialog === 'assetPreview' && previewAsset && <AssetPreviewDialog asset={previewAsset} url={assetUrls.current[previewAsset.id]}
+            sample={project.metadata.title || l('newBook')} insert={insertAsset}
+            close={() => { setPreviewAssetId(null); setDialog(null); }} />}
         {dialog === 'imageEdit' && imageEditTarget && <Suspense fallback={<EditorDialog title={l('imageEdit')} onClose={() => setDialog(null)}><p role="status">{l('working')}</p></EditorDialog>}><ImageEditorDialog src={assetUrls.current[imageEditTarget.assetId]} loadSource={async () => { const result = await request({ action: 'asset', sessionId: initial.sessionId, assetId: imageEditTarget.assetId }); return new Blob([result.data], { type: result.mime }); }} onApply={applyEditedImage} onClose={() => { setDialog(null); setImageEditTarget(null); }} /></Suspense>}
         {dialog === 'mergeChapters' && <MergeChaptersDialog chapters={project.chapters} chapterId={chapterId} onMerge={mergeChapters} onClose={() => setDialog(null)} />}
         {dialog === 'blankLines' && <BlankLinesDialog project={project} chapterId={chapterId} onApply={applyBlankLines} onClose={() => setDialog(null)} />}

@@ -27,7 +27,9 @@ test('파일 도구 탭은 지연 로딩되고 기존 탭 이동 콜백을 사�
 
 test('파일 도구 화면은 레지스트리 기반 카테고리와 상태를 표시한다', () => {
     assert.match(toolsTabSource, /FILE_TOOL_CATEGORIES\.map/);
-    assert.match(toolsTabSource, /fileToolsByCategory\(category\.id\)\.map/);
+    assert.match(toolsTabSource, /tools: fileToolsByCategory\(category\.id\)/);
+    assert.match(toolsTabSource, /plannedTools\.map/);
+    assert.match(toolsTabSource, /availableGroups\.map/);
     assert.match(toolsTabSource, /tool\.status === 'available'/);
     assert.match(toolsTabSource, /onOpenTab\(tool\.target\.tabId\)/);
     assert.match(toolsTabSource, /data-tool-id=\{tool\.id\}/);
@@ -57,7 +59,7 @@ test('폴더의 표지 편집은 설정과 여러 파일을 파일 도구의 지
 
 test('파일명 최적화는 파일·폴더·라이브러리 메뉴에서 선택한 실제 경로만 전달한다', async () => {
     assert.equal(folderSource.match(/handleContextAction\('send-filename-optimizer'\)/g)?.length, 3);
-    const body = folderSource.match(/const handleContextAction = useCallback\(async \(action\) => \{([\s\S]*?)\n  \}, \[/)?.[1];
+    const body = folderSource.match(/const handleContextAction = useCallback\((async \(action, menu = contextMenu\) => \{[\s\S]*?\n  \}), \[/)?.[1];
     assert.ok(body);
     const file = { full_path: '/books/작품.xyz'.normalize('NFD') };
     const folder = { path: '/books/기타', isDirectory: true };
@@ -75,7 +77,7 @@ test('파일명 최적화는 파일·폴더·라이브러리 메뉴에서 선택
             window: { dispatchEvent: event => events.push(event.detail) },
             CustomEvent: class { constructor(type, options) { this.detail = options.detail; } },
         };
-        const run = new Function(...Object.keys(scope), 'return async action => {' + body + '}')(...Object.values(scope));
+        const run = new Function(...Object.keys(scope), 'return ' + body)(...Object.values(scope));
         await run('send-filename-optimizer');
         assert.deepEqual(events, [{ tabId: 'tools', toolId: 'filename-optimizer', paths, source: 'folder', mode: 'append' }]);
     }
@@ -165,8 +167,8 @@ test('텍본 파일 입출력 IPC는 두 preload와 메인 프로세스에 연�
 
 test('폴더 항목을 탭으로 드래그하거나 우클릭해 텍본 정리기로 전달할 수 있다', () => {
     for (const source of [fileTableSource, tileSource, thumbnailSource]) {
-        assert.match(source, /draggable=\{Boolean\(file\.full_path \|\| file\.path\)\}/);
-        assert.match(source, /onDragStart=\{\(event\) => onFileDragStart\?\.\(event, file\)\}/);
+        assert.match(source, /draggable=\{!file\.collectionId && Boolean\(file\.full_path \|\| file\.path\)\}/);
+        assert.match(source, /onDragStart=\{\(event\) => marquee\.drag\(event, file, onFileDragStart\)\}/);
     }
     assert.match(folderSource, /BOOKMANAGER_PATHS_MIME/);
     assert.match(folderSource, /send-file-text-cleaner/);

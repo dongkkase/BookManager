@@ -12,10 +12,14 @@
     align-items: center;
 }
 
+.app-container {
+    --workspace-header-height: max(56px, var(--control-height-lg) + 12px);
+}
+
 .workspace-header {
     position: relative;
     flex: none;
-    min-height: max(56px, var(--control-height-lg) + 12px);
+    min-height: var(--workspace-header-height, 56px);
     background: var(--ui-panel);
     border-bottom: 1px solid var(--ui-line);
     padding: 0 18px;
@@ -386,8 +390,7 @@
     font-size: var(--font-md);
 }
 
-.ui-command-results,
-.ui-shortcuts {
+.ui-command-results {
     min-height: 0;
     overflow: auto;
     padding: 2px 12px 12px;
@@ -463,30 +466,6 @@
 
 .ui-command footer kbd:nth-child(n+3) {
     margin-left: 10px;
-}
-
-.ui-shortcuts {
-    padding: 0 24px 24px;
-}
-
-.ui-shortcuts p {
-    color: var(--ui-muted);
-    font-size: var(--font-sm);
-}
-
-.ui-shortcuts h3 {
-    color: var(--ui-accent);
-    font-size: var(--font-sm);
-    margin: 22px 0 6px;
-}
-
-.ui-shortcuts section > div {
-    display: flex;
-    gap: 12px;
-    padding-block: 7px;
-    justify-content: space-between;
-    align-items: center;
-    border-bottom: 1px solid var(--ui-line);
 }
 
 .workspace-lock {
@@ -740,4 +719,169 @@
 .workspace-fan [data-active] span {
     font-weight: 720;
     color: var(--ui-accent);
+}
+
+.workspace-toolbar[data-queue] {
+    padding: 14px var(--ui-gap);
+    gap: 7px;
+    background: var(--ui-panel);
+    border-bottom: 0;
+    min-width: 0;
+}
+.workspace-queue-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 auto 0 0;
+    font-size: var(--font-2xl);
+    line-height: 1.35;
+    font-weight: 760;
+    letter-spacing: -.035em;
+}
+.workspace-queue-title > svg { color: var(--ui-accent); }
+.queue-count {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    white-space: nowrap;
+    padding: .22em .6em;
+    font-size: var(--font-xs);
+    letter-spacing: 0;
+    font-weight: 670;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    border-radius: 6px;
+}
+.workspace-toolbar[data-queue] .ui-button,
+.archive-run-bar .app-run-button {
+    min-height: max(34px, var(--control-height));
+    gap: 6px;
+    font-size: var(--font-base);
+    white-space: nowrap;
+}
+.workspace-toolbar[data-queue] .ui-button:not(:disabled):not(:hover) {
+    color: var(--ui-ink);
+    background: var(--ui-card);
+    border-color: var(--ui-line);
+}
+.workspace-toolbar[data-queue] + .app-content { background: var(--ui-panel); }
+.archive-run-bar,
+.archive-totals,
+.archive-run-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.archive-run-bar {
+    flex: none;
+    flex-wrap: wrap;
+    padding: 10px var(--ui-gap);
+    background: var(--ui-card);
+    border-top: 1px solid var(--ui-line);
+    font-size: var(--font-base);
+    color: var(--ui-muted);
+}
+.archive-totals {
+    flex-wrap: wrap;
+    margin-right: auto;
+    font-variant-numeric: tabular-nums;
+}
+.archive-totals strong { color: var(--ui-accent); }
+.archive-totals b { color: var(--ui-danger); }
+.archive-totals > strong,
+.archive-run-note > span:first-of-type {
+    border-right: 1px solid var(--ui-line);
+    padding-right: 10px;
+}
+.archive-run-note {
+    font-size: var(--font-xs);
+    gap: 6px;
+}
+.archive-run-note svg { flex: none; }
+.archive-run-bar .app-run-button { min-width: 114px; justify-content: center; }
+@media (max-width: 1150px), (max-height: 760px) {
+    .workspace-toolbar[data-queue] { padding-block: 8px; gap: 5px; }
+    .workspace-queue-title { font-size: var(--font-17); gap: 7px; }
+    .workspace-toolbar[data-queue] .ui-button { font-size: var(--font-sm); padding-inline: 8px; }
+    .archive-run-bar { padding-block: 6px; }
+    .archive-run-note { max-width: 44%; }
+}
+@media (max-width: 920px) {
+    .workspace-toolbar[data-queue] .ui-button > svg { display: none; }
+    .archive-run-note { max-width: 36%; }
+    .archive-run-note > span:first-of-type { white-space: nowrap; }
+}
+
+[data-app-mode] .task-table-gap > td {
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: default;
+}
+
+.archive-empty {
+    max-height: 100%;
+    overflow: auto;
+    color: var(--ui-muted);
+    font-size: var(--font-base);
+    font-weight: 520;
+    text-align: center;
+    padding: 14px;
+}
+.archive-empty img { display: block; width: clamp(60px, 10vh, 105px); margin: auto auto 12px; }
+.archive-empty strong { font-size: var(--font-lg); color: var(--ui-ink); }
+.archive-empty p { margin: 6px 0 14px; }
+.archive-empty > div { display: flex; justify-content: center; gap: 8px; }
+.archive-empty small { display: block; margin-top: 12px; font-size: var(--font-xs); letter-spacing: .04em; }
+.archive-empty button.is-primary { background: var(--ui-accent); color: var(--ui-on-accent); border-color: var(--ui-accent); }
+.archive-empty button.is-primary:hover { background: var(--accent-hover); }
+.archive-run-bar:has(+ .app-bottom-bar) .archive-run-note { line-height: 1.45; }
+
+.workspace-tool-title {
+    margin-right: auto;
+    min-width: 0;
+}
+.workspace-tool-title:empty { display: none; }
+.workspace-tool-title > header,
+.workspace-tool-title > header > div {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+}
+
+.workspace-tool-title > header :is(h1, h2) {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    align-items: center;
+    letter-spacing: -.025em;
+    font-size: var(--font-xl);
+    color: var(--ui-ink);
+    white-space: nowrap;
+}
+
+.workspace-tool-title > header :is(h1, h2) svg { color: var(--ui-accent); }
+.workspace-tool-title > header button {
+    display: inline-grid;
+    place-items: center;
+    height: var(--control-height);
+    min-width: var(--control-height);
+    background: transparent;
+    color: var(--ui-muted);
+    border: 0;
+    border-radius: 7px;
+}
+
+.workspace-tool-title > header button:hover:not(:disabled) { color: var(--ui-accent); background: var(--ui-hover); }
+
+@media (max-width: 1160px) {
+    .workspace-tool-title > header,
+    .workspace-tool-title > header > div { gap: 4px; }
+    .workspace-tool-title > header :is(h1, h2) { font-size: var(--font-md); }
+}
+
+@media (max-width: 880px) {
+    .workspace-tool-title > header :is(h1, h2) svg { display: none; }
 }

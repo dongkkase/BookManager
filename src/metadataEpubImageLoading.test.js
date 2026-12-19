@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { retainMetadataDrafts } from './metadataQueue.js';
 import { adjacentSelectionAfterRemoval } from './metadataPolicy.js';
 
 const source = readFileSync(new URL('./tabs/MetadataTab.jsx', import.meta.url), 'utf8');
@@ -30,6 +31,7 @@ function harness() {
         setSelectedGroup: () => {},
         setBatchMetadataByFileId: update => update({}),
         selectedFileId: null,
+        retainMetadataDrafts,
         adjacentSelectionAfterRemoval,
         useCallback: callback => callback,
         window: {

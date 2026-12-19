@@ -8,6 +8,7 @@ import leftSidebarIcon from '../images/left_sidebar.svg';
 import { FolderSidebar } from '../components/folder/FolderSidebar';
 import { ReadingCollectionsDialog } from '../components/folder/ReadingCollections';
 import { ReadingDashboard } from '../components/folder/ReadingDashboard';
+import { membershipSummary, readingListRequest, updateReadingSelection } from '../readingListBatches.js';
 import { useReadingLists } from '../hooks/useReadingLists';
 import { useAnnotationCatalog } from '../hooks/useAnnotationCatalog';
 import { getAuthorCatalog } from '../authorCatalog';
@@ -49,16 +50,19 @@ import {
   parentPath,
   replaceBasename,
 } from '../utils/folderPath';
+import { useModalAccessibility } from '../hooks/useModalAccessibility';
+import { usePreviewRows } from '../hooks/usePreviewRows';
 import { useFolderScan } from '../hooks/useFolderScan';
 import { useListDuplicateCheck } from '../hooks/useListDuplicateCheck';
 import { useFolderMouseNavigation } from '../hooks/useFolderMouseNavigation';
 import { useFolderSearchHistory } from '../hooks/useFolderSearchHistory';
 import { useConfigSaveNotice } from '../hooks/useConfigSaveNotice';
 import { useFileSelection } from '../hooks/useFileSelection';
-import { folderSelectionTarget } from '../folderSelectionState';
+import { folderSelectionTarget, summarizeFolderSelection } from '../folderSelectionState';
 import {
   clampDetailHeight,
     clampDetailWidth,
+    fitAutoDetailHeight,
   clampSidebarWidth,
     normalizeDetailPanelPosition,
   resolveDetailHeight,
@@ -161,7 +165,10 @@ import {
     rememberFolderLocation,
     resolveFolderLocation,
 } from '../folderNavigationState';
+import { FolderQuickFilters, ItemJump } from '../components/folder/FolderBrowseControls.jsx';
+import { browseFilter, browseFilterChoices, foldFileGroups, nextCollapsedGroups } from '../folderBrowseState.js';
 import '../styles/FolderTab.css';
+import '../styles/CollectionWorkspace.css';
 import '../styles/WorkspaceNavigation.css';
 import '../styles/FolderDialogs.css';
 
@@ -339,6 +346,7 @@ function SlidingSearchPlaceholder({ text }) {
 
 const FolderSearchInput = React.memo(function FolderSearchInput({
     inputRef,
+    initialQuery = '',
     onApplyQuery,
     onClearQuery,
     onSearchScopeChange,
@@ -360,7 +368,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
     historyDeleteLabel,
     historyClearLabel,
 }) {
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] = useState(initialQuery);
     const [showHistory, setShowHistory] = useState(false);
     const isComposingRef = useRef(false);
     const formRef = useRef(null);
@@ -599,7 +607,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
   // --- 폴더 상태 ---
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
-  const { scanning, scanProgress, statusMessage, scanFolder, cancelScan, getCachedFiles, updateCachedFiles, clearCache: clearFolderCache } = useFolderScan(t);
+  const { scanning, scanProgress, scanFailed, statusMessage, scanFolder, cancelScan, getCachedFiles, updateCachedFiles, clearCache: clearFolderCache } = useFolderScan(t);
   const selectedFolderPathRef = useRef('');
   const mainAreaRef = useRef(null);
   const rightPanelRef = useRef(null);
@@ -630,7 +638,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const conflictResolverRef = useRef(null);
   const restoredLayoutRef = useRef(false);
   const initializedDetailHeightRef = useRef(false);
-    const detailHeightManuallySizedRef = useRef(false);
   const restoredColumnLayoutRef = useRef(false);
   const restoredViewSettingsRef = useRef(false);
   const restoredFolderPathRef = useRef(false);
@@ -687,6 +694,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const [rightPanelWidth, setRightPanelWidth] = useState(900);
   const [viewContainerWidth, setViewContainerWidth] = useState(900);
   const [detailPanelHeight, setDetailPanelHeight] = useState(245);
+    const [manualDetailHeight, setManualDetailHeight] = useState(false);
+    const [contentAreaHeight, setContentAreaHeight] = useState(0);
+    const [firstRowHeight, setFirstRowHeight] = useState(0);
     const [detailPanelPosition, setDetailPanelPosition] = useState(() => normalizeDetailPanelPosition(config?.folder_detail_panel_position));
     const [detailPanelWidth, setDetailPanelWidth] = useState(360);
     const isDetailPanelRight = detailPanelPosition === 'right';
@@ -698,6 +708,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const [sortKey, setSortKey] = useState('name');
   const [sortOrder, setSortOrder] = useState('asc');
   const [groupKey, setGroupKey] = useState('none');
+    const [browseSelection, setBrowseSelection] = useState({});
+    const [foldedGroups, setFoldedGroups] = useState({});
   const [metadataMissingOnly, setMetadataMissingOnly] = useState(false);
   const [folderTagSelections, setFolderTagSelections] = useState([]);
   const [folderTagMatchMode, setFolderTagMatchMode] = useState('all');
@@ -772,6 +784,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const recentListOptions = useMemo(() => recentListOptionsByKind[folderSource] || defaultRecentListOptions(folderSource), [folderSource, recentListOptionsByKind]);
     const [selectedCollectionId, setSelectedCollectionId] = useState('');
     const collectionFolderOriginRef = useRef(null);
+    const collectionRootLocationRef = useRef(null);
+    const pendingShelfLocationRef = useRef(null);
     const [collectionDialog, setCollectionDialog] = useState(null);
     const [listMembershipBusy, setListMembershipBusy] = useState(false);
     const listMembershipBusyRef = useRef(false);
@@ -890,6 +904,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const [appliedSearchQuery, setAppliedSearchQuery] = useState('');
   const [searchSubmitToken, setSearchSubmitToken] = useState(0);
   const [searchResetToken, setSearchResetToken] = useState(0);
+    const [searchHere, setSearchHere] = useState(false);
+    const [searchWarning, setSearchWarning] = useState('');
   const [librarySearchResults, setLibrarySearchResults] = useState([]);
   const [librarySearchLoading, setLibrarySearchLoading] = useState(false);
   const [showContentIndexSearchHint, setShowContentIndexSearchHint] = useState(false);
@@ -918,7 +934,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   );
   const searchPlaceholder = isReadingList
     ? t(isRecentReading ? 'folder.recent.search' : 'reading_lists.search')
-    : libraries.length === 0
+    : libraries.length === 0 || searchHere
       ? t('folder_search_ph')
       : searchScope === 'content'
         ? t('folder_search_content_ph')
@@ -926,7 +942,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           ? t('folder_search_all_ph')
           : t('folder_search_library_ph');
   const normalizedSearchQuery = appliedSearchQuery.trim();
-  const isLibrarySearchActive = !isReadingList && normalizedSearchQuery.length > 0 && libraries.length > 0;
+  const isLibrarySearchActive = !isReadingList && normalizedSearchQuery.length > 0 && libraries.length > 0 && !searchHere;
   const applySearchQuery = useCallback(query => {
     setAppliedSearchQuery(query);
     setSearchSubmitToken(token => token + 1);
@@ -1142,6 +1158,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   useEffect(() => {
     const requestId = librarySearchRequestRef.current + 1;
     librarySearchRequestRef.current = requestId;
+    setSearchWarning('');
     if (!isLibrarySearchActive) {
       setLibrarySearchResults(current => current.length === 0 ? current : []);
       setLibrarySearchLoading(false);
@@ -1210,6 +1227,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           disposed
           || librarySearchRequestRef.current !== requestId
         ) return;
+        setSearchWarning(metadataResult.status === 'rejected' ? 'workspace.metadataSearchFailed'
+            : contentResult.status === 'rejected' ? 'workspace.contentSearchFailed' : '');
         React.startTransition(() => {
           setLibrarySearchResults(current => (
             librarySearchRequestRef.current === requestId
@@ -1229,6 +1248,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           && librarySearchRequestRef.current === requestId
         ) {
           console.error('라이브러리 검색 실패:', error);
+          setSearchWarning('workspace.librarySearchFailed');
           if (searchScope !== 'metadata') {
             showToast?.(t('folder_content_index_error', [error?.message || t('msg_failed')]));
           }
@@ -1323,7 +1343,11 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const activeRawFileData = useMemo(() => {
     if (isReadingList) return normalRawFileData;
     if (!isFolderTagSearchActive) return normalRawFileData;
-    if (!isLibrarySearchActive) return folderTagSearchResults;
+    if (!isLibrarySearchActive) {
+        if (!searchHere) return folderTagSearchResults;
+        const activePaths = new Set(normalRawFileData.map(file => file.full_path || file.path));
+        return folderTagSearchResults.filter(file => activePaths.has(file.full_path || file.path));
+    }
     const searchResultPaths = new Set(librarySearchResults.map(file => file.full_path || file.path));
     return folderTagSearchResults.filter(file => searchResultPaths.has(file.full_path || file.path));
   }, [
@@ -1332,6 +1356,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     isLibrarySearchActive,
     isReadingList,
     librarySearchResults,
+    searchHere,
     normalRawFileData,
   ]);
     const isListDuplicateScope = isReadingList || isLibrarySearchActive || isFolderTagSearchActive;
@@ -1357,8 +1382,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         const scopeKey = `${folderSource}:${selectedFolderPath}`;
         const previous = readingScopeRef.current;
         if (previous?.scopeKey === scopeKey && sameReadingStateFiles(previous.files, activeRawFileData)) return previous.files;
-        readingScopeRef.current = { scopeKey, files: activeRawFileData };
-        return activeRawFileData;
+        // Retain just the identity of a large scope. The initial scan's full rows
+        // and cover cache can then be collected once metadata arrives.
+        const files = activeRawFileData.length > 3000
+            ? activeRawFileData.map(file => ({ path: file.full_path || file.path, isDirectory: file.isDirectory }))
+            : activeRawFileData;
+        readingScopeRef.current = { scopeKey, files };
+        return files;
     }, [activeRawFileData, folderSource, selectedFolderPath]);
     const currentReadingScopeRef = useRef(readingFilesScope);
     currentReadingScopeRef.current = readingFilesScope;
@@ -1396,13 +1426,17 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         ? recentReadingFiles.map(file => mapViewerStatus(file, file.readingState))
         : EMPTY_CATALOG_SELECTION, [isDashboard, mapViewerStatus, recentReadingFiles]);
     const getReadingStatePathKey = useMemo(() => createReadingStatePathKeyResolver(runtimePlatform), [runtimePlatform]);
+    const lastStatusRows = useRef(null);
   const fileDataWithViewerStatus = useMemo(() => {
-    if (activeDuplicateFileData.length === 0) return activeDuplicateFileData;
+    if (activeDuplicateFileData.length === 0) {
+        lastStatusRows.current = null;
+        return activeDuplicateFileData;
+    }
     const reader = viewerStatusReader;
     const statesByPath = readingStatesSnapshot?.files === readingFilesScope ? readingStatesSnapshot.statesByPath : null;
-    return activeDuplicateFileData.map(file => {
+    const rows = activeDuplicateFileData.map(file => {
         if (file.isDirectory) return file;
-        const pathKey = getReadingStatePathKey(file);
+        const pathKey = statesByPath ? getReadingStatePathKey(file) : null;
         if (!isRecentReading) return mapViewerStatus(file, statesByPath?.has(pathKey) ? statesByPath.get(pathKey) : file.readingState);
         const readingFile = statesByPath?.has(pathKey) ? { ...file, readingState: statesByPath.get(pathKey) } : file;
         return attachViewerStatus(
@@ -1420,12 +1454,18 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             reader,
         );
     });
+    // A batch that only confirms missing reading records leaves the visible
+    // rows unchanged. Avoid rebuilding all filter counts, groups and jump keys.
+    const previous = lastStatusRows.current;
+    if (previous?.length === rows.length && rows.every((file, index) => previous[index] === file)) return previous;
+    lastStatusRows.current = rows;
+    return rows;
   }, [activeDuplicateFileData, config?.lang, config?.language, getReadingStatePathKey, isRecentReading, mapViewerStatus, readingFilesScope, readingStatesSnapshot, t, viewerStatusReader]);
   const localSearchQuery = isLibrarySearchActive ? '' : appliedSearchQuery;
     const recentListExtensions = useMemo(() => isRecentList ? [...new Set([
         ...activeRawFileData.map(recentListExtension), recentListOptions.extension,
     ].filter(Boolean))].sort() : [], [activeRawFileData, isRecentList, recentListOptions.extension]);
-    const filteredFileData = useMemo(() => {
+    const matchingFileData = useMemo(() => {
         const files = filterFolderFiles(fileDataWithViewerStatus, {
             query: localSearchQuery,
             metadataMissingOnly: (!isReadingList || isCollectionView || isFavoritesView) && metadataMissingOnly,
@@ -1433,6 +1473,15 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         });
         return isRecentList ? filterRecentListFiles(files, folderSource, recentListOptions) : files;
     }, [fileDataWithViewerStatus, filesOnly, folderSource, isCollectionView, isFavoritesView, isReadingList, isRecentList, localSearchQuery, metadataMissingOnly, recentListOptions]);
+    const browseScope = JSON.stringify([folderSource, isReadingList ? '' : selectedFolderPath, selectedCollectionId]);
+    const showBrowseFilters = !isReadingList || isFavoritesView || isCollectionView;
+    const browseIndex = useMemo(() => createFolderCharacterIndexBuilder(catalogLanguage), [catalogLanguage]);
+    const browseChoices = useMemo(() => showBrowseFilters
+        ? browseFilterChoices(matchingFileData, browseIndex) : null, [showBrowseFilters, matchingFileData, browseIndex]);
+    const filteredFileData = useMemo(() => showBrowseFilters && browseSelection.scope === browseScope
+        ? browseFilter(matchingFileData, browseSelection, browseIndex.labelFor)
+        : matchingFileData, [browseScope, showBrowseFilters, matchingFileData, browseSelection, browseIndex]);
+    const groupScope = JSON.stringify([browseScope, groupKey]);
   const folderTagSearchButtonLabel = folderTagSelections.length > 0
     ? `${t('folder_tag_search_button_title')} · ${t('folder_tag_selected_count', [folderTagSelections.length])}`
     : t('folder_tag_search_button_title');
@@ -1460,7 +1509,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     [config?.folder_saved_layouts],
   );
     const groupFiles = useMemo(() => createFolderGroupingCache(), []);
-  const groupedFileData = useMemo(
+  const unfoldedFileData = useMemo(
     () => isRecentList
       ? [{ name: '', files: sortRecentListFiles(filteredFileData, recentListOptions) }]
       : readingListKind && !isCollectionView && !isFavoritesView
@@ -1470,6 +1519,14 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         }),
     [filteredFileData, groupFiles, groupKey, isCollectionView, isFavoritesView, isRecentList, readingListKind, recentListOptions, sortKey, sortOrder, t],
   );
+    const groupedFileData = useMemo(() => foldFileGroups(unfoldedFileData,
+        foldedGroups.scope === groupScope ? foldedGroups.names : null), [unfoldedFileData, foldedGroups, groupScope]);
+    const toggleFileGroup = useCallback(name => {
+        setFoldedGroups(current => ({
+            scope: groupScope,
+            names: nextCollapsedGroups(current.scope === groupScope ? current.names : [], name),
+        }));
+    }, [groupScope]);
   const displayedFileData = useMemo(
     () => groupedFileData.length === 1 ? groupedFileData[0].files : groupedFileData.flatMap(group => group.files),
     [groupedFileData],
@@ -1486,6 +1543,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   // --- 선택 상태 ---
   const {
     fileLookup,
+    selectedFileSet,
     selectedFiles,
     activeSelectedPath,
     selectedFileData,
@@ -1499,6 +1557,43 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     selectPaths,
     moveActiveSelection,
   } = useFileSelection(displayedFileData);
+
+    useEffect(() => {
+        const shareArtwork = ({ detail }) => {
+            if (!(detail?.entries instanceof Map) || !Array.isArray(detail.paths)) return;
+            for (const path of detail.paths.slice(0, 50)) {
+                const file = fileLookup.getFile(path);
+                if (!file || file.isDirectory) continue;
+                const preview = coverPreviewStore.resolve(file);
+                detail.entries.set(path, { cover: preview.cover, size: preview.size });
+            }
+        };
+        window.addEventListener('bookmanager:tool-artwork', shareArtwork);
+        return () => window.removeEventListener('bookmanager:tool-artwork', shareArtwork);
+    }, [fileLookup, coverPreviewStore]);
+    const { remaining, selectedFilesTotalBytes, selectedEntryObjects, selectedFileObjects, hasSelectedDirectories } = useMemo(
+        () => summarizeFolderSelection(displayedFileData, selectedFiles, selectedFileSet, fileLookup),
+        [displayedFileData, selectedFiles, selectedFileSet, fileLookup],
+    );
+    useEffect(() => {
+        if (scanning || folderLocationRestoreRef.current || !remaining) return;
+        selectPaths(remaining, { activePath: activeSelectedPath });
+    }, [scanning, remaining, selectPaths, activeSelectedPath]);
+    const changeBrowseFilters = useCallback(next => {
+        clearSelection();
+        setBrowseSelection({ ...next, scope: browseScope });
+        setFoldedGroups({});
+        const scroller = viewContainerRef.current?.querySelector('.file-table-container, .thumbnail-grid, .tile-grid');
+        if (scroller) scroller.scrollTop = 0;
+    }, [clearSelection, browseScope]);
+    const clearBrowseFilters = useCallback(() => {
+        changeBrowseFilters({});
+        setMetadataMissingOnly(false);
+        setFilesOnly(false);
+        setFolderTagSelections([]);
+        setFolderTagSearchResults([]);
+        resetSearchQuery();
+    }, [changeBrowseFilters, resetSearchQuery]);
     const changeRecentListOptions = useCallback(patch => {
         clearSelection();
         setRecentListOptionsByKind(current => ({
@@ -1532,15 +1627,31 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     useEffect(() => {
         if (authorBookError) showToast?.(t('reading_lists.book_details_failed'));
     }, [authorBookError, showToast, t]);
-  const selectedFileSet = useMemo(() => new Set(selectedFiles), [selectedFiles]);
-  const selectedFilesTotalBytes = useMemo(() => (
-    selectedFiles.reduce((total, filePath) => total + (Number(fileLookup.getFile(filePath)?.size) || 0), 0)
-  ), [fileLookup, selectedFiles]);
+    const fitFirstRow = !manualDetailHeight && !isCatalogView && !isDetailPanelRight && viewMode !== 'table';
+    const visibleDetailPanelHeight = fitFirstRow
+        ? fitAutoDetailHeight(detailPanelHeight, contentAreaHeight, firstRowHeight)
+        : detailPanelHeight;
+    const folderCount = useMemo(() => filteredFileData.reduce(
+        (count, file) => count + (file.isDirectory ? 1 : 0), 0,
+    ), [filteredFileData]);
     const itemScale = itemScales[viewMode] || DEFAULT_VIEW_SCALE;
   const scaleMax = MAX_VIEW_SCALE_BY_MODE[viewMode] || MAX_VIEW_SCALE_BY_MODE.table;
 
-    const folderLocationLayoutKey = JSON.stringify([sortKey, sortOrder, groupKey, itemScale, includeSubfolders, filesOnly, localSearchQuery, metadataMissingOnly, viewContainerWidth]);
+    const folderLocationLayoutKey = JSON.stringify([sortKey, sortOrder, groupKey, itemScale, includeSubfolders, filesOnly, localSearchQuery, metadataMissingOnly, browseSelection, foldedGroups, viewContainerWidth]);
     folderLocationContextRef.current = { isReadingList, isLibrarySearchActive, selectedFiles, activeSelectedPath, viewMode, layoutKey: folderLocationLayoutKey };
+    const captureShelfLocation = useCallback(revealPath => {
+        const scroller = viewContainerRef.current?.querySelector('.file-table-container, .thumbnail-grid, .tile-grid');
+        const context = folderLocationContextRef.current;
+        if (!scroller || !context.isReadingList) return null;
+        return {
+            revealPath,
+            selectedPaths: context.selectedFiles.includes(revealPath) ? context.selectedFiles : [revealPath],
+            query: searchInputRef.current?.value || '',
+            viewMode: context.viewMode,
+            scrollTop: scroller.scrollTop,
+            scrollLeft: scroller.scrollLeft,
+        };
+    }, []);
     const rememberCurrentFolderLocation = useCallback(() => {
         const context = folderLocationContextRef.current;
         const folderPath = selectedFolderPathRef.current;
@@ -1631,12 +1742,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         if (isReadingList || !selectedFolderPath) cancelFolderLocationRestore();
     }, [cancelFolderLocationRestore, isReadingList, selectedFolderPath]);
 
-    const saveFolderPage = useCallback((source, collectionId = '', folderPath = '') => {
+    const saveFolderPage = useCallback((source, collectionId = '', folderPath = '', libraryRoot = false) => {
         restoredFolderPathRef.current = true;
         const updates = {
             folder_last_source: source,
             folder_last_collection_id: source === 'collection' ? collectionId : '',
             ...(source === 'folder' && folderPath ? { folder_last_path: folderPath } : {}),
+            ...(libraryRoot && folderPath ? { last_selected_library: folderPath } : {}),
         };
         saveConfig?.(updates).catch(error => {
             console.error('마지막 탐색 페이지 저장 실패:', error);
@@ -1644,6 +1756,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }, [saveConfig]);
 
   const handleSelectRecentReading = useCallback(() => {
+    pendingShelfLocationRef.current = null;
     collectionFolderOriginRef.current = null;
     rememberCurrentFolderLocation();
     cancelFolderLocationRestore();
@@ -1655,7 +1768,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     void loadRecentReading();
   }, [cancelFolderLocationRestore, clearSelection, loadRecentReading, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage]);
 
-    const handleSelectReadingList = useCallback((kind, collectionId = '', source = 'navigation') => {
+    const handleSelectReadingList = useCallback((kind, collectionId = '', source = 'navigation', returning = null) => {
+        if (kind === 'collection' && readingListKind === 'collections') {
+            collectionRootLocationRef.current = captureShelfLocation(`collection://${collectionId}`);
+        } else if (kind !== 'collection') {
+            collectionRootLocationRef.current = null;
+        }
+        pendingShelfLocationRef.current = returning ? { ...returning, kind, collectionId } : null;
         collectionFolderOriginRef.current = null;
         rememberCurrentFolderLocation();
         cancelFolderLocationRestore();
@@ -1668,9 +1787,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         saveFolderPage(kind, collectionId);
         clearSelection();
         resetSearchQuery();
+        if (returning?.query) setAppliedSearchQuery(returning.query);
         setContextMenu(null);
         if (kind === readingListKind && collectionId === selectedCollectionId && !['dashboard', 'authors', 'annotations'].includes(kind)) void refreshReadingList();
-    }, [cancelFolderLocationRestore, clearSelection, readingListKind, refreshReadingList, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage, selectedCollectionId]);
+    }, [cancelFolderLocationRestore, captureShelfLocation, clearSelection, readingListKind, refreshReadingList, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage, selectedCollectionId]);
 
     const changeListMembership = useCallback(async (action, paths, { preserveSelection = false } = {}) => {
         if (!paths.length || listMembershipBusyRef.current) return;
@@ -1678,11 +1798,14 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         setListMembershipBusy(true);
         try {
             const result = await mutateList({ operation: action.endsWith('-remove') ? 'remove' : 'add', paths, id: action.startsWith('wishlist-') ? 'want-to-read' : selectedCollectionId });
-            if (!preserveSelection) clearSelection();
+            const partial = membershipSummary(result, t);
+            if (!preserveSelection && !result.pendingCount && !result.errors?.length) clearSelection();
+            if (partial) {
+                showToast?.(partial);
+                return;
+            }
             const message = action.endsWith('-remove') ? 'removed' : result.matchedCount === 0 ? 'no_books' : 'added';
-            showToast?.(result.errors?.length
-                ? t('reading_lists.partial', [result.errors.length])
-                : t(`reading_lists.${action.startsWith('wishlist-') ? `wishlist_${message}` : message}`, [result.changes]));
+            showToast?.(t(`reading_lists.${action.startsWith('wishlist-') ? `wishlist_${message}` : message}`, [result.changes]));
         } catch (error) {
             showToast?.(error.message || t('reading_lists.save_failed'));
         } finally {
@@ -1726,14 +1849,33 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     if (isLibrarySearchActive || isReadingList) clearSelection();
   }, [clearSelection, isLibrarySearchActive, isReadingList, normalizedSearchQuery, searchSubmitToken]);
 
+    useEffect(() => {
+        const request = pendingShelfLocationRef.current;
+        if (!request || readingListKind !== request.kind || selectedCollectionId !== request.collectionId) return;
+        if (!readingLists.listLoaded && !readingLists.error) return;
+        pendingShelfLocationRef.current = null;
+        if (readingLists.error) return;
+        const paths = request.selectedPaths.filter(path => fileLookup.getIndex(path) !== undefined);
+        selectPaths(paths, { activePath: request.revealPath });
+        setCharacterIndexNavigation({
+            id: ++folderLocationSequenceRef.current,
+            files: displayedFileData,
+            viewMode,
+            scrollTop: request.viewMode === viewMode ? request.scrollTop : 0,
+            scrollLeft: request.viewMode === viewMode ? request.scrollLeft : 0,
+            revealPath: request.revealPath,
+        });
+    }, [readingListKind, selectedCollectionId, readingLists.listLoaded, readingLists.error, displayedFileData, fileLookup, selectPaths, viewMode]);
+
   useEffect(() => {
     if (!config || restoredLayoutRef.current) return;
     const mainWidth = mainAreaRef.current?.clientWidth || 1200;
     const rightHeight = rightPanelRef.current?.clientHeight || 700;
     setLeftPanelWidth(resolveSidebarWidth(config.folder_left_panel_width ?? (onPanelChange ? 224 : undefined), mainWidth));
-    setDetailPanelHeight(resolveDetailHeight(config.folder_detail_panel_height, rightHeight));
+    setDetailPanelHeight(resolveDetailHeight(Number(config.folder_detail_panel_height) > 0
+        ? config.folder_detail_panel_height : Math.min(240, rightHeight * 0.29), rightHeight));
     const savedDetailHeight = Number(config.folder_detail_panel_height);
-    detailHeightManuallySizedRef.current = Number.isFinite(savedDetailHeight) && savedDetailHeight > 0;
+    setManualDetailHeight(Number.isFinite(savedDetailHeight) && savedDetailHeight > 0);
     setDetailPanelPosition(normalizeDetailPanelPosition(config.folder_detail_panel_position));
     setDetailPanelWidth(resolveDetailWidth(config.folder_detail_panel_width, rightPanelRef.current?.clientWidth || 900));
     initializedDetailHeightRef.current = config.folder_detail_panel_height !== undefined;
@@ -1773,7 +1915,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   useEffect(() => {
     if (!showDetailPanel || initializedDetailHeightRef.current) return;
     const rightHeight = rightPanelRef.current?.clientHeight || 700;
-    setDetailPanelHeight(resolveDetailHeight(undefined, rightHeight));
+    setDetailPanelHeight(resolveDetailHeight(Math.min(240, rightHeight * 0.29), rightHeight));
     initializedDetailHeightRef.current = true;
   }, [showDetailPanel]);
 
@@ -1789,6 +1931,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     if (!container) return;
     const width = Math.max(320, Math.round(container.clientWidth || 900));
     setViewContainerWidth(current => current === width ? current : width);
+    const height = container.parentElement?.clientHeight;
+    if (height) setContentAreaHeight(height);
   }, []);
 
   useEffect(() => {
@@ -1820,6 +1964,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }
     const observer = new ResizeObserver(updateWidth);
     observer.observe(container);
+    if (container.parentElement) observer.observe(container.parentElement);
     return () => observer.disconnect();
   }, [isSidebarVisible, updateViewContainerWidth, viewMode]);
 
@@ -2164,12 +2309,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
   // 폴더 변경 핸들러
   const handleFolderChange = useCallback(async (folderPath, options = {}) => {
+    pendingShelfLocationRef.current = null;
     folderNavigationRequestRef.current += 1;
     const nextFolderPath = String(folderPath || '');
     if (options.fromFavorites) {
-        collectionFolderOriginRef.current = { kind: 'favorites', path: nextFolderPath };
+        collectionFolderOriginRef.current = { kind: 'favorites', path: nextFolderPath, location: captureShelfLocation(nextFolderPath) };
     } else if (options.collectionId) {
-        collectionFolderOriginRef.current = { id: options.collectionId, path: nextFolderPath };
+        collectionFolderOriginRef.current = { id: options.collectionId, path: nextFolderPath, location: captureShelfLocation(nextFolderPath) };
     } else if (!isPathInsideLibrary(nextFolderPath, collectionFolderOriginRef.current?.path)) {
         collectionFolderOriginRef.current = null;
     }
@@ -2185,7 +2331,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     setShowGotoPathHistory(false);
     clearSelection();
     resetSearchQuery();
-    saveFolderPage('folder', '', nextFolderPath);
+    saveFolderPage('folder', '', nextFolderPath, options.source === 'library');
     const files = await scanFolder(nextFolderPath, locationRequest.location.viewMode
         ? { ...scanOptions, fastInitial: false }
         : scanOptions);
@@ -2193,20 +2339,30 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     completeFolderLocationScan(locationRequest);
     const localMissing = findMissingVolumes((files || []).filter(file => !file.isDirectory));
     scheduleLocalMissingToast(nextFolderPath, localMissing);
-  }, [completeFolderLocationScan, prepareFolderLocationRestore, scanOptions, scanFolder, clearSelection, resetSearchQuery, saveFolderPage, scheduleLocalMissingToast]);
+  }, [captureShelfLocation, completeFolderLocationScan, prepareFolderLocationRestore, scanOptions, scanFolder, clearSelection, resetSearchQuery, saveFolderPage, scheduleLocalMissingToast]);
 
   const handleSafeFolderNavigation = useCallback(async (folderPath, options = {}) => {
     if (!folderPath) return false;
     const requestId = ++folderNavigationRequestRef.current;
     if (options.skipExistsCheck !== true) {
-      const stat = await window.electronAPI?.stat?.(folderPath);
-      if (!stat?.isDirectory) return false;
+        let stat;
+        try {
+            stat = await window.electronAPI?.stat?.(folderPath);
+        } catch {
+            // A disconnected volume is also an unavailable destination.
+        }
+        if (!stat?.isDirectory) {
+            if (requestId === folderNavigationRequestRef.current && ['tree', 'library', 'shortcut'].includes(options.source)) {
+                showToast?.(t('fm_error_desc'));
+            }
+            return false;
+        }
     }
     if (requestId !== folderNavigationRequestRef.current) return false;
     if (options.fromNavigationState && folderNavigationRef.current !== options.fromNavigationState) return false;
     await handleFolderChange(folderPath, options);
     return true;
-  }, [handleFolderChange]);
+  }, [handleFolderChange, showToast, t]);
 
     useEffect(() => () => {
         folderNavigationRequestRef.current += 1;
@@ -2290,13 +2446,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             return;
         }
         if (direction < 0 && readingListKind === 'collection') {
-            handleSelectReadingList('collections');
+            handleSelectReadingList('collections', '', 'back', collectionRootLocationRef.current);
             return;
         }
         if (isReadingList) return;
         const origin = collectionFolderOriginRef.current;
         if (direction < 0 && origin?.path === selectedFolderPathRef.current) {
-            handleSelectReadingList(origin.kind || 'collection', origin.id);
+            handleSelectReadingList(origin.kind || 'collection', origin.id, 'back', origin.location);
             return;
         }
         const currentNavigation = folderNavigationRef.current;
@@ -2310,14 +2466,14 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
     const handleParentFolderNavigation = useCallback(async () => {
         if (readingListKind === 'collection') {
-            handleSelectReadingList('collections');
+            handleSelectReadingList('collections', '', 'back', collectionRootLocationRef.current);
             return;
         }
         if (isReadingList) return;
         const childPath = selectedFolderPathRef.current;
         const origin = collectionFolderOriginRef.current;
         if (origin?.path === childPath) {
-            handleSelectReadingList(origin.kind || 'collection', origin.id);
+            handleSelectReadingList(origin.kind || 'collection', origin.id, 'back', origin.location);
             return;
         }
         const targetPath = parentFolderPath(childPath);
@@ -2505,7 +2661,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 rating: String(result.rating),
             }]);
             // Rating changes do not affect covers; keep their cache and mounted images intact.
-            showToast?.(t(result.storage === 'file' ? 'rating_saved_file' : 'rating_saved_database'));
+            const saved = t(result.storage === 'file' ? 'rating_saved_file' : 'rating_saved_database');
+            const reason = result.fallbackReason === 'This file format cannot store a rating.'
+                ? t('workspace.unsupportedRating') : result.fallbackReason;
+            showToast?.(result.storage === 'database' && reason ? `${saved} ${reason}` : saved);
         }
         return result;
     }, [patchAuthorBooks, ratingEditorTarget, runInternalFileAction, scanOptions, selectedFolderPath, showToast, t, updateCachedFiles]);
@@ -2622,11 +2781,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         }
     }, [folderRefreshBusy, handleRefresh]);
 
-  const handleLibrarySelect = useCallback(async folderPath => {
-    if (!folderPath) return;
-    await saveConfig?.({ last_selected_library: folderPath });
-    await handleFolderChange(folderPath);
-  }, [handleFolderChange, saveConfig]);
+    const handleLibrarySelect = useCallback(folderPath => (
+        handleSafeFolderNavigation(folderPath, { source: 'library' })
+    ), [handleSafeFolderNavigation]);
 
   const openLibrarySettings = useCallback((options) => {
     window.dispatchEvent(new CustomEvent('bookmanager:open-settings', {
@@ -2927,16 +3084,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       if (frame) window.cancelAnimationFrame(frame);
       if (nestedFrame) window.cancelAnimationFrame(nestedFrame);
     };
-  }, [activeSelectedPath, authorBookPath, isAuthorDetail, detailPanelHeight, detailPanelPosition, visibleDetailPanelWidth, isDetailPanelCollapsed, ensureActiveSelectionVisible, viewMode]);
-
-    const selectedEntryObjects = useMemo(() => (
-        selectedFiles.map(filePath => fileLookup.getFile(filePath)).filter(file => file && !file.collectionId)
-    ), [fileLookup, selectedFiles]);
-    const selectedFileObjects = useMemo(
-        () => selectedEntryObjects.filter(file => !file.isDirectory),
-        [selectedEntryObjects],
-    );
-    const hasSelectedDirectories = selectedEntryObjects.some(file => file.isDirectory);
+  }, [activeSelectedPath, authorBookPath, isAuthorDetail, visibleDetailPanelHeight, detailPanelPosition, visibleDetailPanelWidth, isDetailPanelCollapsed, ensureActiveSelectionVisible, viewMode]);
 
     const contextWishlistPathsKey = JSON.stringify(contextMenu && contextMenu.type !== 'collection'
         ? resolveReadingActionPaths(contextMenu, selectedEntryObjects, { preserveNestedEntries: true })
@@ -2948,7 +3096,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         let active = true;
         const loadMembership = async () => {
             try {
-                const result = await window.electronAPI?.readingLists?.({ operation: 'membership', id: 'want-to-read', paths });
+                const result = await readingListRequest(window.electronAPI, { operation: 'membership', id: 'want-to-read', paths }, () => active);
                 if (active && result?.success) {
                     setWishlistMembership({
                         menu: contextMenu,
@@ -2993,17 +3141,23 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       '.file-table-container, .thumbnail-grid, .tile-grid',
     );
     if (currentScroller) viewScrollPositionsRef.current[viewMode] = currentScroller.scrollTop;
-    setViewMode(nextMode);
-    window.requestAnimationFrame(() => {
-      const nextScroller = viewContainerRef.current?.querySelector(
-        '.file-table-container, .thumbnail-grid, .tile-grid',
-      );
-      if (!nextScroller) return;
-      nextScroller.scrollTop = viewScrollPositionsRef.current[nextMode]
-        ?? viewScrollPositionsRef.current[viewMode]
-        ?? 0;
+    if (nextMode === viewMode) return;
+    const scrollTop = viewScrollPositionsRef.current[nextMode] ?? viewScrollPositionsRef.current[viewMode] ?? 0;
+    const bounds = currentScroller?.getBoundingClientRect();
+    const firstItem = bounds && [...currentScroller.querySelectorAll('[data-file-path]')].find(element => {
+        const row = element.getBoundingClientRect();
+        return row.bottom > bounds.top && row.top < bounds.bottom;
     });
-  }, [cancelFolderLocationRestore, viewMode]);
+    setCharacterIndexNavigation({
+        id: ++folderLocationSequenceRef.current,
+        files: displayedFileData,
+        revealPath: activeSelectedPath || firstItem?.dataset.filePath,
+        scrollTop,
+        scrollLeft: 0,
+        viewMode: nextMode,
+    });
+    setViewMode(nextMode);
+  }, [activeSelectedPath, cancelFolderLocationRestore, displayedFileData, viewMode]);
 
     const removeSelectedFavorites = useCallback(async () => {
         if (!saveConfig || !selectedEntryObjects.length) return;
@@ -3809,7 +3963,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         setReadingActionBusy(true);
         showToast?.(t('folder.reading.updating'));
         try {
-            const result = await window.electronAPI.updateReadingProgress(paths, action);
+            const result = await updateReadingSelection(window.electronAPI, paths, action);
             applyReadingActionStates(window.localStorage, result.states, runtimePlatform, readingLibraryPathsRef.current);
             setViewerStatusVersion(version => version + 1);
             readingStatesLoaderRef.current?.refresh();
@@ -3830,8 +3984,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         }
     }, [runtimePlatform, selectedEntryObjects, showToast, t]);
 
-  const handleContextAction = useCallback(async (action) => {
-    const menu = contextMenu;
+  const handleContextAction = useCallback(async (action, menu = contextMenu) => {
     closeContextMenu();
     if (!menu) return;
 
@@ -4094,7 +4247,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       else if (action === 'remove-selected') deleteSelectedFiles();
       else if (action === 'clear-all') clearSelection();
       else if (action === 'toggle-all') {
-        if (selectedFiles.length >= filteredFileData.length && filteredFileData.length > 0) deselectAll();
+        if (selectedFiles.length >= displayedFileData.length && displayedFileData.length > 0) deselectAll();
         else selectAll();
       } else if (action === 'invert-selection') invertSelection();
     };
@@ -4105,7 +4258,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     clearSelection,
     deleteSelectedFiles,
     deselectAll,
-    filteredFileData.length,
+    displayedFileData.length,
     handleAddFileFromToolbar,
     handleAddFolderFromToolbar,
     handleCancelCurrentTask,
@@ -4199,7 +4352,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         const panelRect = panel?.getBoundingClientRect();
         const axis = isDetailPanelRight ? 'x' : 'y';
         const startPointer = isDetailPanelRight ? event.clientX : event.clientY;
-        const startSize = isDetailPanelRight ? visibleDetailPanelWidth : detailPanelHeight;
+        const startSize = isDetailPanelRight ? visibleDetailPanelWidth : visibleDetailPanelHeight;
         const containerSize = isDetailPanelRight ? panel?.clientWidth || 900 : panel?.clientHeight || 700;
         const bottomBarHeight = panel?.querySelector('.right-bottom-bar')?.getBoundingClientRect().height || 0;
         const panelEnd = isDetailPanelRight
@@ -4238,7 +4391,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             cleanup();
             if (isDetailPanelRight) setDetailPanelWidth(savedSize);
             else {
-                detailHeightManuallySizedRef.current = true;
+                setManualDetailHeight(true);
                 setDetailPanelHeight(savedSize);
             }
             window.requestAnimationFrame(updateViewContainerWidth);
@@ -4253,7 +4406,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         window.addEventListener('mousemove', handleMove);
         window.addEventListener('mouseup', handleUp);
         window.addEventListener('blur', cleanup);
-    }, [detailPanelHeight, isDetailPanelRight, saveConfigWithNotice, updateViewContainerWidth, visibleDetailPanelWidth]);
+    }, [visibleDetailPanelHeight, isDetailPanelRight, saveConfigWithNotice, updateViewContainerWidth, visibleDetailPanelWidth]);
 
   const handleSort = useCallback((key, toggleSameKey = true) => {
         if (isRecentList) {
@@ -4398,11 +4551,11 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }, [config?.folder_saved_layouts, saveConfig]);
 
     const handleDetailContentHeightChange = useCallback(contentHeight => {
-        if (!contentHeight || isDetailPanelCollapsed || isDetailPanelRight || detailHeightManuallySizedRef.current) return;
+        if (!contentHeight || isDetailPanelCollapsed || isDetailPanelRight || manualDetailHeight) return;
         const containerHeight = rightPanelRef.current?.clientHeight || 700;
-        const nextHeight = clampDetailHeight(contentHeight, containerHeight);
+        const nextHeight = clampDetailHeight(Math.min(contentHeight, 240, containerHeight * 0.29), containerHeight);
         setDetailPanelHeight(current => Math.abs(current - nextHeight) > 2 ? nextHeight : current);
-    }, [isDetailPanelCollapsed, isDetailPanelRight]);
+    }, [isDetailPanelCollapsed, isDetailPanelRight, manualDetailHeight]);
 
   const handleColumnLayoutChange = useCallback((nextLayout, persist = false) => {
     const normalized = normalizeColumnLayout(nextLayout);
@@ -4430,7 +4583,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     if (!filePath) return;
     const exportColumns = columnLayout.filter(column => column.visible);
     const headers = exportColumns.map(column => t(column.labelKey));
-    const rows = filteredFileData.map(file => exportColumns.map(column => {
+    const rows = unfoldedFileData.flatMap(group => group.files).map(file => exportColumns.map(column => {
       if (column.key === 'folder_path') return file.folder_path || parentPath(file.full_path || file.path);
       if (column.key === 'author') return file.author || file.writer || '';
       if (column.key === 'cover') return coverPreviewStore.resolve(file).cover ? t('folder_cover_img') : '';
@@ -4445,7 +4598,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       message: result?.success ? t('dlg_exp_done') : t('dlg_err_occurred', [result?.message || t('msg_failed')]),
       language: config?.language || config?.lang || 'ko',
     });
-  }, [columnLayout, config?.language, config?.lang, coverPreviewStore, filteredFileData, t]);
+  }, [columnLayout, config?.language, config?.lang, coverPreviewStore, filteredFileData, unfoldedFileData, t]);
 
   // View Stack
   const renderViewStack = () => {
@@ -4456,6 +4609,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const props = {
       fileData: filteredFileData,
       groupedData: groupedFileData,
+      fileLookup,
+      onToggleGroup: toggleFileGroup,
       selectedFiles,
       selectedFileSet,
       activeSelectedPath,
@@ -4471,6 +4626,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       onContextMenu: showFileContextMenu,
       onClearSelection: clearSelection,
       onVisibleFilesChange: handleVisibleFilesChange,
+        onFirstRowHeightChange: fitFirstRow ? setFirstRowHeight : undefined,
       onScroll: event => {
         viewScrollPositionsRef.current[viewMode] = event.currentTarget.scrollTop;
       },
@@ -4480,7 +4636,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       case 'thumbnail': return <ThumbnailView {...props} scale={itemScale} />;
       case 'tile': return <TileView {...props} scale={itemScale} />;
       case 'table':
-      default: return <FileTableView ref={fileTableRef} files={filteredFileData} groupedData={groupedFileData} selectedFiles={selectedFiles} selectedFileSet={selectedFileSet} activeSelectedPath={activeSelectedPath} navigationRestore={viewNavigationRestore} onNavigationRestore={handleNavigationRestore} onSelect={handleFileSelect} onOpenFile={handleFileOpen} onDragSelect={selectPaths} onFileDragStart={handleFileDragStart} onContextMenu={showFileContextMenu} onClearSelection={clearSelection} onVisibleFilesChange={handleVisibleFilesChange} onScroll={props.onScroll} onSort={handleSort} t={t} sortKey={isRecentList ? recentListOptions.sortKey : sortKey} sortOrder={isRecentList ? recentListOptions.sortOrder : sortOrder} groupKey={isRecentList ? 'none' : groupKey} columnLayout={columnLayout} onColumnLayoutChange={handleColumnLayoutChange} scale={itemScale} />;
+      default: return <FileTableView ref={fileTableRef} files={filteredFileData} groupedData={groupedFileData} onToggleGroup={toggleFileGroup} selectedFiles={selectedFiles} selectedFileSet={selectedFileSet} activeSelectedPath={activeSelectedPath} navigationRestore={viewNavigationRestore} onNavigationRestore={handleNavigationRestore} onSelect={handleFileSelect} onOpenFile={handleFileOpen} onDragSelect={selectPaths} onFileDragStart={handleFileDragStart} onContextMenu={showFileContextMenu} onClearSelection={clearSelection} onVisibleFilesChange={handleVisibleFilesChange} onScroll={props.onScroll} onSort={handleSort} t={t} sortKey={isRecentList ? recentListOptions.sortKey : sortKey} sortOrder={isRecentList ? recentListOptions.sortOrder : sortOrder} groupKey={isRecentList ? 'none' : groupKey} columnLayout={columnLayout} onColumnLayoutChange={handleColumnLayoutChange} scale={itemScale} />;
     }
   };
 
@@ -4489,7 +4645,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     <div className="folder-tab">
       <div
         className="folder-main-area"
-        data-shelf={isDashboard ? 'dashboard' : undefined}
+        data-shelf={isDashboard ? 'dashboard' : folderSource}
+        data-catalog={isCatalogView || undefined}
         data-path-open={showGotoPathHistory ? '' : undefined}
         ref={mainAreaRef}
         style={{ '--folder-sidebar-width': `${leftPanelWidth}px` }}
@@ -4568,6 +4725,31 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           onFocusCapture={() => markFolderPanelFocus('list')}
         >
           <div className="right-toolbar">
+              <FolderPathBar
+                value={gotoPathDraft}
+                idleLocation={isRecentList || readingListKind === 'wishlist' ? readingListTitle : ''}
+                virtualLocation={isCatalogView || isFavoritesView ? readingListTitle : isCollectionView ? `${t('reading_lists.collections')}${readingListKind === 'collection' ? ` / ${activeCollection?.name || ''}` : ''}` : ''}
+                history={gotoPathHistory}
+                inputRef={gotoPathInputRef}
+                isOpen={showGotoPathHistory}
+                onChange={setGotoPathDraft}
+                onNavigate={handlePathNavigation}
+                onOpenChange={setShowGotoPathHistory}
+                canFavorite={!isReadingList && Boolean(selectedFolderPath && saveConfig) && gotoPathDraft.trim() === selectedFolderPath.trim()}
+                isFavorite={isFavoriteFolder(favoriteEntries, selectedFolderPath)}
+                favoriteDisabled={savingPathFavorite}
+                onToggleFavorite={togglePathFavorite}
+                shortcutLabel={formatPrimaryShortcut('L', runtimePlatform)}
+                canGoBack={isAuthorDetail || readingListKind === 'collection' || (!isReadingList && (folderNavigation.index > 0 || Boolean(collectionFolderOriginRef.current)))}
+                canGoForward={!isReadingList && folderNavigation.index < folderNavigation.entries.length - 1}
+                canGoUp={readingListKind === 'collection' || Boolean(upFolderPath) || (!isReadingList && collectionFolderOriginRef.current?.path === selectedFolderPath)}
+                onBack={() => void handleFolderHistoryNavigation(-1)}
+                onForward={() => void handleFolderHistoryNavigation(1)}
+                onUp={handleParentFolderNavigation}
+                onRefresh={() => isReadingList ? handleRefresh() : handleSmartRefresh(true)}
+                refreshDisabled={folderRefreshBusy || (!isReadingList && !selectedFolderPath)}
+                t={t}
+              />
             <div className="right-toolbar-left">
               {!onPanelChange && <button
                 type="button"
@@ -4662,8 +4844,17 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     </button>
                 </FolderToolbar>
               )}
+                {!isCatalogView && <button type="button" className="browse-actions"
+                    aria-haspopup="menu" disabled={!activeSelectedFile}
+                    onClick={event => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        showFileContextMenu({ preventDefault() {}, clientX: rect.left, clientY: rect.bottom + 4 }, activeSelectedFile);
+                    }}>
+                    <UiIcon name={readingListKind === 'collections' ? 'Layers' : 'Wrench'} size={15} />
+                    <span>{t(readingListKind === 'collections' ? 'reading_lists.manage' : 'workspace.folderCommands')}</span>
+                </button>}
             </div>
-            
+
             <div className="right-toolbar-right">
               {isCollectionView && <button type="button" className="refresh-btn recent-reading-clear-button" onClick={() => setCollectionDialog({})}>
                   <FaIcon name={readingLists.collections.length ? 'gear' : 'plus'} size={12} />
@@ -4678,7 +4869,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   aria-label={folderTagSearchButtonLabel}
                   aria-pressed={folderTagSelections.length > 0}
                 >
-                  <span>{t('folder_tag_search_button')}</span>
+                  <UiIcon name="Tags" size={15} />
+                  <span>{t('folder_tag_search_button').replace(/^#/, '')}</span>
                   {folderTagSelections.length > 0 && (
                     <strong aria-label={t('folder_tag_selected_count', [folderTagSelections.length])}>
                       {folderTagSelections.length}
@@ -4687,8 +4879,21 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 </button>
               )}
               {!isDashboard && <div className="folder-search-control">
+                {!isReadingList && libraries.length > 0 && (
+                    <select className="browse-search-location" value={searchHere ? 'here' : 'libraries'}
+                        aria-label={t('workspace.searchPlace')}
+                        onChange={event => {
+                            librarySearchRequestRef.current += 1;
+                            setSearchHere(event.target.value === 'here');
+                            clearBrowseFilters();
+                        }}>
+                        <option value="libraries">{t('workspace.searchLibraries')}</option>
+                        <option value="here">{t('workspace.searchHere')}</option>
+                    </select>
+                )}
                 <FolderSearchInput
                   key={searchResetToken}
+                  initialQuery={appliedSearchQuery}
                   inputRef={searchInputRef}
                   onApplyQuery={applySearchQuery}
                   onClearQuery={clearAppliedSearchQuery}
@@ -4702,7 +4907,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   searchScopeMetadataLabel={t('folder_search_scope_metadata')}
                   searchScopeContentLabel={t('folder_search_scope_content')}
                   searchScopeAllLabel={t('folder_search_scope_all')}
-                  showSearchScope={!isReadingList && libraries.length > 0}
+                  showSearchScope={!isReadingList && libraries.length > 0 && !searchHere}
                     searchHistory={searchHistory}
                     onRemoveSearchHistory={removeSearchQuery}
                     onClearSearchHistory={clearSearchHistory}
@@ -4750,31 +4955,24 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           </div>
 
             {isRecentList && <p className="reading-list-note">{t(`reading_lists.${isRecentReading ? 'recent_reading_hint' : readingListKind === 'recent-added' ? 'recent_added_hint' : 'recent_updated_hint'}`)}</p>}
-          <FolderPathBar
-            value={gotoPathDraft}
-            virtualLocation={isCatalogView || isFavoritesView ? readingListTitle : isCollectionView ? `${t('reading_lists.collections')}${readingListKind === 'collection' ? ` / ${activeCollection?.name || ''}` : ''}` : ''}
-            history={gotoPathHistory}
-            inputRef={gotoPathInputRef}
-            isOpen={showGotoPathHistory}
-            onChange={setGotoPathDraft}
-            onNavigate={handlePathNavigation}
-            onOpenChange={setShowGotoPathHistory}
-            canFavorite={!isReadingList && Boolean(selectedFolderPath && saveConfig) && gotoPathDraft.trim() === selectedFolderPath.trim()}
-            isFavorite={isFavoriteFolder(favoriteEntries, selectedFolderPath)}
-            favoriteDisabled={savingPathFavorite}
-            onToggleFavorite={togglePathFavorite}
-            shortcutLabel={formatPrimaryShortcut('L', runtimePlatform)}
-            canGoBack={isAuthorDetail || readingListKind === 'collection' || (!isReadingList && (folderNavigation.index > 0 || Boolean(collectionFolderOriginRef.current)))}
-            canGoForward={!isReadingList && folderNavigation.index < folderNavigation.entries.length - 1}
-            canGoUp={readingListKind === 'collection' || Boolean(upFolderPath) || (!isReadingList && collectionFolderOriginRef.current?.path === selectedFolderPath)}
-            onBack={() => void handleFolderHistoryNavigation(-1)}
-            onForward={() => void handleFolderHistoryNavigation(1)}
-            onUp={handleParentFolderNavigation}
-            onRefresh={() => isReadingList ? handleRefresh() : handleSmartRefresh(true)}
-            refreshDisabled={folderRefreshBusy || (!isReadingList && !selectedFolderPath)}
-            t={t}
-          />
 
+
+            {browseChoices && <FolderQuickFilters
+                choices={browseChoices}
+                selection={browseSelection.scope === browseScope ? browseSelection : {}}
+                onChange={changeBrowseFilters}
+                t={t}
+            />}
+            {isLibrarySearchActive && !librarySearchLoading && (searchWarning || librarySearchResults.length >= LIBRARY_SEARCH_RESULT_LIMIT) && (
+                <div className="browse-notice" role="status">
+                    <UiIcon name="AlertCircle" size={15} />
+                    {searchWarning && <span>{t(searchWarning)}</span>}
+                    {librarySearchResults.length >= LIBRARY_SEARCH_RESULT_LIMIT && (
+                        <span>{t('workspace.searchReturned')} {librarySearchResults.length.toLocaleString(catalogLanguage)} · {t('workspace.noteLimit')}</span>
+                    )}
+                    {searchWarning && <button type="button" onClick={() => setSearchSubmitToken(current => current + 1)}>{t('action_refresh')}</button>}
+                </div>
+            )}
             <div className={`folder-content-area${isDetailPanelRight ? ' is-detail-right' : ''}`}>
           <div
             className={`view-container${characterIndexEntries.length > 0 ? ' has-character-index' : ''}`}
@@ -4839,6 +5037,31 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 readingListKind === 'authors'
                     ? <AuthorsBrowser key={libraryPathsKey} files={readingLists.files} profileStore={authorProfileStore} query={localSearchQuery} language={config?.language || config?.lang || 'ko'} thumbnailScale={itemScales.thumbnail} onOpenFile={openFileInViewer} onSelectBook={handleAuthorBookSelect} selectedBookPath={authorBookPath} onBackActionChange={handleAuthorBackActionChange} t={t} />
                     : <AnnotationsBrowser key={libraryPathsKey} catalog={annotationCatalog} onRefresh={refreshAnnotations} onDelete={deleteAnnotation} query={localSearchQuery} language={catalogLanguage} onOpenFile={openFileInViewer} toolbarTarget={annotationToolbarTarget} />
+             ) : !filteredFileData.length && (isLibrarySearchActive && librarySearchLoading || !isReadingList && scanning) ? (
+                <div className="recent-reading-state" role="status">{t(isLibrarySearchActive ? 'folder_searching_libraries' : 'msg_loading_list')}</div>
+             ) : !filteredFileData.length && !isReadingList && !isLibrarySearchActive && scanFailed ? (
+                <div className="browse-empty" role="alert">
+                    <UiIcon name="FolderX" size={32} />
+                    <strong>{t('workspace.folderOffline')}</strong>
+                    <span>{selectedFolderPath}</span>
+                    <button type="button" onClick={() => void handleRefresh()}>{t('action_refresh')}</button>
+                </div>
+             ) : !filteredFileData.length && (normalizedSearchQuery || showBrowseFilters && (
+                    isFolderTagSearchActive || filesOnly || metadataMissingOnly || matchingFileData.length > 0
+                )) ? (
+                <div className="browse-empty" role="status">
+                    <UiIcon name="Search" size={32} />
+                    <strong>{t(searchWarning || 'workspace.noMatches')}</strong>
+                    {normalizedSearchQuery && <span>{normalizedSearchQuery}</span>}
+                    <button type="button" onClick={clearBrowseFilters}>{t('workspace.resetFilters')}</button>
+                </div>
+             ) : !isReadingList && !filteredFileData.length ? (
+                <div className="browse-empty" role="status">
+                    <UiIcon name="FolderOpen" size={34} />
+                    <strong>{t(selectedFolderPath ? 'workspace.emptyFolder' : 'folder.status.no_folder')}</strong>
+                    {selectedFolderPath && <span>{selectedFolderPath}</span>}
+                    {upFolderPath && <button type="button" onClick={handleParentFolderNavigation}>{t('folder.goto.up')}</button>}
+                </div>
              ) : isReadingList && filteredFileData.length === 0 ? (
                <div className="recent-reading-state">
                  <FaIcon name={isFavoritesView ? 'star' : 'bookOpen'} size={22} />
@@ -4892,10 +5115,23 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 <DetailPanelDisclosure
                     open={!isDetailPanelCollapsed}
                     position={detailPanelPosition}
-                    size={isDetailPanelRight ? visibleDetailPanelWidth : detailPanelHeight}
+                    size={isDetailPanelRight ? visibleDetailPanelWidth : visibleDetailPanelHeight}
                     onSettled={ensureActiveSelectionVisible}
                 >
-                    <DetailPanel position={detailPanelPosition} onEditRating={supportsRatingEditor(detailSelectedFile) ? () => setRatingEditorTarget(detailSelectedFile) : undefined} selectedFile={detailSelectedFile} onNavigatePreview={isCatalogView ? undefined : handleCoverPreviewNavigate} onOpenFile={openFileInViewer} onMore={showDetailActions} moreMenuOpen={contextMenu?.source === 'detail'} onContentHeightChange={handleDetailContentHeightChange} t={t} />
+                    <DetailPanel position={detailPanelPosition}
+                        selection={!isCatalogView && selectedEntryObjects.length > 1 ? {
+                            entries: selectedEntryObjects,
+                            fileCount: selectedFileObjects.length,
+                            fileSize: formatBytes(selectedFilesTotalBytes),
+                            readingList: isReadingList,
+                            busy: readingActionBusy,
+                            onAction: action => handleContextAction(action, {
+                                type: hasSelectedDirectories ? 'folder' : 'file',
+                                source: 'list',
+                                file: detailSelectedFile,
+                            }),
+                        } : null}
+                        onEditRating={supportsRatingEditor(detailSelectedFile) ? () => setRatingEditorTarget(detailSelectedFile) : undefined} selectedFile={detailSelectedFile} onNavigatePreview={isCatalogView ? undefined : handleCoverPreviewNavigate} onOpenFile={openFileInViewer} onMore={showDetailActions} moreMenuOpen={contextMenu?.source === 'detail'} onContentHeightChange={handleDetailContentHeightChange} t={t} />
                 </DetailPanelDisclosure>
             </>
           )}
@@ -4911,8 +5147,16 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 ? statusMessage || t('msg_loading_list')
                 : librarySearchLoading && isLibrarySearchActive
                 ? t('folder_searching_libraries')
-                : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes)}
+                : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes, folderCount)}
             </div>
+            {!isCatalogView && displayedFileData.length > 0 && (
+                <button type="button" className="browse-select-all"
+                    aria-label={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
+                    title={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
+                    data-selected={selectedFiles.length > 0} onClick={selectedFiles.length ? clearSelection : selectAll}>
+                    {selectedFiles.length > 0 ? <>{selectedFiles.length.toLocaleString(catalogLanguage)}<UiIcon name="X" size={13} /></> : t('workspace.selectAll')}
+                </button>
+            )}
             {!isDashboard && <div className="view-controls">
                 <div className="folder-detail-position-controls" role="group" aria-label={t('folder.detail.position')}>
                     {['bottom', 'right'].map(position => (
@@ -4968,6 +5212,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
               <input
                 type="range"
                 className="scale-slider"
+                aria-label={t('folder_item_size')}
                 min="10"
                 max={scaleMax}
                 value={itemScale}
@@ -4975,6 +5220,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
               />
                 </>}
             </div>}
+            {!isCatalogView && <ItemJump key={browseScope} files={displayedFileData} onNavigate={handleCharacterIndexNavigate} t={t} />}
           </div>
         </div>
       </div>
@@ -5896,22 +6142,27 @@ function TextInputDialog({ title, message, initialValue = '', inputId = 'folder-
 }
 
 function MovePreviewDialog({ plans, onConfirm, onClose, t }) {
+    const modal = useModalAccessibility(true, onClose);
+    const range = usePreviewRows(plans.length, 58);
   return (
     <div className="folder-dialog-backdrop" onMouseDown={onClose}>
-      <div className="file-action-dialog series-move-dialog" data-folder-modal onMouseDown={event => event.stopPropagation()}>
+      <div ref={modal} role="dialog" aria-modal="true" aria-label={t('action_group_by_series')}
+        className="file-action-dialog series-move-dialog" data-folder-modal onMouseDown={event => event.stopPropagation()}>
         <div className="dialog-titlebar">
           <span>{t('action_group_by_series')}</span>
           <button onClick={onClose}>×</button>
         </div>
         <div className="file-action-dialog-body">
           <div>{t('msg_group_proceed', [plans.length])}</div>
-          <div className="file-action-list">
-            {plans.map(plan => (
-              <div key={plan.src}>
-                <strong>{basename(plan.src)}</strong>
-                <span>→ {plan.dest}</span>
-              </div>
+          <div className="file-action-list" role="list" aria-label={t('lbl_preview_move')} {...range.viewportProps}>
+            {range.before > 0 && <i aria-hidden="true" style={{ display: 'block', height: range.before }} />}
+            {plans.slice(range.start, range.end).map((plan, index) => (
+                <div key={plan.src} data-preview-row role="listitem" aria-setsize={plans.length} aria-posinset={range.start + index + 1}>
+                    <strong title={plan.src}>{plan.src}</strong>
+                    <span title={plan.dest}>→ {plan.dest}</span>
+                </div>
             ))}
+            {range.after > 0 && <i aria-hidden="true" style={{ display: 'block', height: range.after }} />}
           </div>
         </div>
         <div className="layout-dialog-footer">
@@ -5930,11 +6181,15 @@ function LibraryMoveDialog({ sources, folderMode, libraries, initialValue, onSel
     () => createLibraryMovePlans(sources, selected, { createCurrentFolder, folderMode }),
     [createCurrentFolder, folderMode, selected, sources],
   );
+    const modal = useModalAccessibility(true, onClose);
+    const range = usePreviewRows(plans.length);
+    const excluded = sources.length - plans.length;
   const modeLabel = folderMode ? t('library_move_mode_folder') : t('library_move_mode_file');
 
   return (
     <div className="folder-dialog-backdrop" onMouseDown={onClose}>
-      <div className="file-action-dialog library-move-dialog" data-folder-modal onMouseDown={event => event.stopPropagation()}>
+      <div ref={modal} role="dialog" aria-modal="true" aria-label={t('dlg_move_lib_title')}
+        className="file-action-dialog library-move-dialog" data-folder-modal onMouseDown={event => event.stopPropagation()}>
         <div className="dialog-titlebar library-move-titlebar">
           <span className="library-move-title"><FaIcon name="folderOpen" size={13} />{t('dlg_move_lib_title')}</span>
           <button className="library-move-close" onClick={onClose} aria-label={t('btn_cancel')}><FaIcon name="xmark" size={13} /></button>
@@ -5962,7 +6217,7 @@ function LibraryMoveDialog({ sources, folderMode, libraries, initialValue, onSel
               </label>
             </div>
             <select
-              id="library-move-select"
+              id="library-move-select" data-initial-focus
               value={selected}
                 onChange={event => {
                     const targetLibrary = event.target.value;
@@ -5992,19 +6247,26 @@ function LibraryMoveDialog({ sources, folderMode, libraries, initialValue, onSel
                 <FaIcon name="list" size={12} />
                 <span>{t('lbl_preview_move')}</span>
               </strong>
-              <span className="library-move-preview-count">{t('library_move_preview_count', [plans.length])}</span>
+              <span className="library-move-preview-count" role="status">
+                  {excluded > 0 && <span className="move-excluded">{t('workspace.samePaths', [excluded])}</span>}
+                  {t('library_move_preview_count', [plans.length])}
+              </span>
             </div>
-            <div className="library-move-preview">
+            <div className="library-move-preview" role="list" aria-label={t('lbl_preview_move')} {...range.viewportProps}>
               <div className="library-move-preview-head">
                 <span>{t('col_source_path')}</span>
                 <span>{t('col_dest_path')}</span>
               </div>
-              {plans.map(plan => (
-                <div className="library-move-preview-row" key={plan.src}>
+              {plans.length === 0 && <p className="move-empty">{t('workspace.checkMoveTarget')}</p>}
+              {range.before > 0 && <div aria-hidden="true" style={{ height: range.before }} />}
+              {plans.slice(range.start, range.end).map((plan, index) => (
+                <div className="library-move-preview-row" key={plan.src} data-preview-row
+                    role="listitem" aria-setsize={plans.length} aria-posinset={range.start + index + 1}>
                   <span className="library-move-path-text" title={plan.src}>{plan.src}</span>
                   <span className="library-move-path-text" title={plan.dest}>{plan.dest}</span>
                 </div>
               ))}
+              {range.after > 0 && <div aria-hidden="true" style={{ height: range.after }} />}
             </div>
           </section>
         </div>
@@ -6115,9 +6377,8 @@ function formatBytes(bytes) {
   return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-function formatStatus(t, selectedFiles, files, selectedSizeBytes = 0) {
+function formatStatus(t, selectedFiles, files, selectedSizeBytes, folderCount) {
   const selectedSize = formatBytes(selectedSizeBytes);
-    const folderCount = files.filter(file => file.isDirectory).length;
     if (folderCount > 0) {
         return t('folder_status_entries', [selectedFiles.length, folderCount, files.length - folderCount, selectedSize]);
     }

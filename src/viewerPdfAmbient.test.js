@@ -46,7 +46,7 @@ ${constants}
 ${section('function fitScaleForViewMode(', 'function normalizeTtsSettings(')}
 ${section('function scaledPageSizeForViewMode(')}
 ${section('function viewerClassName(')}
-${section('function viewerElementsIncludingSelf(', 'function viewerInitialRenderIsPrepared(')}
+${section('function viewerImageIsPrepared(', 'function viewerInitialRenderIsPrepared(')}
 ${section('function FadingFlipBookAmbientLayer(', 'function storageKey(')}
 ${section('function PdfPageCanvas(', 'function PdfFlipBookAmbientPage(')}
 ${section('function PdfFlipBookAmbientPage(')}
@@ -106,7 +106,7 @@ const sample = canvas => [...canvas.getContext('2d').getImageData(Math.floor(can
 const samples = layer => [...layer.querySelectorAll('canvas')].map(sample).join('|');
 const originalColors = '0,255,0|0,0,255';
 const nextColors = '255,255,0|255,0,255';
-function checkAmbientPlacement() {
+function checkAmbientPlacement(firstPage = 0) {
     const ambient = document.querySelector('.viewer-flipbook-ambient-layer');
     check(ambient && ambient.parentElement.classList.contains('viewer-flipbook-scale'), 'Shared ambient must use the book coordinate frame');
     check(!ambient.closest('.viewer-flipbook-page, .stf__item, .viewer-flipbook'), 'Shared ambient must remain outside transformed leaves');
@@ -116,7 +116,10 @@ function checkAmbientPlacement() {
         check(Number(getComputedStyle(canvas).opacity) > 0, 'Shared ambient must be visible');
     }
     const internal = [...document.querySelectorAll('.viewer-flipbook-page.is-pdf .viewer-ambient-canvas')];
-    check(internal.length === 5, 'All PDF leaves must have rendered source canvases');
+    const pageIds = internal.map(canvas => Number(canvas.closest('[data-pdf-page-index]').dataset.pdfPageIndex));
+    const expected = [0, 1, 2, 3, 4].slice(firstPage);
+    check(pageIds.join() === expected.join(), 'Unexpected mounted PDF sources: ' + pageIds + ' instead of ' + expected);
+    check(internal.every(canvas => canvas.width > 0 && canvas.height > 0), 'Every retained leaf must have a rendered source');
     check(internal.every(canvas => getComputedStyle(canvas).opacity === '0'), 'Leaf-local glow would be clipped into a dark seam');
 }
 window.testDone = (async () => {
@@ -132,11 +135,12 @@ window.testDone = (async () => {
     renderBook(3);
     await until(() => layers().length === 2 && layers().some(layer => samples(layer) === nextColors), 'Next spread must mount beside the outgoing background');
     check(layers().some(layer => samples(layer) === originalColors), 'Outgoing background must remain mounted during the turn');
-    checkAmbientPlacement();
+    checkAmbientPlacement(1);
+    check(registrations.some(entry => entry.index === 0 && entry.source === null), 'An offscreen PDF source must be released');
     await until(() => layers().length === 2 && layers().some(layer => layer.classList.contains('is-visible') && samples(layer) === nextColors), 'Next background must become visible before outgoing cleanup');
     await until(() => layers().length === 1 && samples(layers()[0]) === nextColors && pageChanges.includes(3), 'Page turn must finish on the target spread and release the previous background');
     check(renders.length === 5, 'Page turn and ambient copies must not rerender the PDF: ' + renders);
-    checkAmbientPlacement();
+    checkAmbientPlacement(1);
     renderBook(3, { immersive: false });
     await until(() => layers().length === 0, 'Solid background must release the shared ambient layer');
     renderBook(3);
@@ -158,7 +162,9 @@ window.testDone = (async () => {
     return { renderCount: renders.length, sourceCount: registered.length, initialColors: originalColors, finalColors: nextColors };
 })();
 `;
-        await build({ stdin: { contents: renderer, loader: 'jsx', resolveDir: process.cwd() }, bundle: true, outfile: path.join(directory, 'renderer.js'), logLevel: 'silent' });
+        await build({ stdin: { contents: renderer, loader: 'jsx', resolveDir: process.cwd() }, bundle: true,
+            define: { 'import.meta.url': JSON.stringify(new URL('./bundledFonts.js', import.meta.url).href) },
+            outfile: path.join(directory, 'renderer.js'), logLevel: 'silent' });
         await fs.copyFile(new URL('./styles/viewer.css', import.meta.url), path.join(directory, 'viewer.css'));
         await fs.writeFile(path.join(directory, 'index.html'), '<link rel="stylesheet" href="viewer.css"><style>body { margin: 0; } #root { width: 960px; height: 720px; }</style><div id="root"></div><script src="renderer.js"></script>');
         await fs.writeFile(path.join(directory, 'main.cjs'), `
@@ -167,9 +173,13 @@ app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
     const window = new BrowserWindow({ show: false, width: 1000, height: 760, webPreferences: { backgroundThrottling: false } });
+    window.webContents.on('console-message', (_event, level, message) => {
+        if (level >= 3) process.stderr.write(String(message) + '\\n');
+    });
     try {
         await window.loadFile(${JSON.stringify(path.join(directory, 'index.html'))});
         const result = await window.webContents.executeJavaScript('window.testDone');
+        if (!result) throw new Error('The renderer did not produce a result');
         process.stdout.write('PDF_AMBIENT_RESULT=' + JSON.stringify(result) + '\\n');
         app.exit(0);
     } catch (error) {
@@ -196,6 +206,6 @@ app.whenReady().then(async () => {
         assert.equal(JSON.parse(payload).renderCount, 10);
         t.diagnostic(payload);
     } finally {
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
     }
 });

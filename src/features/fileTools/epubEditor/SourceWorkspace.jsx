@@ -6,7 +6,7 @@ import { editorText as l } from './labels';
 import { chapterXhtml } from '../../../../electron/epubEditor/model';
 import { inspectCss } from '../../../../electron/epubEditor/css';
 
-export default function SourceWorkspace({ codeStates, project, chapter, tab, setTab, update, onPreview, onViewerPreview, busy }) {
+export default function SourceWorkspace({ compare, setCompare, codeStates, project, chapter, tab, setTab, update, onPreview, onViewerPreview, busy }) {
     const code = useRef(null);
     const [presets, setPresets] = useState(null);
     const [applied, setApplied] = useState(false);
@@ -15,6 +15,9 @@ export default function SourceWorkspace({ codeStates, project, chapter, tab, set
     return <div className="ee-source">
         <div className="ee-source-tabs" role="tablist" aria-label={l('source')}>
             {['source', 'commonCss', 'chapterCss'].map(key => <button className="ee-button" key={key} role="tab" aria-selected={tab === key} onClick={() => { setApplied(false); setTab(key); }}><EditorIcon command={key} />{l(key)}</button>)}
+            <button type="button" className="ee-button" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                {l(compare ? 'sourceOnly' : 'sourceCompare')}
+            </button>
             <button className="ee-button" onClick={onPreview}><EditorIcon command="preview" />{l('preview')}</button>
             <button className="ee-button" disabled={busy} title={l('viewerPreviewHint')} onClick={onViewerPreview}><EditorIcon command="previewViewer" />{l('previewViewer')}</button>
         </div>

@@ -14,7 +14,15 @@ export function restoreFolderNavigationViewport({
     const previousScrollBehavior = container.style.scrollBehavior;
     container.style.scrollBehavior = 'auto';
 
+    // A wheel or scrollbar move between layout frames supersedes the pending restore.
+    let previous;
+    const position = () => ({ scrollTop: container.scrollTop, scrollLeft: container.scrollLeft });
     const applyPosition = () => {
+        if (previous && (container.scrollTop !== previous.scrollTop || container.scrollLeft !== previous.scrollLeft)
+            && container.scrollHeight === previous.height && container.scrollWidth === previous.width) {
+            onScrollPositionChange?.(position());
+            return false;
+        }
         container.scrollTop = Math.max(0, Number(request.scrollTop) || 0);
         container.scrollLeft = Math.max(0, Number(request.scrollLeft) || 0);
         if (request.revealPath) {
@@ -41,18 +49,23 @@ export function restoreFolderNavigationViewport({
                 }
             }
         }
-        onScrollPositionChange?.({ scrollTop: container.scrollTop, scrollLeft: container.scrollLeft });
+        previous = { ...position(), height: container.scrollHeight, width: container.scrollWidth };
+        onScrollPositionChange?.(position());
+        return true;
     };
 
+    const finish = () => {
+        container.style.scrollBehavior = previousScrollBehavior;
+        onComplete?.(request.id);
+    };
     applyPosition();
     frame = scheduleFrame(() => {
         if (cancelled) return;
-        applyPosition();
+        if (!applyPosition()) return finish();
         frame = scheduleFrame(() => {
             if (cancelled) return;
             applyPosition();
-            container.style.scrollBehavior = previousScrollBehavior;
-            onComplete?.(request.id);
+            finish();
         });
     });
 

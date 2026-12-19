@@ -8,18 +8,22 @@ export function useReadiveStatus(isActive = true) {
     const [status, setStatus] = useState({ running: false, devices: [], jobs: [], interfaces: [] });
     const [error, setError] = useState(false);
     const [statusLoaded, setStatusLoaded] = useState(false);
+    const version = useRef(0);
     const refresh = useCallback(async () => {
+        const current = ++version.current;
         try {
             const result = await window.electronAPI?.getReadiveStatus?.();
             if (!result) throw new Error('readive-unavailable');
-            setStatus(result);
-            setError(false);
+            if (current === version.current) {
+                setStatus(result);
+                setError(false);
+            }
             return result;
         } catch (error) {
-            setError(true);
+            if (current === version.current) setError(true);
             throw error;
         } finally {
-            setStatusLoaded(true);
+            if (current === version.current) setStatusLoaded(true);
         }
     }, []);
     useEffect(() => {
@@ -30,47 +34,39 @@ export function useReadiveStatus(isActive = true) {
         let active = true;
         let timer;
         const poll = async () => {
-            try {
-                const result = await window.electronAPI?.getReadiveStatus?.();
-                if (active) {
-                    if (!result) throw new Error('readive-unavailable');
-                    setStatus(result);
-                    setError(false);
-                }
-            } catch {
-                if (active) setError(true);
-            } finally {
-                if (active) {
-                    setStatusLoaded(true);
-                    timer = window.setTimeout(poll, 2000);
-                }
-            }
+            await refresh().catch(() => {});
+            if (active) timer = window.setTimeout(poll, 2000);
         };
         poll();
         return () => {
             active = false;
+            version.current++;
             window.clearTimeout(timer);
         };
-    }, [isActive]);
+    }, [isActive, refresh]);
     return { status, refresh, statusError: error, statusLoaded };
 }
 
-export function ReadiveJobs({ jobs = [], devices = [], t, onCancel, busy = false }) {
+export function ReadiveJobs({ jobs = [], devices = [], t, onCancel, busy = false, showDestination = false }) {
     if (!jobs.length) return null;
     return (
         <div className="readive-jobs">
             <h3>{t('readive.jobs')}</h3>
             {jobs.map(job => {
-                const total = job.summary?.files || 0;
-                const received = job.receivedEntryIds?.length || 0;
+                const total = job.summary?.files ?? job.fileCount ?? 0;
+                const received = job.receivedEntryIds?.length ?? job.completedFileIds?.length ?? 0;
                 const terminal = ['completed', 'cancelled', 'failed'].includes(job.status);
                 return (
-                    <div className="readive-job" key={job.id}>
+                    <div className="readive-job" data-status={job.status} key={job.id}>
                         <div>
                             <strong>{devices.find(device => device.id === job.deviceId)?.name || t('readive.device')}</strong>
                             <span> · {t(job.status === 'failed' ? 'readive.job_failed' : `readive.status_${job.status}`)}</span>
-                            {job.origin === 'mobile-browse' && <div>{t('readive.mobile_requested')}</div>}
-                            <div>{t('readive.progress', { received, total })} · {formatReadiveBytes(job.summary?.bytes)}</div>
+                            <div className="readive-job-origin">
+                                {t(job.origin === 'mobile-browse' ? 'readive.mobile_requested' : 'workspace.readivePush')}
+                                {showDestination && job.destination?.name && <> · {job.destination.name}</>}
+                            </div>
+                            {job.title && <div className="readive-job-title" title={job.title}>{job.title}</div>}
+                            <div>{t('readive.progress', { received, total })} · {formatReadiveBytes(job.summary?.bytes ?? job.totalBytes)}</div>
                             {Boolean(job.failedEntryIds?.length) && <div role="alert">{t('readive.failed_count', { count: job.failedEntryIds.length })}</div>}
                         </div>
                         {!terminal && <button type="button" disabled={busy} onClick={() => onCancel(job.id)}>{t('btn_cancel')}</button>}
@@ -102,7 +98,13 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
     const portNumber = Number(selectedPort);
     const validPort = /^\d+$/.test(selectedPort) && portNumber >= 1024 && portNumber <= 65535;
     const fieldsDisabled = busy || status.running || !statusLoaded || statusError;
-    const pairing = status.running && !statusError ? status.pairing : null;
+    const pairing = statusLoaded && status.running && !statusError ? status.pairing : null;
+    const known = statusLoaded && !statusError;
+    const libraries = known ? status.libraries?.filter(library => library.shared !== false) ?? [] : [];
+
+    useEffect(() => {
+        if (!isActive || !status.devices?.some(device => device.id === revokeId)) setRevokeId('');
+    }, [isActive, status.devices, revokeId]);
 
     const stopAttention = useCallback(() => {
         attentionCancelRef.current?.();
@@ -188,9 +190,14 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
 
     return (
         <section ref={panelRef} className={sharing ? `sharing-groupbox readive-sharing-panel${attentionVisible ? ' is-connection-attention' : ''}` : 'readive-panel'} aria-labelledby="readive-connection-title">
-            <h2 id="readive-connection-title" className={sharing ? 'sharing-groupbox-title' : undefined}>{t('readive.title')}</h2>
+            <h2 id="readive-connection-title" className={sharing ? 'sharing-groupbox-title' : undefined}>
+                {t(sharing ? 'readive.interface' : 'readive.title')}
+                {sharing && known && <span className={`sharing-state${status.running ? ' is-running' : ''}`}>
+                    {t(status.running ? 'workspace.sharingRunning' : 'workspace.sharingStopped')}
+                </span>}
+            </h2>
             <div className={sharing ? 'sharing-groupbox-content' : undefined}>
-                <p className={`readive-connection-description${sharing ? ' sharing-desc' : ''}`}>{t('readive.description')}</p>
+                {!sharing && <p className="readive-connection-description">{t('readive.description')}</p>}
                 <p className={sharing ? 'sharing-desc' : undefined}>{t('reading_lists.shared_hint')}</p>
                 <div className="readive-connection-toolbar">
                     <label className="readive-network-field" htmlFor="readive-interface">
@@ -251,12 +258,22 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
                     </div>
                     <div className="readive-devices">
                         <h3 className={sharing ? 'sharing-label' : undefined}>{t('readive.devices')}</h3>
-                        {!status.devices?.length && <p className={sharing ? 'sharing-desc' : undefined}>{t('readive.no_devices')}</p>}
-                        {status.devices?.map(device => (
+                        {known && !status.devices?.length && <p className={sharing ? 'sharing-desc' : undefined}>{t('readive.no_devices')}</p>}
+                        {known && status.devices?.map(device => (
                             <div className="readive-device" key={device.id}>
-                                <span className="readive-device-name"><FaIcon name="link" />{device.name}</span>
+                                <span className="readive-device-name">
+                                    <FaIcon name="link" />
+                                    <span>
+                                        {device.name}
+                                        {Number.isFinite(Date.parse(device.lastSeenAt)) && (
+                                            <small>{t('workspace.readiveLastSeen', [new Date(device.lastSeenAt).toLocaleString()])}</small>
+                                        )}
+                                    </span>
+                                </span>
                                 {revokeId === device.id ? <>
-                                    <span className="readive-device-confirm">{t('readive.revoke_confirm')}</span>
+                                    <span className="readive-device-confirm">
+                                        {t('readive.revoke_confirm')} {t('workspace.readiveDevicesWarning')}
+                                    </span>
                                     <button type="button" className={sharing ? 'sharing-btn-copy' : undefined} disabled={busy} onClick={() => run(async () => {
                                         await window.electronAPI.revokeReadiveDevice({ deviceId: device.id });
                                         setRevokeId('');
@@ -266,7 +283,27 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
                             </div>
                         ))}
                     </div>
+                    {sharing && known && (
+                        <section className="readive-libraries">
+                            <h3>{t('readive.shared_libraries')} <small>{libraries.length.toLocaleString()}</small></h3>
+                            <p className="sharing-desc">{t(libraries.length ? 'readive.shared_libraries_description' : 'readive.no_libraries')}</p>
+                            {libraries.length > 0 && (
+                                <ul>
+                                    {libraries.map(library => (
+                                        <li key={library.id} title={library.path}>
+                                            <FaIcon name="folderOpen" />
+                                            <span>{library.name}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    )}
                 </div>
+                {sharing && known && status.jobs?.length > 0 && (
+                    <ReadiveJobs jobs={status.jobs} devices={status.devices} t={t} busy={busy} showDestination
+                        onCancel={jobId => run(() => window.electronAPI.cancelReadiveTransfer({ jobId }))} />
+                )}
                 {(error || statusError) && <p className="readive-error" role="alert">{error || t('readive.status_failed')}</p>}
             </div>
         </section>

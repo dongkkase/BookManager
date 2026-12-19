@@ -8,6 +8,7 @@ import {
     mergeSettingsDraft,
   safeThreadLimit,
     settingsConfigsEqual,
+    settingsEffects,
   syncLibraryConfig,
 } from '../settingsPolicy';
 import {
@@ -205,7 +206,15 @@ function uniqueSystemFonts(fonts = [], currentFont = '', bundledOptions = []) {
   return result.sort((a, b) => a.localeCompare(b));
 }
 
-function supertonicInstallPercent(progress = {}) {
+const modelPhases = {
+    download: 'modelDownload',
+    'verify-archive': 'modelVerify',
+    extract: 'modelExtract',
+    'verify-files': 'modelFiles',
+};
+
+function supertonicInstallPercent(progress) {
+    if (!progress) return 0;
   const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
   if (progress.phase === 'complete') return 100;
   if (progress.phase === 'verify-files') return Math.min(99, 80 + Math.round(percent * 0.19));
@@ -265,7 +274,9 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
   const [showSecrets, setShowSecrets] = React.useState({});
   const [maintenanceMessage, setMaintenanceMessage] = React.useState('');
   const [maintenanceBusy, setMaintenanceBusy] = React.useState('');
-  const [supertonicStatus, setSupertonicStatus] = React.useState({ installed: false, modelDir: '', archiveSize: 0 });
+    const maintenancePending = React.useRef(false);
+    const [modelQuery, refreshModel] = React.useReducer(value => value + 1, 0);
+    const [supertonicStatus, setSupertonicStatus] = React.useState({ checking: true });
   const [supertonicProgress, setSupertonicProgress] = React.useState(null);
   const [selectedDupFolder, setSelectedDupFolder] = React.useState('');
   const [soundOptions, setSoundOptions] = React.useState(['Default.wav']);
@@ -397,7 +408,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
         };
         updateEditorSpace();
         const observer = new ResizeObserver(updateEditorSpace);
-        observer.observe(editor);
+        observer.observe(editor, { box: 'border-box' });
         return () => {
             observer.disconnect();
             body.style.removeProperty('--settings-library-editor-space');
@@ -440,27 +451,36 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     };
   }, [isOpen]);
 
-  React.useEffect(() => {
-    if (!isOpen) return undefined;
-    let cancelled = false;
-    setSupertonicProgress(null);
-    window.electronAPI?.getSupertonicModelStatus?.()
-      .then(status => {
-        if (!cancelled && status) setSupertonicStatus(status);
-      })
-      .catch(() => {});
-    const removeProgressListener = window.electronAPI?.onSupertonicModelProgress?.(progress => {
-      if (!cancelled) setSupertonicProgress(progress);
-    });
-    const removeStatusListener = window.electronAPI?.onSupertonicModelStatus?.(status => {
-      if (!cancelled && status) setSupertonicStatus(status);
-    });
-    return () => {
-      cancelled = true;
-      removeProgressListener?.();
-      removeStatusListener?.();
-    };
-  }, [isOpen]);
+    React.useEffect(() => {
+        if (!isOpen) return undefined;
+        const api = window.electronAPI;
+        let cancelled = false;
+        let hasUpdate = false;
+        const receive = status => {
+            if (cancelled) return;
+            hasUpdate = true;
+            setSupertonicStatus(status || { unknown: true });
+            setSupertonicProgress(status?.progress || null);
+        };
+        const unsubscribe = api?.onSupertonicModelProgress?.(progress => {
+            if (cancelled || !progress) return;
+            hasUpdate = true;
+            setSupertonicStatus(current => ({ ...current, checking: false, unknown: false }));
+            setSupertonicProgress(progress);
+        });
+        const unsubscribeStatus = api?.onSupertonicModelStatus?.(receive);
+        setSupertonicStatus({ checking: true });
+        setSupertonicProgress(null);
+        Promise.resolve().then(() => api?.getSupertonicModelStatus?.()).then(
+            result => { if (!hasUpdate) receive(result); },
+            () => { if (!hasUpdate) receive(null); },
+        );
+        return () => {
+            cancelled = true;
+            unsubscribe?.();
+            unsubscribeStatus?.();
+        };
+    }, [isOpen, modelQuery]);
 
   React.useEffect(() => {
     if (!isOpen) return undefined;
@@ -566,6 +586,19 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     return value && value !== key ? value : fallback;
   };
 
+    const effects = hasChanges ? settingsEffects(appliedConfig, localConfig) : {};
+    const impacts = [
+        effects.resetTaskTabs && t('workspace.applyReset'),
+        effects.librariesChanged && t(localConfig.dup_check_folders?.length ? 'workspace.applyIndex' : 'workspace.applyFolder'),
+        effects.restartRecommended && t('workspace.applyRestart'),
+    ].filter(Boolean);
+    const installing = !supertonicStatus.installed && Boolean(
+        maintenanceBusy === 'supertonic-model' || supertonicProgress,
+    );
+    const progressPercent = supertonicInstallPercent(supertonicProgress);
+    const phaseLabel = supertonicProgress?.phase === 'complete'
+        ? t('tts_supertonic_complete')
+        : t(`workspace.${modelPhases[supertonicProgress?.phase] || 'modelDownload'}`);
     const selectedTab = SETTINGS_TABS.find(tab => tab.id === activeTab) || SETTINGS_TABS[0];
     const selectedApiSection = API_SETTINGS_SECTIONS.find(section => section.id === activeApiSection) || API_SETTINGS_SECTIONS[0];
     const tabTitle = tab => label(`settings.${tab.key}.title`, t(tab.fallbackKey || 'tab_basic'));
@@ -995,6 +1028,18 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     )));
   };
 
+    const runMaintenance = async action => {
+        if (maintenancePending.current || maintenanceBusy) return;
+        maintenancePending.current = true;
+        try {
+            await action();
+        } catch (error) {
+            setMaintenanceMessage(error?.message || t('msg_failed'));
+        } finally {
+            maintenancePending.current = false;
+        }
+    };
+
   const handleClearDupCache = async () => {
     const response = await window.electronAPI?.showMessage?.({
       type: 'question',
@@ -1009,8 +1054,9 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     setMaintenanceMessage('');
     try {
       const result = await window.electronAPI?.clearDupCache?.();
+        if (!result || result.success === false) throw new Error(result?.error || t('workspace.cacheIncomplete'));
       const message = `${label('folder_clear_cache_done', '중복 매칭 캐시가 초기화되었습니다.')} (${result?.changes || 0})`;
-      setMaintenanceMessage(message);
+      if (!showToast) setMaintenanceMessage(message);
       showToast?.({
         key: 'folder_clear_cache_done',
         suffix: ` (${result?.changes || 0})`,
@@ -1037,7 +1083,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
       }
       if (result?.success === false) throw new Error(result.message || t('msg_failed'));
       const message = `${label('setting_update_index_msg', '대상 폴더의 변경사항을 확인하고 인덱스를 최신 상태로 갱신했습니다.')} (${result?.total || 0})`;
-      setMaintenanceMessage(message);
+      if (!showToast) setMaintenanceMessage(message);
       showToast?.({
         key: 'setting_update_index_msg',
         suffix: ` (${result?.total || 0})`,
@@ -1062,9 +1108,10 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     setMaintenanceBusy('api-cache');
     setMaintenanceMessage('');
     try {
-      await window.electronAPI?.clearApiCache?.();
+        const result = await window.electronAPI?.clearApiCache?.();
+        if (!result || result.success === false) throw new Error(result?.error || t('workspace.cacheIncomplete'));
       const message = label('msg_cache_cleared', '검색 캐시 및 표지 이미지가 모두 초기화되었습니다.');
-      setMaintenanceMessage(message);
+      if (!showToast) setMaintenanceMessage(message);
       showToast?.({ key: 'msg_cache_cleared' });
     } catch (error) {
       setMaintenanceMessage(label('meta_cache_clear_failed_detail', 'API 캐시 초기화 실패: {msg}').replace('{msg}', error.message));
@@ -1074,6 +1121,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
   };
 
   const handleInstallSupertonic = async () => {
+    if (installing || supertonicStatus.installed || supertonicStatus.checking || supertonicStatus.unknown) return;
     const archiveSizeMb = Math.round((supertonicStatus.archiveSize || 371138757) / (1024 * 1024));
     const response = await window.electronAPI?.showMessage?.({
       type: 'question',
@@ -1097,9 +1145,11 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
       setSupertonicStatus(result);
       setSupertonicProgress({ phase: 'complete', percent: 100 });
       const message = label('tts_supertonic_complete', 'Supertonic 3 모델 설치가 완료되었습니다.');
-      setMaintenanceMessage(message);
+      if (!showToast) setMaintenanceMessage(message);
       showToast?.({ key: 'tts_supertonic_complete' });
     } catch (error) {
+        setSupertonicProgress(null);
+        refreshModel();
       setMaintenanceMessage(
         label('tts_supertonic_failed', 'Supertonic 3 모델 설치 실패: {msg}').replace('{msg}', error.message),
       );
@@ -1232,7 +1282,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
     );
 
   return (
-    <div className="modal-overlay" onClick={handleCancel}>
+    <div className="modal-overlay settings-layer" onClick={handleCancel}>
       <div
         ref={dialogRef}
         className="modal-content settings-modal-content"
@@ -1255,7 +1305,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                 <span id="settings-modal-title" className="modal-title">{t('settings_title')}</span>
                 <p className="settings-subtitle">{t('settings.subtitle')}</p>
             </div>
-            <button className="modal-close" aria-label={t('btn_close')} onClick={handleCancel} disabled={isApplying}>×</button>
+            <button className="modal-close" aria-label={t('btn_close')} onClick={handleCancel} disabled={isApplying}><FaIcon name="xmark" /></button>
         </div>
 
         <div className="settings-workspace" inert={showApiManual || (librarySetupActive && isApplying) ? '' : undefined}>
@@ -1298,6 +1348,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                 tabIndex={0}
             >
                 <div className="settings-page-header">
+                    <FaIcon name={selectedTab.icon} size={21} className="settings-page-symbol" />
                     <h2>{activeTab === 'api' ? t(selectedApiSection.labelKey) : tabTitle(selectedTab)}</h2>
                     {activeTab !== 'api' && <p>{t(`settings.${selectedTab.key}.description`)}</p>}
                 </div>
@@ -1703,13 +1754,13 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                     </p>
               <div className="settings-maintenance-actions">
                 <span>{label('setting_update_index_msg', '등록된 대상 폴더의 변경사항을 확인하여 인덱스를 최신화합니다.')}</span>
-                <button className="settings-action-btn" onClick={handleUpdateIndex} disabled={Boolean(maintenanceBusy)}>
+                <button className="settings-action-btn" onClick={() => runMaintenance(handleUpdateIndex)} disabled={Boolean(maintenanceBusy)}>
                   {maintenanceBusy === 'index' ? label('setting_update_index_busy', '갱신 중...') : label('setting_update_index', '인덱스 색인 갱신')}
                 </button>
               </div>
               <div className="settings-maintenance-actions">
                 <span>{label('folder_clear_cache_desc', '저장된 중복 파일 매칭 결과 캐시를 초기화합니다.')}</span>
-                <button className="settings-action-btn settings-danger-btn" onClick={handleClearDupCache} disabled={Boolean(maintenanceBusy)}>
+                <button className="settings-action-btn settings-danger-btn" onClick={() => runMaintenance(handleClearDupCache)} disabled={Boolean(maintenanceBusy)}>
                   <FaIcon name="trash" />{label('folder_clear_cache', '중복 매칭 캐시 초기화')}
                 </button>
               </div>
@@ -1888,7 +1939,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                   <span>{t('settings.immediate_note')}</span>
               </p>
               <div className="settings-maintenance-actions">
-                <button className="settings-action-btn settings-danger-btn" onClick={handleClearApiCache} disabled={Boolean(maintenanceBusy)}>
+                <button className="settings-action-btn settings-danger-btn" onClick={() => runMaintenance(handleClearApiCache)} disabled={Boolean(maintenanceBusy)}>
                   <FaIcon name="trash" />
                   {maintenanceBusy === 'api-cache' ? label('cache_clearing', '초기화 중...') : label('btn_clear_cache', '검색 캐시 비우기')}
                 </button>
@@ -1909,20 +1960,33 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                         </p>
                     )}
               <p className="settings-help">{label('tts_supertonic_desc', '낭독할 텍스트를 외부로 보내지 않고 기기에서 음성을 생성합니다. 최초 모델 설치에는 인터넷 연결이 필요합니다.')}</p>
-              <div className="settings-maintenance-actions">
-                {!supertonicStatus.installed && (
-                  <button className="settings-action-btn settings-blue-btn" onClick={handleInstallSupertonic} disabled={Boolean(maintenanceBusy)}>
-                    {maintenanceBusy === 'supertonic-model'
-                      ? `${label('tts_supertonic_installing', '설치 중...')} ${supertonicInstallPercent(supertonicProgress)}%`
-                      : label('tts_supertonic_download', '모델 다운로드 및 설치')}
-                  </button>
-                )}
-                <span>
-                  {supertonicStatus.installed
-                    ? label('tts_supertonic_installed', '설치됨')
-                    : label('tts_supertonic_not_installed', '설치되지 않음')}
-                </span>
-              </div>
+                <div className="settings-maintenance-actions">
+                    {supertonicStatus.checking ? (
+                        <span role="status">{t('workspace.modelCheck')}</span>
+                    ) : supertonicStatus.unknown ? (
+                        <>
+                            <span role="alert">{t('workspace.modelUnknown')}</span>
+                            <button className="settings-action-btn" onClick={refreshModel}>{t('workspace.sharingRetry')}</button>
+                        </>
+                    ) : installing ? (
+                        <div className="settings-model-install">
+                            <label htmlFor="model-install-progress">{phaseLabel}</label>
+                            <strong>{progressPercent}%</strong>
+                            <progress id="model-install-progress" max="100" value={progressPercent} />
+                        </div>
+                    ) : supertonicStatus.installed ? (
+                        <span role="status" className="settings-model-ready">
+                            {label('tts_supertonic_installed', '설치됨')}
+                        </span>
+                    ) : (
+                        <>
+                            <button className="settings-action-btn settings-blue-btn" onClick={() => runMaintenance(handleInstallSupertonic)} disabled={Boolean(maintenanceBusy)}>
+                                {label('tts_supertonic_download', '모델 다운로드 및 설치')}
+                            </button>
+                            <span>{label('tts_supertonic_not_installed', '설치되지 않음')}</span>
+                        </>
+                    )}
+                </div>
               {supertonicStatus.installed && supertonicStatus.modelDir && (
                 <p className="settings-help">{supertonicStatus.modelDir}</p>
               )}
@@ -2009,7 +2073,13 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
         )}
 
         <div className="modal-footer settings-footer" inert={showApiManual ? '' : undefined}>
-            <p className="settings-save-note">{t(librarySetupActive ? 'dashboard.setup_settings_save_note' : 'settings.save_note')}</p>
+            <div className="settings-save-info" aria-live="polite">
+                {impacts.length && !librarySetupActive ? (
+                    <p className="settings-save-impact">{impacts.join(' ')}</p>
+                ) : (
+                    <p className="settings-save-note">{t(librarySetupActive ? 'dashboard.setup_settings_save_note' : 'settings.save_note')}</p>
+                )}
+            </div>
             <div className="settings-footer-actions">
                 <button className="btn btn-secondary" onClick={handleCancel} disabled={isApplying}>{t('btn_cancel')}</button>
                 <button className="btn btn-primary" onClick={handleApply} disabled={!hasChanges || isApplying || Boolean(fileAssociationBusy) || (librarySetupActive && libraryEntries.length === 0)} aria-busy={isApplying}>{t(librarySetupActive ? 'dashboard.setup_settings_start' : 'settings.apply')}</button>

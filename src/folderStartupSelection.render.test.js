@@ -134,7 +134,7 @@ window.runStartupSelectionTests = async () => {
         const expected = rows().slice(0, 3).map(row => row.dataset.filePath);
         await input({ kind: 'drag', x, y: Math.round(first.top + 3),
             endX: Math.round(first.left + 20), endY: Math.round(third.bottom - 3) });
-        await until(() => JSON.stringify(selectedPaths()) === JSON.stringify(expected), 'Rubber selection lost files or folders');
+        await until(() => JSON.stringify(selectedPaths()) === JSON.stringify(expected), 'Rubber selection lost files or folders' + ' (count ' + count + ', expected ' + expected.join(', ') + ')');
 
         scroller().scrollTop = scroller().scrollHeight;
         await until(() => rows().some(row => row.dataset.filePath === entries.at(-1).path), 'Last row is unreachable');
@@ -249,6 +249,6 @@ app.whenReady().then(async () => {
         for (const result of results) t.diagnostic(JSON.stringify(result));
     } finally {
         await server?.close();
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 120 });
     }
 });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { ConfigManager } from './configManager.js';
+import { appAppearance } from '../src/appAppearance.js';
 import { revokeConfigTelemetryConsent, saveConfigWithTelemetryConsent } from './observabilityConsent.js';
 import { createTelemetry } from './telemetry.js';
 
@@ -28,6 +29,7 @@ function setup(t, overrides = {}) {
     const languageChanges = [];
     let handler;
     const context = {
+        appAppearance,
         configManager: manager,
         revokeConfigTelemetryConsent: (value, next) => revokeConfigTelemetryConsent(value, next, overrides.applyConsent || (() => {})),
         saveConfigWithTelemetryConsent: (value, next) => saveConfigWithTelemetryConsent(value, next, overrides.applyConsent || (() => {})),
@@ -277,4 +279,24 @@ test('post-save library maintenance failures retain their identity and stage wit
     assert.equal(fixture.reports.length, 1);
     assert.equal(fixture.reports[0].error.code, 'EIO');
     assert.equal(fixture.reports[0].error.telemetryStage, 'config-maintenance');
+});
+
+test('설정 적용 알림은 사용 가능한 색상과 낭독 키 유무만 뷰어에 전달한다', async t => {
+    const fixture = setup(t);
+    await fixture.save({
+        app_color_mode: 'dark',
+        app_accent: 'mint',
+        api_keys: { tts_openai_key: 'sample-key-never-send-to-viewer' },
+    });
+    const [channel, message] = fixture.notifications.at(-1);
+    assert.equal(channel, 'viewer:config-change');
+    assert.equal(message.app_color_mode, 'dark');
+    assert.equal(message.app_accent, 'mint');
+    assert.equal(message.hasTtsOpenAiKey, true);
+    assert.doesNotMatch(JSON.stringify(message), /sample-key|api_keys/);
+    await fixture.save({ app_color_mode: 'unknown', app_accent: '__proto__' });
+    const last = fixture.notifications.at(-1)[1];
+    assert.equal(last.app_color_mode, 'light');
+    assert.equal(last.app_accent, 'blue');
+    assert.equal(fixture.reports.length, 0);
 });

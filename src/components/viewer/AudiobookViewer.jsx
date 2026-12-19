@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AudioTrackList } from './AudioTrackList';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
+import loadingCat from '../../images/rainbow cat remix.gif';
 import { FaIcon } from '../FaIcon';
 import { CoverArtwork } from '../CoverArtwork';
 import { mergeReadiveResumeState } from '../../readiveViewerResume';
@@ -26,6 +29,8 @@ const AUDIOBOOK_TEXT = {
         unmute: '음소거 해제',
         volume: '음량',
         playlist: '재생목록',
+        speed: '재생 속도',
+        queueError: '재생목록을 불러오지 못했습니다.',
         bookmarks: '북마크',
         settings: '재생 설정',
         info: '파일 정보',
@@ -80,6 +85,8 @@ const AUDIOBOOK_TEXT = {
         unmute: 'Unmute',
         volume: 'Volume',
         playlist: 'Playlist',
+        speed: 'Playback speed',
+        queueError: 'Could not load the playlist.',
         bookmarks: 'Bookmarks',
         settings: 'Playback settings',
         info: 'File information',
@@ -134,6 +141,8 @@ const AUDIOBOOK_TEXT = {
         unmute: 'ミュート解除',
         volume: '音量',
         playlist: 'プレイリスト',
+        speed: '再生速度',
+        queueError: 'プレイリストを読み込めませんでした。',
         bookmarks: 'ブックマーク',
         settings: '再生設定',
         info: 'ファイル情報',
@@ -270,7 +279,7 @@ function clamp(value, minimum, maximum) {
     return Math.min(maximum, Math.max(minimum, Number(value) || 0));
 }
 
-function ToolbarButton({ title, active = false, disabled = false, icon, onClick }) {
+function ToolbarButton({ title, label, active = false, disabled = false, icon, onClick }) {
     return (
         <button
             type="button"
@@ -282,6 +291,7 @@ function ToolbarButton({ title, active = false, disabled = false, icon, onClick 
             onClick={onClick}
         >
             <FaIcon name={icon} size={16} />
+            {label && <span>{label}</span>}
         </button>
     );
 }
@@ -298,6 +308,9 @@ function AudiobookViewer({
     onOpenQueueItem,
 }) {
     const audioRef = useRef(null);
+    const panelRef = useRef(null);
+    const reducedMotion = useReducedMotion();
+    const [queueStatus, setQueueStatus] = useState('loading');
     const restoreTimeRef = useRef(0);
     const restoreDurationRef = useRef(0);
     const autoplayNextRef = useRef(false);
@@ -328,6 +341,8 @@ function AudiobookViewer({
     const [sleepRemaining, setSleepRemaining] = useState(0);
 
     const t = useCallback((key, values) => textFor(language, key, values), [language]);
+    const loadErrorRef = useRef('');
+    loadErrorRef.current = t('loadError');
     const activeAudioData = audioData?._sessionId === session?.id ? audioData : null;
     const flushReadingActivity = useReadingActivity({
         session,
@@ -390,6 +405,8 @@ function AudiobookViewer({
     useEffect(() => {
         let active = true;
         setLoading(true);
+        setScrubbing(false);
+        setQueueStatus('loading');
         setError('');
         setAudioData(null);
         setQueue({ currentIndex: -1, items: [] });
@@ -412,23 +429,29 @@ function AudiobookViewer({
             timeSeconds: Math.max(0, Number(bookmark.timeSeconds ?? bookmark.time) || 0),
         })) : []);
 
+        // Folder enumeration should not delay or prevent playback of the current file.
+        Promise.resolve().then(() => window.viewerAPI.listAudioQueue(session.id))
+            .then(next => {
+                if (!active) return;
+                if (Array.isArray(next?.items)) setQueue(next);
+                setQueueStatus(Array.isArray(next?.items) ? 'ready' : 'error');
+            })
+            .catch(() => {
+                if (active) setQueueStatus('error');
+            });
         Promise.all([
             window.viewerAPI.getAudioData(session.id),
-            window.viewerAPI.listAudioQueue(session.id),
             Promise.resolve(window.viewerAPI.getReadiveReadingState?.(session.id)).catch(() => null),
         ])
-            .then(([nextAudioData, nextQueue, remoteState]) => {
+            .then(([nextAudioData, remoteState]) => {
                 if (!active) return;
                 const resumed = mergeReadiveResumeState(stored, remoteState);
                 restoreTimeRef.current = Math.max(0, Number(resumed.positionSeconds) || 0);
                 restoreDurationRef.current = Math.max(0, Number(resumed.durationSeconds) || 0);
                 setAudioData({ ...nextAudioData, _sessionId: session.id });
-                setQueue(nextQueue && typeof nextQueue === 'object'
-                    ? nextQueue
-                    : { currentIndex: -1, items: [] });
             })
             .catch(loadError => {
-                if (active) setError(loadError?.message || t('loadError'));
+                if (active) setError(loadError?.message || loadErrorRef.current);
             })
             .finally(() => {
                 if (active) setLoading(false);
@@ -437,7 +460,7 @@ function AudiobookViewer({
         return () => {
             active = false;
         };
-    }, [initialPreferences.playbackRate, readingLibraryPathsRef, session, t]);
+    }, [initialPreferences.playbackRate, readingLibraryPathsRef, session]);
 
     useEffect(() => window.viewerAPI?.onAudioMetadataRefresh?.(payload => {
         if (!session?.id || payload?.sessionId !== session.id || !payload.audioData) return;
@@ -510,15 +533,22 @@ function AudiobookViewer({
         return () => window.clearInterval(timer);
     }, [sleepDeadline]);
 
+    const playAudio = useCallback(audio => {
+        audio.play().catch(playError => {
+            if (audioRef.current !== audio || playError?.name === 'AbortError') return;
+            setError(playError?.message || String(playError));
+        });
+    }, []);
+
     const togglePlayback = useCallback(() => {
         const audio = audioRef.current;
         if (!audio) return;
         if (audio.paused) {
-            audio.play().catch(playError => setError(playError?.message || String(playError)));
+            playAudio(audio);
         } else {
             audio.pause();
         }
-    }, []);
+    }, [playAudio]);
 
     const seekTo = useCallback(nextTime => {
         const audio = audioRef.current;
@@ -536,13 +566,13 @@ function AudiobookViewer({
         const audio = audioRef.current;
         if (!audio) return;
         if (command?.type === 'play') {
-            audio.play().catch(playError => setError(playError?.message || String(playError)));
+            playAudio(audio);
         } else if (command?.type === 'pause') {
             audio.pause();
         } else if (command?.type === 'seek') {
             seekTo(command.positionSeconds);
         }
-    }), [seekTo, session?.id]);
+    }), [playAudio, seekTo, session?.id]);
 
     const skipBy = useCallback(delta => {
         seekTo((Number(audioRef.current?.currentTime) || 0) + delta);
@@ -641,9 +671,9 @@ function AudiobookViewer({
         setCurrentTime(audio.currentTime);
         if (autoplayNextRef.current) {
             autoplayNextRef.current = false;
-            audio.play().catch(playError => setError(playError?.message || String(playError)));
+            playAudio(audio);
         }
-    }, [metadata.durationSeconds, playbackRate, volume]);
+    }, [metadata.durationSeconds, playAudio, playbackRate, volume]);
 
     const handleEnded = useCallback(() => {
         setPlaying(false);
@@ -725,6 +755,17 @@ function AudiobookViewer({
         [t('fileSize'), formatFileSize(metadata.fileSizeBytes)],
     ], [activeAudioData?.mime, effectiveDuration, metadata, session?.fileName, t]);
 
+    useLayoutEffect(() => {
+        const dialog = panelRef.current;
+        if (!dialog || !panel || loading) return;
+        const previous = document.activeElement;
+        dialog.showModal();
+        return () => {
+            dialog.close();
+            if (previous?.isConnected) previous.focus({ preventScroll: true });
+        };
+    }, [loading, panel]);
+
     const togglePanel = nextPanel => {
         setPanel(current => current === nextPanel ? '' : nextPanel);
     };
@@ -732,23 +773,29 @@ function AudiobookViewer({
     if (loading) {
         return (
             <div className="audiobook-viewer audiobook-state" lang={language}>
-                <FaIcon name="headphones" size={36} />
+                {reducedMotion ? <FaIcon name="headphones" size={36} /> : <img src={loadingCat} alt="" />}
                 <span>{t('loading')}</span>
             </div>
         );
     }
 
+    const playlist = queueStatus === 'ready' ? (
+        <AudioTrackList
+            queue={queue}
+            duration={effectiveDuration ? formatTime(effectiveDuration) : ''}
+            disabled={adjacentLoading}
+            onOpen={openQueueItem}
+            t={t}
+        />
+    ) : <p className="audiobook-empty" role="status">{t(queueStatus === 'error' ? 'queueError' : 'loading')}</p>;
+    const rateControl = (
+        <select aria-label={t('speed')} value={playbackRate} onChange={event => setPlaybackRate(Number(event.target.value))}>
+            {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+        </select>
+    );
+
     return (
         <div className="audiobook-viewer" lang={language}>
-            {artwork && (
-                <div
-                    className="audiobook-backdrop"
-                    style={{ backgroundImage: `url(${artwork})` }}
-                    aria-hidden="true"
-                />
-            )}
-            <div className="audiobook-backdrop-shade" aria-hidden="true" />
-
             <audio
                 key={session.id}
                 ref={audioRef}
@@ -768,7 +815,10 @@ function AudiobookViewer({
                         setCurrentTime(event.currentTarget.currentTime);
                     }
                 }}
-                onPlay={() => setPlaying(true)}
+                onPlay={() => {
+                    setError('');
+                    setPlaying(true);
+                }}
                 onPlaying={() => setActivityPlaying(true)}
                 onWaiting={() => setActivityPlaying(false)}
                 onSeeking={() => setActivityPlaying(false)}
@@ -795,136 +845,159 @@ function AudiobookViewer({
                     <ToolbarButton title={t('bookmarks')} active={panel === 'bookmarks'} icon="bookmark" onClick={() => togglePanel('bookmarks')} />
                     <ToolbarButton title={t('info')} active={panel === 'info'} icon="info" onClick={() => togglePanel('info')} />
                     <ToolbarButton title={t('fullscreen')} active={isFullscreen} icon="desktop" onClick={onToggleFullscreen} />
-                    <ToolbarButton title={t('settings')} active={panel === 'settings'} icon="gear" onClick={() => togglePanel('settings')} />
+                    <ToolbarButton title={t('settings')} active={panel === 'settings'} icon="gear" label={t('settings')} onClick={() => togglePanel('settings')} />
                 </div>
             </header>
 
             <main className="audiobook-stage">
+                {artwork && <div className="audiobook-backdrop" style={{ backgroundImage: `url(${artwork})` }} aria-hidden="true" />}
                 <div className={`audiobook-cover ${artwork ? 'has-artwork' : 'is-fallback'}`.trim()}>
-                    <CoverArtwork src={artwork} />
+                    <CoverArtwork src={artwork} alt={title} />
                 </div>
                 <section className="audiobook-identity">
-                    <h1>{title}</h1>
-                    <p className="audiobook-artist">{artist}</p>
+                    <p className="audiobook-artist" title={artist}>
+                        <FaIcon name="headphones" size={14} />
+                        {artist}
+                    </p>
+                    <h1 title={title}>{title}</h1>
                     <p className="audiobook-file-name" title={session?.fileName}>{session?.fileName}</p>
-                    {queue.items.length > 0 && (
-                        <p className="audiobook-track-position">
-                            {t('track', { current: currentQueueIndex + 1, total: queue.items.length })}
-                        </p>
-                    )}
+                    {error && <div className="audiobook-error" role="alert">{error}</div>}
                 </section>
-            </main>
-
-            {error && <div className="audiobook-error" role="alert">{error}</div>}
-
-            <footer className="audiobook-player">
-                <div className="audiobook-timeline">
-                    <span>{formatTime(currentTime)}</span>
-                    <div
-                        className="audiobook-range-control"
-                        style={{ '--audiobook-range-progress': `${progress * 100}%` }}
-                    >
-                        <span className="audiobook-range-track" aria-hidden="true">
-                            <span className="audiobook-range-fill" />
-                            <span className="audiobook-range-thumb" />
-                        </span>
-                        <input
-                            type="range"
-                            min="0"
-                            max={Math.max(1, effectiveDuration)}
-                            step="0.1"
-                            value={clamp(currentTime, 0, Math.max(1, effectiveDuration))}
-                            aria-label={t('duration')}
-                            onPointerDown={() => setScrubbing(true)}
-                            onChange={event => setCurrentTime(Number(event.target.value))}
-                            onPointerUp={event => {
-                                setScrubbing(false);
-                                seekTo(Number(event.currentTarget.value));
-                            }}
-                            onPointerCancel={() => {
-                                restoreTimeRef.current = Number(audioRef.current?.currentTime) || 0;
-                                setScrubbing(false);
-                                setCurrentTime(restoreTimeRef.current);
-                            }}
-                            onKeyUp={event => seekTo(Number(event.currentTarget.value))}
-                        />
-                    </div>
-                    <span>{formatTime(effectiveDuration)}</span>
-                </div>
-
-                <div className="audiobook-control-row">
-                    <div className="audiobook-volume-control">
-                        <button
-                            type="button"
-                            title={muted ? t('unmute') : t('mute')}
-                            aria-label={muted ? t('unmute') : t('mute')}
-                            onClick={() => setMuted(current => !current)}
-                        >
-                            <FaIcon name={muted || volume === 0 ? 'volumeMute' : 'volumeHigh'} size={16} />
-                        </button>
+                <footer className="audiobook-player">
+                    <div className="audiobook-timeline">
+                        <span>{formatTime(currentTime)}</span>
                         <div
                             className="audiobook-range-control"
-                            style={{ '--audiobook-range-progress': `${clamp(volume, 0, 1) * 100}%` }}
+                            style={{ '--audiobook-range-progress': `${progress * 100}%` }}
                         >
                             <span className="audiobook-range-track" aria-hidden="true">
                                 <span className="audiobook-range-fill" />
+                                {effectiveDuration > 0 && bookmarks.map(bookmark => (
+                                    <i
+                                        className="audiobook-mark"
+                                        key={bookmark.id}
+                                        style={{ left: `${clamp(bookmark.timeSeconds / effectiveDuration, 0, 1) * 100}%` }}
+                                    />
+                                ))}
                                 <span className="audiobook-range-thumb" />
                             </span>
                             <input
                                 type="range"
                                 min="0"
-                                max="1"
-                                step="0.01"
-                                value={volume}
-                                aria-label={t('volume')}
-                                onChange={event => setVolume(clamp(event.target.value, 0, 1))}
+                                max={Math.max(1, effectiveDuration)}
+                                step="0.1"
+                                value={clamp(currentTime, 0, Math.max(1, effectiveDuration))}
+                                aria-label={t('duration')}
+                                aria-valuetext={formatTime(currentTime)}
+                                onPointerDown={() => setScrubbing(true)}
+                                onChange={event => setCurrentTime(Number(event.target.value))}
+                                onPointerUp={event => {
+                                    setScrubbing(false);
+                                    seekTo(Number(event.currentTarget.value));
+                                }}
+                                onPointerCancel={() => {
+                                    restoreTimeRef.current = Number(audioRef.current?.currentTime) || 0;
+                                    setScrubbing(false);
+                                    setCurrentTime(restoreTimeRef.current);
+                                }}
+                                onKeyUp={event => seekTo(Number(event.currentTarget.value))}
                             />
                         </div>
+                        <span>{formatTime(effectiveDuration)}</span>
                     </div>
 
-                    <div className="audiobook-primary-controls">
-                        <button type="button" title={t('previous')} aria-label={t('previous')} disabled={!session?.adjacent?.hasPrevious || adjacentLoading} onClick={() => moveAdjacent(-1)}>
-                            <FaIcon name="backwardStep" size={18} />
-                        </button>
-                        <button type="button" title={t('rewind', { seconds: skipBackward })} aria-label={t('rewind', { seconds: skipBackward })} onClick={() => skipBy(-skipBackward)}>
-                            <FaIcon name="rotateLeft" size={18} />
-                            <span>{skipBackward}</span>
-                        </button>
-                        <button type="button" className="audiobook-play-button" title={playing ? t('pause') : t('play')} aria-label={playing ? t('pause') : t('play')} onClick={togglePlayback}>
-                            <FaIcon name={playing ? 'pause' : 'play'} size={22} />
-                        </button>
-                        <button type="button" title={t('forward', { seconds: skipForward })} aria-label={t('forward', { seconds: skipForward })} onClick={() => skipBy(skipForward)}>
-                            <FaIcon name="rotateRight" size={18} />
-                            <span>{skipForward}</span>
-                        </button>
-                        <button type="button" title={t('next')} aria-label={t('next')} disabled={!session?.adjacent?.hasNext || adjacentLoading} onClick={() => moveAdjacent(1)}>
-                            <FaIcon name="forwardStep" size={18} />
-                        </button>
+                    <div className="audiobook-control-row">
+                        <div className="audiobook-volume-control">
+                            <button
+                                type="button"
+                                title={muted ? t('unmute') : t('mute')}
+                                aria-label={muted ? t('unmute') : t('mute')}
+                                onClick={() => setMuted(current => !current)}
+                            >
+                                <FaIcon name={muted || volume === 0 ? 'volumeMute' : 'volumeHigh'} size={16} />
+                            </button>
+                            <div
+                                className="audiobook-range-control"
+                                style={{ '--audiobook-range-progress': `${clamp(volume, 0, 1) * 100}%` }}
+                            >
+                                <span className="audiobook-range-track" aria-hidden="true">
+                                    <span className="audiobook-range-fill" />
+                                    <span className="audiobook-range-thumb" />
+                                </span>
+                                <input
+                                    type="range"
+                                    min="0"
+                                    max="1"
+                                    step="0.01"
+                                    value={volume}
+                                    aria-label={t('volume')}
+                                    onChange={event => setVolume(clamp(event.target.value, 0, 1))}
+                                />
+                            </div>
+                            <span>{Math.round(volume * 100)}%</span>
+                        </div>
+
+                        <div className="audiobook-primary-controls">
+                            <button type="button" title={t('previous')} aria-label={t('previous')} disabled={!session?.adjacent?.hasPrevious || adjacentLoading} onClick={() => moveAdjacent(-1)}>
+                                <FaIcon name="backwardStep" size={18} />
+                            </button>
+                            <button type="button" title={t('rewind', { seconds: skipBackward })} aria-label={t('rewind', { seconds: skipBackward })} onClick={() => skipBy(-skipBackward)}>
+                                <FaIcon name="rotateLeft" size={18} />
+                                <span>{skipBackward}</span>
+                            </button>
+                            <button type="button" className="audiobook-play-button" title={playing ? t('pause') : t('play')} aria-label={playing ? t('pause') : t('play')} onClick={togglePlayback}>
+                                <FaIcon name={playing ? 'pause' : 'play'} size={22} />
+                            </button>
+                            <button type="button" title={t('forward', { seconds: skipForward })} aria-label={t('forward', { seconds: skipForward })} onClick={() => skipBy(skipForward)}>
+                                <FaIcon name="rotateRight" size={18} />
+                                <span>{skipForward}</span>
+                            </button>
+                            <button type="button" title={t('next')} aria-label={t('next')} disabled={!session?.adjacent?.hasNext || adjacentLoading} onClick={() => moveAdjacent(1)}>
+                                <FaIcon name="forwardStep" size={18} />
+                            </button>
+                        </div>
+
+                        <div className="audiobook-rate-control">{rateControl}</div>
                     </div>
 
-                    <label className="audiobook-rate-control">
-                        <span className="sr-only">{t('settings')}</span>
-                        <select value={playbackRate} onChange={event => setPlaybackRate(Number(event.target.value))}>
-                            {PLAYBACK_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
-                        </select>
-                    </label>
-                </div>
+                    {(sleepMode !== 'off') && (
+                        <div className="audiobook-sleep-status">
+                            <FaIcon name="clock" size={13} />
+                            <span>{sleepMode === 'end'
+                                ? t('endOfTrack')
+                                : t('sleepRemaining', { time: formatTime(sleepRemaining) })}</span>
+                        </div>
+                    )}
+                </footer>
 
-                {(sleepMode !== 'off') && (
-                    <div className="audiobook-sleep-status">
-                        <FaIcon name="clock" size={13} />
-                        <span>{sleepMode === 'end'
-                            ? t('endOfTrack')
-                            : t('sleepRemaining', { time: formatTime(sleepRemaining) })}</span>
-                    </div>
-                )}
-            </footer>
+            </main>
+
+            <section className="audiobook-tracks" aria-label={t('playlist')}>
+                <header>
+                    <h2>{t('playlist')}</h2>
+                    {queue.items.length > 0 && queue.currentIndex >= 0 && (
+                        <span>{t('track', { current: currentQueueIndex + 1, total: queue.items.length })}</span>
+                    )}
+                </header>
+                {playlist}
+            </section>
 
             {panel && (
-                <button type="button" className="audiobook-panel-scrim" aria-label={t('close')} onClick={() => setPanel('')} />
-            )}
-            {panel && (
-                <aside className="audiobook-side-panel" aria-label={t(panel)}>
+                <dialog
+                    ref={panelRef}
+                    className={`audiobook-side-panel is-${panel}`}
+                    aria-label={t(panel)}
+                    onCancel={event => {
+                        event.preventDefault();
+                        setPanel('');
+                    }}
+                    onClick={event => {
+                        if (event.target !== event.currentTarget) return;
+                        const box = event.currentTarget.getBoundingClientRect();
+                        if (event.clientX < box.left || event.clientX > box.right ||
+                            event.clientY < box.top || event.clientY > box.bottom) setPanel('');
+                    }}
+                >
                     <div className="audiobook-panel-header">
                         <h2>{t(panel)}</h2>
                         <button type="button" aria-label={t('close')} onClick={() => setPanel('')}>
@@ -932,24 +1005,7 @@ function AudiobookViewer({
                         </button>
                     </div>
 
-                    {panel === 'playlist' && (
-                        <div className="audiobook-queue-list">
-                            {queue.items.length <= 1 && <p className="audiobook-empty">{t('noQueue')}</p>}
-                            {queue.items.map(item => (
-                                <button
-                                    type="button"
-                                    key={`${item.index}-${item.fileName}`}
-                                    className={item.current ? 'is-current' : ''}
-                                    disabled={item.current || adjacentLoading}
-                                    onClick={() => openQueueItem(item.fileName)}
-                                >
-                                    <span className="audiobook-queue-index">{item.index + 1}</span>
-                                    <span className="audiobook-queue-name">{item.title || item.fileName}</span>
-                                    {item.current && <span className="audiobook-current-label">{t('currentTrack')}</span>}
-                                </button>
-                            ))}
-                        </div>
-                    )}
+                    {panel === 'playlist' && playlist}
 
                     {panel === 'bookmarks' && (
                         <div className="audiobook-bookmark-panel">
@@ -992,13 +1048,22 @@ function AudiobookViewer({
                                 <input type="checkbox" checked={continuousPlayback} onChange={event => setContinuousPlayback(event.target.checked)} />
                                 <span>{t('continuous')}</span>
                             </label>
+                            <label><span>{t('speed')}</span>{rateControl}</label>
+                            <label>
+                                <span>{t('volume')} · {Math.round(volume * 100)}%</span>
+                                <input
+                                    type="range" min="0" max="1" step="0.01" value={volume}
+                                    aria-label={t('volume')}
+                                    onChange={event => setVolume(clamp(event.target.value, 0, 1))}
+                                />
+                            </label>
                             <fieldset>
                                 <legend>{t('sleepTimer')}</legend>
                                 <div className="audiobook-sleep-options">
-                                    <button type="button" className={sleepMode === 'off' ? 'is-active' : ''} onClick={() => setSleepTimer('off')}>{t('off')}</button>
-                                    <button type="button" className={sleepMode === 'end' ? 'is-active' : ''} onClick={() => setSleepTimer('end')}>{t('endOfTrack')}</button>
+                                    <button type="button" aria-pressed={sleepMode === 'off'} className={sleepMode === 'off' ? 'is-active' : ''} onClick={() => setSleepTimer('off')}>{t('off')}</button>
+                                    <button type="button" aria-pressed={sleepMode === 'end'} className={sleepMode === 'end' ? 'is-active' : ''} onClick={() => setSleepTimer('end')}>{t('endOfTrack')}</button>
                                     {SLEEP_MINUTES.map(minutes => (
-                                        <button type="button" key={minutes} className={sleepMode === String(minutes) ? 'is-active' : ''} onClick={() => setSleepTimer(minutes)}>
+                                        <button type="button" key={minutes} aria-pressed={sleepMode === String(minutes)} className={sleepMode === String(minutes) ? 'is-active' : ''} onClick={() => setSleepTimer(minutes)}>
                                             {t('minutes', { minutes })}
                                         </button>
                                     ))}
@@ -1017,7 +1082,7 @@ function AudiobookViewer({
                             ))}
                         </dl>
                     )}
-                </aside>
+                </dialog>
             )}
         </div>
     );

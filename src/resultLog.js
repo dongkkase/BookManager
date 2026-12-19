@@ -42,15 +42,19 @@ export function canContinueResult(result, outputPaths = []) {
         && outputPaths.some(path => typeof path === 'string' && path.trim());
 }
 
-export async function filterExistingResultPaths(paths = [], exists) {
+export async function filterExistingResultPaths(paths = [], exists, active = () => true) {
     if (!Array.isArray(paths) || typeof exists !== 'function') return [];
     const unique = [...new Set(paths.filter(path => typeof path === 'string' && path.trim()))];
     const verified = new Array(unique.length);
     let next = 0;
     async function checkFiles() {
-        while (next < unique.length) {
+        while (next < unique.length && active()) {
             const index = next++;
-            verified[index] = Boolean(await exists(unique[index]));
+            try {
+                verified[index] = Boolean(await exists(unique[index]));
+            } catch {
+                verified[index] = false;
+            }
         }
     }
     await Promise.all(Array.from({ length: Math.min(8, unique.length) }, checkFiles));

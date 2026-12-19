@@ -148,7 +148,7 @@ test('목차와 EPUB 내부 목차 이동은 렌더 시작점과 실제 선택 �
 
     const spreadSelectionNavigationPattern = /goPageIndex\(\s*resolveSpreadNavigationIndex\(resolvedPageIndex\),\s*\{\s*selectedPageIndex:\s*resolvedPageIndex,?\s*\}\s*\);/;
     assert.match(epubTargetSource, spreadSelectionNavigationPattern);
-    assert.match(navigationSource, spreadSelectionNavigationPattern);
+    assert.match(navigationSource, /goPageIndex\(\s*resolveSpreadNavigationIndex\(resolvedPageIndex\),\s*\{\s*selectedPageIndex:\s*resolvedPageIndex,\s*alignEnd,\s*\}\s*\);/);
 });
 
 test('PDF 슬라이드 탐색기는 펼침면 그룹의 활성 상태와 시작 페이지 이동을 사용한다', () => {

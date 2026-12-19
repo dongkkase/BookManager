@@ -102,8 +102,10 @@ export function ReadiveTransferDialog({ paths, t, onClose, onOpenSharing }) {
         }).catch(() => {
             if (active) setError(t('readive.scan_failed'));
         }).finally(() => {
-            scanningRef.current = false;
-            if (active) setScanning(false);
+            if (active) {
+                scanningRef.current = false;
+                setScanning(false);
+            }
         });
         return () => {
             active = false;
@@ -220,7 +222,7 @@ export function ReadiveTransferDialog({ paths, t, onClose, onOpenSharing }) {
                                         <div><dt>{t('readive.total_bytes')}</dt><dd>{formatReadiveBytes(summary.bytes)}</dd></div>
                                     </dl>
                                     {summary.metadataBytes + summary.coverBytes > 0 && <p className="readive-muted">{t('readive.included_assets', { size: formatReadiveBytes(summary.metadataBytes + summary.coverBytes) })}</p>}
-                                    <details className="readive-file-details">
+                                    <details className="readive-file-details" open>
                                         <summary tabIndex={0}>{t('readive.review_details')}</summary>
                                         <p className="readive-muted">{t('readive.review_hint')}</p>
                                         <div className="readive-entry-heading">
@@ -239,7 +241,8 @@ export function ReadiveTransferDialog({ paths, t, onClose, onOpenSharing }) {
                                                 const skipped = entry.unsupported || Boolean(entry.skippedReason);
                                                 return <label key={entry.id} className={`readive-entry${skipped ? ' readive-entry-skipped' : ''}`}>
                                                     <input type="checkbox" checked={includedIds.has(entry.id)} disabled={busy || skipped || parentExcluded} onChange={() => changeSelection(entry.id)} />
-                                                    <span className="readive-path">{entry.relativePath || entry.name}{entry.kind === 'directory' ? '/' : ''}</span>
+                                                    <FaIcon name={entry.kind === 'directory' ? 'folder' : 'file'} />
+                                                    <span className="readive-path" title={entry.relativePath || entry.name}>{entry.relativePath || entry.name}{entry.kind === 'directory' ? '/' : ''}</span>
                                                     <span>{skipped ? t('readive.entry_skipped') : entry.kind === 'directory' ? t('readive.folder') : formatReadiveBytes(entry.size + (entry.metadataBytes || 0) + (entry.coverBytes || 0))}</span>
                                                 </label>;
                                             })}

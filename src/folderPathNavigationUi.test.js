@@ -49,5 +49,5 @@ test('경로 입력은 키보드 조작 가능한 최근 경로 콤보박스를 
 test('최근 경로는 설정에 저장되고 폴더 경로만 이동 대상으로 인정한다', () => {
     assert.match(configSource, /folder_goto_history:\s*\[\]/);
     assert.match(folderTabSource, /saveConfig\?\.\(\{ folder_goto_history: nextHistory \}\)/);
-    assert.match(folderTabSource, /if \(!stat\?\.isDirectory\) return false;/);
+    assert.match(folderTabSource, /if \(!stat\?\.isDirectory\) \{[\s\S]*?return false;\s*\}\s*\}\s*if \(requestId !== folderNavigationRequestRef.current\)/);
 });

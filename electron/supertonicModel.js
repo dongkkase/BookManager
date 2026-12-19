@@ -209,11 +209,19 @@ export function createSupertonicModelManager(options = {}) {
     const extractArchive = options.extractArchive || extractSupertonicArchive;
     let installPromise = null;
 
-    const status = () => getSupertonicModelStatus(getModelDir());
-    const install = async (onProgress = () => {}) => {
+    let progress = null;
+    const status = () => {
+        const current = getSupertonicModelStatus(getModelDir());
+        return progress && !current.installed ? { ...current, progress: { ...progress } } : current;
+    };
+    const install = async (report = () => {}) => {
         if (status().installed) return status();
         if (installPromise) return installPromise;
 
+        const onProgress = event => {
+            progress = event;
+            report(event);
+        };
         installPromise = (async () => {
             const modelDir = getModelDir();
             const parentDir = path.dirname(modelDir);
@@ -252,6 +260,7 @@ export function createSupertonicModelManager(options = {}) {
             return await installPromise;
         } finally {
             installPromise = null;
+            progress = null;
         }
     };
 

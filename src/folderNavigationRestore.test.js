@@ -256,3 +256,31 @@ test('index navigation respects the bottom scroll limit for a final item', () =>
     frames.flush();
     assert.deepEqual(positions.at(-1), { scrollTop: 100, scrollLeft: 0 });
 });
+
+test('an immediate scroll wins over an unfinished view change without skipping a layout correction', () => {
+    for (const changedSize of [false, true]) {
+        const { container } = createViewport();
+        container.scrollHeight = 8000;
+        const frames = createFrames();
+        const completed = [];
+        const positions = [];
+        restoreFolderNavigationViewport({
+            container,
+            request: { id: 13, scrollTop: 90, scrollLeft: 12 },
+            onScrollPositionChange: position => positions.push(position),
+            onComplete: id => completed.push(id),
+            ...frames,
+        });
+        if (changedSize) container.scrollHeight = 9000;
+        container.scrollTop = 3200;
+        container.scrollLeft = 60;
+        frames.flush();
+        frames.flush();
+        assert.deepEqual(completed, [13]);
+        assert.equal(container.style.scrollBehavior, 'smooth');
+        assert.deepEqual(positions.at(-1), changedSize
+            ? { scrollTop: 90, scrollLeft: 12 }
+            : { scrollTop: 3200, scrollLeft: 60 });
+        assert.equal(container.scrollTop, positions.at(-1).scrollTop);
+    }
+});

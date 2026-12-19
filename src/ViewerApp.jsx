@@ -67,7 +67,9 @@ import {
   adjacentSpreadSelectionIndex,
   resolveSpreadPageStartIndex,
 } from './viewerSpreadNavigation';
-import blocksShuffle4Icon from './images/blocks-shuffle-4.svg';
+import loadingCat from './images/rainbow cat remix.gif';
+import { useAppearanceRoot } from './hooks/useAppAppearance';
+import { ViewerPosition } from './components/ViewerPosition';
 import fitWidthOrHeightIcon from './images/fit_width_or_height.svg';
 import fitToPageIcon from './images/fit_to_page.svg';
 import fullScreenIcon from './images/full_screen.svg';
@@ -85,7 +87,9 @@ import slideNavigationIcon from './images/slide_navigation.svg';
 import toolbarIcon from './images/toolbar.svg';
 import voiceSelectionIcon from './images/voice_selection.svg';
 import { getCurrentLanguage, setLanguage, translate } from './utils/i18n';
+import './styles/AppAppearance.css';
 import './styles/viewer.css';
+import './styles/ViewerWorkspace.css';
 
 const VIEWER_DIAGNOSTICS_DELAY_MS = 1500;
 const VIEWER_RENDER_REFRESH_DELAY_MS = 60_000;
@@ -351,6 +355,7 @@ const READER_ALLOWED_HTML_TAGS = new Set([
   'u', 'ul',
 ]);
 const READER_STAGE_PADDING = 14;
+const SLIDE_NAV_HEIGHT = 116;
 const READER_BASE_FONT_SIZE = 16;
 const LEGACY_READER_BASE_FONT_SIZE = 14;
 const READER_FONT_SCALE_MIN = 50;
@@ -1734,7 +1739,7 @@ function createWebViewerAPI() {
   };
 }
 
-if (typeof window !== 'undefined' && !window.viewerAPI && isWebViewerMode()) {
+if (import.meta.env.MODE !== 'bookmanager-demo' && typeof window !== 'undefined' && !window.viewerAPI && isWebViewerMode()) {
   window.viewerAPI = createWebViewerAPI();
 }
 
@@ -2959,13 +2964,14 @@ function ToolbarButton({ title, disabled = false, onClick, icon, iconSize = 14, 
     >
         {icon ? <FaIcon name={icon} size={iconSize} /> : null}
       {iconSrc ? (
-        <img
-          className="viewer-tool-icon-image"
-          src={iconSrc}
-          alt=""
-          aria-hidden="true"
-          style={iconRotate ? { transform: `rotate(${iconRotate}deg)` } : undefined}
-        />
+            <span
+                className="viewer-tool-icon-image viewer-icon-mask"
+                aria-hidden="true"
+                style={{
+                    maskImage: `url("${iconSrc}")`,
+                    transform: iconRotate ? `rotate(${iconRotate}deg)` : undefined,
+                }}
+            />
       ) : null}
       {children ? <span>{children}</span> : null}
     </button>
@@ -4227,9 +4233,9 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
 function BookmarkEditor({ bookmarks, onClose, onDelete }) {
   return (
     <div className="viewer-modal-backdrop" onMouseDown={onClose}>
-      <div className="viewer-modal" onMouseDown={event => event.stopPropagation()}>
+      <div className="viewer-modal" role="dialog" aria-modal="true" aria-labelledby="viewer-bookmark-title" onMouseDown={event => event.stopPropagation()}>
         <div className="viewer-modal-header">
-          <h2>{viewerText('viewer.bookmark.edit_title', '책갈피 편집')}</h2>
+          <h2 id="viewer-bookmark-title">{viewerText('viewer.bookmark.edit_title', '책갈피 편집')}</h2>
           <button type="button" onClick={onClose} aria-label={viewerText('viewer.common.close', '닫기')}>
             <FaIcon name="xmark" />
           </button>
@@ -5747,7 +5753,7 @@ function ReaderSettingsPanel({
   const showPdfSettings = sessionType === 'pdf';
   const showBackgroundSettings = sessionType === 'comic' || sessionType === 'pdf' || sessionType === 'epub' || sessionType === 'text';
   return (
-    <aside className={`viewer-settings-panel ${open ? 'is-open' : ''}`}>
+    <aside className={`viewer-settings-panel ${open ? 'is-open' : ''}`} aria-hidden={!open} inert={open ? undefined : ''}>
       <div className="viewer-settings-header">
         <h2>{showBackgroundSettings ? viewerText('viewer.settings.viewer', '뷰어 설정') : viewerText('viewer.settings.reading', '읽기 설정')}</h2>
         <button
@@ -6182,6 +6188,8 @@ function ViewerApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [viewerLanguage, setViewerLanguage] = useState(getCurrentLanguage());
+    const [windowTheme, setWindowTheme] = useState(null);
+    useAppearanceRoot(windowTheme, viewerLanguage);
   const [slideNavOpen, setSlideNavOpen] = useState(true);
   const [toolbarPinnedOpen, setToolbarPinnedOpen] = useState(true);
   const [toolbarPeekOpen, setToolbarPeekOpen] = useState(false);
@@ -7147,6 +7155,9 @@ function ViewerApp() {
       const nextLanguage = setLanguage(config?.language || config?.lang || 'ko');
       if (mounted) {
         applyMotionPreference(config?.motion_preference);
+        if (config?.app_color_mode || config?.app_accent) {
+            setWindowTheme({ app_color_mode: config.app_color_mode, app_accent: config.app_accent });
+        }
         if (config && Object.prototype.hasOwnProperty.call(config, 'readingLibraryPaths')) {
           readingLibraryPathsRef.current = config.readingLibraryPaths;
           pruneLibraryReadingStorage(window.localStorage, config.readingLibraryPaths);
@@ -7274,7 +7285,7 @@ function ViewerApp() {
     };
   }, [persistCurrentPosition]);
 
-  const restoreSavedScrollPosition = useCallback((targetSession, rawScrollPercent, comicPosition) => {
+  const restoreSavedScrollPosition = useCallback((targetSession, rawScrollPercent, comicPosition, alignEnd = false) => {
     const targetPercent = clamp(Number(rawScrollPercent) || 0, 0, 100);
     if (!targetSession || (targetSession.type !== 'comic' && targetPercent <= 0)) return;
     const restoreToken = scrollRestoreTokenRef.current + 1;
@@ -7285,6 +7296,7 @@ function ViewerApp() {
             const restore = { position: normalizeComicScrollPosition(comicPosition), cancel: null };
             comicScrollRestoreRef.current = restore;
             restore.cancel = restoreComicScrollPosition(scrollRef.current, restore.position, {
+                alignEnd,
                 isCurrent: () => scrollRestoreTokenRef.current === restoreToken && loadSequenceRef.current === sequence,
                 onFinish: () => {
                     if (comicScrollRestoreRef.current !== restore) return;
@@ -7621,7 +7633,10 @@ function ViewerApp() {
         const targetNode = node.querySelector?.(selector);
         targetNode?.scrollIntoView?.({ block: 'start' });
         if (session?.type === 'comic') {
-            restoreSavedScrollPosition(session, 0, { pageIndex: targetIndex, offsetRatio: 0 });
+            restoreSavedScrollPosition(session, 0, {
+                pageIndex: targetIndex,
+                offsetRatio: options.alignEnd ? 1 : 0,
+            }, options.alignEnd);
         }
         return;
       }
@@ -7727,6 +7742,8 @@ function ViewerApp() {
     setBookSearchLoading(false);
     setActiveSearch(null);
     setImageLightbox(null);
+    setBookmarkEditorOpen(false);
+    setBookmarkMenuOpen(false);
     if (viewerToastTimerRef.current) {
       window.clearTimeout(viewerToastTimerRef.current);
       viewerToastTimerRef.current = null;
@@ -8244,6 +8261,19 @@ function ViewerApp() {
     document.addEventListener('pointerdown', closeSelectionMenu);
     return () => document.removeEventListener('pointerdown', closeSelectionMenu);
   }, [selectionMenu]);
+
+    useEffect(() => {
+        if (!bookmarkMenuOpen) return undefined;
+        const dismiss = event => {
+            if (!event.target.closest?.('.viewer-bookmark-menu-wrap')) setBookmarkMenuOpen(false);
+        };
+        document.addEventListener('pointerdown', dismiss, true);
+        window.addEventListener('blur', dismiss);
+        return () => {
+            document.removeEventListener('pointerdown', dismiss, true);
+            window.removeEventListener('blur', dismiss);
+        };
+    }, [bookmarkMenuOpen]);
 
   useEffect(() => {
     if (!imageLightbox) return undefined;
@@ -8793,7 +8823,7 @@ function ViewerApp() {
     });
   }, [deferEpubJump, epubPageIndexByTarget, flowMode, goPageIndex, isOriginalEpub, resolveSpreadNavigationIndex, session?.type]);
 
-  const goNavigationPage = useCallback(targetPageIndex => {
+  const goNavigationPage = useCallback((targetPageIndex, { alignEnd = false } = {}) => {
     cancelMotion();
     if (session?.type === 'epub' && targetPageIndex && typeof targetPageIndex === 'object' && targetPageIndex.entryName) {
       goEpubInternalTarget(targetPageIndex);
@@ -8804,7 +8834,8 @@ function ViewerApp() {
       : targetPageIndex;
     const resolvedPageIndex = clamp(Number(rawPageIndex) || 0, 0, Math.max(0, pageCount - 1));
     goPageIndex(resolveSpreadNavigationIndex(resolvedPageIndex), {
-      selectedPageIndex: resolvedPageIndex,
+        selectedPageIndex: resolvedPageIndex,
+        alignEnd,
     });
   }, [cancelMotion, goEpubInternalTarget, goPageIndex, pageCount, resolveSpreadNavigationIndex, session?.type]);
 
@@ -8812,7 +8843,7 @@ function ViewerApp() {
         if (deferEpubJump('boundary', delta)) return;
         cancelMotion();
         setAbsolutePageJumpSequence(current => current + 1);
-        goNavigationPage(delta < 0 ? 0 : Math.max(0, pageCount - 1));
+        goNavigationPage(delta < 0 ? 0 : Math.max(0, pageCount - 1), { alignEnd: delta > 0 });
         if (flowMode === 'scroll') {
             window.requestAnimationFrame(() => {
                 const node = scrollRef.current;
@@ -9123,7 +9154,7 @@ function ViewerApp() {
     if (['input', 'select', 'textarea', 'button', 'a'].includes(targetName)) return true;
     if (target?.isContentEditable) return true;
     return Boolean(target?.closest?.(
-      '.viewer-toolbar, .viewer-slide-nav, .viewer-dropdown, .viewer-bookmark-menu, .viewer-modal-backdrop, .viewer-image-lightbox-backdrop, .viewer-settings-panel, .viewer-navigation-panel, .viewer-context-menu, .viewer-selection-toolbar, .viewer-lookup-panel, .viewer-zoom-menu, .viewer-tts-menu, .viewer-scroll-menu, .viewer-scroll-options, .viewer-epub-audio-controls, .viewer-epub-audio-inline, .viewer-epub-inline-media'
+      '.viewer-toolbar, .viewer-position, .viewer-slide-nav, .viewer-dropdown, .viewer-bookmark-menu, .viewer-modal-backdrop, .viewer-image-lightbox-backdrop, .viewer-settings-panel, .viewer-navigation-panel, .viewer-context-menu, .viewer-selection-toolbar, .viewer-lookup-panel, .viewer-zoom-menu, .viewer-tts-menu, .viewer-scroll-menu, .viewer-scroll-options, .viewer-epub-audio-controls, .viewer-epub-audio-inline, .viewer-epub-inline-media'
     ));
   }, []);
 
@@ -9602,6 +9633,15 @@ function ViewerApp() {
   useEffect(() => {
     if (session?.type === 'audio') return undefined;
     const handler = event => {
+        if (event.defaultPrevented || event.isComposing) return;
+        if (event.key === 'Escape' && (bookmarkEditorOpen || bookmarkMenuOpen)) {
+            event.preventDefault();
+            event.stopPropagation();
+            setBookmarkEditorOpen(false);
+            setBookmarkMenuOpen(false);
+            restoreViewerFocus();
+            return;
+        }
         if (event.key === 'Escape' && selectionMenu) {
             event.preventDefault();
             event.stopPropagation();
@@ -10590,6 +10630,9 @@ function ViewerApp() {
     '--viewer-background-solid': viewerBackground.color,
     '--viewer-content-bg': viewerBackground.color,
     '--viewer-toolbar-height': `${toolbarHeight}px`,
+    '--viewer-slide-height': `${SLIDE_NAV_HEIGHT}px`,
+    '--viewer-slide-paper-scale': Math.min(1, Math.max(1, readerViewport.height - SLIDE_NAV_HEIGHT - READER_STAGE_PADDING * 2)
+        / Math.max(1, readerPageMetrics.pageFrameHeight)),
   };
   const ambientTurnActive = backgroundMode === 'immersive'
     && pageTurn.active
@@ -10753,7 +10796,7 @@ function ViewerApp() {
           <span className="viewer-initial-render-loading-indicator">
             {reducedMotion
                 ? <span>{viewerText('viewer.common.loading', 'Loading...')}</span>
-                : <img src={blocksShuffle4Icon} alt="" />}
+                : <img src={loadingCat} alt="" />}
             {showInitialRenderRefresh && (
                 <button
                     type="button"
@@ -10947,12 +10990,15 @@ function ViewerApp() {
           )}
           <div className="viewer-tool-cluster" aria-label={viewerText('viewer.toolbar.bookmark_group', '책갈피')}>
             <div className="viewer-bookmark-menu-wrap">
-              <ToolbarButton title={`${viewerText('viewer.toolbar.bookmark', '책갈피')} · ${viewerText('viewer.bookmark.add', '책갈피 추가 (B)')}`} icon="bookmark" active={bookmarkMenuOpen} onClick={() => setBookmarkMenuOpen(current => !current)} />
+              <ToolbarButton title={`${viewerText('viewer.toolbar.bookmark', '책갈피')} · ${viewerText('viewer.bookmark.add', '책갈피 추가 (B)')}`} icon="bookmark" active={bookmarkMenuOpen} ariaExpanded={bookmarkMenuOpen} onClick={() => setBookmarkMenuOpen(current => !current)} />
                 <MenuSurface open={bookmarkMenuOpen} origin="top right" className="viewer-bookmark-menu">
                     {bookmarkMenuOpen && <>
                   <button type="button" onClick={addBookmark}>{viewerText('viewer.bookmark.add', '책갈피 추가 (B)')}</button>
                   <button type="button" onClick={clearBookmarks}>{viewerText('viewer.bookmark.clear_all', '책갈피 모두 삭제')}</button>
-                  <button type="button" onClick={() => setBookmarkEditorOpen(true)}>{viewerText('viewer.bookmark.edit', '책갈피 편집')}</button>
+                  <button type="button" onClick={() => {
+                      setBookmarkMenuOpen(false);
+                      setBookmarkEditorOpen(true);
+                  }}>{viewerText('viewer.bookmark.edit', '책갈피 편집')}</button>
                   <div className="viewer-bookmark-list">
                     {bookmarks.map(bookmark => (
                       <button key={bookmark.id} type="button" onClick={() => goBookmark(bookmark)}>
@@ -11037,6 +11083,18 @@ function ViewerApp() {
       >
         {renderContent()}
       </main>
+        {isPageMode && toolbarPinnedOpen && (
+            <ViewerPosition
+                key={session?.id || session?.filePath}
+                current={selectedPageIndex + 1}
+                count={pageCount}
+                direction={slideNavDirection}
+                label={viewerText('viewer.toolbar.page_navigation', '페이지 이동')}
+                disabled={loading || initialRenderLoading || !pageCountReadyForNavigation || readingOpeningPages || !!error}
+                onNavigate={goNavigationPage}
+                onReturn={restoreViewerFocus}
+            />
+        )}
       {renderReaderMeasurementStage()}
       {viewerToast && (
         <div className="viewer-toast-layer" aria-live="polite" aria-atomic="true">

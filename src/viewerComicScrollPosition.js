@@ -27,7 +27,7 @@ export function captureComicScrollPosition(root, fallbackPageIndex = 0) {
     }, fallback.pageIndex);
 }
 
-export function restoreComicScrollPosition(root, position, { isCurrent = () => true, onFinish = () => {} } = {}) {
+export function restoreComicScrollPosition(root, position, { isCurrent = () => true, onFinish = () => {}, alignEnd = false } = {}) {
     const viewport = root?.ownerDocument?.defaultView;
     const inputRoot = root?.ownerDocument;
     const target = normalizeComicScrollPosition(position);
@@ -64,15 +64,17 @@ export function restoreComicScrollPosition(root, position, { isCurrent = () => t
         let ready = false;
         if (bounds?.height > 0) {
             const viewportTop = root.getBoundingClientRect().top + (root.clientTop || 0);
-            const top = root.scrollTop + bounds.top - viewportTop + bounds.height * target.offsetRatio;
+            const top = target.pageIndex === 0 && target.offsetRatio === 0
+                ? 0
+                : root.scrollTop + bounds.top - viewportTop + bounds.height * target.offsetRatio;
             const maximum = Math.max(0, root.scrollHeight - root.clientHeight);
-            const nextTop = Math.min(maximum, Math.max(0, top));
+            const nextTop = alignEnd ? maximum : Math.min(maximum, Math.max(0, top));
             if (Math.abs(root.scrollTop - nextTop) > 0.5) root.scrollTop = nextTop;
             const images = [...page.querySelectorAll('img')];
             ready = images.some(image => image.complete && image.naturalWidth > 0)
                 || Boolean(page.querySelector('[data-comic-tiled-ready="true"]'))
                 || Boolean(page.querySelector('.viewer-comic-placeholder.is-error'));
-            const geometry = `${Math.round(top * 10)}:${Math.round(bounds.height * 10)}`;
+            const geometry = `${Math.round(nextTop * 10)}:${Math.round(bounds.height * 10)}`;
             if (!ready || !previouslyReady || geometry !== previousGeometry) {
                 previousGeometry = geometry;
                 stableSince = now;

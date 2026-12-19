@@ -7,6 +7,7 @@ import {
     parseInlineMarkdown,
     parseReleaseImageLine,
     parseReleaseMarkdown,
+    tabsForReleaseBlocks,
 } from './releasePolicy.js';
 
 const releaseTabSource = readFileSync(new URL('./tabs/ReleaseTab.jsx', import.meta.url), 'utf8');
@@ -157,4 +158,17 @@ test('릴리즈 이미지는 데이터 URL로 불러와 카드 안에서 비율�
     assert.match(releaseTabSource, /decoding="async"/);
     assert.doesNotMatch(releaseTabSource, /dangerouslySetInnerHTML/);
     assert.match(releaseCssSource, /\.release-card-image\s*\{[\s\S]*?max-width:\s*100%[\s\S]*?height:\s*auto/);
+});
+
+test('인식한 제목만 기존 탭으로 연결하고 본문·링크·파일 명령은 실행 대상으로 쓰지 않는다', () => {
+    const blocks = parseReleaseMarkdown([
+        '## 메타데이터 관리',
+        '## 메타데이터 관리',
+        '## [폴더](https://example.org)',
+        '공유 서버',
+        '## file:///tmp/book.zip',
+        '## 내부 파일명 변경',
+        '## 압축 파일 구조 정리(평탄화)',
+    ].join('\n\n'));
+    assert.deepEqual(tabsForReleaseBlocks(blocks), ['metadata', 'renamer', 'organizer']);
 });

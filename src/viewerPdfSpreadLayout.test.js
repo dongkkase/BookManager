@@ -150,7 +150,9 @@ window.testDone = (async () => {
     return { renderCount, measurements };
 })();
 `;
-        await build({ stdin: { contents: renderer, loader: 'jsx', resolveDir: process.cwd() }, bundle: true, outfile: path.join(directory, 'renderer.js'), logLevel: 'silent' });
+        await build({ stdin: { contents: renderer, loader: 'jsx', resolveDir: process.cwd() }, bundle: true,
+            define: { 'import.meta.url': JSON.stringify(new URL('./bundledFonts.js', import.meta.url).href) },
+            outfile: path.join(directory, 'renderer.js'), logLevel: 'silent' });
         await fs.copyFile(new URL('./styles/viewer.css', import.meta.url), path.join(directory, 'viewer.css'));
         await fs.writeFile(path.join(directory, 'index.html'), '<link rel="stylesheet" href="viewer.css"><style>body { margin: 0; } #root { width: 1200px; height: 1000px; }</style><div id="root"></div><script src="renderer.js"></script>');
         await fs.writeFile(path.join(directory, 'main.cjs'), `
@@ -159,9 +161,13 @@ app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
     const window = new BrowserWindow({ show: false, width: 1240, height: 1040, webPreferences: { backgroundThrottling: false } });
+    window.webContents.on('console-message', (_event, level, message) => {
+        if (level >= 3) process.stderr.write(String(message) + '\\n');
+    });
     try {
         await window.loadFile(${JSON.stringify(path.join(directory, 'index.html'))});
         const result = await window.webContents.executeJavaScript('window.testDone');
+        if (!result) throw new Error('The renderer did not produce a result');
         process.stdout.write('PDF_SPREAD_RESULT=' + JSON.stringify(result) + '\\n');
         app.exit(0);
     } catch (error) {
@@ -192,6 +198,6 @@ app.whenReady().then(async () => {
             t.diagnostic(JSON.stringify({ viewportWidth: widthCase.width, visualScale: widthCase.visualScale, pageWidth: widthCase.pages[0].pageWidth, canvasWidth: widthCase.pages[0].width, leafWidth: widthCase.pages[0].leafWidth }));
         }
     } finally {
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
     }
 });

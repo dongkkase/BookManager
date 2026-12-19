@@ -946,3 +946,72 @@
         max-height: 190px;
     }
 }
+
+.annotations-layout { grid-template-rows: auto minmax(0, 1fr); }
+.annotation-timeline {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 18px;
+    align-items: center;
+    padding: 15px 22px;
+    background: var(--ui-card, var(--panel-bg));
+    color: var(--ui-ink, var(--text));
+    border-bottom: 1px solid var(--line);
+}
+.annotation-timeline h3 { margin: 0 0 5px; font-size: var(--font-base); font-weight: 680; }
+.annotation-timeline small { color: var(--ui-muted, var(--muted)); font-size: var(--font-xs); }
+.annotation-timeline .annotations-chart {
+    height: 48px;
+    border: 0;
+    margin: 0;
+    padding-bottom: 17px;
+    box-sizing: border-box;
+}
+.annotation-timeline .annotations-chart-column {
+    justify-content: center;
+    position: relative;
+    height: 31px;
+}
+.annotation-timeline .annotations-chart-column > span {
+    width: min(26px, 84%);
+    border-radius: 4px 4px 1px 1px;
+}
+.annotation-timeline .annotations-chart-column small {
+    position: absolute;
+    top: 100%;
+    line-height: 18px;
+    font-size: var(--font-2xs);
+    font-variant-numeric: tabular-nums;
+}
+.annotation-timeline .annotations-chart-column > span.has-marks {
+    background: color-mix(in srgb, var(--ui-accent, var(--accent)) 54%, var(--ui-tint, var(--panel-bg)));
+}
+.annotation-timeline .annotations-chart-column:is(.is-active, :enabled:hover) > span.has-marks {
+    background: var(--ui-accent, var(--accent));
+}
+.annotation-timeline .annotations-chart-column.is-active small { color: var(--ui-accent, var(--accent)); font-weight: 740; }
+[data-app-mode] .annotations-browser {
+    background: var(--ui-panel);
+    --annotation-accent: var(--ui-accent);
+}
+[data-app-mode] .annotations-summary { background: var(--ui-card); border-color: var(--ui-line); }
+[data-app-mode] .annotations-month .annotation-card {
+    border: 1px solid var(--ui-line);
+    border-left: 3px solid var(--annotation-color);
+    border-radius: 10px;
+    box-shadow: var(--ui-shadow);
+}
+[data-app-mode] .annotations-month .annotation-card:focus-within { outline: 1px solid var(--ui-accent); }
+[data-app-mode] .annotations-month .annotation-card blockquote { font-weight: 475; }
+[data-app-mode] .annotations-summary .is-active { border-color: var(--ui-accent); color: var(--ui-accent); }
+@container (max-width: 850px) {
+    .annotations-layout { grid-template-rows: max-content max-content max-content; }
+    .annotation-timeline { grid-row: 1; padding: 12px 14px; }
+    .annotations-layout .annotations-summary { grid-row: 2; }
+    .annotations-layout .annotations-feed { grid-row: 3; }
+}
+@container (max-width: 530px) {
+    .annotation-timeline { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .annotation-timeline > div:first-child { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+}

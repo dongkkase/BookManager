@@ -154,3 +154,26 @@ export function serializeRenamerBatchOptions(options = {}) {
         renamer_default_exif_opt: Boolean(options.exifOpt),
     };
 }
+
+// Compare complete output paths, including the original directory when flattening is off.
+export function renamerConflicts(entries, flatten = false, platform = '') {
+    const seen = new Map();
+    const conflicts = new Set();
+    for (const entry of entries) {
+        if (entry.deleteChecked || entry.delete_checked || entry.delete) continue;
+        const parts = flatten ? [] : String(entry.originalPath || '').replace(/\\/g, '/').split('/').slice(0, -1);
+        const directory = [];
+        for (const part of parts) {
+            if (!part || part === '.') continue;
+            if (part === '..' && directory.length && directory.at(-1) !== '..') directory.pop();
+            else directory.push(part);
+        }
+        const path = [...directory, safeName(entry.newName)].join('/').normalize('NFC');
+        const key = /^(mac|win|darwin)/i.test(platform) ? path.toLowerCase() : path;
+        if (seen.has(key)) {
+            conflicts.add(seen.get(key));
+            conflicts.add(entry);
+        } else seen.set(key, entry);
+    }
+    return conflicts;
+}

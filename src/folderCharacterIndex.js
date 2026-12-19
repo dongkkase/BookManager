@@ -106,18 +106,28 @@ export function createFolderCharacterIndexBuilder(locale) {
     const context = createIndexContext(locale);
     const labelsByFile = new WeakMap();
 
-    return (files = []) => {
+    const labelFor = file => {
+        if (!file?.name || !file.path) return '';
+        // The first Hangul syllable already encodes its initial. These labels
+        // do not depend on the rest of the grapheme or the collation locale.
+        const initial = file.name.charCodeAt(0);
+        if (initial >= 0xac00 && initial <= 0xd7a3) return HANGUL_INITIALS[Math.floor((initial - 0xac00) / 588)];
+        if (initial >= 0x1100 && initial <= 0x1112) return HANGUL_INITIALS[initial - 0x1100];
+        if (initial >= 48 && initial <= 57) return '0–9';
+        let cached = labelsByFile.get(file);
+        if (!cached || cached.name !== file.name) {
+            cached = { name: file.name, label: characterIndexLabel(file.name, context) };
+            labelsByFile.set(file, cached);
+        }
+        return cached.label;
+    };
+    const build = (files = []) => {
         if (!Array.isArray(files) || files.length === 0) return [];
         const entries = new Map();
 
         for (const file of files) {
             if (typeof file?.name !== 'string' || !file.name || typeof file.path !== 'string' || !file.path) continue;
-            let cached = labelsByFile.get(file);
-            if (!cached || cached.name !== file.name) {
-                cached = { name: file.name, label: characterIndexLabel(file.name, context) };
-                labelsByFile.set(file, cached);
-            }
-            const label = cached.label;
+            const label = labelFor(file);
             const existing = entries.get(label);
             if (existing) {
                 existing.count += 1;
@@ -128,6 +138,8 @@ export function createFolderCharacterIndexBuilder(locale) {
 
         return Array.from(entries.values()).sort((left, right) => compareIndexLabels(left.label, right.label, context.sortCollator));
     };
+    build.labelFor = labelFor;
+    return build;
 }
 
 export function buildFolderCharacterIndex(files = [], locale) {

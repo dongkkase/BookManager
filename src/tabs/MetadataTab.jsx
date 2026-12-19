@@ -1,3 +1,4 @@
+import { useGuideGuard } from '../hooks/useGuideGuard';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FaIcon } from '../components/FaIcon';
 import { CoverArtwork } from '../components/CoverArtwork';
@@ -31,7 +32,13 @@ import {
     stepMetadataSequence,
 } from '../metadataPolicy';
 import { splitMetadataFileDisplayName } from '../metadataFilename';
+import { metadataDraftChanged, retainMetadataDrafts, savedMetadataTargets } from '../metadataQueue';
+import { useTaskViewport } from '../hooks/useTaskViewport';
+import { treeGeometry, treeWindow } from '../taskListWindow';
+import { UiIcon } from '../components/UiIcon';
+import { ArchiveEmpty } from '../components/ArchiveEmpty';
 import '../styles/MetadataTab.css';
+import '../styles/MetadataWorkspace.css';
 import { DRAG_DROP_IMAGES, selectRandomResource } from '../resourcePolicy';
 import { shouldPlayCompletionSound } from '../completionSoundPolicy';
 import { isMotionReduced, subscribeMotionPreference } from '../motionPolicy';
@@ -375,6 +382,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const initialApiSource = preferredMetadataApiSource(config, 'comic');
   const dragDropImage = useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
   const [fileList, setFileList] = useState([]);
+    useGuideGuard(() => fileList.some(metadataDraftChanged));
     useEffect(() => {
         const onMetadataSaved = event => {
             const additions = event.detail?.comicTagAddition;
@@ -408,6 +416,23 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const [lastResult, setLastResult] = useState(null);
   const [publisherOptions, setPublisherOptions] = useState([]);
   const [savedSeriesGroupOptions, setSavedSeriesGroupOptions] = useState([]);
+    const [searchSettingsOpen, setSearchSettingsOpen] = useState(false);
+    const [clearingSearchCache, setClearingSearchCache] = useState(false);
+    const [searchCacheError, setSearchCacheError] = useState('');
+    const clearEditorCache = async () => {
+        if (clearingSearchCache) return;
+        setClearingSearchCache(true);
+        setSearchCacheError('');
+        try {
+            const result = await window.electronAPI?.clearApiCache?.();
+            if (result?.success === false) throw new Error(result.error || t('meta_cache_clear_failed'));
+            showToast?.({ key: 'msg_cache_cleared' });
+        } catch (error) {
+            setSearchCacheError(error.message || t('meta_cache_clear_failed'));
+        } finally {
+            setClearingSearchCache(false);
+        }
+    };
   const [apiSearch, setApiSearch] = useState({ open: false, loading: false, results: [], error: '', actualQuery: '', page: 1, apiSource: initialApiSource, query: '', cached: false });
     const apiSearchRequestRef = useRef(0);
     const comicVineDetailsRef = useRef({ requestId: 0, requests: new Map() });
@@ -660,6 +685,11 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const currentSectionTabs = currentMetadataConfig.sectionTabs;
   const currentMetaFields = currentMetadataConfig.metaFields;
   const currentMetaFieldIds = currentMetadataConfig.metaFieldIds;
+    const siblings = useMemo(() => groupedItems.find(dir => dir.name === (activeItem?.group || 'Files'))?.children || [], [groupedItems, activeItem?.group]);
+    const siblingIndex = activeItem ? siblings.findIndex(item => item.id === activeItem.id) : -1;
+    const seriesCount = activeItem ? siblings.filter(item => resolveBookType(item) === activeBookType).length : 0;
+    const seriesStatus = t('workspace.metaBatchSize', [seriesCount]);
+
   const currentMetadataExtraFieldIds = activeBookType === 'comic'
     ? ['ComicZipAddedDate', 'ComicZipModifiedDate']
     : [];
@@ -686,7 +716,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
 
   useEffect(() => {
         if (activeItem) setSearchQuery(metadataSearchQueryForItem(activeItem));
-  }, [activeItem]);
+  }, [activeItem?.id, activeItem?.metadata?.Series, activeItem?.metadata?.Title]);
 
   useEffect(() => {
     const filePath = activeItem?.filepath;
@@ -753,13 +783,6 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     activeItem?.filepath,
     text,
   ]);
-
-  useEffect(() => {
-    if (!selectedTreeKey || !treeContainerRef.current) return;
-    const selectedElement = Array.from(treeContainerRef.current.querySelectorAll('[data-meta-tree-key]'))
-      .find(element => element.dataset.metaTreeKey === selectedTreeKey);
-    selectedElement?.scrollIntoView({ block: 'nearest' });
-  }, [selectedTreeKey]);
 
   useEffect(() => {
     const nextSource = preferredMetadataApiSource(config, activeBookType);
@@ -829,7 +852,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       }));
       setFileList(prev => {
         const byPath = new Map(prev.map(item => [item.filepath, item]));
-        for (const item of items) byPath.set(item.filepath, item);
+        for (const item of items) {
+            if (!byPath.has(item.filepath)) byPath.set(item.filepath, { ...item, savedMetadata: item.metadata });
+        }
         return [...byPath.values()];
       });
       if (items[0]) setSelectedFileId(items[0].id);
@@ -894,6 +919,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     setEpubImagesByFilePath({});
     setPublisherOptions([]);
     setLastResult(null);
+    setSearchSettingsOpen(false);
     coverLoadRequestsRef.current.clear();
     setStatusMessage(t('status_wait'));
     setProgress(0);
@@ -917,11 +943,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         ));
       setSelectedFileId(adjacentSelectionAfterRemoval(prev, removedIds, selectedFileId));
       setSelectedGroup('');
-      setBatchMetadataByFileId(batchPrev => {
-        const batchNext = { ...batchPrev };
-        for (const id of removedIds) delete batchNext[id];
-        return batchNext;
-      });
+      setBatchMetadataByFileId(values => retainMetadataDrafts(values, removedIds));
       return next;
     });
   }, [selectedFileId]);
@@ -995,7 +1017,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     const value = batchMetadata[fieldId];
     if (!activeItem) return;
     if (!applyEmpty && (value === undefined || value === null || String(value).trim() === '')) return;
-    updateActiveMetadata(fieldId, value || '');
+    updateActiveMetadata(fieldId, value ?? '');
   };
 
     const handleCopyFieldToBatch = (fieldId) => {
@@ -1010,7 +1032,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       for (const field of currentMetaFields) {
         const value = batchMetadata[field.id];
         if (applyEmpty || (value !== undefined && value !== null && String(value).trim() !== '')) {
-          metadata[field.id] = value || '';
+          metadata[field.id] = value ?? '';
         }
       }
       return { ...item, metadata };
@@ -1892,9 +1914,19 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
           }));
         }
       }
-      const savedGroupTargets = !all && success === 1
-        ? saveTargets
-        : (all && success === saveTargets.length && skip === 0 && errors === 0 ? saveTargets : []);
+        const savedGroupTargets = savedMetadataTargets(targets, result.stats, normalizeMetadataFilePath);
+        if (savedGroupTargets.length) {
+            const committed = new Map(savedGroupTargets.map(item => [item.id, item]));
+            setFileList(prev => prev.map(item => {
+                const target = committed.get(item.id);
+                if (!target) return item;
+                const next = { ...item, savedMetadata: isTxtMetadataItem(item) ? item.metadata : target.metadata };
+                if (target.epubCoverChange && item.epubCoverChange === target.epubCoverChange) {
+                    delete next.epubCoverChange;
+                }
+                return next;
+            }));
+        }
       rememberSeriesGroupOptions(savedGroupTargets.map(item => item.metadata?.SeriesGroup));
       const message = result.cancelled
         ? t('msg_cancelled')
@@ -1951,7 +1983,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleDelete = async (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (event.key !== 'Delete' || apiSearch.open || isWorking || isMetadataTextInput(event.target)) return;
       if (!selectedFileId && !selectedGroup) return;
@@ -1974,7 +2006,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         const nextId = adjacentSelectionAfterRemoval(prev, removedIds, selectedFileId);
         setSelectedFileId(nextId);
         setSelectedGroup('');
-        const next = prev.filter(item => !removedIds.includes(item.id));
+        const removed = new Set(removedIds);
+        const next = prev.filter(item => !removed.has(item.id));
+        setBatchMetadataByFileId(values => retainMetadataDrafts(values, removedIds));
         const retainedPaths = new Set(next.map(item => item.filepath));
         setEpubImagesByFilePath(images => Object.fromEntries(
             Object.entries(images).filter(([filePath]) => retainedPaths.has(filePath)),
@@ -1989,7 +2023,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleMetadataTreeKeyDown = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const treeIsActive = isMetadataTreeTarget(event.target) || metadataTreeKeyboardActiveRef.current;
@@ -2071,7 +2105,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleShortcut = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
         if (document.querySelector('.app-support-dialog-layer.is-open')) return;
       if (apiSearch.open || event.defaultPrevented || event.repeat) return;
       const code = shortcutCode(event);
@@ -2123,9 +2157,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   const renderFieldInput = (field, value, onChange, className = 'meta-input') => {
     if (field.type === 'textarea') {
       if (field.id === 'Summary') {
-        return <AutoHeightTextarea className={className} value={value || ''} onChange={onChange} />;
+        return <AutoHeightTextarea className={className} value={value ?? ''} onChange={onChange} />;
       }
-      return <textarea className={className} rows="3" value={value || ''} onChange={event => onChange(event.target.value)} />;
+      return <textarea className={className} rows="3" value={value ?? ''} onChange={event => onChange(event.target.value)} />;
     }
     if (field.type === 'select') {
       if (isSearchableSelectField(field.id, activeBookType)) {
@@ -2137,7 +2171,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         return (
           <SearchableSelect
             className={className}
-            value={value || ''}
+            value={value ?? ''}
             options={uniqueSelectOptions(options, value)}
             optionLabel={option => optionLabel(field, option)}
             allowCustom={field.id === 'SeriesGroup' || field.id === 'Publisher' || field.id === 'AgeRating'}
@@ -2147,7 +2181,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       }
       const options = uniqueSelectOptions(field.options, value);
       return (
-        <select className={className} value={value || ''} onChange={event => onChange(event.target.value)}>
+        <select className={className} value={value ?? ''} onChange={event => onChange(event.target.value)}>
           {options.map(option => <option key={option} value={option}>{optionLabel(field, option)}</option>)}
         </select>
       );
@@ -2157,7 +2191,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         type="text"
         inputMode={field.type === 'decimal' ? 'decimal' : field.type === 'number' ? 'numeric' : undefined}
         className={className}
-        value={value || ''}
+        value={value ?? ''}
         onChange={event => onChange(event.target.value)}
         onBlur={event => {
             const nextValue = event.target.value.trim();
@@ -2191,7 +2225,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                     onClick={onCopyToOriginal}
                     disabled={!activeItem}
                 >
-                    <FaIcon name="angle-left" size={12} />
+                    <UiIcon name="ArrowLeft" size={14} />
                 </button>
                 <button
                     type="button"
@@ -2201,7 +2235,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                     onClick={onCopyToBatch}
                     disabled={!activeItem}
                 >
-                    <FaIcon name="angle-right" size={12} />
+                    <UiIcon name="ArrowRight" size={14} />
                 </button>
             </div>
         );
@@ -2209,10 +2243,10 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
 
   const renderFieldRows = (fields) => (
     fields.map((field) => (
-      <div className={`meta-form-row ${field.type === 'textarea' ? 'tall' : ''}`} key={field.id}>
+      <div className={`meta-form-row ${field.type === 'textarea' ? 'tall' : ''}`} key={field.id} data-meta-field={field.id}>
         <div className="meta-col-label">{fieldLabel(field)}</div>
         <div className="meta-col-my meta-field-with-stepper">
-          {renderFieldInput(field, activeItem?.metadata?.[field.id] || '', value => updateActiveMetadata(field.id, value))}
+          {renderFieldInput(field, activeItem?.metadata?.[field.id] ?? '', value => updateActiveMetadata(field.id, value))}
           {(field.type === 'number' || isSequenceStepperField(field.id)) && (
             <div className="meta-stepper">
                 <button type="button" aria-label={`${fieldLabel(field)} −`} onClick={() => bumpField(field.id, -1)} disabled={!activeItem || !canBumpField(field.id, activeItem.metadata?.[field.id])}><FaIcon name="minus" size={12} /></button>
@@ -2222,7 +2256,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         </div>
         {renderCopyButtons(() => handleCopyField(field.id), () => handleCopyFieldToBatch(field.id), fieldLabel(field))}
         <div className="meta-col-res meta-field-with-stepper">
-          {renderFieldInput(field, batchMetadata[field.id] || '', value => updateBatchMetadata(field.id, value), 'meta-input res')}
+          {renderFieldInput(field, batchMetadata[field.id] ?? '', value => updateBatchMetadata(field.id, value), 'meta-input res')}
           {(field.type === 'number' || isSequenceStepperField(field.id)) && (
             <div className="meta-stepper">
                 <button type="button" aria-label={`${fieldLabel(field)} −`} onClick={() => bumpField(field.id, -1, 'batch')} disabled={!canBumpField(field.id, batchMetadata[field.id])}><FaIcon name="minus" size={12} /></button>
@@ -2637,24 +2671,12 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     <div ref={metadataTabRef} className="metadata-tab">
       {fileList.length === 0 ? (
         <div className="meta-empty-drop">
-          <img src={dragDropImage} alt="" />
-          <div>{t('drag_drop')}</div>
+            <ArchiveEmpty image={dragDropImage} title={t('tab3')} note={t('workspace.metaType')}
+                onFolder={handleSelectFolder} onFiles={handleSelectFiles} t={t} />
         </div>
       ) : (
       <>
       <aside className="meta-left-panel">
-        <div className="meta-preview-title">{activeIsTxt ? text('txt_cover_label', '표지') : t('metadata.cover')}</div>
-        <div className="meta-preview-img-box">
-            <CoverArtwork
-                src={activeItem?.coverDataUrl}
-                className="meta-cover-image"
-                smooth
-                fallbackAlt={activeBookType === 'audio'
-                    ? t('audio_no_cover')
-                    : activeIsTxt ? text('txt_cover_empty', '등록된 표지가 없습니다.') : t('no_image')}
-            />
-        </div>
-
         <button
           type="button"
           className={`meta-tree-toggle-all ${allItemsChecked ? 'active' : ''}`}
@@ -2664,78 +2686,35 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         >
           <span className="meta-tree-toggle-label">
             <FaIcon name={allItemsChecked ? 'checkSquare' : 'square'} size={12} />
-            <span>{t('toggle_all')}</span>
+            <span>{t('workspace.metaTaskList')}</span>
+            <small>{fileList.length.toLocaleString()}</small>
           </span>
-          <span className="meta-tree-toggle-count">{checkedCount}/{fileList.length}</span>
+          <span className="meta-tree-toggle-count">{t('workspace.metaCheck', [checkedCount.toLocaleString()])}</span>
         </button>
 
-        <div
-          className="meta-tree-container"
-          ref={treeContainerRef}
-          tabIndex={0}
-          onFocus={activateMetadataTreeKeyboard}
-          onMouseDownCapture={activateMetadataTreeKeyboard}
-        >
-          <ul className="meta-tree">
-              {groupedItems.map((dir) => {
-                const collapsed = collapsedGroups.has(dir.name);
-                return (
-                <li
-                  key={dir.name}
-                  className={`meta-tree-dir ${selectedGroup === dir.name ? 'selected' : ''}`}
-                  data-meta-tree-key={`group:${dir.name}`}
-                >
-                  <button
-                    type="button"
-                    className="meta-tree-dir-button"
-                    title={dir.name}
-                    onClick={() => handleGroupClick(dir.name)}
-                  >
-                    <span className="meta-tree-chevron">{collapsed ? '▸' : '▾'}</span>
-                    <span className="meta-tree-icon"><FaIcon name={collapsed ? 'folder' : 'folder-open'} /></span>
-                    <span>{dir.name}</span>
-                  </button>
-                  {!collapsed && <ul>
-                    {dir.children.map((file) => {
-                      const displayName = splitMetadataFileDisplayName(file.name);
-                      return (
-                        <li
-                          key={file.id}
-                          className={`meta-tree-file ${activeItem?.id === file.id ? 'selected' : ''}`}
-                          data-meta-tree-key={`file:${file.id}`}
-                          onClick={() => {
-                            focusMetadataTree();
-                            setSelectedGroup('');
-                            setSelectedFileId(file.id);
-                          }}
-                          title={file.filepath}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={file.checked !== false}
-                            onChange={(event) => {
-                              event.stopPropagation();
-                              updateItem(file.id, item => ({ ...item, checked: !item.checked }));
-                            }}
-                          />
-                          <span className="meta-tree-file-text">
-                            <span className="meta-tree-file-name" title={file.name}>
-                              <span className="meta-tree-file-name-head">{displayName.head}</span>
-                              <span className="meta-tree-file-name-tail">&nbsp;{displayName.tail}</span>
-                            </span>
-                            <span className="meta-tree-file-date">
-                              <FaIcon name="clock" size={10} />
-                              <span>{metadataModifiedDate(file)}</span>
-                            </span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>}
-                </li>
-              )})}
-          </ul>
-        </div>
+        {activeItem && (
+            <div className="meta-summary" title={activeItem.filepath}>
+                <div className="meta-preview-img-box">
+                    <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" smooth
+                        fallbackAlt={activeBookType === 'audio' ? t('audio_no_cover')
+                            : activeIsTxt ? text('txt_cover_empty', '등록된 표지가 없습니다.') : t('no_image')} />
+                </div>
+                <div>
+                    <strong>{activeItem.name}</strong>
+                    {activeItem.pageCount > 0 && <span>{t('workspace.numPages', [activeItem.pageCount])}</span>}
+                    <span>{activeBookType === 'comic' ? 'ComicInfo · ' : ''}{metadataModifiedDate(activeItem).slice(0, 10)}</span>
+                    {!activeMetadataWriteSupported && <b>{activeMetadataWriteMessage || t('msg_unsupported_format')}</b>}
+                </div>
+            </div>
+        )}
+
+        <MetadataTaskTree
+            treeContainerRef={treeContainerRef} groupedItems={groupedItems} collapsedGroups={collapsedGroups}
+            activeItem={activeItem} selectedTreeKey={selectedTreeKey} selectedGroup={selectedGroup}
+            handleGroupClick={handleGroupClick} activateMetadataTreeKeyboard={activateMetadataTreeKeyboard}
+            onSelect={id => { focusMetadataTree(); setSelectedGroup(''); setSelectedFileId(id); }}
+            updateItem={updateItem} t={t}
+        />
       </aside>
 
       <main
@@ -2745,21 +2724,21 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       >
         <div className="meta-search-bar">
             <label className="meta-search-field">
-                <span className="meta-search-label">{t('t3_search_api').replace(/\s*[:：]\s*$/, '')}</span>
+                <span className="meta-search-label">{t('workspace.metaSearch')}</span>
                 <select
-                    className="meta-api-select"
+                    className="meta-api-select" aria-label={t('t3_search_api')}
                     value={apiSource}
                     onChange={(event) => selectApiSource(event.target.value)}
                 >
                     {currentApiSources.map(source => <option key={source.value} value={source.value}>{apiSourceLabel(source.value)}</option>)}
                 </select>
             </label>
-            <label className="meta-search-field">
-                <span className="meta-search-label">{t('t3_search_query').replace(/\s*[:：]\s*$/, '')}</span>
+            <div className="meta-search-field">
+                <UiIcon name="Search" size={16} />
                 <input
                     ref={apiSearchInputRef}
                     type="text"
-                    className="meta-search-input"
+                    className="meta-search-input" aria-label={t('t3_search_query')}
                     placeholder={t('t3_search_ph')}
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
@@ -2770,8 +2749,15 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                         handleSearchApi(1);
                     }}
                 />
-            </label>
-          <button className="meta-search-btn" onClick={() => handleSearchApi(1)} disabled={isWorking || !searchQuery.trim()}><FaIcon name="search" /> {t('t3_btn_search')} (S)</button>
+                <button type="button" className="meta-settings-trigger" disabled={isWorking}
+                    aria-label={t('metadata_search_settings.title')} data-tooltip={t('metadata_search_settings.title')}
+                    onClick={() => { setSearchCacheError(''); setSearchSettingsOpen(true); }}>
+                    <UiIcon name="Settings" size={16} />
+                </button>
+            </div>
+            <button className="meta-search-btn" onClick={() => handleSearchApi(1)} disabled={isWorking || !searchQuery.trim()}>
+                {t('t3_btn_search')} <kbd>S</kbd>
+            </button>
         </div>
 
         <div className="meta-tools-bar">
@@ -2779,67 +2765,57 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
             {currentSectionTabs.map(tab => (
               <button
                 key={tab.id}
+                aria-pressed={activeSection === tab.id}
                 className={activeSection === tab.id ? 'active' : ''}
                 onClick={() => scrollToSection(tab.id)}
               >
-                {sectionLabel(tab).split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)}
+                {sectionLabel(tab).replace(/\s*\n\s*/g, ' ')}
               </button>
             ))}
           </div>
           <div className="meta-nav-center">
-            <button
-              className="meta-nav-btn"
-              disabled={!activeItem || fileList.filter(item => item.group === activeItem.group).findIndex(item => item.id === activeItem.id) <= 0}
-              onClick={() => {
-                const siblings = fileList.filter(item => item.group === activeItem.group);
-                const index = siblings.findIndex(item => item.id === activeItem.id);
-                setSelectedFileId(siblings[index - 1]?.id || null);
-              }}
-            >
-              <FaIcon name="chevronLeft" size={9} />
-              <span>{t('t3_btn_prev')}</span>
-            </button>
-            <button
-              className="meta-nav-btn"
-              disabled={!activeItem || fileList.filter(item => item.group === activeItem.group).findIndex(item => item.id === activeItem.id) >= fileList.filter(item => item.group === activeItem.group).length - 1}
-              onClick={() => {
-                const siblings = fileList.filter(item => item.group === activeItem.group);
-                const index = siblings.findIndex(item => item.id === activeItem.id);
-                setSelectedFileId(siblings[index + 1]?.id || null);
-              }}
-            >
-              <span>{t('t3_btn_next')}</span>
-              <FaIcon name="chevronRight" size={9} />
-            </button>
+              <button type="button" className="meta-nav-btn" aria-label={t('t3_btn_prev')} title={t('t3_btn_prev')}
+                  disabled={siblingIndex <= 0} onClick={() => setSelectedFileId(siblings[siblingIndex - 1].id)}>
+                  <UiIcon name="ChevronLeft" size={15} />
+              </button>
+              <span>{siblingIndex + 1} / {activeItem ? siblings.length : 0}</span>
+              <button type="button" className="meta-nav-btn" aria-label={t('t3_btn_next')} title={t('t3_btn_next')}
+                  disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
+                  onClick={() => setSelectedFileId(siblings[siblingIndex + 1].id)}>
+                  <UiIcon name="ChevronRight" size={15} />
+              </button>
           </div>
           <div className="meta-top-actions">
             <div className="meta-top-action-buttons">
-              <button className="meta-btn" onClick={handleResetActive} disabled={!activeItem}>
-                <span className="meta-tool-icon"><FaIcon name="arrowRotateLeft" size={12} /></span>
-                <span className="meta-tool-text">{t('t3_btn_reset_series').split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)}</span>
-              </button>
-              <button className="meta-btn" title={`${t('t3_tt_load_latest')} (D)`} onClick={handleLoadLatest} disabled={!activeItem || isWorking}>
-                <span className="meta-tool-icon"><FaIcon name="cloudArrowDown" size={12} /></span>
-                <span className="meta-tool-text">{t('t3_btn_load_latest').split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)} (D)</span>
-              </button>
-              <button className="meta-btn" onClick={handleCopyMyToBatch} disabled={!activeItem}>
-                <span className="meta-tool-icon"><FaIcon name="copy" size={12} /></span>
-                <span className="meta-tool-text">{t('t3_btn_copy_orig').split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)}</span>
-              </button>
-              <button className="meta-btn-primary" title="X" onClick={handleApplyBatchToActive} disabled={!activeItem}>
-                <span className="meta-tool-icon"><FaIcon name="check" size={12} /></span>
-                <span className="meta-tool-text">{t('t3_btn_apply_all').split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)}</span>
-              </button>
-              <button className="meta-btn-primary" title="C" onClick={handleApplyBatchToSeries} disabled={!activeItem || isWorking}>
-                <span className="meta-tool-icon"><FaIcon name="layer-group" size={12} /></span>
-                <span className="meta-tool-text">{t('t3_btn_apply_series').split('\n').map((part, index) => <React.Fragment key={part}>{index > 0 && <br />}{part}</React.Fragment>)} (C)</span>
-              </button>
+                <button className="meta-btn" title={t('t3_btn_reset_series')} onClick={handleResetActive} disabled={!activeItem}>
+                    <FaIcon name="arrowRotateLeft" size={13} />{t('workspace.metaReset')}
+                </button>
+                <button className="meta-btn" title={`${t('t3_tt_load_latest')} (D)`} onClick={handleLoadLatest} disabled={!activeItem || isWorking}>
+                    <FaIcon name="cloudArrowDown" size={13} />{t('workspace.metaLatest')}<kbd>D</kbd>
+                </button>
+                <button className="meta-btn" onClick={handleCopyMyToBatch} title={t('t3_btn_copy_orig')} disabled={!activeItem}>
+                    <UiIcon name="Copy" size={14} />{t('workspace.metaCopy')}
+                </button>
+                <button className="meta-btn-primary" title={t('t3_btn_apply_all')} onClick={handleApplyBatchToActive} disabled={!activeItem}>
+                    <UiIcon name="ArrowLeft" size={14} />{t('workspace.metaApply')}<kbd>X</kbd>
+                </button>
+                <button className="meta-btn-primary" title={t('workspace.metaSeriesHint')} onClick={handleApplyBatchToSeries} disabled={!activeItem || isWorking}>
+                    <UiIcon name="Layers" size={14} />{t('workspace.metaSeries')}<kbd>C</kbd>
+                </button>
             </div>
-            <label className="meta-checkbox-label">
-              <input type="checkbox" checked={applyEmpty} onChange={(event) => setApplyEmpty(event.target.checked)} />
-              {t('t3_apply_empty')}
-            </label>
           </div>
+        </div>
+        <div className="meta-headline">
+            <span>{t('workspace.metaFields')}</span>
+            <div><strong>{activeIsTxt ? text('txt_metadata_column', 'DB 메타데이터') : t('t3_col_orig')}</strong><span title={activeItem?.filepath}>{activeItem?.name}</span></div>
+            <span>⇄</span>
+            <div>
+                <strong>{t('t3_col_res')}</strong>
+                <label className="meta-checkbox-label">
+                    <input type="checkbox" checked={applyEmpty} onChange={(event) => setApplyEmpty(event.target.checked)} />
+                    {t('t3_apply_empty')}
+                </label>
+            </div>
         </div>
 
         <div className="meta-form-area">
@@ -2862,7 +2838,18 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
           )}
         </div>
 
-        <div className="meta-bottom-bar">
+        <div className="meta-target-status">
+            {activeItem && <span title={t('workspace.metaSeriesHint')}>
+                <UiIcon name="Layers" size={14} /><span>{activeItem.group}</span>
+                <b>{seriesStatus}</b>
+            </span>}
+            {!activeMetadataWriteSupported
+                ? <strong>{activeMetadataWriteMessage || t('msg_unsupported_format')}</strong>
+                : <span>{t('workspace.metaSaveHint')}</span>}
+        </div>
+      </main>
+        <div className="meta-bottom-bar" onFocusCapture={deactivateMetadataTreeKeyboard}
+            onMouseDownCapture={deactivateMetadataTreeKeyboard}>
           <div className="meta-bottom-left">
             <button className="meta-btn-magic" onClick={handleAutoMatchSeries} disabled={!activeItem || isWorking}><FaIcon name="wand" /> {t('t3_auto_match')}</button>
             <button className="meta-btn" onClick={() => applyAutoFieldToSeries('Title')} disabled={!activeItem}>{t('t3_auto_title')}</button>
@@ -2877,12 +2864,16 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
             )}
           </div>
           <div className="meta-bottom-right">
-            <button className="meta-btn-save" title={activeMetadataWriteSupported ? `${primaryShortcut}+S` : activeMetadataWriteMessage} onClick={() => handleSave(false)} disabled={!activeItem || isWorking || !activeMetadataWriteSupported}><FaIcon name="floppy" /> {t('t3_save')} <span>({primaryShortcut}+S)</span></button>
-            <button className="meta-btn-save" title={`${primaryShortcut}+Shift+S`} onClick={() => handleSave(true)} disabled={checkedCount === 0 || isWorking}><FaIcon name="floppy" /> {t('t3_save_all')} <span>({primaryShortcut}+Shift+S)</span></button>
+            <button className="meta-btn-save" title={activeMetadataWriteSupported ? `${t('workspace.metaTargetOne')} · ${primaryShortcut}+S` : activeMetadataWriteMessage} onClick={() => handleSave(false)} disabled={!activeItem || isWorking || !activeMetadataWriteSupported}><FaIcon name="floppy" /> {t('t3_save')} <kbd>{primaryShortcut}+S</kbd></button>
+            <button className="meta-btn-save" title={`${primaryShortcut}+Shift+S`} onClick={() => handleSave(true)} disabled={checkedCount === 0 || isWorking}><FaIcon name="floppy" /> {t('t3_save_all')} · {checkedCount} <kbd>{primaryShortcut}+Shift+S</kbd></button>
           </div>
         </div>
 
-      </main>
+      {searchSettingsOpen && <MetadataSearchSettingsDialog
+          settings={searchSettings} initialType={metadataSearchSettingType(activeItem)}
+          onSave={saveSearchSettings} onClose={() => setSearchSettingsOpen(false)}
+          onClearCache={clearEditorCache} clearingCache={clearingSearchCache} cacheError={searchCacheError}
+          searchLoading={isWorking} repeatSearch={false} t={t} />}
       {lastResult && (
         <ResultLogDialog
           result={lastResult}
@@ -2917,6 +2908,112 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
       )}
     </div>
   );
+}
+
+function MetadataTaskTree({
+    treeContainerRef, groupedItems, collapsedGroups, activeItem, selectedTreeKey, selectedGroup,
+    handleGroupClick, activateMetadataTreeKeyboard, onSelect, updateItem, t,
+}) {
+    const { view, reveal } = useTaskViewport(treeContainerRef, groupedItems.length, '.meta-tree-file', {
+        rootSelector: '.meta-tree-dir-button', estimate: 54, revision: collapsedGroups,
+    });
+    const geometry = useMemo(() => {
+        const groups = groupedItems.map(dir => ({ ...dir, id: dir.name, volumes: dir.children }));
+        const expanded = new Set(groups.filter(dir => !collapsedGroups.has(dir.id)).map(dir => dir.id));
+        return treeGeometry(groups, expanded, view.root, view.unit);
+    }, [groupedItems, collapsedGroups, view.root, view.unit]);
+    const { entries, tail } = treeWindow(geometry, view);
+    const selectedRow = geometry.byId.get(selectedGroup || activeItem?.group || 'Files');
+    const selectedIndex = activeItem ? selectedRow?.group.children.findIndex(file => file.id === activeItem.id) : -1;
+    const offset = (selectedRow?.start ?? 0) + (selectedIndex >= 0 ? view.root + selectedIndex * view.unit : 0);
+    useLayoutEffect(() => {
+        const tree = treeContainerRef.current;
+        if (!selectedTreeKey || !tree) return;
+        const selectedElement = Array.from(tree.querySelectorAll('[data-meta-tree-key]'))
+            .find(element => element.dataset.metaTreeKey === selectedTreeKey);
+        if (selectedElement) selectedElement.scrollIntoView({ block: 'nearest' });
+        else reveal(offset, selectedIndex >= 0 ? view.unit : view.root, selectedIndex >= 0 ? view.root : 0);
+    }, [treeContainerRef, selectedTreeKey, view.unit, view.root, view.height, offset, selectedIndex, reveal]);
+
+    return (
+        <div
+          className="meta-tree-container"
+          ref={treeContainerRef}
+          aria-label={t('workspace.metaTaskList')}
+          tabIndex={0}
+          onFocus={activateMetadataTreeKeyboard}
+          onMouseDownCapture={activateMetadataTreeKeyboard}
+        >
+          <ul className="meta-tree">
+              {entries.map(({ item: dir, gap, start, end, before, after }) => {
+                const collapsed = collapsedGroups.has(dir.name);
+                return (
+                <React.Fragment key={dir.name}>
+                {gap > 0 && <li aria-hidden="true" style={{ height: gap }} />}
+                <li
+                  className={`meta-tree-dir ${selectedGroup === dir.name ? 'selected' : ''}`}
+                  data-meta-tree-key={`group:${dir.name}`}
+                >
+                  <button
+                    type="button"
+                    className="meta-tree-dir-button"
+                    aria-expanded={!collapsed}
+                    title={dir.name}
+                    onClick={() => handleGroupClick(dir.name)}
+                  >
+                    <span className="meta-tree-chevron">{collapsed ? '▸' : '▾'}</span>
+                    <span className="meta-tree-icon"><FaIcon name={collapsed ? 'folder' : 'folder-open'} /></span>
+                    <span className="meta-dir-name">{dir.name}</span>
+                    <small>{dir.children.length.toLocaleString()}</small>
+                  </button>
+                  {!collapsed && <ul style={{ paddingTop: before, paddingBottom: after }}>
+                    {dir.children.slice(start, end).map((file, index) => {
+                      const displayName = splitMetadataFileDisplayName(file.name);
+                      return (
+                        <li
+                          key={file.id}
+                          className={`meta-tree-file ${activeItem?.id === file.id ? 'selected' : ''}`}
+                          data-meta-tree-key={`file:${file.id}`}
+                          onClick={() => onSelect(file.id)}
+                          aria-current={activeItem?.id === file.id ? 'true' : undefined}
+                          aria-posinset={start + index + 1} aria-setsize={dir.children.length}
+                          title={file.filepath}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={file.checked !== false} aria-label={file.name}
+                            onClick={event => event.stopPropagation()}
+                            onChange={(event) => {
+                              event.stopPropagation();
+                              updateItem(file.id, item => ({ ...item, checked: item.checked === false }));
+                            }}
+                          />
+                          <span className="meta-tree-file-text">
+                            <span className="meta-tree-file-name" title={file.name}>
+                              <span className="meta-tree-file-name-head">{displayName.head}</span>
+                              <span className="meta-tree-file-name-tail">&nbsp;{displayName.tail}</span>
+                            </span>
+                            <span className="meta-tree-file-date">
+                              <FaIcon name="clock" size={10} />
+                              <span>{metadataModifiedDate(file)}</span>
+                            </span>
+                          </span>
+                          <span className="meta-file-state">
+                              <small>{file.name.split('.').pop().toUpperCase()}</small>
+                              {metadataDraftChanged(file) && <i role="img" aria-label={t('workspace.metaDraft')} title={t('workspace.metaDraft')} />}
+                              {file.metadataWriteSupported === false && <span title={file.metadataWriteMessage || t('msg_unsupported_format')}><UiIcon name="AlertCircle" size={12} /></span>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>}
+                </li>
+                </React.Fragment>
+              )})}
+              {tail > 0 && <li aria-hidden="true" style={{ height: tail }} />}
+          </ul>
+        </div>
+    );
 }
 
 function SearchableSelect({ className, value, options, optionLabel, allowCustom = false, onChange }) {
@@ -3070,6 +3167,8 @@ function MetadataSearchDialog({
     const activeSearchSettings = searchSettings[searchSettingType];
     const resultFilterKey = JSON.stringify([activeSearchSettings?.excludedTitleTerms, activeSearchSettings?.excludedResultTags]);
     const visibleResults = useMemo(() => filterMetadataSearchResults(state.results, activeSearchSettings), [state.results, activeSearchSettings]);
+    const hiddenCount = (state.results?.length || 0) - visibleResults.length;
+    const aiRequestRef = useRef(0);
   const [aiTitleCandidates, setAiTitleCandidates] = useState([]);
   const [aiTitleLoading, setAiTitleLoading] = useState(false);
   const [aiTitleError, setAiTitleError] = useState('');
@@ -3097,20 +3196,15 @@ function MetadataSearchDialog({
 
     const animation = dialog.animate([
       {
-        transform: 'translateY(28px) scale(0.94)',
-        boxShadow: '0 8px 22px rgba(0, 0, 0, 0.35)',
-      },
-      {
-        offset: 0.72,
-        transform: 'translateY(-3px) scale(1.008)',
-        boxShadow: '0 28px 76px rgba(0, 0, 0, 0.86)',
+        transform: 'translateY(14px) scale(0.985)',
+        opacity: 0,
       },
       {
         transform: 'translateY(0) scale(1)',
-        boxShadow: '0 24px 70px rgba(0, 0, 0, 0.82)',
+        opacity: 1,
       },
     ], {
-      duration: 380,
+      duration: 220,
       easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
       fill: 'both',
     });
@@ -3125,17 +3219,30 @@ function MetadataSearchDialog({
   }, []);
 
   useEffect(() => {
+    const previous = document.activeElement;
     const frame = window.requestAnimationFrame?.(() => {
       dialogRef.current?.focus?.({ preventScroll: true });
     });
     return () => {
       if (frame) window.cancelAnimationFrame?.(frame);
+      if (previous?.isConnected) previous.focus?.({ preventScroll: true });
     };
   }, []);
 
   useEffect(() => {
     const handleEscape = (event) => {
-        if (settingsOpen) return;
+        if (settingsOpen || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+        if (event.key === 'Tab' && dialogRef.current) {
+            const dialog = dialogRef.current;
+            const focusable = [...dialog.querySelectorAll('button, input, select, [tabindex="0"]')]
+                .filter(element => !element.disabled && element.tabIndex >= 0 && element.getClientRects().length);
+            const index = focusable.indexOf(document.activeElement);
+            if (index < 0 || index === (event.shiftKey ? 0 : focusable.length - 1)) {
+                event.preventDefault();
+                (event.shiftKey ? focusable.at(-1) : focusable[0])?.focus();
+            }
+            return;
+        }
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
@@ -3151,10 +3258,13 @@ function MetadataSearchDialog({
   }, [aiTitleMenuOpen, onClose, settingsOpen]);
 
   useEffect(() => {
+    aiRequestRef.current += 1;
+    setAiTitleLoading(false);
     setAiTitleCandidates([]);
     setAiTitleError('');
     setAiTitleMenuOpen(false);
     setAiTitleActiveIndex(0);
+    return () => { aiRequestRef.current += 1; };
   }, [sourceFilePath]);
 
   useEffect(() => {
@@ -3292,6 +3402,7 @@ function MetadataSearchDialog({
 
   const identifyCoverTitles = async () => {
     if (aiTitleLoading) return;
+    const request = ++aiRequestRef.current;
     setAiTitleLoading(true);
     setAiTitleError('');
     setAiTitleMenuOpen(false);
@@ -3304,6 +3415,7 @@ function MetadataSearchDialog({
         filePath: sourceFilePath,
         coverDataUrl: sourceCoverDataUrl,
       });
+      if (request !== aiRequestRef.current) return;
       if (!response?.success) {
         throw new Error(response?.error || text('meta_ai_title_failed', '표지에서 제목을 찾지 못했습니다.'));
       }
@@ -3316,15 +3428,18 @@ function MetadataSearchDialog({
       setAiTitleCandidates(candidates);
       setAiTitleActiveIndex(0);
       setAiTitleMenuOpen(true);
+      dialogQueryInputRef.current?.focus({ preventScroll: true });
     } catch (error) {
+      if (request !== aiRequestRef.current) return;
       setAiTitleCandidates([]);
       setAiTitleError(error.message || text('meta_ai_title_failed', '표지에서 제목을 찾지 못했습니다.'));
     } finally {
-      setAiTitleLoading(false);
+      if (request === aiRequestRef.current) setAiTitleLoading(false);
     }
   };
 
   const handleAiTitleInputKeyDown = (event) => {
+    if (event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229) return;
     if (aiTitleMenuOpen && aiTitleCandidates.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -3419,7 +3534,7 @@ function MetadataSearchDialog({
   }, [visibleResults.length]);
 
   const handleShortcut = useCallback((event) => {
-    if (settingsOpen || savingTag) return;
+    if (settingsOpen || savingTag || event.isComposing || event.keyCode === 229) return;
     if (event.defaultPrevented || event.repeat) return;
     const targetTag = String(event.target?.tagName || '').toUpperCase();
     const code = shortcutCode(event);
@@ -3469,7 +3584,7 @@ function MetadataSearchDialog({
       <div
         ref={dialogRef}
         className="meta-api-dialog"
-        role="dialog"
+        role="dialog" aria-modal="true"
         aria-label={text('meta_search_title', '메타데이터 검색')}
         style={dialogMinimumSize}
         tabIndex={-1}
@@ -3478,7 +3593,11 @@ function MetadataSearchDialog({
       >
         <div className="meta-api-dialog-header">
           <div className="meta-api-dialog-heading">
-            <div className="meta-api-dialog-query">{state.actualQuery}</div>
+            <strong>{t('workspace.metaSearch')}</strong>
+            <div className="meta-api-dialog-query" title={state.actualQuery}>{state.actualQuery}</div>
+            <button type="button" className="meta-search-close" onClick={onClose} aria-label={t('btn_close')}>
+                <FaIcon name="xmark" size={16} />
+            </button>
           </div>
           <div className="meta-api-search-controls">
             <button
@@ -3493,7 +3612,7 @@ function MetadataSearchDialog({
                 ? text('meta_ai_title_finding', '찾는 중...')
                 : text('meta_ai_title_find', 'AI 원제 찾기')}
             </button>
-            <select value={dialogApi} onChange={event => setDialogApi(event.target.value)}>
+            <select value={dialogApi} aria-label={t('t3_search_api')} onChange={event => setDialogApi(event.target.value)}>
               {apiSources.map(source => <option key={source.value} value={source.value}>{text(source.labelKey, source.value)}</option>)}
             </select>
             <div
@@ -3505,7 +3624,7 @@ function MetadataSearchDialog({
               <input
                 ref={dialogQueryInputRef}
                 className="meta-ai-title-input"
-                data-ai-title-input="true"
+                data-ai-title-input="true" aria-label={t('t3_search_query')}
                 role="combobox"
                 aria-autocomplete="list"
                 aria-expanded={aiTitleMenuOpen}
@@ -3548,7 +3667,9 @@ function MetadataSearchDialog({
                 </div>
               )}
             </div>
-            <button onClick={() => runSearch(1)} disabled={state.loading || !dialogQuery.trim()}><FaIcon name="search" /> {text('btn_search', '검색')} (S)</button>
+            <button className="meta-run-search" onClick={() => runSearch(1)} disabled={state.loading || !dialogQuery.trim()}>
+                {text('btn_search', '검색')} <kbd>S</kbd>
+            </button>
             <button
               type="button"
                 ref={settingsButtonRef}
@@ -3574,10 +3695,21 @@ function MetadataSearchDialog({
         )}
         <div className="meta-api-dialog-body">
           <div className="meta-api-results-panel">
-          <div className="meta-api-results">
+            <div className="meta-results-heading">
+                <strong>{t('workspace.metaResults')}</strong>
+                <b>{visibleResults.length}</b>
+                {hiddenCount > 0 && <span>{t('workspace.metaHidden', [hiddenCount])}</span>}
+                <span>{apiSourceLabel(state.apiSource)}</span>
+            </div>
+          <div className="meta-api-results" role="listbox" aria-label={t('workspace.metaResults')} aria-busy={state.loading}>
             {state.loading && <div className="meta-api-empty">{text('meta_search_loading', '검색 중...')}</div>}
             {state.error && <div className="meta-api-empty error" title={state.failures?.map(failure => `${apiSourceLabel(failure.apiSource)}: ${failure.error || ''}`).join('\n')}>{state.error}</div>}
-            {!state.loading && !state.error && visibleResults.length === 0 && <div className="meta-api-empty">{text('meta_search_empty', '검색 결과가 없습니다.')}</div>}
+            {!state.loading && !state.error && visibleResults.length === 0 && (
+                <div className="meta-api-empty">
+                    <FaIcon name="search" size={24} />
+                    {hiddenCount ? t('workspace.metaNoVisible') : text('meta_search_empty', '검색 결과가 없습니다.')}
+                </div>
+            )}
             {visibleResults.map((result, index) => (
               <button
                 key={metadataSearchResultKey(result, state.apiSource)}
@@ -3586,13 +3718,19 @@ function MetadataSearchDialog({
                 }}
                 type="button"
                 className={`meta-api-result ${selectedIndex === index ? 'active' : ''}`}
+                role="option"
+                tabIndex={selectedIndex === index ? 0 : -1}
                 aria-selected={selectedIndex === index}
                 onClick={() => setSelectedIndex(index)}
               >
                 <RemoteCoverImage src={comicVineSearchThumbnail(result)} className="meta-api-thumb" fallbackClassName="meta-api-no-cover" />
                 <span className="meta-api-result-content">
+                  <span className="meta-result-source">
+                      <span>{apiSourceLabel(result.apiSource || state.apiSource)}</span>
+                      <span className="meta-api-rating"><FaIcon name="star" size={11} />{result.rating || '-'}</span>
+                  </span>
                   <strong>{result.title || '-'}</strong>
-                  <span className="meta-api-result-summary">{result.summary || '-'}</span>
+                  {result.summary && <span className="meta-api-result-summary">{result.summary}</span>}
                     {isComicVineResult(result) && (
                         <span className="meta-api-result-meta" title={comicVineCreditsNote(result) || undefined}>
                             <span>{text('meta_writer', '작가')}: {metadataValue(result, 'Writer') || '-'}</span>
@@ -3600,12 +3738,8 @@ function MetadataSearchDialog({
                         </span>
                     )}
                   <span className="meta-api-result-meta">
-                    {state.apiSource === UNIFIED_METADATA_API_SOURCE && (
-                        <span>{apiSourceLabel(result.apiSource)}</span>
-                    )}
                     {!isComicVineResult(result) && <span>{authorNames(result) || '-'}</span>}
                     <span>{result.publisher || '-'}</span>
-                    <span className="meta-api-rating"><FaIcon name="star" size={11} />{result.rating || '-'}</span>
                   </span>
                 </span>
               </button>
@@ -3623,12 +3757,11 @@ function MetadataSearchDialog({
           <div className="meta-api-preview">
             {selected ? (
               <div className="meta-api-preview-surface">
-                <RemoteCoverImage
-                  src={comicVineSearchThumbnail(rawSelected)}
-                  className="meta-api-preview-background"
-                  fallbackClassName="meta-api-preview-background-fallback"
-                />
                 <div className="meta-api-preview-content">
+                  <div className="meta-result-source">
+                      <span>{apiSourceLabel(selected.apiSource || state.apiSource)}</span>
+                      <small>{metadataValue(selected, 'LanguageISO')}</small>
+                  </div>
                   <div className="meta-api-preview-title-row">
                     <h2>{selected.title}</h2>
                     <button
@@ -3648,15 +3781,6 @@ function MetadataSearchDialog({
                   {translationError && <div className="meta-api-translation-error">{translationError}</div>}
                     {comicVineDetailPending && <div role="status">{text('loading', '로딩 중...')}</div>}
                     {rawSelected?.comicVineDetailError && <div className="meta-api-translation-error" role="alert">{rawSelected.comicVineDetailError}</div>}
-                  <div className="meta-api-preview-tags">
-                    {selectedTags.map(tag => {
-                        const excluded = isMetadataSearchTagExcluded(tag, activeSearchSettings);
-                        const tooltip = t(`metadata_search_settings.${excluded ? 'include_tag' : 'exclude_tag'}`);
-                        return <button key={tag} type="button" className={excluded ? 'excluded' : ''}
-                            aria-pressed={!excluded} aria-label={`${tag}: ${tooltip}`} data-tooltip={tooltip}
-                            disabled={savingTag} onClick={() => toggleExcludedTag(tag)}>{tag}</button>;
-                    })}
-                  </div>
                   <div className="meta-api-preview-main">
                     <RemoteCoverImage src={comicVineSearchThumbnail(rawSelected)} className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" size={48} />
                     <div className="meta-api-preview-card">
@@ -3703,6 +3827,19 @@ function MetadataSearchDialog({
                         )}
                     </div>
                   </div>
+                  {selectedTags.length > 0 && <div className="meta-search-tag-pick">
+                    <h3>{text('meta_genre', '장르')} · {text('t3_f_tags_lbl', '태그')}</h3>
+                    <span>{t('workspace.metaPickTags')}</span>
+                  <div className="meta-api-preview-tags">
+                    {selectedTags.map(tag => {
+                        const excluded = isMetadataSearchTagExcluded(tag, activeSearchSettings);
+                        const tooltip = t(`metadata_search_settings.${excluded ? 'include_tag' : 'exclude_tag'}`);
+                        return <button key={tag} type="button" className={excluded ? 'excluded' : ''}
+                            aria-pressed={!excluded} aria-label={`${tag}: ${tooltip}`} data-tooltip={tooltip}
+                            disabled={savingTag} onClick={() => toggleExcludedTag(tag)}>{tag}</button>;
+                    })}
+                  </div>
+                  </div>}
                   <div className="meta-api-summary-card">
                     <h3>{text('meta_summary', '줄거리')}</h3>
                     {renderValue(metadataValue(selected, 'summary', 'Summary'), 'meta-api-long-value')}
@@ -3715,7 +3852,10 @@ function MetadataSearchDialog({
           </div>
         </div>
         <div className="meta-api-dialog-footer">
-          <div className="meta-api-cache-notice">{text('api_cache_notice', '빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.')}</div>
+          <div className="meta-api-cache-notice">
+              <strong>{t('workspace.metaResultHelp')}</strong>
+              <span>{text('api_cache_notice', '빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.')}</span>
+          </div>
           <div className="meta-api-action-controls">
             <button onClick={onClose}><FaIcon name="xmark" size={11} />{text('btn_close', '닫기')}</button>
             {onUseCover && (
@@ -3752,7 +3892,7 @@ function RemoteCoverImage({ src, className, fallbackClassName, size = 18 }) {
     const url = String(src || '').trim();
     if (!url) return () => { cancelled = true; };
 
-    if (url.startsWith('data:') || url.startsWith('file:') || url.startsWith('bookmanager-thumbnail:')) {
+    if (url.startsWith('data:') || url.startsWith('file:') || url.startsWith('bookmanager-thumbnail:') || url.startsWith('blob:')) {
       setImageSrc(url);
       return () => { cancelled = true; };
     }

@@ -1,12 +1,13 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { canContinueResult, normalizeResultStats, resultLogLines } from '../resultLog';
+import { canContinueResult, filterExistingResultPaths, normalizeResultStats, resultLogLines } from '../resultLog';
 import { useModalAccessibility } from '../hooks/useModalAccessibility';
 import { isShortcutKey } from '../interactionPolicy';
 import { VirtualLog } from './VirtualLog';
 import { UiIcon } from './UiIcon';
 
-export function ResultLogDialog({ result, outputPaths = [], continueLabelKey, onClose, onContinue, t }) {
+export function ResultLogDialog({ result, title, overview, outputPaths = [], continueLabelKey, onClose, onContinue, verifyOutput, t }) {
     const continued = useRef(false);
+    const [handoff, setHandoff] = useState('');
     const search = useRef(null);
     const dialogRef = useModalAccessibility(Boolean(result), onClose);
     const [query, setQuery] = useState('');
@@ -20,6 +21,8 @@ export function ResultLogDialog({ result, outputPaths = [], continueLabelKey, on
         continued.current = false;
         setQuery('');
         setCopyStatus('');
+        setHandoff('');
+        return () => { continued.current = false; };
     }, [result]);
 
     useEffect(() => {
@@ -35,10 +38,24 @@ export function ResultLogDialog({ result, outputPaths = [], continueLabelKey, on
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
     };
 
-    const handleContinue = () => {
+    const handleContinue = async () => {
         if (continued.current) return;
-        continued.current = true;
-        onContinue();
+        const request = {};
+        continued.current = request;
+        if (!verifyOutput) {
+            onContinue();
+            return;
+        }
+        setHandoff('checking');
+        const current = () => continued.current === request && dialogRef.current?.open;
+        const paths = await filterExistingResultPaths(outputPaths, verifyOutput, current);
+        if (!current()) return;
+        if (!paths.length) {
+            continued.current = false;
+            setHandoff('missing');
+            return;
+        }
+        onContinue(paths);
     };
 
     const copy = async () => {
@@ -62,12 +79,13 @@ export function ResultLogDialog({ result, outputPaths = [], continueLabelKey, on
                     search.current?.select();
                 }
             }}>
-            <section className="result-log-dialog">
-                <h2 id="result-log-title">{t('log_title')}</h2>
+            <section className="result-log-dialog" data-overview={overview ? '' : undefined}>
+                <h2 id="result-log-title">{title || t('log_title')}</h2>
                 <div className="result-log-summary">
                     {result?.cancelled && <strong>{t('workspace.cancelled')}</strong>}
                     {t('log_summary', [stats.success.length, stats.skip.length, stats.error.length])}
                 </div>
+                {!filter.trim() && overview}
                 <div className="result-log-tools">
                     <label>
                         <UiIcon name="Search" size={15} />
@@ -91,8 +109,9 @@ export function ResultLogDialog({ result, outputPaths = [], continueLabelKey, on
                         aria-label={t('log_title')} />
                 )}
                 <div className="result-log-actions">
+                    {handoff === 'missing' && <span role="alert">{t('workspace.stillNoOutput')}</span>}
                     {showContinue && (
-                        <button className="result-log-continue" onClick={handleContinue}>
+                        <button className="result-log-continue" disabled={handoff === 'checking'} onClick={handleContinue}>
                             {t(continueLabelKey)}
                         </button>
                     )}

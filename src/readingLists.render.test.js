@@ -485,7 +485,8 @@ window.readingListTests = (async () => {
     await until(() => rowFor(folder.path), 'Folder browser did not load for collection registration');
     const normalHeaders = [...document.querySelectorAll('.view-container th')].map(cell => cell.textContent).join('|');
     for (const [labelKey, optionKey, defaultKey] of [['folder_grouped', 'col_ext', 'menu_none'], ['folder_sorted', 'col_size', 'col_name']]) {
-        const trigger = button(t(labelKey).replace('▼', '').trim(), document.querySelector('.right-toolbar-left'));
+        const trigger = [...document.querySelectorAll('.right-toolbar-left [aria-haspopup="menu"]')]
+            .find(control => control.getAttribute('aria-label') === t(labelKey).replace('▼', '').trim());
         check(trigger?.getAttribute('aria-haspopup') === 'menu', 'Common folder toolbar trigger is missing: ' + labelKey);
         trigger.click();
         await until(() => trigger.getAttribute('aria-expanded') === 'true' && document.querySelector('.folder-toolbar-menu[role="menu"]'), 'Common folder menu did not open');
@@ -493,6 +494,7 @@ window.readingListTests = (async () => {
         check(choice(defaultKey)?.querySelector('.check-mark')?.textContent === '✓', 'Common folder menu lost its checked default');
         choice(optionKey).click();
         await until(() => trigger.getAttribute('aria-expanded') === 'false', 'Common folder selection did not close the menu');
+        if (labelKey === 'folder_sorted') check(trigger.textContent.trim() === t(optionKey), 'Current sort field is not visible');
         trigger.click();
         await until(() => choice(optionKey)?.querySelector('.check-mark')?.textContent === '✓', 'Common folder selection did not update its check mark');
         choice(defaultKey).click();
@@ -528,8 +530,10 @@ window.readingListTests = (async () => {
     await until(() => rowFor(childBook.path), 'Registered collection folder did not open');
     navigateBack();
     await until(() => rowFor(folder.path) && rowFor(book.path), 'Back did not return from registered folder to collection');
+    await until(() => rowFor(folder.path)?.getAttribute('aria-selected') === 'true', 'Back lost the active collection folder');
     navigateBack();
     await until(() => rowFor(collectionPath), 'Back did not return to collection overview');
+    await until(() => rowFor(collectionPath)?.getAttribute('aria-selected') === 'true', 'Back lost the active collection');
     rowFor(collectionPath).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await until(() => rowFor(book.path), 'Collection did not open with double click');
     document.querySelector('button[aria-label="' + t('folder.goto.up') + '"]').click();

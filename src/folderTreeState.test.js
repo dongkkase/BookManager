@@ -7,6 +7,7 @@ import {
     joinTreePath,
     parentTreePath,
     resolveSelectionAfterDelete,
+    treePathKey,
 } from './folderTreeState.js';
 
 test('Windows와 POSIX 트리 자식 경로를 네이티브 구분자로 결합한다', () => {
@@ -47,4 +48,12 @@ test('삭제 후 다음, 이전, 상위 폴더 순서로 선택한다', () => {
     assert.equal(resolveSelectionAfterDelete('/Books/B', siblings), '/Books/C');
     assert.equal(resolveSelectionAfterDelete('/Books/C', siblings), '/Books/B');
     assert.equal(resolveSelectionAfterDelete('/Books/Only', ['/Books/Only']), '/Books');
+});
+
+test('라이브러리와 시스템 루트는 구분자와 드라이브 대소문자만 다른 경로를 한 번만 표시한다', () => {
+    assert.equal(treePathKey('C:\\Books\\'), treePathKey('c:/books'));
+    assert.equal(treePathKey('\\\\NAS\\SHARE\\'), treePathKey('//nas/share'));
+    assert.equal(treePathKey('/'), '/');
+    assert.notEqual(treePathKey('/Books/'), treePathKey('/books'));
+    assert.notEqual(treePathKey(''), treePathKey('/'));
 });

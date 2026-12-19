@@ -87,33 +87,37 @@ async function checkTabDrag(root) {
     }
 }
 
-window.runWorkspaceTest = async () => {
+window.runWorkspaceTest = async length => {
     const root = createRoot($('#root'));
-    const success = Array.from({ length: 100000 }, (_, index) => '도서 ' + index + '.cbz');
+    const success = Array.from({ length }, (_, index) => '도서 ' + index + '.cbz');
     const result = { stats: { success, error: ['제외 사유\n오류 항목'], skip: ['마지막 항목'] } };
     const expected = ['[ERRORS]', '제외 사유', '오류 항목', '', '[SUCCESS]', ...success, '', '[SKIPPED]', '마지막 항목'].join('\n');
     const copies = [];
     let continued = 0;
     let cancelled = 0;
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => copies.push(value) } });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => copies.push(value) } });
     const render = (data, paths) => root.render(<ResultLogDialog t={t} result={data} outputPaths={paths}
         continueLabelKey="btn_continue_tab2" onContinue={() => continued++} onClose={() => root.render(null)} />);
     const trigger = $('#trigger');
     trigger.focus();
+    const opened = performance.now();
     render(result, ['도서 0.cbz']);
     await until(() => $('.result-log-overlay:modal') && $('.result-log-close') === document.activeElement, 'initial dialog focus');
+    const shown = performance.now();
     const log = $('.virtual-log');
-    check(log.clientHeight > 100 && log.scrollHeight > 2000000, 'result viewport height');
+    check(log.clientHeight > 100 && log.scrollHeight > length * 20, 'result viewport height');
     const count = log.querySelectorAll('[role=listitem]').length;
     check(count < 65, 'too many rows');
     log.scrollTop = log.scrollHeight;
     await until(() => log.innerText.includes('마지막 항목'), 'last row');
     check(log.querySelector('[role=listitem]:last-child').getBoundingClientRect().bottom <= log.getBoundingClientRect().bottom + 1, 'last row clipped');
+    const atEnd = performance.now();
     log.focus();
     log.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyA', metaKey: true }));
     const transfer = new DataTransfer();
     log.dispatchEvent(new ClipboardEvent('copy', { clipboardData: transfer, bubbles: true, cancelable: true }));
     check(transfer.getData('text/plain') === expected, 'keyboard copy skipped offscreen rows');
+    const copied = performance.now();
     log.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, code: 'KeyF', ctrlKey: true }));
     const search = $('input[type=search]');
     check(document.activeElement === search, 'find shortcut');
@@ -123,8 +127,9 @@ window.runWorkspaceTest = async () => {
     };
     input('원문없음');
     await until(() => $('.result-empty'), 'no results');
-    input('99999.CBZ');
-    await until(() => $('textarea')?.value === '[SUCCESS]\n도서 99999.cbz', 'search offscreen');
+    input(String(length - 1) + '.CBZ');
+    await until(() => $('textarea')?.value === '[SUCCESS]\n' + success[length - 1], 'search offscreen');
+    const matched = performance.now();
     $('.result-log-tools button').click();
     check(copies.length === 1 && copies[0] === expected, 'copy entire unfiltered result');
     $('.result-log-continue').click();
@@ -168,5 +173,9 @@ window.runWorkspaceTest = async () => {
     await until(() => document.activeElement === trigger, 'lock focus restoration');
     await checkTabDrag(root);
     root.unmount();
-    return { count, copied: expected.length };
+    check(!$('.result-log-overlay') && !$('.virtual-log') && !$('#root').children.length, 'retained dialog');
+    return {
+        length, count, copied: expected.length, openMs: Math.round(shown - opened), endMs: Math.round(atEnd - shown),
+        copyMs: Math.round(copied - atEnd), searchesMs: Math.round(matched - copied),
+    };
 };

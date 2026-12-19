@@ -35,11 +35,17 @@ export function MissingVolumesDialog({ missingData = [], onClose, onGoToFolder, 
 
             return (
               <div key={`${item.series}-${item.folder_path}`} className="missing-row">
-                <div className="missing-series" title={item.series}>
+                <div className="missing-series" title={item.folder_path}>
                   {item.series}
+                  <small>{item.folder_path}</small>
                 </div>
                 <div className="missing-values">
-                  {t?.('msg_missing_prefix', [missingStr]) || missingStr}
+                    {item.missing.length > 8 ? (
+                        <details>
+                            <summary>{t?.('msg_missing_prefix', [missingStr]) || missingStr}</summary>
+                            <div>{item.missing.join(', ')}</div>
+                        </details>
+                    ) : t?.('msg_missing_prefix', [missingStr]) || missingStr}
                 </div>
                 <button onClick={() => onGoToFolder(item.folder_path)}>
                   {t?.('tf_btn_move')}

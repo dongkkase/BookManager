@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FaIcon } from './FaIcon';
+import { useModalAccessibility } from '../hooks/useModalAccessibility';
+import { usePreviewRows } from '../hooks/usePreviewRows';
 import { useReducedMotion } from '../hooks/useReducedMotion.js';
 import {
   folderNameRenamePattern,
@@ -58,6 +60,10 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
   const [previewProgressVisible, setPreviewProgressVisible] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [progress, setProgress] = useState(0);
+    const range = usePreviewRows(rows.length, 29);
+    const modal = useModalAccessibility(true, () => { if (!executing) onClose(); });
+    const inFlight = useRef(false);
+    const [executionError, setExecutionError] = useState('');
   const [columnWidths, setColumnWidths] = useState([300, 300, 80, 300]);
   const previewGenerationRef = useRef(0);
   const existsRef = useRef(exists);
@@ -76,6 +82,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const generation = previewGenerationRef.current + 1;
     previewGenerationRef.current = generation;
     setPreviewing(true);
@@ -99,14 +106,17 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
       const previews = await resolveRenamePreviewConflicts(
         renameFiles.map((file, index) => previewRename(file, options, index)),
         existsRef.current || (targetPath => window.electronAPI?.exists?.(targetPath)),
+        controller.signal,
       );
-      if (previewGenerationRef.current !== generation) return;
+      if (controller.signal.aborted || previewGenerationRef.current !== generation) return;
       window.clearTimeout(progressTimer);
-      setRows(previews);
+      setRows(previews.map(row => row.status === 'ok' && row.oldName === row.newName
+          ? { ...row, status: 'unchanged' } : row));
       setPreviewing(false);
       setPreviewProgressVisible(false);
     }, 100);
     return () => {
+      controller.abort();
       window.clearTimeout(timer);
       window.clearTimeout(progressTimer);
     };
@@ -123,16 +133,6 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     sequencePosition,
     sequenceStart,
   ]);
-
-  useEffect(() => {
-    const handleKeyDown = event => {
-      if (event.defaultPrevented || event.key !== 'Escape' || executing) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [executing, onClose]);
 
   const toggleRegexMode = checked => {
     if (checked) {
@@ -159,22 +159,26 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     setFolderNameMode(checked);
   };
 
-  const canExecute = !executing && !previewing && rows.some(row => row.status === 'ok');
+    const targets = useMemo(() => rows.filter(row => row.status === 'ok' && row.oldName !== row.newName), [rows]);
+    const canExecute = !executing && !previewing && targets.length > 0;
 
-  const execute = async () => {
-    if (!canExecute) return;
-    const targets = rows.filter(row => row.status === 'ok' && row.oldName !== row.newName);
-    if (targets.length === 0) {
-      onClose();
-      return;
-    }
-    setExecuting(true);
-    setProgress(10);
-    const result = await onExecute(targets);
-    setProgress(100);
-    setExecuting(false);
-    if ((result?.errors?.length || 0) === 0 && result?.successCount > 0) onClose();
-  };
+    const execute = async () => {
+        if (!canExecute || inFlight.current) return;
+        inFlight.current = true;
+        setExecutionError('');
+        setExecuting(true);
+        setProgress(10);
+        try {
+            const result = await onExecute(targets);
+            setProgress(100);
+            if ((result?.errors?.length || 0) === 0 && result?.successCount > 0) onClose();
+        } catch (error) {
+            setExecutionError(error.message || t('msg_failed'));
+        } finally {
+            setExecuting(false);
+            inFlight.current = false;
+        }
+    };
 
   const handleNewPatternKeyDown = event => {
     if (event.key !== 'Enter' || event.nativeEvent?.isComposing) return;
@@ -185,7 +189,7 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
   const statusText = status => ({
     ok: t('tf_status_ok'),
     conflict: t('tf_status_conflict'),
-    unchanged: t('tf_status_invalid'),
+    unchanged: t('workspace.unchanged'),
     error: t('tf_status_invalid'),
     invalid: t('tf_status_invalid'),
   })[status] || status;
@@ -269,17 +273,18 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
     const confirmButton = <button type="button" className="primary" disabled={!canExecute} onClick={execute}>{t('btn_ok')}</button>;
 
   return (
-    <div className="folder-dialog-backdrop" onMouseDown={onClose}>
-      <div className="file-action-dialog multi-rename-launch-dialog" data-folder-modal onMouseDown={event => event.stopPropagation()}>
+    <div className="folder-dialog-backdrop" onMouseDown={executing ? undefined : onClose}>
+      <div className="file-action-dialog multi-rename-launch-dialog" data-folder-modal
+        ref={modal} role="dialog" aria-modal="true" aria-label={t('tf_menu_rename_multi')} onMouseDown={event => event.stopPropagation()}>
         <div className="dialog-titlebar multi-rename-titlebar">
           <span className="multi-rename-title">
             <span className="multi-rename-title-icon"><FaIcon name="tableCells" size={9} /></span>
             {t('tf_menu_rename_multi')}
           </span>
-          <button type="button" onClick={onClose} disabled={executing}>×</button>
+          <button type="button" aria-label={t('btn_cancel')} onClick={onClose} disabled={executing}>×</button>
         </div>
         <div className="multi-rename-body">
-          <fieldset className="multi-rename-rules">
+          <fieldset className="multi-rename-rules" disabled={executing}>
             <legend>{t('tf_rename_mode')}</legend>
             <div className="multi-rename-patterns">
               <label>
@@ -329,8 +334,8 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
               </label>
             </div>
           </fieldset>
-          <div className="multi-rename-preview">
-            <table style={{ width: `${tableWidth}px` }}>
+          <div className="multi-rename-preview" {...range.viewportProps} aria-busy={previewing}>
+            <table aria-rowcount={rows.length + 1} style={{ width: `${tableWidth}px` }}>
               <colgroup>
                 <col style={{ width: `${columnWidths[0]}px` }} />
                 <col style={{ width: `${columnWidths[1]}px` }} />
@@ -346,8 +351,9 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
                 </tr>
               </thead>
               <tbody>
-                {rows.map(row => (
-                  <tr key={row.path} className={`rename-status-${row.status}`}>
+                {range.before > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.before, border: 0 }} /></tr>}
+                {rows.slice(range.start, range.end).map((row, index) => (
+                  <tr key={row.path} data-preview-row aria-rowindex={range.start + index + 2} className={`rename-status-${row.status}`}>
                     <td title={row.oldName}>{row.oldName}</td>
                     <td
                       className={row.oldName !== row.newName ? 'rename-new-name-changed' : ''}
@@ -355,10 +361,11 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
                     >
                       {row.newName}
                     </td>
-                    <td className="multi-rename-status-column" title={statusText(row.status)}>{statusText(row.status)}</td>
+                    <td className="multi-rename-status-column" title={row.error || statusText(row.status)}>{statusText(row.status)}</td>
                     <td title={row.displayPath}>{row.displayPath}</td>
                   </tr>
                 ))}
+                {range.after > 0 && <tr aria-hidden="true"><td colSpan={4} style={{ height: range.after, border: 0 }} /></tr>}
               </tbody>
             </table>
           </div>
@@ -370,6 +377,10 @@ function MultiRenameDialog({ files, onExecute, onClose, t, exists, confirmLast =
           )}
         </div>
         <div className="layout-dialog-footer multi-rename-footer">
+            {executionError && <span role="alert" className="rename-error">{executionError}</span>}
+            {!executionError && !previewing && <span className="rename-count" role="status">
+                {t('workspace.renameCounts', [rows.length, targets.length, rows.length - targets.length])}
+            </span>}
             {!confirmLast && confirmButton}
           <button type="button" className="multi-rename-cancel" disabled={executing} onClick={onClose}>{t('btn_cancel')}</button>
             {confirmLast && confirmButton}

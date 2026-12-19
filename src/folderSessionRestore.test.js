@@ -14,7 +14,7 @@ test('앱은 마지막 탭 id를 우선 복원하고 index fallback을 유지한
 
 test('폴더 탭은 마지막으로 본 폴더 경로를 저장하고 시작 시 복원한다', () => {
     assert.match(folderSource, /restoredFolderPathRef/);
-    assert.match(folderSource, /saveFolderPage\('folder', '', nextFolderPath\)/);
+    assert.match(folderSource, /saveFolderPage\('folder', '', nextFolderPath, options.source === 'library'\)/);
     assert.match(folderSource, /folder_last_path:\s*folderPath/);
     assert.match(folderSource, /config\.folder_last_path/);
     assert.match(folderSource, /config\.last_selected_library/);

@@ -89,3 +89,30 @@ export function clearApiCache(dbPath, imageDirectories = []) {
     }
     return { deletedRows, deletedFiles };
 }
+
+export function clearApiCacheLocations(locations, legacyTargets = []) {
+    const result = { success: true, deleted: 0, deletedRows: 0, deletedFiles: 0 };
+    const failed = error => {
+        result.success = false;
+        console.warn('[ApiCache] clearApiCache failed', error.code || 'UNKNOWN');
+    };
+    for (const { dbPath, imageDir } of locations) {
+        try {
+            const { deletedRows, deletedFiles } = clearApiCache(dbPath, [imageDir]);
+            result.deletedRows += deletedRows;
+            result.deletedFiles += deletedFiles;
+        } catch (error) {
+            failed(error);
+        }
+    }
+    for (const target of legacyTargets) {
+        if (!fs.existsSync(target)) continue;
+        try {
+            fs.unlinkSync(target);
+            result.deleted += 1;
+        } catch (error) {
+            failed(error);
+        }
+    }
+    return result;
+}

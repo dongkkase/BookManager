@@ -45,6 +45,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createRoot } from 'react-dom/client';
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const viewerText = (key, fallback) => fallback;
+import MenuSurface from './src/components/MenuSurface';
+import { FaIcon } from './src/components/FaIcon';
+import { useViewerScroll } from './src/useViewerScroll';
 const plusMinusIcon = '';
 ${constants}
 ${section('function isShortcutModifierEvent(')}
@@ -65,6 +68,9 @@ function Fixture({ fit = false, ambient = false }) {
     const suppressContextMenuRef = useRef(false);
     const session = { type: 'pdf' };
     const flowMode = fit ? 'single' : 'scroll';
+    const { cancelMotion, handleScrollWheel } = useViewerScroll({
+        scrollRef, enabled: flowMode === 'scroll', sessionKey: 'zoom', settings: {},
+    });
     const resetPageModeScroll = useCallback(() => {}, []);
     const movePage = useCallback(() => { throw new Error('Scrolling PDF wheel must not navigate pages'); }, []);
     ${section('const createScrollZoomAnchor =', 'const handleSlideNavWheel =')}
@@ -369,9 +375,13 @@ app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
     const window = new BrowserWindow({ show: false, width: 1000, height: 760, webPreferences: { backgroundThrottling: false } });
+    window.webContents.on('console-message', (_event, level, message) => {
+        if (level >= 3) process.stderr.write(String(message) + '\\n');
+    });
     try {
         await window.loadFile(${JSON.stringify(path.join(directory, 'index.html'))});
         const result = await window.webContents.executeJavaScript('window.testDone');
+        if (!result) throw new Error('The renderer did not produce a result');
         process.stdout.write('ZOOM_ANCHOR_RESULT=' + JSON.stringify(result) + '\\n');
         app.exit(0);
     } catch (error) {
@@ -399,6 +409,6 @@ app.whenReady().then(async () => {
         assert.equal(measurements.length, 42);
         for (const measurement of measurements) t.diagnostic(JSON.stringify(measurement));
     } finally {
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
     }
 });

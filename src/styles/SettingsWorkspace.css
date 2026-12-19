@@ -1,0 +1,286 @@
+/* A full workspace with its own focus and scroll region. */
+.modal-overlay.settings-layer {
+    inset: var(--workspace-header-height, 0px) 0 0;
+    height: auto;
+    background: var(--ui-bg, #101519);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.app-container:has(> .settings-layer) .workspace-header .top-btn-settings {
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+}
+
+.settings-layer .settings-modal-content {
+    --settings-inset: clamp(16px, 2.25vw, 32px);
+    width: 100%;
+    max-width: 1240px;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.settings-layer .modal-header {
+    align-items: center;
+    padding: 10px var(--settings-inset);
+    background: transparent;
+}
+
+.settings-layer .settings-header-copy {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 3px 14px;
+}
+
+.settings-layer .settings-subtitle {
+    margin: 0;
+}
+
+.settings-layer .modal-title {
+    font-size: var(--font-lg);
+    font-weight: 700;
+}
+
+.settings-layer .modal-close {
+    display: grid;
+    place-items: center;
+    background: var(--ui-soft);
+    border-radius: 8px;
+}
+
+.settings-layer .modal-close:hover {
+    background: var(--ui-hover);
+}
+
+.settings-layer .settings-sidebar {
+    background: transparent;
+    border-right: none;
+    padding-inline: var(--settings-inset) 6px;
+}
+
+.settings-layer .settings-tabs {
+    gap: 4px;
+}
+
+.settings-layer .settings-tabs > button {
+    padding: 10px 12px;
+    border-radius: 9px;
+    color: var(--ui-ink);
+}
+
+.settings-layer .settings-tabs > button.active,
+.settings-layer .settings-api-submenu button.active {
+    background: var(--ui-tint);
+    border-color: transparent;
+    color: var(--ui-accent);
+}
+
+.settings-layer .settings-tabs > button.active small {
+    color: color-mix(in srgb, var(--ui-accent) 80%, var(--ui-muted));
+}
+
+.settings-layer .settings-api-submenu {
+    border-color: var(--ui-line);
+}
+
+.settings-layer .settings-modal-body {
+    background: transparent;
+    padding-inline: var(--settings-inset);
+    padding-top: 18px;
+}
+
+.settings-layer .settings-page-header {
+    display: grid;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 20px;
+    margin-bottom: 20px;
+}
+
+.settings-layer .settings-page-header h2 {
+    font-weight: 750;
+    font-size: var(--font-xl, 1.55em);
+    letter-spacing: -.035em;
+}
+
+.settings-layer .settings-page-header p {
+    margin: 0;
+}
+
+.settings-layer .settings-page-symbol {
+    display: grid;
+    place-items: center;
+    padding: 10px;
+    box-sizing: content-box;
+    grid-column: 2;
+    grid-row: 1 / 3;
+    border-radius: 12px;
+    color: var(--ui-accent);
+    background: color-mix(in srgb, var(--ui-tint) 65%, transparent);
+}
+
+.settings-layer .settings-panel {
+    gap: 18px;
+}
+
+.settings-layer .settings-fieldset {
+    padding: clamp(14px, 1.5vw, 22px);
+    border-radius: 13px;
+    background: var(--ui-card);
+    box-shadow: var(--ui-shadow);
+}
+
+.settings-layer .settings-fieldset > legend {
+    float: left;
+    margin: 0 0 16px;
+    padding: 0;
+    font-size: var(--font-base);
+    font-weight: 700;
+    letter-spacing: -.015em;
+}
+
+.settings-layer .settings-fieldset > legend + * {
+    clear: left;
+}
+
+.settings-layer .settings-control-field {
+    min-height: max(40px, var(--control-height));
+    border-radius: 8px;
+    border-color: var(--ui-line);
+    padding-left: 12px;
+    background: var(--ui-card);
+}
+
+.settings-layer .settings-row:not(:last-child) {
+    margin-bottom: 12px;
+}
+
+.settings-layer .settings-control-field > :is(label, .settings-field-label) {
+    font-size: var(--font-sm);
+    font-weight: 500;
+    color: var(--ui-ink);
+}
+
+.settings-layer .settings-control-field .settings-select {
+    text-align-last: right;
+    color: var(--ui-ink);
+    font-size: var(--font-sm);
+}
+
+.settings-layer .settings-control-field .settings-select :is(option, optgroup) {
+    text-align-last: left;
+}
+
+.settings-layer :is(.settings-control-field, .settings-provider-secret):focus-within {
+    border-color: var(--ui-accent);
+    box-shadow: 0 0 0 2px var(--ui-tint);
+}
+
+.settings-layer .settings-provider-card {
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.settings-layer .settings-provider-card.is-disabled {
+    background: var(--ui-panel);
+    opacity: .9;
+}
+
+.settings-layer .settings-provider-card:focus-within,
+.settings-layer .settings-provider-card:hover {
+    border-color: var(--ui-edge);
+}
+
+.settings-layer .settings-file-association-option:has(input:checked) {
+    border-color: color-mix(in srgb, var(--ui-accent) 32%, var(--ui-line));
+    background: var(--ui-tint);
+}
+
+.settings-layer .settings-footer {
+    padding: 13px var(--settings-inset);
+    background: transparent;
+}
+
+.settings-save-info {
+    min-width: 0;
+    max-height: 15vh;
+    overflow: auto;
+}
+
+.settings-save-impact {
+    color: var(--ui-warning);
+    font-weight: 600;
+    font-size: var(--font-sm);
+    margin: 0;
+    line-height: 1.55;
+}
+
+.settings-model-install {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px;
+    color: var(--ui-ink);
+    font-size: var(--font-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.settings-model-install progress {
+    width: 100%;
+    height: 7px;
+    grid-column: 1 / -1;
+    accent-color: var(--ui-accent);
+    border-radius: 4px;
+    overflow: hidden;
+    appearance: none;
+}
+
+.settings-model-install progress::-webkit-progress-bar {
+    background: var(--ui-line);
+}
+
+.settings-model-install progress::-webkit-progress-value {
+    background: var(--ui-accent);
+}
+
+.settings-layer .settings-maintenance-actions .settings-model-ready {
+    justify-self: start;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--ui-success) 10%, transparent);
+    color: var(--ui-success);
+    font-weight: 650;
+}
+
+@media (max-width: 760px) {
+    .settings-layer .settings-sidebar {
+        padding: 8px 16px;
+    }
+
+    .settings-layer .settings-subtitle {
+        display: none;
+    }
+
+    .settings-layer .settings-tabs > button {
+        padding: 7px 11px;
+    }
+
+    .settings-layer .settings-page-header {
+        margin-bottom: 12px;
+    }
+}
+
+@media (max-height: 580px) {
+    .settings-layer .modal-header,
+    .settings-layer .settings-footer {
+        padding-block: 5px;
+    }
+
+    .settings-layer .settings-subtitle {
+        display: none;
+    }
+}

@@ -230,21 +230,32 @@ export function previewRename(file, options = {}, index = 0) {
     };
 }
 
-export async function resolveRenamePreviewConflicts(rows = [], exists = async () => false) {
+export async function resolveRenamePreviewConflicts(rows = [], exists = async () => false, signal) {
     const seen = new Set();
-    const resolved = [];
-    for (const row of rows) {
-        let status = row.status;
-        if (status === 'ok' && row.targetPath !== row.path) {
-            const normalizedTarget = String(row.targetDisplayPath || row.targetPath || '').toLowerCase();
-            if (seen.has(normalizedTarget) || await exists(row.targetPath)) {
-                status = 'conflict';
+    const resolved = new Array(rows.length);
+    let next = 0;
+    async function checkNext() {
+        while (next < rows.length && !signal?.aborted) {
+            // Reserve names in selection order before awaiting the filesystem.
+            const index = next++;
+            const row = rows[index];
+            const key = String(row.targetDisplayPath || row.targetPath || '').toLowerCase();
+            const duplicate = seen.has(key);
+            seen.add(key);
+            let { status, error } = row;
+            if (status === 'ok' && row.targetPath !== row.path) {
+                try {
+                    if (duplicate || await exists(row.targetPath)) status = 'conflict';
+                } catch (failure) {
+                    status = 'error';
+                    error = failure.message;
+                }
             }
+            resolved[index] = { ...row, status, error };
         }
-        seen.add(String(row.targetDisplayPath || row.targetPath || '').toLowerCase());
-        resolved.push({ ...row, status });
     }
-    return resolved;
+    await Promise.all(Array.from({ length: Math.min(rows.length, 8) }, checkNext));
+    return signal?.aborted ? [] : resolved;
 }
 
 export function renameFileFolderName(file) {

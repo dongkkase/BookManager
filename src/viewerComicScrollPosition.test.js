@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { captureComicScrollPosition, restoreComicScrollPosition } from './viewerComicScrollPosition.js';
 
-function fixture() {
+function fixture(position = { pageIndex: 20, offsetRatio: 0.35 }, alignEnd = false) {
     let now = 0;
     let sequence = 0;
     let callbacksRun = 0;
@@ -44,7 +44,7 @@ function fixture() {
         querySelectorAll: () => [page],
     };
     const page = {
-        dataset: { pageIndex: '20' },
+        dataset: { pageIndex: String(position.pageIndex) },
         getBoundingClientRect: () => ({
             top: geometry.top - root.scrollTop,
             bottom: geometry.top - root.scrollTop + geometry.height,
@@ -55,7 +55,8 @@ function fixture() {
     };
     const completions = [];
     let current = true;
-    const cancel = restoreComicScrollPosition(root, { pageIndex: 20, offsetRatio: 0.35 }, {
+    const cancel = restoreComicScrollPosition(root, position, {
+        alignEnd,
         isCurrent: () => current,
         onFinish: result => completions.push(result.reason),
     });
@@ -155,4 +156,30 @@ test('오래 대기 중에도 사용자 입력과 세션 교체는 복원 및 �
     detached.advance(116);
     assert.deepEqual(detached.completions, ['cancelled']);
     assert.equal(detached.resources, 0);
+});
+
+test('첫 페이지 이동은 여백을 포함하되 이미지 안쪽 위치는 이미지 기준이다', () => {
+    for (const [offsetRatio, top] of [[0, 0], [0.25, 183]]) {
+        const state = fixture({ pageIndex: 0, offsetRatio });
+        state.root.scrollTop = 450;
+        state.geometry.top = 8;
+        state.advance(120);
+        assert.equal(state.root.scrollTop, top);
+        state.cancel();
+        assert.equal(state.resources, 0);
+    }
+});
+
+test('End는 마지막 프레임의 재측정 후에도 끝을 보이며 사용자 입력으로 즉시 해제된다', () => {
+    const state = fixture({ pageIndex: 20, offsetRatio: 1 }, true);
+    state.advance(120);
+    assert.equal(state.root.scrollTop, state.root.scrollHeight - state.root.clientHeight);
+    state.root.scrollHeight += 213;
+    state.advance(120);
+    assert.equal(state.root.scrollTop, state.root.scrollHeight - state.root.clientHeight);
+    state.input('wheel');
+    state.root.scrollTop -= 120;
+    state.advance(300);
+    assert.equal(state.root.scrollTop, state.root.scrollHeight - state.root.clientHeight - 120);
+    assert.equal(state.resources, 0);
 });

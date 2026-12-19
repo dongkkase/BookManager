@@ -21,7 +21,7 @@ export class TelemetryErrorBoundary extends React.Component {
 
     render() {
         if (this.state.failed) {
-            return <div className="app-error" role="alert">{ERROR_MESSAGES[getCurrentLanguage()] || ERROR_MESSAGES.ko}</div>;
+            return this.props.fallback ?? <div className="app-error" role="alert">{ERROR_MESSAGES[getCurrentLanguage()] || ERROR_MESSAGES.ko}</div>;
         }
         return this.props.children;
     }

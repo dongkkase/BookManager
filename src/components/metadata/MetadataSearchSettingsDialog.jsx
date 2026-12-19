@@ -4,7 +4,7 @@ import { FaIcon } from '../FaIcon';
 import { normalizeMetadataSearchSettings } from '../../metadataSearchSettings';
 import { MetadataSearchSettingsFields } from './MetadataSearchSettingsFields';
 
-export function MetadataSearchSettingsDialog({ settings, initialType, onSave, onClose, onClearCache, clearingCache, cacheError, searchLoading, t }) {
+export function MetadataSearchSettingsDialog({ settings, initialType, onSave, onClose, onClearCache, clearingCache, cacheError, searchLoading, repeatSearch = true, t }) {
     const dialogRef = useRef(null);
     const savingRef = useRef(false);
     const [draft, setDraft] = useState(() => normalizeMetadataSearchSettings(settings));
@@ -50,7 +50,7 @@ export function MetadataSearchSettingsDialog({ settings, initialType, onSave, on
             <div className="meta-search-settings-content">
                 <MetadataSearchSettingsFields settings={draft} initialType={initialType} onChange={setDraft} disabled={saving} t={t} />
                 <section className="meta-search-settings-cache">
-                    <div><h3>{t('btn_clear_cache')}</h3><p>{label('cache_hint')}</p></div>
+                    <div><h3>{t('btn_clear_cache')}</h3><p>{repeatSearch ? label('cache_hint') : t('workspace.metaCacheHint')}</p></div>
                     <button type="button" onClick={onClearCache} disabled={saving || searchLoading || clearingCache}>
                         <FaIcon name="trash" /> {clearingCache ? t('meta_cache_clearing') : t('btn_clear_cache')}
                     </button>

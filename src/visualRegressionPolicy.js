@@ -99,17 +99,23 @@ export const VISUAL_STYLE_CONTRACTS = Object.freeze([
     ],
   },
   {
-    file: 'src/styles/MetadataTab.css',
+    file: 'src/styles/MetadataWorkspace.css',
     fragments: [
       '.metadata-tab',
-      '.meta-api-dialog',
       '.meta-tree-toggle-all',
+      '.meta-tree-file.selected',
+      'grid-template-columns: var(--checkbox-size) minmax(0,1fr) auto',
+    ],
+  },
+  {
+    file: 'src/styles/MetadataTab.css',
+    fragments: [
+      '.meta-api-dialog',
       '.meta-tree-file-text',
       '.meta-tree-file-name',
       '.meta-tree-file-date',
       '.meta-searchable-select',
       '.meta-searchable-options',
-      'grid-template-columns: var(--checkbox-size, 16px) minmax(0, 1fr)',
       ':hover',
       'overflow',
     ],

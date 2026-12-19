@@ -1,6 +1,7 @@
 export const TAG_FIELDS = ['Genre', 'Tags'];
 export const NUMBER_FIELDS = ['Volume', 'Number', 'Count'];
 export const EDIT_FIELDS = [...TAG_FIELDS, ...NUMBER_FIELDS];
+const utf8 = new TextEncoder();
 const tagCollator = new Intl.Collator('ko', { numeric: true });
 
 export function splitTags(value = '') {
@@ -49,7 +50,7 @@ export function planTagEdits(files, options = {}) {
         let xmlBytes = file.xmlLayout?.size ?? 2 * 1024 * 1024;
         for (const [field, value] of Object.entries(file.changes)) {
             const layout = file.xmlLayout?.fields[field];
-            const escapedBytes = Buffer.byteLength(value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+            const escapedBytes = utf8.encode(value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).byteLength;
             if (layout) xmlBytes += (value ? layout.empty + escapedBytes : 0) - layout.before;
             else if (value && file.xmlLayout) xmlBytes += field.length * 2 + 5 + escapedBytes;
         }

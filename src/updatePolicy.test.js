@@ -64,3 +64,12 @@ test('업데이트 페이지는 명시적으로 동의한 경우에만 연다', 
     assert.equal(shouldOpenUpdatePage('no'), false);
     assert.equal(shouldOpenUpdatePage(undefined), false);
 });
+
+test('두 자리 버전 표기와 초안·사전 공개·빈 응답을 구분한다', () => {
+    assert.equal(compareVersions('v3.10', '3.9'), 1);
+    assert.equal(compareVersions('v3.10', '3.10.0'), 0);
+    assert.equal(resolveUpdateInfo('3.9', { releases: {} }).available, false);
+    assert.equal(resolveUpdateInfo('3.9', [
+        null, { tag: '4.0', draft: true }, { tag: '3.11', prerelease: true }, { tag: '3.10' },
+    ]).latestVersion, '3.10.0');
+});

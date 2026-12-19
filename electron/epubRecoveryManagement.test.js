@@ -236,6 +236,19 @@ test('missing recovery documents report a stale list entry and remain removable'
     assert.deepEqual(await f.service.deleteRecovery(f.sessionId), { projects: [] });
 });
 
+test('recent project cards return the author and chapter count without project content', async t => {
+    const f = await fixture(t);
+    f.project.metadata.author = '작가';
+    await closeFixture(f);
+    const [item] = await f.service.recoveries();
+    assert.equal(item.id, f.sessionId);
+    assert.equal(item.author, f.project.metadata.author);
+    assert.equal(item.title, f.project.metadata.title);
+    assert.equal(item.chapterCount, f.project.chapters.length);
+    assert.equal(Object.hasOwn(item, 'project'), false);
+    assert.equal(Object.hasOwn(item, 'chapters'), false);
+});
+
 test('incomplete listing metadata does not prevent managing other recoveries', async t => {
     const f = await fixture(t);
     await closeFixture(f);

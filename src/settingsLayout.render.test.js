@@ -26,6 +26,10 @@ import { fontVarsForConfig } from ${JSON.stringify(`/@fs/${path.join(projectRoot
 import { applyMotionPreference, initializeMotionPreference } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/motionPolicy.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/Workspace.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/SettingsWorkspace.css')}`)};
+document.documentElement.dataset.appMode = 'light';
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 async function until(predicate, message) {
@@ -1264,14 +1268,18 @@ function checkLibraryPreviewLayout(context) {
             const color = removeStyle.color.match(/[0-9.]+/g)?.map(Number) || [];
             check(color[0] > color[1] + 30 && color[0] > color[2] + 30, context + ': delete button is not red');
             const background = removeStyle.backgroundColor.match(/[0-9.]+/g)?.slice(0, 3).map(Number) || [];
-            check(background.length === 3 && Math.max(...background) - Math.min(...background) <= 12 && Math.max(...background) <= 80,
-                context + ': delete button lost its neutral dark background');
+            const light = document.documentElement.dataset.appMode === 'light';
+            check(background.length === 3 && Math.max(...background) - Math.min(...background) <= 12
+                && (light ? Math.min(...background) >= 220 : Math.max(...background) <= 80),
+                context + ': delete button lost the neutral background of the active theme');
             if (index > 0) check(Math.abs(row.getBoundingClientRect().top - rows[index - 1].getBoundingClientRect().bottom) <= 1, context + ': library rows still have a gap');
         }
     }
 }
 async function checkLibraryEditorLayout(context) {
     await waitForLibraryEditor();
+    // The first animation frame may precede ResizeObserver delivery for the resized window.
+    await frame();
     await frame();
     const content = document.querySelector('.settings-content');
     const body = panel();
@@ -1395,6 +1403,7 @@ function checkProviderLayout(context) {
     }
 }
 async function runLayout(scale, selectedLanguage = 'ko') {
+    document.documentElement.dataset.appMode = scale === 155 ? 'dark' : 'light';
     for (const [key, value] of Object.entries(fontVarsForConfig({ font_scale: scale }))) {
         document.getElementById('root').style.setProperty(key, value);
     }
@@ -1543,7 +1552,111 @@ async function runLibrarySetupInteractions() {
     nextSelectedFolder = null;
     return { explicitSelection: true, initialFocus: true, cancellation: true, retry: true, savesAndCloses: true, ordinarySettingsUnchanged: true };
 }
+async function checkSettingsImpactAndModel() {
+    await open({ initialTab: 'processing', config: { ...baseline, hardware_acceleration: true, target_format: 'none' } });
+    const warning = () => document.querySelector('.settings-save-impact')?.textContent || '';
+    const target = document.querySelector('#settings-target-format');
+    const hardware = document.querySelector('#settings-hardware_acceleration');
+    check(!warning(), 'Opening settings should not warn of lost work');
+    await change(target, 'cbz');
+    check(warning() === translate('workspace.applyReset', language), 'Changing format must announce the three queue resets');
+    hardware.click();
+    await frame();
+    check(warning().includes(translate('workspace.applyRestart', language)), 'Restart recommendation missing');
+    await change(target, 'none');
+    check(warning() === translate('workspace.applyRestart', language), 'Undoing a format change left a reset warning');
+    hardware.click();
+    await frame();
+    check(!warning() && applyButton().disabled, 'Undoing both changes left a dirty draft');
+
+    const api = window.electronAPI;
+    const listeners = new Set();
+    const statuses = new Set();
+    let status = null;
+    let next;
+    let confirm;
+    let prompts = 0;
+    let downloads = 0;
+    api.getSupertonicModelStatus = async () => {
+        if (!status) throw new Error('unavailable');
+        return status;
+    };
+    api.onSupertonicModelProgress = listener => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+    };
+    api.onSupertonicModelStatus = listener => {
+        statuses.add(listener);
+        return () => statuses.delete(listener);
+    };
+    api.showMessage = options => new Promise(resolve => {
+        check(options.defaultChoice === 'no', 'Downloading a model must require explicit consent');
+        prompts++;
+        confirm = resolve;
+    });
+    api.installSupertonicModel = () => new Promise(resolve => { downloads++; next = resolve; });
+    const install = () => document.querySelector('.settings-maintenance-actions .settings-blue-btn');
+    const progress = () => document.querySelector('#model-install-progress');
+    let clears = 0;
+    api.clearApiCache = async () => ({ success: ++clears > 1 });
+    await open({ initialTab: 'api' });
+    await navigateApiSection('cache');
+    const clear = () => panel().querySelector('.settings-maintenance-actions button').click();
+    clear();
+    confirm('no');
+    await frame();
+    check(!clears, 'Rejecting a cache reset did not cancel');
+    clear();
+    confirm('yes');
+    const feedback = () => document.querySelector('.settings-maintenance-message')?.textContent;
+    await until(() => feedback()?.includes(translate('workspace.cacheIncomplete', language)), 'Partial cache failure missing');
+    clear();
+    confirm('yes');
+    await until(() => feedback() === translate('msg_cache_cleared', language), 'Cache did not recover on retry');
+    check(clears === 2 && applyButton().disabled, 'Cache reset changed the draft');
+    prompts = 0;
+    await open({ initialTab: 'ttsApi' });
+    await until(() => panel().querySelector('[role="alert"]'), 'Status failure was hidden');
+    check(!install(), 'Unknown model state allowed installation');
+    status = { installed: false };
+    panel().querySelector('.settings-maintenance-actions button').click();
+    await until(install, 'Retry did not recover the model status');
+    install().click();
+    install().click();
+    check(prompts === 1 && !downloads, 'Confirmation could be duplicated or bypassed');
+    confirm('no');
+    await frame();
+    check(!downloads, 'Declining consent started a download');
+    install().click();
+    confirm('yes');
+    await until(progress, 'Installation did not show progress');
+    check(listeners.size === 1 && statuses.size === 1, 'Progress or status listener leaked');
+    for (const [phase, expected] of [['download', 38], ['verify-archive', 76], ['extract', 80], ['verify-files', 90]]) {
+        listeners.forEach(send => send({ phase, percent: 50 }));
+        await frame();
+        check(progress()?.value === expected, 'Unexpected progress for ' + phase);
+    }
+    next({ success: false, error: 'offline' });
+    await until(install, 'Install failed without a retry');
+    check(document.querySelector('.settings-maintenance-message')?.textContent.includes('offline'), 'Install error lost');
+    install().click();
+    confirm('yes');
+    await until(progress, 'Retry did not restart installation');
+    status = { installed: false, progress: { phase: 'extract', percent: 0 } };
+    await open({ initialTab: 'ttsApi' });
+    check(progress()?.value === 80 && !install(), 'Reopening lost the in-progress phase');
+    status = { installed: true, modelDir: '/fixture/voice' };
+    statuses.forEach(send => send(status));
+    next({ success: true, ...status });
+    await until(() => panel().querySelector('.settings-model-ready'), 'Installed state missing');
+    check(!progress() && !install() && applyButton().disabled && downloads === 2, 'Model is not independent of the settings draft');
+    await open({ initialTab: 'ttsApi' });
+    check(panel().textContent.includes(status.modelDir) && !install(), 'Installed model prompted for download');
+    render({ isOpen: false });
+    await until(() => !listeners.size && !statuses.size, 'Model listeners remained after closing');
+}
 render();
+window.checkSettingsImpactAndModel = checkSettingsImpactAndModel;
 window.runDataFolderInteractions = runDataFolderInteractions;
 window.settingsLayoutTests = { runMetadataSearchSettingsInteractions, runInteractions, runApplyInteractions, prepareProviderKeyboardToggle, checkProviderKeyboardToggle, runProviderInteractions, runLibraryPreviewInteractions, runLibraryEditorTransitions, prepareLibraryPointerSelection, checkLibraryPointerSelection, prepareLibraryEditorResize, checkLibraryEditorLayout, runLayout, navigate, navigateApiSection, selectPreview, openProviderHelp, closeProviderHelp, prepareLibrarySetup, runLibrarySetupInteractions };
 `);
@@ -1554,7 +1667,7 @@ window.settingsLayoutTests = { runMetadataSearchSettingsInteractions, runInterac
             cacheDir: path.join(directory, '.vite'),
             logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },
-            server: { host: '127.0.0.1', port: 0, strictPort: true, fs: { allow: [directory, projectRoot] } },
+            server: { host: '127.0.0.1', port: 0, fs: { allow: [directory, projectRoot] } },
         });
         await server.listen();
         await fs.writeFile(path.join(directory, 'main.cjs'), `
@@ -1689,6 +1802,7 @@ app.whenReady().then(async () => {
             }
         }
     }
+    await window.webContents.executeJavaScript('window.checkSettingsImpactAndModel()');
     console.log('SETTINGS_LAYOUT_RESULT=' + JSON.stringify({ dataFolder, interactions, apply, metadataSearch, providers, libraryPreview, editorTransitions, editorReducedMotion, layouts, librarySetup }));
     app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

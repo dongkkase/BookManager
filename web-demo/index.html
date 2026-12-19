@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'self' blob: about:">
+    <link rel="icon" href="data:,">
+    <title>BookManager · 라이브 데모</title>
+</head>
+<body>
+    <header>
+        <strong><i></i>라이브 데모</strong>
+        <small id="version"></small>
+        <span id="scope">가상 서재에서만 작업하며 새로고침하면 처음으로 돌아갑니다.</span>
+        <button id="library" hidden>서재로 돌아가기</button>
+        <button id="guide" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.7 5.4-5.3 2.6 2.7-5.4Z"/></svg>체험 안내</button>
+        <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 9a9 9 0 1 1 1 8"/></svg>초기화</button>
+    </header>
+    <main>
+        <iframe title="가상 서재" id="bookmanager"></iframe>
+        <div id="loading" role="status">
+            <img width="126" src="../src/images/rainbow cat remix.gif" alt="">
+            <b>가상 서재를 준비하고 있습니다</b>
+            <progress max="128640" value="0"></progress>
+            <span>도서 목록과 표지를 불러오는 중</span>
+        </div>
+    </main>
+    <dialog id="tour" aria-labelledby="tour-title">
+        <div class="heading">
+            <div><small>BOOKMANAGER</small><h1 id="tour-title">가상 서재 둘러보기</h1></div>
+            <button aria-label="닫기" class="close">×</button>
+        </div>
+        <p>같은 앱에서 예시 도서를 직접 선택하고 편집해 보세요. 변경은 이 탭 안에서만 유지됩니다.</p>
+        <section id="scenes"></section>
+        <p class="note">파일 선택 · 읽기 · 저장은 준비된 예시를 사용합니다. 외부 검색, 기기 연결, 서버, 업데이트는 실제로 실행되지 않습니다. API 키나 개인정보를 입력하지 마세요. 브라우저 단축키와 겹칠 때는 전체 메뉴나 도구 모음을 이용하세요.</p>
+        <footer></footer>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+        <h2 id="confirm-title">가상 서재를 초기화할까요?</h2>
+        <p>이 탭에서 변경한 독서 기록, 컬렉션, 설정과 편집 내용이 모두 초기 상태로 돌아갑니다.</p>
+        <div class="buttons"><button class="close">취소</button><button id="restart">초기화</button></div>
+    </dialog>
+    <output hidden></output>
+    <script type="module" src="./shell.js"></script>
+</body>
+</html>

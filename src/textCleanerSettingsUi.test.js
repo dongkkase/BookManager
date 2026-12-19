@@ -74,6 +74,7 @@ function createFixture({ options = {}, presets = [], confirm = true, storageFail
         DEFAULT_TEXT_CLEANER_OPTIONS,
         DEFAULT_TEXT_SEARCH_OPTIONS: {},
         EMPTY_SEARCH_RESULT: { query: '', matches: [], index: -1, pending: false },
+        useGuideGuard() {},
         useState(initial) {
             const index = stateIndex++;
             if (!states[index]) {

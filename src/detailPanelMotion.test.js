@@ -78,7 +78,8 @@ test('switching to reduced motion removes all previous detail layers immediately
     value.select('/books/second.cbz');
     value.select('/books/third.cbz');
     const outgoing = value.layers()[1];
-    assert.equal(value.layers().length, 3);
+    assert.equal(value.layers().length, 2, 'Rapid navigation keeps only the latest outgoing cover');
+    assert.equal(layerContent(outgoing).props.selectedFile.full_path, '/books/second.cbz');
     value.setReducedMotion(true);
     assert.equal(value.layers().length, 1);
     assert.equal(layerContent(value.layers()[0]).props.selectedFile.full_path, '/books/third.cbz');

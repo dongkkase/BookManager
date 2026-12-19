@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useToolHeading } from '../../../components/ToolHeading';
+import { ToolArtwork, useToolArtwork } from '../../../components/ToolArtwork';
+import { UiIcon } from '../../../components/UiIcon';
 import { FaIcon } from '../../../components/FaIcon';
 import { emitStatusState } from '../../../statusState';
 import { createToolbarState, emitToolbarState } from '../../../toolbarState';
@@ -28,31 +31,33 @@ function Pagination({ page, count, onChange, disabled, text }) {
     </nav>;
 }
 
-export default function ComicTagCleanupTool({ config, onBack, openRequest, registerBeforeLeave, mode = 'remove' }) {
+export default function ComicTagCleanupTool({ config, onBack, openRequest, registerBeforeLeave, onSwitch, mode = 'remove' }) {
+    const toolHeading = useToolHeading();
+    const restored = openRequest?.tagScope;
     const isAddition = mode === 'add';
     const text = useMemo(() => cleanupText(config?.language || config?.lang, mode), [config?.language, config?.lang, mode]);
     const t = key => translate(key, config?.language || config?.lang);
     const dragDropImage = useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
     const libraries = useMemo(() => config?.libraries || [], [config?.libraries]);
-    const [roots, setRoots] = useState([]);
-    const [paths, setPaths] = useState([]);
-    const [scope, setScope] = useState('paths');
-    const [excludedPaths, setExcludedPaths] = useState(new Set());
+    const [roots, setRoots] = useState(() => restored?.roots ?? []);
+    const [paths, setPaths] = useState(() => restored?.paths ?? []);
+    const [scope, setScope] = useState(() => restored?.scope ?? 'paths');
+    const [excludedPaths, setExcludedPaths] = useState(() => restored?.excludedPaths ?? new Set());
     const [requestVersion, setRequestVersion] = useState(0);
     const [dragging, setDragging] = useState(false);
     const [dropMode, setDropMode] = useState('append');
     const [notice, setNotice] = useState('');
-    const [scopePage, setScopePage] = useState(0);
-    const [scopeQuery, setScopeQuery] = useState('');
+    const [scopePage, setScopePage] = useState(() => restored?.scopePage ?? 0);
+    const [scopeQuery, setScopeQuery] = useState(() => restored?.scopeQuery ?? '');
     const [scopeExpanded, setScopeExpanded] = useState(true);
     const scopeListRef = useRef(null);
     const pendingRequests = useRef([]);
     const lastOpenRequest = useRef(null);
     const [scan, setScan] = useState(null);
     const [selected, setSelected] = useState(new Set());
-    const [additions, setAdditions] = useState({ Genre: '', Tags: '' });
+    const [additions, setAdditions] = useState(() => restored?.additions ?? { Genre: '', Tags: '' });
     const [autoNumber, setAutoNumber] = useState(false);
-    const [backup, setBackup] = useState(true);
+    const [backup, setBackup] = useState(() => restored?.backup ?? true);
     const [query, setQuery] = useState('');
     const [field, setField] = useState('');
     const [resultPage, setResultPage] = useState(0);
@@ -148,6 +153,10 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
     useEffect(() => {
         if (openRequest && openRequest !== lastOpenRequest.current) {
             lastOpenRequest.current = openRequest;
+            if (openRequest.tagScope) {
+                if (openRequest.tagScope.inspected) void inspect();
+                return;
+            }
             pendingRequests.current.push(openRequest);
         }
         if (taskRef.current || !pendingRequests.current.length) return;
@@ -298,6 +307,10 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
         return scopeItems.filter(value => value.normalize('NFC').toLocaleLowerCase().includes(query));
     }, [scopeItems, scopeQuery]);
     const currentScopePage = Math.min(scopePage, Math.max(0, Math.ceil(filteredScope.length / pageSize) - 1));
+    const scopeRows = useMemo(() => filteredScope.slice(currentScopePage * pageSize, (currentScopePage + 1) * pageSize),
+        [filteredScope, currentScopePage]);
+    const filePaths = useMemo(() => scope === 'paths' && scopeExpanded ? scopeRows : [], [scope, scopeRows, scopeExpanded]);
+    const artwork = useToolArtwork(filePaths);
     useEffect(() => { if (scopeListRef.current) scopeListRef.current.scrollTop = 0; }, [currentScopePage, scopeQuery, scope]);
     useEffect(() => {
         if (!preview) return;
@@ -308,10 +321,12 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
     return <section className="comic-tag-tool" aria-labelledby="comic-tag-title" aria-busy={busy}
         onDragEnter={dragOver} onDragOver={dragOver} onDrop={drop}
         onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}>
-        <header>
-            <button onClick={onBack} disabled={busy}><FaIcon name="angleLeft" size={12} />{text('back')}</button>
-            <div><h1 id="comic-tag-title">{text('title')}</h1><p>{text('description')}</p></div>
-        </header>
+        {toolHeading(<header>
+            <button type="button" onClick={onBack} disabled={busy} aria-label={text('back')} title={text('back')}>
+                <UiIcon name="ArrowLeft" size={17} />
+            </button>
+            <h1 id="comic-tag-title" title={text('description')}><UiIcon name="Tags" size={20} />{text('title')}</h1>
+        </header>)}
         <div className="comic-tag-workspace">
             <aside className="comic-tag-scope" aria-label={text('scope')}>
                 <div className="comic-tag-panel-heading">
@@ -343,15 +358,17 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
                     </div>
                     <div ref={scopeListRef} className="comic-tag-target-viewport" tabIndex={0} role="region" aria-label={text('scope')}>
                         {scope === 'libraries' ? <fieldset disabled={busy} className="comic-tag-roots" aria-label={text('libraries')}>
-                            {filteredScope.slice(currentScopePage * pageSize, (currentScopePage + 1) * pageSize).map(root => <label key={root} title={root}>
+                            {scopeRows.map(root => <label key={root} title={root}>
                                 <input type="checkbox" checked={roots.includes(root)} onChange={() => toggleTarget(root)} />
                                 <FaIcon name="folder" size={13} /><span className="comic-tag-target-name"><strong>{pathName(root)}</strong><small>{root}</small></span>
                             </label>)}
-                        </fieldset> : <ul className="comic-tag-scope-paths">{filteredScope.slice(currentScopePage * pageSize, (currentScopePage + 1) * pageSize).map(filePath => <li key={filePath}>
+                        </fieldset> : <ul className="comic-tag-scope-paths">{scopeRows.map(filePath => <li key={filePath}>
                             <label title={filePath}>
                                 <input type="checkbox" disabled={busy} checked={!excludedPaths.has(filePath)} onChange={() => toggleTarget(filePath)} />
-                                <FaIcon name={/\.cbz$/i.test(filePath) ? 'fileZipper' : 'folder'} size={13} />
-                                <span className="comic-tag-target-name"><strong>{pathName(filePath)}</strong><small>{filePath}</small></span>
+                                <ToolArtwork src={artwork.get(filePath)?.cover} icon={/\.cbz$/i.test(filePath) ? 'FileArchive' : 'Folder'} />
+                                <span className="comic-tag-target-name"><strong>{pathName(filePath)}</strong>
+                                    <small>{artwork.get(filePath)?.size > 0 && `${bytes(artwork.get(filePath).size)} · `}{filePath}</small>
+                                </span>
                             </label>
                             <button className="comic-tag-remove" disabled={busy} title={text('removePath')} aria-label={`${text('removePath')}: ${filePath}`} onClick={() => removePath(filePath)}><FaIcon name="xmark" size={12} /></button>
                         </li>)}</ul>}
@@ -366,6 +383,11 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
                 <div className="comic-tag-scope-actions">
                     <button className="comic-tag-primary" disabled={busy || !targetCount} onClick={() => inspect()}><FaIcon name="search" size={12} />{text('scan')}</button>
                     <button disabled={busy} onClick={checkRecovery}><FaIcon name="clock" size={12} />{text('checkRecovery')}</button>
+                    {onSwitch && <button type="button" className="comic-tag-switch" disabled={busy}
+                        onClick={() => onSwitch({ scope, paths, roots, excludedPaths, scopePage, scopeQuery, additions, backup, inspected: Boolean(scan) })}>
+                        <UiIcon name={isAddition ? 'Minus' : 'Plus'} size={15} />
+                        {t(isAddition ? 'workspace.tagRemoveMode' : 'workspace.tagAddMode')}
+                    </button>}
                     <details className="comic-tag-inspection-help"><summary>{text('inspectionHelp')}</summary><p>{text('pathsHint')}</p><p>{text('scanHint')}</p><p>{text('limits')}</p></details>
                 </div>
             </aside>
@@ -455,7 +477,10 @@ export default function ComicTagCleanupTool({ config, onBack, openRequest, regis
                         <div className="comic-tag-samples">{preview.samples.map(sample => <article key={sample.path}>
                             <strong className="comic-tag-path">{sample.path}</strong>
                             {(isAddition ? ['Volume', 'Number', 'Count', 'Genre', 'Tags'] : ['Genre', 'Tags']).filter(key => sample.before[key] !== sample.after[key]).map(key => <div key={key}>
-                                <span>{text(key)}</span><p>{text('before')}: {sample.before[key] || text('removed')}</p><p>{text('after')}: {sample.after[key] || text('removed')}</p>
+                                <span>{text(key)}</span>
+                            <p>{text('before')}: {sample.before[key] || text('removed')}</p>
+                            <UiIcon name="ArrowRight" size={16} />
+                            <p>{text('after')}: {sample.after[key] || text('removed')}</p>
                             </div>)}
                         </article>)}</div>
                     </section>}

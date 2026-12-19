@@ -54,3 +54,15 @@ test('IME 조합과 변환 키를 전역 단축키로 사용하지 않는다', (
         assert.equal(shouldHandleGlobalShortcut({ key, keyCode: 229 }), false);
     }
 });
+
+test('포커스된 버튼, 링크와 요약의 기본 활성화 키는 목록 명령보다 우선한다', () => {
+    for (const tagName of ['button', 'A', 'SUMMARY']) {
+        const target = { tagName };
+        for (const key of ['Enter', ' ']) {
+            assert.equal(shouldHandleGlobalShortcut({ target, key }), false);
+        }
+        assert.equal(shouldHandleGlobalShortcut({ target, key: 'F1' }), true);
+        assert.equal(shouldHandleGlobalShortcut({ target, key: 'Enter', metaKey: true }), true);
+    }
+    assert.equal(shouldHandleGlobalShortcut({ target: { tagName: 'DIV' }, key: 'Enter' }), true);
+});

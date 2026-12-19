@@ -16,12 +16,15 @@ function Highlight({ row }) {
 function NameEditor({ row, text, onEdit, disabled }) {
     const [editing, setEditing] = useState(false);
     const label = text('edit', { name: row.name });
+    const active = useRef(false);
     const commit = value => {
+        if (!active.current) return;
+        active.current = false;
         setEditing(false);
         if (value !== row.newName) onEdit(row, value);
     };
     if (!editing) return <button type="button" className="filename-edit" disabled={disabled} title={row.newName} aria-label={label}
-        onClick={() => setEditing(true)}>
+        onClick={() => { active.current = true; setEditing(true); }}>
         <span><Highlight row={row} /></span><FaIcon name="pen" size={10} aria-hidden="true" />
     </button>;
     return <input autoFocus type="text" className="renamer-input-custom" defaultValue={row.newName} aria-label={label}
@@ -47,7 +50,8 @@ function FilenameRow({ row, t, text, onEdit, updateRows, disabled }) {
         <td><NameEditor row={row} text={text} onEdit={onEdit} disabled={disabled} /></td>
         <td className="renamer-cell-center" title={text(reason)}>{text(reason)}</td>
         <td className="renamer-cell-center" title={text(row.code) || status}>
-            <span className={row.conflict || row.code ? 'renamer-error-text' : row.review ? 'renamer-keep-name' : ''}>{status}</span>
+            <span className={row.code === 'checking' || row.code === 'UNCHANGED' ? 'filename-pending'
+                : row.conflict || row.code ? 'renamer-error-text' : row.review ? 'renamer-keep-name' : 'filename-ready'}>{status}</span>
         </td>
         <td className="renamer-cell-center"><button type="button" className="renamer-archive-delete-btn"
             disabled={disabled} title={t('cover_editor_tool_remove_hint')} aria-label={t('cover_editor_tool_remove_file', [row.name])}

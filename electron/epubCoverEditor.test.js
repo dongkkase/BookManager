@@ -226,6 +226,22 @@ test('PDF 표지 미리보기는 라이브러리에 저장된 로컬 표지를 �
     assert.equal(cover, `data:image/png;base64,${PNG.toString('base64')}`);
 });
 
+// Original-layout chapters share the book's resource map. A newly declared cover is
+// the only allowed addition to that map. All existing keys, URLs and page content must match.
+async function withRegisteredCover(manager, chapters, after, entry) {
+    const coverUrl = after.chapters[0].original.resourceUrls[entry];
+    assert.ok(coverUrl?.endsWith('/asset/' + entry));
+    const asset = await manager.getDocumentAssetFromRequest(coverUrl);
+    assert.deepEqual(asset?.buffer, PNG);
+    return chapters.map(chapter => ({
+        ...chapter,
+        original: {
+            ...chapter.original,
+            resourceUrls: { ...chapter.original.resourceUrls, [entry]: coverUrl },
+        },
+    }));
+}
+
 test('spine 밖 선언 표지가 이미 가상 첫 장이면 새 표지의 읽기 위치 증분은 0이다', async t => {
     for (const mode of ['add', 'replace']) {
         const f = await fixture(t);
@@ -239,7 +255,8 @@ test('spine 밖 선언 표지가 이미 가상 첫 장이면 새 표지의 읽�
         assert.equal(result.readingPageOffset, 0, mode);
         assert.equal(after.chapters.length, before.chapters.length);
         assert.equal(after.chapters[0].name, result.coverPageEntry);
-        assert.deepEqual(after.chapters.slice(1), before.chapters.slice(1));
+        const expected = await withRegisteredCover(manager, before.chapters.slice(1), after, result.coverEntry);
+        assert.deepEqual(after.chapters.slice(1), expected);
     }
 });
 
@@ -253,7 +270,11 @@ test('추가 표지의 스타일은 기존 본문 stylesheet와 페이지 내용
     const after = await manager.getEpubText(session.id);
     assert.equal(result.readingPageOffset, 1);
     assert.equal(after.stylesheet, before.stylesheet);
-    assert.deepEqual(after.chapters.slice(1).map(({ chapterIndex, title, ...chapter }) => chapter), before.chapters.map(({ chapterIndex, title, ...chapter }) => chapter));
+    const expected = await withRegisteredCover(manager, before.chapters, after, result.coverEntry);
+    const content = ({ chapterIndex, title, ...chapter }) => chapter;
+    assert.deepEqual(after.chapters.slice(1).map(content), expected.map(content));
+    assert.deepEqual(after.chapters.slice(1).map(chapter => chapter.chapterIndex),
+        before.chapters.map(chapter => chapter.chapterIndex + 1));
     assert.equal(after.chapters[2].title, before.chapters[1].title);
     const cover = archive(f.filePath).read(result.coverPageEntry).toString();
     assert.doesNotMatch(cover, /<style\b/);

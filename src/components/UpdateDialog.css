@@ -1,0 +1,110 @@
+.update-backdrop {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: var(--ui-scrim);
+    backdrop-filter: blur(6px);
+    z-index: 1100;
+}
+
+.update-window {
+    width: min(438px, 100%);
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    border-radius: var(--ui-card-radius);
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    border: 1px solid var(--ui-line);
+    box-shadow: var(--ui-floating);
+}
+
+.update-window > :is(header, footer) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    flex-wrap: wrap;
+}
+
+.update-window > header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--ui-line);
+}
+
+.update-window h2 {
+    font-size: var(--font-lg);
+    margin: 0;
+}
+
+.update-window > section {
+    padding: 24px 20px;
+}
+
+.update-version {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 2px 14px;
+    font-size: var(--font-base);
+}
+
+.update-version > span {
+    display: grid;
+    place-items: center;
+    grid-row: span 2;
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    background: var(--ui-tint);
+    color: var(--ui-accent);
+}
+
+.update-version > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ui-muted);
+}
+
+.update-version b {
+    color: var(--ui-accent);
+}
+
+.update-window p {
+    margin: 18px 0 0;
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    line-height: 1.65;
+    white-space: pre-line;
+}
+
+.update-window [role="alert"] {
+    color: var(--ui-danger);
+    background: var(--ui-danger-soft);
+    padding: 10px 12px;
+    border-radius: var(--ui-radius);
+}
+
+.update-window progress {
+    margin-top: 14px;
+    width: 100%;
+    accent-color: var(--ui-accent);
+}
+
+.update-window > footer {
+    justify-content: end;
+    border-top: 1px solid var(--ui-line);
+}
+
+.update-window footer .btn {
+    min-height: var(--control-height-lg);
+    white-space: normal;
+}
+
+[data-motion="reduced"] .update-window progress {
+    display: none;
+}

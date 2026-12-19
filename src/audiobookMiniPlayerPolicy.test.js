@@ -27,7 +27,10 @@ test('미니플레이어는 전역 하단 바의 맨 오른쪽에 렌더링한�
     assert.notEqual(bottomBarEnd, -1);
 
     const bottomBarSource = appSource.slice(bottomBarStart, bottomBarEnd);
-    for (const marker of ['app-status-area', 'workspace-support', 'app-run-button']) {
+    const runBar = appSource.indexOf('className="archive-run-bar"');
+    const runButton = appSource.indexOf('className="app-run-button"');
+    assert.ok(runBar >= 0 && runBar < runButton && runButton < bottomBarStart);
+    for (const marker of ['app-status-area', 'workspace-support']) {
         assert.ok(bottomBarSource.includes(marker));
         assert.ok(bottomBarSource.indexOf(marker) < bottomBarSource.indexOf('<AudiobookMiniPlayer'));
     }

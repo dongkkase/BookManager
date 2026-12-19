@@ -331,7 +331,9 @@ test('컬렉션 표지는 등록 파일을 우선 사용하고 읽을 수 없는
     assert.equal(first.cover_file_path, files[0]);
     assert.equal(first.isDirectory, true);
     assert.equal(first.name, undefined);
-    assert.deepEqual(loaded, [files[0]]);
+    assert.deepEqual(loaded, [...files, folder].slice(0, 3));
+    assert.deepEqual(first.folder_covers.map(file => file.cover_file_path), [...files, folder].slice(1, 3));
+    assert.equal((await request({ operation: 'overview' })).collections[0].folderCount, 1);
     const fallback = await loadCollectionPreview(rows, async filePath => {
         if (filePath === files[0]) throw new Error('Unreadable');
         return load(filePath);

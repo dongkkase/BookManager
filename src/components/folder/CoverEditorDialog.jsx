@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
+import { useToolHeading } from '../ToolHeading';
+import { useTaskViewport } from '../../hooks/useTaskViewport';
+import { treeGeometry, treeWindow } from '../../taskListWindow';
 import { SmoothCoverImage } from '../SmoothCoverImage';
 import { CoverEditorPanelSplit } from './CoverEditorPanelSplit';
 import { CoverEditorWebSearch } from './CoverEditorWebSearch';
@@ -64,8 +68,9 @@ function restoreCoverEditorOptions(preferences, info) {
 export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnabled, preferences, onPreferencesChange, onExecute, onClose, showToast, t,
     embedded = false, externalBusy = false, localImageRequest, onImageDropAvailabilityChange, onToggleFile, onToggleAll, onRemoveFile, onRemoveGroup, onBusyChange, onReset }) {
     const reducedMotion = useReducedMotion();
-    const targets = (files?.length ? files : [file]).filter(Boolean);
-    const fileKey = JSON.stringify(targets.map(target => target.full_path || target.path));
+    const toolHeading = useToolHeading();
+    const targets = React.useMemo(() => (files?.length ? files : [file]).filter(Boolean), [files, file]);
+    const fileKey = React.useMemo(() => JSON.stringify(targets.map(target => target.full_path || target.path)), [targets]);
     const isBatch = targets.length > 1;
     const dragDropImage = React.useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
     const [entries, setEntries] = useState([]);
@@ -152,6 +157,15 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     };
     const filePath = selectedEntry?.filePath || targets[0]?.full_path || targets[0]?.path || '';
     const groups = React.useMemo(() => groupCoverEditorEntries(entries), [entries]);
+    const { view: viewport, reveal } = useTaskViewport(fileTableRef, embedded ? groups.length : 0, '[data-cover-file]', {
+        rootSelector: '.cover-editor-group-row', estimate: 40, revision: collapsedGroups,
+    });
+    const layout = React.useMemo(() => {
+        const roots = groups.map(group => ({ ...group, id: group.key, volumes: group.entries }));
+        return treeGeometry(roots, new Set(roots.filter(group => !collapsedGroups[group.key]).map(group => group.key)),
+            viewport.root, viewport.unit);
+    }, [groups, collapsedGroups, viewport.root, viewport.unit]);
+    const { entries: groupWindow, tail: bottomSpace } = treeWindow(layout, viewport);
     const allGroupsCollapsed = groups.length > 0 && groups.every(group => collapsedGroups[group.key]);
     const selectedGroup = coverEditorFolder(filePath);
     const individualCovers = options.coverScope === 'individual';
@@ -164,10 +178,12 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     const searchApiSources = metadataSearchSourcesForBookType(bookType, metadataApiEnabled);
     const searchApiSource = searchApiSources.some(source => source.value === options.apiSource)
         ? options.apiSource : UNIFIED_METADATA_API_SOURCE;
-    const checkedPaths = new Set(targets.filter(target => !embedded || target.checked !== false).map(target => target.full_path || target.path));
+    const checkedPaths = React.useMemo(() => new Set(targets.filter(target => !embedded || target.checked !== false)
+        .map(target => target.full_path || target.path)), [targets, embedded]);
     const allFilesChecked = targets.length > 0 && checkedPaths.size === targets.length;
-    const readyEntries = entries.filter(entry => entry.info && checkedPaths.has(entry.filePath));
-    const missingCoverCount = readyEntries.filter(entry => !imageForFile(entry.filePath)).length;
+    const readyEntries = React.useMemo(() => entries.filter(entry => entry.info && checkedPaths.has(entry.filePath)), [entries, checkedPaths]);
+    const missingCoverCount = React.useMemo(() => readyEntries.filter(entry => !imageForFile(entry.filePath)).length,
+        [readyEntries, embedded, individualCovers, images]);
     const isBatchSave = embedded ? readyEntries.length > 1 : isBatch;
     const canAdd = readyEntries.length > 0 && readyEntries.every(entry => entry.info.canAdd);
     const emptySelection = embedded && !readyEntries.length;
@@ -298,7 +314,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
             const nextSelectedIndex = embedded ? Math.max(0, nextEntries.findIndex(entry => entry.filePath === selectedPathRef.current)) : 0;
             const previousPath = entries[selectedIndex]?.filePath || '';
             const preserveSelection = reuseInspection && previousPath === nextEntries[nextSelectedIndex]?.filePath;
-            setEntries(nextEntries);
+            setEntries([...nextEntries]);
             setSelectedIndex(nextSelectedIndex);
             selectedPathRef.current = nextEntries[nextSelectedIndex]?.filePath || '';
             if (!preserveSelection) {
@@ -355,6 +371,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 optionsRef.current = restoreCoverEditorOptions(preferences);
                 setOptions(optionsRef.current);
             }
+            let published = Date.now();
             for (let index = 0; index < nextEntries.length; index += 1) {
                 if (cancelled) return;
                 try {
@@ -375,8 +392,12 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     nextEntries[index] = { ...nextEntries[index], error: error.message };
                     if (!isBatch) setError(error.message);
                 }
-                setEntries([...nextEntries]);
-                setInspectedCount(index + 1);
+                // Native inspection stays serial. Avoid rebuilding a large tree for every IPC reply.
+                if (nextEntries.length <= 100 || index === 0 || index === nextEntries.length - 1 || Date.now() - published >= 80) {
+                    published = Date.now();
+                    setEntries([...nextEntries]);
+                    setInspectedCount(index + 1);
+                }
             }
             if (!cancelled) {
                 inspectedFileKeyRef.current = fileKey;
@@ -477,7 +498,13 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
         event.preventDefault();
         const { entry, index } = visibleEntries[nextIndex];
         if (index !== selectedIndex || searchSelectionRef.current !== `file:${entry.filePath}`) void selectEntry(entry, index);
-        fileRowRefs.current.get(entry.filePath)?.scrollIntoView?.({ block: 'nearest' });
+        const row = layout.byId.get(coverEditorFolder(entry.filePath).key);
+        const position = row?.group.entries.findIndex(item => item.index === index) ?? -1;
+        if (position >= 0) {
+            reveal(row.start + viewport.root + position * viewport.unit, viewport.unit, viewport.root);
+        } else {
+            fileRowRefs.current.get(entry.filePath)?.scrollIntoView?.({ block: 'nearest' });
+        }
     };
 
     const releaseImage = imagePath => {
@@ -1053,7 +1080,10 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
         {outcome.readingAdjustmentUncertain && <p className="cover-editor-result-warning">{t('cover_editor_reading_check')}</p>}
     </>;
 
-    const embeddedFileList = entries.length === 0 ? (
+    const space = pixels => pixels > 0 && <tr className="cover-table-spacer" aria-hidden="true">
+        <td colSpan={6} style={{ height: pixels }} />
+    </tr>;
+    const embeddedFileList = !embedded ? null : entries.length === 0 ? (
         <div className="renamer-empty-state cover-editor-tool-empty">
             <img src={dragDropImage} alt="" className="renamer-empty-image" />
             <p className="renamer-empty-text">{t('drag_drop')}</p>
@@ -1061,7 +1091,8 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     ) : (
         <div ref={fileTableRef} className="renamer-table-wrapper cover-editor-file-table" tabIndex={0}
             aria-label={t('cover_editor_tool_files')} onKeyDown={handleFileTableKeyDown}>
-            <table className="renamer-table">
+            <table className="renamer-table" data-total-files={entries.length}
+                aria-rowcount={groups.reduce((total, group) => total + (collapsedGroups[group.key] ? 1 : group.entries.length + 1), 1)}>
                 <thead><tr>
                     <th scope="col">{t('col_name')}</th>
                     <th scope="col" style={{ width: '10%' }}>{t('cover_editor_tool_page_count')}</th>
@@ -1070,7 +1101,9 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     <th scope="col" style={{ width: '88px' }}>{t('cover_editor_filename_preview')}</th>
                     <th scope="col" style={{ width: '8%' }}>{t('cover_editor_tool_remove')}</th>
                 </tr></thead>
-                {groups.map(group => <tbody key={group.key} data-cover-group={group.path}>
+                {groupWindow.map(({ item: group, gap, start, end, before, after }) => <React.Fragment key={group.key}>
+                    {gap > 0 && <tbody aria-hidden="true">{space(gap)}</tbody>}
+                    <tbody data-cover-group={group.path}>
                     <tr className={`cover-editor-group-row${selectedGroup.key === group.key ? ' is-active' : ''}`}>
                         <td colSpan={6}>
                             <div className="cover-editor-group-heading">
@@ -1109,7 +1142,8 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             </div>
                         </td>
                     </tr>
-                    {!collapsedGroups[group.key] && group.entries.map(({ entry, index }) => {
+                    {space(before)}
+                    {group.entries.slice(start, end).map(({ entry, index }) => {
                         const outcome = fileResults[entry.filePath];
                         const status = entry.error ? 'cover_editor_batch_inspect_failed'
                             : outcome?.cancelled ? 'cover_editor_batch_cancelled'
@@ -1136,10 +1170,14 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                     onClick={event => event.stopPropagation()}
                                     onChange={event => { event.stopPropagation(); onToggleFile?.(entry.filePath); }} />
                                 <span className="renamer-file-name" title={entry.filePath}>{name}</span>
+                                {entry.info && (entry.info.storage === 'database' || entry.info.conversion) &&
+                                    <small className="cover-storage" title={storageText(entry.info)}>
+                                        {t(entry.info.conversion ? 'workspace.coverCopy' : 'workspace.coverDB')}
+                                    </small>}
                             </div></td>
                             <td className="renamer-cell-center">{entry.info?.kind === 'comic' && Number.isFinite(entry.info.pageCount) ? entry.info.pageCount : '—'}</td>
                             <td className="renamer-cell-center">{Number.isFinite(entry.info?.size) ? `${(entry.info.size / (1024 * 1024)).toFixed(1)} MB` : '—'}</td>
-                            <td className="renamer-cell-center" title={statusText}>{statusText}</td>
+                            <td className="renamer-cell-center" title={entry.error || statusText}><span className="cover-state" data-status={status}>{statusText}</span></td>
                             <td className="renamer-cell-center">
                                 <button type="button" className="cover-editor-filename-preview-button" aria-haspopup="dialog"
                                     aria-label={t('cover_editor_filename_preview_file', [name])}
@@ -1168,11 +1206,14 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             </td>
                         </tr>;
                     })}
-                </tbody>)}
+                    {space(after)}
+                    </tbody>
+                </React.Fragment>)}
+                {bottomSpace > 0 && <tbody aria-hidden="true">{space(bottomSpace)}</tbody>}
             </table>
         </div>
     );
-    const fileList = (
+    const fileList = embedded ? null : (
         <ul className="cover-editor-file-list" aria-label={t('cover_editor_batch_files')}>
             {entries.map((entry, index) => {
                 const outcome = fileResults[entry.filePath];
@@ -1214,16 +1255,22 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     const sourcePanel = (
         <section className="cover-editor-sources" aria-label={t('cover_editor_source_title')}>
             <div className="cover-editor-source-buttons" role="tablist" aria-label={t('cover_editor_source_title')}>
-                {['metadata', 'local', 'archive'].map(source => <button key={source} id={`${titleId}-source-${source}`} type="button" role="tab"
+                {['local', 'metadata', 'archive'].map(source => <button key={source} id={`${titleId}-source-${source}`} type="button" role="tab"
                     aria-selected={imageSource === source} aria-controls={`${titleId}-source-panel`}
                     disabled={loading || saving || externalBusy || Boolean(result)} onClick={() => changeImageSource(source)}>
+                    {embedded && <UiIcon name={source === 'local' ? 'Image' : source === 'archive' ? 'BookOpen' : 'Search'} size={15} />}
                     {t(`cover_editor_source_${source}`)}
                 </button>)}
+                {embedded && <span className="cover-source-selection" title={individualCovers ? filePath : selectedGroup.path}>
+                    {t(individualCovers ? 'workspace.coverPerFile' : 'workspace.coverByGroup')} · {individualCovers ? selectedEntry?.name : selectedGroup.name}
+                </span>}
             </div>
             <div id={`${titleId}-source-panel`} className={`cover-editor-source-panel is-${imageSource}`}
                 role="tabpanel" aria-labelledby={`${titleId}-source-${imageSource}`}>
                 <div className="cover-editor-local-split" hidden={imageSource !== 'local'}>
                     {embedded ? <div ref={localSourceRef} className="cover-editor-local-picker" tabIndex={0} aria-label={t('cover_editor_source_local')}>
+                        <UiIcon name="Image" size={27} />
+                        <strong>{t('workspace.coverDrop')}</strong>
                         <p className="cover-editor-note">{t('cover_editor_source_local_hint')}</p>
                         <button type="button" className="cover-editor-browse" onClick={browseImage} disabled={busy || Boolean(result)}>{t('cover_editor_local_browse')}</button>
                         <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
@@ -1354,7 +1401,11 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                 : <SmoothCoverImage src={noImage} alt={t('cover_editor_no_cover')} className="cover-editor-no-image" />}
                     </div>
                     <div className="cover-editor-preview-actions">
-                        <span title={info?.coverEntry}>{info && (info.coverEntry || t(`cover_editor_kind_${info.kind}`))}</span>
+                        <span title={info && storageText(info)}>
+                            {info && (info.coverEntry || t(`cover_editor_kind_${info.kind}`))}
+                            {embedded && info && <b>{t(info.conversion ? 'workspace.coverCopy'
+                                : info.storage === 'database' ? 'workspace.coverDB' : 'workspace.coverOriginal')}</b>}
+                        </span>
                     </div>
                     {info?.coverDataUrl && <div className="cover-editor-preview-actions cover-editor-current-actions">
                         <button type="button" onClick={exportCurrentCover} disabled={busy}>{t('cover_editor_export')}</button>
@@ -1407,15 +1458,15 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     </select>
                 </label>
                 {canAdd || emptySelection ? <div className="cover-editor-modes">
-                    <label><input type="radio" name={titleId} checked={mode === 'replace'} onChange={() => changeOptions({ mode: 'replace', renumber: false })} />{t('cover_editor_replace')}<small>{t('cover_editor_replace_hint')}</small></label>
-                    <label><input type="radio" name={titleId} checked={mode === 'add'} onChange={() => changeOptions({ mode: 'add', renumber: true })} />{t('cover_editor_add')}<small>{t('cover_editor_add_hint')}</small></label>
+                    <label title={t('cover_editor_replace_hint')}><input type="radio" name={titleId} checked={mode === 'replace'} onChange={() => changeOptions({ mode: 'replace', renumber: false })} />{t('cover_editor_replace')}<small>{t('cover_editor_replace_hint')}</small></label>
+                    <label title={t('cover_editor_add_hint')}><input type="radio" name={titleId} checked={mode === 'add'} onChange={() => changeOptions({ mode: 'add', renumber: true })} />{t('cover_editor_add')}<small>{t('cover_editor_add_hint')}</small></label>
                 </div> : <p>{isBatch ? t('cover_editor_batch_replace_only') : info && storageText(info)}</p>}
                 <div className="cover-editor-checks">
-                    {(canBackup || emptySelection) && <label className={`renamer-btn-toggle cover-editor-option-toggle${backup ? ' active' : ''}`}>
+                    {(canBackup || emptySelection) && <label title={t('cover_editor_backup_hint')} className={`renamer-btn-toggle cover-editor-option-toggle${backup ? ' active' : ''}`}>
                         <input type="checkbox" checked={backup} onChange={event => changeOptions({ backup: event.target.checked })} />
                         <FaIcon name="checkSquare" aria-hidden="true" />{t('cover_editor_backup')}
                     </label>}
-                    {(canRenumber || emptySelection) && <label className={`renamer-btn-toggle cover-editor-option-toggle${renumber ? ' active' : ''}`}>
+                    {(canRenumber || emptySelection) && <label title={t('cover_editor_renumber_hint')} className={`renamer-btn-toggle cover-editor-option-toggle${renumber ? ' active' : ''}`}>
                         <input type="checkbox" checked={renumber} onChange={event => changeOptions({ renumber: event.target.checked })} />
                         <FaIcon name="checkSquare" aria-hidden="true" />{t('cover_editor_renumber')}
                     </label>}
@@ -1437,10 +1488,11 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 role={embedded ? 'region' : 'dialog'} aria-modal={embedded || helpOpen || filenamePreviewPath || imageEditTarget ? undefined : 'true'}
                 aria-hidden={helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || embedded && processing ? 'true' : undefined} inert={helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || embedded && processing ? '' : undefined}
                 aria-labelledby={titleId} aria-busy={processing} tabIndex={-1}>
-                <header className="cover-editor-header">
+                {toolHeading(<header className="cover-editor-header" inert={embedded && (helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || processing) ? true : undefined}>
                     <div className={embedded ? 'cover-editor-tool-heading' : undefined}>
-                        {embedded && <button type="button" className="cover-editor-tool-back" onClick={onClose} disabled={busy}><FaIcon name="angleLeft" aria-hidden="true" />{t('tools.back')}</button>}
-                        <h2 id={titleId}>{t('cover_editor_title')}</h2>{!embedded && <p title={isBatch ? undefined : filePath}>{isBatch ? t('cover_editor_batch_title', [targets.length]) : info?.name || targets[0]?.name || filePath}</p>}
+                        {embedded && <button type="button" className="cover-editor-tool-back" onClick={onClose} disabled={busy}
+                            aria-label={t('tools.back')} title={t('tools.back')}><UiIcon name="ArrowLeft" size={16} /></button>}
+                        <h2 id={titleId}>{embedded && <UiIcon name="Image" size={21} />}{t('cover_editor_title')}</h2>{!embedded && <p title={isBatch ? undefined : filePath}>{isBatch ? t('cover_editor_batch_title', [targets.length]) : info?.name || targets[0]?.name || filePath}</p>}
                     </div>
                     <div className="cover-editor-header-actions">
                         <button ref={helpButtonRef} type="button" className="cover-editor-help-button" onClick={() => setHelpOpen(true)}
@@ -1449,7 +1501,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                         </button>
                         {!embedded && <button type="button" onClick={close} disabled={saving} aria-label={t('cover_editor_close')}>×</button>}
                     </div>
-                </header>
+                </header>)}
                 <div className="cover-editor-body">
                     {embedded ? <div className="cover-editor-tool-workspace">
                         {comparisonPanel}
@@ -1499,6 +1551,12 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     {renderResultDetails(result)}
                 </div>}
                 <footer className="cover-editor-footer">
+                    {embedded && !saving && !hasRunResult && readyEntries.length > 0 &&
+                        <div className="cover-ready-meter">
+                            <progress value={readyEntries.length - missingCoverCount} max={readyEntries.length}
+                                aria-label={t('cover_editor_cover_assigned')} />
+                            <b>{t('workspace.coverReady', [readyEntries.length - missingCoverCount, readyEntries.length])}</b>
+                        </div>}
                     <div className={`cover-editor-footer-status ${statusTone}`}>
                         <span role="status" aria-label={loggedStats ? t('log_summary', [loggedStats.success.length, loggedStats.skip.length, loggedStats.error.length])
                             : result?.batch ? t('cover_editor_batch_summary', [result.successCount, result.failureCount + inspectionFailureCount, result.cancelledCount]) + (warningCount > 0 ? ` · ${t('cover_editor_count_warning', [warningCount])}` : '') : undefined}>
@@ -1598,7 +1656,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                         <section aria-labelledby={`${titleId}-help-sources`}>
                             <h3 id={`${titleId}-help-sources`}>{t('cover_editor_help_sources_title')}</h3>
                             <dl className="cover-editor-help-options">
-                                {['metadata', 'local', 'archive'].map(source => <div key={source}>
+                                {['local', 'metadata', 'archive'].map(source => <div key={source}>
                                     <dt>{t(`cover_editor_source_${source}`)}</dt>
                                     <dd>{t(`cover_editor_help_source_${source}`)}</dd>
                                 </div>)}

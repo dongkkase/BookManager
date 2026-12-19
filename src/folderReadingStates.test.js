@@ -392,3 +392,29 @@ test('실제 FolderTab의 새 경로 렌더부터 이전 비동기 응답을 무
     f.dispose();
     f.requests[2].resolve([]); await tick();
 });
+
+test('대량 폴더에서 빈 응답은 같은 표시 목록을 재사용하고 갱신한 책만 교체한다', async () => {
+    const f = folderFixture();
+    try {
+        const activeRawFileData = Array.from({ length: 3001 }, (_, i) => ({ path: '/books/' + i + '.txt' }));
+        const before = f.render({ activeRawFileData });
+        for (let i = 0; i < 7; i++) {
+            assert.equal(f.requests[i].paths.length, i === 6 ? 1 : 500);
+            f.requests[i].resolve([]);
+            await tick();
+        }
+        assert.equal(f.render({ activeRawFileData }), before);
+        const path = activeRawFileData[3000].path;
+        f.notify({ filePath: path });
+        assert.deepEqual(f.requests[7].paths, [path]);
+        f.requests[7].resolve([{ filePath: path, status: 'completed' }]);
+        await tick();
+        const after = f.render({ activeRawFileData });
+        assert.notEqual(after, before);
+        assert.equal(after[0], before[0]);
+        assert.notEqual(after[3000], before[3000]);
+        assert.equal(after[3000].viewerStatus.isCompleted, true);
+    } finally {
+        f.dispose();
+    }
+});

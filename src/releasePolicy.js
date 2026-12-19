@@ -272,3 +272,23 @@ export function parseReleaseMarkdown(markdown = '') {
     flushList();
     return blocks;
 }
+
+const releaseScreens = new Map([
+    ['폴더', 'folder'],
+    ['압축 파일 구조 정리(평탄화)', 'organizer'],
+    ['내부 파일명 변경', 'renamer'],
+    ['메타데이터 관리', 'metadata'],
+    ['공유 서버', 'sharing'],
+]);
+
+// A release can suggest an existing tab. Its content cannot supply files or actions.
+export function tabsForReleaseBlocks(blocks) {
+    const tabs = new Set();
+    for (const block of blocks) {
+        if (block.type !== 'heading' || block.content.length !== 1) continue;
+        const token = block.content[0];
+        const tab = (token.type === 'text' || token.type === 'strong') && releaseScreens.get(token.value.trim());
+        if (tab) tabs.add(tab);
+    }
+    return [...tabs];
+}

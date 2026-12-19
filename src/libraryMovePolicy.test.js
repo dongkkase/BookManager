@@ -65,3 +65,14 @@ test('folder expansion failures stop preparation instead of silently dropping a 
         expandFolderMove: async () => ({ success: false, message: 'Folder unavailable' }),
     }), /Folder unavailable/);
 });
+
+test('a folder cannot move into itself or any descendant, including drive and UNC paths', () => {
+    for (const [src, dest] of [
+        ['/books/B', '/books/B/child'],
+        ['/books/B', '/books/B'],
+        ['C:\\Library\\Series', 'c:/library/series/child'],
+        ['//host/books/B', '//host/books/B/other'],
+        ['/books/B', ''],
+    ]) assert.deepEqual(createLibraryMovePlans([src], dest, { folderMode: true }), []);
+    assert.equal(createLibraryMovePlans(['/books/B'], '/books/B2', { folderMode: true }).length, 1);
+});

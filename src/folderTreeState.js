@@ -69,3 +69,9 @@ export function chooseTreeRoot(roots = [], targetPath = '') {
         .filter(root => isSameOrDescendantPath(targetPath, root.path))
         .sort((a, b) => String(b.path).length - String(a.path).length)[0] || null;
 }
+
+export function treePathKey(path = '') {
+    const slashPath = String(path).replace(/\\/g, '/');
+    const normalized = slashPath.replace(/\/+$/, '') || (slashPath ? '/' : '');
+    return /^[a-z]:/i.test(normalized) || normalized.startsWith('//') ? normalized.toLowerCase() : normalized;
+}

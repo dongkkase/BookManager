@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { membershipSummary } from '../../readingListBatches';
 import { FaIcon } from '../FaIcon';
 import '../../styles/ReadingCollections.css';
 
@@ -43,9 +44,9 @@ export function ReadingCollectionsDialog({ collections, paths = null, initialCol
     };
     const addBooks = () => void run(async () => {
         const result = await mutate({ operation: 'add', id: selectedId, paths });
-        if (result.errors?.length) {
-            setNotice(`${t('reading_lists.added', [result.changes])} ${t('reading_lists.partial', [result.errors.length])}`);
-        } else if (!result.matchedCount) setNotice(t('reading_lists.no_books'));
+        const status = membershipSummary(result, t);
+        if (status) setNotice(status);
+        else if (!result.matchedCount) setNotice(t('reading_lists.no_books'));
         else onClose();
     });
     const close = () => { if (!busyRef.current) onClose(); };

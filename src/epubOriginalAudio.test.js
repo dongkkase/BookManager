@@ -269,7 +269,7 @@ window.audioProxyTests = (async () => {
             cacheDir: path.join(directory, '.vite'),
             logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },
-            server: { host: '127.0.0.1', port: 0, strictPort: true, fs: { allow: [directory, projectRoot] } },
+            server: { host: '127.0.0.1', port: 0, fs: { allow: [directory, projectRoot] } },
         });
         await server.listen();
         const fixtureUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;

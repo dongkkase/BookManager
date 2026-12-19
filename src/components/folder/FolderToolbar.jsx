@@ -3,6 +3,7 @@ import {
   FOLDER_GROUP_KEYS,
   FOLDER_SORT_KEYS,
 } from '../../folderToolbarState';
+import { UiIcon } from '../UiIcon.jsx';
 import { FaIcon } from '../FaIcon';
 import ToolbarDropdown from './ToolbarDropdown';
 
@@ -56,6 +57,8 @@ function FolderToolbar({
     <div className="folder-toolbar">
       <ToolbarDropdown
         buttonClassName={groupKey !== 'none' ? 'active' : ''}
+        icon="Layers"
+        displayLabel={groupKey === 'none' ? undefined : groupLabels[groupKey]}
         buttonLabel={t('folder_grouped')}
         open={openMenu === 'group'}
         setOpen={setMenu('group')}
@@ -81,6 +84,7 @@ function FolderToolbar({
 
       <ToolbarDropdown
         buttonClassName={metadataMissingOnly ? 'active' : ''}
+        icon="SlidersHorizontal"
         buttonLabel={t('folder_filter')}
         open={openMenu === 'filter'}
         setOpen={setMenu('filter')}
@@ -100,6 +104,8 @@ function FolderToolbar({
 
       <ToolbarDropdown
         buttonClassName={sortKey !== 'name' || sortOrder !== 'asc' ? 'active' : ''}
+        icon="ListTree"
+        displayLabel={sortLabels[sortKey]}
         buttonLabel={t('folder_sorted')}
         open={openMenu === 'sort'}
         setOpen={setMenu('sort')}
@@ -128,7 +134,12 @@ function FolderToolbar({
         </button>
       </ToolbarDropdown>
 
+        <button type="button" className="toolbar-btn browse-direction"
+            aria-label={t('menu_toggle_order')} title={t('menu_toggle_order')} onClick={onToggleSortOrder}>
+            <UiIcon name={sortOrder === 'asc' ? 'ChevronUp' : 'ChevronDown'} size={16} />
+        </button>
       <ToolbarDropdown
+        icon="Grid2X2"
         buttonLabel={t('folder_layouts')}
         open={openMenu === 'layout'}
         setOpen={setMenu('layout')}

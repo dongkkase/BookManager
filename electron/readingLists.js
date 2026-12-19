@@ -154,7 +154,8 @@ export async function readingListsRequest(library, request = {}, libraryPaths = 
         if (operation === 'dashboard') return readingActivityDashboard(library, db, request.month, libraryPaths);
         if (operation === 'dashboard-goal') return saveReadingMonthlyGoal(db, request.month, request.goal);
         if (operation === 'overview') {
-            const lists = db.prepare(`SELECT lists.id, lists.name, lists.kind, lists.created_at, COUNT(members.path) AS count
+            const lists = db.prepare(`SELECT lists.id, lists.name, lists.kind, lists.created_at, COUNT(members.path) AS count,
+                    SUM(CASE WHEN members.is_directory = 1 THEN 1 ELSE 0 END) AS folderCount
                 FROM reading_lists lists LEFT JOIN reading_list_members members ON members.list_id = lists.id
                 GROUP BY lists.id ORDER BY lists.created_at, lists.name`).all();
             const cutoff = recentActivityCutoff();
@@ -297,24 +298,32 @@ export async function hydrateReadingListRows(rows, normalize, { verifyPresence =
 }
 
 export async function loadCollectionPreview(rows, loadPreview) {
+    const covers = [];
+    const paths = new Set();
     for (const row of rows) {
         try {
             const file = await loadPreview(row.path);
-            if (!file?.cover) continue;
-            return {
-                isDirectory: true,
-                is_folder: true,
-                cover: file.cover,
-                thumb_path: file.thumb_path || '',
-                cover_file_path: file.cover_file_path || row.path,
-                cover_file_mtime: file.cover_file_mtime ?? file.mtime,
-                cover_file_size: file.cover_file_size ?? file.size,
-            };
+            if (!file) continue;
+            for (const source of [file, ...(file.folder_covers || [])]) {
+                const path = source.cover_file_path || source.path || row.path;
+                if (!source.cover || paths.has(path)) continue;
+                paths.add(path);
+                covers.push({
+                    cover: source.cover,
+                    thumb_path: source.thumb_path || '',
+                    cover_file_path: path,
+                    cover_file_mtime: source.cover_file_mtime ?? source.mtime,
+                    cover_file_size: source.cover_file_size ?? source.size,
+                });
+                if (covers.length === 3) break;
+            }
+            if (covers.length === 3) break;
         } catch {
-            // Missing or unreadable members do not prevent another member from providing a cover.
+            // A missing member must not hide other readable covers.
         }
     }
-    return { isDirectory: true, is_folder: true, cover: '', thumb_path: '', cover_file_path: '' };
+    const [first, ...folder_covers] = covers;
+    return { isDirectory: true, is_folder: true, cover: '', thumb_path: '', cover_file_path: '', ...first, folder_covers };
 }
 
 export function registerReadingListsIpc({ ipcMain, getMainWindow, createLibrary, getLibraryPaths = () => [], normalizeFile, loadPreview, broadcast }) {

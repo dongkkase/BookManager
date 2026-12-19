@@ -137,3 +137,15 @@ for (const tab of ['organizer', 'renamer', 'metadata']) {
         }
     });
 }
+
+test('metadata: 다시 추가한 경로는 원본 초안, 체크와 이전 검색값을 유지한다', async () => {
+    const value = fixture('metadata');
+    value.oldItem.checked = false;
+    value.state.batchMetadataByFileId.old = { Title: 'Pending' };
+    value.action({ dropMode: 'append' });
+    await value.finish([{ id: 'old', filepath: '/books/old.cbz', metadata: { Title: 'File' }, checked: true }]);
+    assert.deepEqual(value.state.fileList, [value.oldItem]);
+    assert.equal(value.state.fileList[0].checked, false);
+    assert.equal(value.state.fileList[0].metadata.Title, 'Edited title');
+    assert.deepEqual(value.state.batchMetadataByFileId.old, { Title: 'Pending' });
+});

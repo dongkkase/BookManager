@@ -1,10 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FaIcon } from '../components/FaIcon';
 import MenuSurface from '../components/MenuSurface';
 import { MultiRenameDialog } from '../components/MultiRenameDialog';
+import { ArchiveEmpty } from '../components/ArchiveEmpty';
 import { ResultLogDialog } from '../components/ResultLogDialog';
 import { filterExistingResultPaths } from '../resultLog';
-import { createToolbarState, emitToolbarState } from '../toolbarState';
+import { UiIcon } from '../components/UiIcon';
+import { treeGeometry, treeWindow } from '../taskListWindow';
+import { useTaskViewport } from '../hooks/useTaskViewport';
+import { useOrganizerOutputCheck } from '../hooks/useOrganizerOutputCheck';
+import { archiveQueueState, organizerOutput } from '../archiveWorkspace';
+import { emitToolbarState } from '../toolbarState';
 import { beginPathAnalysis, emitStatusState } from '../statusState';
 import { useFileSelection } from '../hooks/useFileSelection';
 import { useRafRubberSelection } from '../hooks/useRafRubberSelection';
@@ -22,7 +28,6 @@ import {
   preserveOrganizerExtractedTitle,
   removeOrganizerItems,
   sanitizeOrganizerName,
-  targetExtension,
   titleOutputPath,
 } from '../organizerPolicy';
 import '../styles/OrganizerTab.css';
@@ -38,21 +43,15 @@ function stripFilenameExtension(filename) {
 }
 
 function organizerVolumeRenameFile(item, volume, config) {
-  const extension = targetExtension(volume, config?.target_format || 'none');
-  const name = `${volume.new_name}${extension}`;
-  const itemKey = encodeURIComponent(String(item.id || item.filepath || item.name || 'item'));
-  const volumeKey = encodeURIComponent(String(volume.id || volume.original_path || volume.new_name || 'volume'));
-    const outputPath = String(item.out_path || '').trim();
-    const separator = outputPath.includes('\\') && !outputPath.includes('/') ? '\\' : '/';
-  return {
-    path: `organizer://${itemKey}/${volumeKey}__${name}`,
-    displayPath: outputPath ? `${outputPath.replace(/[\\/]+$/, '')}${separator}${name}` : name,
-    name,
-    renameFolderName: organizerOutputFolderName(item.out_path),
-    itemId: item.id,
-    volumeId: volume.id,
-    extension,
-  };
+    const itemKey = encodeURIComponent(String(item.id || item.filepath || item.name || 'item'));
+    const volumeKey = encodeURIComponent(String(volume.id || volume.original_path || volume.new_name || 'volume'));
+    return {
+        path: `organizer://${itemKey}/${volumeKey}`,
+        ...organizerOutput(item, volume, config?.target_format),
+        renameFolderName: organizerOutputFolderName(item.out_path),
+        itemId: item.id,
+        volumeId: volume.id,
+    };
 }
 
 function hydrateOrganizerItem(item) {
@@ -130,7 +129,62 @@ function OrganizerTab({ config, t, showToast }) {
         .map(path => visibleVolumeRows[visibleVolumeIndexByPath.get(path)])
       .filter(Boolean)
     ), [selectedVolumePaths, visibleVolumeIndexByPath, visibleVolumeRows]);
-  const selectedRowCount = selectedItemIds.length + selectedVolumeRows.length;
+    const [focusedGroup, setFocusedGroup] = useState('');
+    const [showSkipped, setShowSkipped] = useState(false);
+    const [conflictTarget, setConflictTarget] = useState(null);
+    const checkedRows = useMemo(() => new Set(selectedItemIds), [selectedItemIds]);
+    const conflicts = useOrganizerOutputCheck(groupedItems, config?.target_format, runtimePlatform,
+        config?.deleteOriginal !== false, isWorking);
+    const { view, reveal } = useTaskViewport(treeBodyRef, groupedItems.length, '.org-child-row', {
+        rootSelector: '.org-root-row', estimate: 32, revision: visibleVolumeRows.length,
+    });
+    const layout = useMemo(() => treeGeometry(groupedItems, expandedItems, view.root, view.unit),
+        [groupedItems, expandedItems, view.root, view.unit]);
+    const tree = treeWindow(layout, view, focusedGroup);
+    const goToConflict = () => {
+        const current = conflicts.entries.findIndex(entry => entry.volume === selectedVolumeRows[0]?.volume);
+        const next = conflicts.entries[(current + 1) % conflicts.entries.length];
+        if (!next) return;
+        setExpandedItems(previous => new Set(previous).add(next.groupId));
+        setConflictTarget(next);
+    };
+
+    useLayoutEffect(() => {
+        if (!conflictTarget) return;
+        const row = layout.byId.get(conflictTarget.groupId);
+        const target = visibleVolumeRows.find(item => item.volume === conflictTarget.volume);
+        setConflictTarget(null);
+        if (!row || !target) return;
+        setSelectedItemId('');
+        setSelectedItemIds([]);
+        selectVolumeRow(target.path, target, visibleVolumeIndexByPath.get(target.path));
+        treeBodyRef.current?.focus({ preventScroll: true });
+        reveal(row.start + view.root + conflictTarget.index * view.unit, view.unit, view.root);
+    }, [conflictTarget, layout, reveal, selectVolumeRow, view.root, view.unit, visibleVolumeIndexByPath, visibleVolumeRows]);
+
+    useLayoutEffect(() => {
+        if (!openBatchMenuId && !openFolderMenuId) return undefined;
+        const container = treeBodyRef.current;
+        const trigger = container?.querySelector('.org-row-menu-button.active');
+        const menu = trigger?.parentElement?.querySelector('[role="menu"]');
+        if (!trigger || !menu) return undefined;
+        const position = () => {
+            const body = container.getBoundingClientRect();
+            const button = trigger.getBoundingClientRect();
+            const below = body.bottom - button.bottom;
+            const above = button.top - body.top - view.header;
+            const flip = below < menu.scrollHeight + 4 && above > below;
+            menu.classList.toggle('opens-above', flip);
+            menu.style.maxHeight = Math.max(36, (flip ? above : below) - 4) + 'px';
+        };
+        position();
+        container.addEventListener('scroll', position, { passive: true });
+        window.addEventListener('resize', position);
+        return () => {
+            container.removeEventListener('scroll', position);
+            window.removeEventListener('resize', position);
+        };
+    }, [openBatchMenuId, openFolderMenuId, view.header]);
 
   const isOrganizerTabVisible = useCallback(() => (
     !tabRootRef.current?.closest?.('[hidden]')
@@ -175,8 +229,8 @@ function OrganizerTab({ config, t, showToast }) {
   const selectedCount = useMemo(() => fileList.filter(item => item.checked).length, [fileList]);
 
   useEffect(() => {
-    emitToolbarState('organizer', createToolbarState(fileList));
-  }, [fileList]);
+    emitToolbarState('organizer', archiveQueueState(fileList, groupedItems.length));
+  }, [fileList, groupedItems.length]);
 
   useEffect(() => {
     emitStatusState('organizer', {
@@ -511,37 +565,28 @@ function OrganizerTab({ config, t, showToast }) {
     clearVolumeSelection();
   }, [clearVolumeSelection, groupedItems]);
 
-  const scrollActiveItemIntoView = useCallback(() => {
-    window.requestAnimationFrame(() => {
-      treeBodyRef.current
-        ?.querySelector('.org-tree-item-group.active-selection > .org-root-row')
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    });
-  }, []);
-
   const selectItemAtIndex = useCallback((index) => {
     if (groupedItems.length === 0) return false;
     const clampedIndex = Math.max(0, Math.min(index, groupedItems.length - 1));
     const itemId = groupedItems[clampedIndex]?.id;
     if (!itemId) return false;
     handleSelectItemRow(itemId);
+    reveal(layout.rows[clampedIndex].start, view.root);
     return true;
-  }, [groupedItems, handleSelectItemRow]);
+  }, [groupedItems, handleSelectItemRow, layout, reveal, view.root]);
 
   const moveItemSelection = useCallback((direction) => {
     const currentIndex = selectedItemId
       ? groupedItems.findIndex(item => item.id === selectedItemId)
       : -1;
     const moved = selectItemAtIndex(currentIndex + direction);
-    if (moved) scrollActiveItemIntoView();
     return moved;
-  }, [groupedItems, scrollActiveItemIntoView, selectItemAtIndex, selectedItemId]);
+  }, [groupedItems, selectItemAtIndex, selectedItemId]);
 
   const selectEdgeItem = useCallback((edge) => {
     const moved = selectItemAtIndex(edge === 'end' ? groupedItems.length - 1 : 0);
-    if (moved) scrollActiveItemIntoView();
     return moved;
-  }, [groupedItems.length, scrollActiveItemIntoView, selectItemAtIndex]);
+  }, [groupedItems.length, selectItemAtIndex]);
 
   const setSelectedItemsExpanded = useCallback((expanded) => {
     const targetIds = selectedItemIds.length > 0 ? selectedItemIds : [selectedItemId].filter(Boolean);
@@ -732,8 +777,7 @@ function OrganizerTab({ config, t, showToast }) {
     return { success: true, successCount: renameRows.length, errors: [] };
   }, [clearVolumeSelection, config, showToast, t]);
 
-  const handleContinueToRenamer = useCallback(() => {
-    const paths = lastResult?.createdFiles || [];
+  const handleContinueToRenamer = useCallback((paths = []) => {
     if (paths.length === 0 || lastResult?.cancelled) return;
     setLastResult(null);
     window.dispatchEvent(new CustomEvent('bookmanager:navigate', {
@@ -773,6 +817,7 @@ function OrganizerTab({ config, t, showToast }) {
     if (document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return false;
     if (document.querySelector('.app-support-dialog-layer.is-open')) return false;
     if (!shouldHandleGlobalShortcut(event)) return false;
+    if (event.target?.closest?.('.org-row-menu-wrap, button, input, select, textarea')) return false;
     if (hasPrimaryModifier(event, runtimePlatform) && isShortcutKey(event, 'a')) {
       event.preventDefault();
       handleSelectAllItemRows();
@@ -824,8 +869,9 @@ function OrganizerTab({ config, t, showToast }) {
   return (
     <div className="organizer-tab" ref={tabRootRef}>
       <div className="org-local-toolbar">
-        <button className="org-btn" onClick={handleToggleExpandAll} disabled={fileList.length === 0}>
-          ↕ {t('org_expand_collapse_all')}
+        <button className="org-btn" title={t('org_expand_collapse_all')} aria-expanded={isAllExpanded} onClick={handleToggleExpandAll} disabled={fileList.length === 0}>
+            <UiIcon name="ListTree" size={15} />
+            {t(isAllExpanded ? 'workspace.closeTree' : 'workspace.expandTree')}
         </button>
         <div
             className="org-row-menu-wrap org-batch-folder-menu-wrap"
@@ -844,7 +890,7 @@ function OrganizerTab({ config, t, showToast }) {
                 disabled={isWorking || fileList.length === 0}
                 onClick={openBatchFolderMenu}
             >
-                {t('org_batch_folder_menu')} <FaIcon name="angleDown" size={9} />
+                <UiIcon name="Folder" size={15} /> {t('org_batch_folder_menu')} <FaIcon name="angleDown" size={9} />
             </button>
             <MenuSurface open={isBatchFolderMenuOpen} className="org-row-menu org-batch-folder-menu" role="menu">
                 {isBatchFolderMenuOpen && <>
@@ -877,23 +923,37 @@ function OrganizerTab({ config, t, showToast }) {
                 disabled={isWorking || fileList.length === 0}
                 onClick={openBatchFilenameMenu}
             >
-                {t('org_batch_filename_menu')} <FaIcon name="angleDown" size={9} />
+                <UiIcon name="FilePenLine" size={15} /> {t('org_batch_filename_menu')} <FaIcon name="angleDown" size={9} />
             </button>
             <MenuSurface open={isBatchFilenameMenuOpen} className="org-row-menu org-batch-filename-menu" role="menu">
                 {isBatchFilenameMenuOpen && renderBatchFilenameOptions()}
             </MenuSurface>
         </div>
         <button className="org-btn" onClick={() => setShowVolumeRenameDialog(true)} disabled={isWorking || selectedVolumeRows.length === 0}>
-          <FaIcon name="fileSignature" /> {t('tf_menu_rename_multi')}
+            <UiIcon name="FilePenLine" size={15} /> {t('tf_menu_rename_multi')}
+            {selectedVolumeRows.length > 0 && <span className="queue-count">{selectedVolumeRows.length}</span>}
         </button>
         <div className="org-toolbar-spacer" />
+        {conflicts.failed && <span className="org-warning">{t('workspace.pathCheckFailed')}</span>}
+        {conflicts.entries.length > 0 && (
+            <button className="org-warning" type="button" onClick={goToConflict} data-tooltip={t('workspace.conflictHint')}>
+                <UiIcon name="AlertTriangle" size={14} /> {t('workspace.conflictCount', [conflicts.entries.length])}
+            </button>
+        )}
+        {skippedFiles.length > 0 && (
+            <button type="button" className="org-warning" aria-expanded={showSkipped} aria-controls="org-skipped"
+                onClick={() => setShowSkipped(previous => !previous)}>
+                <UiIcon name="AlertCircle" size={14} /> {t('workspace.skippedAnalysis', [skippedFiles.length])}
+            </button>
+        )}
+        <span className="org-summary">{t('org_group_summary', { groups: groupedItems.length, files: fileList.length })}</span>
       </div>
 
       <div className="org-content-area">
         {fileList.length === 0 ? (
           <div className="org-empty-state">
-            <img src={emptyImage} alt="" className="org-empty-image" />
-            <p className="org-empty-text">{t('drag_drop')}</p>
+            <ArchiveEmpty image={emptyImage} title={t('tab1')} t={t}
+                onFolder={handleSelectFolder} onFiles={handleSelectFiles} />
           </div>
         ) : (
           <div className="org-tree-container">
@@ -919,8 +979,13 @@ function OrganizerTab({ config, t, showToast }) {
                 <div className="org-col-actions">{t('btn_remove')}</div>
               </div>
 
-              {groupedItems.map((item) => (
-                <div key={item.id} className={`org-tree-item-group ${selectedItemIds.includes(item.id) ? 'selected' : ''} ${selectedItemId === item.id ? 'active-selection' : ''}`}>
+              {tree.entries.map(({ item, gap, start, end, before, after }) => (
+                <div key={item.id} className={`org-tree-item-group ${checkedRows.has(item.id) ? 'selected' : ''} ${selectedItemId === item.id ? 'active-selection' : ''}`}
+                    style={{ marginTop: gap }}
+                    onFocus={() => setFocusedGroup(item.id)}
+                    onBlur={event => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) setFocusedGroup('');
+                    }}>
                   <div
                     className="org-tree-row org-root-row"
                     onMouseDown={event => handleRootRowMouseDown(item.id, event)}
@@ -937,13 +1002,13 @@ function OrganizerTab({ config, t, showToast }) {
                         handleToggleExpand(item.id);
                       }}
                       onKeyDown={event => {
-                        if (event.key === 'Enter' || event.key === ' ') {
+                        if (event.currentTarget === event.target && (event.key === 'Enter' || event.key === ' ')) {
                           event.preventDefault();
                           handleToggleExpand(item.id);
                         }
                       }}
                     >
-                      <span className="org-expand-icon">{expandedItems.has(item.id) ? '▼' : '▶'}</span>
+                      <span className="org-expand-icon"><UiIcon name={expandedItems.has(item.id) ? 'ChevronDown' : 'ChevronRight'} size={14} /></span>
                       <input
                         type="checkbox"
                         checked={item.checked}
@@ -952,7 +1017,7 @@ function OrganizerTab({ config, t, showToast }) {
                         onChange={() => handleCheck(item.id)}
                         onClick={(event) => event.stopPropagation()}
                       />
-                      <span className="org-icon"><FaIcon name="folder" /></span>
+                      <span className="org-icon"><UiIcon name="Folder" size={17} /></span>
                       <span className="org-name-text">
                         <span className="org-title">{item.name}</span>
                         <span className="org-original-name">{item.items.map(sourceItem => sourceItem.name).join(', ')}</span>
@@ -962,6 +1027,7 @@ function OrganizerTab({ config, t, showToast }) {
                       <input
                         type="text"
                         className="org-path-input"
+                        aria-label={item.name + ' · ' + t('col_org_path')}
                         value={item.out_path || ''}
                         placeholder={item.mixedOutPaths ? t('org_mixed_output_paths') : ''}
                         onChange={(event) => handleOutPathChange(item.id, event.target.value)}
@@ -1034,7 +1100,7 @@ function OrganizerTab({ config, t, showToast }) {
                                 handleCopyOutputFolderName(item.out_path);
                             }}
                         >
-                            <FaIcon name="copy" size={12} />
+                            <UiIcon name="Copy" size={15} />
                         </button>
                         <button
                             type="button"
@@ -1047,7 +1113,7 @@ function OrganizerTab({ config, t, showToast }) {
                                 handleSearchOutputFolderName(item.out_path);
                             }}
                         >
-                            <FaIcon name="search" size={12} />
+                            <UiIcon name="Search" size={15} />
                         </button>
                     </div>
                     <div className="org-col-count">{item.volumes?.length || 0}</div>
@@ -1063,13 +1129,13 @@ function OrganizerTab({ config, t, showToast }) {
                           removeByIds([item.id]);
                         }}
                       >
-                        <FaIcon name="trash" size={12} />
+                        <UiIcon name="Trash2" size={15} />
                       </button>
                     </div>
                   </div>
 
-                  {expandedItems.has(item.id) && item.volumes.map(({ item: sourceItem, volume }) => {
-                    const extension = targetExtension(volume, config?.target_format || 'none');
+                  {before > 0 && <div aria-hidden="true" style={{ height: before }} />}
+                  {item.volumes.slice(start, end).map(({ item: sourceItem, volume }) => {
                     const volumeRow = organizerVolumeRenameFile(sourceItem, volume, config);
                     const volumeIndex = visibleVolumeIndexByPath.get(volumeRow.path) ?? -1;
                     const isVolumeSelected = selectedVolumePathSet.has(volumeRow.path);
@@ -1081,19 +1147,24 @@ function OrganizerTab({ config, t, showToast }) {
                       onMouseDown={event => handleVolumeRowMouseDown(volumeRow, event, volumeIndex)}
                     >
                       <div className="org-col-name org-child-name">
-                        <span className="org-indent">↳</span>
-                        <span className="org-icon"><FaIcon name="file-zipper" /></span>
-                        <span className="org-volume-name">{volume.new_name}{extension}</span>
+                        <span className="org-indent" aria-hidden="true" />
+                        <span className="org-icon"><UiIcon name="FileArchive" size={14} /></span>
+                        <span className="org-volume-name" title={volumeRow.displayPath}>{volumeRow.name}</span>
                         <span className="org-original-name" title={sourceItem.filepath}>
-                            ({volume.original_basename && volume.original_basename !== 'Root_Files' ? volume.original_basename : sourceItem.name})
+                            {volume.original_basename && volume.original_basename !== 'Root_Files' ? volume.original_basename : sourceItem.name}
                         </span>
+                        {conflicts.volumes.has(volume) && (
+                            <span className="org-warning" title={t('workspace.conflictHint')}><UiIcon name="AlertTriangle" size={14} /></span>
+                        )}
                         {volume.spinoff_folder && <span className="org-spinoff">SPINOFF</span>}
                       </div>
                     </div>
                     );
                   })}
+                  {after > 0 && <div aria-hidden="true" style={{ height: after }} />}
                 </div>
               ))}
+                {tree.tail > 0 && <div aria-hidden="true" style={{ height: tree.tail }} />}
                 <div
                   ref={volumeSelectionBoxRef}
                   className="org-drag-selection-box"
@@ -1104,16 +1175,17 @@ function OrganizerTab({ config, t, showToast }) {
         )}
       </div>
 
-      <div className="org-progress-row" />
-
       <div className="org-bottom-info">
-        {t('org_group_summary', { groups: groupedItems.length, files: fileList.length })} / {selectedCount} checked / {selectedRowCount} selected
+          <span>{selectedVolumeRows.length
+              ? t('workspace.selectedVolumes', [selectedVolumeRows.length])
+              : t('workspace.selectedGroups', [selectedItemIds.length])}</span>
+          <span>{t('workspace.treeKeys')}</span>
+          <span><UiIcon name="Keyboard" size={14} />{t('workspace.volumeKeys')}</span>
       </div>
-      {skippedFiles.length > 0 && (
-        <div className="org-result-errors">
-          {t('msg_failed')}
-          {skippedFiles.map(file => <div key={file}>{file}</div>)}
-        </div>
+      {skippedFiles.length > 0 && showSkipped && (
+          <div id="org-skipped" className="org-result-errors" tabIndex={0}>
+              {skippedFiles.map(file => <div key={file}>{file}</div>)}
+          </div>
       )}
       {showVolumeRenameDialog && (
         <MultiRenameDialog
@@ -1130,6 +1202,7 @@ function OrganizerTab({ config, t, showToast }) {
           outputPaths={lastResult.createdFiles}
           continueLabelKey="btn_continue_tab2"
           onClose={() => setLastResult(null)}
+          verifyOutput={window.electronAPI?.exists}
           onContinue={handleContinueToRenamer}
           t={t}
         />

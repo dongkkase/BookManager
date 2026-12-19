@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
+import { appAppearance } from '../src/appAppearance.js';
 import { isRegisteredLibraryFile } from './libraryPathScope.js';
 
 const mainSource = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
@@ -42,9 +43,10 @@ function fixture() {
         },
     };
     const context = vm.createContext({
+        appAppearance,
         configManager: {
             canPruneLibraryData: () => trusted,
-            getConfig: () => ({ libraries, language: 'ko', api_keys: {} }),
+            getConfig: () => ({ libraries, language: 'ko', app_color_mode: 'dark', app_accent: 'amber', api_keys: {} }),
         },
         isRegisteredLibraryFile,
         LibraryDB: class {
@@ -195,7 +197,10 @@ test('Readive resume IPC and viewer config use current scope while unknown roots
     assert.equal(await value.readRemote('outside'), null);
     assert.equal(await value.readRemote('preview'), null);
     value.update([]);
-    assert.deepEqual((await value.config()).readingLibraryPaths, []);
+    const config = await value.config();
+    assert.deepEqual(config.readingLibraryPaths, []);
+    assert.equal(config.app_color_mode, 'dark');
+    assert.equal(config.app_accent, 'amber');
     assert.equal(await value.readRemote('inside'), null);
     value.update([], false);
     assert.equal((await value.config()).readingLibraryPaths, null);

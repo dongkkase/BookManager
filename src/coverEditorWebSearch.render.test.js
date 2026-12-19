@@ -79,6 +79,8 @@ const electron = require('electron');
 const { app, BrowserWindow, ipcMain, session } = electron;
 app.setPath('userData', ${JSON.stringify(path.join(directory, 'profile'))});
 app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,MacWebContentsOcclusion');
 app.on('window-all-closed', () => {});
 const pause = () => new Promise(resolve => setTimeout(resolve, 25));
 async function until(predicate, message) {
@@ -143,7 +145,10 @@ app.whenReady().then(async () => {
     await checkLayout();
     const outerScroll = () => run("JSON.stringify([document.scrollingElement.scrollTop,document.querySelector('.cover-editor-source-panel').scrollTop])");
     const beforeScroll = await outerScroll();
+    // The native view can still be waiting for its first composited frame after reattachment.
+    assert.equal((await currentView.webContents.capturePage()).isEmpty(), false);
     currentView.webContents.focus();
+    currentView.webContents.sendInputEvent({ type: 'mouseMove', x: 50, y: 80 });
     currentView.webContents.sendInputEvent({ type: 'mouseWheel', x: 50, y: 80, deltaX: 0, deltaY: -240, canScroll: true });
     await until(() => currentView.webContents.executeJavaScript('window.scrollY > 0'), 'Wheel must scroll down inside BrowserView');
     assert.equal(await outerScroll(), beforeScroll, 'BrowserView scrolling must not move the cover editor');
@@ -275,7 +280,7 @@ app.whenReady().then(async () => {
             let result = '';
             child.stdout.on('data', data => { result += data; });
             child.stderr.on('data', data => { result += data; });
-            const timeout = setTimeout(() => { child.kill(); reject(new Error('Web search renderer timed out: ' + result)); }, 45000);
+            const timeout = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('Web search renderer timed out: ' + result)); }, 45000);
             child.once('error', error => { clearTimeout(timeout); reject(error); });
             child.once('close', code => { clearTimeout(timeout); resolve({ code, result }); });
         });

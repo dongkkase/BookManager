@@ -73,6 +73,15 @@ window.electronAPI = {
 const root = createRoot(document.getElementById('root'));
 const dialog = () => document.querySelector('.detail-cover-preview-dialog');
 const image = () => dialog()?.querySelector('.detail-cover-preview-image');
+// A decoded source may already be represented by a resized blob before the next animation frame.
+function originalVisible(entry) {
+    const current = image();
+    if (!current?.complete || current.naturalWidth <= 120 || current.alt !== (entry.title || entry.name)) return false;
+    const context = document.createElement('canvas').getContext('2d');
+    context.drawImage(current, 0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    return '#' + [red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('') === entry.color;
+}
 const list = () => document.querySelector('.view-container');
 const layer = () => document.querySelector('#folder-detail-panel .detail-panel-layer:not(.is-outgoing)');
 const trigger = () => layer()?.querySelector('.detail-cover-preview-button');
@@ -215,23 +224,17 @@ async function verify(preference, mode) {
     await move('Down', 3, current, preference + ' empty cover');
     await nativePointer(current.querySelector('.detail-cover-preview-next'), 'click');
     await expectSelection(4, current, preference + ' next button after empty cover');
-    await until(() => image()?.getAttribute('src') === originals.get(entries[4].path), 'Newest original cover did not load');
+    await until(() => originalVisible(entries[4]), 'Newest original cover did not load');
     pending.splice(0).forEach(resolve => resolve());
     await frames();
-    // SmoothCoverImage can replace the original URL with a resized blob of the same cover.
-    await until(() => image()?.complete && image().naturalWidth > 0, 'Latest cover did not finish rendering');
-    const context = document.createElement('canvas').getContext('2d');
-    context.drawImage(image(), 0, 0, 1, 1);
-    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
-    const color = '#' + [red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('');
-    check(color === entries[4].color && image().alt === entries[4].title && image().naturalWidth > 120, 'Late original cover overwrote the new selection');
+    await until(() => originalVisible(entries[4]), 'Late original cover overwrote the new selection');
     await move('Right', 4, current, preference + ' last boundary');
     current.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true, repeat: true }));
     await expectSelection(3, current, preference + ' held arrow');
     await move('Up', 2, current, preference + ' previous Up');
     await move('Left', 1, current, preference + ' previous Left');
     await move('Up', 0, current, preference + ' file to folder');
-    await until(() => image()?.getAttribute('src') === originals.get(entries[0].cover_file_path), 'Folder preview did not load its source file cover');
+    await until(() => originalVisible(entries[0]), 'Folder preview did not load its source file cover');
     check(requests.includes(entries[0].cover_file_path) && !requests.includes(entries[0].path), 'Folder preview must request cover_file_path instead of its directory path');
     await move('Left', 0, current, preference + ' first boundary');
     await move('Down', 1, current, preference + ' folder to file');
@@ -319,6 +322,6 @@ app.whenReady().then(async () => {
         for (const result of results) t.diagnostic(JSON.stringify(result));
     } finally {
         await server?.close();
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true, maxRetries: 4, retryDelay: 120 });
     }
 });

@@ -307,11 +307,11 @@ test('플립북 페이지 렌더 함수는 구조 변경에만 의존한다', ()
     );
 });
 
-test('초기 렌더 로더는 지정 SVG를 화면 중앙에 표시한다', () => {
-    assert.match(viewerSource, /import blocksShuffle4Icon from '\.\/images\/blocks-shuffle-4\.svg'/);
+test('초기 렌더는 화면 중앙에 레인보우캣을 표시하고 동작 줄이기에서는 글로 안내한다', () => {
+    assert.match(viewerSource, /import loadingCat from '\.\/images\/rainbow cat remix\.gif'/);
     assert.match(
         viewerSource,
-        /\{initialRenderLoading && \([\s\S]*className="viewer-initial-render-loading"[\s\S]*<img src=\{blocksShuffle4Icon\} alt="" \/>/,
+        /\{initialRenderLoading && \([\s\S]*className="viewer-initial-render-loading"[\s\S]*<img src=\{loadingCat\} alt="" \/>/,
     );
 
     const overlayRule = cssRuleContaining('viewer-initial-render-loading');
@@ -391,4 +391,6 @@ test('초기 렌더 로더 표시 영역은 지정된 여백과 배경을 사용
     assert.match(indicatorRule.declarations, /background\s*:\s*rgba\(0,\s*0,\s*0,\s*0\.5\)/);
     assert.doesNotMatch(iconRule.declarations, /animation\s*:/);
     assert.doesNotMatch(iconRule.declarations, /rotate\s*:/);
+    assert.doesNotMatch(iconRule.declarations, /invert\(/);
+    assert.match(viewerSource, /reducedMotion\s*\? <span>\{viewerText\('viewer.common.loading'[\s\S]*?: <img src=\{loadingCat\}/);
 });

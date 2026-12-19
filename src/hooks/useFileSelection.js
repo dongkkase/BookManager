@@ -75,7 +75,11 @@ export function useFileSelection(fileData = []) {
       return;
     }
 
-    const startIndex = selectionStartRef.current.index;
+    const startIndex = fileLookup.getIndex(selectionStartRef.current.path);
+    if (startIndex === undefined) {
+        selectFile(filePath, fileDataItem, index);
+        return;
+    }
     const resolvedIndex = fileLookup.getIndex(filePath) ?? -1;
     const endIndex = resolvedIndex >= 0 ? resolvedIndex : index;
 
@@ -158,9 +162,10 @@ export function useFileSelection(fileData = []) {
     const nextPath = fileData[nextIndex]?.path;
     if (!nextPath) return '';
 
-    if (extend && selectionStartRef.current?.index !== undefined) {
-      const start = Math.min(selectionStartRef.current.index, nextIndex);
-      const end = Math.max(selectionStartRef.current.index, nextIndex);
+    const anchor = fileLookup.getIndex(selectionStartRef.current?.path);
+    if (extend && anchor !== undefined) {
+      const start = Math.min(anchor, nextIndex);
+      const end = Math.max(anchor, nextIndex);
       setSelectedFiles(fileData.slice(start, end + 1).map(file => file.path).filter(Boolean));
     } else {
       setSelectedFiles([nextPath]);
@@ -174,10 +179,10 @@ export function useFileSelection(fileData = []) {
   // --- 선택 범위 내 여부 확인 ---
   const isInSelectionRange = useCallback((index) => {
     if (selectionStartRef.current === null) return false;
-    const startIndex = selectionStartRef.current.index;
+    const startIndex = fileLookup.getIndex(selectionStartRef.current.path);
     if (startIndex === undefined || index === undefined) return false;
     return Math.min(startIndex, index) >= 0 && Math.max(startIndex, index) < fileData.length;
-  }, [fileData.length]);
+  }, [fileData.length, fileLookup]);
 
   // --- 선택된 파일 수 ---
   const selectedCount = selectedFiles.length;
@@ -190,6 +195,7 @@ export function useFileSelection(fileData = []) {
 
   return {
     fileLookup,
+    selectedFileSet: selectedPathLookup,
     selectedFiles,
     activeSelectedPath,
     selectedFileData,

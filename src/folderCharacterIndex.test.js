@@ -30,6 +30,11 @@ test('문자 인덱스 빌더는 변하지 않은 파일의 문자 분석을 반
     assert.equal(segments, initialSegments);
     const extended = [...files, { name: '나비.cbz', path: '/library/new.cbz' }];
     assert.deepEqual(build(extended), buildFolderCharacterIndex(extended, 'ko'));
+    assert.equal(segments, initialSegments);
+    const additional = [...extended, ...filesNamed('東京.cbz', '각'.normalize('NFD'), '9권.zip')];
+    assert.deepEqual(build(additional), buildFolderCharacterIndex(additional, 'ko'));
+    assert.equal(segments, initialSegments + 1);
+    build(additional);
     assert.equal(segments, initialSegments + 1);
 });
 
@@ -219,4 +224,16 @@ test('인덱스에는 폴더도 포함하고 잘못된 locale로 인해 목록�
     assert.deepEqual(buildFolderCharacterIndex(files, 'not_a_locale'), [
         { key: 'ㄱ', label: 'ㄱ', path: files[0].path, count: 1 },
     ]);
+});
+
+test('모든 한글 음절의 직접 초성 계산이 완성형·분해형·공백 뒤 정규화 결과와 일치한다', () => {
+    const build = createFolderCharacterIndexBuilder('ko');
+    const initial = name => build.labelFor({ name, path: '/books' });
+    for (let code = 0xac00; code <= 0xd7a3; code++) {
+        const name = String.fromCharCode(code);
+        const normalized = initial(' ' + name);
+        assert.equal(initial(name), normalized);
+        assert.equal(initial(name.normalize('NFD')), normalized);
+    }
+    assert.equal(initial('1️⃣권'), '0–9');
 });

@@ -41,8 +41,10 @@ app.whenReady().then(async () => {
     const win = new BrowserWindow({ show: false, width: 1040, height: 720, webPreferences: { backgroundThrottling: false } });
     win.webContents.on('console-message', (_, level, message) => { if (level >= 2) console.error(message); });
     await win.loadFile(path.join(__dirname, 'index.html'));
-    const result = await win.webContents.executeJavaScript('window.runWorkspaceTest()');
-    console.log('WORKSPACE_OK', result);
+    for (const length of [10000, 100000]) {
+        const result = await win.webContents.executeJavaScript('window.runWorkspaceTest(' + length + ')');
+        console.log('WORKSPACE_OK', JSON.stringify(result));
+    }
     app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });
 `);
@@ -50,7 +52,9 @@ app.whenReady().then(async () => {
         delete env.ELECTRON_RUN_AS_NODE;
         const electron = createRequire(import.meta.url)('electron');
         const { stdout } = await promisify(execFile)(electron, [main], { env, timeout: 45000 });
-        assert.match(stdout, /WORKSPACE_OK/);
+        const runs = [...stdout.matchAll(/WORKSPACE_OK (.+)/g)].map(([, row]) => JSON.parse(row));
+        assert.deepEqual(runs.map(row => row.length), [10000, 100000]);
+        t.diagnostic(JSON.stringify(runs));
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }

@@ -26,12 +26,13 @@ function workerFixture(t) {
     const executable = path.join(root, 'fake7z.cjs');
     const managers = [];
     fs.writeFileSync(logPath, '');
-    fs.writeFileSync(executable, `#!${process.execPath}
+    // The real renderer fixture unsets ELECTRON_RUN_AS_NODE. Its child must
+    // still be a CLI process so Electron's app lifecycle cannot intercept SIGTERM.
+    fs.writeFileSync(executable, `#!/usr/bin/env node
 const fs = require('node:fs');
 const archive = process.argv[process.argv.length - 1];
 const page = process.argv.find(value => value.startsWith('-i!')) || '';
 const log = type => fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ type, pid: process.pid, archive, page }) + '\\n');
-log('start');
 const timer = setTimeout(() => {
     process.stdout.write(Buffer.alloc(2 * 1024 * 1024, 65), () => { log('finish'); });
 }, page.includes('slow') ? 10000 : 40);
@@ -41,6 +42,7 @@ process.on('SIGTERM', () => {
     if (page.includes('ignore')) { setInterval(() => {}, 1000); return; }
     setTimeout(() => { log('finish'); process.exit(0); }, 60);
 });
+log('start');
 `, { mode: 0o700 });
     t.after(async () => {
         for (const manager of managers) {

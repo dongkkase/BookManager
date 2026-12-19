@@ -52,6 +52,7 @@ function createToolFixture(t) {
         DEFAULT_TEXT_CLEANER_OPTIONS: {},
         DEFAULT_TEXT_SEARCH_OPTIONS: {},
         EMPTY_SEARCH_RESULT: { query: '', matches: [], index: -1, pending: false },
+        useGuideGuard() {},
         useState(initial) {
             let value = stateIndex++ === 0 ? { filePath: '/test.txt', snapshot: {} }
                 : typeof initial === 'function' ? initial() : initial;

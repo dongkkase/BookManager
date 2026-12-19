@@ -72,3 +72,16 @@ test('failed rating save leaves the displayed rating and thumbnail intact', asyn
     assert.equal(f.calls.reloads, 0);
     assert.deepEqual(f.calls.toasts, []);
 });
+
+test('database fallback reports the reason without treating it as a failed save', async () => {
+    for (const [fallbackReason, expected] of [
+        ['This file format cannot store a rating.', 'workspace.unsupportedRating'],
+        ['Write permission denied', 'Write permission denied'],
+    ]) {
+        const filePath = '/books/book.cbz';
+        const f = fixture({ success: true, filePath, rating: 5, storage: 'database', fallbackReason });
+        await f.execute({ filePath, rating: 5 });
+        assert.deepEqual(f.calls.toasts, ['rating_saved_database ' + expected]);
+        assert.equal(f.state.folder[0].rating, '5');
+    }
+});

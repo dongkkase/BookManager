@@ -6,6 +6,9 @@ export function useReleaseUpdates() {
     const [result, setResult] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [refreshing, setRefreshing] = useState(false);
+    const refreshRef = useRef(null);
+    const refreshNow = useCallback(() => refreshRef.current?.(), []);
     const [now, setNow] = useState(Date.now);
     const [seenKeys, setSeenKeys] = useState(() => {
         try { return readSeenReleases(window.localStorage); } catch { return []; }
@@ -19,6 +22,7 @@ export function useReleaseUpdates() {
         const refresh = async () => {
             if (pending || disposed) return;
             pending = true;
+            setRefreshing(true);
             lastAttempt = Date.now();
             try {
                 const response = await window.electronAPI?.getReleases?.();
@@ -26,14 +30,17 @@ export function useReleaseUpdates() {
                 if (response?.error || !Array.isArray(Array.isArray(response) ? response : response?.releases)) {
                     throw new Error(response?.error || 'RELEASES_UNAVAILABLE');
                 }
+                const items = Array.isArray(response) ? response : response.releases;
+                if (items.some(item => !item || typeof item !== 'object')) throw new Error('INVALID_RELEASE');
                 setResult(response);
                 setError('');
             } catch (loadError) {
-                if (!disposed) setError(loadError.message || 'NETWORK_ERROR');
+                if (!disposed) setError(loadError?.message || 'NETWORK_ERROR');
             } finally {
                 pending = false;
                 if (!disposed) {
                     setLoading(false);
+                    setRefreshing(false);
                     setNow(Date.now());
                 }
             }
@@ -42,12 +49,15 @@ export function useReleaseUpdates() {
             setNow(Date.now());
             if (Date.now() - lastAttempt >= 5 * 60 * 1000) void refresh();
         };
-        void refresh();
+        refreshRef.current = refresh;
+        // A development remount can dispose the first effect before sending IPC.
+        queueMicrotask(refresh);
         const refreshTimer = window.setInterval(refresh, 30 * 60 * 1000);
         const ageTimer = window.setInterval(() => setNow(Date.now()), 60 * 1000);
         window.addEventListener('focus', onFocus);
         return () => {
             disposed = true;
+            refreshRef.current = null;
             window.clearInterval(refreshTimer);
             window.clearInterval(ageTimer);
             window.removeEventListener('focus', onFocus);
@@ -64,5 +74,5 @@ export function useReleaseUpdates() {
         try { window.localStorage.setItem(RELEASE_SEEN_STORAGE_KEY, JSON.stringify(next)); } catch { /* Keep session read state when storage is unavailable. */ }
     }, []);
 
-    return { result, releases, loading, error, unread, markViewed };
+    return { result, releases, loading, refreshing, refreshNow, error, unread, markViewed };
 }

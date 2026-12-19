@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { hasPrimaryModifier, isShortcutKey, isTextEntryTarget, shouldHandleGlobalShortcut } from './interactionPolicy.js';
+import { retainMetadataDrafts } from './metadataQueue.js';
 import { adjacentSelectionAfterRemoval } from './metadataPolicy.js';
 
 const organizerSource = readFileSync(new URL('./tabs/OrganizerTab.jsx', import.meta.url), 'utf8');
@@ -140,6 +141,8 @@ test('숨겨진 메타데이터 탭은 트리가 활성화되어 있어도 방�
         selectTreeNode: node => calls.push(`select:${node.id}`),
         setGroupCollapsed: (_group, collapsed) => calls.push(`collapse:${collapsed}`),
         setSelectedFileId: () => {}, setSelectedGroup: () => {}, adjacentSelectionAfterRemoval,
+        retainMetadataDrafts,
+        setBatchMetadataByFileId: update => assert.deepEqual(update({ one: { Title: 'test' }, two: {} }), { two: {} }),
         setEpubImagesByFilePath: update => update({}),
         setFileList: update => calls.push(update([{ id: 'one' }, { id: 'two' }]).map(item => item.id)),
     };

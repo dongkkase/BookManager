@@ -19,3 +19,14 @@ test('중복 파일 상세 행을 안전한 형식으로 변환한다', () => {
         duplicate_matches: [{ path: '/Books/a.cbz', ratio: 98.2, name: 'a.cbz' }],
     }), [{ path: '/Books/a.cbz', ratio: 98.2, name: 'a.cbz' }]);
 });
+
+test('중복 후보별 경로와 실제 바이트 값은 유지하고 알 수 없는 크기는 보이지 않는다', () => {
+    const rows = duplicateDetailRows({ duplicate_matches: [
+        { name: '1.zip', path: '/원본/1.zip', size: 0 },
+        { name: '1.zip', path: '/수정/1.zip', size: 53201840 },
+        { name: '1.zip', path: '/이전/1.zip', size: null },
+    ] });
+    assert.deepEqual(rows.map(file => [file.path, file.size]), [
+        ['/원본/1.zip', 0], ['/수정/1.zip', 53201840], ['/이전/1.zip', undefined],
+    ]);
+});

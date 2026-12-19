@@ -1,4 +1,4 @@
-import path from 'node:path';
+import { parentFolderPath } from '../../src/folderNavigationState.js';
 import { mergeComicTagValues } from '../../src/metadata/comicTagValues.js';
 import { planTagEdits, TAG_FIELDS } from './model.js';
 
@@ -44,8 +44,7 @@ export function planTagAddition(files, additions, options = {}) {
     const groups = new Map();
     const entries = files.map(file => {
         const inferred = options.autoNumber ? inferTagToolNumbers(file.path) : null;
-        const paths = path.win32.isAbsolute(file.path) ? path.win32 : path;
-        const parent = paths.dirname(file.path);
+        const parent = parentFolderPath(file.path);
         const series = String(inferred?.series || file.fields.Series || '').trim().normalize('NFKC').toLowerCase();
         const key = series ? `series:${series}` : inferred ? `folder:${parent}` : `file:${file.path}`;
         if (!groups.has(key)) groups.set(key, []);

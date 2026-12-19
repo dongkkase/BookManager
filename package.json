@@ -11,6 +11,13 @@
     "dev": "vite",
     "test": "node electron/runNodeTests.cjs",
     "test:desktop": "node scripts/checkDesktop.cjs",
+    "test:renderer": "node scripts/checkRenderers.cjs",
+    "test:tools": "node scripts/checkRenderers.cjs --tools",
+    "demo:prepare": "node scripts/demo/prepare.mjs",
+    "demo:build": "node scripts/demo/build.mjs",
+    "demo:preview": "node scripts/demo/preview.mjs",
+    "test:demo": "node --test web-demo/*.test.js",
+    "test:demo:browser": "node scripts/demo/checkBrowser.mjs",
     "build": "vite build",
     "postinstall": "electron-builder install-app-deps",
     "postbuild": "node electron/runElectronBuilder.cjs --prepare-default-win-code-sign-cache",
@@ -33,6 +40,7 @@
     "@vitejs/plugin-react": "^4.2.1",
     "7zip-bin": "^5.2.0",
     "7zip-bin-full": "26.5.1",
+    "adm-zip": "0.5.18",
     "concurrently": "^8.2.2",
     "electron": "^28.1.0",
     "electron-builder": "^24.9.1",
@@ -104,6 +112,7 @@
           "i18n.js",
           "i18nData.js",
           "readingListTranslations.js",
+          "workspaceTranslations.js",
           "dashboardTranslations.js",
           "recommendationPreferenceTranslations.js",
           "folderUtils.js"
@@ -125,8 +134,11 @@
           "folderTagFilter.js",
           "authorCatalog.js",
           "folderCharacterIndex.js",
+          "folderNavigationState.js",
           "missingVolumesPolicy.js",
-          "motionPolicy.js"
+          "motionPolicy.js",
+          "appAppearance.js",
+          "renamerPolicy.js"
         ]
       },
       "version.json"

@@ -34,9 +34,21 @@ export function copyGeneralSettings(files, sourcePath) {
     } : file);
 }
 
-export function checkedEstimate(files) {
-    return files.filter(file => file.checked && file.analysis && !file.error).reduce((sum, file) => {
+export function createBookEstimator() {
+    const previous = new WeakMap();
+    return file => {
+        if (!file.analysis) return null;
+        const cached = previous.get(file.analysis);
+        if (cached && cached.settings === file.settings) return cached.estimate;
         const estimate = estimateOptimization(file.analysis, file.settings);
+        previous.set(file.analysis, { settings: file.settings, estimate });
+        return estimate;
+    };
+}
+
+export function checkedEstimate(files, estimates) {
+    return files.filter(file => file.checked && file.analysis && !file.error).reduce((sum, file) => {
+        const estimate = estimates?.get(file.path) || estimateOptimization(file.analysis, file.settings);
         for (const key of ['originalSize', 'estimatedSize', 'minSize', 'maxSize', 'savedBytes', 'minSavedBytes', 'maxSavedBytes']) {
             sum[key] += Number(estimate[key]) || 0;
         }
@@ -76,9 +88,23 @@ export function sortResources(resources, order = 'size') {
 export function createResultLog(files, outcomes, text, errorText) {
     const stats = { success: [], skip: [], error: [] };
     const outputFiles = [];
+    const summary = { items: [], original: 0, output: 0 };
     for (const file of files) {
         const outcome = outcomes.get(file.path);
         if (!outcome) continue;
+        const status = ['saved', 'unchanged'].includes(outcome.status)
+            ? outcome.status : isCancelled(outcome) ? 'cancelled' : 'failed';
+        const comparable = ['saved', 'unchanged'].includes(status)
+            && Number.isFinite(outcome.originalSize) && Number.isFinite(outcome.outputSize);
+        if (comparable) {
+            summary.original += outcome.originalSize;
+            summary.output += outcome.outputSize;
+        }
+        summary.items.push({
+            path: file.path, name: file.name, status, backup: outcome.backupPath,
+            original: comparable ? outcome.originalSize : null,
+            output: comparable ? outcome.outputSize : null,
+        });
         const lines = [file.name, file.path];
         if (outcome.backupPath) lines.push(`${text('backupPath')}: ${outcome.backupPath}`);
         const warnings = (outcome.warnings || []).map(warning => typeof warning === 'string' ? text(warning) || text('unavailable')
@@ -102,5 +128,5 @@ export function createResultLog(files, outcomes, text, errorText) {
             stats.error.push(lines.join('\n'));
         }
     }
-    return { stats, outputFiles, cancelled: [...outcomes.values()].some(isCancelled) };
+    return { stats, outputFiles, summary, cancelled: [...outcomes.values()].some(isCancelled) };
 }
