@@ -55,6 +55,34 @@ test('book search counts literal, Unicode and case-sensitive matches without cro
     assert.deepEqual(structuredClone(chapters), before);
 });
 
+test('정규식은 활성 장만 위치를 반환하고 책 전체 치환에도 같은 그룹과 문단 경계를 적용한다', () => {
+    const chapters = [
+        chapter('one', doc(paragraph(text('제1장 AAA')), paragraph(text('제'), text('22장', ['italic'])))),
+        chapter('two', doc(paragraph(text('제')), paragraph(text('3장')), paragraph(text('제4장 aaa')))),
+        chapter('code', doc(schema.node('codeBlock', null, text('제5장\n제6장')))),
+    ];
+    const index = indexFor(chapters);
+    const query = '^제(?<n>\\d+)장';
+    const hits = index.find(query, false, true, 'two');
+    assert.deepEqual(hits.map(hit => hit.count), [2, 1, 2]);
+    assert.equal(hits[0].matches, undefined);
+    assert.equal(hits[1].matches.length, 1);
+    assert.deepEqual(index.find('A+', true, true).map(hit => hit.count), [1, 0, 0]);
+    assert.deepEqual(index.find('A+', false, true).map(hit => hit.count), [1, 1, 0]);
+    assert.throws(() => index.replaceAll('(', 'bad', false, true), SyntaxError);
+    const result = index.replaceAll(query, '$<n>화\\n', false, true);
+    assert.equal(result.count, 5);
+    for (const { id, content } of result.updates) {
+        const updated = schema.nodeFromJSON(content);
+        updated.check();
+        const original = schema.nodeFromJSON(chapters.find(ch => ch.id === id).content);
+        const matches = findDocumentMatches(original, query, { regex: true });
+        const local = replaceSearchMatches(EditorState.create({ doc: original }), matches, '$<n>화\\n');
+        assert.ok(local.transaction.doc.eq(updated));
+    }
+    assert.equal(schema.nodeFromJSON(result.updates[2].content).textContent, '5화\n\n6화\n');
+});
+
 test('incremental synchronization updates changed chapters, order, additions and removals', () => {
     const one = chapter('one', doc(paragraph(text('word'))));
     const two = chapter('two', doc(paragraph(text('word word'))));
@@ -142,6 +170,18 @@ test('client sends only changed content and correlates out-of-order worker repli
     assert.deepEqual(await second, ['second']);
     client.destroy();
     assert.equal(worker.terminated, true);
+});
+
+test('정규식 시간 초과 시 계산을 종료하고 뒤늦은 응답으로 결과를 바꾸지 않는다', async () => {
+    const worker = mockWorker();
+    const client = createBookSearchClient(worker, schema, 10);
+    const request = client.request('find', { regex: true, query: '원고' });
+    const id = worker.messages.at(-1).id;
+    await assert.rejects(request, { code: 'REGEX_TIMEOUT' });
+    assert.equal(worker.terminated, true);
+    worker.onmessage({ data: { id, ok: true, result: [] } });
+    assert.equal(client.failed, true);
+    assert.throws(() => client.sync([]), { code: 'REGEX_TIMEOUT' });
 });
 
 test('worker errors and disposal reject pending operations instead of leaving controls busy', async () => {

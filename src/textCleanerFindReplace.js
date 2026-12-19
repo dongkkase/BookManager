@@ -1,3 +1,5 @@
+import { regexReplacementParts } from './utils/regexReplacement.js';
+
 export const DEFAULT_TEXT_SEARCH_OPTIONS = Object.freeze({
     caseSensitive: false,
     wholeWord: false,
@@ -60,20 +62,8 @@ export function preserveTextCase(original, replacement) {
 function replacementText(template, match, text, options) {
     let replacement = template;
     if (options.regex) {
-        replacement = template.replace(/\\([nrt\\])|\$(\$|&|`|'|\d{1,2}|<[^>]+>)/gu, (token, escape, capture) => {
-            if (escape) return { n: '\n', r: '\r', t: '\t', '\\': '\\' }[escape];
-            if (capture === '$') return '$';
-            if (capture === '&') return match[0];
-            if (capture === '`') return text.slice(0, match.index);
-            if (capture === "'") return text.slice(match.index + match[0].length);
-            if (capture.startsWith('<')) return match.groups
-                ? (match.groups[capture.slice(1, -1)] ?? '') : token;
-            const index = Number(capture);
-            if (index > 0 && index < match.length) return match[index] ?? '';
-            const first = Number(capture[0]);
-            return capture.length === 2 && first > 0 && first < match.length
-                ? (match[first] ?? '') + capture[1] : token;
-        });
+        replacement = regexReplacementParts(template, match, match.groups,
+            () => text.slice(0, match.index), () => text.slice(match.index + match[0].length)).join('');
     }
     replacement = replacement.replace(/\r\n?/g, '\n');
     return options.preserveCase ? preserveTextCase(match[0], replacement) : replacement;

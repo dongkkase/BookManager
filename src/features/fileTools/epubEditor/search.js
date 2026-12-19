@@ -2,23 +2,37 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { closeHistory } from '@tiptap/pm/history';
+import { regexReplacementParts } from '../../../utils/regexReplacement.js';
 
 export const searchPluginKey = new PluginKey('epubEditorSearch');
 const replacementMeta = 'epubEditorSearchReplacement';
 
-export function findDocumentMatches(document, query, { caseSensitive = false } = {}) {
+export function findDocumentMatches(document, query, { caseSensitive = false, regex = false } = {}) {
     if (!query) return [];
-    const expression = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'gu' : 'giu');
+    const pattern = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const expression = new RegExp(pattern, 'gu' + (caseSensitive ? '' : 'i') + (regex ? 'dm' : ''));
     const matches = [];
     document.descendants((node, position) => {
         if (!node.isTextblock) return;
         let text = '';
         let start = position + 1;
         const collect = () => {
-            expression.lastIndex = 0;
-            let match;
-            while ((match = expression.exec(text))) {
-                matches.push({ from: start + match.index, to: start + match.index + match[0].length });
+            if (!text && node.content.size) return;
+            const range = pair => pair && [start + pair[0], start + pair[1]];
+            // matchAll advances by a Unicode code point even for zero-length matches.
+            for (const match of text.matchAll(expression)) {
+                const from = start + match.index;
+                const found = { from, to: from + match[0].length };
+                if (regex) {
+                    if (matches.length >= 100000) throw Object.assign(new Error(), { code: 'REGEX_TOO_MANY' });
+                    found.captures = match.indices.map(range);
+                    if (match.indices.groups) {
+                        found.named = Object.fromEntries(Object.entries(match.indices.groups).map(([key, pair]) => [key, range(pair)]));
+                    }
+                    found.start = start;
+                    found.end = start + text.length;
+                }
+                matches.push(found);
             }
             text = '';
         };
@@ -55,13 +69,22 @@ export function adjacentSearchIndex(matches, selection, direction = 1) {
 }
 
 function matchDecoration(match, active) {
-    return Decoration.inline(match.from, match.to, { class: `ee-search-match${active ? ' is-active' : ''}` });
+    const className = `ee-search-match${active ? ' is-active' : ''}`;
+    if (match.from === match.to) {
+        return Decoration.widget(match.from, view => {
+            const marker = view.dom.ownerDocument.createElement('span');
+            marker.className = className + ' is-empty';
+            marker.setAttribute('aria-hidden', 'true');
+            return marker;
+        }, { key: className, side: -1 });
+    }
+    return Decoration.inline(match.from, match.to, { class: className });
 }
 
-function searchState(document, selection, query, caseSensitive, matches) {
+function searchState(document, selection, query, caseSensitive, matches, regex = false) {
     const activeIndex = selectedSearchIndex(matches, selection);
     return {
-        query, caseSensitive, matches, activeIndex,
+        query, caseSensitive, matches, activeIndex, regex,
         decorations: matches.length ? DecorationSet.create(document, matches.map((match, index) => matchDecoration(match, index === activeIndex))) : DecorationSet.empty,
     };
 }
@@ -75,7 +98,8 @@ export function createSearchPlugin() {
                 const configuration = transaction.getMeta(searchPluginKey);
                 const query = configuration?.query ?? previous.query;
                 const caseSensitive = configuration?.caseSensitive ?? previous.caseSensitive;
-                const changed = transaction.docChanged || query !== previous.query || caseSensitive !== previous.caseSensitive;
+                const regex = configuration?.regex ?? previous.regex;
+                const changed = transaction.docChanged || !!configuration;
                 if (!changed && !transaction.selectionSet) return previous;
                 if (!changed) {
                     const activeIndex = selectedSearchIndex(previous.matches, nextState.selection);
@@ -88,8 +112,9 @@ export function createSearchPlugin() {
                     const add = indexes.map(index => matchDecoration(previous.matches[index], index === activeIndex));
                     return { ...previous, activeIndex, decorations: previous.decorations.remove(remove).add(nextState.doc, add) };
                 }
-                const matches = findDocumentMatches(nextState.doc, query, { caseSensitive });
-                return searchState(nextState.doc, nextState.selection, query, caseSensitive, matches);
+                // User regexes only run in the worker. Edits invalidate the previous ranges.
+                const matches = configuration?.matches ?? (regex ? [] : findDocumentMatches(nextState.doc, query, { caseSensitive }));
+                return searchState(nextState.doc, nextState.selection, query, caseSensitive, matches, regex);
             },
         },
         props: { decorations: state => searchPluginKey.getState(state)?.decorations },
@@ -107,16 +132,16 @@ export const SearchHighlights = Extension.create({
     addProseMirrorPlugins() { return [createSearchPlugin()]; },
 });
 
-export function configureEditorSearch(editor, query, caseSensitive = false) {
+export function configureEditorSearch(editor, query, caseSensitive = false, { regexMatches, select = true, index } = {}) {
     if (!editor || editor.isDestroyed) return;
     const { state } = editor;
     if (!query && !searchPluginKey.getState(state)?.query) return;
-    const matches = findDocumentMatches(state.doc, query, { caseSensitive });
+    const matches = regexMatches ?? findDocumentMatches(state.doc, query, { caseSensitive });
     const current = selectedSearchIndex(matches, state.selection);
     const nearest = matches.findIndex(match => match.from >= state.selection.from);
-    const match = matches[current >= 0 ? current : nearest >= 0 ? nearest : 0];
-    const transaction = state.tr.setMeta(searchPluginKey, { query, caseSensitive }).setMeta('addToHistory', false);
-    if (match) transaction.setSelection(TextSelection.create(state.doc, match.from, match.to)).scrollIntoView();
+    const match = matches[index ?? (current >= 0 ? current : nearest >= 0 ? nearest : 0)];
+    const transaction = state.tr.setMeta(searchPluginKey, { query, caseSensitive, matches, regex: !!regexMatches }).setMeta('addToHistory', false);
+    if (match && select) transaction.setSelection(TextSelection.create(state.doc, match.from, match.to)).scrollIntoView();
     editor.view.dispatch(transaction);
 }
 
@@ -134,17 +159,46 @@ export function selectEditorSearchMatch(editor, index) {
     return true;
 }
 
+function regexReplacementNodes(state, match, template, marks) {
+    const { doc, schema } = state;
+    const parts = regexReplacementParts(template, match.captures, match.named,
+        () => [match.start, match.from], () => [match.to, match.end]);
+    const nodes = [];
+    const breaks = schema.nodes.hardBreak && !doc.resolve(match.from).parent.type.spec.code;
+    let literal = '';
+    const flush = () => {
+        const text = literal.replace(/\r\n?/g, '\n');
+        const lines = breaks ? text.split('\n') : [text];
+        lines.forEach((line, index) => {
+            if (index) nodes.push(schema.nodes.hardBreak.create(null, null, marks));
+            if (line) nodes.push(schema.text(line, marks));
+        });
+        literal = '';
+    };
+    for (const part of parts) {
+        if (typeof part === 'string') {
+            literal += part;
+        } else {
+            flush();
+            doc.slice(part[0], part[1]).content.forEach(node => nodes.push(node));
+        }
+    }
+    flush();
+    return nodes;
+}
+
 export function replaceSearchMatches(state, matches, replacement) {
     const transaction = state.tr;
     let count = 0;
     for (const match of [...matches].sort((a, b) => b.from - a.from)) {
-        if (state.doc.textBetween(match.from, match.to) === replacement) continue;
-        if (replacement) {
-            const marks = state.doc.nodeAt(match.from)?.marks || [];
-            transaction.replaceWith(match.from, match.to, state.schema.text(replacement, marks));
-        } else {
-            transaction.delete(match.from, match.to);
-        }
+        const { from, to } = match;
+        const marks = from === to ? state.doc.resolve(from).marks() : state.doc.nodeAt(from)?.marks || [];
+        const nodes = match.captures ? regexReplacementNodes(state, match, replacement, marks)
+            : replacement ? [state.schema.text(replacement, marks)] : [];
+        const value = nodes.map(node => node.isText ? node.text : '\n').join('');
+        if (state.doc.textBetween(from, to) === value) continue;
+        if (nodes.length) transaction.replaceWith(from, to, nodes);
+        else transaction.delete(from, to);
         count += 1;
     }
     if (count) closeHistory(transaction).setMeta(replacementMeta, true);
@@ -163,8 +217,16 @@ export function replaceEditorSearch(editor, replacement, all = false, { wrap = t
     const { transaction, count } = replaceSearchMatches(editor.state, all ? search.matches : [selected], replacement);
     if (!all) {
         const after = transaction.mapping.map(selected.to, 1);
-        const matches = findDocumentMatches(transaction.doc, search.query, { caseSensitive: search.caseSensitive });
-        const next = matches.find(match => match.from >= after) || (wrap ? matches[0] : null);
+        let next;
+        if (search.regex) {
+            const following = search.matches[search.activeIndex + 1] || (wrap ? search.matches[0] : null);
+            if (following && (following !== selected || !count)) {
+                next = { from: transaction.mapping.map(following.from, 1), to: transaction.mapping.map(following.to, -1) };
+            }
+        } else {
+            const matches = findDocumentMatches(transaction.doc, search.query, { caseSensitive: search.caseSensitive });
+            next = matches.find(match => match.from >= after) || (wrap ? matches[0] : null);
+        }
         transaction.setSelection(TextSelection.create(transaction.doc, next?.from ?? after, next?.to ?? after));
     }
     if (count || transaction.selectionSet) editor.view.dispatch(transaction.scrollIntoView());

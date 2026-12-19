@@ -7,11 +7,12 @@ self.onmessage = ({ data }) => {
         else if (data.action === 'sync') index.sync(data);
         else {
             const result = data.action === 'replaceAll'
-                ? index.replaceAll(data.query, data.replacement, data.caseSensitive)
-                : index.find(data.query, data.caseSensitive);
+                ? index.replaceAll(data.query, data.replacement, data.caseSensitive, data.regex)
+                : index.find(data.query, data.caseSensitive, data.regex, data.activeId);
             self.postMessage({ id: data.id, ok: true, result });
         }
     } catch (error) {
-        self.postMessage({ id: data.id, ok: false, code: error.code || 'error' });
+        const code = data.regex && error instanceof SyntaxError ? 'INVALID_REGEX' : error.code || 'error';
+        self.postMessage({ id: data.id, ok: false, code });
     }
 };

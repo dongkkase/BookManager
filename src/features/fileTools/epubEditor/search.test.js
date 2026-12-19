@@ -68,6 +68,54 @@ test('case-sensitive and Unicode searches preserve original offsets and non-over
     for (const match of findDocumentMatches(doc, 'test')) assert.equal(doc.textBetween(match.from, match.to).toLowerCase(), 'test');
 });
 
+test('정규식은 서식 사이를 탐색하고 이모지·빈 일치와 문단·각주·줄바꿈 경계를 지킨다', () => {
+    const doc = document(
+        paragraph(text('😀제'), text('12장', ['bold']), schema.node('hardBreak'), text('제2장')),
+        paragraph(text('제'), schema.node('footnote'), text('3장')),
+        paragraph(),
+    );
+    const find = (query, options) => findDocumentMatches(doc, query, { regex: true, ...options });
+    assert.deepEqual(find('제\\d+장').map(m => doc.textBetween(m.from, m.to)), ['제12장', '제2장']);
+    assert.deepEqual(find('(?=.)').slice(0, 2).map(m => [m.from, m.to]), [[1, 1], [3, 3]]);
+    assert.equal(find('^$').length, 1);
+    assert.equal(find('장[\\s\\S]*제').length, 0);
+    assert.equal(find('(?<=😀)(제)(?<no>\\d+)장')[0].named.no[0], 4);
+    assert.throws(() => find('['), SyntaxError);
+});
+
+test('정규식 치환은 캡처의 링크·서식과 줄바꿈을 보존하고 한 번에 되돌린다', () => {
+    const link = schema.mark('link', { href: 'https://example.com/book' });
+    const doc = document(paragraph(text('키워드', ['bold']), text(' '), schema.text('12', [link])));
+    const editor = mockEditor(doc);
+    const query = '^(?<title>\\p{L}+) (\\d+)$';
+    const matches = structuredClone(findDocumentMatches(doc, query, { regex: true }));
+    configureEditorSearch(editor, query, false, { regexMatches: matches });
+    assert.equal(replaceEditorSearch(editor, '$&', true), 0);
+    assert.equal(undo(editor.state), false);
+    assert.equal(replaceEditorSearch(editor, '$2\\n$<title>$$', true), 1);
+    const result = editor.state.doc.firstChild;
+    assert.equal(result.textContent, '12키워드$');
+    assert.ok(result.firstChild.marks[0].eq(link));
+    assert.equal(result.child(1).type.name, 'hardBreak');
+    assert.equal(result.lastChild.marks[0].type.name, 'bold');
+    assert.equal(searchPluginKey.getState(editor.state).matches.length, 0);
+    assert.ok(undo(editor.state, editor.view.dispatch));
+    assert.ok(editor.state.doc.eq(doc));
+});
+
+test('빈 일치 바꾸기는 이모지를 나누지 않고 다음 결과로 이동한다', () => {
+    const doc = document(paragraph(text('😀가')));
+    const editor = mockEditor(doc);
+    const query = '(?=.)';
+    const matches = findDocumentMatches(doc, query, { regex: true });
+    configureEditorSearch(editor, query, false, { regexMatches: matches });
+    assert.equal(searchPluginKey.getState(editor.state).decorations.find().length, 2);
+    assert.equal(replaceEditorSearch(editor, '-'), 1);
+    assert.equal(editor.state.doc.textContent, '-😀가');
+    assert.equal(editor.state.selection.from, 4);
+    assert.equal(editor.state.selection.to, 4);
+});
+
 test('next and previous wrap around and choose the nearest match from a caret', () => {
     const matches = [{ from: 2, to: 5 }, { from: 9, to: 12 }, { from: 16, to: 19 }];
     assert.equal(adjacentSearchIndex(matches, matches[0], -1), 2);

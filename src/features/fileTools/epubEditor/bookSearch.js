@@ -19,24 +19,46 @@ export function searchSchemaSpec(schema) {
 export function createBookSearchIndex(spec) {
     const schema = new Schema(spec);
     const chapters = new Map();
+    const counts = new Map();
+    let lastQuery;
+    let lastCase;
+    let lastRegex;
     let ids = [];
     return {
         sync({ chapterIds, updates }) {
             const retained = new Set(chapterIds);
-            for (const id of chapters.keys()) if (!retained.has(id)) chapters.delete(id);
-            for (const chapter of updates) chapters.set(chapter.id, chapter.content);
+            for (const id of chapters.keys()) {
+                if (retained.has(id)) continue;
+                chapters.delete(id);
+                counts.delete(id);
+            }
+            for (const chapter of updates) {
+                chapters.set(chapter.id, chapter.content);
+                counts.delete(chapter.id);
+            }
             ids = chapterIds;
         },
-        find(query, caseSensitive = false) {
-            return ids.map(id => ({ id, count: query ? findDocumentMatches(schema.nodeFromJSON(chapters.get(id)), query, { caseSensitive }).length : 0 }));
+        find(query, caseSensitive = false, regex = false, activeId = null) {
+            if (lastQuery !== query || lastCase !== caseSensitive || lastRegex !== regex) {
+                counts.clear();
+                lastQuery = query;
+                lastCase = caseSensitive;
+                lastRegex = regex;
+            }
+            return ids.map(id => {
+                if (id !== activeId && counts.has(id)) return { id, count: counts.get(id) };
+                const matches = query ? findDocumentMatches(schema.nodeFromJSON(chapters.get(id)), query, { caseSensitive, regex }) : [];
+                counts.set(id, matches.length);
+                return id === activeId ? { id, count: matches.length, matches } : { id, count: matches.length };
+            });
         },
-        replaceAll(query, replacement, caseSensitive = false) {
+        replaceAll(query, replacement, caseSensitive = false, regex = false) {
             const updates = [];
             let count = 0;
             if (!query) return { updates, count };
             for (const id of ids) {
                 const doc = schema.nodeFromJSON(chapters.get(id));
-                const matches = findDocumentMatches(doc, query, { caseSensitive });
+                const matches = findDocumentMatches(doc, query, { caseSensitive, regex });
                 if (!matches.length) continue;
                 const result = replaceSearchMatches(EditorState.create({ doc }), matches, replacement);
                 if (!result.count) continue;

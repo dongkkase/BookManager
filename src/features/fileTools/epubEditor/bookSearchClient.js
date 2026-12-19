@@ -1,19 +1,24 @@
 import { searchSchemaSpec } from './bookSearch.js';
 
-export function createBookSearchClient(worker, schema) {
+export function createBookSearchClient(worker, schema, timeoutMs = 5000) {
     let previous = new Map();
     let sequence = 0;
     let failure = null;
     const pending = new Map();
     const fail = code => {
         failure = Object.assign(new Error(code), { code });
-        for (const request of pending.values()) request.reject(failure);
+        for (const request of pending.values()) {
+            clearTimeout(request.timer);
+            request.reject(failure);
+        }
         pending.clear();
+        worker.terminate();
     };
     worker.onmessage = ({ data }) => {
         if (!data.ok && data.id == null) { fail(data.code); return; }
         const request = pending.get(data.id);
         if (!request) return;
+        clearTimeout(request.timer);
         pending.delete(data.id);
         if (data.ok) request.resolve(data.result);
         else request.reject(Object.assign(new Error(data.code), { code: data.code }));
@@ -32,11 +37,13 @@ export function createBookSearchClient(worker, schema) {
             if (failure) return Promise.reject(failure);
             const id = ++sequence;
             return new Promise((resolve, reject) => {
-                pending.set(id, { resolve, reject });
+                const timer = options.regex && setTimeout(() => fail('REGEX_TIMEOUT'), timeoutMs);
+                pending.set(id, { resolve, reject, timer });
                 try { worker.postMessage({ id, action, ...options }); }
-                catch (error) { pending.delete(id); reject(error); }
+                catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
             });
         },
-        destroy() { fail('CANCELED'); worker.terminate(); },
+        get failed() { return !!failure; },
+        destroy() { if (!failure) fail('CANCELED'); },
     };
 }

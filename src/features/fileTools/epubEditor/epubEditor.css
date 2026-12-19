@@ -549,6 +549,9 @@
 .ee-search-scope select { width: auto; min-width: 96px; font-size: var(--font-xs); }
 .ee-search-case input { flex: 0 0 auto; width: auto; }
 .ee-search-status { font-variant-numeric: tabular-nums; }
+.ee-search-status.is-error { color: var(--ui-danger); }
+.ee-search-field input[aria-invalid="true"] { border-color: var(--ui-danger); }
 .ee-search-notice { margin-left: auto; }
 .ee-paper .ee-search-match { background: #ffe08a; color: #292515; border-radius: 2px; }
 .ee-paper .ee-search-match.is-active { background: #f4b544; outline: 2px solid #916419; outline-offset: 1px; }
+.ee-paper .ee-search-match.is-empty { display: inline-block; width: 0; height: 1em; vertical-align: text-bottom; box-shadow: 0 0 0 1px #bd7700; }
