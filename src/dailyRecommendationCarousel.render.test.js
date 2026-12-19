@@ -168,6 +168,15 @@ window.runCarouselNavigationTests = async () => {
             && previewDialog.querySelector('.detail-cover-preview-image')?.alt === files.find(file => file.path === order[index]).title,
         'Preview navigation did not load the selected recommendation');
         check(document.querySelector('.detail-cover-preview-dialog') === previewDialog && previewDialog.open, 'Navigation replaced or closed the preview dialog');
+        const expectedFile = files.find(file => file.path === order[index]);
+        check(previewDialog.querySelector('.detail-cover-preview-status').textContent.includes(t('reading_lists.dashboard_recommendation'))
+            && previewDialog.querySelector('.detail-cover-preview-count').textContent.replace(/\\s/g, '') === (index + 1) + '/8',
+        'The recommendation poster needs the current number and recommendation count');
+        check(previewDialog.querySelector('.detail-cover-preview-caption strong').textContent === expectedFile.title
+            && previewDialog.querySelector('.detail-cover-preview-author').textContent === expectedFile.writer
+            && previewDialog.querySelector('.detail-cover-preview-filename').textContent === expectedFile.name,
+        'The recommendation poster does not match the current slide');
+        check(!previewDialog.querySelector('.detail-cover-preview-nav:disabled'), 'Recommendations must wrap from last to first and first to last');
         check(opened.length === openedBeforePreviewNavigation, 'Preview navigation opened the reader');
     };
     previewDialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -377,6 +386,9 @@ window.runCarouselSmallCatalogTests = async () => {
     select('cover-trigger').click();
     await until(() => document.querySelector('.detail-cover-preview-dialog')?.open, 'Single-book preview did not open');
     check(!document.querySelector('.detail-cover-preview-nav'), 'Single-book preview must not expose navigation');
+    check(document.querySelector('.detail-cover-preview-count').textContent.replace(/\\s/g, '') === '1/1'
+        && document.querySelectorAll('.detail-cover-preview-keys kbd').length === 1,
+    'A single recommendation must show 1/1 and only the Esc hint');
     document.querySelector('.detail-cover-preview-close').click();
     await until(() => !document.querySelector('.detail-cover-preview-dialog'), 'Single-book preview did not close');
     check(slideTimers.size === 0, 'Single-book catalog scheduled automatic advance');

@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useAnimationControls } from 'motion/react';
 import { UiIcon } from '../UiIcon';
-import { DashboardArtwork, DashboardContinue, DashboardBookShelf, bookTitle, bookByline } from './DashboardHighlights';
+import { DashboardArtwork, DashboardContinue, DashboardBookShelf, bookTitle, bookAuthor, bookByline } from './DashboardHighlights';
 import { RecommendationShuffleOverlay } from './RecommendationShuffleOverlay';
 import { RecommendationPreferences } from './RecommendationPreferences';
 import { CoverPreviewDialog } from './CoverPreviewDialog';
@@ -206,7 +206,9 @@ function DailyRecommendation({ recommendation, files, libraries, onOpenFile, act
                 aria-label={t('reading_lists.dashboard_recommendation_position', [currentIndex + 1, picks.length])}>{currentIndex + 1} / {picks.length}</span>
         </div>}
     </section>
-        {coverPreview && <CoverPreviewDialog {...coverPreview} t={t} onClose={() => setCoverPreview(null)}
+        {coverPreview && file && <CoverPreviewDialog {...coverPreview} t={t} onClose={() => setCoverPreview(null)}
+            author={bookAuthor(file) || file.artist} fileName={file.name}
+            index={currentIndex} count={picks.length} recommendation
             onNavigate={picks.length > 1 ? navigateCoverPreview : undefined} />}
         {preferencesOpen && <RecommendationPreferences preferences={recommendation.preferences} options={recommendation.preferenceOptions} libraries={libraries} currentFile={file}
             onApply={next => { recommendation.updatePreferences(next); setPreferencesOpen(false); }} onClose={() => setPreferencesOpen(false)} returnFocusElement={preferencesButtonRef.current} t={t} />}

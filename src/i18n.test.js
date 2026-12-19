@@ -143,7 +143,8 @@ test('상세 패널 접기와 열기 문구를 세 언어로 제공한다', () =
 
 test('상세 패널 배치와 크기 조절 문구를 세 언어로 제공한다', () => {
     for (const language of ['ko', 'en', 'ja']) {
-        for (const key of ['position', 'bottom', 'right', 'resize', 'more_actions', 'edit_metadata', 'edit_cover']) {
+        for (const key of ['heading', 'folder_heading', 'empty', 'select_item', 'position', 'bottom', 'right', 'resize', 'more_actions', 'edit_metadata', 'edit_cover',
+            'preview_title', 'preview_move', 'preview_previous', 'preview_next', 'preview_previous_hint', 'preview_next_hint']) {
             const translationKey = `folder.detail.${key}`;
             assert.notEqual(translate(translationKey, language), translationKey);
         }

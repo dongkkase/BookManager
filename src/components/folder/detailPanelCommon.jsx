@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
+import { fileExtensionLabel } from '../../folderBrowseState';
 import { resolveBookType } from '../../metadata/metadataTypes';
 import {
     formatDetailValue,
@@ -108,7 +110,7 @@ export function useDetailContentHeight(selectedFile, onContentHeightChange) {
     const scrollRef = useRef(null);
 
     useEffect(() => {
-        if (!selectedFile || !contentRef.current) return undefined;
+        if (!selectedFile || !contentRef.current || !onContentHeightChange) return undefined;
         const timeouts = [];
         let frame = 0;
         const measure = () => {
@@ -154,6 +156,25 @@ export function useDetailContentHeight(selectedFile, onContentHeightChange) {
     return { contentRef, scrollRef };
 }
 
+export function DetailHeading({ file, title, series, author, tags, tagLabel }) {
+    const format = fileExtensionLabel(file);
+    return (
+        <div className="detail-heading">
+            {series && series !== title && <div className="detail-series">{series}</div>}
+            <div className="detail-title">{title || '-'}</div>
+            <div className="detail-byline">
+                {author && <span>{author}</span>}
+                {format && <span className="detail-format">{format}</span>}
+                {tags.length > 0 && (
+                    <div className="detail-tags" aria-label={tagLabel} title={tagLabel}>
+                        {tags.map(tag => <span key={tag}>{tag}</span>)}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export function DetailFieldGroup({ fields, onEditRating, t }) {
     return (
         <div className="metadata-grid">
@@ -187,13 +208,15 @@ export function DetailFieldGroup({ fields, onEditRating, t }) {
     );
 }
 
-export function DetailCoverFrame({ children, selectedFile, coverSrc = '', coverAlt, coverFilePath, isActive = true, t }) {
+export function DetailCoverFrame({ children, selectedFile, coverSrc = '', coverAlt, coverAuthor, coverFilePath, isActive = true, showStatus = true, t }) {
     const sharedPreview = useContext(DetailCoverPreviewContext);
     const [preview, setPreview] = useState(null);
     const frameRef = useRef(null);
     const triggerRef = useRef(null);
     const filePath = coverFilePath ?? selectedFile?.full_path ?? selectedFile?.path ?? '';
-    const alt = coverAlt ?? selectedFile?.title ?? selectedFile?.name ?? '';
+    const alt = coverAlt || selectedFile?.title || selectedFile?.name || '';
+    const author = Array.isArray(coverAuthor) ? coverAuthor.join(', ') : coverAuthor;
+    const fileName = selectedFile?.isDirectory ? '' : selectedFile?.name;
     const canPreview = Boolean(coverSrc && isActive);
     const selectionKey = sharedPreview?.selectionKey;
     const onPreviewChange = sharedPreview?.onChange;
@@ -201,10 +224,12 @@ export function DetailCoverFrame({ children, selectedFile, coverSrc = '', coverA
         src: coverSrc,
         filePath,
         alt,
+        author,
+        fileName,
         previewKey: selectionKey,
         sourceElement: frameRef.current?.querySelector('.detail-cover-image'),
         returnFocusElement: triggerRef.current || frameRef.current?.closest('.folder-right-panel')?.querySelector('.view-container'),
-    }), [coverSrc, filePath, alt, selectionKey]);
+    }), [coverSrc, filePath, alt, author, fileName, selectionKey]);
 
     useLayoutEffect(() => {
         if (isActive) onPreviewChange?.(getPreview());
@@ -236,13 +261,14 @@ export function DetailCoverFrame({ children, selectedFile, coverSrc = '', coverA
                         onKeyDown={event => {
                             if (event.key !== 'Enter' && event.key !== ' ') return;
                             event.stopPropagation();
-                        }} />
+                        }}>
+                        <UiIcon name="ZoomIn" size={24} />
+                    </button>
                 )}
-                <ViewerDetailCoverStatus file={selectedFile} t={t} />
+                {showStatus && <ViewerDetailCoverStatus file={selectedFile} t={t} />}
             </div>
             {preview && canPreview && preview.src === coverSrc && preview.filePath === filePath && (
-                <CoverPreviewDialog src={coverSrc} filePath={filePath} sourceElement={preview.sourceElement}
-                    alt={alt} t={t} onClose={() => setPreview(null)} />
+                <CoverPreviewDialog {...preview} t={t} onClose={() => setPreview(null)} />
             )}
         </>
     );

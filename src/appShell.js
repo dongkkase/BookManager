@@ -37,23 +37,26 @@ export function isFileToolbarEnabled(tabId, isWorking = false, toolbarState = {}
         && (FILE_TOOLBAR_TABS.has(tabId) || toolbarState.fileActionsEnabled === true);
 }
 
-export function canAcceptGlobalDrop(tabId, isWorking = false) {
-    return !isWorking && !['tools', 'sharing', 'releases'].includes(tabId);
+function hasDragType(dataTransfer, type) {
+    const types = dataTransfer?.types;
+    return Boolean(types && (types.contains?.(type) || Array.from(types).includes(type)));
 }
 
 export function isExternalFileDrag(dataTransfer) {
-    const types = dataTransfer?.types;
-    if (!types) return false;
-    if (typeof types.contains === 'function' && types.contains('Files')) return true;
-    return Array.from(types).includes('Files');
+    return hasDragType(dataTransfer, 'Files') && !hasDragType(dataTransfer, BOOKMANAGER_PATHS_MIME);
 }
 
 export function isFilePathDrag(dataTransfer) {
-    if (isExternalFileDrag(dataTransfer)) return true;
-    const types = dataTransfer?.types;
-    if (!types) return false;
-    if (typeof types.contains === 'function' && types.contains(BOOKMANAGER_PATHS_MIME)) return true;
-    return Array.from(types).includes(BOOKMANAGER_PATHS_MIME);
+    return hasDragType(dataTransfer, BOOKMANAGER_PATHS_MIME) || hasDragType(dataTransfer, 'Files');
+}
+
+// 폴더는 외부에서 가져온 파일만 열고, 서재 안에서 시작한 드래그는 작업 대상에서만 받는다.
+function acceptsDropSource(tabId, dataTransfer) {
+    return tabId !== 'folder' || !dataTransfer || isExternalFileDrag(dataTransfer);
+}
+
+export function canAcceptGlobalDrop(tabId, isWorking = false, dataTransfer) {
+    return !isWorking && !['tools', 'sharing', 'releases'].includes(tabId) && acceptsDropSource(tabId, dataTransfer);
 }
 
 export function droppedPathsFromDataTransfer(dataTransfer, normalize = normalizeDroppedPaths) {
@@ -70,8 +73,9 @@ export function droppedPathsFromDataTransfer(dataTransfer, normalize = normalize
     return normalize(paths);
 }
 
-export function canAcceptTabDrop(tabId, isWorking = false) {
-    return !isWorking && ['folder', 'organizer', 'renamer', 'metadata', 'tools'].includes(tabId);
+export function canAcceptTabDrop(tabId, isWorking = false, dataTransfer) {
+    return !isWorking && ['folder', 'organizer', 'renamer', 'metadata', 'tools'].includes(tabId)
+        && acceptsDropSource(tabId, dataTransfer);
 }
 
 export function preserveFilenamePaths(paths = []) {

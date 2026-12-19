@@ -197,7 +197,7 @@ function checkCatalogFooter(expected) {
     const footer = document.querySelector('.right-bottom-bar');
     check(footer && statusText() === expected, 'Catalog totals missing from the existing bottom bar: ' + statusText());
     check(!footer.querySelector('.view-controls > .view-icon-btn, .scale-label, .scale-slider, .view-controls-divider'), 'Catalog bottom bar must hide file view modes and item size');
-    check(footer.querySelectorAll('.folder-detail-position-button').length === 2, 'Catalog bottom bar must preserve detail position controls');
+    check(footer.querySelectorAll('.folder-detail-position-button').length === 1, 'Catalog bottom bar must preserve the detail position switch');
 }
 function checkAnnotationToolbar() {
     const controls = document.querySelector('.right-toolbar-left .annotations-toolbar-controls');

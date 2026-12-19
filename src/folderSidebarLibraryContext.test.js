@@ -27,9 +27,10 @@ test('폴더탭 탐색기 패널의 아이콘은 로컬 SVG와 FontAwesome을 �
     assert.match(folderTabSource, /icon="folderOpen"/);
     assert.match(folderTabSource, /icon=\{isFavoriteFolder[\s\S]*\? 'star' : 'pin'\}/);
     assert.match(source, /<FaIcon name="circle"/);
-    assert.match(folderTabSource, /<FaIcon name="bars"/);
-    assert.match(folderTabSource, /<FaIcon name="microsoft"/);
-    assert.match(folderTabSource, /<FaIcon name="list"/);
+    assert.match(folderTabSource, /'table', 'menu_detail', 'List'/);
+    assert.match(folderTabSource, /'thumbnail', 'menu_thumbnail', 'Grid2X2'/);
+    assert.match(folderTabSource, /'tile', 'menu_tile', 'Rows3'/);
+    assert.match(folderTabSource, /<UiIcon name=\{icon\}/);
 });
 
 test('폴더탭 탐색기 아이콘 버튼은 hover 툴팁 정보를 가진다', () => {

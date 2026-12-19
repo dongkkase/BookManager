@@ -65,6 +65,7 @@ import { folderSelectionTarget, summarizeFolderSelection } from '../folderSelect
 import {
   clampDetailHeight,
     clampDetailWidth,
+    DEFAULT_DETAIL_HEIGHT,
     fitAutoDetailHeight,
   clampSidebarWidth,
     normalizeDetailPanelPosition,
@@ -646,7 +647,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const libraryPhaseRef = useRef('');
   const conflictResolverRef = useRef(null);
   const restoredLayoutRef = useRef(false);
-  const initializedDetailHeightRef = useRef(false);
   const restoredColumnLayoutRef = useRef(false);
   const restoredViewSettingsRef = useRef(false);
   const restoredFolderPathRef = useRef(false);
@@ -702,14 +702,16 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   const [leftPanelWidth, setLeftPanelWidth] = useState(240);
   const [rightPanelWidth, setRightPanelWidth] = useState(900);
   const [viewContainerWidth, setViewContainerWidth] = useState(900);
-  const [detailPanelHeight, setDetailPanelHeight] = useState(245);
-    const [manualDetailHeight, setManualDetailHeight] = useState(false);
+    const [detailPanelHeight, setDetailPanelHeight] = useState(config?.folder_detail_panel_height);
+    const [detailContentHeight, setDetailContentHeight] = useState(DEFAULT_DETAIL_HEIGHT);
+    const manualDetailHeight = Number(detailPanelHeight) > 0;
     const [contentAreaHeight, setContentAreaHeight] = useState(0);
     const [firstRowHeight, setFirstRowHeight] = useState(0);
     const [detailPanelPosition, setDetailPanelPosition] = useState(() => normalizeDetailPanelPosition(config?.folder_detail_panel_position));
-    const [detailPanelWidth, setDetailPanelWidth] = useState(360);
+    const [detailPanelWidth, setDetailPanelWidth] = useState(config?.folder_detail_panel_width);
     const isDetailPanelRight = detailPanelPosition === 'right';
-    const visibleDetailPanelWidth = clampDetailWidth(detailPanelWidth, rightPanelWidth);
+    const nextDetailPosition = isDetailPanelRight ? 'bottom' : 'right';
+    const visibleDetailPanelWidth = resolveDetailWidth(detailPanelWidth, rightPanelWidth);
   const [isDetailPanelCollapsed, setIsDetailPanelCollapsed] = useState(false);
 
   // --- 뷰 상태 ---
@@ -1582,7 +1584,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         window.addEventListener('bookmanager:tool-artwork', shareArtwork);
         return () => window.removeEventListener('bookmanager:tool-artwork', shareArtwork);
     }, [fileLookup, coverPreviewStore]);
-    const { remaining, selectedFilesTotalBytes, selectedEntryObjects, selectedFileObjects, hasSelectedDirectories } = useMemo(
+    const { remaining, selectedFilesTotalBytes, selectedFileBytes, selectedEntryObjects, selectedFileObjects, hasSelectedDirectories } = useMemo(
         () => summarizeFolderSelection(displayedFileData, selectedFiles, selectedFileSet, fileLookup),
         [displayedFileData, selectedFiles, selectedFileSet, fileLookup],
     );
@@ -1633,15 +1635,20 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const detailSelectedFile = isDashboard ? null : isCatalogView
         ? (authorBookFile ? mapViewerStatus(authorBookFile, authorBookFile.readingState) : null)
         : activeSelectedFile?.collectionId ? null : activeSelectedFile || null;
+    const hasBatchSelection = !isCatalogView && selectedEntryObjects.length > 1;
     const showDetailPanel = Boolean(detailSelectedFile)
         || (!isCatalogView && readingListKind !== 'collections' && filteredFileData.length > 0);
     useEffect(() => {
         if (authorBookError) showToast?.(t('reading_lists.book_details_failed'));
     }, [authorBookError, showToast, t]);
     const fitFirstRow = !manualDetailHeight && !isCatalogView && !isDetailPanelRight && viewMode !== 'table';
+    const preferredDetailHeight = resolveDetailHeight(detailPanelHeight, contentAreaHeight);
+    const fittedDetailHeight = !manualDetailHeight && detailSelectedFile && !hasBatchSelection
+        ? clampDetailHeight(Math.min(preferredDetailHeight, detailContentHeight), contentAreaHeight)
+        : preferredDetailHeight;
     const visibleDetailPanelHeight = fitFirstRow
-        ? fitAutoDetailHeight(detailPanelHeight, contentAreaHeight, firstRowHeight)
-        : detailPanelHeight;
+        ? fitAutoDetailHeight(fittedDetailHeight, contentAreaHeight, firstRowHeight)
+        : fittedDetailHeight;
     const folderCount = useMemo(() => filteredFileData.reduce(
         (count, file) => count + (file.isDirectory ? 1 : 0), 0,
     ), [filteredFileData]);
@@ -1881,15 +1888,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   useEffect(() => {
     if (!config || restoredLayoutRef.current) return;
     const mainWidth = mainAreaRef.current?.clientWidth || 1200;
-    const rightHeight = rightPanelRef.current?.clientHeight || 700;
     setLeftPanelWidth(resolveSidebarWidth(config.folder_left_panel_width ?? (onPanelChange ? 224 : undefined), mainWidth));
-    setDetailPanelHeight(resolveDetailHeight(Number(config.folder_detail_panel_height) > 0
-        ? config.folder_detail_panel_height : Math.min(240, rightHeight * 0.29), rightHeight));
-    const savedDetailHeight = Number(config.folder_detail_panel_height);
-    setManualDetailHeight(Number.isFinite(savedDetailHeight) && savedDetailHeight > 0);
+    setDetailPanelHeight(config.folder_detail_panel_height);
     setDetailPanelPosition(normalizeDetailPanelPosition(config.folder_detail_panel_position));
-    setDetailPanelWidth(resolveDetailWidth(config.folder_detail_panel_width, rightPanelRef.current?.clientWidth || 900));
-    initializedDetailHeightRef.current = config.folder_detail_panel_height !== undefined;
+    setDetailPanelWidth(config.folder_detail_panel_width);
     restoredLayoutRef.current = true;
   }, [config]);
 
@@ -1923,13 +1925,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     return () => window.clearTimeout(timer);
   }, [groupKey, itemScales, saveConfigWithNotice, sortKey, sortOrder, viewMode]);
 
-  useEffect(() => {
-    if (!showDetailPanel || initializedDetailHeightRef.current) return;
-    const rightHeight = rightPanelRef.current?.clientHeight || 700;
-    setDetailPanelHeight(resolveDetailHeight(Math.min(240, rightHeight * 0.29), rightHeight));
-    initializedDetailHeightRef.current = true;
-  }, [showDetailPanel]);
-
   const updateRightPanelWidth = useCallback(() => {
     const panel = rightPanelRef.current;
     if (!panel) return;
@@ -1942,8 +1937,11 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     if (!container) return;
     const width = Math.max(320, Math.round(container.clientWidth || 900));
     setViewContainerWidth(current => current === width ? current : width);
-    const height = container.parentElement?.clientHeight;
-    if (height) setContentAreaHeight(height);
+    const panel = rightPanelRef.current;
+    if (!panel || !panel.clientHeight) return;
+    const barHeight = panel.querySelector('.right-bottom-bar')?.offsetHeight || 0;
+    const top = container.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientTop;
+    setContentAreaHeight(Math.max(0, Math.floor(panel.clientHeight - top - barHeight)));
   }, []);
 
   useEffect(() => {
@@ -1975,7 +1973,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }
     const observer = new ResizeObserver(updateWidth);
     observer.observe(container);
-    if (container.parentElement) observer.observe(container.parentElement);
+    if (rightPanelRef.current) observer.observe(rightPanelRef.current);
     return () => observer.disconnect();
   }, [isSidebarVisible, updateViewContainerWidth, viewMode]);
 
@@ -3142,10 +3140,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         if (contextMenu?.source !== 'detail') return;
         const targetPath = contextMenu.file?.full_path || contextMenu.file?.path;
         const detailPath = detailSelectedFile?.full_path || detailSelectedFile?.path;
-        if (isDetailPanelCollapsed || targetPath !== detailPath || contextMenu.position !== detailPanelPosition) {
+        if (isDetailPanelCollapsed || hasBatchSelection || targetPath !== detailPath || contextMenu.position !== detailPanelPosition) {
             closeContextMenu();
         }
-    }, [closeContextMenu, contextMenu, detailSelectedFile, detailPanelPosition, isDetailPanelCollapsed]);
+    }, [closeContextMenu, contextMenu, detailSelectedFile, detailPanelPosition, hasBatchSelection, isDetailPanelCollapsed]);
 
     const showDetailActions = useCallback((event, file) => {
         const anchor = event.currentTarget;
@@ -3763,6 +3761,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     } : { type: 'file', x: event.clientX, y: event.clientY, file });
   }, [selectFile, selectedFileSet]);
 
+    const showSelectedFileActions = useCallback(event => {
+        if (!activeSelectedFile) return;
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        showFileContextMenu({ preventDefault() {}, clientX: rect.left, clientY: rect.bottom + 4 }, activeSelectedFile);
+    }, [activeSelectedFile, showFileContextMenu]);
+
   const showFolderContextMenu = useCallback((event, folderPath, siblingPaths = []) => {
     event.preventDefault();
     setContextMenu({
@@ -4357,10 +4362,13 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
     useEffect(() => () => detailResizeCleanupRef.current?.(), []);
 
+    const detailToggleLabel = t(isDetailPanelCollapsed ? 'folder.detail.expand' : 'folder.detail.collapse');
+    const toggleDetailPanel = () => setIsDetailPanelCollapsed(current => !current);
     const changeDetailPanelPosition = useCallback(position => {
         const nextPosition = normalizeDetailPanelPosition(position);
         if (nextPosition === detailPanelPosition) return;
         detailResizeCleanupRef.current?.();
+        setIsDetailPanelCollapsed(false);
         setDetailPanelPosition(nextPosition);
         void saveConfigWithNotice({ folder_detail_panel_position: nextPosition });
     }, [detailPanelPosition, saveConfigWithNotice]);
@@ -4374,11 +4382,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         const axis = isDetailPanelRight ? 'x' : 'y';
         const startPointer = isDetailPanelRight ? event.clientX : event.clientY;
         const startSize = isDetailPanelRight ? visibleDetailPanelWidth : visibleDetailPanelHeight;
-        const containerSize = isDetailPanelRight ? panel?.clientWidth || 900 : panel?.clientHeight || 700;
-        const bottomBarHeight = panel?.querySelector('.right-bottom-bar')?.getBoundingClientRect().height || 0;
+        const containerSize = isDetailPanelRight ? panel?.clientWidth || 900 : contentAreaHeight;
         const panelEnd = isDetailPanelRight
             ? (panelRect?.right || window.innerWidth) - (panel?.clientLeft || 0)
-            : (panelRect?.bottom || window.innerHeight) - bottomBarHeight;
+            : (panelRect?.bottom || window.innerHeight) - (panel?.clientTop || 0);
         const clampSize = isDetailPanelRight ? clampDetailWidth : clampDetailHeight;
         const guide = createFolderResizeGuide(axis, panelEnd - startSize);
         const resizingClass = isDetailPanelRight ? 'is-resizing-folder-horizontal' : 'is-resizing-folder-vertical';
@@ -4411,10 +4418,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             const savedSize = nextSize(upEvent);
             cleanup();
             if (isDetailPanelRight) setDetailPanelWidth(savedSize);
-            else {
-                setManualDetailHeight(true);
-                setDetailPanelHeight(savedSize);
-            }
+            else setDetailPanelHeight(savedSize);
             window.requestAnimationFrame(updateViewContainerWidth);
             void saveConfigWithNotice({
                 [isDetailPanelRight ? 'folder_detail_panel_width' : 'folder_detail_panel_height']: savedSize,
@@ -4427,7 +4431,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         window.addEventListener('mousemove', handleMove);
         window.addEventListener('mouseup', handleUp);
         window.addEventListener('blur', cleanup);
-    }, [visibleDetailPanelHeight, isDetailPanelRight, saveConfigWithNotice, updateViewContainerWidth, visibleDetailPanelWidth]);
+    }, [contentAreaHeight, visibleDetailPanelHeight, isDetailPanelRight, saveConfigWithNotice, updateViewContainerWidth, visibleDetailPanelWidth]);
 
   const handleSort = useCallback((key, toggleSameKey = true) => {
         if (isRecentList) {
@@ -4571,12 +4575,11 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         }
     }, [config?.folder_saved_layouts, saveConfig]);
 
-    const handleDetailContentHeightChange = useCallback(contentHeight => {
-        if (!contentHeight || isDetailPanelCollapsed || isDetailPanelRight || manualDetailHeight) return;
-        const containerHeight = rightPanelRef.current?.clientHeight || 700;
-        const nextHeight = clampDetailHeight(Math.min(contentHeight, 240, containerHeight * 0.29), containerHeight);
-        setDetailPanelHeight(current => Math.abs(current - nextHeight) > 2 ? nextHeight : current);
-    }, [isDetailPanelCollapsed, isDetailPanelRight, manualDetailHeight]);
+    const measureDetailContent = useCallback(height => {
+        if (height > 0) setDetailContentHeight(Math.min(height, DEFAULT_DETAIL_HEIGHT));
+    }, []);
+    const handleDetailContentHeightChange = isDetailPanelRight || isDetailPanelCollapsed || manualDetailHeight
+        ? undefined : measureDetailContent;
 
   const handleColumnLayoutChange = useCallback((nextLayout, persist = false) => {
     const normalized = normalizeColumnLayout(nextLayout);
@@ -4634,6 +4637,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     ) : isLibrarySearchActive && librarySearchLoading ? (
         <span role="status">{t('folder_searching_libraries')}</span>
     ) : null;
+    const selectionStatusText = isDashboard || isCatalogView || listFeedback
+        ? undefined
+        : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes, folderCount);
 
   // View Stack
   const renderViewStack = () => {
@@ -4751,15 +4757,16 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             onMouseDown={startHorizontalResize}
           />
 
-        {/* Right Panel */}
+        {/* List and detail panes */}
         <div
-          className="folder-right-panel"
-          ref={rightPanelRef}
-          style={{ '--folder-right-panel-width': `${rightPanelWidth}px` }}
-          onMouseDownCapture={() => markFolderPanelFocus('list')}
-          onFocusCapture={() => markFolderPanelFocus('list')}
+            className={`folder-right-panel folder-content-area${isDetailPanelRight ? ' is-detail-right' : ''}`}
+            ref={rightPanelRef}
+            style={{ '--folder-right-panel-width': `${rightPanelWidth}px` }}
+            onMouseDownCapture={() => markFolderPanelFocus('list')}
+            onFocusCapture={() => markFolderPanelFocus('list')}
         >
-          <div className="right-toolbar">
+            <div className="folder-browser-pane">
+              <div className="right-toolbar">
               <FolderPathBar
                 value={gotoPathDraft}
                 idleLocation={isRecentList || isCompletedList || readingListKind === 'wishlist' ? readingListTitle : ''}
@@ -4879,15 +4886,44 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     </button>
                 </FolderToolbar>
               )}
-                {!isCatalogView && <button type="button" className="browse-actions"
-                    aria-haspopup="menu" disabled={!activeSelectedFile}
-                    onClick={event => {
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        showFileContextMenu({ preventDefault() {}, clientX: rect.left, clientY: rect.bottom + 4 }, activeSelectedFile);
-                    }}>
-                    <UiIcon name={readingListKind === 'collections' ? 'Layers' : 'Wrench'} size={15} />
-                    <span>{t(readingListKind === 'collections' ? 'reading_lists.manage' : 'workspace.folderCommands')}</span>
-                </button>}
+                {(!isCatalogView || showDetailPanel) && !isDashboard && <div className="folder-view-tools">
+                    {!isCatalogView && (
+                        <div className="view-controls">
+                            {[
+                                ['table', 'menu_detail', 'List'],
+                                ['thumbnail', 'menu_thumbnail', 'Grid2X2'],
+                                ['tile', 'menu_tile', 'Rows3'],
+                            ].map(([mode, label, icon]) => (
+                                <button key={mode} type="button"
+                                    className={`view-icon-btn${viewMode === mode ? ' active' : ''}`}
+                                    data-tooltip={t(label)}
+                                    aria-label={t(label)}
+                                    aria-pressed={viewMode === mode}
+                                    onClick={() => handleViewModeChange(mode)}
+                                >
+                                    <UiIcon name={icon} size={16} />
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {showDetailPanel && (
+                        <button type="button" className="folder-detail-panel-toggle"
+                            onClick={toggleDetailPanel}
+                            data-tooltip={detailToggleLabel}
+                            aria-label={detailToggleLabel}
+                            aria-expanded={!isDetailPanelCollapsed}
+                            aria-controls="folder-detail-panel"
+                        >
+                            <UiIcon name={isDetailPanelRight ? 'PanelRight' : 'PanelBottom'} size={17} />
+                        </button>
+                    )}
+                    {!isCatalogView && <button type="button" className="browse-actions"
+                        aria-haspopup="menu" disabled={!activeSelectedFile}
+                        onClick={showSelectedFileActions}>
+                        <UiIcon name={readingListKind === 'collections' ? 'Layers' : 'Wrench'} size={15} />
+                        <span>{t(readingListKind === 'collections' ? 'reading_lists.manage' : 'workspace.folderCommands')}</span>
+                    </button>}
+                </div>}
             </div>
 
             <div className="right-toolbar-right">
@@ -5008,7 +5044,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     {searchWarning && <button type="button" onClick={() => setSearchSubmitToken(current => current + 1)}>{t('action_refresh')}</button>}
                 </div>
             )}
-            <div className={`folder-content-area${isDetailPanelRight ? ' is-detail-right' : ''}`}>
           <div
             className={`view-container${characterIndexEntries.length > 0 ? ' has-character-index' : ''}`}
             tabIndex={isCatalogView ? -1 : 0}
@@ -5112,7 +5147,51 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 />
              )}
           </div>
-          
+          <div className="right-bottom-bar">
+            {!isDashboard && (
+                <button type="button" className="folder-detail-position-button"
+                    data-position={nextDetailPosition}
+                    data-tooltip={t(`folder.detail.${nextDetailPosition}`)}
+                    aria-label={t(`folder.detail.${nextDetailPosition}`)}
+                    onClick={() => changeDetailPanelPosition(nextDetailPosition)}
+                >
+                    <UiIcon name={isDetailPanelRight ? 'PanelBottom' : 'PanelRight'} size={17} />
+                </button>
+            )}
+            <div className="status-info" title={selectionStatusText}>
+              {isDashboard ? dashboardStatus : isCatalogView
+                ? readingListKind === 'authors'
+                    ? t('reading_lists.authors_status', [authorCount.toLocaleString(catalogLanguage), authorBookCount.toLocaleString(catalogLanguage)])
+                    : t('reading_lists.annotations_status', [annotationCatalog.entries.length.toLocaleString(catalogLanguage)])
+                : listFeedback
+                ? filteredFileData.length > 0 && listFeedback
+                : selectionStatusText}
+            </div>
+            {!isCatalogView && displayedFileData.length > 0 && (
+                <button type="button" className="browse-select-all"
+                    aria-label={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
+                    title={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
+                    data-selected={selectedFiles.length > 0} onClick={selectedFiles.length ? clearSelection : selectAll}>
+                    {selectedFiles.length > 0 ? <>{selectedFiles.length.toLocaleString(catalogLanguage)}<UiIcon name="X" size={13} /></> : t('workspace.selectAll')}
+                </button>
+            )}
+            {!isCatalogView && (
+                <div className="folder-status-tools">
+                    <span className="scale-label">{t('folder_item_size')}</span>
+                    <input
+                        type="range"
+                        className="scale-slider"
+                        aria-label={t('folder_item_size')}
+                        min="10"
+                        max={scaleMax}
+                        value={itemScale}
+                        onChange={e => setItemScales(prev => ({ ...prev, [viewMode]: Number(e.target.value) }))}
+                    />
+                    <ItemJump key={browseScope} files={displayedFileData} onNavigate={handleCharacterIndexNavigate} t={t} />
+                </div>
+            )}
+          </div>
+            </div>
           {showDetailPanel && (
             <>
               <div className={`folder-detail-resizer-row ${isDetailPanelCollapsed ? 'is-collapsed' : 'is-expanded'}${isDetailPanelRight ? ' is-right' : ''}`}>
@@ -5124,32 +5203,32 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   aria-disabled={isDetailPanelCollapsed}
                   onMouseDown={isDetailPanelCollapsed ? undefined : startDetailResize}
                 />
-                <button
-                    type="button"
-                    className="folder-detail-panel-toggle"
-                    onClick={() => setIsDetailPanelCollapsed(current => !current)}
-                    title={t(isDetailPanelCollapsed ? 'folder.detail.expand' : 'folder.detail.collapse')}
-                    aria-label={t(isDetailPanelCollapsed ? 'folder.detail.expand' : 'folder.detail.collapse')}
+                <button type="button" className="folder-detail-edge-toggle"
+                    onClick={toggleDetailPanel}
+                    data-tooltip={detailToggleLabel}
+                    aria-label={detailToggleLabel}
                     aria-expanded={!isDetailPanelCollapsed}
                     aria-controls="folder-detail-panel"
                 >
-                    <span>{t('folder.detail.label')}</span>
-                    <FaIcon name={isDetailPanelRight
-                        ? (isDetailPanelCollapsed ? 'angleLeft' : 'angleRight')
-                        : (isDetailPanelCollapsed ? 'angleUp' : 'angleDown')} size={11} />
+                    <UiIcon name={isDetailPanelRight
+                        ? (isDetailPanelCollapsed ? 'ChevronLeft' : 'ChevronRight')
+                        : (isDetailPanelCollapsed ? 'ChevronUp' : 'ChevronDown')} size={15} />
                 </button>
               </div>
                 <DetailPanelDisclosure
+                    label={t(hasBatchSelection ? 'workspace.allSelectedBooks' : 'folder.detail.heading')}
                     open={!isDetailPanelCollapsed}
                     position={detailPanelPosition}
                     size={isDetailPanelRight ? visibleDetailPanelWidth : visibleDetailPanelHeight}
                     onSettled={ensureActiveSelectionVisible}
                 >
                     <DetailPanel position={detailPanelPosition}
-                        selection={!isCatalogView && selectedEntryObjects.length > 1 ? {
+                        onClearSelection={isCatalogView ? () => handleAuthorBookSelect(null) : clearSelection}
+                        onSelectionActions={isCatalogView ? undefined : showSelectedFileActions}
+                        selection={hasBatchSelection ? {
                             entries: selectedEntryObjects,
                             fileCount: selectedFileObjects.length,
-                            fileSize: formatBytes(selectedFilesTotalBytes),
+                            fileSize: formatBytes(selectedFileBytes),
                             readingList: isReadingList,
                             busy: readingActionBusy,
                             onAction: action => handleContextAction(action, {
@@ -5158,95 +5237,20 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                                 file: detailSelectedFile,
                             }),
                         } : null}
-                        onEditRating={supportsRatingEditor(detailSelectedFile) ? () => setRatingEditorTarget(detailSelectedFile) : undefined} selectedFile={detailSelectedFile} onNavigatePreview={isCatalogView ? undefined : handleCoverPreviewNavigate} onOpenFile={openFileInViewer} onMore={showDetailActions} moreMenuOpen={contextMenu?.source === 'detail'} onContentHeightChange={handleDetailContentHeightChange} t={t} />
+                        selectedFile={detailSelectedFile}
+                        previewIndex={!isCatalogView && activeSelectedPath ? fileLookup.getIndex(activeSelectedPath) : 0}
+                        previewCount={isCatalogView ? 1 : displayedFileData.length}
+                        onNavigatePreview={isCatalogView ? undefined : handleCoverPreviewNavigate}
+                        onEditRating={supportsRatingEditor(detailSelectedFile) ? () => setRatingEditorTarget(detailSelectedFile) : undefined}
+                        onOpenFile={openFileInViewer}
+                        onMore={showDetailActions}
+                        moreMenuOpen={contextMenu?.source === 'detail'}
+                        onContentHeightChange={handleDetailContentHeightChange}
+                        t={t}
+                    />
                 </DetailPanelDisclosure>
             </>
           )}
-            </div>
-
-          <div className="right-bottom-bar">
-            <div className="status-info">
-              {isDashboard ? dashboardStatus : isCatalogView
-                ? readingListKind === 'authors'
-                    ? t('reading_lists.authors_status', [authorCount.toLocaleString(catalogLanguage), authorBookCount.toLocaleString(catalogLanguage)])
-                    : t('reading_lists.annotations_status', [annotationCatalog.entries.length.toLocaleString(catalogLanguage)])
-                : listFeedback
-                ? filteredFileData.length > 0 && listFeedback
-                : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes, folderCount)}
-            </div>
-            {!isCatalogView && displayedFileData.length > 0 && (
-                <button type="button" className="browse-select-all"
-                    aria-label={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
-                    title={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
-                    data-selected={selectedFiles.length > 0} onClick={selectedFiles.length ? clearSelection : selectAll}>
-                    {selectedFiles.length > 0 ? <>{selectedFiles.length.toLocaleString(catalogLanguage)}<UiIcon name="X" size={13} /></> : t('workspace.selectAll')}
-                </button>
-            )}
-            {!isDashboard && <div className="view-controls">
-                <div className="folder-detail-position-controls" role="group" aria-label={t('folder.detail.position')}>
-                    {['bottom', 'right'].map(position => (
-                        <button
-                            key={position}
-                            type="button"
-                            className={`view-icon-btn folder-detail-position-button ${detailPanelPosition === position ? 'active' : ''}`}
-                            data-position={position}
-                            data-tooltip={t(`folder.detail.${position}`)}
-                            aria-label={t(`folder.detail.${position}`)}
-                            aria-pressed={detailPanelPosition === position}
-                            onClick={() => changeDetailPanelPosition(position)}
-                        >
-                            <span className="view-mode-glyph" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
-                                <rect x="2" y="3" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
-                                {position === 'bottom'
-                                    ? <path d="M3 11h14v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="currentColor" />
-                                    : <path d="M11 4h5a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-5z" fill="currentColor" />}
-                            </svg></span>
-                        </button>
-                    ))}
-                </div>
-                {!isCatalogView && <>
-                <span className="view-controls-divider" role="separator" aria-orientation="vertical" />
-              <button
-                className={`view-icon-btn ${viewMode === 'table' ? 'active' : ''}`}
-                data-tooltip={t('menu_detail')}
-                aria-label={t('menu_detail')}
-                aria-pressed={viewMode === 'table'}
-                onClick={() => handleViewModeChange('table')}
-              >
-                <span className="view-mode-glyph" aria-hidden="true"><FaIcon name="bars" size={13} /></span>
-              </button>
-              <button
-                className={`view-icon-btn ${viewMode === 'thumbnail' ? 'active' : ''}`}
-                data-tooltip={t('menu_thumbnail')}
-                aria-label={t('menu_thumbnail')}
-                aria-pressed={viewMode === 'thumbnail'}
-                onClick={() => handleViewModeChange('thumbnail')}
-              >
-                <span className="view-mode-glyph" aria-hidden="true"><FaIcon name="microsoft" size={13} /></span>
-              </button>
-              <button
-                className={`view-icon-btn ${viewMode === 'tile' ? 'active' : ''}`}
-                data-tooltip={t('menu_tile')}
-                aria-label={t('menu_tile')}
-                aria-pressed={viewMode === 'tile'}
-                onClick={() => handleViewModeChange('tile')}
-              >
-                <span className="view-mode-glyph" aria-hidden="true"><FaIcon name="list" size={13} /></span>
-              </button>
-              <span className="scale-label">{t('folder_item_size')}</span>
-              <input
-                type="range"
-                className="scale-slider"
-                aria-label={t('folder_item_size')}
-                min="10"
-                max={scaleMax}
-                value={itemScale}
-                onChange={e => setItemScales(prev => ({ ...prev, [viewMode]: Number(e.target.value) }))}
-              />
-                </>}
-            </div>}
-            {!isCatalogView && <ItemJump key={browseScope} files={displayedFileData} onNavigate={handleCharacterIndexNavigate} t={t} />}
-          </div>
         </div>
       </div>
       {readiveTransferPaths && <ReadiveTransferDialog paths={readiveTransferPaths} t={t} onClose={() => setReadiveTransferPaths(null)} onOpenSharing={openReadiveSharing} />}

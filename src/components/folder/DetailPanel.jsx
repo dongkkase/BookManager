@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
 import { SelectionSummary } from './SelectionSummary';
 import { CoverArtwork } from '../CoverArtwork';
 import { SmoothCoverImage } from '../SmoothCoverImage';
@@ -89,8 +90,6 @@ const DirectoryDetailPanel = ({ selectedFile, onContentHeightChange, isActive = 
 
     return (
         <div className="folder-detail-panel directory-detail-panel">
-            {coverAvailable && <div className="folder-detail-bg" style={{ backgroundImage: `url(${cover})` }} />}
-            <div className="folder-detail-overlay" />
             <div className="folder-detail-scroll" ref={scrollRef}>
                 <div className="folder-detail-content" ref={contentRef}>
                     <div className="detail-cover-section">
@@ -165,21 +164,11 @@ const DetailPanelLayer = ({ id, outgoing, onExited, children }) => {
     );
 };
 
-const SelectedDetailPanel = (props) => {
+const SingleItemDetails = (props) => {
     const reducedMotion = useReducedMotion();
     const isRight = props.position === 'right';
-    const { selectedFile } = props;
-    const selectionKey = `${selectedFile.isDirectory ? 'directory' : resolveBookType(selectedFile)}:${selectedFile.full_path || selectedFile.path || selectedFile.name}`;
+    const { selectedFile, selectionKey } = props;
     const [panels, setPanels] = useState(() => [{ id: 0, selectionKey, selectedFile, onEditRating: props.onEditRating }]);
-    const [coverPreview, setCoverPreview] = useState(null);
-    const updateCoverPreview = useCallback(preview => {
-        setCoverPreview(current => current ? preview : null);
-    }, []);
-    const previewContext = useMemo(() => ({
-        selectionKey,
-        onOpen: setCoverPreview,
-        onChange: updateCoverPreview,
-    }), [selectionKey, updateCoverPreview]);
     const currentPanel = panels[0];
 
     if (currentPanel.selectionKey !== selectionKey) {
@@ -194,79 +183,102 @@ const SelectedDetailPanel = (props) => {
 
     return (
         <div className="detail-panel-transition">
-            <DetailCoverPreviewContext.Provider value={previewContext}>
-                {panels.map((panel, index) => (
-                    <DetailPanelLayer key={panel.id} id={panel.id} outgoing={index > 0} onExited={removePanel}>
-                        <DetailPanelContent
-                            {...props}
-                            selectedFile={panel.selectedFile}
-                            isActive={index === 0}
-                            onContentHeightChange={index === 0 ? props.onContentHeightChange : undefined}
-                            onEditRating={index === 0 ? props.onEditRating : panel.onEditRating}
-                            onOpenFile={isRight ? undefined : props.onOpenFile}
-                        />
-                        {isRight && !panel.selectedFile.isDirectory && !panel.selectedFile.collectionId && props.onOpenFile && (
-                            <div className="detail-panel-footer">
-                                <DetailOpenButton
-                                    selectedFile={panel.selectedFile}
-                                    onOpenFile={props.onOpenFile}
-                                    onMore={props.onMore}
-                                    moreMenuOpen={index === 0 && props.moreMenuOpen}
-                                    t={props.t}
-                                />
-                            </div>
-                        )}
-                    </DetailPanelLayer>
-                ))}
-            </DetailCoverPreviewContext.Provider>
-            {coverPreview && (
-                <CoverPreviewDialog {...coverPreview} onNavigate={props.onNavigatePreview}
-                    t={props.t} onClose={() => setCoverPreview(null)} />
-            )}
+            {panels.map((panel, index) => (
+                <DetailPanelLayer key={panel.id} id={panel.id} outgoing={index > 0} onExited={removePanel}>
+                    <DetailPanelContent
+                        {...props}
+                        selectedFile={panel.selectedFile}
+                        isActive={index === 0}
+                        onContentHeightChange={index === 0 ? props.onContentHeightChange : undefined}
+                        onEditRating={index === 0 ? props.onEditRating : panel.onEditRating}
+                        onOpenFile={isRight ? undefined : props.onOpenFile}
+                    />
+                    {isRight && !panel.selectedFile.isDirectory && !panel.selectedFile.collectionId && props.onOpenFile && (
+                        <div className="detail-panel-footer">
+                            <DetailOpenButton
+                                selectedFile={panel.selectedFile}
+                                onOpenFile={props.onOpenFile}
+                                onMore={props.onMore}
+                                moreMenuOpen={index === 0 && props.moreMenuOpen}
+                                t={props.t}
+                            />
+                        </div>
+                    )}
+                </DetailPanelLayer>
+            ))}
         </div>
     );
 };
 
-const DetailPanel = React.memo((props) => {
-    if (props.selectedFile && props.selection) {
-        return (
-            <div className="browse-selection">
-                <div className="browse-selection-current" role="region" aria-label={props.t('workspace.activeDetails')}>
-                    <SelectedDetailPanel {...props} />
-                </div>
-                <SelectionSummary {...props.selection} t={props.t} />
-            </div>
-        );
-    }
-    if (props.selectedFile) return <SelectedDetailPanel {...props} />;
+const SelectedDetailPanel = (props) => {
+    const { selectedFile, selection, t } = props;
+    const selectionKey = `${selectedFile.isDirectory ? 'directory' : resolveBookType(selectedFile)}:${selectedFile.full_path || selectedFile.path || selectedFile.name}`;
+    const [coverPreview, setCoverPreview] = useState(null);
+    const updateCoverPreview = useCallback(preview => {
+        setCoverPreview(current => current ? preview : null);
+    }, []);
+    const previewContext = useMemo(() => ({
+        selectionKey,
+        onOpen: setCoverPreview,
+        onChange: updateCoverPreview,
+    }), [selectionKey, updateCoverPreview]);
 
     return (
+        <DetailCoverPreviewContext.Provider value={previewContext}>
+            {selection ? (
+                <SelectionSummary {...selection} activeFile={selectedFile} showShortcuts={props.position === 'right'} t={t} />
+            ) : (
+                <SingleItemDetails {...props} selectionKey={selectionKey} />
+            )}
+            {coverPreview && (
+                <CoverPreviewDialog {...coverPreview} onNavigate={props.onNavigatePreview}
+                    index={props.previewIndex} count={props.previewCount}
+                    t={props.t} onClose={() => setCoverPreview(null)} />
+            )}
+        </DetailCoverPreviewContext.Provider>
+    );
+};
+
+function EmptyDetailPanel({ t }) {
+    return (
         <div className="folder-detail-panel empty">
-            <div className="folder-detail-content detail-skeleton" aria-hidden="true">
-                <div className="detail-cover-frame" />
-                <div className="detail-metadata-section">
-                    <div className="detail-heading">
-                        <span />
-                        <span />
-                        <span />
-                    </div>
-                    <div className="detail-info-card">
-                        <div className="detail-skeleton-fields">
-                            {['66%', '84%', '52%', '73%', '45%', '64%', '55%', '76%'].map(width => (
-                                <span key={width} style={{ width }} />
-                            ))}
-                        </div>
-                        <div className="detail-skeleton-summary">
-                            <span />
-                            <span />
-                            <span />
-                            <span />
-                        </div>
-                    </div>
-                </div>
+            <div className="detail-empty-illustration" aria-hidden="true">
+                <span><UiIcon name="BookOpen" size={32} /></span>
             </div>
-            <p className="detail-selection-prompt" role="status">{props.t('folder.detail.select_item')}</p>
+            <div className="detail-selection-prompt" role="status">
+                <strong>{t('folder.detail.empty')}</strong>
+                <p>{t('folder.detail.select_item')}</p>
+            </div>
         </div>
+    );
+}
+
+const DetailPanel = React.memo((props) => {
+    const { position, selectedFile, selection, onSelectionActions, onClearSelection, t } = props;
+    const heading = selection ? 'workspace.allSelectedBooks'
+        : selectedFile?.isDirectory ? 'folder.detail.folder_heading' : 'folder.detail.heading';
+
+    return (
+        <>
+            {position === 'right' && (
+                <header className="detail-panel-heading">
+                    <h2>{t(heading)}</h2>
+                    {selectedFile && onSelectionActions && (
+                        <button type="button" onClick={onSelectionActions} aria-haspopup="menu"
+                            data-tooltip={t('workspace.folderCommands')} aria-label={t('workspace.folderCommands')}>
+                            <UiIcon name="Ellipsis" size={17} />
+                        </button>
+                    )}
+                    {selectedFile && onClearSelection && (
+                        <button type="button" onClick={onClearSelection}
+                            data-tooltip={t('workspace.clearChoices')} aria-label={t('workspace.clearChoices')}>
+                            <UiIcon name="X" size={16} />
+                        </button>
+                    )}
+                </header>
+            )}
+            {selectedFile ? <SelectedDetailPanel {...props} /> : <EmptyDetailPanel t={t} />}
+        </>
     );
 });
 

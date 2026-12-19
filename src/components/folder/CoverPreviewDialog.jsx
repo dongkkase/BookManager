@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { animate, motion, useMotionValue, useSpring } from 'motion/react';
-import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
 import { SmoothCoverImage } from '../SmoothCoverImage';
 import { paintAmbientCanvasFromSource } from '../../viewerAmbient';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
@@ -23,8 +23,16 @@ function coverOrigin(sourceElement, body) {
     return { x, y, scale };
 }
 
-export function CoverPreviewDialog({ src, filePath, sourceElement, previewKey, returnFocusElement, alt = '', t, onClose, onNavigate }) {
+export function CoverPreviewDialog({
+    src, filePath, sourceElement, previewKey, returnFocusElement, alt = '', author, fileName,
+    index = 0, count = 1, recommendation = false, t, onClose, onNavigate,
+}) {
     const reducedMotion = useReducedMotion();
+    const heading = t(recommendation ? 'reading_lists.dashboard_recommendation' : 'folder.detail.preview_title');
+    const filename = String(fileName || filePath || '').split(/[\\/]/).pop();
+    const title = alt || filename;
+    const canGoBack = count > 1 && (recommendation || index > 0);
+    const canGoForward = count > 1 && (recommendation || index < count - 1);
     const resourceKey = JSON.stringify([previewKey ?? null, filePath ?? '', src ?? '']);
     const dialogRef = useRef(null);
     const bodyRef = useRef(null);
@@ -78,6 +86,7 @@ export function CoverPreviewDialog({ src, filePath, sourceElement, previewKey, r
 
     const requestNavigate = direction => {
         if (closedRef.current || closingRef.current) return;
+        if (direction < 0 ? !canGoBack : !canGoForward) return;
         onNavigate?.(direction);
     };
 
@@ -130,6 +139,15 @@ export function CoverPreviewDialog({ src, filePath, sourceElement, previewKey, r
             if (focusTarget?.isConnected) focusTarget.focus?.();
         };
     }, []);
+
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog?.open || closing) return;
+        // 끝에 도달해 방향 버튼이 비활성화돼도 다음 키 입력을 대화상자에서 처리한다.
+        if (!dialog.contains(document.activeElement) || document.activeElement?.disabled) {
+            dialog.querySelector('.detail-cover-preview-close')?.focus({ preventScroll: true });
+        }
+    }, [index, count, closing]);
 
     useLayoutEffect(() => {
         if (reducedMotion || closing) {
@@ -218,7 +236,8 @@ export function CoverPreviewDialog({ src, filePath, sourceElement, previewKey, r
             data-folder-modal
             data-phase={phase}
             aria-modal="true"
-            aria-label={alt ? `${t('cover_preview')}: ${alt}` : t('cover_preview')}
+            aria-label={title ? `${heading} · ${title}` : heading}
+            style={{ '--cover-preview-ratio': aspectRatio }}
             onCancel={event => {
                 event.preventDefault();
                 requestClose();
@@ -239,28 +258,54 @@ export function CoverPreviewDialog({ src, filePath, sourceElement, previewKey, r
                 if (event.target === event.currentTarget) requestClose();
             }}
         >
-            <div ref={bodyRef} className="detail-cover-preview-body" style={{ '--cover-preview-ratio': aspectRatio }}
-                onPointerEnter={updateTilt} onPointerMove={updateTilt} onPointerLeave={resetTilt} onPointerCancel={resetTilt}>
-                <motion.button type="button" className="detail-cover-preview-close" aria-label={t('btn_close')}
-                    style={{ opacity: closeOpacity }} title={t('btn_close')} onClick={requestClose} autoFocus>
-                    <FaIcon name="xmark" size={18} />
-                </motion.button>
+            <motion.div className="detail-cover-preview-controls" style={{ opacity: closeOpacity }}>
+                <div className="detail-cover-preview-status">
+                    <span><UiIcon name={recommendation ? 'Sparkles' : 'BookOpen'} size={16} />{heading}</span>
+                    <span className="detail-cover-preview-count">
+                        {(index + 1).toLocaleString()} <i>/</i> {count.toLocaleString()}
+                    </span>
+                </div>
+                <button type="button" className="detail-cover-preview-close"
+                    aria-label={t('btn_close')} aria-keyshortcuts="Escape"
+                    data-tooltip={`${t('btn_close')} (Esc)`} onClick={requestClose} autoFocus>
+                    <UiIcon name="X" size={22} />
+                </button>
                 {onNavigate && (
                     <>
-                        <motion.button type="button" className="detail-cover-preview-nav detail-cover-preview-prev"
+                        <button type="button" className="detail-cover-preview-nav detail-cover-preview-prev"
                             aria-label={t('folder.detail.preview_previous')} aria-keyshortcuts="ArrowLeft ArrowUp"
-                            data-tooltip={t('folder.detail.preview_previous_hint')} disabled={closing}
-                            style={{ opacity: closeOpacity }} onClick={() => requestNavigate(-1)}>
-                            <FaIcon name="chevronLeft" size={20} />
-                        </motion.button>
-                        <motion.button type="button" className="detail-cover-preview-nav detail-cover-preview-next"
+                            data-tooltip={t('folder.detail.preview_previous_hint')} disabled={closing || !canGoBack}
+                            onClick={() => requestNavigate(-1)}>
+                            <UiIcon name="ChevronLeft" size={27} />
+                        </button>
+                        <button type="button" className="detail-cover-preview-nav detail-cover-preview-next"
                             aria-label={t('folder.detail.preview_next')} aria-keyshortcuts="ArrowRight ArrowDown"
-                            data-tooltip={t('folder.detail.preview_next_hint')} disabled={closing}
-                            style={{ opacity: closeOpacity }} onClick={() => requestNavigate(1)}>
-                            <FaIcon name="chevronRight" size={20} />
-                        </motion.button>
+                            data-tooltip={t('folder.detail.preview_next_hint')} disabled={closing || !canGoForward}
+                            onClick={() => requestNavigate(1)}>
+                            <UiIcon name="ChevronRight" size={27} />
+                        </button>
                     </>
                 )}
+                <div className="detail-cover-preview-caption" aria-live="polite" aria-atomic="true">
+                    <strong title={title}>{title}</strong>
+                    {author && <span className="detail-cover-preview-author" title={author}>{author}</span>}
+                    {filename && filename !== title && (
+                        <span className="detail-cover-preview-filename" title={filename}>{filename}</span>
+                    )}
+                </div>
+                <div className="detail-cover-preview-keys" aria-hidden="true">
+                    {onNavigate && count > 1 && (
+                        <span>
+                            <kbd><UiIcon name="ArrowLeft" size={13} /></kbd>
+                            <kbd><UiIcon name="ArrowRight" size={13} /></kbd>
+                            {t('folder.detail.preview_move')}
+                        </span>
+                    )}
+                    <span><kbd>Esc</kbd>{t('btn_close')}</span>
+                </div>
+            </motion.div>
+            <div ref={bodyRef} className="detail-cover-preview-body"
+                onPointerEnter={updateTilt} onPointerMove={updateTilt} onPointerLeave={resetTilt} onPointerCancel={resetTilt}>
                 {imageError ? <p role="status">{t('no_image')}</p> : (
                     <motion.div className="detail-cover-preview-transition" style={{ x: previewX, y: previewY, scale: previewScale }}>
                         <motion.div className="detail-cover-preview-tilt"

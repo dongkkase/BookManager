@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 
-test('상세 더보기와 리스트·탐색기 폴더 메뉴는 각 대상만 표지 도구로 전달한다', async t => {
+test('단일 상세와 다중 선택 요약을 분리하고 목록과 탐색기 작업은 각각 선택한 대상에 적용한다', async t => {
     if (process.env.BOOKMANAGER_RENDERER_TESTS !== '1' || (process.platform === 'linux' && !process.env.DISPLAY)) {
         t.skip('Set BOOKMANAGER_RENDERER_TESTS=1 with a display to run the isolated Electron renderer.');
         return;
@@ -25,6 +25,8 @@ import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(project
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+document.documentElement.dataset.appMode = 'light';
 const t = (key, values) => translate(key, 'ko', values);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -51,6 +53,7 @@ const progressRequests = [];
 const ratingRequests = [];
 const navigations = [];
 const viewerPaths = [];
+const folderDetails = [];
 window.addEventListener('bookmanager:navigate', event => navigations.push(event.detail));
 window.electronAPI = {
     getRoots: async () => ['/fixture'], getSpecialPaths: async () => ({}), getLibraryScanStates: async () => ({}),
@@ -58,6 +61,10 @@ window.electronAPI = {
     stat: async filePath => ({ isDirectory: filePath === '/fixture' || folders.some(file => file.path === filePath), isFile: files.some(file => file.path === filePath && !file.isDirectory) }),
     readDir: async () => files.map(file => ({ ...file, isFile: !file.isDirectory })), scanFolder: async () => files,
     getFilePreview: async () => ({ success: false }),
+    getFolderDetails: async path => {
+        folderDetails.push(path);
+        return { success: true, details: { fileCount: 51, folderCount: 2, pageCount: 811 } };
+    },
     openInternalViewer: async filePath => { viewerPaths.push(filePath); return { success: true }; },
     readingLists: async request => {
         listRequests.push(request);
@@ -115,12 +122,27 @@ async function action(key) {
     await until(() => !isMenuOpen(), 'Detail action did not close its menu');
     await frame();
 }
+const batch = () => document.querySelector('#folder-detail-panel .browse-batch');
+function checkBatch(count, text, actions) {
+    const summary = batch()?.querySelector('.browse-batch-summary');
+    check(summary?.querySelector('strong').textContent === t('workspace.chosenCount', [count]), 'Batch count does not match selected rows');
+    check(summary.textContent.includes(text), 'Unexpected group breakdown: ' + summary.textContent);
+    check(!document.querySelector('#folder-detail-panel :is(.detail-panel-layer, .detail-panel-footer, .detail-more-button, .detail-open-button, .metadata-grid)'),
+        'A batch must never show details or commands for the last selected item');
+    check(batch().querySelectorAll('[data-batch]').length === actions, 'Incorrect batch commands for ' + text);
+    check(!batch().querySelector('.browse-batch-items, .browse-batch-item, button:not([data-batch], .detail-cover-preview-button)'),
+        'Batch details must not repeat the selected list or include per-item removal buttons');
+    check(batch().querySelectorAll('.browse-batch-cover').length === Math.min(4, count), 'The cover stack must stay bounded');
+}
+function toggleRow(file) {
+    const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+    row(file).dispatchEvent(new MouseEvent('click', { bubbles: true, ...modifier }));
+}
 async function selectCurrentWithAnotherBook() {
     row(first).click();
     await until(() => activePanel()?.textContent.includes(first.title) && selectedPaths().includes(first.path), 'First book selection did not settle');
-    const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
-    row(current).dispatchEvent(new MouseEvent('click', { bubbles: true, ...modifier }));
-    await until(() => activePanel()?.textContent.includes(current.title) && more(), 'Current book details did not load');
+    toggleRow(current);
+    await until(batch, 'Selecting another book did not replace the single detail');
     await until(() => selectedPaths().length === 2, 'Fixture must retain two selected books: ' + JSON.stringify(selectedPaths()));
 }
 function verifyMenuLayout(position) {
@@ -141,7 +163,9 @@ window.runFolderDetailActionTests = async () => {
     await until(() => row(current)?.textContent.includes(current.title) && row(unsupported) && document.querySelector('.view-container')?.getAttribute('aria-busy') === 'false', 'Fixture files did not load');
     await frame();
     await frame();
-    await selectCurrentWithAnotherBook();
+    row(current).click();
+    await until(() => activePanel()?.textContent.includes(current.title) && more() && onlyCurrent(selectedPaths()), 'Current book details did not load');
+    check(!batch(), 'One book should not show batch commands');
     const initialSelection = JSON.stringify(selectedPaths());
     await document.fonts.ready;
     await openMenu();
@@ -186,8 +210,33 @@ window.runFolderDetailActionTests = async () => {
     check(navigations.at(-1)?.tabId === 'tools' && navigations.at(-1)?.toolId === 'cover-editor' && onlyCurrent(navigations.at(-1).paths), 'Cover editor must target only the current detail book');
     check(JSON.stringify(selectedPaths()) === initialSelection, 'Detail actions changed the list selection');
     check(listRequests.filter(request => ['membership', 'add', 'remove'].includes(request.operation)).every(request => onlyCurrent(request.paths)), 'Membership queries or changes included other selected files');
+    await selectCurrentWithAnotherBook();
+    const groupSelection = JSON.stringify(selectedPaths());
+    checkBatch(2, '파일 2개 · 4.0 KB', 6);
+    clickVisible(batch().querySelector('[data-batch="send-file-metadata"]'));
+    await until(() => navigations.at(-1)?.tabId === 'metadata', 'Batch metadata command failed');
+    check(JSON.stringify([...navigations.at(-1).paths].sort()) === groupSelection, 'Bottom command lost one selected book');
     document.querySelector('.folder-detail-position-button[data-position="right"]').click();
     await until(() => document.querySelector('.folder-content-area.is-detail-right'), 'Right detail layout did not activate');
+    await until(() => batch()?.closest('.is-right'), 'The selection summary did not move to the right');
+    checkBatch(2, '파일 2개 · 4.0 KB', 6);
+    check([...batch().querySelectorAll('kbd')].map(node => node.textContent).join(' ') === 'F1 F2 F3', 'Missing batch shortcuts');
+    const batchMetadata = () => [...document.querySelectorAll('.folder-context-menu .folder-context-menu-label')]
+        .find(label => label.textContent.trim() === t('action_meta_edit') && !label.closest('[inert]'))?.closest('button');
+    clickVisible(document.querySelector('.right-toolbar .browse-actions'));
+    await until(batchMetadata, 'File actions in the toolbar closed before the user could choose a command');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    await until(() => !batchMetadata(), 'Escape did not close the selection menu');
+    check(JSON.stringify(selectedPaths()) === groupSelection, 'Dismissing file actions cleared the selection');
+    clickVisible(document.querySelector('.detail-panel-heading button[aria-haspopup="menu"]'));
+    await until(batchMetadata, 'File actions in the heading did not stay open');
+    clickVisible(batchMetadata());
+    await until(() => navigations.at(-1)?.tabId === 'metadata', 'Selection menu did not navigate to metadata');
+    check(JSON.stringify([...navigations.at(-1).paths].sort()) === groupSelection, 'The heading must pass all selected books to metadata');
+    check(JSON.stringify(selectedPaths()) === groupSelection, 'The heading action lost the list selection');
+    toggleRow(first);
+    await until(() => !batch() && more() && onlyCurrent(selectedPaths()), 'Deselecting a row did not restore the remaining single book');
+    check(activePanel().textContent.includes(current.title) && row(first), 'Deselecting a book removed a row or restored the wrong details');
     await openMenu();
     verifyMenuLayout('right');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
@@ -202,10 +251,15 @@ window.runFolderDetailActionTests = async () => {
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
     await until(() => !isMenuOpen(), 'Unsupported detail menu did not close');
     row(folders[0]).click();
-    await until(() => selectedPaths().includes(folders[0].path), 'First folder was not selected');
-    const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
-    row(folders[1]).dispatchEvent(new MouseEvent('click', { bubbles: true, ...modifier }));
-    await until(() => selectedPaths().length === 2, 'Both folders must be selected');
+    await until(() => folderDetails.includes(folders[0].path) && activePanel()?.textContent.includes('811'), 'Single folder did not load its own details');
+    check(!batch() && !more(), 'Folder should not show a book menu or group summary');
+    toggleRow(folders[1]);
+    await until(() => batch() && selectedPaths().length === 2, 'Both folders must be selected');
+    checkBatch(2, '폴더 2개', 4);
+    check(!batch().querySelector('.browse-batch-summary').textContent.includes('KB'), 'Folders must not be counted as direct file bytes');
+    check(!batch().querySelector('[data-batch="move-library"], [data-batch="multi-rename"]'), 'Unsupported folder actions must be absent');
+    await new Promise(resolve => setTimeout(resolve, 180));
+    check(!folderDetails.includes(folders[1].path), 'A batch should skip single-folder detail requests');
     row(folders[0]).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 250, clientY: 200 }));
     const toolsMenu = () => [...document.querySelectorAll('.folder-context-submenu-trigger')]
         .find(button => button.textContent.trim() === t('tools.context_menu') && !button.closest('[inert]'));
@@ -232,6 +286,19 @@ window.runFolderDetailActionTests = async () => {
     await until(() => navigations.length === navigationCount + 1, 'Explorer cover navigation did not run');
     check(navigations.at(-1).toolId === 'cover-editor' && navigations.at(-1).source === 'folder' && navigations.at(-1).mode === 'append', 'Explorer cover request lost its tool or add mode');
     check(JSON.stringify(navigations.at(-1).paths) === JSON.stringify([folders[1].path]), 'Explorer action must target only the right-clicked folder despite the list selection');
+    for (const book of [current, first, unsupported]) {
+        toggleRow(book);
+        await until(() => selectedPaths().includes(book.path), 'Could not extend mixed selection');
+    }
+    checkBatch(5, '폴더 2개 · 파일 3개 · 6.0 KB', 4);
+    for (const file of [folders[0], current, first, unsupported]) {
+        toggleRow(file);
+        await until(() => !selectedPaths().includes(file.path), 'Toggling a row did not update the list selection');
+    }
+    await until(() => !batch() && folderDetails.includes(folders[1].path) && activePanel()?.textContent.includes(folders[1].name),
+        'Deselecting the active book did not restore the one remaining folder');
+    clickVisible(document.querySelector('.detail-panel-heading button:last-child'));
+    await until(() => document.querySelector('.folder-detail-panel.empty') && !selectedPaths().length, 'Clearing the last selection did not show the empty panel');
     root.unmount();
     return { layouts: ['bottom', 'right'], actions: 8, progressChanges: progressRequests.length, ratingSaves: ratingRequests.length, folderTargets: folders.length };
 };

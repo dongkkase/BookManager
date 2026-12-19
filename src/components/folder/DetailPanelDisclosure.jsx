@@ -4,7 +4,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 const DURATION = 0.22;
 
-export function DetailPanelDisclosure({ open, position, size, onSettled, children }) {
+export function DetailPanelDisclosure({ open, position, size, onSettled, label, children }) {
     const reducedMotion = useReducedMotion();
     const [present, setPresent] = useState(open);
     const previousRef = useRef(null);
@@ -66,6 +66,8 @@ export function DetailPanelDisclosure({ open, position, size, onSettled, childre
     return (
         <motion.div
             id="folder-detail-panel"
+            role="region"
+            aria-label={label}
             className={`detail-panel-wrap${isRight ? ' is-right' : ''}`}
             hidden={!visible}
             aria-hidden={!open}

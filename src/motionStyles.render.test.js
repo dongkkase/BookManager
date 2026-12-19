@@ -49,7 +49,6 @@ document.body.innerHTML = \`
     <div id="scan" class="app-library-scan-card">Scanning</div>
     <div id="drop" class="app-file-drop-hover">Drop files</div>
     <div id="metadata" class="meta-api-dialog-backdrop"></div>
-    <div class="folder-detail-bg"></div>
     <div class="app-lock-thumbnail-rail"></div>
     <div class="search-placeholder-viewport is-overflowing"><span class="search-placeholder-text">Search</span></div>
     <div class="readive-dialog"><span class="readive-spinner"></span></div>

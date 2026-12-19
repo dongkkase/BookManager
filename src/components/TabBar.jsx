@@ -40,12 +40,17 @@ export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = fal
     }, [activeTab, epubActive]);
 
     const handleDragOver = (event, tabId) => {
-        if (disabled || !canAcceptTabDrop(tabId) || !isFilePathDrag(event.dataTransfer)) {
+        if (!isFilePathDrag(event.dataTransfer)) {
             clearDragHover();
             return;
         }
         event.preventDefault();
         event.stopPropagation();
+        if (!canAcceptTabDrop(tabId, disabled, event.dataTransfer)) {
+            event.dataTransfer.dropEffect = 'none';
+            clearDragHover();
+            return;
+        }
         event.dataTransfer.dropEffect = 'copy';
         if (currentHover.current === tabId) return;
         clearDragHover();
@@ -62,7 +67,7 @@ export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = fal
         event.preventDefault();
         event.stopPropagation();
         clearDragHover();
-        if (!disabled && canAcceptTabDrop(tabId)) onTabDrop?.(tabId, event.dataTransfer);
+        if (canAcceptTabDrop(tabId, disabled, event.dataTransfer)) onTabDrop?.(tabId, event.dataTransfer);
     };
 
     return (

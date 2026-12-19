@@ -7,6 +7,7 @@ import {
 } from '../../detailPanelState';
 import {
     DetailCoverFrame,
+    DetailHeading,
     DetailFieldGroup,
     DuplicateDetails,
     DetailLine,
@@ -76,13 +77,12 @@ const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRati
 
     return (
         <div className="folder-detail-panel pdf-detail-panel">
-            {coverAvailable && <div className="folder-detail-bg" style={{ backgroundImage: `url(${selectedFile.cover})` }} />}
-            <div className="folder-detail-overlay" />
             <div className="folder-detail-scroll" ref={scrollRef}>
                 <div className="folder-detail-content" ref={contentRef}>
                     <div className="detail-cover-section">
                         <div className="detail-cover-stack">
-                            <DetailCoverFrame selectedFile={selectedFile} coverSrc={coverAvailable ? selectedFile.cover : ''} isActive={isActive} t={t}>
+                            <DetailCoverFrame selectedFile={selectedFile} coverAlt={title} coverAuthor={author}
+                                coverSrc={coverAvailable ? selectedFile.cover : ''} isActive={isActive} t={t}>
                                 {coverAvailable ? (
                                     <SmoothCoverImage
                                         src={selectedFile.cover}
@@ -104,13 +104,8 @@ const PdfDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRati
                     </div>
 
                     <div className="detail-metadata-section">
-                        <div className="detail-heading">
-                            <div className="detail-series">{author || '-'}</div>
-                            <div className="detail-title">{title || '-'}</div>
-                            <div className="detail-tags" aria-label={keywordLabel} title={keywordLabel}>
-                                {keywords.length > 0 ? keywords.map(keyword => <span key={keyword}>{keyword}</span>) : <span>-</span>}
-                            </div>
-                        </div>
+                        <DetailHeading file={selectedFile} title={title} author={author}
+                            tags={keywords} tagLabel={keywordLabel} />
 
                         <div className="detail-info-card">
                             <DetailFieldGroup fields={pdfFields} onEditRating={onEditRating} t={t} />

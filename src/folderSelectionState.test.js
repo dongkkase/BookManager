@@ -125,6 +125,7 @@ test('전체 선택은 경로 맵 없이 같은 순서로 파일 작업과 용�
     assert.equal(result.selectedEntryObjects.at(-1), files.at(-1));
     assert.equal(result.hasSelectedDirectories, false);
     assert.equal(result.selectedFilesTotalBytes, files.length * (files.length + 1) / 2);
+    assert.equal(result.selectedFileBytes, result.selectedFilesTotalBytes);
 });
 
 test('재정렬·폴더·컬렉션·사라진 경로가 섞여도 유효한 선택 순서와 대상을 구분한다', () => {
@@ -135,6 +136,8 @@ test('재정렬·폴더·컬렉션·사라진 경로가 섞여도 유효한 선�
     const result = summarize(['c', 'gone', 'b', 'gone2', 'a']);
     assert.deepEqual(result.remaining, ['c', 'b', 'a']);
     assert.equal(result.selectedFilesTotalBytes, 8);
+    assert.equal(result.selectedFileBytes, 3);
+    assert.equal(summarize(['b']).selectedFileBytes, 0);
     assert.equal(result.hasSelectedDirectories, true);
     assert.deepEqual(result.selectedFileObjects, [files[0]]);
     assert.deepEqual(result.selectedEntryObjects, [files[1], files[0]]);

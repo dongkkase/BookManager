@@ -26,6 +26,8 @@ import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(project
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+document.documentElement.dataset.appMode = 'light';
 const t = (key, values) => translate(key, 'ko', values);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -84,7 +86,7 @@ function originalVisible(entry) {
 }
 const list = () => document.querySelector('.view-container');
 const layer = () => document.querySelector('#folder-detail-panel .detail-panel-layer:not(.is-outgoing)');
-const trigger = () => layer()?.querySelector('.detail-cover-preview-button');
+const trigger = () => (layer() || document.querySelector('.browse-batch'))?.querySelector('.detail-cover-preview-button');
 const activePath = () => list()?.querySelector('.active-selection')?.dataset.filePath;
 const itemFor = filePath => [...list().querySelectorAll('[data-file-path]')].find(item => item.dataset.filePath === filePath);
 async function nativeInput(request) {
@@ -141,6 +143,21 @@ async function expectSelection(index, originalDialog, label) {
         label + ': navigating must preserve one open dialog node');
     check(originalDialog.matches(':modal') && originalDialog.contains(document.activeElement), label + ': navigation lost modal focus');
     check(originalDialog.getAttribute('aria-label').includes(title), label + ': accessible cover label did not update');
+    const count = originalDialog.querySelector('.detail-cover-preview-count');
+    check(count?.textContent.replace(/\\s/g, '') === (index + 1) + '/' + entries.length, label + ': incorrect position in list');
+    check(originalDialog.querySelector('.detail-cover-preview-status')?.textContent.includes('표지 확대'), label + ': missing preview label');
+    check(originalDialog.querySelector('.detail-cover-preview-prev')?.disabled === (index === 0)
+        && originalDialog.querySelector('.detail-cover-preview-next')?.disabled === (index === entries.length - 1),
+        label + ': incorrect previous / next availability');
+    const caption = originalDialog.querySelector('.detail-cover-preview-caption');
+    check(caption.querySelector('strong')?.textContent === title, label + ': wrong poster title');
+    check(caption.querySelector('.detail-cover-preview-filename')?.textContent === (entry.isDirectory ? 'cover.epub' : entry.name),
+        label + ': wrong filename or a full directory path was exposed');
+    check(entry.isDirectory || caption.querySelector('.detail-cover-preview-author')?.textContent === entry.author,
+        label + ': wrong author for cover');
+    const keys = originalDialog.querySelector('.detail-cover-preview-keys');
+    check(keys?.querySelectorAll('kbd').length === 3 && keys.textContent.includes('이동') && keys.textContent.includes('Esc닫기'),
+        label + ': missing keyboard hints');
     if (entry.color) {
         await until(() => image()?.complete && image().naturalWidth > 0 && image().alt === title, label + ': next cover did not load');
         check(!dialog().querySelector('[role="status"]'), label + ': previous empty-image state did not reset');
@@ -163,8 +180,27 @@ async function verifyNavigationButtons(current, preference) {
     const previous = current.querySelector('.detail-cover-preview-prev');
     const next = current.querySelector('.detail-cover-preview-next');
     check(previous && next && current.querySelectorAll('.detail-cover-preview-nav').length === 2, 'Preview needs previous and next arrow buttons');
+    check(previous.querySelector('.ui-icon') && next.querySelector('.ui-icon'), 'Navigation needs the outline chevrons');
+    check(getComputedStyle(previous).borderRadius === '50%', 'The chosen poster uses circular controls');
     const assertBounds = () => {
-        const body = current.querySelector('.detail-cover-preview-body').getBoundingClientRect();
+        const boundsOf = part => current.querySelector('.detail-cover-preview-' + part).getBoundingClientRect();
+        const body = boundsOf('body');
+        const close = boundsOf('close');
+        const status = boundsOf('status');
+        const caption = boundsOf('caption');
+        const keys = boundsOf('keys');
+        check(status.left > 0 && status.right < close.left && close.right < innerWidth && close.top > 0,
+            'The counter and close control must stay on opposite sides of the canvas');
+        check(caption.top > body.bottom && caption.left >= 0 && caption.right <= innerWidth
+            && Math.abs((caption.left + caption.right - innerWidth) / 2) <= 1, 'Poster caption must be centered below the artwork');
+        check(keys.width > 0 && keys.right < innerWidth && keys.bottom < innerHeight && keys.top > body.bottom
+            && (keys.left > caption.right || keys.top > caption.bottom), 'Keyboard hints must fit without covering the caption');
+        if (innerWidth > 900) {
+            check(close.width === 42 && close.top === 24 && close.right === innerWidth - 32,
+                'Desktop close button must be aligned to the viewport');
+            check(previous.getBoundingClientRect().width === 54 && next.getBoundingClientRect().width === 54,
+                'Desktop navigation buttons must be 54 pixels wide');
+        }
         for (const [button, side] of [[previous, 'previous'], [next, 'next']]) {
             const bounds = button.getBoundingClientRect();
             check(bounds.width >= 40 && bounds.height >= 40 && bounds.left >= 0 && bounds.right <= innerWidth
@@ -250,6 +286,14 @@ async function verify(preference, mode) {
     pending.splice(0).forEach(resolve => resolve());
     await frames();
     check(!dialog() && activePath() === entries[3].path, 'Late original response reopened or changed the closed preview');
+    const modifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+    itemFor(entries[1].path).dispatchEvent(new MouseEvent('click', { bubbles: true, ...modifier }));
+    await until(() => trigger() && document.querySelector('.browse-selection'), 'A second selection must offer an active cover');
+    check(!layer(), 'A group preview must not need a single detail layer');
+    const fromBatch = await open();
+    check(fromBatch.getAttribute('aria-label').includes(entries[1].title), 'The front cover must represent the active item');
+    await move('Left', 0, fromBatch, preference + ' multi-selection to single selection');
+    await close(true);
     return { preference, mode, originalRequests: requests.length };
 }
 window.runCoverPreviewNavigationTests = async () => {

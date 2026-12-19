@@ -594,8 +594,13 @@ test('상세보기 패널 접기 상태는 선택 항목과 독립적으로 유�
     ]);
     assert.match(
         sources.folder,
-        /folder-detail-resizer-row[\s\S]*folder-resizer-horizontal[\s\S]*folder-detail-panel-toggle/,
-        '상세보기 토글은 수평 리사이저 중앙 영역에 배치되어야 합니다.',
+        /folder-view-tools[\s\S]*folder-detail-panel-toggle[\s\S]*browse-actions/,
+        '상세보기 토글은 보기 방식과 파일 작업 사이에 배치되어야 합니다.',
+    );
+    assert.match(
+        sources.folder,
+        /folder-detail-resizer-row[\s\S]*folder-resizer-horizontal[\s\S]*?\/>\s*<button type="button" className="folder-detail-edge-toggle"/,
+        '선택 여부에 관계없이 경계선에서 상세 패널을 접거나 펼칠 수 있어야 합니다.',
     );
     assertInventory('folderCss', [
         ['상세보기 리사이저 바 스타일', '.folder-detail-resizer-row'],

@@ -72,6 +72,7 @@ export function summarizeFolderSelection(files, paths, pathSet, lookup) {
         files.every((file, index) => file?.path && file.path === paths[index]);
     const entries = [];
     let selectedFilesTotalBytes = 0;
+    let selectedFileBytes = 0;
     let hasSelectedDirectories = false;
     let remaining = null;
     for (let i = 0; i < paths.length; i++) {
@@ -81,14 +82,17 @@ export function summarizeFolderSelection(files, paths, pathSet, lookup) {
             continue;
         }
         remaining?.push(paths[i]);
-        selectedFilesTotalBytes += Number(file.size) || 0;
+        const size = Number(file.size) || 0;
+        selectedFilesTotalBytes += size;
         if (file.collectionId) continue;
         entries.push(file);
         if (file.isDirectory) hasSelectedDirectories = true;
+        else selectedFileBytes += size;
     }
     return {
         remaining,
         selectedFilesTotalBytes,
+        selectedFileBytes,
         hasSelectedDirectories,
         selectedEntryObjects: entries,
         selectedFileObjects: hasSelectedDirectories ? entries.filter(file => !file.isDirectory) : entries,

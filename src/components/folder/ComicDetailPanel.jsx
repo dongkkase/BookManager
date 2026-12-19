@@ -8,6 +8,7 @@ import {
 } from '../../detailPanelState';
 import {
     DetailCoverFrame,
+    DetailHeading,
     DetailFieldGroup,
     DuplicateDetails,
     DetailLine,
@@ -60,13 +61,12 @@ const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRa
     ];
     return (
         <div className="folder-detail-panel">
-            {coverAvailable && <div className="folder-detail-bg" style={{ backgroundImage: `url(${selectedFile.cover})` }} />}
-            <div className="folder-detail-overlay" />
             <div className="folder-detail-scroll" ref={scrollRef}>
                 <div className="folder-detail-content" ref={contentRef}>
                     <div className="detail-cover-section">
                         <div className="detail-cover-stack">
-                            <DetailCoverFrame selectedFile={selectedFile} coverSrc={coverAvailable ? selectedFile.cover : ''} isActive={isActive} t={t}>
+                            <DetailCoverFrame selectedFile={selectedFile} coverAlt={selectedFile.title} coverAuthor={selectedFile.writer || selectedFile.author || creators}
+                                coverSrc={coverAvailable ? selectedFile.cover : ''} isActive={isActive} t={t}>
                                 {coverAvailable ? (
                                     <SmoothCoverImage
                                         src={selectedFile.cover}
@@ -88,13 +88,8 @@ const ComicDetailPanel = ({ selectedFile = null, onContentHeightChange, onEditRa
                     </div>
 
                     <div className="detail-metadata-section">
-                        <div className="detail-heading">
-                            <div className="detail-series">{selectedFile.series || t('info_no_series')}</div>
-                            <div className="detail-title">{selectedFile.title || selectedFile.name || '-'}</div>
-                            <div className="detail-tags">
-                                {tags.length > 0 ? tags.map(tag => <span key={tag}>{tag}</span>) : <span>-</span>}
-                            </div>
-                        </div>
+                        <DetailHeading file={selectedFile} title={selectedFile.title || selectedFile.name} series={selectedFile.series}
+                            author={selectedFile.writer || selectedFile.author || creators} tags={tags} />
 
                         <div className="detail-info-card">
                             <DetailFieldGroup fields={leftFields} onEditRating={onEditRating} t={t} />

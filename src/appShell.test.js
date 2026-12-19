@@ -3,6 +3,7 @@ import test from 'node:test';
 import { translate } from './utils/i18n.js';
 import {
     APP_NAME,
+    BOOKMANAGER_PATHS_MIME,
     DISCORD_URL,
     ISSUE_URL,
     MANUAL_URL,
@@ -40,6 +41,23 @@ test('탭 드롭은 파일 작업 탭과 파일 도구에서만 허용한다', (
     assert.equal(canAcceptTabDrop('sharing'), false);
     assert.equal(canAcceptTabDrop('releases'), false);
     assert.equal(canAcceptTabDrop('tools', true), false);
+});
+
+test('목록에서 시작한 드래그는 작업 대상에서만 받고 폴더 화면과 탭에는 외부 파일만 받는다', () => {
+    const external = { types: ['Files'] };
+    const internal = { types: [BOOKMANAGER_PATHS_MIME, 'text/plain'] };
+    const combined = { types: [BOOKMANAGER_PATHS_MIME, 'Files'] };
+    for (const accepts of [canAcceptGlobalDrop, canAcceptTabDrop]) {
+        assert.equal(accepts('folder', false, external), true);
+        assert.equal(accepts('folder', false, internal), false);
+        assert.equal(accepts('folder', false, combined), false);
+        assert.equal(accepts('folder', true, external), false);
+        for (const tab of ['organizer', 'renamer', 'metadata']) {
+            assert.equal(accepts(tab, false, internal), true);
+            assert.equal(accepts(tab, true, internal), false);
+        }
+    }
+    assert.equal(canAcceptTabDrop('tools', false, internal), true);
 });
 
 test('외부 파일과 폴더 탭 내부 드래그 경로를 함께 정규화한다', () => {

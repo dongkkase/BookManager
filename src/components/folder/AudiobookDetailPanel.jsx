@@ -7,6 +7,7 @@ import {
 } from '../../detailPanelState';
 import {
     DetailCoverFrame,
+    DetailHeading,
     DetailFieldGroup,
     DuplicateDetails,
     DetailLine,
@@ -133,13 +134,12 @@ const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEd
 
     return (
         <div className="folder-detail-panel audiobook-detail-panel">
-            {coverAvailable && <div className="folder-detail-bg" style={{ backgroundImage: `url(${cover})` }} />}
-            <div className="folder-detail-overlay" />
             <div className="folder-detail-scroll" ref={scrollRef}>
                 <div className="folder-detail-content" ref={contentRef}>
                     <div className="detail-cover-section">
                         <div className="detail-cover-stack">
-                            <DetailCoverFrame selectedFile={selectedFile} coverSrc={coverAvailable ? cover : ''} isActive={isActive} t={t}>
+                            <DetailCoverFrame selectedFile={selectedFile} coverAlt={title} coverAuthor={artist}
+                                coverSrc={coverAvailable ? cover : ''} isActive={isActive} t={t}>
                                 {coverAvailable ? (
                                     <SmoothCoverImage
                                         src={cover}
@@ -161,14 +161,8 @@ const AudiobookDetailPanel = ({ selectedFile = null, onContentHeightChange, onEd
                     </div>
 
                     <div className="detail-metadata-section">
-                        <div className="detail-heading">
-                            <div className="detail-series">{series || album || t('info_no_series')}</div>
-                            <div className="detail-title">{title || '-'}</div>
-                            <div className="detail-audiobook-artist">{artist || '-'}</div>
-                            <div className="detail-tags" aria-label={tagLabel} title={tagLabel}>
-                                {tags.length > 0 ? tags.map(tag => <span key={tag}>{tag}</span>) : <span>-</span>}
-                            </div>
-                        </div>
+                        <DetailHeading file={selectedFile} title={title} series={series || album}
+                            author={artist} tags={tags} tagLabel={tagLabel} />
 
                         <div className="detail-info-card">
                             <DetailFieldGroup fields={audiobookFields} onEditRating={onEditRating} t={t} />

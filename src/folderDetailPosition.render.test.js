@@ -25,6 +25,8 @@ import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(project
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+document.documentElement.dataset.appMode = 'light';
 const t = (key, values) => translate(key, 'ko', values);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -84,7 +86,7 @@ async function mount(config) {
         && list()?.getAttribute('aria-busy') === 'false', 'The folder book metadata did not load');
     await frame();
     await frame();
-    check(panel()?.querySelector('.detail-selection-prompt')?.textContent === '폴더나 책을 선택해 주세요.', 'Missing initial selection prompt');
+    check(panel()?.querySelector('.detail-selection-prompt strong')?.textContent === '선택한 항목이 없습니다', 'Missing initial selection prompt');
     document.querySelector('tr[data-file-path="' + book.path + '"]').click();
     await until(() => panel()?.textContent.includes(book.title), 'Selecting the actual book did not show its details');
     await until(() => panel()?.querySelector('.detail-cover-progress'), 'Reading progress did not load onto the cover');
@@ -100,7 +102,8 @@ async function mount(config) {
 }
 async function setPosition(position) {
     clickVisibleButton(positionButton(position));
-    await until(() => positionButton(position)?.getAttribute('aria-pressed') === 'true', position + ': position button did not activate');
+    await until(() => positionButton(position === 'right' ? 'bottom' : 'right')
+        && panel().classList.contains('is-right') === (position === 'right'), position + ': position button did not switch sides');
     await frame();
 }
 async function resizeWindow(width, height) {
@@ -157,7 +160,7 @@ async function verifyCoverPreview() {
     const backdropStyle = getComputedStyle(dialog, '::backdrop');
     check((backdropStyle.backdropFilter || backdropStyle.webkitBackdropFilter).includes('blur(10px)'), 'The cover preview backdrop must blur the underlying screen');
     const dialogStyle = getComputedStyle(dialog);
-    check(!dialog.querySelector('header, h2') && dialogStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && dialogStyle.borderTopWidth === '0px' && dialogStyle.boxShadow === 'none', 'The cover preview must show only the image and close control without a modal box or header');
+    check(!dialog.querySelector('header, h2') && dialogStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && dialogStyle.borderTopWidth === '0px' && dialogStyle.boxShadow === 'none', 'Poster controls must float over a transparent canvas without a modal box');
     await until(() => {
         const image = dialog.querySelector('.detail-cover-preview-image');
         return image?.complete && image.naturalWidth === 900;
@@ -183,7 +186,13 @@ async function verifyCoverPreview() {
     check(imageBounds.left >= 0 && imageBounds.top >= 0 && imageBounds.right <= innerWidth && imageBounds.bottom <= innerHeight, 'The enlarged cover must stay inside the viewport');
     check(getComputedStyle(image).objectFit === 'contain', 'The preview must preserve the complete cover image');
     const closeBounds = rect(dialog.querySelector('.detail-cover-preview-close'));
-    check(near(closeBounds.top, imageBounds.top) && near(closeBounds.left, imageBounds.right + 12) && closeBounds.right <= innerWidth && closeBounds.top >= 0 && closeBounds.bottom <= innerHeight, 'The close control must stay 12 pixels outside the cover top-right and inside the viewport');
+    check(near(closeBounds.top, 24) && near(closeBounds.right, innerWidth - 32)
+        && near(closeBounds.width, 42) && near(closeBounds.height, 42), 'The poster close control must stay in the top right of the viewport');
+    const caption = dialog.querySelector('.detail-cover-preview-caption');
+    check(caption.querySelector('strong')?.textContent === book.title && caption.textContent.includes(book.author)
+        && caption.textContent.includes(book.name), 'Long title, author or filename missing from the enlarged cover');
+    check(rect(caption).top > imageBounds.bottom && rect(caption).right < rect(dialog.querySelector('.detail-cover-preview-keys')).left,
+        'Caption must fit between the cover and the shortcut hints');
     image.click();
     await frame();
     check(currentDialog()?.open, 'Clicking the enlarged image must keep its preview open');
@@ -210,62 +219,80 @@ async function verifyCoverPreview() {
         await waitClosed();
     }
 }
+function verifyEdgeToggle(position, label) {
+    const boundary = document.querySelector('.folder-detail-resizer-row');
+    const edge = boundary.querySelector('.folder-detail-edge-toggle');
+    check(edge && edge.getAttribute('aria-expanded') === toggle().getAttribute('aria-expanded'), label + ': edge and toolbar state differ');
+    check(edge.getAttribute('aria-controls') === panel().id && edge.getAttribute('aria-label') === toggle().getAttribute('aria-label'),
+        label + ': edge shortcut does not describe its current action');
+    const axis = position === 'right' ? 'height' : 'width';
+    const start = position === 'right' ? 'top' : 'left';
+    check(near(rect(edge)[start] + rect(edge)[axis] / 2, rect(boundary)[start] + rect(boundary)[axis] / 2),
+        label + ': edge shortcut must be centered ' + JSON.stringify([rect(edge), rect(boundary)]));
+    const area = rect(content());
+    const box = rect(edge);
+    check(box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.bottom,
+        label + ': the edge button is clipped');
+    if (position === 'right' && panel().hidden) {
+        const index = list().querySelector('.folder-character-index');
+        check((!index || rect(index).right <= box.left) && box.right <= rect(list()).right - 10,
+            label + ': open button covers the character index or scrollbar');
+    }
+    return edge;
+}
 async function verifyButtons(position, label) {
     await Promise.all(Array.from(document.querySelectorAll('.view-controls .view-icon-btn'))
         .flatMap(button => button.getAnimations()).map(animation => animation.finished.catch(() => {})));
-    const viewButtons = Array.from(document.querySelectorAll('.view-controls > .view-icon-btn'));
-    for (const value of ['bottom', 'right']) {
-        const button = positionButton(value);
-        check(button?.querySelector('svg'), label + ': position control needs an icon');
-        check(button.getAttribute('aria-label') && !button.getAttribute('aria-label').startsWith('folder.'), label + ': position control needs a translated accessible name');
-        check(button.getAttribute('aria-pressed') === String(position === value), label + ': incorrect active position');
-        check(button.getAttribute('data-tooltip') === button.getAttribute('aria-label') && !button.hasAttribute('title'), label + ': icon bubble tooltip must describe its action without a native tooltip');
-        check(button.classList.contains('view-icon-btn'), label + ': position controls must use the shared view button style');
-        const matchingViewButton = viewButtons.find(viewButton => viewButton.getAttribute('aria-pressed') === button.getAttribute('aria-pressed'));
-        check(matchingViewButton, label + ': a matching view control state must exist');
-        const positionStyle = getComputedStyle(button);
-        const viewStyle = getComputedStyle(matchingViewButton);
-        for (const property of ['width', 'height', 'padding', 'borderRadius', 'backgroundColor']) {
-            check(positionStyle[property] === viewStyle[property], label + ': position and view button ' + property + ' differ');
+    const other = position === 'right' ? 'bottom' : 'right';
+    const move = positionButton(other);
+    const footer = document.querySelector('.right-bottom-bar');
+    check(move && footer.firstElementChild === move && !positionButton(position), label + ': status bar must start with a single switch to the other position');
+    check(move.querySelector('svg') && move.getAttribute('aria-label') === t('folder.detail.' + other), label + ': incorrect placement icon or name');
+    check(move.getAttribute('data-tooltip') === move.getAttribute('aria-label'), label + ': switch tooltip must describe its action');
+    check(toggle().closest('.right-toolbar') && toggle().nextElementSibling.classList.contains('browse-actions'), label + ': toolbar toggle must precede file actions');
+    check(toggle().getAttribute('aria-controls') === panel().id && toggle().querySelector('svg'), label + ': toolbar toggle must control details');
+    check(toggle().getAttribute('aria-label') === t(panel().hidden ? 'folder.detail.expand' : 'folder.detail.collapse'), label + ': incorrect toggle name');
+    check(toggle().getAttribute('data-tooltip') === toggle().getAttribute('aria-label'), label + ': toggle tooltip must describe its action');
+    const controls = document.querySelector('.view-controls');
+    check(controls.querySelectorAll('button').length === 3 && controls.nextElementSibling === toggle(), label + ': view buttons must precede the details toggle');
+    check(rect(controls).left >= rect(footer).left && rect(toggle()).right <= rect(footer).right, label + ': view controls escape the browser pane');
+    verifyEdgeToggle(position, label);
+    if (!panel().hidden) {
+        check(panel().querySelector('.detail-cover-status-icons .viewer-status-bookmark'), label + ': the bookmark fixture must be visible');
+        const heading = panel().querySelector('.detail-panel-heading');
+        check(Boolean(heading) === (position === 'right'), label + ': only right details have a header');
+        if (heading) {
+            check(heading.querySelector('h2').textContent === '상세 정보' && heading.querySelectorAll('button').length === 2, label + ': selected item actions missing');
+            check(near(rect(heading).top, rect(panel()).top), label + ': panel heading must be pinned at the top');
         }
     }
-    const controls = positionButton('right').parentElement;
-    const controlBounds = rect(controls);
-    check(controls.closest('.right-bottom-bar'), label + ': position controls must stay in the bottom bar');
-    const footerBounds = rect(document.querySelector('.right-bottom-bar'));
-    const viewControlBounds = rect(document.querySelector('.view-controls'));
-    check(viewControlBounds.left >= footerBounds.left && viewControlBounds.right <= footerBounds.right, label + ': view controls must remain inside the bottom bar');
-    check(controls === document.querySelector('.view-controls').firstElementChild, label + ': position controls must precede the view mode buttons');
-    const divider = controls.nextElementSibling;
-    check(divider?.classList.contains('view-controls-divider'), label + ': position controls need a separator before view mode buttons');
-    check(controlBounds.right <= rect(divider).left && rect(divider).right <= rect(viewButtons[0]).left, label + ': position controls and separator must stay left of view mode buttons');
-    const boundary = document.querySelector('.folder-detail-resizer-row');
-    const boundaryBounds = rect(boundary);
-    const toggleBounds = rect(toggle());
-    check(boundary.contains(toggle()), label + ': detail toggle must stay on the list and detail boundary');
-    check(toggle().textContent.trim() === '상세' && toggle().querySelector('svg'), label + ': detail toggle needs its label and icon');
-    check(position === 'right'
-        ? near(toggleBounds.top + toggleBounds.height / 2, boundaryBounds.top + boundaryBounds.height / 2)
-        : near(toggleBounds.left + toggleBounds.width / 2, boundaryBounds.left + boundaryBounds.width / 2), label + ': detail toggle must stay centered on its boundary');
+}
+function verifyPanelEdges(position, label) {
+    const toolbar = rect(document.querySelector('.right-toolbar'));
+    const footer = rect(document.querySelector('.right-bottom-bar'));
+    const bounds = rect(panel());
+    const area = rect(content());
+    check(near(toolbar.left, rect(list()).left) && near(toolbar.right, rect(list()).right), label + ': toolbar must be exactly as wide as the list');
+    check(near(footer.left, rect(list()).left) && near(footer.right, rect(list()).right), label + ': status bar must be exactly as wide as the list');
+    check(near(footer.top, rect(list()).bottom), label + ': status bar must remain attached to the list');
     if (position === 'right') {
-        const text = Array.from(toggle().querySelectorAll('span')).find(element => element.textContent.trim() === '상세');
-        check(text && getComputedStyle(text).writingMode.startsWith('vertical'), label + ': the right boundary label must remain vertical');
-    }
-    if (!panel().hidden) {
-        const panelBounds = rect(panel());
-        check(near(rect(panel().querySelector('.detail-panel-transition')).top, panelBounds.top), label + ': position controls must not reserve a detail header row');
-        const badges = panel().querySelector('.detail-cover-status-icons');
-        check(badges.querySelector('.viewer-status-bookmark'), label + ': the bookmark fixture must be visible');
-        check(controlBounds.top >= rect(badges).bottom, label + ': bottom bar controls must not overlap the reading status badges');
+        check(near(bounds.top, toolbar.top) && near(bounds.bottom, footer.bottom), label + ': right details must span toolbar through status bar');
+        check(near(bounds.left, footer.right + 1) && near(bounds.right, area.right), label + ': right divider has an unexpected gap');
+    } else {
+        check(near(bounds.top, footer.bottom + 1) && near(bounds.bottom, area.bottom), label + ': bottom details must be below the list status bar');
     }
 }
 function verifyLayout(position, label) {
+    verifyPanelEdges(position, label);
     const listBounds = rect(list());
     const panelBounds = rect(panel());
     const contentBounds = rect(content());
     const cover = panel().querySelector('.detail-cover-frame');
     const coverBounds = rect(cover);
     const coverImageBounds = rect(cover.querySelector('.detail-cover-image'));
+    const byline = panel().querySelector('.detail-byline');
+    check(byline?.textContent.includes(book.author) && byline.querySelector('.detail-format')?.textContent === 'EPUB', label + ': book author or format is missing');
+    check(cover.querySelector('.detail-cover-preview-button svg'), label + ': missing preview icon for a loaded cover');
     const statusIcons = cover.querySelector('.detail-cover-status-icons');
     const statusBounds = rect(statusIcons);
     const progress = cover.querySelector('.detail-cover-progress');
@@ -285,22 +312,17 @@ function verifyLayout(position, label) {
     check(content().classList.contains('is-detail-right') === (position === 'right'), label + ': content orientation differs from selected position');
     if (position === 'right') {
         check(listBounds.right <= panelBounds.left, label + ': list overlaps the right detail panel');
-        check(near(listBounds.top, panelBounds.top), label + ': right detail panel must start alongside the list');
-        check(near(listBounds.bottom, panelBounds.bottom), label + ': list and detail panel must share their bottom edge');
-        check(listBounds.width >= 178, label + ': detail panel leaves insufficient list space');
+        check(listBounds.width >= 259, label + ': detail panel leaves insufficient list space');
         const detailContent = panel().querySelector('.folder-detail-content');
         const heading = panel().querySelector('.detail-heading');
         const headingBounds = rect(heading);
         const infoBounds = rect(panel().querySelector('.detail-info-card'));
         const detailBounds = rect(detailContent);
-        const detailStyle = getComputedStyle(detailContent);
-        const headerWidth = detailContent.clientWidth - parseFloat(detailStyle.paddingLeft) - parseFloat(detailStyle.paddingRight);
-        const expectedCoverWidth = Math.min(180, Math.max(136, headerWidth * 0.44)) - 10;
-        check(near(coverBounds.width, expectedCoverWidth), label + ': right cover must be 10px narrower than its previous width');
-        check(near(headingBounds.top, coverBounds.top), label + ': title and tags must start alongside the cover');
-        check(headingBounds.left >= coverBounds.right, label + ': detail heading must stay to the right of the cover');
-        check(infoBounds.top >= Math.max(coverBounds.bottom, headingBounds.bottom), label + ': metadata fields must stay below the cover and heading');
-        check(near(infoBounds.left, coverBounds.left) && near(infoBounds.right, headingBounds.right), label + ': metadata fields must span both header columns');
+        const center = panelBounds.left + panelBounds.width / 2;
+        check(near(coverBounds.left + coverBounds.width / 2, center), label + ': right cover must be centered ' + JSON.stringify([coverBounds, panelBounds, detailBounds]));
+        check(near(coverBounds.width, Math.max(108, Math.min(innerHeight * .15, 166))), label + ': cover scale must follow the window height');
+        check(headingBounds.top >= coverBounds.bottom && getComputedStyle(heading).textAlign === 'center', label + ': title and tags must be centered below the cover');
+        check(infoBounds.top >= headingBounds.bottom && near(infoBounds.left, headingBounds.left) && near(infoBounds.right, headingBounds.right), label + ': metadata must span the panel below the heading');
         const caption = panel().querySelector('.detail-cover-caption');
         const captionBounds = rect(caption);
         check(captionBounds.top >= infoBounds.bottom, label + ': the cover caption must follow the metadata card');
@@ -337,17 +359,51 @@ async function verifySelectionReset(position, preference) {
         await until(() => !table.querySelector('.selected'), 'Clicking blank space did not clear the selection');
         check(panel() === originalPanel && near(detailSize(position), size) && !panel().hidden, 'Clearing selection closed or resized details');
         const prompt = panel().querySelector('[role="status"]');
-        check(prompt?.textContent === t('folder.detail.select_item') && rect(prompt).width > 0, 'Missing selection prompt');
-        check(near(rect(prompt).top + rect(prompt).height / 2, rect(panel()).top + rect(panel()).height / 2), 'Prompt must be centered in the full detail panel');
-        const skeleton = panel().querySelector('.detail-skeleton[aria-hidden="true"]');
-        check(skeleton && getComputedStyle(skeleton).filter === 'blur(10px)', 'Skeleton must match the modal backdrop blur');
-        check(getComputedStyle(prompt).filter === 'none', 'Selection prompt must remain sharp');
+        verifyPanelEdges(position, 'empty ' + position);
+        check(prompt?.querySelector('strong')?.textContent === t('folder.detail.empty') && prompt.querySelector('p')?.textContent === t('folder.detail.select_item'), 'Missing empty selection copy');
+        const art = panel().querySelector('.detail-empty-illustration[aria-hidden="true"]');
+        check(art?.querySelector('svg'), 'Empty details need the book illustration');
+        const edge = verifyEdgeToggle(position, 'empty ' + position);
+        check(getComputedStyle(art.querySelector('span')).borderStyle === 'dashed', 'Missing book outline');
+        if (position === 'right') {
+            check(panel().querySelector('.detail-panel-heading h2')?.textContent === '상세 정보', 'Right details need their heading even when empty');
+            check(rect(art).bottom < rect(prompt).top && near(rect(art).left + rect(art).width / 2, rect(prompt).left + rect(prompt).width / 2), 'Right prompt must be centered below the illustration');
+        } else {
+            check(!panel().querySelector('.detail-panel-heading') && rect(art).right < rect(prompt).left, 'Bottom prompt must sit next to the illustration without a header');
+            check(near(rect(prompt).top + rect(prompt).height / 2, rect(panel()).top + rect(panel()).height / 2), 'Bottom prompt must be vertically centered');
+        }
         check(!panel().querySelector('button, img, .detail-panel-layer') && !panel().textContent.includes(file.name), 'Stale details or actions survived deselection');
         if (file === book && preference === 'reduced') await capture(position + '-empty');
+        if (file === book) {
+            const footer = document.querySelector('.right-bottom-bar');
+            const checkButtonSpace = () => {
+                const button = rect(verifyEdgeToggle(position, 'bottom details with large text'));
+                const info = footer.querySelector('.status-info');
+                check(info.title && info.title === info.textContent, 'Truncated selection totals must still be available on hover');
+                check(rect(footer.querySelector('.browse-select-all')).right < button.left
+                    && rect(footer.querySelector('.scale-slider')).left > button.right,
+                    'Bottom details must not cover the selection or size controls');
+            };
+            if (position === 'bottom') {
+                await resizeWindow(1010, 715);
+                footer.style.setProperty('--font-xs', '17px');
+                checkButtonSpace();
+            }
+            clickVisibleButton(edge);
+            await until(() => panel().hidden && toggle().getAttribute('aria-expanded') === 'false', 'Empty details did not collapse');
+            if (position === 'bottom') {
+                checkButtonSpace();
+                footer.style.removeProperty('--font-xs');
+                await resizeWindow(1200, 800);
+            }
+            clickVisibleButton(verifyEdgeToggle(position, 'collapsed empty ' + position));
+            await waitForExpandedSize(position, size, 'Reopen empty ' + position);
+            check(panel().querySelector('.detail-selection-prompt') && !table.querySelector('.selected'), 'Opening details changed the selection');
+        }
         const next = file === book ? folder : book;
         table.querySelector('tr[data-file-path="' + next.path + '"]').click();
         await until(() => panel().querySelector('.detail-title')?.textContent === (next.title || next.name), 'Reselecting an item did not restore details');
-        check(!panel().querySelector('.detail-skeleton'), 'Selection did not replace the skeleton');
+        check(!panel().querySelector('.detail-selection-prompt'), 'Selection did not replace the empty state');
     }
 }
 async function waitForIntermediateSize(position, expandedSize, label) {
@@ -442,7 +498,7 @@ window.runFolderDetailPositionTests = async () => {
         const bottomOpeningSize = await expandPanel('bottom', preference, bottomHeight);
         check(toggle() === panelToggle, 'Expanding bottom details replaced the toggle element');
         check(document.activeElement === toggle(), 'Expanding bottom details lost keyboard focus');
-        check(panel().querySelector('.detail-skeleton'), 'Expanding after deselection must show the skeleton');
+        check(panel().querySelector('.detail-selection-prompt'), 'Expanding after deselection must show the empty state');
         list().querySelector('tr[data-file-path="' + book.path + '"]').click();
         await until(() => panel().querySelector('.detail-cover-progress'), 'Book details did not return after expanding');
         verifyLayout('bottom', preference + ' expanded');
@@ -521,6 +577,44 @@ window.runFolderDetailPositionTests = async () => {
         await until(() => near(rect(panel()).width, savedWidth), 'Growing the window did not restore the saved panel width');
     }
     applyMotionPreference('reduced');
+    await resizeWindow(1913, 1048);
+    await mount({ libraries: [], folder_view_mode: 'table', folder_last_path: '/fixture', folder_detail_panel_position: 'right' });
+    check(near(detailSize('right'), 355), 'The default right pane is too wide on a large screen');
+    clickVisibleButton(panel().querySelector('.detail-panel-heading button:last-child'));
+    await until(() => panel().querySelector('.detail-selection-prompt') && !list().querySelector('.selected'), 'The heading close action must clear selection in place');
+    verifyEdgeToggle('right', 'cleared right panel');
+    const originalList = list();
+    clickVisibleButton(toggle());
+    await until(() => panel().hidden, 'Could not collapse the empty panel');
+    await setPosition('bottom');
+    await waitForExpandedSize('bottom', 184, 'Choosing a position after collapse');
+    check(list() === originalList, 'Changing layout replaced the list');
+    verifyPanelEdges('bottom', 'large window');
+    const bottomSeparator = document.querySelector('.folder-detail-resizer-row [role="separator"]');
+    const startY = rect(bottomSeparator).top + 3;
+    const pointer = (target, type, y) => target.dispatchEvent(new MouseEvent(type, {
+        bubbles: true, button: 0, buttons: type === 'mouseup' ? 0 : 1, clientX: 700, clientY: y,
+    }));
+    pointer(bottomSeparator, 'mousedown', startY);
+    const guide = document.querySelector('.folder-resize-guide.is-y');
+    check(guide && near(rect(guide).top, rect(panel()).top), 'Bottom guide must not subtract the status bar height twice');
+    pointer(window, 'mousemove', startY - 40);
+    await frame();
+    check(near(rect(guide).top, rect(panel()).top - 40), 'Guide did not track the bottom divider');
+    pointer(window, 'mouseup', startY - 40);
+    await until(() => persisted.folder_detail_panel_height === 224 && near(detailSize('bottom'), 224), 'Dragged bottom height was not saved');
+    check(!document.querySelector('.folder-resize-guide'), 'Bottom resize left a guide');
+    await setPosition('right');
+    check(near(detailSize('right'), 355), 'Height changes must leave the default width intact');
+    list().querySelector('tr[data-file-path="' + book.path + '"]').click();
+    await until(() => panel().querySelector('.detail-title'), 'Selected item details did not appear');
+    clickVisibleButton(document.querySelector('.folder-detail-edge-toggle'));
+    await until(() => panel().hidden && toggle().getAttribute('aria-expanded') === 'false', 'Edge and toolbar buttons disagree after collapse');
+    clickVisibleButton(document.querySelector('.folder-detail-edge-toggle'));
+    await waitForExpandedSize('right', 355, 'Reopening with the divider shortcut');
+    await setPosition('bottom');
+    await waitForExpandedSize('bottom', 224, 'Revisiting dragged bottom panel');
+    await resizeWindow(1200, 800);
     const first = () => list()?.querySelector('.thumbnail-grid [data-file-index="0"]');
     for (const manual of [false, true]) {
         const config = { libraries: [], folder_view_mode: 'thumbnail', folder_last_path: '/fixture',
@@ -533,8 +627,11 @@ window.runFolderDetailPositionTests = async () => {
         await frame();
         await frame();
         const previousHeight = rect(panel()).height;
-        content().style.flex = '0 0 425px';
-        await until(() => near(rect(content()).height, 425), 'Could not constrain the content height');
+        const toolbarAndBar = rect(content()).height - rect(list()).height - previousHeight - 1;
+        // Leave 118px for details and 1px for the divider, just above the minimum height.
+        const target = Math.round(toolbarAndBar + rect(first()).bottom - rect(list()).top + 119);
+        content().style.height = target + 'px';
+        await until(() => near(rect(content()).height, target), 'Could not constrain the content height');
         if (manual) {
             await frame();
             await frame();
@@ -543,11 +640,12 @@ window.runFolderDetailPositionTests = async () => {
             await frame();
             await frame();
             await until(() => rect(panel()).height < previousHeight && near(rect(first()).bottom, rect(list()).bottom),
-                'Auto detail height should leave the first row visible');
+                'Auto detail height should leave the first row visible ' + JSON.stringify({ previousHeight, toolbarAndBar, target,
+                    first: rect(first()), list: rect(list()), panel: rect(panel()) }));
             check(rect(first()).bottom <= rect(list()).bottom + 1, 'First row caption is clipped');
             check(!persisted.folder_detail_panel_height, 'Auto fit must not save a temporary height');
         }
-        content().style.removeProperty('flex');
+        content().style.removeProperty('height');
         await until(() => near(rect(panel()).height, previousHeight), 'Growing the grid did not restore the detail height');
     }
     root.unmount();

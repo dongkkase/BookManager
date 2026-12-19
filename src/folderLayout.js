@@ -1,6 +1,6 @@
 export const DEFAULT_MAIN_SIDEBAR_RATIO = 0.2;
-export const DEFAULT_DETAIL_PANEL_RATIO = 0.35;
-export const DEFAULT_DETAIL_PANEL_WIDTH_RATIO = 0.4;
+export const DEFAULT_DETAIL_HEIGHT = 184;
+export const DEFAULT_DETAIL_WIDTH = 355;
 export const MIN_SIDEBAR_WIDTH = 220;
 export const MAX_SIDEBAR_WIDTH = 520;
 export const MIN_CONTENT_WIDTH = 520;
@@ -9,9 +9,8 @@ export const MAX_DETAIL_HEIGHT = 420;
 export const MIN_FILE_LIST_HEIGHT = 64;
 export const MIN_DETAIL_WIDTH = 300;
 export const MAX_DETAIL_WIDTH = 640;
-export const MIN_FILE_LIST_WIDTH = 180;
-export const DETAIL_PANEL_RESIZER_WIDTH = 20;
-export const RIGHT_PANEL_FIXED_HEIGHT = 96;
+export const MIN_FILE_LIST_WIDTH = 260;
+export const DETAIL_PANEL_RESIZER_WIDTH = 1;
 
 function finiteNumber(value) {
     if (value === null || value === undefined || value === '') return null;
@@ -39,10 +38,11 @@ export function resolveSidebarWidth(savedWidth, containerWidth) {
     return clampSidebarWidth(width, containerWidth);
 }
 
-export function clampDetailHeight(height, containerHeight) {
+// The measured area excludes the toolbar, filter strips and list status bar.
+export function clampDetailHeight(height, contentHeight) {
     const availableHeight = Math.max(
         MIN_DETAIL_HEIGHT,
-        (finiteNumber(containerHeight) || 700) - MIN_FILE_LIST_HEIGHT - RIGHT_PANEL_FIXED_HEIGHT,
+        (finiteNumber(contentHeight) || 700) - MIN_FILE_LIST_HEIGHT - DETAIL_PANEL_RESIZER_WIDTH,
     );
     return Math.min(
         MAX_DETAIL_HEIGHT,
@@ -58,10 +58,10 @@ export function fitAutoDetailHeight(height, contentHeight, firstRowBottom) {
     return Math.min(height, Math.max(MIN_DETAIL_HEIGHT, available));
 }
 
-export function resolveDetailHeight(savedHeight, containerHeight) {
-    const height = finiteNumber(savedHeight)
-        ?? (finiteNumber(containerHeight) || 700) * DEFAULT_DETAIL_PANEL_RATIO;
-    return clampDetailHeight(height, containerHeight);
+export function resolveDetailHeight(savedHeight, contentHeight) {
+    const height = finiteNumber(savedHeight);
+    const autoHeight = Math.min(DEFAULT_DETAIL_HEIGHT, (finiteNumber(contentHeight) || 700) * 0.35);
+    return clampDetailHeight(height > 0 ? height : autoHeight, contentHeight);
 }
 
 export function normalizeDetailPanelPosition(value) {
@@ -81,7 +81,7 @@ export function clampDetailWidth(width, containerWidth) {
 }
 
 export function resolveDetailWidth(savedWidth, containerWidth) {
-    const width = finiteNumber(savedWidth)
-        ?? (finiteNumber(containerWidth) ?? 900) * DEFAULT_DETAIL_PANEL_WIDTH_RATIO;
-    return clampDetailWidth(width, containerWidth);
+    const width = finiteNumber(savedWidth);
+    const autoWidth = Math.min(DEFAULT_DETAIL_WIDTH, (finiteNumber(containerWidth) ?? 900) * 0.4);
+    return clampDetailWidth(width > 0 ? width : autoWidth, containerWidth);
 }

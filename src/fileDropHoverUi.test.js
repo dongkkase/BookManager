@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+    BOOKMANAGER_PATHS_MIME,
     canAcceptGlobalDrop,
     droppedPathsFromDataTransfer,
     isExternalFileDrag,
@@ -216,6 +217,37 @@ test('폴더 탭의 직접 드롭 요청과 비동기 파일 조회 이후에도
     value.calls.timers.shift()();
     await reopened;
     assert.deepEqual(value.calls.open, ['/library/book.epub']);
+});
+
+test('폴더 화면 안에서 파일이나 폴더를 끌다 놓으면 조회나 뷰어 열기 요청을 보내지 않는다', async () => {
+    for (const paths of [['/library/a.epub'], ['/library/a.epub', '/library/b.cbz'], ['/library/series']]) {
+        const value = dropFixture();
+        const event = fileDrag([]);
+        event.dataTransfer.types = [BOOKMANAGER_PATHS_MIME, 'text/plain'];
+        event.dataTransfer.getData = type => type === BOOKMANAGER_PATHS_MIME ? JSON.stringify(paths) : '';
+        value.handleGlobalDragEnter(event);
+        value.handleGlobalDragOver(event);
+        assert.equal(value.hoverTab(), null);
+        await value.handleGlobalDrop(event);
+        assert.equal(event.defaultPrevented, true);
+        assert.deepEqual(value.calls.stat, []);
+        assert.deepEqual(value.calls.dispatch, []);
+        assert.equal(event.dataTransfer.dropEffect, 'none');
+    }
+});
+
+test('작업 탭으로 전환한 뒤 목록에서 끌어온 파일을 놓으면 작업 대상으로 전달한다', async () => {
+    for (const tab of ['organizer', 'renamer', 'metadata']) {
+        const value = dropFixture({ tab });
+        const event = fileDrag([], 680);
+        const paths = ['/library/a.cbz', '/library/b.cbz'];
+        event.dataTransfer.types = [BOOKMANAGER_PATHS_MIME, 'text/plain'];
+        event.dataTransfer.getData = type => type === BOOKMANAGER_PATHS_MIME ? JSON.stringify(paths) : '';
+        value.handleGlobalDragOver(event);
+        assert.equal(event.dataTransfer.dropEffect, 'copy');
+        await value.handleGlobalDrop(event);
+        assert.deepEqual(value.calls.dispatch, [[tab, { action: 'drop-paths', activeTab: tab, paths, dropMode: 'append' }]]);
+    }
 });
 
 test('라이브러리에 등록되지 않은 외부 파일도 드롭한 경로로 뷰어를 연다', async () => {

@@ -10,9 +10,13 @@ export function bookTitle(file) {
     return file.title || file.name || dashboardFilePath(file).split(/[\\/]/).pop();
 }
 
-export function bookByline(file) {
+export function bookAuthor(file) {
     const value = file.writer || file.author || file.creators || '';
-    const author = Array.isArray(value) ? value.join(', ') : String(value);
+    return Array.isArray(value) ? value.join(', ') : String(value);
+}
+
+export function bookByline(file) {
+    const author = bookAuthor(file);
     const format = String(file.ext || '').replace(/^\./, '').toUpperCase();
     return [author, format].filter(Boolean).join(' · ');
 }

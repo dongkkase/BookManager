@@ -57,6 +57,10 @@ async function checkTabDrag(root) {
     };
     window.clearTimeout = id => { if (!scheduled.delete(id)) originalClearTimeout(id); };
     try {
+        drag('folder');
+        advance(350);
+        drag('folder', 'drop');
+        check(!changes.length && !drops.length && !scheduled.size, 'Dropping back on the folder tab must cancel the drag');
         drag('organizer');
         advance(349);
         drag('organizer', 'dragleave');

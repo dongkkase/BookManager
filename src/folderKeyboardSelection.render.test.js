@@ -158,10 +158,13 @@ async function verifyTable() {
     list().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, repeat: true }));
     await expectActive(order[2], 'Held ArrowDown');
     await key('Down', ['shift']);
-    await expectActive(order[3], 'Shift ArrowDown');
+    await until(() => activePath() === order[3] && document.querySelector('.browse-batch-summary strong')?.textContent.includes('2'),
+        'Shift ArrowDown must retain the active row and show the two-item summary');
+    check(!document.querySelector('#folder-detail-panel .detail-panel-layer'), 'Shift selection must remove single item details');
     check(JSON.stringify(selectedPaths()) === JSON.stringify(order.slice(2, 4)), 'Shift ArrowDown must extend from the active selection');
     await key('Up', ['shift']);
     await expectActive(order[2], 'Shift ArrowUp');
+    check(!document.querySelector('.browse-batch'), 'Contracting to one book must remove the batch summary');
     check(JSON.stringify(selectedPaths()) === JSON.stringify([order[2]]), 'Shift ArrowUp must contract the range');
     for (const [keyCode, modifiers] of [['Left', []], ['Right', []], ['Down', ['control']], ['Down', ['meta']], ['Down', ['alt']]]) {
         await key(keyCode, modifiers);
@@ -195,7 +198,7 @@ async function verifyTable() {
 async function clearGridSelection(filePath) {
     const bounds = itemFor(filePath).getBoundingClientRect();
     await nativeInput({ kind: 'click', x: Math.round(bounds.left - 5), y: Math.round(bounds.top + 10) });
-    await until(() => !activePath() && document.querySelector('#folder-detail-panel .detail-skeleton'),
+    await until(() => !activePath() && document.querySelector('#folder-detail-panel .detail-selection-prompt'),
         'Clicking the grid gap must clear the selection and keep the detail panel open');
 }
 async function verifyGrid(mode) {

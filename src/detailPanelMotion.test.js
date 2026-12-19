@@ -40,9 +40,11 @@ function fixture(initialReducedMotion = false) {
         for (let pass = 0; pass < 10; pass += 1) {
             cursor = 0;
             dirty = false;
-            const panel = module.exports.DetailPanel({ selectedFile });
+            const layout = module.exports.DetailPanel({ selectedFile });
+            const panel = layout.props.children.find(child => child?.type?.name === 'SelectedDetailPanel');
             const transition = panel.type(panel.props);
-            tree = transition.props.children[0];
+            const single = transition.props.children[0];
+            tree = single.type(single.props);
             if (!dirty) return tree.props.children;
         }
         assert.fail('Detail panel state did not settle');

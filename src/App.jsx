@@ -441,7 +441,7 @@ function App() {
 
   const handleTabDrop = useCallback((tabId, dataTransfer, snapshot) => {
     setDragSnapshot(null);
-    if (navigationBlocked.current || !canAcceptTabDrop(tabId, dropInteractionBlocked)) return;
+    if (navigationBlocked.current || !canAcceptTabDrop(tabId, dropInteractionBlocked, dataTransfer)) return;
     const paths = snapshot || droppedPathsFromDataTransfer(dataTransfer, tabId === 'tools' ? preserveFilenamePaths : normalizeDroppedPaths);
     if (paths.length === 0) return;
     handleTabChange(tabId, 'drop');
@@ -574,7 +574,7 @@ function App() {
         resetFileDropHover();
         return;
     }
-    event.dataTransfer.dropEffect = canAcceptGlobalDrop(activeTab, dropInteractionBlocked) ? 'copy' : 'none';
+    event.dataTransfer.dropEffect = canAcceptGlobalDrop(activeTab, dropInteractionBlocked, event.dataTransfer) ? 'copy' : 'none';
     if (fileDropHoverEnabled && isExternalFileDrag(event.dataTransfer)) {
       if (fileDragDepthRef.current === 0) fileDragDepthRef.current = 1;
       setFileDropHoverTab(activeTab);
@@ -586,7 +586,7 @@ function App() {
     event.preventDefault();
     resetFileDropHover();
     if (document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop')) return;
-    if (navigationBlocked.current || !canAcceptGlobalDrop(activeTab, dropInteractionBlocked)) return;
+    if (navigationBlocked.current || !canAcceptGlobalDrop(activeTab, dropInteractionBlocked, event.dataTransfer)) return;
     const request = ++dropRequest.current;
     const stale = () => request !== dropRequest.current || navigationBlocked.current
         || Boolean(document.querySelector('.cover-editor-backdrop, .rating-editor-backdrop, .ui-command-layer, .workspace-lock, .result-log-overlay'));
