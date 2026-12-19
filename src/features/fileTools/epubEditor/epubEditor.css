@@ -16,7 +16,7 @@
 .epub-editor-tool button { cursor: pointer; }
 .epub-editor-tool button:disabled { opacity: .38; cursor: default; }
 .epub-editor-tool button:focus-visible, .epub-editor-tool input:focus-visible, .epub-editor-tool select:focus-visible, .epub-editor-tool textarea:focus-visible { outline: 2px solid var(--ee-accent); outline-offset: 2px; }
-.epub-editor-tool input:not(.ee-chapter-title):not([type="checkbox"]):not([type="range"]), .epub-editor-tool select, .epub-editor-tool textarea {
+.epub-editor-tool input:not(.ee-chapter-title):not([type="checkbox"], [type="range"]), .epub-editor-tool select, .epub-editor-tool textarea {
     min-width: 0;
     color: var(--text-primary, #e8e9e6);
     background: var(--bg-tertiary, #252c30);

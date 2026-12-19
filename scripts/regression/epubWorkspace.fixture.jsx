@@ -2,6 +2,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { createProject, paragraph, textContent } from '../../electron/epubEditor/model';
 import { applyProjectChanges } from '../../electron/epubEditor/projectChanges';
+// 배포 빌드에서는 팝업 CSS 뒤에 표지 편집기와 공유하는 기본 CSS가 로드될 수 있다.
+import '../../src/features/fileTools/epubEditor/dialogs.css';
 import Tool from '../../src/features/fileTools/epubEditor/EpubEditorTool';
 import ProjectChecks from '../../src/features/fileTools/epubEditor/ProjectChecks';
 import { SelectMenuLayer } from '../../src/components/SelectMenuLayer';
@@ -19,6 +21,13 @@ function checkFieldSpace(field, container) {
         'clipped dialog focus ring in ' + container.className);
 }
 
+function checkCharacterSearch(field) {
+    const icon = field.closest('.ee-character-search').querySelector('.ui-icon').getBoundingClientRect();
+    const style = getComputedStyle(field);
+    const textLeft = field.getBoundingClientRect().left + field.clientLeft + parseFloat(style.paddingLeft) + parseFloat(style.textIndent);
+    check(icon.width > 0 && textLeft >= icon.right + 6, 'character search text overlaps the icon');
+}
+
 async function checkDialogs(editor) {
     const keys = { metaKey: true, altKey: true, shiftKey: true };
     editor.focus();
@@ -28,10 +37,12 @@ async function checkDialogs(editor) {
     const category = find('.ee-character-filters select');
     check(document.activeElement === search && getComputedStyle(dialog).borderRadius === '16px', 'character dialog and initial focus');
     check(getComputedStyle(search).outlineWidth === '2px', 'character search focus indicator');
+    checkCharacterSearch(search);
     checkFieldSpace(search, find('.ee-dialog-body'));
     checkFieldSpace(category, find('.ee-dialog-body'));
     const height = dialog.offsetHeight;
     await fill('.ee-character-filters input', 'no_such_character_783');
+    checkCharacterSearch(search);
     check(find('.ee-character-grid [role="status"]') && dialog.offsetHeight === height, 'stable empty character list');
     category.focus();
     press(category, 'F4');
@@ -41,6 +52,17 @@ async function checkDialogs(editor) {
     check(dialog.open && document.activeElement === category, 'dropdown Escape preserves field focus');
     await click('.ee-dialog-close');
     check(document.activeElement === editor, 'return to editor after dialog');
+
+    press(editor, '8', { ...keys, code: 'Digit8' });
+    const emoji = await until(() => find('dialog.ee-character-dialog[open] input:focus'), 'open emoji');
+    check(emoji.matches(':placeholder-shown'), 'emoji search placeholder');
+    checkCharacterSearch(emoji);
+    find('.ee-character-filters select').focus();
+    checkCharacterSearch(emoji);
+    await fill('.ee-character-filters input', '하트');
+    check(emoji.value === '하트', 'emoji search text');
+    checkCharacterSearch(emoji);
+    await click('.ee-dialog-close');
 
     press(editor, 'k', { code: 'KeyK', metaKey: true });
     const link = await until(() => find('.ee-context-toolbar .ee-link-form input:focus'), 'open link form');
