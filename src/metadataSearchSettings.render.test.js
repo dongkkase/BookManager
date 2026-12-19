@@ -261,6 +261,29 @@ window.metadataSettingsTests = (async () => {
     await frame();
     tree.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
     await until(() => q('[aria-posinset="1199"].selected'), 'Arrow at end of queue failed');
+    const header = q('.meta-tree-toggle-all');
+    const setAll = targetChecked => window.dispatchEvent(new CustomEvent('bookmanager:action', {
+        detail: { activeTab: 'metadata', action: 'toggle-all', targetChecked },
+    }));
+    check(header.getAttribute('aria-pressed') === 'mixed', 'Expected a partial queue');
+    setAll(true);
+    await frame();
+    check(header.getAttribute('aria-pressed') === 'true', 'Check all missed offscreen files');
+    q('.meta-tree-file.selected input').click();
+    setAll(false);
+    await frame();
+    check(header.getAttribute('aria-pressed') === 'false' && q('.meta-bottom-right .meta-btn-save:last-child').disabled,
+        'Uncheck all reversed after an individual check changed');
+    setAll(false);
+    await frame();
+    check(header.getAttribute('aria-pressed') === 'false', 'Repeated uncheck unexpectedly rechecked the queue');
+    header.click();
+    await frame();
+    check(header.getAttribute('aria-pressed') === 'true', 'Queue header no longer checks all');
+    setAll();
+    await frame();
+    check(header.getAttribute('aria-pressed') === 'false' && writes.length === 2,
+        'Legacy toggle did not clear the queue or unexpectedly saved files');
     render();
     await until(() => list().length === 3, 'Initial results missing');
     const checkControl = (selector, expected) => {

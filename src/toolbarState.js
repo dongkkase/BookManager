@@ -10,6 +10,17 @@ export function createToolbarState(items = [], isChecked = item => Boolean(item?
     };
 }
 
+export function checkAllButtonState({ hasItems, allChecked, checkedCount }) {
+    const checked = hasItems && allChecked;
+    const mixed = !checked && checkedCount > 0;
+    return {
+        pressed: mixed ? 'mixed' : checked,
+        icon: mixed ? 'SquareMinus' : checked ? 'SquareCheck' : 'Square',
+        labelKey: checked ? 'workspace.uncheckAll' : 'workspace.checkAll',
+        targetChecked: !checked,
+    };
+}
+
 export function emitToolbarState(tabId, state) {
     window.dispatchEvent(new CustomEvent('bookmanager:toolbar-state', {
         detail: { tabId, ...state },

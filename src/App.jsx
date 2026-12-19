@@ -4,6 +4,7 @@ import { ToolHeadingHost } from './components/ToolHeading';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
 import { TaskDropFan } from './components/TaskDropFan';
 import { formatQueueCount, formatQueueSize } from './archiveWorkspace';
+import { checkAllButtonState } from './toolbarState';
 import { JOB_TABS, TAB_ICONS, isMenuShortcut, taskDropSnapshot } from './workspaceCommands';
 import { formatPrimaryShortcut } from './interactionPolicy';
 import { TabBar } from './components/TabBar';
@@ -805,7 +806,7 @@ function App() {
     hasItems: false,
     allChecked: true,
   };
-    const uncheckAll = activeToolbarState.hasItems && activeToolbarState.allChecked;
+    const checkAllButton = checkAllButtonState(activeToolbarState);
   const fileToolbarEnabled = isFileToolbarEnabled(activeTab, isAppLocked, activeToolbarState);
   const activeStatus = statusStates[activeTab] || {
     message: t('status_wait'),
@@ -1007,9 +1008,10 @@ function App() {
                     <UiIcon name="FilePlus2" />{t('add_file')}
                 </button>
                 <button className="ui-button" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems}
-                    onClick={() => dispatchAppAction('toggle-all')} title={t('toggle_all')}>
-                    <UiIcon name={uncheckAll ? 'Square' : 'SquareCheck'} />
-                    {t(uncheckAll ? 'workspace.uncheckAll' : 'workspace.checkAll')}
+                    aria-pressed={checkAllButton.pressed} title={t('toggle_all')}
+                    onClick={() => dispatchTabAction(activeTab, { action: 'toggle-all', activeTab, targetChecked: checkAllButton.targetChecked })}>
+                    <UiIcon name={checkAllButton.icon} />
+                    {t(checkAllButton.labelKey)}
                 </button>
                 <button className="ui-button is-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0}
                     data-tooltip={t('workspace.removeNote')} onClick={() => dispatchAppAction('remove-selected')}>

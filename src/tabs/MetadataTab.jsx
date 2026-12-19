@@ -619,11 +619,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     () => selectedGroup ? `group:${selectedGroup}` : selectedFileId ? `file:${selectedFileId}` : '',
     [selectedFileId, selectedGroup],
   );
-  const checkedCount = useMemo(() => fileList.filter(item => item.checked !== false).length, [fileList]);
-  const allItemsChecked = useMemo(
-    () => fileList.length > 0 && fileList.every(item => item.checked !== false),
-    [fileList],
-  );
+    const toolbarState = useMemo(() => createToolbarState(fileList, item => item.checked !== false), [fileList]);
+    const { checkedCount } = toolbarState;
+    const allItemsChecked = toolbarState.hasItems && toolbarState.allChecked;
   const activeBookType = useMemo(() => resolveBookType(activeItem || {}), [activeItem]);
   const activeMetadataWriteSupported = activeItem?.metadataWriteSupported !== false;
   const activeMetadataWriteMessage = activeItem?.metadataWriteMessage || '';
@@ -707,12 +705,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     setApiSource(nextSource);
   }, []);
 
-  useEffect(() => {
-    emitToolbarState(
-      'metadata',
-      createToolbarState(fileList, item => item.checked !== false),
-    );
-  }, [fileList]);
+    useEffect(() => {
+        emitToolbarState('metadata', toolbarState);
+    }, [toolbarState]);
   useEffect(() => {
     emitStatusState('metadata', {
       message: statusMessage,
@@ -966,12 +961,12 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
     });
   }, [selectedFileId]);
 
-  const handleToggleAllChecked = useCallback(() => {
-    setFileList(prev => {
-      const allChecked = prev.length > 0 && prev.every(item => item.checked !== false);
-      return prev.map(item => ({ ...item, checked: allChecked ? false : true }));
-    });
-  }, []);
+    const handleToggleAllChecked = useCallback(targetChecked => {
+        setFileList(prev => {
+            const checked = targetChecked ?? !prev.every(item => item.checked !== false);
+            return prev.map(item => (item.checked !== false) === checked ? item : { ...item, checked });
+        });
+    }, []);
 
   const toggleGroupCollapsed = useCallback((groupName) => {
     setCollapsedGroups(prev => {
@@ -2111,7 +2106,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         }
       else if (action === 'remove-selected') handleRemoveChecked();
       else if (action === 'clear-all') handleClear();
-      else if (action === 'toggle-all') handleToggleAllChecked();
+      else if (action === 'toggle-all') handleToggleAllChecked(event.detail.targetChecked);
     };
 
     window.addEventListener('bookmanager:action', handleAppAction);
@@ -2696,7 +2691,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
           type="button"
           className={`meta-tree-toggle-all ${allItemsChecked ? 'active' : ''}`}
           aria-pressed={allItemsChecked || (checkedCount > 0 ? 'mixed' : false)}
-          onClick={handleToggleAllChecked}
+          onClick={() => handleToggleAllChecked(!allItemsChecked)}
           disabled={fileList.length === 0 || isWorking}
           title={t('toggle_all')}
         >
