@@ -39,8 +39,21 @@ const results = [
     { id: 2, title: '[특별 세트]' + title + '(총 14권)', metadata: { Tags: '로맨스, 광고' }, ridiDetailResolved: true },
     { id: 3, title: '전생에 마술사단장이던 나, 당신을 사랑할 일 없다고 말한 남편이', metadata: { Tags: '연재, 로맨스' }, ridiDetailResolved: true },
 ];
-const covers = new Map(results.map(({ id }) => ['https://example.invalid/' + id, 'data:image/svg+xml,' +
-    encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="96"><rect width="64" height="96" fill="#00000' + id + '" /></svg>')]));
+const coverSizes = [[48, 106], [80, 80], [110, 62]];
+const covers = new Map(results.map(({ id }, index) => {
+    const [width, height] = coverSizes[index];
+    return ['https://example.invalid/' + id, 'data:image/svg+xml,' +
+        encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
+            + '"><rect width="100%" height="100%" fill="#00000' + id + '" /></svg>')];
+}));
+function checkCover(image, index) {
+    const [width, height] = coverSizes[index];
+    const box = image.getBoundingClientRect();
+    const slot = image.parentElement.getBoundingClientRect();
+    const scale = Math.min(slot.width / width, slot.height / height);
+    check(Math.abs(box.width - width * scale) <= 1 && Math.abs(box.height - height * scale) <= 1,
+        image.className + ' does not fit the full cover without bars or cropping');
+}
 results.forEach((result, index) => { result.coverUrl = [...covers.keys()][index]; });
 let requests = 0;
 let settings = normalizeMetadataSearchSettings();
@@ -110,6 +123,7 @@ window.metadataSettingsTests = (async () => {
             bookType: ext === 'epub' ? 'book' : 'comic' };
     };
     const rows = [series(1), series(2), series(3, 'A', 'epub'), ...Array.from({ length: 1200 }, (_, i) => series(i + 1, 'B'))];
+    rows[0].coverDataUrl = covers.get(results[2].coverUrl);
     const writes = [];
     Object.assign(window.electronAPI, {
         analyzeMetadata: async () => ({ items: rows }),
@@ -170,6 +184,8 @@ window.metadataSettingsTests = (async () => {
     const queuePosition = () => [tree.getBoundingClientRect().top, tree.clientHeight,
         tree.scrollTop, height('.meta-preview-img-box')].join('|');
     const initialPosition = queuePosition();
+    await until(() => q('img.meta-cover-image')?.naturalWidth, 'Queue cover missing');
+    checkCover(q('img.meta-cover-image'), 2);
     move('ArrowUp');
     await until(() => q('.meta-tree-dir.selected'), 'Folder was not focused');
     check(q('.meta-preview-img-box [data-artwork="folder"]') && queuePosition() === initialPosition,
@@ -261,6 +277,9 @@ window.metadataSettingsTests = (async () => {
     for (const index of [1, 2, 0, 0]) {
         list()[index].click();
         await until(() => loaded(index), 'Stale preview for result ' + index);
+        await frame();
+        checkCover(q('.meta-api-large-cover'), index);
+        checkCover(list()[index].querySelector('.meta-api-thumb'), index);
     }
     observer.disconnect();
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);

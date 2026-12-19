@@ -98,16 +98,15 @@
 
 .meta-preview-img-box {
     flex: none;
-    display: grid;
     width: var(--meta-preview-width);
     height: var(--meta-preview-height);
-    background: var(--ui-panel);
+}
+
+.meta-cover-image {
     border-radius: 6px;
-    overflow: hidden;
     box-shadow: 0 1px 3px #14273922, 0 5px 12px #122a4312;
 }
 
-.meta-cover-image { width: 100%; height: 100%; object-fit: contain; }
 .meta-summary > div:last-child {
     display: grid;
     grid-auto-rows: max-content;

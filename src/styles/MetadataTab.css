@@ -602,10 +602,29 @@ textarea.meta-auto-height-textarea {
 }
 
 .meta-api-result.active strong { color: var(--ui-accent); }
-.meta-api-thumb, .meta-api-no-cover {
+.meta-cover-slot {
+    container-type: size;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+}
+
+/* Cap the actual image box, so corners and shadows follow the artwork. */
+.meta-cover-slot > img {
+    display: block;
+    width: min(100%, calc(100cqh * var(--meta-cover-ratio, 2 / 3)));
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: var(--meta-cover-ratio, auto);
+    object-fit: contain;
+}
+
+.meta-api-thumb-slot {
     width: 57px;
     height: 86px;
-    object-fit: cover;
+}
+
+.meta-api-thumb, .meta-api-no-cover {
     border-radius: 5px;
     box-shadow: 0 2px 6px #0e23321a;
 }
@@ -860,13 +879,13 @@ textarea.meta-auto-height-textarea {
     margin-top: 18px;
 }
 
-.meta-api-large-cover, .meta-api-large-no-cover {
-    display: block;
+.meta-api-cover-slot {
     width: 100%;
-    height: auto;
     aspect-ratio: 2 / 3;
-    object-fit: contain;
     max-height: min(43vh, 450px);
+}
+
+.meta-api-large-cover, .meta-api-large-no-cover {
     border-radius: 6px;
     box-shadow: 0 3px 7px #0a152315, 0 11px 26px #0a15231f;
 }
@@ -1032,7 +1051,7 @@ textarea.meta-auto-height-textarea {
     .meta-api-search-controls select { width: 100%; }
     .meta-api-search-controls .meta-ai-title-btn { grid-area: 2 / 1 / 3 / -1; }
     .meta-api-preview-main { grid-template-columns: minmax(0,1fr); }
-    .meta-api-large-cover, .meta-api-large-no-cover { width: min(55%, 170px); margin: auto; }
+    .meta-api-cover-slot { width: min(55%, 170px); margin: auto; }
     .meta-api-page-controls { flex-wrap: wrap; padding-inline: 5px; }
 }
 

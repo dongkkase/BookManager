@@ -2709,9 +2709,9 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         </button>
 
         <div className="meta-summary" title={activeItem?.filepath || selectedGroup || undefined}>
-            <div className="meta-preview-img-box">
+            <div className="meta-preview-img-box meta-cover-slot">
                 {activeItem ? (
-                    <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" smooth
+                    <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" smooth onLoad={fitMetadataCover}
                         fallbackAlt={activeBookType === 'audio' ? t('audio_no_cover')
                             : activeIsTxt ? text('txt_cover_empty', '등록된 표지가 없습니다.') : t('no_image')} />
                 ) : (
@@ -3768,7 +3768,9 @@ function MetadataSearchDialog({
                 aria-selected={selectedIndex === index}
                 onClick={() => setSelectedIndex(index)}
               >
-                <RemoteCoverImage requests={coverRequests} src={comicVineSearchThumbnail(result)} className="meta-api-thumb" fallbackClassName="meta-api-no-cover" />
+                <span className="meta-cover-slot meta-api-thumb-slot">
+                    <RemoteCoverImage requests={coverRequests} src={comicVineSearchThumbnail(result)} className="meta-api-thumb" fallbackClassName="meta-api-no-cover" />
+                </span>
                 <span className="meta-api-result-content">
                   <span className="meta-result-source">
                       <span>{apiSourceLabel(result.apiSource || state.apiSource)}</span>
@@ -3822,7 +3824,9 @@ function MetadataSearchDialog({
                     {comicVineDetailPending && <div role="status">{text('loading', '로딩 중...')}</div>}
                     {rawSelected?.comicVineDetailError && <div className="meta-api-translation-error" role="alert">{rawSelected.comicVineDetailError}</div>}
                   <div className="meta-api-preview-main">
-                    <RemoteCoverImage requests={coverRequests} preview src={comicVineSearchThumbnail(rawSelected)} className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" />
+                    <div className="meta-cover-slot meta-api-cover-slot">
+                        <RemoteCoverImage requests={coverRequests} preview src={comicVineSearchThumbnail(rawSelected)} className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" />
+                    </div>
                     <div className="meta-api-preview-card">
                       <dl>
                         <dt>{text('meta_writer', '작가')}</dt><dd>{renderValue(isComicVineResult(selected) ? metadataValue(selected, 'Writer') : authorNames(selected))}</dd>
@@ -3924,6 +3928,12 @@ function MetadataSearchDialog({
   );
 }
 
+function fitMetadataCover({ currentTarget: image }) {
+    if (image.naturalWidth && image.naturalHeight) {
+        image.style.setProperty('--meta-cover-ratio', image.naturalWidth / image.naturalHeight);
+    }
+}
+
 function RemoteCoverImage({ src, requests, preview = false, className, fallbackClassName }) {
     const url = String(src || '').trim();
     const [imageSrc, setImageSrc] = useState('');
@@ -3959,7 +3969,7 @@ function RemoteCoverImage({ src, requests, preview = false, className, fallbackC
     }, [url, requests, preview]);
 
     if (!url || !imageSrc) return <CoverArtwork className={fallbackClassName} />;
-    return <SmoothCoverImage src={imageSrc} alt="" className={className} onError={() => setImageSrc('')} />;
+    return <SmoothCoverImage src={imageSrc} alt="" className={className} onLoad={fitMetadataCover} onError={() => setImageSrc('')} />;
 }
 
 export { MetadataTab, MetadataSearchDialog };
