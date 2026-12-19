@@ -24,6 +24,7 @@ import { SelectMenuLayer } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 
 import { MetadataTab, MetadataSearchDialog } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/MetadataTab.jsx')}`)};
 import { TooltipLayer } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/components/TooltipLayer.jsx')}`)};
 import { normalizeMetadataSearchSettings } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/metadataSearchSettings.js')}`)};
+import { fontVarsForConfig } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/fontPolicy.js')}`)};
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -85,6 +86,7 @@ function render() {
         sourceFilePath="/A/01.cbz"
         searchSettingType={type} minWidth={720} minHeight={560} t={(key, values) => translate(key, language, values)}
         onClose={() => { closes++; }} onSelect={() => { selections++; }}
+        onUseCover={() => { selections++; }}
         onSearch={() => { searches++; state = { ...state, requestId: state.requestId + 1 }; render(); }}
         onSaveSearchSettings={async next => {
             if (failSave) { failSave = false; throw new Error('disk full'); }
@@ -258,10 +260,34 @@ window.metadataSettingsTests = (async () => {
     await until(() => q('[aria-posinset="1199"].selected'), 'Arrow at end of queue failed');
     render();
     await until(() => list().length === 3, 'Initial results missing');
-    for (const [selector, expected] of [['.meta-api-source select', 32], ['.meta-ai-title-input', 34],
-        ['.meta-api-translate-btn', 34], ['.meta-api-action-controls .primary', 34]]) {
-        check(height(selector) === expected, selector + ' height ' + height(selector) + ', expected ' + expected);
+    const checkControl = (selector, expected) => {
+        const controls = document.querySelectorAll(selector);
+        check(controls.length, 'Missing control: ' + selector);
+        const label = getComputedStyle(q('.meta-run-search'));
+        const center = node => {
+            const rect = node.getBoundingClientRect();
+            return rect.top + rect.height / 2;
+        };
+        for (const control of controls) {
+            const style = getComputedStyle(control);
+            check(control.offsetHeight === expected && style.paddingTop === style.paddingBottom,
+                selector + ' has uneven padding or wrong height: ' + control.offsetHeight);
+            check(style.alignItems === 'center' && style.fontSize === label.fontSize && style.lineHeight === label.lineHeight,
+                selector + ' does not use the search button label metrics');
+            for (const child of control.querySelectorAll('svg, kbd')) {
+                check(Math.abs(center(child) - center(control)) < 0.6, selector + ' icon or shortcut is off center');
+            }
+        }
+    };
+    check(height('.meta-api-source select') === 32 && height('.meta-ai-title-input') === 34, 'Search input heights changed');
+    const actions = ['.meta-run-search', '.meta-ai-title-btn', '.meta-api-translate-btn', '.meta-api-action-controls button'];
+    for (const selector of actions) {
+        checkControl(selector, 34);
     }
+    checkControl('.meta-api-page-controls button', 30);
+    checkControl('.meta-api-preview-tags button', 28);
+    checkControl('.meta-api-origin > :first-child', 24);
+    check(height('.meta-results-heading b') === height('.meta-result-source > span'), 'Source and count badges differ in height');
     const page = q('.meta-api-page-controls');
     check([...page.querySelectorAll('button')].map(button => button.textContent).join('|') === '이전|다음'
         && page.querySelector('strong').textContent === '1 페이지'
@@ -405,8 +431,19 @@ window.metadataSettingsTests = (async () => {
     check(!clears && modal().querySelector('[role=tooltip]').textContent === clear.dataset.tooltip, 'Hover changed cache');
     clear.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await enter('excludedTitleTerms', '취소할 문구');
-    check(height('dialog .meta-tag-input') === 39 && height('dialog .meta-tag-chip') === 24,
-        'A single exclusion chip made the settings input taller');
+    checkControl('dialog footer button', 34);
+    checkControl('dialog .meta-tag-chip', 24);
+    check(height('dialog .meta-tag-input') === 39, 'A single exclusion chip made the settings input taller');
+    const scaled = fontVarsForConfig({ font_scale: 125 });
+    const rootStyle = document.documentElement.style;
+    for (const [name, value] of Object.entries(scaled)) rootStyle.setProperty(name, value);
+    await frame();
+    await Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+    for (const selector of [...actions, '.meta-api-page-controls button', 'dialog footer button']) checkControl(selector, 36);
+    checkControl('.meta-api-preview-tags button', 30);
+    checkControl('dialog .meta-tag-chip', 24);
+    check(height('dialog .meta-tag-input') === 39, 'A single enlarged tag shifted the other search rules');
+    for (const name of Object.keys(scaled)) rootStyle.removeProperty(name);
     modal().querySelector('.meta-settings-cancel').click();
     await until(() => !modal(), 'Cancel did not close settings');
     check(saves === 0 && list().length === 3, 'Cancel persisted the draft');

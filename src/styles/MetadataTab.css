@@ -460,6 +460,18 @@ textarea.meta-auto-height-textarea {
     font-weight: 560;
 }
 
+.meta-api-search-controls > :is(.meta-run-search, .meta-ai-title-btn),
+.meta-api-translate-btn,
+.meta-api-origin > :first-child,
+.meta-api-preview-tags button,
+.meta-api-page-controls button,
+.meta-api-action-controls button,
+.meta-search-settings-dialog footer button,
+.meta-search-settings-dialog .meta-tag-chip {
+    font-size: var(--meta-button-font);
+    line-height: max(14px, 1.28em);
+}
+
 .meta-api-search-controls .meta-ai-title-input { padding-inline: 40px calc(var(--meta-action-height) + 6px); }
 .meta-api-search-controls :is(select, .meta-ai-title-input) {
     font-size: var(--font-base);
@@ -553,8 +565,12 @@ textarea.meta-auto-height-textarea {
     color: var(--ui-muted);
 }
 .meta-results-heading b, .meta-result-source > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: max(21px, 1em + 10px);
     font-size: var(--font-xs);
-    padding: 3px 7px;
+    line-height: max(13px, 1.35em);
+    padding-inline: 7px;
     font-weight: 630;
     border-radius: 6px;
     color: var(--ui-accent);
@@ -699,9 +715,11 @@ textarea.meta-auto-height-textarea {
 .meta-api-book-source { grid-area: source; min-width: 0; }
 .meta-api-origin { min-width: 0; flex-wrap: wrap; gap: 6px 10px; }
 .meta-api-origin > :first-child {
-    padding: 4px 8px;
+    display: inline-flex;
+    align-items: center;
+    min-height: max(24px, var(--control-height-sm));
+    padding: 3px 8px;
     border-radius: 6px;
-    font-size: var(--font-sm);
     font-weight: 640;
     color: var(--ui-accent);
     background: var(--ui-tint);
@@ -778,7 +796,6 @@ textarea.meta-auto-height-textarea {
     background: var(--ui-card);
     border: 1px solid var(--ui-line);
     border-radius: 8px;
-    font-size: var(--meta-button-font);
     font-weight: 560;
     cursor: pointer;
 }
@@ -837,15 +854,14 @@ textarea.meta-auto-height-textarea {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 10px;
-    min-height: 28px;
+    padding: 3px 10px;
+    min-height: max(28px, 2 * var(--font-sm));
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
     color: var(--ui-accent);
     background: color-mix(in srgb, var(--ui-tint) 65%, var(--ui-card));
     border: 1px solid color-mix(in srgb, var(--ui-accent) 17%, transparent);
-    font-size: var(--font-sm);
     font-weight: 550;
     border-radius: 30px;
     cursor: pointer;
@@ -922,6 +938,7 @@ textarea.meta-auto-height-textarea {
 }
 
 .meta-search-settings-cache { margin-right: auto; }
+.meta-search-settings-dialog .meta-tag-chip { padding-block: 2px; }
 .meta-search-settings-dialog :is(header, footer) button {
     display: inline-flex;
     justify-content: center;
@@ -933,7 +950,6 @@ textarea.meta-auto-height-textarea {
     background: var(--ui-card);
     border: 1px solid var(--ui-line);
     border-radius: 8px;
-    font-size: var(--meta-button-font);
     font-weight: 560;
 }
 
@@ -1049,12 +1065,7 @@ textarea.meta-auto-height-textarea {
     color: var(--ui-muted);
 }
 .meta-api-link:hover { text-decoration: underline; }
-.meta-api-dialog-footer .meta-api-action-controls button {
-    min-height: var(--meta-action-height);
-    padding-block: 0;
-    font-size: var(--meta-button-font);
-    justify-content: center;
-}
+.meta-api-action-controls button { min-height: var(--meta-action-height); }
 .meta-api-action-controls button.primary { min-width: 102px; }
 .meta-api-cache-notice strong { color: var(--ui-ink); font-weight: 550; }
 .meta-api-page-controls {
@@ -1066,15 +1077,15 @@ textarea.meta-auto-height-textarea {
     font-size: var(--font-xs);
 }
 
-.meta-api-page-controls button, .meta-api-dialog-footer button {
+.meta-api-page-controls button { min-height: max(30px, 2 * var(--font-md)); }
+.meta-api-page-controls button, .meta-api-action-controls button {
     display: inline-flex;
-    min-height: var(--control-height);
-    padding: 6px 12px;
+    padding: 0 12px;
     gap: 6px;
     align-items: center;
+    justify-content: center;
     border-radius: 8px;
     font-weight: 580;
-    font-size: var(--font-sm);
     white-space: nowrap;
 }
 

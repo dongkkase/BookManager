@@ -1,7 +1,15 @@
 :is(.metadata-tab, .meta-api-dialog, .meta-search-settings-dialog, .workspace-toolbar[data-queue="metadata"]) {
-    --meta-action-height: max(34px, var(--control-height));
     --meta-source-height: max(32px, var(--control-height));
     --meta-button-font: calc((var(--font-sm) + var(--font-base)) / 2);
+}
+
+:is(.metadata-tab, .workspace-toolbar[data-queue="metadata"]) {
+    --meta-action-height: max(34px, var(--control-height));
+}
+
+/* 반올림한 글자 크기를 두 배로 쓰면 확대 시에도 검색 버튼의 높이가 짝수로 유지됩니다. */
+:is(.meta-api-dialog, .meta-search-settings-dialog) {
+    --meta-action-height: max(34px, 2 * var(--font-md));
 }
 
 .workspace-toolbar[data-queue="metadata"] .ui-button {
@@ -389,6 +397,8 @@
     text-align: center;
     letter-spacing: 0;
 }
+
+.meta-api-dialog kbd { line-height: var(--font-sm); }
 
 .meta-headline,
 .meta-form-row {
