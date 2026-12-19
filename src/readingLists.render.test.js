@@ -68,7 +68,9 @@ let heldMembershipPath = '';
 const pendingMembership = [];
 const readingListListeners = new Set();
 const changed = () => { for (const callback of [...readingListListeners]) callback(); };
+const externalLinks = [];
 window.electronAPI = {
+    openExternal: async url => { externalLinks.push(url); },
     getRoots: async () => [], getSpecialPaths: async () => ({}),
     getReadingStates: async paths => recentFiles.filter(file => paths.includes(file.path) && file.readingState).map(file => ({ ...file.readingState, filePath: file.path })),
     listRecentReading: async () => recentFiles, getLibraryScanStates: async () => ({}),
@@ -201,57 +203,48 @@ const shortcut = async (keyCode, modifiers = []) => {
     });
     await frame();
 };
-async function verifySupportDialogShortcuts(preference) {
+async function verifySupportShortcuts(preference) {
     applyMotionPreference(preference);
     await frame();
     const primary = [/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? 'meta' : 'control'];
-    const layer = document.querySelector('.app-support-dialog-layer');
-    check(layer?.getAttribute('aria-hidden') === 'true' && layer.hasAttribute('inert'), preference + ': closed support dialog must remain mounted and inert');
     await click('최근 추가됨');
     await until(() => rowPaths().length === 3, 'Shortcut fixture books did not load');
     document.activeElement?.blur();
     await shortcut('L', primary);
-    await until(() => document.activeElement === document.querySelector('.goto-path-input'), preference + ': initially closed support dialog blocked Mod+L');
+    await until(() => document.activeElement === document.querySelector('.goto-path-input'), preference + ': support buttons blocked Mod+L');
     document.activeElement.blur();
     await shortcut('A', primary);
-    check(selectedRows().length === 3, preference + ': initially closed support dialog blocked select all');
+    check(selectedRows().length === 3, preference + ': support buttons blocked select all');
     const firstPath = rowPaths()[0];
     const secondPath = rowPaths()[1];
     rowFor(firstPath).click();
     await frame();
     await shortcut('Down');
-    check(JSON.stringify(selectedRows()) === JSON.stringify([secondPath]), preference + ': initially closed support dialog blocked arrow navigation');
+    check(JSON.stringify(selectedRows()) === JSON.stringify([secondPath]), preference + ': support buttons blocked arrow navigation');
     const refreshes = () => requests.filter(request => request.operation === 'list' && request.id === 'recent-added').length;
     const beforeRefresh = refreshes();
     await shortcut('F5');
-    await until(() => refreshes() > beforeRefresh, preference + ': initially closed support dialog blocked refresh');
+    await until(() => refreshes() > beforeRefresh, preference + ': support buttons blocked refresh');
     rowFor(firstPath).click();
     await frame();
     const star = document.querySelector('.app-support-star');
     star.focus();
+    const linkCount = externalLinks.length;
     star.click();
-    await until(() => layer.classList.contains('is-open') && layer.contains(document.activeElement), 'Support dialog did not open and focus');
-    const selectionBefore = JSON.stringify(selectedRows());
-    const refreshesBefore = refreshes();
-    for (const [keyCode, modifiers] of [['L', primary], ['A', primary], ['Down', []], ['F5', []]]) {
-        await shortcut(keyCode, modifiers);
-    }
-    check(layer.contains(document.activeElement), preference + ': shortcut moved focus behind the open support dialog');
-    check(JSON.stringify(selectedRows()) === selectionBefore && refreshes() === refreshesBefore, preference + ': shortcut affected books behind the open support dialog');
-    await shortcut('Escape');
-    check(!layer.classList.contains('is-open') && layer.hasAttribute('inert'), preference + ': support dialog did not close');
+    await frame();
+    check(externalLinks.length === linkCount + 1 && !document.querySelector('.app-support-actions [role="dialog"]'), preference + ': star must open one link without a dialog');
     await shortcut('L', primary);
-    await until(() => document.activeElement === document.querySelector('.goto-path-input'), preference + ': closing support dialog did not immediately restore Mod+L');
+    await until(() => document.activeElement === document.querySelector('.goto-path-input'), preference + ': Mod+L failed after GitHub click');
     document.activeElement.blur();
     await shortcut('A', primary);
-    check(selectedRows().length === 3, preference + ': closed support dialog blocked select all');
+    check(selectedRows().length === 3, preference + ': GitHub click blocked select all');
     rowFor(firstPath).click();
     await frame();
     await shortcut('Down');
-    check(JSON.stringify(selectedRows()) === JSON.stringify([secondPath]), preference + ': closed support dialog blocked arrow navigation');
-    const afterCloseRefresh = refreshes();
+    check(JSON.stringify(selectedRows()) === JSON.stringify([secondPath]), preference + ': GitHub click blocked arrow navigation');
+    const afterLinkRefresh = refreshes();
     await shortcut('F5');
-    await until(() => refreshes() > afterCloseRefresh, preference + ': closed support dialog blocked refresh');
+    await until(() => refreshes() > afterLinkRefresh, preference + ': GitHub click blocked refresh');
     return preference;
 }
 const collectionPath = 'collection://collection-1';
@@ -309,8 +302,8 @@ window.readingListTests = (async () => {
     books.set('want-to-read', [folder]);
     await until(() => document.querySelector('.sidebar-container'), 'Folder sidebar did not mount');
     await until(() => document.querySelector('.reading-dashboard') && readingListListeners.size === 2, 'Dashboard and reading lists must subscribe independently');
-    const supportDialogShortcuts = [];
-    for (const preference of ['full', 'reduced']) supportDialogShortcuts.push(await verifySupportDialogShortcuts(preference));
+    const supportShortcuts = [];
+    for (const preference of ['full', 'reduced']) supportShortcuts.push(await verifySupportShortcuts(preference));
     await click('읽고 싶은 책', document.querySelector('.sidebar-container'));
     await until(loadedFolderCover, 'Wishlist folder cover did not load without a selected folder');
     check(readingListListeners.size === 1, 'Leaving the dashboard must remove only its own reading-list subscription');
@@ -491,13 +484,14 @@ window.readingListTests = (async () => {
         check(trigger?.getAttribute('aria-haspopup') === 'menu', 'Common folder toolbar trigger is missing: ' + labelKey);
         trigger.click();
         await until(() => trigger.getAttribute('aria-expanded') === 'true' && document.querySelector('.folder-toolbar-menu[role="menu"]'), 'Common folder menu did not open');
-        const choice = key => [...document.querySelectorAll('.folder-toolbar-menu .dropdown-item')].find(item => item.textContent.replace('✓', '').trim() === t(key));
-        check(choice(defaultKey)?.querySelector('.check-mark')?.textContent === '✓', 'Common folder menu lost its checked default');
+        const choice = key => [...document.querySelectorAll('.folder-toolbar-menu .dropdown-item')].find(item => item.textContent.trim() === t(key));
+        const checked = key => choice(key)?.matches('[aria-checked="true"]:has(svg.ui-icon)');
+        check(checked(defaultKey), 'Common folder menu lost its checked default');
         choice(optionKey).click();
         await until(() => trigger.getAttribute('aria-expanded') === 'false', 'Common folder selection did not close the menu');
         if (labelKey === 'folder_sorted') check(trigger.textContent.trim() === t(optionKey), 'Current sort field is not visible');
         trigger.click();
-        await until(() => choice(optionKey)?.querySelector('.check-mark')?.textContent === '✓', 'Common folder selection did not update its check mark');
+        await until(() => checked(optionKey) && !checked(defaultKey), 'Common folder selection did not update its check mark');
         choice(defaultKey).click();
         await until(() => trigger.getAttribute('aria-expanded') === 'false', 'Restoring the common folder default did not close its menu');
     }
@@ -629,7 +623,7 @@ window.readingListTests = (async () => {
     for (let index = 0; index < 5; index += 1) await frame();
     check(!button('읽고 싶은 책 추가').disabled && button('읽고 싶은 책 삭제').disabled, 'Stale registered-file membership replaced the new unregistered-folder menu');
     await closeContext();
-    const report = { mutations: requests.filter(request => !['list', 'overview', 'preview', 'membership', 'dashboard'].includes(request.operation)).map(request => request.operation), recentCacheVisible: true, staleResponseIgnored: true, folderOpened: true, fileOpened: true, folderCoversLoaded: true, virtualCollections: true, wishlistMembershipStates: true, staleMembershipIgnored: true, supportDialogShortcuts };
+    const report = { mutations: requests.filter(request => !['list', 'overview', 'preview', 'membership', 'dashboard'].includes(request.operation)).map(request => request.operation), recentCacheVisible: true, staleResponseIgnored: true, folderOpened: true, fileOpened: true, folderCoversLoaded: true, virtualCollections: true, wishlistMembershipStates: true, staleMembershipIgnored: true, supportShortcuts };
     root.unmount();
     return report;
 })();
@@ -707,7 +701,7 @@ app.whenReady().then(async () => {
         assert.equal(report.virtualCollections, true);
         assert.equal(report.wishlistMembershipStates, true);
         assert.equal(report.staleMembershipIgnored, true);
-        assert.deepEqual(report.supportDialogShortcuts, ['full', 'reduced']);
+        assert.deepEqual(report.supportShortcuts, ['full', 'reduced']);
         t.diagnostic(JSON.stringify(report));
     } finally {
         await server?.close();

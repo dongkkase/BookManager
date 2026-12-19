@@ -1,6 +1,6 @@
 import React from 'react';
 import { AUDIBLE_REGIONS, ITUNES_COUNTRIES, KOBO_COUNTRIES, KOBO_LANGUAGES, isMetadataApiSourceEnabled } from '../../electron/metadataProviderSettings.js';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 import {
   libraryPathKey,
   normalizeLibraryEntries,
@@ -41,14 +41,14 @@ const LANGUAGE_OPTIONS = [
 ];
 
 const SETTINGS_TABS = [
-    { id: 'basic', key: 'general', icon: 'sliders' },
-    { id: 'processing', key: 'processing', icon: 'archive' },
-    { id: 'folder', key: 'folder', icon: 'folderOpen' },
-    { id: 'viewer', key: 'viewer', icon: 'bookOpen' },
-    { id: 'api', key: 'api', icon: 'search' },
-    { id: 'ttsApi', key: 'tts', icon: 'headphones', fallbackKey: 'tab_tts_api_key' },
-    { id: 'privacy', key: 'privacy', icon: 'user' },
-    { id: 'licenses', key: 'licenses', icon: 'fileLines' },
+    { id: 'basic', key: 'general', icon: 'Settings2' },
+    { id: 'processing', key: 'processing', icon: 'Archive' },
+    { id: 'folder', key: 'folder', icon: 'LibraryBig' },
+    { id: 'viewer', key: 'viewer', icon: 'BookOpen' },
+    { id: 'api', key: 'api', icon: 'Search' },
+    { id: 'ttsApi', key: 'tts', icon: 'Headphones', fallbackKey: 'tab_tts_api_key' },
+    { id: 'privacy', key: 'privacy', icon: 'ShieldCheck' },
+    { id: 'licenses', key: 'licenses', icon: 'FileText' },
 ];
 
 const API_SETTINGS_SECTIONS = [
@@ -1181,7 +1181,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
         aria-pressed={Boolean(showSecrets[key])}
         aria-label={showSecrets[key] ? label('secret_hide', '비밀번호 숨기기') : label('secret_show', '비밀번호 보기')}
       >
-        <FaIcon name={showSecrets[key] ? 'eyeSlash' : 'eye'} />
+        <UiIcon name={showSecrets[key] ? 'EyeOff' : 'Eye'} />
       </button>
     </div>
   );
@@ -1191,7 +1191,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
             aria-label={`${name} · ${label('api_manual_title', '검색 소스 설정 안내')}`}
             title={`${name} · ${label('api_manual_title', '검색 소스 설정 안내')}`}
             onClick={() => setManualSource(source)}>
-            <FaIcon name="circleQuestion" />
+            <UiIcon name="CircleHelp" />
         </button>
     );
 
@@ -1203,7 +1203,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                     window.electronAPI.openExternal(event.currentTarget.href);
                 }
             }}>
-            {text}<FaIcon name="externalLink" />
+            {text}<UiIcon name="ArrowUpRight" size={15} />
         </a>
     );
 
@@ -1305,7 +1305,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                 <span id="settings-modal-title" className="modal-title">{t('settings_title')}</span>
                 <p className="settings-subtitle">{t('settings.subtitle')}</p>
             </div>
-            <button className="modal-close" aria-label={t('btn_close')} onClick={handleCancel} disabled={isApplying}><FaIcon name="xmark" /></button>
+            <button className="modal-close" aria-label={t('btn_close')} onClick={handleCancel} disabled={isApplying}><UiIcon name="X" size={18} /></button>
         </div>
 
         <div className="settings-workspace" inert={showApiManual || (librarySetupActive && isApplying) ? '' : undefined}>
@@ -1325,12 +1325,12 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                             onClick={() => selectTab(tab.id)}
                             onKeyDown={handleTabKeyDown}
                         >
-                            <FaIcon name={tab.icon} className="settings-nav-icon" />
+                            <UiIcon name={tab.icon} size={16} className="settings-nav-icon" />
                             <span className="settings-nav-copy">
                                 <strong>{tabTitle(tab)}</strong>
                                 <small>{t(`settings.${tab.key}.summary`)}</small>
                             </span>
-                            {tab.id === 'api' && <FaIcon name={activeTab === 'api' ? 'angleDown' : 'angleRight'} className="settings-nav-chevron" />}
+                            {tab.id === 'api' && <UiIcon name={activeTab === 'api' ? 'ChevronDown' : 'ChevronRight'} size={14} className="settings-nav-chevron" />}
                         </button>
                         {tab.id === 'api' && activeTab === 'api' && !compactNavigation && renderApiSubmenu()}
                         </React.Fragment>
@@ -1348,7 +1348,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                 tabIndex={0}
             >
                 <div className="settings-page-header">
-                    <FaIcon name={selectedTab.icon} size={21} className="settings-page-symbol" />
+                    <UiIcon name={selectedTab.icon} size={28} className="settings-page-symbol" />
                     <h2>{activeTab === 'api' ? t(selectedApiSection.labelKey) : tabTitle(selectedTab)}</h2>
                     {activeTab !== 'api' && <p>{t(`settings.${selectedTab.key}.description`)}</p>}
                 </div>
@@ -1491,7 +1491,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                                 </div>
                             </div>
                             <p className="settings-notice" id="settings-threads-help">
-                                <FaIcon name="info" />
+                                <UiIcon name="Info" />
                                 <span>{t('settings.threads_description').replace('{count}', threadMax)}</span>
                             </p>
                             {renderSwitch('hardware_acceleration', t('hardware_acceleration'), t('hardware_acceleration_desc'))}
@@ -1546,7 +1546,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                         <fieldset className="settings-fieldset settings-file-association-fieldset">
                             <legend>{label('file_association_title', '파일 연결')}</legend>
                             <p className="settings-notice">
-                                <FaIcon name="info" />
+                                <UiIcon name="Info" />
                                 <span>{t('settings.immediate_note')}</span>
                             </p>
                             <p className="settings-help">
@@ -1613,6 +1613,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                                                                     disabled={fileAssociationControlsDisabled}
                                                                     aria-label={`${extensionLabel} ${label('file_association_checkbox_aria', '연결 대상 선택')}`}
                                                                 />
+                                                                <UiIcon name={selectedFileAssociations.includes(extension) ? 'SquareCheck' : 'Square'} size={15} />
                                                                 <strong>{extensionLabel}</strong>
                                                                 <span
                                                                     className={`settings-file-association-badge is-${statusType}`}
@@ -1710,7 +1711,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
               <legend>{t('grp_dup_folders_title')}</legend>
               {librarySetupActive ? (
                     <div className="settings-library-setup" role="status">
-                        <span className="settings-library-setup-icon" aria-hidden="true"><FaIcon name={libraryEntries.length > 0 ? 'check' : 'folderPlus'} /></span>
+                        <span className="settings-library-setup-icon" aria-hidden="true"><UiIcon name={libraryEntries.length > 0 ? 'Check' : 'FolderPlus'} size={20} /></span>
                         <div>
                             <p className="settings-library-setup-step">{t(libraryEntries.length > 0 ? 'dashboard.setup_settings_ready_step' : 'dashboard.setup_settings_choose_step')}</p>
                             <h3>{t(libraryEntries.length > 0 ? 'dashboard.setup_settings_ready_title' : 'dashboard.setup_settings_choose_title')}</h3>
@@ -1724,7 +1725,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                             <div className="settings-library-toolbar">
                                 <h3>{t('settings.library_preview.registered')}</h3>
                                 <button ref={libraryAddButtonRef} className={`settings-action-btn settings-blue-btn${librarySetupActive ? ' settings-library-setup-add' : ''}`} onClick={handleAddDupFolder} disabled={librarySetupActive && isApplying}>
-                                    <FaIcon name="folderPlus" />{librarySetupActive ? t(libraryEntries.length > 0 ? 'dashboard.setup_settings_add_more' : 'dashboard.setup_settings_choose') : label('btn_add', '추가')}
+                                    <UiIcon name="FolderPlus" />{librarySetupActive ? t(libraryEntries.length > 0 ? 'dashboard.setup_settings_add_more' : 'dashboard.setup_settings_choose') : label('btn_add', '추가')}
                                 </button>
                             </div>
                             <SettingsLibraryList
@@ -1749,7 +1750,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
               {!librarySetupActive && <fieldset className="settings-fieldset">
               <legend>{label('settings_maintenance_title', '인덱스 및 캐시 관리')}</legend>
                     <p className="settings-notice">
-                        <FaIcon name="info" />
+                        <UiIcon name="Info" />
                         <span>{t('settings.immediate_note')}</span>
                     </p>
               <div className="settings-maintenance-actions">
@@ -1761,7 +1762,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
               <div className="settings-maintenance-actions">
                 <span>{label('folder_clear_cache_desc', '저장된 중복 파일 매칭 결과 캐시를 초기화합니다.')}</span>
                 <button className="settings-action-btn settings-danger-btn" onClick={() => runMaintenance(handleClearDupCache)} disabled={Boolean(maintenanceBusy)}>
-                  <FaIcon name="trash" />{label('folder_clear_cache', '중복 매칭 캐시 초기화')}
+                  <UiIcon name="Trash2Outline" size={14} />{label('folder_clear_cache', '중복 매칭 캐시 초기화')}
                 </button>
               </div>
               </fieldset>}
@@ -1935,12 +1936,12 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
               <fieldset className="settings-fieldset">
               <legend>{t('settings.sections.search_cache')}</legend>
               <p className="settings-notice">
-                  <FaIcon name="info" />
+                  <UiIcon name="Info" />
                   <span>{t('settings.immediate_note')}</span>
               </p>
               <div className="settings-maintenance-actions">
                 <button className="settings-action-btn settings-danger-btn" onClick={() => runMaintenance(handleClearApiCache)} disabled={Boolean(maintenanceBusy)}>
-                  <FaIcon name="trash" />
+                  <UiIcon name="Trash2Outline" size={14} />
                   {maintenanceBusy === 'api-cache' ? label('cache_clearing', '초기화 중...') : label('btn_clear_cache', '검색 캐시 비우기')}
                 </button>
               </div>
@@ -1952,10 +1953,10 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
           {activeTab === 'ttsApi' && (
             <div className="settings-panel">
               <fieldset className="settings-fieldset">
-              <legend>{label('tts_supertonic_group', 'Supertonic 3 (로컬)')}</legend>
+              <legend><UiIcon name="AudioLines" size={17} />{label('tts_supertonic_group', 'Supertonic 3 (로컬)')}</legend>
                     {!supertonicStatus.installed && (
                         <p className="settings-notice">
-                            <FaIcon name="info" />
+                            <UiIcon name="Info" />
                             <span>{t('settings.tts.install_note')}</span>
                         </p>
                     )}
@@ -2038,7 +2039,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                                     setSelectedDupFolder('');
                                     settingsBodyRef.current?.focus({ preventScroll: true });
                                 }}>
-                                <FaIcon name="xmark" />
+                                <UiIcon name="X" size={18} />
                             </button>
                         </div>
                         <div className="settings-library-editor-fields">
@@ -2095,7 +2096,7 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                             <h3 id="settings-manual-title">{manualTitle}</h3>
                         </div>
                         <button type="button" className="settings-manual-dismiss" aria-label={label('btn_close', '닫기')} onClick={() => setManualSource(null)}>
-                            <FaIcon name="xmark" />
+                            <UiIcon name="X" size={18} />
                         </button>
                     </div>
                     <div className="settings-manual-body">

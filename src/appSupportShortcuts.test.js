@@ -20,16 +20,12 @@ function loadHandler(source, name, endMarker, scope, helpers = '') {
     return new Function(...Object.keys(scope), `${helpers}\n${body}\nreturn ${name};`)(...Object.values(scope));
 }
 
-function supportDialogDocument() {
-    const layer = { classes: new Set(['app-support-dialog-layer']) };
+function languageMenuDocument() {
+    let visible = false;
     return {
-        setOpen(open) {
-            if (open) layer.classes.add('is-open');
-            else layer.classes.delete('is-open');
-        },
+        setOpen(open) { visible = open; },
         querySelector(selector) {
-            assert.ok(selector.startsWith('.'), `Unexpected selector: ${selector}`);
-            return selector.slice(1).split('.').every(name => layer.classes.has(name)) ? layer : null;
+            return visible && selector.includes('.workspace-language-menu[data-menu-state="open"]') ? {} : null;
         },
     };
 }
@@ -63,9 +59,9 @@ function createMetadataTabRef() {
     };
 }
 
-test('정리 화면 단축키는 닫힌 Git스타 레이어를 허용하고 열린 동안만 차단한다', () => {
+test('정리 화면 단축키는 언어 메뉴가 열려 있는 동안만 차단한다', () => {
     for (const runtimePlatform of ['MacIntel', 'Win32']) {
-        const document = supportDialogDocument();
+        const document = languageMenuDocument();
         const calls = [];
         const handler = loadHandler(organizerSource, 'handleOrganizerKeyDown', 'const handleTreeBodyKeyDown', {
             document, runtimePlatform, hasPrimaryModifier, isShortcutKey, shouldHandleGlobalShortcut,
@@ -96,9 +92,9 @@ test('정리 화면 단축키는 닫힌 Git스타 레이어를 허용하고 열�
     }
 });
 
-test('메타데이터 검색·저장·적용 단축키는 현재 탭과 Git스타의 열림 상태를 따른다', () => {
+test('메타데이터 검색·저장·적용 단축키는 현재 탭과 언어 메뉴의 열림 상태를 따른다', () => {
     for (const platform of ['MacIntel', 'Win32']) {
-        const document = supportDialogDocument();
+        const document = languageMenuDocument();
         const metadataTabRef = createMetadataTabRef();
         const calls = [];
         const handler = loadHandler(metadataSource, 'handleShortcut', "window.addEventListener('keydown', handleShortcut", {
@@ -130,7 +126,7 @@ test('메타데이터 검색·저장·적용 단축키는 현재 탭과 Git스�
 });
 
 test('숨겨진 메타데이터 탭은 트리가 활성화되어 있어도 방향키와 삭제를 가로채지 않는다', async () => {
-    const document = supportDialogDocument();
+    const document = languageMenuDocument();
     const metadataTabRef = createMetadataTabRef();
     const calls = [];
     const scope = {

@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { readDirectorySize } from './folderDirectorySize.js';
+import { readDirectorySize, readDirectoryTotals } from './folderDirectorySize.js';
 import { inspectFolderFile, scanFolder } from './tasks/folderScanTask.js';
 import { mergeFolderFilePreservingCover } from '../src/hooks/useFolderScan.js';
+import { summarizeFolderContents } from '../src/folderSelectionState.js';
 import { sortFolderFiles } from '../src/folderViewState.js';
 
 function fixture(t) {
@@ -42,6 +43,8 @@ for (const quickListOnly of [false, true]) {
             assert.deepEqual(rows.map(row => row.path), before.map(row => row.path));
             const directories = rows.filter(row => row.isDirectory);
             assert.deepEqual(directories.map(row => [row.name, row.size]), [['Folder 1', 19], ['Folder 2', 0]]);
+            assert.deepEqual(directories.map(row => row.recursiveFileCount), [4, 0]);
+            assert.deepEqual(summarizeFolderContents(rows), { folderCount: 2, fileCount: 5, totalBytes: 23, pending: false });
             assert.deepEqual(sortFolderFiles(rows, 'size').slice(0, 2).map(row => row.name), ['Folder 2', 'Folder 1']);
             assert.deepEqual(sortFolderFiles(rows, 'size', 'desc').slice(0, 2).map(row => row.name), ['Folder 1', 'Folder 2']);
             const ready = events.filter(event => event.channel === 'folder:fileReady');
@@ -52,7 +55,9 @@ for (const quickListOnly of [false, true]) {
             const metadata = await scanFolder(root, { ...options, calculateDirectorySizes: false });
             const metadataDirectory = metadata.find(row => row.path === directories[0].path);
             assert.equal(Object.hasOwn(metadataDirectory, 'size'), false);
-            assert.equal(mergeFolderFilePreservingCover(directories[0], metadataDirectory).size, 19);
+            const merged = mergeFolderFilePreservingCover(directories[0], metadataDirectory);
+            assert.equal(merged.size, 19);
+            assert.equal(merged.recursiveFileCount, 4);
             const preview = await inspectFolderFile(path.join(root, 'Folder 2'));
             assert.equal(Object.hasOwn(preview, 'size'), false);
             assert.equal(mergeFolderFilePreservingCover(directories[1], preview).size, 0);
@@ -73,7 +78,7 @@ for (const failure of ['readdir', 'lstat']) {
             if (args[0] === blocked) throw Object.assign(new Error('Access denied'), { code: 'EACCES' });
             return original(...args);
         });
-        assert.equal(await readDirectorySize(path.join(root, 'Folder 1')), null);
+        assert.deepEqual(await readDirectoryTotals(path.join(root, 'Folder 1')), { size: null, fileCount: null });
         assert.equal(await readDirectorySize(path.join(root, 'Folder 2')), 0);
     });
 }

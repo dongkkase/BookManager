@@ -25,13 +25,27 @@ export function browseFilterChoices(files, index) {
     };
 }
 
+export function toggleBrowseFormat(selection, format) {
+    const formats = selection.formats || [];
+    return {
+        ...selection,
+        formats: formats.includes(format) ? formats.filter(value => value !== format) : [...formats, format],
+    };
+}
+
 export function browseFilter(files, selection, labelFor) {
-    const { initial, formats } = selection;
-    if (!initial && !formats?.length) return files;
+    const { initial, formats, status } = selection;
+    if (!initial && !formats?.length && !status) return files;
     return files.filter(file => (
         (!initial || labelFor(file) === initial)
         && (!formats?.length || formats.includes(fileExtensionLabel(file)))
+        && (!status || (!file.isDirectory && readingStatusKey(file.viewerStatus) === status))
     ));
+}
+
+function readingStatusKey(status) {
+    if (status?.isCompleted) return 'completed';
+    return status?.hasReadingProgress ? 'reading' : 'unread';
 }
 
 export function foldFileGroups(groups, collapsed) {

@@ -1,6 +1,6 @@
 .menu-surface,
 .bm-native-menu-surface {
-    border-radius: 8px !important;
+    border-radius: var(--menu-surface-radius, 8px) !important;
 }
 
 .menu-surface[data-menu-state="closing"],

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readMaterials, verified } from '../scripts/demo/materials.mjs';
+import { summarizeFolderContents } from '../src/folderSelectionState.js';
 import { createLibrary, ALL } from './library.js';
 import { createLibraryApi } from './libraryApi.js';
 import { createEvents, memoryStorage } from './session.js';
@@ -89,7 +90,14 @@ test('가상 서재에서 메뉴 진입, 직접 선택, 결과 전달과 편집�
         assert.equal(store.config.libraries.length, 4);
         assert.equal(new Set(store.config.library_entries.map(row => row.group)).size, 2);
         assert.equal(store.scan(store.folders.get('미분류')).length, 0);
-        const folder = store.scan('/서재/소설').find(item => item.file_count > 3);
+        const rows = store.scan('/서재/소설');
+        const totals = summarizeFolderContents(rows);
+        const expanded = store.scan('/서재/소설', true);
+        const mixed = user.scanFolder('/서재/소설', { includeSubfolders: true, includeDirectories: true });
+        assert.deepEqual(summarizeFolderContents(mixed), totals);
+        assert.equal(totals.fileCount, expanded.length);
+        assert.equal(totals.totalBytes, expanded.reduce((bytes, file) => bytes + file.size, 0));
+        const folder = rows.find(item => item.file_count > 3);
         assert.equal(folder.folder_covers.length, 2);
         assert.equal(song.cover, store.byId(3).cover);
         assert.equal(user.listRecentReading(1)[0].title, title);

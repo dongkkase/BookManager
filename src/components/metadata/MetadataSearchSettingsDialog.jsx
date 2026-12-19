@@ -51,7 +51,7 @@ export function MetadataSearchSettingsDialog({ settings, initialType, onSave, on
                 <MetadataSearchSettingsFields settings={draft} initialType={initialType} onChange={setDraft} disabled={saving} t={t} />
                 <section className="meta-search-settings-cache">
                     <div><h3>{t('btn_clear_cache')}</h3><p>{repeatSearch ? label('cache_hint') : t('workspace.metaCacheHint')}</p></div>
-                    <button type="button" onClick={onClearCache} disabled={saving || searchLoading || clearingCache}>
+                    <button type="button" className="is-danger" onClick={onClearCache} disabled={saving || searchLoading || clearingCache}>
                         <FaIcon name="trash" /> {clearingCache ? t('meta_cache_clearing') : t('btn_clear_cache')}
                     </button>
                 </section>

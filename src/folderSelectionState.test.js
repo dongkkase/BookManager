@@ -5,6 +5,7 @@ import {
     folderSelectionTarget,
     nextSelectionIndex,
     selectedFilesSize,
+    summarizeFolderContents,
     summarizeFolderSelection,
 } from './folderSelectionState.js';
 
@@ -114,6 +115,45 @@ test('선택된 파일만 용량 합계에 포함한다', () => {
         { path: '/a', size: 100 },
         { path: '/b', size: 250 },
     ], ['/b']), 250);
+});
+
+test('중첩된 경로는 한 번만 합산하고 비슷한 이름과 선택 순서를 구분한다', () => {
+    for (const sep of ['/', '\\']) {
+        const path = value => value.replaceAll('/', sep);
+        const files = [
+            { path: path('C:/books/series/sub/1.cbz'), size: 3 },
+            { path: path('C:/books/series/sub'), isDirectory: true, size: 7, recursiveFileCount: 2 },
+            { path: path('C:/books/series/'), isDirectory: true, size: 10, recursiveFileCount: 3 },
+            { path: path('C:/books/series 2/1.cbz'), size: 5 },
+        ];
+        assert.deepEqual(summarizeFolderContents(files), { folderCount: 2, fileCount: 4, totalBytes: 15, pending: false });
+        const paths = files.map(file => file.path);
+        const selected = summarizeFolderSelection(files, paths, new Set(paths), createFileSelectionLookup(files));
+        assert.equal(selected.selectedFilesTotalBytes, 15);
+        assert.equal(selected.selectedFileBytes, 8);
+        assert.equal(selected.selectedEntryObjects.length, 4);
+        assert.equal(summarizeFolderContents(files.slice(0, 1)).totalBytes, 3);
+    }
+});
+
+test('폴더에 바로 속한 파일은 전체 경로를 읽지 않고 중복을 거르며 POSIX 파일명의 역슬래시를 보존한다', () => {
+    const rows = [
+        { path: '/dir', isDirectory: true, recursiveFileCount: 1, size: 51 },
+        { folder_path: '/dir', get path() { assert.fail('unnecessary path read'); }, size: 51 },
+        { path: '/dir\\book.cbz', folder_path: '/', size: 33 },
+    ];
+    assert.deepEqual(summarizeFolderContents(rows), { folderCount: 1, fileCount: 2, totalBytes: 84, pending: false });
+});
+
+test('폴더 집계 대기와 실패, 빈 폴더, 파일 전용 목록의 합계를 구분한다', () => {
+    const folder = { path: '/dir', isDirectory: true, size: null };
+    assert.deepEqual(summarizeFolderContents([folder]), { folderCount: 1, fileCount: null, totalBytes: null, pending: true });
+    assert.deepEqual(summarizeFolderContents([{ ...folder, recursiveFileCount: null }]),
+        { folderCount: 1, fileCount: null, totalBytes: null, pending: false });
+    assert.deepEqual(summarizeFolderContents([{ ...folder, size: 0, recursiveFileCount: 0 }]),
+        { folderCount: 1, fileCount: 0, totalBytes: 0, pending: false });
+    const files = Array.from({ length: 128640 }, () => ({ get path() { assert.fail('path lookup'); }, size: 100000 }));
+    assert.deepEqual(summarizeFolderContents(files), { folderCount: 0, fileCount: 128640, totalBytes: 12864000000, pending: false });
 });
 
 test('전체 선택은 경로 맵 없이 같은 순서로 파일 작업과 용량을 집계한다', () => {

@@ -2,7 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFolderGridLayout } from './folderGridLayout.js';
 import { createFolderCharacterIndexBuilder } from './folderCharacterIndex.js';
-import { browseFilter, browseFilterChoices, foldFileGroups, pathAtPosition } from './folderBrowseState.js';
+import { browseFilter, browseFilterChoices, foldFileGroups, pathAtPosition, toggleBrowseFormat } from './folderBrowseState.js';
+
+test('목록의 형식과 읽기 상태를 조합하며 미독에 폴더를 포함하지 않는다', () => {
+    const folder = { isDirectory: true, name: '소설' };
+    const unread = { name: '밤.epub' };
+    const reading = { name: '낮.cbz', viewerStatus: { hasReadingProgress: true } };
+    const completed = { name: '달.epub', viewerStatus: { isCompleted: true, hasReadingProgress: true } };
+    const files = [folder, unread, reading, completed];
+    const first = toggleBrowseFormat({ status: 'reading' }, 'EPUB');
+    const both = toggleBrowseFormat(first, 'CBZ');
+    assert.deepEqual(browseFilter(files, first), []);
+    assert.deepEqual(browseFilter(files, both), [reading]);
+    assert.deepEqual(browseFilter(files, { status: 'unread' }), [unread]);
+    assert.deepEqual(browseFilter(files, { ...both, status: 'completed' }), [completed]);
+    assert.deepEqual(toggleBrowseFormat(both, 'CBZ'), first);
+    assert.equal(browseFilter(files, { formats: [], status: '' }), files);
+});
 
 const options = {
     columnCount: 3, columnWidth: 100, rowHeight: 190, padding: 16,

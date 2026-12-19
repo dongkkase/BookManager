@@ -26,6 +26,11 @@
     container: workspace / inline-size;
 }
 
+/* The header is a query container. Raise it with its open palette above the folder tools. */
+.workspace-header:has(.ui-palette-menu) {
+    z-index: 100;
+}
+
 .workspace-brand {
     flex: none;
     justify-content: space-between;
@@ -137,6 +142,7 @@
 
 .workspace-utilities .top-btn-settings {
     margin: 0;
+    border-color: transparent;
     background-color: transparent;
 }
 

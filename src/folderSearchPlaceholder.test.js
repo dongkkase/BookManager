@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const srcRoot = path.dirname(fileURLToPath(import.meta.url));
 const folderSource = readFileSync(path.join(srcRoot, 'tabs/FolderTab.jsx'), 'utf8');
 const folderStyles = readFileSync(path.join(srcRoot, 'styles/FolderTab.css'), 'utf8');
+const workspaceStyles = readFileSync(path.join(srcRoot, 'styles/CollectionWorkspace.css'), 'utf8');
 const folderSearchInputStart = folderSource.indexOf('const FolderSearchInput');
 const folderSearchInputEnd = folderSource.indexOf('function FolderTab');
 const folderSearchInputSource = folderSource.slice(
@@ -17,18 +18,19 @@ const folderSearchInputSource = folderSource.slice(
 assert.ok(folderSearchInputStart >= 0);
 assert.ok(folderSearchInputEnd > folderSearchInputStart);
 
-test('폴더 검색 placeholder는 기존 문구와 input 너비를 유지한다', () => {
+test('폴더 검색은 위치와 대상에 따라 안내 문구를 바꾸고 가용 너비 안에서 늘어난다', () => {
     assert.match(folderSource, /t\('folder_search_library_ph'\)/);
     assert.match(folderSource, /t\('folder_search_ph'\)/);
     assert.match(folderSource, /t\('folder_search_content_ph'\)/);
     assert.match(folderSource, /placeholder=\{searchPlaceholder\}/);
-    assert.match(folderStyles, /\.search-input-wrap\s*\{[^}]*width:\s*210px;/);
-    assert.match(folderStyles, /\.search-input-wrap\.has-search-scope\s*\{[^}]*width:\s*292px;/);
+    assert.match(workspaceStyles, /\.right-toolbar \.right-toolbar-right\s*\{[^}]*max-width:\s*680px;/);
+    assert.match(folderStyles, /\.folder-search-control\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/);
     assert.match(folderStyles, /\.search-input\s*\{[^}]*width:\s*100%;/);
 });
 
 test('폴더 검색 placeholder는 비어 있고 문구가 넘칠 때만 자동 슬라이드한다', () => {
-    assert.match(folderSource, /Math\.ceil\(textNode\.scrollWidth\s*-\s*viewport\.clientWidth\)/);
+    assert.match(folderSource, /const width = viewport\.getBoundingClientRect\(\)\.width/);
+    assert.match(folderSource, /Math\.ceil\(textNode\.getBoundingClientRect\(\)\.width\s*-\s*width\)/);
     assert.match(folderSource, /!searchQuery\s*&&\s*<SlidingSearchPlaceholder/);
     assert.match(folderSource, /overflowDistance\s*>\s*0\s*\?\s*'is-overflowing'/);
     assert.match(folderSource, /new ResizeObserver\(scheduleMeasure\)/);
@@ -50,10 +52,10 @@ test('폴더 검색은 자동 적용하지 않고 제출 또는 기록 선택으
     assert.doesNotMatch(folderSearchInputSource, /setTimeout/);
     assert.equal(folderSearchInputSource.match(/onApplyQuery\s*\(/g)?.length, 1);
     assert.match(folderSearchInputSource, /onChange=\{event\s*=>\s*setSearchQuery\(event\.target\.value\)\}/);
-    assert.match(folderSearchInputSource, /<form[\s\S]*?className=\{`search-input-wrap \$\{showSearchScope \? 'has-search-scope' : ''\}`\}[\s\S]*?role="search"[\s\S]*?onSubmit=\{handleSubmit\}\s*>/);
+    assert.match(folderSearchInputSource, /<form[\s\S]*?className="search-input-wrap"[\s\S]*?role="search"[\s\S]*?onSubmit=\{handleSubmit\}\s*>/);
     assert.match(folderSearchInputSource, /const submitSearch\s*=\s*\(\)\s*=>\s*\{\s*if \(isComposingRef\.current\) return;\s*const inputValue = inputRef\.current\?\.value \?\? searchQuery;\s*executeSearch\(inputValue\.trim\(\)\);\s*\};/);
     assert.match(folderSearchInputSource, /const handleSubmit\s*=\s*event\s*=>\s*\{\s*event\.preventDefault\(\);\s*submitSearch\(\);\s*\};/);
-    assert.match(folderSearchInputSource, /type="submit"[\s\S]*?className="search-submit-btn"[\s\S]*?<FaIcon name="search"/);
+    assert.match(folderSearchInputSource, /type="submit"[\s\S]*?className="search-submit-btn"[\s\S]*?<UiIcon name="Search"/);
     assert.match(folderSource, /searchLabel=\{t\('btn_search'\)\}/);
     assert.match(folderSource, /const \[searchSubmitToken, setSearchSubmitToken\] = useState\(0\);/);
     assert.match(folderSource, /const applySearchQuery = useCallback\(query => \{\s*setAppliedSearchQuery\(query\);\s*setSearchSubmitToken\(token => token \+ 1\);/);
@@ -70,33 +72,25 @@ test('폴더 검색 Enter는 IME 조합을 보호하고 지우기는 즉시 적�
     assert.match(folderSearchInputSource, /const clearSearch[\s\S]*?setSearchQuery\(''\);[\s\S]*?onClearQuery\(\);/);
 });
 
-test('검색 및 지우기 버튼은 input 안에서 텍스트와 겹치지 않는다', () => {
-    assert.match(folderStyles, /\.search-input\s*\{[\s\S]*?padding:\s*2px 56px 2px 12px;/);
-    assert.match(folderStyles, /\.search-placeholder-viewport\s*\{[\s\S]*?inset:\s*1px 36px 1px 12px;/);
-    assert.match(folderStyles, /\.search-clear-btn,[\s\S]*?\.search-submit-btn\s*\{[\s\S]*?width:\s*24px;[\s\S]*?height:\s*24px;/);
-    assert.match(folderStyles, /\.search-clear-btn\s*\{[\s\S]*?right:\s*29px;/);
-    assert.match(folderStyles, /\.search-submit-btn\s*\{[\s\S]*?right:\s*4px;/);
+test('왼쪽 돋보기와 오른쪽 단축키·기록은 입력 공간을 침범하지 않는다', () => {
+    assert.match(folderSearchInputSource, /className="search-submit-btn"[\s\S]*?className="folder-search-entry"[\s\S]*?<input[\s\S]*?className="search-clear-btn"[\s\S]*?: <kbd className="folder-search-shortcut"[\s\S]*?className="folder-search-history-trigger"/);
+    assert.match(folderSource, /shortcutLabel=\{isApplePlatform\(runtimePlatform\) \? '⌘ F' : 'Ctrl F'\}/);
+    assert.match(folderStyles, /\.search-input-wrap\s*\{[^}]*display:\s*flex;/);
+    assert.match(folderStyles, /\.folder-search-entry\s*\{[^}]*position:\s*relative;[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/);
+    assert.match(folderStyles, /\.search-placeholder-viewport\s*\{[^}]*position:\s*absolute;/);
 });
 
-test('검색 범위는 검색 form 내부의 input 왼쪽 영역에 표시한다', () => {
-    const searchFormIndex = folderSearchInputSource.indexOf('<form');
-    const searchScopeIndex = folderSearchInputSource.indexOf('className="folder-search-scope"');
-    const searchInputIndex = folderSearchInputSource.indexOf('<input', searchScopeIndex);
-    const searchFormEndIndex = folderSearchInputSource.indexOf('</form>', searchInputIndex);
-
-    assert.ok(searchFormIndex >= 0);
-    assert.ok(searchScopeIndex > searchFormIndex);
-    assert.ok(searchInputIndex > searchScopeIndex);
-    assert.ok(searchFormEndIndex > searchInputIndex);
-    assert.equal(folderSource.match(/className="folder-search-scope"/g)?.length, 1);
-    assert.match(folderSearchInputSource, /className=\{`search-input-wrap \$\{showSearchScope \? 'has-search-scope' : ''\}`\}/);
-    assert.match(folderSearchInputSource, /value=\{searchScope\}/);
-    assert.match(folderSearchInputSource, /onChange=\{event\s*=>\s*onSearchScopeChange\(event\.target\.value\)\}/);
-    assert.match(folderSource, /searchScope=\{searchScope\}/);
-    assert.match(folderSource, /onSearchScopeChange=\{handleSearchScopeChange\}/);
-
-    assert.match(folderStyles, /\.search-input-wrap\s*\{[^}]*position:\s*relative;/);
-    assert.match(folderStyles, /\.folder-search-scope\s*\{[^}]*position:\s*absolute;[^}]*left:\s*\d+px;[^}]*z-index:\s*\d+;[^}]*width:\s*82px;[^}]*height:\s*calc\(100% - 2px\);/);
-    assert.match(folderStyles, /\.search-input-wrap\.has-search-scope \.search-input\s*\{[^}]*padding-left:\s*[^;]+;/);
-    assert.match(folderStyles, /\.search-input-wrap\.has-search-scope \.search-placeholder-viewport\s*\{[^}]*left:\s*[^;]+;/);
+test('검색 위치와 대상 메뉴, 검색어, 내용 인덱스는 하나의 포커스 테두리를 공유한다', () => {
+    const start = folderSource.indexOf('className="folder-search-control"');
+    const end = folderSource.indexOf('folder-tag-search-btn', start);
+    assert.ok(start >= 0 && end > start);
+    const control = folderSource.slice(start, end);
+    assert.doesNotMatch(control, /<select\b/);
+    assert.equal(control.match(/<ToolbarSelect\b/g)?.length, 2);
+    assert.equal(control.match(/menuClassName="folder-search-menu"/g)?.length, 2);
+    assert.match(control, /browse-search-location[\s\S]*?libraries\.length > 0 && !searchHere[\s\S]*?folder-search-scope[\s\S]*?<FolderSearchInput[\s\S]*?content-index-control[\s\S]*?<UiIcon name="Database"/);
+    assert.match(control, /value=\{searchScope\}/);
+    assert.match(control, /handleSearchScopeChange\(value\)/);
+    assert.match(folderStyles, /\.folder-search-control:is\(:focus-within,[^{]+\{[^}]*border-color:\s*var\(--ui-accent\);[^}]*box-shadow:/);
+    assert.match(folderStyles, /\.search-input:focus\s*\{[^}]*outline:\s*none;[^}]*box-shadow:\s*none;/);
 });

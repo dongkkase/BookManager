@@ -57,6 +57,7 @@ import { settingsEffects } from './settingsPolicy';
 import { libraryReadingStorageScopeKey, pruneLibraryReadingStorage } from './libraryReadingStorage';
 import { useAppAppearance } from './hooks/useAppAppearance';
 import { AppearanceControls } from './components/AppearanceControls';
+import { ToolbarDropdown } from './components/folder/ToolbarDropdown';
 import { applyMotionPreference } from './motionPolicy.js';
 import { installBundledFontFaces } from './bundledFonts';
 import { trackTelemetry } from './telemetry.js';
@@ -116,6 +117,7 @@ function App() {
   const [showSettings, setShowSettings] = useState(false);
     const languageSaving = useRef(false);
     const [isLanguageSaving, setIsLanguageSaving] = useState(false);
+    const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('basic');
     const [settingsInitialFocus, setSettingsInitialFocus] = useState(null);
   const [settingsNavigationRequest, setSettingsNavigationRequest] = useState(0);
@@ -939,6 +941,41 @@ function App() {
                     aria-label={t('workspace.keyboard')} aria-haspopup="dialog" onClick={() => setMenu('keyboard')}>
                     <UiIcon name="Keyboard" />
                 </button>
+                <ToolbarDropdown
+                    className="top-language-switcher"
+                    buttonClassName="ui-icon-button"
+                    buttonLabel={t('workspace.changeLanguage')}
+                    tooltip={isLanguageSaving ? undefined : `${t('workspace.changeLanguage')} · ${LANGUAGE_NAMES[language]}`}
+                    icon="Languages"
+                    iconOnly
+                    menuTitle={t('workspace.changeLanguage')}
+                    menuClassName="workspace-language-menu"
+                    align="end"
+                    open={languageMenuOpen}
+                    setOpen={open => setLanguageMenuOpen(open && !isLanguageSaving)}
+                    busy={isLanguageSaving}
+                    disabled={!config || dropInteractionBlocked}
+                >
+                    {supportedLanguages.map(value => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="menuitemradio"
+                            tabIndex={-1}
+                            lang={value}
+                            data-value={value}
+                            aria-checked={language === value}
+                            className="dropdown-item"
+                            onClick={() => {
+                                setLanguageMenuOpen(false);
+                                void handleQuickLanguageChange(value);
+                            }}
+                        >
+                            <span className="dropdown-item-label">{LANGUAGE_NAMES[value]}</span>
+                            {language === value && <UiIcon name="Check" size={15} />}
+                        </button>
+                    ))}
+                </ToolbarDropdown>
                 <button className="ui-icon-button top-btn-settings" data-tooltip={t('settings_btn')}
                     aria-label={t('settings_btn')} aria-haspopup="dialog" aria-expanded={showSettings}
                     disabled={isAppLocked || isLanguageSaving} onClick={handleSettings}>
@@ -1129,24 +1166,6 @@ function App() {
                 <span>{t('btn_issue')}</span>
               </button>
               <button className="top-btn" aria-label={t('btn_manual')} data-tooltip={t('btn_manual')} onClick={() => openSupportLink('manual')}><UiIcon name="BookOpen" size={15} /><span>{t('btn_manual')}</span></button>
-                <label
-                    className="top-btn top-btn-icon top-language-switcher"
-                    title={`${t('lang_lbl')} ${LANGUAGE_NAMES[language]}`}
-                >
-                    <UiIcon name="Languages" size={15} />
-                    <span>{LANGUAGE_NAMES[language]}</span>
-                    <select
-                        aria-label={t('lang_lbl')}
-                        aria-busy={isLanguageSaving}
-                        value={language}
-                        disabled={!config || isAppLocked || showSettings || isLanguageSaving}
-                        onChange={event => handleQuickLanguageChange(event.target.value)}
-                    >
-                        {supportedLanguages.map(value => (
-                            <option key={value} value={value} lang={value}>{LANGUAGE_NAMES[value]}</option>
-                        ))}
-                    </select>
-                </label>
             {menu !== 'help' && <AppSupportActions t={t} showToast={showToast} />}
         </div>
         {audioMiniPlayerState && (

@@ -1412,10 +1412,34 @@ async function runLayout(scale, selectedLanguage = 'ko') {
     await document.fonts.ready;
     const context = selectedLanguage + ':' + innerWidth + 'x' + innerHeight + '@' + scale;
     const measurements = [];
+    const symbols = categories.map(id => tab(id).querySelector('svg.settings-nav-icon'));
+    check(symbols.every(icon => icon?.childElementCount && icon.getAttribute('width') === '16'
+        && getComputedStyle(icon).strokeWidth === '1.8px'), context + ': missing settings navigation icon');
+    check(new Set(symbols.map(icon => icon.innerHTML)).size === categories.length, context + ': duplicate settings symbols');
     const pages = categories.flatMap(id => id === 'api'
         ? apiSections.map(section => ({ id, section })) : [{ id }]);
     for (const { id, section } of pages) {
         await navigate(id);
+        const symbol = panel().querySelector('svg.settings-page-symbol');
+        check(symbol?.getAttribute('width') === '28' && symbol.innerHTML === tab(id).querySelector('.settings-nav-icon').innerHTML,
+            context + ': heading icon differs from navigation for ' + id);
+        check(!document.querySelector('.settings-layer .fa-icon, .settings-layer svg.ui-icon:empty'), context + ': unexpected settings icon for ' + id);
+        if (id === 'viewer') {
+            const input = panel().querySelector('.settings-file-association-option input');
+            check(input && !input.disabled, context + ': no file association checkbox');
+            const mark = () => input.nextElementSibling;
+            const original = input.checked;
+            input.click();
+            await until(() => input.checked !== original && !!mark().querySelector('path') === input.checked, context + ': checkbox icon did not toggle');
+            const control = input.getBoundingClientRect();
+            const icon = mark().getBoundingClientRect();
+            check(mark().querySelector('rect') && icon.width > 0 && icon.height > 0
+                && Math.abs(control.left + control.width / 2 - icon.left - icon.width / 2) < 1
+                && Math.abs(control.top + control.height / 2 - icon.top - icon.height / 2) < 1,
+                context + ': checkbox and icon centers do not match ' + JSON.stringify({ control, icon }));
+            input.click();
+            await until(() => input.checked === original && !!mark().querySelector('path') === original, context + ': checkbox icon did not reset');
+        }
         if (id === 'licenses') {
             check(panel().querySelector('.settings-license-badge')?.textContent === 'MIT License', context + ': app license missing');
             check(panel().querySelector('.settings-license-copyright')?.textContent.includes('dongkkase'), context + ': copyright missing');

@@ -5,7 +5,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { LibraryDB } from '../database/library_db.js';
 import { shouldSkipScanDirectoryEntry } from '../scanExclusions.js';
-import { readDirectorySize } from '../folderDirectorySize.js';
+import { readDirectoryTotals } from '../folderDirectorySize.js';
 import { SCAN_TARGET_EXTENSIONS } from '../scanTargets.js';
 import {
   listZipEntriesFromFile,
@@ -2039,8 +2039,8 @@ export async function scanFolder(folderPath, options = {}, event) {
             const directory = results[index];
             if (!directory.isDirectory) continue;
             throwIfTaskCancelled(options);
-            const size = await readDirectorySize(directory.path, options);
-            results[index] = { ...directory, size };
+            const { size, fileCount } = await readDirectoryTotals(directory.path, options);
+            results[index] = { ...directory, size, recursiveFileCount: fileCount };
             emitFileReady(results[index]);
         }
     }

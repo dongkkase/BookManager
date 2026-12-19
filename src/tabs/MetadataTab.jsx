@@ -1983,8 +1983,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleDelete = async (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
-        if (document.querySelector('.app-support-dialog-layer.is-open')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"], .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
       if (event.key !== 'Delete' || apiSearch.open || isWorking || isMetadataTextInput(event.target)) return;
       if (!selectedFileId && !selectedGroup) return;
       event.preventDefault();
@@ -2023,8 +2022,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleMetadataTreeKeyDown = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
-        if (document.querySelector('.app-support-dialog-layer.is-open')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"], .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       const treeIsActive = isMetadataTreeTarget(event.target) || metadataTreeKeyboardActiveRef.current;
       if (
@@ -2105,8 +2103,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   useEffect(() => {
     const handleShortcut = (event) => {
         if (metadataTabRef.current?.closest('[hidden]')) return;
-        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
-        if (document.querySelector('.app-support-dialog-layer.is-open')) return;
+        if (event.isComposing || event.keyCode === 229 || document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"], .result-log-overlay, .app-container[data-suspended], .meta-search-settings-dialog[open]')) return;
       if (apiSearch.open || event.defaultPrevented || event.repeat) return;
       const code = shortcutCode(event);
       if (hasPrimaryModifier(event) && !event.altKey && code === 'KeyF') {

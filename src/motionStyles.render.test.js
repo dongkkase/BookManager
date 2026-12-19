@@ -38,7 +38,7 @@ document.body.innerHTML = \`
         <i id="toggle" class="sidebar-section-toggle-icon"></i>
         <div id="sectionContent" class="sidebar-section-content"><div class="sidebar-section-content-inner"><p style="height:50px">Library</p></div></div>
     </section>
-    <div id="supportLayer" class="app-support-dialog-layer is-open"><div class="app-support-dialog">Message</div></div>
+    <button class="app-support-button app-support-star" data-pulse="true"><span id="supportIcon" class="app-support-button-icon"></span></button>
     <div id="loading" class="folder-cover-spinner"></div>
     <div id="detail" class="detail-panel-layer is-outgoing"></div>
     <div class="cover-editor-candidate"><span id="highlight" class="cover-editor-arrival-highlight"></span></div>
@@ -72,7 +72,7 @@ window.verifyMotion = async (preference, systemReduced) => {
     check(document.documentElement.dataset.motion === (reduced ? 'reduced' : 'full'), label + ': effective setting');
     check((style('hover').transitionDuration === '0s') === reduced, label + ': hover defaults');
     check((style('sectionContent').transitionDuration === '0s') === reduced, label + ': sidebar transition');
-    check((style('supportLayer').transitionDuration === '0s') === reduced, label + ': GitHub dialog transition');
+    check(style('supportIcon').animationName === (reduced ? 'none' : 'app-support-icon-pop'), label + ': GitHub auto highlight');
     check((style('loading').animationName === 'none') === reduced, label + ': spinner animation');
     check(document.getElementById('statusSpinner').getAnimations().length === (reduced ? 0 : 1), label + ': status bar spinner rotation');
     check((style('rating').transform === 'none') === reduced, label + ': decorative rating transform');
@@ -96,10 +96,6 @@ window.verifyMotion = async (preference, systemReduced) => {
         section.classList.remove('is-collapsed');
         check(style('sectionContent').visibility === 'visible', label + ': expand immediately visible');
         check(document.getElementById('sectionContent').getBoundingClientRect().height === 50, label + ': expanded height restored');
-        document.getElementById('supportLayer').classList.remove('is-open');
-        check(style('supportLayer').visibility === 'hidden', label + ': dialog closes immediately');
-        document.getElementById('supportLayer').classList.add('is-open');
-        check(style('supportLayer').opacity === '1', label + ': dialog reopens visibly');
         document.getElementById('nativeMenu').showPopover();
         check(style('nativeMenu').opacity === '1', label + ': native menu must be visible');
         document.getElementById('nativeMenu').hidePopover();

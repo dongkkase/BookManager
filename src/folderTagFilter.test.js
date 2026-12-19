@@ -123,6 +123,21 @@ test('선택 키와 필터 비교는 대소문자 및 호환 문자를 정규화
     );
 });
 
+test('빈도와 이름의 정렬 방향을 바꿔도 동률은 자연스러운 이름순이고 원본은 유지된다', () => {
+    const values = Object.freeze([
+        { value: '소설 10', count: 2 },
+        { value: '잡지', count: 9 },
+        { value: '소설 2', count: 2 },
+        { value: '전기', count: 1 },
+    ]);
+    const names = (mode, direction) => sortFolderTagValues(values, mode, direction).map(item => item.value);
+    assert.deepEqual(names('frequency', 'desc'), ['잡지', '소설 2', '소설 10', '전기']);
+    assert.deepEqual(names('frequency', 'asc'), ['전기', '소설 2', '소설 10', '잡지']);
+    assert.deepEqual(names('name', 'asc'), ['소설 2', '소설 10', '잡지', '전기']);
+    assert.deepEqual(names('name', 'desc'), ['전기', '잡지', '소설 10', '소설 2']);
+    assert.deepEqual(sortFolderTagValues(undefined, 'name', 'asc'), []);
+});
+
 test('대량 태그 정렬은 기본 빈도순과 이름순을 지원한다', () => {
     const values = [
         { value: '10권', count: 1 },

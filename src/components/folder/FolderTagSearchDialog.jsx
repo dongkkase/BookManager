@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { UiIcon } from '../UiIcon';
 import {
     FOLDER_TAG_CATEGORIES,
     folderTagSelectionKey,
@@ -27,6 +28,8 @@ function FolderTagSearchDialog({
     const [query, setQuery] = useState('');
     const [activeCategoryId, setActiveCategoryId] = useState(() => categories[0]?.id || '');
     const [sortMode, setSortMode] = useState('frequency');
+    const [directions, setDirections] = useState({ frequency: 'desc', name: 'asc' });
+    const sortDirection = directions[sortMode];
     const [visibleValueLimit, setVisibleValueLimit] = useState(INITIAL_TAG_VALUE_LIMIT);
     const searchInputRef = useRef(null);
     const valuesContainerRef = useRef(null);
@@ -54,18 +57,19 @@ function FolderTagSearchDialog({
                 const values = !normalizedQuery || categoryMatches
                     ? category.values
                     : category.values.filter(item => normalizedSearchText(item.value).includes(normalizedQuery));
-                return {
-                    ...category,
-                    values: sortFolderTagValues(values, sortMode),
-                };
+                return { ...category, values };
             })
             .filter(category => category.values.length > 0);
-    }, [categories, query, sortMode, t]);
+    }, [categories, query, t]);
     const activeCategory = visibleCategories.find(category => category.id === activeCategoryId)
         || visibleCategories[0]
         || null;
-    const visibleValues = activeCategory?.values.slice(0, visibleValueLimit) || [];
-    const hiddenValueCount = Math.max(0, (activeCategory?.values.length || 0) - visibleValues.length);
+    const sortedValues = useMemo(
+        () => sortFolderTagValues(activeCategory?.values, sortMode, sortDirection),
+        [activeCategory, sortMode, sortDirection],
+    );
+    const visibleValues = sortedValues.slice(0, visibleValueLimit);
+    const hiddenValueCount = sortedValues.length - visibleValues.length;
 
     useEffect(() => {
         window.requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -81,7 +85,7 @@ function FolderTagSearchDialog({
     useEffect(() => {
         setVisibleValueLimit(INITIAL_TAG_VALUE_LIMIT);
         valuesContainerRef.current?.scrollTo({ top: 0 });
-    }, [activeCategoryId, query, sortMode]);
+    }, [activeCategoryId, query, sortMode, sortDirection]);
 
     useEffect(() => {
         const handleKeyDown = event => {
@@ -92,6 +96,14 @@ function FolderTagSearchDialog({
         document.addEventListener('keydown', handleKeyDown, true);
         return () => document.removeEventListener('keydown', handleKeyDown, true);
     }, [onClose]);
+
+    const changeSort = mode => {
+        if (mode === sortMode) {
+            setDirections(current => ({ ...current, [mode]: current[mode] === 'asc' ? 'desc' : 'asc' }));
+        } else {
+            setSortMode(mode);
+        }
+    };
 
     const toggleSelection = (categoryId, value) => {
         const selection = { categoryId, value };
@@ -201,7 +213,7 @@ function FolderTagSearchDialog({
                                                 onClick={() => setActiveCategoryId(category.id)}
                                             >
                                                 <span>{t(category.labelKey)}</span>
-                                                <small>{category.values.length}</small>
+                                                <small>{category.values.length.toLocaleString()}</small>
                                                 {selectedCount > 0 && (
                                                     <strong
                                                         title={t('folder_tag_category_selected', [selectedCount])}
@@ -227,22 +239,26 @@ function FolderTagSearchDialog({
                                         role="group"
                                         aria-label={t('folder_tag_sort')}
                                     >
-                                        <button
-                                            type="button"
-                                            className={sortMode === 'frequency' ? 'active' : ''}
-                                            aria-pressed={sortMode === 'frequency'}
-                                            onClick={() => setSortMode('frequency')}
-                                        >
-                                            {t('folder_tag_sort_frequency')}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={sortMode === 'name' ? 'active' : ''}
-                                            aria-pressed={sortMode === 'name'}
-                                            onClick={() => setSortMode('name')}
-                                        >
-                                            {t('folder_tag_sort_name')}
-                                        </button>
+                                        {['frequency', 'name'].map(mode => {
+                                            const active = sortMode === mode;
+                                            const label = t(`folder_tag_sort_${mode}`);
+                                            const direction = directions[mode];
+                                            const sortLabel = `${label} · ${t(`layout_order_${direction}`)}`;
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={mode}
+                                                    className={active ? 'active' : ''}
+                                                    aria-pressed={active}
+                                                    aria-label={sortLabel}
+                                                    title={active ? t('menu_toggle_order') : sortLabel}
+                                                    onClick={() => changeSort(mode)}
+                                                >
+                                                    {label}
+                                                    <UiIcon name={direction === 'asc' ? 'ArrowUp' : 'ArrowDown'} size={14} />
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                                 <div className="folder-tag-values" ref={valuesContainerRef}>
@@ -258,7 +274,7 @@ function FolderTagSearchDialog({
                                                 onClick={() => toggleSelection(activeCategory.id, item.value)}
                                             >
                                                 <span>{item.value}</span>
-                                                <small>{item.count}</small>
+                                                <small>{item.count.toLocaleString()}</small>
                                             </button>
                                         );
                                     })}
@@ -287,7 +303,7 @@ function FolderTagSearchDialog({
 
                 <div className="layout-dialog-footer folder-tag-search-footer">
                     <span aria-live="polite">
-                        {t('folder_tag_database_files', [totalFileCount])}
+                        {t('folder_tag_database_files', [totalFileCount.toLocaleString()])}
                     </span>
                     <div>
                         <button type="button" className="secondary" onClick={onClose}>{t('btn_cancel')}</button>

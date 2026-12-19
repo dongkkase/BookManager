@@ -25,11 +25,19 @@ export function ToolbarDropdown({
     buttonClassName = '',
     buttonLabel,
     icon,
+    iconOnly = false,
+    tooltip,
+    trailingIcon,
+    busy,
+    chevron = icon,
+    menuColumns = 1,
     displayLabel,
     children,
     open,
     setOpen,
     menuClassName = '',
+    menuTitle = '',
+    align = 'start',
     ariaLabel,
     value,
     className = '',
@@ -45,6 +53,8 @@ export function ToolbarDropdown({
     const [position, setPosition] = useState({ placement: 'down', left: 0, top: 0 });
     const isOpen = Boolean(open) && !disabled;
     const label = String(buttonLabel || '').replace(/\s*▼\s*$/u, '');
+    const heading = menuTitle.replace(/\s*▼\s*$/u, '');
+    const listMenu = Boolean(heading || iconOnly);
     setOpenRef.current = setOpen;
     openRef.current = isOpen;
 
@@ -70,7 +80,10 @@ export function ToolbarDropdown({
             }
         };
         const closeOnScroll = event => {
-            if (!menuRef.current?.contains(event.target)) updateOpen(false);
+            if (menuRef.current?.contains(event.target)) return;
+            // Filtering and changing sort direction can scroll the results without moving their toolbar.
+            if (listMenu && !event.target.contains?.(triggerRef.current)) return;
+            updateOpen(false);
         };
         const closeOnResize = () => updateOpen(false);
         const handleEscape = event => {
@@ -89,7 +102,7 @@ export function ToolbarDropdown({
             document.removeEventListener('keydown', handleEscape, true);
             window.removeEventListener('resize', closeOnResize);
         };
-    }, [closeAndFocus, isOpen, updateOpen]);
+    }, [closeAndFocus, isOpen, listMenu, updateOpen]);
 
     useLayoutEffect(() => {
         if (!isOpen) {
@@ -109,19 +122,21 @@ export function ToolbarDropdown({
         const minLeft = Math.max(8, (panelRect?.left ?? 0) + 8);
         const maxRight = Math.min(window.innerWidth - 8, (panelRect?.right ?? window.innerWidth) - 8);
         const maxWidth = Math.max(0, maxRight - minLeft);
-        const minWidth = Math.min(triggerRect.width, maxWidth);
+        const gap = listMenu ? 6 : 3;
+        const minWidth = Math.min(Math.max(triggerRect.width, listMenu ? 172 : 0), maxWidth);
         menu.style.maxWidth = `${maxWidth}px`;
         menu.style.minWidth = `${minWidth}px`;
         menu.style.maxHeight = `${Math.max(0, window.innerHeight - 16)}px`;
-        const placement = dropdownVerticalPlacement(triggerRect, menu.offsetHeight + 11, window.innerHeight);
+        const placement = dropdownVerticalPlacement(triggerRect, menu.offsetHeight + gap + 8, window.innerHeight);
         const maxHeight = Math.max(0, placement === 'up'
-            ? triggerRect.top - 11
-            : window.innerHeight - triggerRect.bottom - 11);
+            ? triggerRect.top - gap - 8
+            : window.innerHeight - triggerRect.bottom - gap - 8);
         menu.style.maxHeight = `${maxHeight}px`;
-        const left = Math.max(minLeft, Math.min(triggerRect.left, maxRight - menu.offsetWidth));
+        const anchorLeft = align === 'end' ? triggerRect.right - menu.offsetWidth : triggerRect.left;
+        const left = Math.max(minLeft, Math.min(anchorLeft, maxRight - menu.offsetWidth));
         const top = placement === 'up'
-            ? Math.max(8, triggerRect.top - menu.offsetHeight - 3)
-            : triggerRect.bottom + 3;
+            ? Math.max(8, triggerRect.top - menu.offsetHeight - gap)
+            : triggerRect.bottom + gap;
         setPosition({ placement, left, top, maxWidth, minWidth, maxHeight });
         const items = menuItems(menu);
         const selected = items.find(item => item.getAttribute('aria-checked') === 'true' || item.classList.contains('active'));
@@ -129,7 +144,7 @@ export function ToolbarDropdown({
             : initialFocusRef.current === 'first' ? items[0] : selected || items[0];
         focusMenuItem(menu, initial);
         initialFocusRef.current = 'selected';
-    }, [id, isOpen]);
+    }, [align, id, isOpen, listMenu]);
 
     useEffect(() => {
         if (disabled && open) updateOpen(false);
@@ -159,9 +174,17 @@ export function ToolbarDropdown({
         const items = menuItems(menuRef.current);
         const current = items.indexOf(document.activeElement);
         let next;
-        if (event.key === 'ArrowDown') next = items[(current + 1) % items.length];
-        else if (event.key === 'ArrowUp') next = items[(current - 1 + items.length) % items.length];
-        else if (event.key === 'Home') next = items[0];
+        if (menuColumns > 1 && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            const column = current % menuColumns;
+            const last = column + Math.floor((items.length - 1 - column) / menuColumns) * menuColumns;
+            next = event.key === 'ArrowDown'
+                ? items[current + menuColumns] || items[column]
+                : items[current - menuColumns] || items[last];
+        } else if (event.key === 'ArrowDown' || (menuColumns > 1 && event.key === 'ArrowRight')) {
+            next = items[(current + 1) % items.length];
+        } else if (event.key === 'ArrowUp' || (menuColumns > 1 && event.key === 'ArrowLeft')) {
+            next = items[(current - 1 + items.length) % items.length];
+        } else if (event.key === 'Home') next = items[0];
         else if (event.key === 'End') next = items.at(-1);
         else if (event.key === 'Enter' || event.key === ' ') {
             if (current < 0) return;
@@ -180,6 +203,9 @@ export function ToolbarDropdown({
                 type="button"
                 className={`toolbar-btn ${buttonClassName}`}
                 aria-label={ariaLabel || label}
+                aria-description={tooltip}
+                data-tooltip={isOpen ? undefined : tooltip}
+                aria-busy={busy}
                 aria-haspopup="menu"
                 aria-expanded={isOpen}
                 aria-controls={isOpen ? id : undefined}
@@ -188,9 +214,11 @@ export function ToolbarDropdown({
                 onClick={() => updateOpen(!isOpen)}
                 onKeyDown={handleTriggerKeyDown}
             >
-                {icon && <UiIcon name={icon} size={15} />}
-                <span className="toolbar-dropdown-label">{displayLabel || label}</span>
-                {icon ? <UiIcon name="ChevronDown" size={12} /> : <FaIcon name="caret-down" size={9} />}
+                {icon && <UiIcon name={icon} size={iconOnly ? 17 : 15} />}
+                {!iconOnly && <span className="toolbar-dropdown-label">{displayLabel || label}</span>}
+                {trailingIcon ? <UiIcon name={trailingIcon} size={15} /> : !iconOnly && chevron !== false && (
+                    chevron ? <UiIcon name="ChevronDown" size={12} /> : <FaIcon name="caret-down" size={9} />
+                )}
             </button>
             {typeof document !== 'undefined' && createPortal(
                 <MenuSurface
@@ -199,8 +227,8 @@ export function ToolbarDropdown({
                     ref={menuRef}
                     role="menu"
                     aria-label={ariaLabel || label}
-                    origin={position.placement === 'up' ? 'bottom left' : 'top left'}
-                    className={`dropdown-menu folder-toolbar-menu dropdown-menu-${position.placement} ${menuClassName}`}
+                    origin={`${position.placement === 'up' ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}`}
+                    className={`dropdown-menu folder-toolbar-menu dropdown-menu-${position.placement} ${menuClassName}${listMenu ? ' folder-list-menu' : ''}`}
                     style={{
                         position: 'fixed',
                         left: position.left,
@@ -209,9 +237,11 @@ export function ToolbarDropdown({
                         maxWidth: position.maxWidth,
                         minWidth: position.minWidth,
                         maxHeight: position.maxHeight,
+                        '--menu-columns': menuColumns,
                     }}
                     onKeyDown={handleMenuKeyDown}
                 >
+                    {heading && <div className="folder-list-menu-title" aria-hidden="true">{heading}</div>}
                     {children}
                 </MenuSurface>,
                 document.body,
@@ -220,13 +250,17 @@ export function ToolbarDropdown({
     );
 }
 
-export function ToolbarSelect({ label, value, options, onChange, className = '', buttonClassName = '', disabled = false }) {
+export function ToolbarSelect({
+    label, value, options, onChange, className = '', buttonClassName = '', menuClassName = '', chevron, disabled = false,
+}) {
     const [open, setOpen] = useState(false);
     const selected = options.find(option => String(option.value) === String(value));
     return (
         <ToolbarDropdown
             className={`toolbar-select ${className}`}
             buttonClassName={buttonClassName}
+            menuClassName={menuClassName}
+            chevron={chevron}
             buttonLabel={selected?.label || label}
             ariaLabel={label}
             value={value}

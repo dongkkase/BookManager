@@ -77,10 +77,12 @@ export function TooltipLayer() {
             setTooltip({ target, label });
         };
         const handlePointerOver = event => {
-            if (event.pointerType !== 'touch') show(findTarget(event.target));
+            if (event.pointerType === 'touch') return;
+            const target = findTarget(event.target);
+            if (target) show(target);
         };
         const handlePointerOut = event => {
-            if (activeTarget && !activeTarget.contains(event.relatedTarget)) hide();
+            if (activeTarget?.contains(event.target) && !activeTarget.contains(event.relatedTarget)) hide();
         };
         const handleFocus = event => {
             const target = findTarget(event.target);

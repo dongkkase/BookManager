@@ -1,42 +1,19 @@
 import React, { useState } from 'react';
 import { UiIcon } from '../UiIcon.jsx';
-import { pathAtPosition } from '../../folderBrowseState.js';
+import { pathAtPosition, toggleBrowseFormat } from '../../folderBrowseState.js';
 
-export function FolderQuickFilters({ choices, selection, onChange, t }) {
-    const { formats, initials } = choices;
+export function FolderQuickFilters({ formats, selection, onChange, t }) {
     const selected = selection.formats || [];
-    const toggleFormat = key => onChange({
-        ...selection,
-        formats: selected.includes(key) ? selected.filter(ext => ext !== key) : [...selected, key],
-    });
-    if (initials.length < 2 && formats.length < 2 && !selection.initial && !selected.length) return null;
+    if (formats.length < 2 && !selected.length) return null;
 
     return (
-        <div className="browse-filter-strip">
-            {(initials.length > 1 || selection.initial) && (
-                <div className="browse-initials" role="group" aria-label={t('workspace.initials')}>
-                    <span>{t('workspace.initials')}</span>
-                    <button type="button" aria-pressed={!selection.initial}
-                        onClick={() => onChange({ ...selection, initial: '' })}>{t('workspace.allInitials')}</button>
-                    {initials.map(({ label, count }) => (
-                        <button type="button" key={label} aria-pressed={selection.initial === label}
-                            title={label + ' · ' + count.toLocaleString()}
-                            onClick={() => onChange({ ...selection, initial: selection.initial === label ? '' : label })}>
-                            {label}
-                        </button>
-                    ))}
-                </div>
-            )}
-            {(formats.length > 1 || selected.length > 0) && (
-                <div className="browse-formats" role="group" aria-label={t('workspace.typeFilter')}>
-                    {formats.map(([key, count]) => (
-                        <button type="button" key={key} aria-pressed={selected.includes(key)}
-                            title={key + ' · ' + count.toLocaleString()} onClick={() => toggleFormat(key)}>{key}</button>
-                    ))}
-                    {!!selected.length && <button type="button" aria-label={t('workspace.clearChoices')}
-                        onClick={() => onChange({ ...selection, formats: [] })}><UiIcon name="X" size={13} /></button>}
-                </div>
-            )}
+        <div className="browse-formats" role="group" aria-label={t('workspace.typeFilter')}>
+            {formats.map(([key, count]) => (
+                <button type="button" key={key} aria-pressed={selected.includes(key)}
+                    title={key + ' · ' + count.toLocaleString()} onClick={() => onChange(toggleBrowseFormat(selection, key))}>{key}</button>
+            ))}
+            {!!selected.length && <button type="button" aria-label={t('workspace.clearChoices')}
+                onClick={() => onChange({ ...selection, formats: [] })}><UiIcon name="X" size={13} /></button>}
         </div>
     );
 }

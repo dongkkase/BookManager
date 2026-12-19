@@ -112,16 +112,41 @@
     margin: 0;
 }
 
+.settings-layer .ui-icon {
+    stroke-width: 1.8;
+}
+
+.settings-layer .settings-nav-icon {
+    flex: none;
+    color: inherit;
+}
+
 .settings-layer .settings-page-symbol {
-    display: grid;
-    place-items: center;
-    padding: 10px;
-    box-sizing: content-box;
     grid-column: 2;
     grid-row: 1 / 3;
-    border-radius: 12px;
     color: var(--ui-accent);
-    background: color-mix(in srgb, var(--ui-tint) 65%, transparent);
+}
+
+.settings-layer .settings-notice > .ui-icon {
+    margin-top: .15em;
+}
+
+.settings-layer :is(legend, .settings-license-badge, .settings-help) > .ui-icon {
+    margin-inline-end: 7px;
+}
+
+.settings-layer .settings-list-item .settings-library-select {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+}
+
+.settings-layer .settings-library-select > .ui-icon {
+    grid-row: 1 / 3;
+    align-self: center;
+}
+
+.settings-layer .settings-library-preview-item {
+    gap: 8px;
 }
 
 .settings-layer .settings-panel {
@@ -193,6 +218,26 @@
 .settings-layer .settings-provider-card:focus-within,
 .settings-layer .settings-provider-card:hover {
     border-color: var(--ui-edge);
+}
+
+.settings-layer .settings-file-association-option :is(input, .ui-icon) {
+    grid-area: 1 / 1;
+    justify-self: center;
+}
+
+.settings-layer .settings-file-association-option input {
+    opacity: 0;
+    cursor: inherit;
+}
+
+.settings-layer .settings-file-association-option input:focus-visible + .ui-icon {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.settings-layer .settings-file-association-option input:checked + .ui-icon {
+    color: var(--ui-accent);
 }
 
 .settings-layer .settings-file-association-option:has(input:checked) {

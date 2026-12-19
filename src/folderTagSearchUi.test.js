@@ -9,12 +9,12 @@ const ipcSource = readFileSync(new URL('../electron/ipcHandlers.js', import.meta
 const preloadSource = readFileSync(new URL('../electron/preload.js', import.meta.url), 'utf8');
 const workerSource = readFileSync(new URL('../electron/librarySearchWorker.js', import.meta.url), 'utf8');
 
-test('#태그 버튼은 파일 정보 검색 왼쪽에서 활성 필터 개수를 표시한다', () => {
+test('태그 버튼은 검색창 오른쪽에서 활성 필터 개수를 표시한다', () => {
     const buttonIndex = folderTabSource.indexOf('className={`folder-tag-search-btn');
-    const searchIndex = folderTabSource.indexOf('className="folder-search-control"', buttonIndex);
+    const searchIndex = folderTabSource.indexOf('className="folder-search-control"');
 
-    assert.ok(buttonIndex >= 0);
-    assert.ok(searchIndex > buttonIndex);
+    assert.ok(searchIndex >= 0);
+    assert.ok(buttonIndex > searchIndex);
     assert.match(folderTabSource, /folderTagSelections\.length > 0[\s\S]*folder_tag_selected_count/);
     assert.match(folderTabSource, /aria-pressed=\{folderTagSelections\.length > 0\}/);
 });
@@ -53,8 +53,9 @@ test('대량 태그 UI는 카테고리 탐색, 정렬과 단계적 더 보기를
     assert.match(dialogSource, /INITIAL_TAG_VALUE_LIMIT = 120/);
     assert.match(dialogSource, /folder-tag-category-nav/);
     assert.match(dialogSource, /categorySelectionCounts/);
-    assert.match(dialogSource, /sortMode === 'frequency'/);
-    assert.match(dialogSource, /activeCategory\?\.values\.slice\(0, visibleValueLimit\)/);
+    assert.match(dialogSource, /frequency: 'desc', name: 'asc'/);
+    assert.match(dialogSource, /sortFolderTagValues\(activeCategory\?\.values, sortMode, sortDirection\)/);
+    assert.match(dialogSource, /sortedValues\.slice\(0, visibleValueLimit\)/);
     assert.match(dialogSource, /valuesContainerRef\.current\?\.scrollTo\(\{ top: 0 \}\)/);
     assert.match(dialogSource, /folder-tag-show-more/);
     assert.match(dialogSource, /limit \+ TAG_VALUE_LIMIT_INCREMENT/);

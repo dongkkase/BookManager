@@ -101,6 +101,14 @@
     letter-spacing: inherit;
 }
 
+[data-app-mode] button:is(.is-danger, .annotation-delete, .org-delete-row-btn, .renamer-archive-delete-btn, .cover-editor-group-remove):not(:disabled) {
+    color: var(--ui-danger);
+}
+
+[data-app-mode] button.is-danger:hover:not(:disabled) {
+    background-color: var(--ui-danger-soft);
+}
+
 [data-app-mode] :is(button, input, select, textarea, a, [tabindex]):focus-visible {
     outline-color: var(--ui-focus);
 }

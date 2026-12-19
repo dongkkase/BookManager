@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const STAT_CONCURRENCY = 4;
 
-export async function readDirectorySize(folderPath, { shouldCancel } = {}) {
+export async function readDirectoryTotals(folderPath, { shouldCancel } = {}) {
     const checkCancelled = () => {
         if (shouldCancel?.()) {
             throw Object.assign(new Error('Folder size calculation cancelled.'), { code: 'TASK_CANCELLED' });
@@ -11,6 +11,7 @@ export async function readDirectorySize(folderPath, { shouldCancel } = {}) {
     };
     const pending = [folderPath];
     let size = 0;
+    let fileCount = 0;
     let complete = true;
     while (pending.length > 0) {
         checkCancelled();
@@ -42,10 +43,16 @@ export async function readDirectorySize(folderPath, { shouldCancel } = {}) {
                 .map(filePath => fs.lstat(filePath).catch(() => null)));
             checkCancelled();
             for (const file of batch) {
-                if (file?.isFile()) size += file.size;
-                else complete = false;
+                if (file?.isFile()) {
+                    size += file.size;
+                    fileCount += 1;
+                } else complete = false;
             }
         }
     }
-    return complete ? size : null;
+    return complete ? { size, fileCount } : { size: null, fileCount: null };
+}
+
+export async function readDirectorySize(folderPath, options) {
+    return (await readDirectoryTotals(folderPath, options)).size;
 }

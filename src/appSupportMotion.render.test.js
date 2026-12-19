@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { build } from 'esbuild';
 
-test('지원 버튼의 hover 효과는 한 번 재생되고 모션 설정과 기존 클릭·툴팁 동작을 따른다', async t => {
+test('지원 버튼은 번갈아 강조되고 호버 설명, 직접 링크와 동작 줄이기를 지원한다', async t => {
     if (process.env.BOOKMANAGER_RENDERER_TESTS !== '1' || (process.platform === 'linux' && !process.env.DISPLAY)) {
         t.skip('Set BOOKMANAGER_RENDERER_TESTS=1 with a display to run the isolated Electron renderer.');
         return;
@@ -32,6 +32,19 @@ const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const t = key => translate(key, 'ko');
 const external = [];
 const starts = [];
+let pulseTimer;
+const startInterval = window.setInterval.bind(window);
+const stopInterval = window.clearInterval.bind(window);
+window.setInterval = (callback, delay, ...args) => {
+    if (delay !== 10_000) return startInterval(callback, delay, ...args);
+    check(!pulseTimer, 'duplicate highlight interval');
+    pulseTimer = callback;
+    return -1;
+};
+window.clearInterval = id => {
+    if (id === -1) pulseTimer = null;
+    else stopInterval(id);
+};
 window.electronAPI = { openExternal: async (url, options) => { external.push({ url, options }); } };
 document.addEventListener('animationstart', event => {
     if (event.animationName.startsWith('app-support-')) {
@@ -157,7 +170,8 @@ window.supportMotion = {
     count(kind) { return starts.filter(event => event.button?.includes('app-support-' + kind)).length; },
     verifyTooltip(kind) {
         const tooltip = document.querySelector('[role="tooltip"]');
-        check(tooltip?.textContent === t(kind === 'star' ? 'support.github' : 'support.sponsor'), kind + ': tooltip missing or changed');
+        const key = kind === 'apple' ? 'ios' : kind;
+        check(tooltip?.textContent === t('support.' + key + '_description'), kind + ': tooltip missing or changed');
         check(button(kind).getAttribute('aria-describedby')?.split(' ').includes(tooltip.id), kind + ': tooltip description missing');
     },
     verifyExcluded(kind) {
@@ -166,10 +180,27 @@ window.supportMotion = {
     },
     prepareKeyboard() { document.getElementById('keyboard-start').focus(); },
     blur() { document.activeElement?.blur(); },
-    verifyDialog() { check(document.querySelector('.app-support-dialog-layer.is-open'), 'GitHub click did not open its dialog'); },
-    async closeDialog() { document.querySelector('.app-support-dialog-close').click(); await frame(); },
-    verifyExternal(kind) { check(external.at(-1)?.url === (kind === 'star' ? GITHUB_URL : SPONSOR_URL), kind + ': external URL behavior changed'); },
-    async followGithub() { document.querySelector('.app-support-dialog-link').click(); await frame(); },
+    verifyExternal(kind) {
+        check(!document.querySelector('[role="dialog"]'), kind + ': unexpected dialog');
+        check(external.length === (kind === 'star' ? 1 : 2), kind + ': expected one request per click');
+        check(external.at(-1)?.url === (kind === 'star' ? GITHUB_URL : SPONSOR_URL), kind + ': incorrect external URL');
+    },
+    async tick(expected) {
+        check(pulseTimer, 'missing automatic highlight interval');
+        pulseTimer();
+        await frame();
+        await frame();
+        const active = document.querySelectorAll('.app-support-button[data-pulse]');
+        check(active.length === (expected ? 1 : 0), 'unexpected automatic highlight count');
+        if (expected) {
+            check(active[0] === button(expected), 'expected highlight on ' + expected);
+            check(styles(expected).icon.animationName === 'app-support-icon-pop', expected + ': hover animation missing');
+            check(!document.querySelector('[role="tooltip"]') && external.length === 0, 'automatic highlight triggered an action');
+        }
+    },
+    verifyPaused() {
+        check(!pulseTimer && !document.querySelector('.app-support-button[data-pulse]'), 'reduced motion left automatic highlight enabled');
+    },
 };
 `;
         await build({
@@ -234,6 +265,17 @@ app.whenReady().then(async () => {
             }
         }
         await run('apply("full")');
+        await run('tick("star")');
+        await pause(1100);
+        await run('verifyStatic("star")');
+        await move('star');
+        await run('tick(null)');
+        await move(null);
+        await run('tick("sponsor")');
+        await run('apply("reduced")');
+        await run('verifyPaused()');
+        await run('verifyStatic("sponsor")');
+        await run('apply("full")');
         const screenshots = [];
         for (const kind of ['star', 'sponsor']) {
             const before = await run('count(' + JSON.stringify(kind) + ')');
@@ -295,18 +337,19 @@ app.whenReady().then(async () => {
         for (const kind of ['apple', 'android']) {
             await move(kind);
             await run('verifyExcluded(' + JSON.stringify(kind) + ')');
+            await run('verifyTooltip(' + JSON.stringify(kind) + ')');
         }
         await move(null);
         await run('prepareKeyboard()');
         for (const kind of ['star', 'sponsor']) {
             await key('Tab');
             await run('verify(' + JSON.stringify(kind) + ', false)');
+            await run('verifyTooltip(' + JSON.stringify(kind) + ')');
+            await run('tick(null)');
         }
         await run('blur()');
         await move('star');
         await click('star');
-        await run('verifyDialog()');
-        await run('followGithub()');
         await run('verifyExternal("star")');
         await move('sponsor');
         await click('sponsor');

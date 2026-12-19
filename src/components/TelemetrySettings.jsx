@@ -1,4 +1,5 @@
 import React from 'react';
+import { UiIcon } from './UiIcon';
 
 const LABELS = {
     ko: {
@@ -53,7 +54,7 @@ export function TelemetrySettings({ config, onChange }) {
     return (
         <fieldset className="settings-fieldset">
             <legend>{labels.title}</legend>
-            <p className="settings-help">{labels.privacy}</p>
+            <p className="settings-help"><UiIcon name="ShieldCheck" size={18} />{labels.privacy}</p>
             <label className="settings-check-row settings-switch-row" htmlFor="settings-telemetry-error-reports">
                 <button
                     id="settings-telemetry-error-reports"

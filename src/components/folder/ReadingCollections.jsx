@@ -71,12 +71,12 @@ export function ReadingCollectionsDialog({ collections, paths = null, initialCol
                     <button type="button" disabled={busy} aria-label={`${t('reading_lists.rename')}: ${collection.name}`} onClick={() => {
                         setEditingId(collection.id); setName(collection.name); setDeleting(null);
                     }}><FaIcon name="pen" /></button>
-                    <button type="button" disabled={busy} aria-label={`${t('reading_lists.delete')}: ${collection.name}`} onClick={() => setDeleting(collection)}><FaIcon name="trash" /></button>
+                    <button type="button" className="is-danger" disabled={busy} aria-label={`${t('reading_lists.delete')}: ${collection.name}`} onClick={() => setDeleting(collection)}><FaIcon name="trash" /></button>
                 </div>)}
             </div>
             {deleting && <div className="reading-collection-confirm" role="alert">
                 <p>{t('reading_lists.delete_confirm', [deleting.name])}</p>
-                <button type="button" disabled={busy} onClick={() => void run(async () => {
+                <button type="button" className="is-danger" disabled={busy} onClick={() => void run(async () => {
                     await mutate({ operation: 'delete', id: deleting.id });
                     if (selectedId === deleting.id) setSelectedId('');
                     if (editingId === deleting.id) { setEditingId(''); setName(''); }

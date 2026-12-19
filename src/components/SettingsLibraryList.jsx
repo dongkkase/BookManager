@@ -1,5 +1,5 @@
 import React from 'react';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 import { groupLibraryItems, libraryDisplayName } from '../libraryPresentation';
 import { moveLibraryEntry, moveLibraryGroup } from '../settingsLibraryOrder';
 
@@ -134,7 +134,7 @@ export function SettingsLibraryList({ entries, selectedPath, onSelect, onRemove,
                                 onDragStart={event => startDrag(event, { type: 'group', group: group.key })}
                                 onKeyDown={event => moveWithKeyboard(event, { type: 'group', group: group.key })}
                             >
-                                <FaIcon name="gripVertical" size={12} />
+                                <UiIcon name="GripVerticalOutline" size={15} />
                             </button>
                             <h4 title={groupName}>{groupName}</h4>
                         </div>
@@ -162,7 +162,7 @@ export function SettingsLibraryList({ entries, selectedPath, onSelect, onRemove,
                                     onDragStart={event => startDrag(event, { type: 'entry', path: entry.path })}
                                     onKeyDown={event => moveWithKeyboard(event, { type: 'entry', path: entry.path })}
                                 >
-                                    <FaIcon name="gripVertical" size={12} />
+                                    <UiIcon name="GripVerticalOutline" size={15} />
                                 </button>
                                 <button
                                     type="button"
@@ -170,6 +170,7 @@ export function SettingsLibraryList({ entries, selectedPath, onSelect, onRemove,
                                     aria-pressed={selectedPath === entry.path}
                                     onClick={() => onSelect(entry.path)}
                                 >
+                                    <UiIcon name="Folder" />
                                     <span className="settings-library-list-title" title={entry.path}>
                                         {libraryDisplayName(entry.path, entry.alias)}
                                     </span>
@@ -185,7 +186,7 @@ export function SettingsLibraryList({ entries, selectedPath, onSelect, onRemove,
                                         onRemove(entry.path);
                                     }}
                                 >
-                                    <FaIcon name="trash" size={11} />
+                                    <UiIcon name="Trash2Outline" size={14} />
                                 </button>
                             </div>
                         ))}

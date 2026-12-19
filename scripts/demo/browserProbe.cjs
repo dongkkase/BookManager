@@ -58,6 +58,7 @@ async function check() {
     });
     const counts = ['128,640', '186', '4', '164'];
     assert.deepEqual(await initial(), counts);
+    browser.focus();
     const result = await execute(async () => {
         const main = document.querySelector('#bookmanager').contentWindow;
         const ui = main.document;
@@ -85,7 +86,7 @@ async function check() {
         await wait(() => find('.dashboard-calendar-days [aria-pressed="true"]')?.dataset.date === '2026-12-11', 'weekly drill-down');
         const firstFinished = find('.dashboard-finished-book').title;
         find('.dashboard-finished .reading-dashboard-link').click();
-        await wait(() => find('[data-file-index="0"]') && ui.body.textContent.includes('4438개'), 'completed books list');
+        await wait(() => find('[data-file-index="0"]') && find('.right-bottom-bar .status-info')?.textContent.includes('파일 4,438개 · '), 'completed books list');
         verify(ui.querySelectorAll('[data-file-index]').length < 300, 'virtual completed books list');
         verify(find('[data-file-index="0"]').dataset.filePath.includes(firstFinished), 'completed shelf order');
         find('.folder-goto-path-icon').click();
@@ -120,6 +121,134 @@ async function check() {
         const press = (key, options = {}) => ui.body.dispatchEvent(new main.KeyboardEvent('keydown', {
             key, code: 'Key' + key.toUpperCase(), bubbles: true, cancelable: true, ...options,
         }));
+        await wait(() => !find('.ui-palette-menu, .ui-command-layer, .app-container[data-suspended]'), 'keyboard available');
+        // A visible swatch can still be underneath the folder search toolbar.
+        find('.ui-palette > button').click();
+        await wait(() => {
+            const swatches = [...ui.querySelectorAll('.ui-palette-menu [data-swatch]')];
+            return swatches.length > 0 && swatches.every(swatch => {
+                const rect = swatch.getBoundingClientRect();
+                return swatch.contains(ui.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+            });
+        }, 'palette above folder toolbar');
+        find('.ui-palette > button').click();
+        await wait(() => !find('.ui-palette-menu'), 'close palette');
+        const search = find('.folder-search-control');
+        const input = search.querySelector('.search-input');
+        const idleBorder = main.getComputedStyle(search).borderColor;
+        const idleWidth = search.offsetWidth;
+        verify(search.querySelector('.folder-search-shortcut').textContent === (mac ? '⌘ F' : 'Ctrl F'), 'search shortcut');
+        press('f', { metaKey: mac, ctrlKey: !mac });
+        await wait(() => ui.activeElement === input, 'search shortcut focus');
+        input.click();
+        await wait(() => find('.folder-search-history'), 'recent queries');
+        verify(main.getComputedStyle(search).borderColor !== idleBorder && search.offsetWidth === idleWidth
+            && main.getComputedStyle(input).boxShadow === 'none', 'single search focus border');
+        const locationButton = search.querySelector('.browse-search-location button');
+        locationButton.click();
+        await wait(() => find('.folder-search-menu [data-value="here"]') && !find('.folder-search-history'), 'location menu');
+        verify(find('.folder-search-menu [aria-checked="true"]').dataset.value === locationButton.dataset.value, 'current scope');
+        find('.folder-search-menu [aria-checked="true"]').click();
+        await wait(() => !find('.folder-search-menu'), 'close location menu');
+        find('.folder-tag-search-btn').click();
+        await wait(() => find('.folder-tag-values button small'), 'tag values');
+        const [frequency, name] = ui.querySelectorAll('.folder-tag-sort-mode button');
+        const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
+        const sorted = (mode, direction) => {
+            const nodes = [...ui.querySelectorAll('.folder-tag-values button[aria-pressed]')];
+            const value = node => node.querySelector('span').textContent;
+            const count = node => Number(node.querySelector('small').textContent.replace(/\D/g, ''));
+            return mode.getAttribute('aria-pressed') === 'true' && nodes.length > 1 && nodes.slice(1).every((current, index) => {
+                const previous = nodes[index];
+                const delta = mode === name ? collator.compare(value(previous), value(current)) : count(previous) - count(current);
+                return direction * delta <= 0;
+            });
+        };
+        verify(sorted(frequency, -1), 'initial frequency order');
+        find('.folder-tag-values button').click();
+        await wait(() => find('.folder-tag-selected-list button'), 'tag selection');
+        for (const [mode, direction] of [[frequency, 1], [name, 1], [name, -1], [frequency, 1]]) {
+            mode.click();
+            await wait(() => sorted(mode, direction), mode.textContent + ' direction ' + direction);
+            verify(find('.folder-tag-values button.active'), 'retain selection across tag sorting');
+        }
+        find('.folder-tag-search-footer .secondary').click();
+        await wait(() => !find('.folder-tag-search-dialog') && path(0) === first.path, 'cancel tag search');
+        find('.folder-layout-control button').click();
+        await wait(() => find('.layout-menu .dropdown-item'), 'layout menu');
+        find('.layout-menu .dropdown-item').click();
+        const columnToggle = '.layout-edit-dialog .settings-provider-switch[role="switch"]';
+        await wait(() => find(columnToggle), 'column visibility switch');
+        const toggleColumn = find(columnToggle);
+        const wasVisible = toggleColumn.getAttribute('aria-checked');
+        toggleColumn.click();
+        await wait(() => toggleColumn.getAttribute('aria-checked') !== wasVisible, 'toggle column');
+        verify(main.getComputedStyle(toggleColumn).backgroundColor !== main.getComputedStyle(toggleColumn.firstElementChild).backgroundColor,
+            'switch handle must be visible');
+        find('.layout-edit-dialog .layout-dialog-footer .secondary').click();
+        await wait(() => !find('.layout-edit-dialog'), 'cancel layout draft');
+        const initialFilter = find('.folder-initial-control button');
+        const switchLanguage = async (lang, expected) => {
+            const trigger = find('.workspace-utilities .top-language-switcher button');
+            verify(trigger.parentElement.nextElementSibling?.matches('.top-btn-settings')
+                && !find('.workspace-support .top-language-switcher'), 'language next to settings');
+            trigger.click();
+            const selected = '.workspace-language-menu [aria-checked="true"]';
+            await wait(() => find(selected), 'open language menu');
+            verify(ui.querySelectorAll(selected).length === 1 && find(selected).querySelector('svg')
+                && find('.app-container.' + find(selected).dataset.value), 'current language checked');
+            const item = find('.workspace-language-menu [data-value="' + lang + '"]');
+            const rect = item.getBoundingClientRect();
+            verify(item.contains(ui.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)), 'visible language option');
+            item.click();
+            await wait(() => !find('.workspace-language-menu') && trigger.getAttribute('aria-busy') !== 'true'
+                && find('.app-container.' + lang) && initialFilter.textContent === expected, 'initial filter in ' + lang);
+            verify(ui.activeElement === trigger, 'restore focus after language change');
+        };
+        verify(initialFilter.textContent === 'ㄱ–ㅎ' && !find('.browse-initials'), 'compact initial filter');
+        initialFilter.click();
+        await wait(() => find('.folder-initial-grid button[aria-checked="true"]'), 'open initials');
+        const letters = [...ui.querySelectorAll('.folder-initial-grid button')];
+        verify(letters[0].textContent === '전체' && letters[0].offsetTop === letters[4].offsetTop
+            && letters[5].offsetTop > letters[0].offsetTop, 'five initial columns');
+        const consonant = letters.find(button => button.textContent === 'ㄱ');
+        consonant.click();
+        await wait(() => !find('.folder-initial-menu') && initialFilter.textContent === 'ㄱ'
+            && path(0) && path(0) !== first.path, 'filter by initial');
+        const filteredPath = path(0);
+        await switchLanguage('en', 'ㄱ');
+        verify(path(0) === filteredPath, 'keep the selected initial across language changes');
+        initialFilter.click();
+        await wait(() => find('.folder-initial-grid [aria-checked="true"]')?.textContent === 'ㄱ', 'selected initial');
+        find('.folder-initial-grid [aria-checked="true"]').click();
+        await wait(() => initialFilter.textContent === 'A–Z' && path(0) === first.path, 'clear repeated initial');
+        await switchLanguage('ja', 'あ–わ');
+        initialFilter.click();
+        await wait(() => find('.folder-initial-grid button')?.textContent === 'すべて', 'Japanese initial menu');
+        const allLabel = ui.createRange();
+        allLabel.selectNodeContents(find('.folder-initial-grid button'));
+        verify(allLabel.getClientRects().length === 1, 'Japanese All label fits on one line');
+        initialFilter.click();
+        await wait(() => !find('.folder-initial-menu'), 'close initial menu');
+        await switchLanguage('ko', 'ㄱ–ㅎ');
+        const filter = find('.folder-filter-control button');
+        filter.click();
+        await wait(() => find('.folder-filter-footer'), 'open filter');
+        const choices = [...ui.querySelectorAll('.folder-filter-display button')].map(button => button.textContent);
+        verify(choices.join() === '하위 폴더 포함,파일만 보기,메타데이터 없음', 'filter display options');
+        const format = find('.folder-filter-choices button:nth-child(2)');
+        format.click();
+        await wait(() => format.getAttribute('aria-checked') === 'true' && filter.getAttribute('aria-expanded') === 'true', 'keep filter open');
+        find('.folder-filter-footer button').click();
+        await wait(() => !find('.folder-filter-menu') && path(0) === first.path, 'reset filters');
+        const more = find('.folder-more-control button');
+        more.click();
+        await wait(() => find('.folder-more-menu button[role="menuitemcheckbox"]'), 'open more');
+        verify(find('.folder-more-menu button[role="menuitemcheckbox"]').textContent === '중복 검사'
+            && find('.folder-more-menu button:last-child').disabled, 'duplicates and batch rename');
+        more.click();
+        await wait(() => !find('.folder-more-menu'), 'close more');
+        verify(main.getComputedStyle(row(0).querySelector('.thumbnail-cover-card')).cursor === 'grab', 'cover drag cursor');
         row(0).click();
         await wait(() => row(0).classList.contains('selected'), 'first selection');
         toggle(1);

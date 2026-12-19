@@ -32,7 +32,7 @@ export function createLibraryApi(store, wait) {
         readDir: path => path === ALL ? [] : scan(path).map(({ path, name, isDirectory, size }) => ({
             path, name, isDirectory, isFile: !isDirectory, size,
         })),
-        scanFolder: (path, options = {}) => scan(path, options.includeSubfolders),
+        scanFolder: (path, options = {}) => scan(path, options.includeSubfolders, options.includeDirectories),
         getFolderDetails: path => {
             const rows = store.getBooks(path);
             return { success: true, details: {

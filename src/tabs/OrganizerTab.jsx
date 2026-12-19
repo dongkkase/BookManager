@@ -814,8 +814,7 @@ function OrganizerTab({ config, t, showToast }) {
 
   const handleOrganizerKeyDown = useCallback((event) => {
     if (isWorking || showVolumeRenameDialog) return false;
-    if (document.querySelector('.ui-command-layer, .ui-palette-menu, .result-log-overlay, .app-container[data-suspended]')) return false;
-    if (document.querySelector('.app-support-dialog-layer.is-open')) return false;
+    if (document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"], .result-log-overlay, .app-container[data-suspended]')) return false;
     if (!shouldHandleGlobalShortcut(event)) return false;
     if (event.target?.closest?.('.org-row-menu-wrap, button, input, select, textarea')) return false;
     if (hasPrimaryModifier(event, runtimePlatform) && isShortcutKey(event, 'a')) {

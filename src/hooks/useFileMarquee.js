@@ -16,6 +16,25 @@ export function useFileMarquee({
     }, []);
     useEffect(() => stop, [stop]);
 
+    useEffect(() => {
+        const container = containerRef?.current;
+        if (!container) return;
+        const updateModifier = event => {
+            if (!['Control', 'Meta', 'Shift'].includes(event.key)) return;
+            container.toggleAttribute('data-area-modifier', event.ctrlKey || event.metaKey || event.shiftKey);
+        };
+        const clearModifier = () => container.removeAttribute('data-area-modifier');
+        window.addEventListener('keydown', updateModifier, true);
+        window.addEventListener('keyup', updateModifier, true);
+        window.addEventListener('blur', clearModifier);
+        return () => {
+            window.removeEventListener('keydown', updateModifier, true);
+            window.removeEventListener('keyup', updateModifier, true);
+            window.removeEventListener('blur', clearModifier);
+            clearModifier();
+        };
+    }, [containerRef]);
+
     const begin = useCallback(event => {
         stop();
         const container = containerRef?.current;
@@ -90,6 +109,7 @@ export function useFileMarquee({
         const move = e => {
             pointer = { x: e.clientX, y: e.clientY };
             if (!gesture.moved && Math.abs(pointer.x - origin.x) <= 3 && Math.abs(pointer.y - origin.y) <= 3) return;
+            if (!gesture.moved) container.setAttribute('data-area-selecting', '');
             gesture.moved = true;
             e.preventDefault();
             if (!frame) frame = requestAnimationFrame(paint);
@@ -129,6 +149,7 @@ export function useFileMarquee({
             if (frame) cancelAnimationFrame(frame);
             if (box) box.style.display = 'none';
             if (gesture.moved) {
+                container.removeAttribute('data-area-selecting');
                 for (const node of container.querySelectorAll('[data-marquee]')) delete node.dataset.marquee;
             }
             window.removeEventListener('mousemove', move, true);

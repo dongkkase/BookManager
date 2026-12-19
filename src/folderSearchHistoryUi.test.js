@@ -55,7 +55,7 @@ function fixture(history = []) {
         removeEventListener: (type, callback) => listeners.get(type)?.delete(callback),
     };
     const module = { exports: {} };
-    new Function('module', 'React', 'useState', 'useRef', 'useEffect', 'FaIcon', 'SlidingSearchPlaceholder', compiled)(
+    new Function('module', 'React', 'useState', 'useRef', 'useEffect', 'UiIcon', 'SlidingSearchPlaceholder', compiled)(
         module, react, react.useState, react.useRef, react.useEffect, 'Icon', 'Placeholder',
     );
     const props = {
@@ -191,6 +191,24 @@ test('selecting recent history fills and searches immediately, including the sam
         }
         assert.deepEqual(value.calls.searches, ['older query', 'older query']);
         assert.equal(value.calls.clears, 0);
+    } finally { value.close(); }
+});
+
+test('history button opens and closes the same keyboard-accessible list without submitting the draft', () => {
+    const value = fixture(['older query']);
+    try {
+        value.type('unsubmitted text');
+        const button = () => value.button('Recent searches');
+        assert.equal(button().props.type, 'button');
+        for (const open of [true, false]) {
+            button().props.onClick();
+            value.render();
+            assert.equal(button().props['aria-expanded'], open);
+            assert.equal(Boolean(value.dropdown()), open);
+            assert.equal(button().props['aria-controls'], value.dropdown()?.props.id);
+        }
+        assert.equal(value.input().props.value, 'unsubmitted text');
+        assert.deepEqual(value.calls.searches, []);
     } finally { value.close(); }
 });
 

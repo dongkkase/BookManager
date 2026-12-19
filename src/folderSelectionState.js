@@ -67,11 +67,53 @@ export function selectedFilesSize(files = [], selectedPaths = []) {
     ), 0);
 }
 
+function entryPath(file) {
+    const path = file.path || file.full_path || '';
+    const normalized = path.startsWith('/') ? path : path.replaceAll('\\', '/');
+    return normalized.endsWith('/') ? normalized.replace(/\/+$/, '') : normalized;
+}
+
+function hasCountedParent(file, directories) {
+    if (file.folder_path && directories.has(file.folder_path)) return true;
+    const path = entryPath(file);
+    for (let i = path.lastIndexOf('/'); i > 0; i = path.lastIndexOf('/', i - 1)) {
+        if (directories.has(path.slice(0, i))) return true;
+    }
+    return false;
+}
+
+export function summarizeFolderContents(files, { recursive = true } = {}) {
+    let folderCount = 0;
+    let fileCount = 0;
+    let totalBytes = 0;
+    let pending = false;
+    let incomplete = false;
+    const directories = new Set();
+    for (const file of files) {
+        if (!file.isDirectory) continue;
+        folderCount += 1;
+        if (recursive && !file.collectionId) directories.add(entryPath(file));
+    }
+
+    // An expanded list can contain both a directory total and individual files under it.
+    for (const file of files) {
+        if (directories.size && hasCountedParent(file, directories)) continue;
+        if (!file.isDirectory) fileCount += 1;
+        else if (recursive && !file.collectionId) {
+            if (file.recursiveFileCount === null) incomplete = true;
+            else if (file.recursiveFileCount === undefined) pending = true;
+            else fileCount += file.recursiveFileCount;
+        }
+        if (file.size == null && file.isDirectory && recursive && !file.collectionId) totalBytes = null;
+        else if (totalBytes !== null) totalBytes += Number(file.size) || 0;
+    }
+    return { folderCount, fileCount: pending || incomplete ? null : fileCount, totalBytes, pending: pending && !incomplete };
+}
+
 export function summarizeFolderSelection(files, paths, pathSet, lookup) {
     const inOrder = paths.length === files.length && pathSet.size === files.length &&
         files.every((file, index) => file?.path && file.path === paths[index]);
     const entries = [];
-    let selectedFilesTotalBytes = 0;
     let selectedFileBytes = 0;
     let hasSelectedDirectories = false;
     let remaining = null;
@@ -83,7 +125,6 @@ export function summarizeFolderSelection(files, paths, pathSet, lookup) {
         }
         remaining?.push(paths[i]);
         const size = Number(file.size) || 0;
-        selectedFilesTotalBytes += size;
         if (file.collectionId) continue;
         entries.push(file);
         if (file.isDirectory) hasSelectedDirectories = true;
@@ -91,7 +132,7 @@ export function summarizeFolderSelection(files, paths, pathSet, lookup) {
     }
     return {
         remaining,
-        selectedFilesTotalBytes,
+        selectedFilesTotalBytes: hasSelectedDirectories ? summarizeFolderContents(entries).totalBytes : selectedFileBytes,
         selectedFileBytes,
         hasSelectedDirectories,
         selectedEntryObjects: entries,

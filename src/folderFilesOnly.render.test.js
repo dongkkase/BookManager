@@ -55,6 +55,12 @@ function configureScenario(scenario) {
             folder_path: folder.path, ext: '.epub', isDirectory: false, size: 1024, mtime: 1, exists: true, cache_source: 'quick',
         })));
     byPath = new Map([...folders, ...books].map(file => [file.path, file]));
+    for (const folder of folders) folder.recursiveFileCount = 0;
+    for (const book of books) {
+        const parent = byPath.get(book.folder_path);
+        parent.recursiveFileCount++;
+        parent.size += book.size;
+    }
 }
 let scans = 0;
 let previews = 0;
@@ -74,7 +80,7 @@ window.electronAPI = {
         previews += 1;
         await delay(5);
         const file = byPath.get(filePath);
-        return file ? { success: true, file: { ...file, size: 1024, cover, title: file.name, author: 'Author', has_metadata: true, cache_source: 'database' } } : { success: false };
+        return file ? { success: true, file: { ...file, cover, title: file.name, author: 'Author', has_metadata: true, cache_source: 'database' } } : { success: false };
     },
     readingLists: async () => ({ success: true, collections: [], wishlistCount: 0, recentAddedCount: 0, recentUpdatedCount: 0 }),
 };
@@ -84,6 +90,11 @@ const view = () => document.querySelector('.view-container');
 const items = () => [...(view()?.querySelectorAll('[data-file-path]') || [])];
 const folderItems = () => items().filter(item => !item.dataset.filePath.endsWith('.epub'));
 const button = key => [...document.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === t(key));
+async function openFilter() {
+    const trigger = document.querySelector('.folder-filter-control button');
+    if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+    await until(() => button('folder.toolbar.files_only') && trigger.getAttribute('aria-expanded') === 'true', 'Missing folder filter options');
+}
 const scroller = () => view()?.querySelector('.file-table-container, .tile-grid, .thumbnail-grid');
 const idle = () => view()?.getAttribute('aria-busy') === 'false';
 const snapshot = () => ({ scans, previews, commits, mutations });
@@ -94,15 +105,28 @@ async function verify(mode, scenario) {
         config={{ libraries: [], folder_sort_key: 'size', folder_last_path: '/fixture', folder_view_mode: mode, folder_item_scales: { table: 75, tile: 50, thumbnail: 50 } }}
         t={t} saveConfig={async () => {}} showToast={() => {}} /></Profiler>);
     await frame();
-    await until(() => folderItems().length > 0 && idle() && button('folder_inc_sub_on').getAttribute('aria-pressed') === 'false', mode + ': initial folder list did not load');
+    await until(() => folderItems().length > 0 && idle(), mode + ': initial folder list did not load');
+    const status = () => document.querySelector('.right-bottom-bar .status-info').textContent;
+    const fileTotals = scenario === 'shrink' ? '파일 400개 · 400.0 KB' : '파일 4,800개 · 4.7 MB';
+    const folderTotals = (scenario === 'shrink' ? '폴더 1,500개' : '폴더 100개') + ' · ' + fileTotals;
+    await until(() => status() === folderTotals, mode + ': folder totals missing before expanding children');
+    await openFilter();
+    check(button('folder_inc_sub_on').getAttribute('aria-checked') === 'false', mode + ': recursive filtering must start off');
+    button('folder.toolbar.files_only').click();
+    await until(() => !folderItems().length && status() === fileTotals, mode + ': hidden folders lost their file totals');
+    button('folder.toolbar.files_only').click();
+    await until(() => folderItems().length && status() === folderTotals, mode + ': totals missing after restoring folder rows');
     button('folder_inc_sub_on').click();
-    await until(() => button('folder_inc_sub_on').getAttribute('aria-pressed') === 'true' && idle(), mode + ': recursive list did not load');
+    await until(() => button('folder_inc_sub_on')?.getAttribute('aria-checked') === 'true' && idle(), mode + ': recursive list did not load');
+    document.querySelector('.folder-filter-view').click();
     await delay(1000);
+    check(status() === folderTotals, mode + ': expanding subfolders changed totals: ' + status());
     scroller().scrollTop = scenario === 'shrink' ? scroller().scrollHeight : 3000;
     await frame();
     await frame();
     const initialScroll = scroller().scrollTop;
     check(initialScroll > 0, mode + ': fixture must be scrolled before filtering');
+    await openFilter();
     button('folder.toolbar.files_only').click();
     const scrollSamples = [];
     for (let index = 0; index < 20; index += 1) {
@@ -111,7 +135,8 @@ async function verify(mode, scenario) {
     }
 
     check(scrollSamples.filter(sample => sample.count === 0).length <= 1, mode + ': filtering leaves repeated empty virtual windows: ' + JSON.stringify(scrollSamples));
-    await until(() => button('folder.toolbar.files_only').getAttribute('aria-pressed') === 'true' && items().length > 0 && folderItems().length === 0, mode + ': folders were not hidden');
+    await until(() => button('folder.toolbar.files_only')?.getAttribute('aria-checked') === 'true' && items().length > 0 && folderItems().length === 0, mode + ': folders were not hidden');
+    check(status() === fileTotals, mode + ': file-only totals incorrect: ' + status());
     const observer = new MutationObserver(records => { mutations += records.length; });
     observer.observe(view(), { childList: true, subtree: true, attributes: true, characterData: true });
     await delay(1200);
@@ -176,6 +201,7 @@ async function verifyScanFeedback() {
     api.readDir = async () => batch;
     view().querySelector('.browse-empty button').click();
     await until(() => idle() && folderItems().length > 0, 'Retry did not restore the folder');
+    await openFilter();
     button('folder_inc_sub_on').click();
     await until(() => releaseRecursive && folderItems().length && document.querySelector('.status-info .folder-scan-feedback.is-compact'), 'First batch did not move feedback below the list');
     singleCaption('폴더 38개 확인 중');

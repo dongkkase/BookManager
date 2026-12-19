@@ -5,13 +5,15 @@ function normalizedValue(value = '') {
     return String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
 }
 
-export function sortFolderTagValues(values = [], sortMode = 'frequency') {
+export function sortFolderTagValues(values = [], sortMode = 'frequency', direction = sortMode === 'frequency' ? 'desc' : 'asc') {
+    const order = direction === 'desc' ? -1 : 1;
     return [...values].sort((left, right) => {
         if (sortMode === 'frequency') {
-            const countDifference = (Number(right.count) || 0) - (Number(left.count) || 0);
-            if (countDifference !== 0) return countDifference;
+            const countDifference = (Number(left.count) || 0) - (Number(right.count) || 0);
+            if (countDifference !== 0) return order * countDifference;
+            return VALUE_COLLATOR.compare(left.value, right.value);
         }
-        return VALUE_COLLATOR.compare(left.value, right.value);
+        return order * VALUE_COLLATOR.compare(left.value, right.value);
     });
 }
 

@@ -47,7 +47,7 @@ const book = {
     readingState: { status: 'reading', pageIndex: 0, pageCount: 6, scrollPercent: 17 },
 };
 const originalCover = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1270" viewBox="0 0 180 254"><rect width="180" height="254" fill="#36536c"/><rect x="24" y="32" width="132" height="190" fill="#d6c79d"/></svg>');
-const folder = { path: '/fixture/series', full_path: '/fixture/series', name: 'series', isDirectory: true };
+const folder = { path: '/fixture/series', full_path: '/fixture/series', name: 'series', isDirectory: true, recursiveFileCount: 12345, size: 8192 };
 const coverRequests = [];
 localStorage.setItem('bookmanager-viewer-bookmarks:' + book.path, JSON.stringify([{ pageIndex: 0 }]));
 window.electronAPI = {
@@ -130,6 +130,65 @@ async function nativeKey(keyCode, modifiers = []) {
         console.log('FOLDER_DETAIL_KEY');
     });
     await frame();
+}
+async function verifySearchPlaceholder(preference) {
+    const entry = document.querySelector('.folder-search-entry');
+    const input = entry.querySelector('input');
+    const text = () => entry.querySelector('.search-placeholder-text');
+    const viewport = () => entry.querySelector('.search-placeholder-viewport');
+    entry.style.flex = '0 0 80.5px';
+    await until(() => viewport()?.classList.contains('is-overflowing'), 'Narrow search field did not measure overflow');
+    check(viewport().getAttribute('aria-hidden') === 'true' && text().textContent === input.placeholder, 'Search hint must be announced once');
+    const slide = text().getAnimations().find(animation => animation.animationName === 'folder-search-placeholder-slide');
+    if (preference === 'full') {
+        check(slide, 'Overflowing search hint did not start moving');
+        const { duration, direction, iterations } = slide.effect.getTiming();
+        check(direction === 'alternate' && iterations === Infinity, 'Search hint should alternate continuously');
+        slide.pause();
+        for (let i = 0; i <= 2; i++) {
+            slide.currentTime = i * duration;
+            const edge = i === 1 ? 'right' : 'left';
+            check(Math.abs(rect(text())[edge] - rect(viewport())[edge]) <= 1, 'Search hint end was clipped at ' + edge);
+        }
+    } else {
+        check(!slide, 'Search hint should respect reduced motion');
+    }
+    const setValue = value => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setValue('book');
+    await until(() => !text(), 'Typed text overlapped the placeholder');
+    setValue('');
+    await until(() => viewport()?.classList.contains('is-overflowing'), 'Search hint did not restart after clearing');
+    entry.style.flex = '0 0 350px';
+    await until(() => !viewport().classList.contains('is-overflowing'), 'Search hint kept moving with enough space');
+    entry.style.removeProperty('flex');
+    await frame();
+}
+async function verifyWrappedSearch() {
+    const toolbar = document.querySelector('.right-toolbar');
+    const originalWidth = window.innerWidth;
+    await resizeWindow(Math.round(originalWidth - rect(toolbar).width + 750), window.innerHeight);
+    const path = rect(toolbar.querySelector('.folder-goto-path-bar'));
+    const search = rect(toolbar.querySelector('.right-toolbar-right'));
+    check(search.top >= path.bottom && path.width > 680, 'Fixture must wrap the search field onto a wide second row');
+    check(near(search.left, path.left) && near(search.right, path.right), 'Wrapped search must fill the whole toolbar row');
+    const input = toolbar.querySelector('.goto-path-input');
+    input.focus();
+    await nativeKey('Down');
+    const active = () => toolbar.querySelector('.folder-goto-path-option[aria-selected="true"]');
+    await until(active, 'No keyboard selection in recent paths');
+    const item = rect(active());
+    check(active().contains(document.elementFromPoint(item.left + item.width / 2, item.top + 2)), 'Search row covered the recent paths menu');
+    await nativeKey('Up');
+    const history = toolbar.querySelector('.folder-goto-path-history');
+    await until(() => active() === history.lastElementChild && history.scrollTop > 0
+        && rect(active()).bottom <= rect(history).bottom + 1, 'Last path did not scroll into view');
+    await nativeKey('Escape');
+    await until(() => !toolbar.querySelector('.folder-goto-path-history'), 'Recent paths did not close');
+    input.blur();
+    await resizeWindow(originalWidth, window.innerHeight);
 }
 async function verifyCoverPreview() {
     const cover = panel().querySelector('.detail-cover-frame');
@@ -254,7 +313,12 @@ async function verifyButtons(position, label) {
     check(toggle().getAttribute('aria-label') === t(panel().hidden ? 'folder.detail.expand' : 'folder.detail.collapse'), label + ': incorrect toggle name');
     check(toggle().getAttribute('data-tooltip') === toggle().getAttribute('aria-label'), label + ': toggle tooltip must describe its action');
     const controls = document.querySelector('.view-controls');
-    check(controls.querySelectorAll('button').length === 3 && controls.nextElementSibling === toggle(), label + ': view buttons must precede the details toggle');
+    const layoutTrigger = controls.previousElementSibling?.querySelector('.toolbar-btn');
+    const moreMenu = controls.nextElementSibling;
+    check(layoutTrigger?.getAttribute('data-tooltip') === t('workspace.layoutHint') && !layoutTrigger.textContent.trim(),
+        label + ': layout management must be an icon with a tooltip before view modes');
+    check(controls.querySelectorAll('button').length === 3 && moreMenu?.classList.contains('folder-more-control')
+        && moreMenu.nextElementSibling === toggle(), label + ': view buttons and More must precede the details toggle');
     check(rect(controls).left >= rect(footer).left && rect(toggle()).right <= rect(footer).right, label + ': view controls escape the browser pane');
     verifyEdgeToggle(position, label);
     if (!panel().hidden) {
@@ -351,12 +415,18 @@ async function verifySelectionReset(position, preference) {
     const originalPanel = panel();
     const size = detailSize(position);
     const table = list().querySelector('.file-table-container');
+    const status = () => document.querySelector('.right-bottom-bar .status-info').textContent;
+    const selection = () => document.querySelector('.right-bottom-bar .browse-select-all').textContent;
+    const total = '폴더 1개 · 파일 12,346개 · 10.0 KB';
     for (const file of [book, folder]) {
+        check(status() === total + ' · 선택 용량 ' + (file === book ? '2.0 KB' : '8.0 KB') && selection() === '1개 선택',
+            'Selection size and count must be separate from the folder totals: ' + status() + ' (' + selection() + ')');
         const bounds = rect(table);
         const blank = document.elementFromPoint(bounds.left + 24, bounds.bottom - 30);
         check(blank === table, position + ': expected blank space below the last row');
         blank.click();
         await until(() => !table.querySelector('.selected'), 'Clicking blank space did not clear the selection');
+        check(status() === total && selection() === t('workspace.selectAll'), 'Empty selection must only show overall totals: ' + status());
         check(panel() === originalPanel && near(detailSize(position), size) && !panel().hidden, 'Clearing selection closed or resized details');
         const prompt = panel().querySelector('[role="status"]');
         verifyPanelEdges(position, 'empty ' + position);
@@ -476,12 +546,48 @@ async function verifyInterruptedDisclosure(position, expandedSize) {
     applyMotionPreference('full');
     await frame();
 }
+async function verifyIndexPathCopy() {
+    const writes = [];
+    const path = '/가상 서재/' + '한글 123/'.repeat(20) + 'index.sqlite';
+    let dbPath = '';
+    window.electronAPI.getContentIndexStatus = async () => ({ dbPath });
+    Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async value => {
+            if (writes.length) throw new Error('Denied');
+            writes.push(value);
+        },
+    } });
+    clickVisibleButton(document.querySelector('.content-index-btn'));
+    const button = () => document.querySelector('.content-index-copy');
+    const status = () => document.querySelector('.content-index-copy-actions [role="status"]').textContent;
+    await until(() => button()?.disabled, 'Copy must be disabled when the path is unavailable');
+    dbPath = path;
+    clickVisibleButton(document.querySelector('.content-index-footer button'));
+    await until(() => !button().disabled, 'Copy did not become available after refreshing the index status');
+    const code = document.querySelector('.content-index-path-row code');
+    check(code.scrollWidth > code.clientWidth && rect(button()).left >= rect(code).right, 'Long path must leave room for copy');
+    clickVisibleButton(button());
+    await until(() => status() === t('workspace.copied'), 'Copy confirmation missing');
+    check(writes.length === 1 && writes[0] === path, 'Copy must keep the full path');
+    clickVisibleButton(button());
+    await until(() => status() === t('workspace.copyFailed'), 'Clipboard denial was not reported');
+    clickVisibleButton(document.querySelector('.content-index-footer .secondary'));
+    await until(() => !button(), 'Index dialog did not close');
+    delete window.electronAPI.getContentIndexStatus;
+}
+
 window.runFolderDetailPositionTests = async () => {
     const measurements = [];
     for (const preference of ['full', 'reduced']) {
         applyMotionPreference(preference);
         await resizeWindow(1200, 800);
-        await mount({ libraries: [], folder_view_mode: 'table', folder_last_path: '/fixture', folder_detail_panel_height: 245 });
+        await mount({ libraries: [], folder_view_mode: 'table', folder_last_path: '/fixture', folder_detail_panel_height: 245,
+            folder_goto_history: Array.from({ length: 15 }, (_, index) => '/fixture/books/' + index) });
+        await verifySearchPlaceholder(preference);
+        if (preference === 'reduced') {
+            await verifyIndexPathCopy();
+            await verifyWrappedSearch();
+        }
         await verifyButtons('bottom', preference);
         verifyLayout('bottom', preference + ' default');
         await verifySelectionReset('bottom', preference);

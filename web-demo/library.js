@@ -110,16 +110,21 @@ export async function createLibrary({ seed, art, storage, events, platform, prog
         const [front, ...folder_covers] = tiles;
         return { ...front, folder_covers };
     };
-    const preview = file => !file ? null : file.isDirectory
-        ? { ...file, ...covers(getBooks(file.path)) }
-        : { ...file, cover: art.cover(file) };
-    const scan = (path, recursive) => {
+    const preview = file => {
+        if (!file) return null;
+        if (!file.isDirectory) return { ...file, cover: art.cover(file) };
+        const books = getBooks(file.path);
+        const size = books.reduce((bytes, book) => bytes + book.size, 0);
+        return { ...file, size, recursiveFileCount: books.length, ...covers(books) };
+    };
+    const scan = (path, recursive, includeDirectories = false) => {
         const dir = normalize(path);
-        const sub = children(dir);
-        if (dir === ALL || recursive) return getBooks(dir);
         const books = getBooks(dir);
+        if (dir === ALL || (recursive && !includeDirectories)) return books;
+        const sub = children(dir);
         if (!sub.length) return books;
-        return [...sub.map(preview), ...books.filter(file => file.folder_path === dir)];
+        const files = recursive ? books : books.filter(file => file.folder_path === dir);
+        return [...sub.map(preview), ...files];
     };
     const members = id => id === 'want-to-read' ? wanted : collections.get(id)?.members;
     const changed = () => {

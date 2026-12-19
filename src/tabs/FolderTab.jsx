@@ -30,7 +30,8 @@ import { DetailPanelDisclosure } from '../components/folder/DetailPanelDisclosur
 import { DetailActionsMenu } from '../components/folder/DetailActionsMenu';
 import { FolderCoverPreviewContext } from '../components/folder/FolderCoverPreviewContext';
 import { createFolderCoverPreviewStore, folderPreviewMetadataUpdate } from '../folderCoverPreviewStore';
-import { FolderToolbar } from '../components/folder/FolderToolbar';
+import { FolderToolbar, FolderLayoutMenu, FolderMoreMenu } from '../components/folder/FolderToolbar';
+import { ToolbarSelect } from '../components/folder/ToolbarDropdown';
 import { FolderPathBar } from '../components/folder/FolderPathBar';
 import { FolderCharacterIndex } from '../components/folder/FolderCharacterIndex';
 import { createFolderCharacterIndexBuilder } from '../folderCharacterIndex';
@@ -61,7 +62,7 @@ import { useFolderMouseNavigation } from '../hooks/useFolderMouseNavigation';
 import { useFolderSearchHistory } from '../hooks/useFolderSearchHistory';
 import { useConfigSaveNotice } from '../hooks/useConfigSaveNotice';
 import { useFileSelection } from '../hooks/useFileSelection';
-import { folderSelectionTarget, summarizeFolderSelection } from '../folderSelectionState';
+import { folderSelectionTarget, summarizeFolderContents, summarizeFolderSelection } from '../folderSelectionState';
 import {
   clampDetailHeight,
     clampDetailWidth,
@@ -73,10 +74,7 @@ import {
     resolveDetailWidth,
   resolveSidebarWidth,
 } from '../folderLayout';
-import {
-  folderToggleLabelKey,
-  shouldDisableFolderToggles,
-} from '../folderToggleState';
+import { shouldDisableFolderToggles } from '../folderToggleState';
 import { isLibraryContext, resolveLastSelectedLibrary } from '../libraryState';
 import {
   addFavoriteEntry,
@@ -150,6 +148,7 @@ import {
 import {
   formatPrimaryShortcut,
   hasPrimaryModifier,
+  isApplePlatform,
   isShortcutKey,
   shouldHandleGlobalShortcut,
 } from '../interactionPolicy';
@@ -301,7 +300,7 @@ function SlidingSearchPlaceholder({ text }) {
   const textRef = useRef(null);
   const [overflowDistance, setOverflowDistance] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const textNode = textRef.current;
     if (!viewport || !textNode) return undefined;
@@ -311,7 +310,8 @@ function SlidingSearchPlaceholder({ text }) {
     const measureOverflow = () => {
       frameId = null;
       if (!active) return;
-      const nextDistance = Math.max(0, Math.ceil(textNode.scrollWidth - viewport.clientWidth));
+      const width = viewport.getBoundingClientRect().width;
+      const nextDistance = width > 0 ? Math.max(0, Math.ceil(textNode.getBoundingClientRect().width - width)) : 0;
       setOverflowDistance(current => current === nextDistance ? current : nextDistance);
     };
     const scheduleMeasure = () => {
@@ -320,7 +320,7 @@ function SlidingSearchPlaceholder({ text }) {
       frameId = window.requestAnimationFrame(measureOverflow);
     };
 
-    scheduleMeasure();
+    measureOverflow();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleMeasure) : null;
     if (observer) {
       observer.observe(viewport);
@@ -359,17 +359,11 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
     initialQuery = '',
     onApplyQuery,
     onClearQuery,
-    onSearchScopeChange,
+    shortcutLabel,
     searchPlaceholder,
     librarySearchLoading,
     clearLabel,
     searchLabel,
-    searchScope,
-    searchScopeLabel,
-    searchScopeMetadataLabel,
-    searchScopeContentLabel,
-    searchScopeAllLabel,
-    showSearchScope,
     searchHistory,
     onRemoveSearchHistory,
     onClearSearchHistory,
@@ -480,7 +474,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
     return (
         <form
             ref={formRef}
-            className={`search-input-wrap ${showSearchScope ? 'has-search-scope' : ''}`}
+            className="search-input-wrap"
             role="search"
             aria-label={searchLabel}
             onBlur={event => {
@@ -489,43 +483,40 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
             onKeyDown={handleFormKeyDown}
             onSubmit={handleSubmit}
         >
-            {showSearchScope && (
-                <select
-                    className="folder-search-scope"
-                    value={searchScope}
-                    onChange={event => onSearchScopeChange(event.target.value)}
-                    aria-label={searchScopeLabel}
-                    title={searchScopeLabel}
-                >
-                    <option value="metadata">{searchScopeMetadataLabel}</option>
-                    <option value="content">{searchScopeContentLabel}</option>
-                    <option value="all">{searchScopeAllLabel}</option>
-                </select>
-            )}
-            <input
-                type="text"
-                className="search-input"
-                ref={inputRef}
-                placeholder={searchPlaceholder}
-                value={searchQuery}
-                aria-label={searchPlaceholder}
-                aria-busy={librarySearchLoading}
-                aria-controls={showHistory ? historyId : undefined}
-                autoComplete="off"
-                onFocus={() => setShowHistory(true)}
-                onClick={() => setShowHistory(true)}
-                onChange={event => setSearchQuery(event.target.value)}
-                onKeyDown={handleKeyDown}
-                onCompositionStart={() => {
-                    isComposingRef.current = true;
-                }}
-                onCompositionEnd={event => {
-                    isComposingRef.current = false;
-                    setSearchQuery(event.currentTarget.value);
-                }}
-            />
-            {!searchQuery && <SlidingSearchPlaceholder text={searchPlaceholder} />}
-            {searchQuery && (
+            <button
+                type="submit"
+                className="search-submit-btn"
+                aria-label={searchLabel}
+                title={`${searchLabel} (Enter)`}
+            >
+                <UiIcon name="Search" size={16} />
+            </button>
+            <div className="folder-search-entry">
+                <input
+                    type="text"
+                    className="search-input"
+                    ref={inputRef}
+                    placeholder={searchPlaceholder}
+                    value={searchQuery}
+                    aria-label={searchPlaceholder}
+                    aria-busy={librarySearchLoading}
+                    aria-controls={showHistory ? historyId : undefined}
+                    autoComplete="off"
+                    onFocus={() => setShowHistory(true)}
+                    onClick={() => setShowHistory(true)}
+                    onChange={event => setSearchQuery(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    onCompositionStart={() => {
+                        isComposingRef.current = true;
+                    }}
+                    onCompositionEnd={event => {
+                        isComposingRef.current = false;
+                        setSearchQuery(event.currentTarget.value);
+                    }}
+                />
+                {!searchQuery && <SlidingSearchPlaceholder key={searchPlaceholder} text={searchPlaceholder} />}
+            </div>
+            {searchQuery ? (
                 <button
                     type="button"
                     className="search-clear-btn"
@@ -533,16 +524,20 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
                     aria-label={clearLabel}
                     title={clearLabel}
                 >
-                    ×
+                    <UiIcon name="X" size={15} />
                 </button>
-            )}
+            ) : <kbd className="folder-search-shortcut" aria-hidden="true">{shortcutLabel}</kbd>}
             <button
-                type="submit"
-                className="search-submit-btn"
-                aria-label={searchLabel}
-                title={`${searchLabel} (Enter)`}
+                type="button"
+                className="folder-search-history-trigger"
+                aria-label={historyLabel}
+                title={historyLabel}
+                aria-expanded={showHistory}
+                aria-controls={showHistory ? historyId : undefined}
+                onClick={() => setShowHistory(current => !current)}
+                onKeyDown={handleKeyDown}
             >
-                <FaIcon name="search" />
+                <UiIcon name="History" size={16} />
             </button>
             {showHistory && (
                 <div
@@ -575,7 +570,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
                                         title={query}
                                         onClick={() => executeSearch(query)}
                                     >
-                                        <FaIcon name="clock" />
+                                        <UiIcon name="History" size={16} />
                                         <span>{query}</span>
                                     </button>
                                     <button
@@ -590,7 +585,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
                                             onRemoveSearchHistory(query);
                                         }}
                                     >
-                                        <FaIcon name="trash" />
+                                        <UiIcon name="X" size={15} />
                                     </button>
                                 </li>
                             ))}
@@ -1372,6 +1367,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     searchHere,
     normalRawFileData,
   ]);
+    const showingFolderList = !isReadingList && !isLibrarySearchActive && (!isFolderTagSearchActive || searchHere);
     const isListDuplicateScope = isReadingList || isLibrarySearchActive || isFolderTagSearchActive;
     const listDuplicateScopeKey = JSON.stringify([
         folderSource, selectedCollectionId, isReadingList ? '' : selectedFolderPath,
@@ -1491,6 +1487,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const browseIndex = useMemo(() => createFolderCharacterIndexBuilder(catalogLanguage), [catalogLanguage]);
     const browseChoices = useMemo(() => showBrowseFilters
         ? browseFilterChoices(matchingFileData, browseIndex) : null, [showBrowseFilters, matchingFileData, browseIndex]);
+    const activeBrowseSelection = browseSelection.scope === browseScope ? browseSelection : {};
     const filteredFileData = useMemo(() => showBrowseFilters && browseSelection.scope === browseScope
         ? browseFilter(matchingFileData, browseSelection, browseIndex.labelFor)
         : matchingFileData, [browseScope, showBrowseFilters, matchingFileData, browseSelection, browseIndex]);
@@ -1649,9 +1646,15 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const visibleDetailPanelHeight = fitFirstRow
         ? fitAutoDetailHeight(fittedDetailHeight, contentAreaHeight, firstRowHeight)
         : fittedDetailHeight;
-    const folderCount = useMemo(() => filteredFileData.reduce(
-        (count, file) => count + (file.isDirectory ? 1 : 0), 0,
-    ), [filteredFileData]);
+    const countHiddenFolders = showingFolderList && filesOnly && !isFolderTagSearchActive
+        && !localSearchQuery && !metadataMissingOnly && !activeBrowseSelection.initial
+        && !activeBrowseSelection.formats?.length && !activeBrowseSelection.status;
+    const totalEntries = countHiddenFolders ? currentFolderEntries : filteredFileData;
+    const folderTotals = useMemo(() => {
+        const totals = summarizeFolderContents(totalEntries, { recursive: showingFolderList });
+        return countHiddenFolders ? { ...totals, folderCount: 0 } : totals;
+    }, [totalEntries, showingFolderList, countHiddenFolders]);
+    const { folderCount } = folderTotals;
     const itemScale = itemScales[viewMode] || DEFAULT_VIEW_SCALE;
   const scaleMax = MAX_VIEW_SCALE_BY_MODE[viewMode] || MAX_VIEW_SCALE_BY_MODE.table;
 
@@ -2597,8 +2600,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
   const canFocusGotoPath = useCallback(() => (
     !document.querySelector('.modal-overlay')
-    && !document.querySelector('.app-support-dialog-layer.is-open')
-    && !document.querySelector('.ui-command-layer, .ui-palette-menu')
+    && !document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"]')
     && !document.querySelector('.app-lock-screen')
     && !document.querySelector('.app-library-scan-slide')
     && !document.querySelector('.detail-cover-preview-dialog[open]')
@@ -2779,6 +2781,15 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     scanning,
     selectedFolderPath,
   ]);
+
+    const resetFolderFilters = () => {
+        const resetSubfolders = showingFolderList && includeSubfolders;
+        if (resetSubfolders && shouldDisableFolderToggles(scanning, preparingDuplicates)) return;
+        changeBrowseFilters({});
+        setFilesOnly(false);
+        setMetadataMissingOnly(false);
+        if (resetSubfolders) void handleIncludeSubfoldersChange();
+    };
 
     const folderRefreshBusy = isRefreshingTree || scanning || preparingDuplicates
         || librarySearchLoading || folderTagLoading
@@ -4156,8 +4167,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (!isFolderTabVisible() || showLayoutDialog || event.isComposing || event.keyCode === 229) return;
-        if (document.querySelector('.ui-command-layer, .ui-palette-menu, .app-container[data-suspended]')) return;
-        if (document.querySelector('.app-support-dialog-layer.is-open')) return;
+        if (document.querySelector('.ui-command-layer, .ui-palette-menu, .workspace-language-menu[data-menu-state="open"], .app-container[data-suspended]')) return;
       if (
         !event.defaultPrevented
         && !event.repeat
@@ -4591,6 +4601,11 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }
   }, [saveConfig]);
 
+    const openLayoutEditor = (name = '') => {
+        setLayoutEditorTarget(name);
+        setShowLayoutDialog(true);
+    };
+
   const handleExportCsv = useCallback(async () => {
     if (filteredFileData.length === 0) {
       await window.electronAPI?.showMessage?.({
@@ -4624,7 +4639,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     });
   }, [columnLayout, config?.language, config?.lang, coverPreviewStore, filteredFileData, unfoldedFileData, t]);
 
-    const showingFolderList = !isReadingList && !isLibrarySearchActive && (!isFolderTagSearchActive || searchHere);
     const showingFolderScan = showingFolderList && scanning;
     const listFeedback = showingFolderScan ? (
         <FolderScanFeedback
@@ -4637,9 +4651,12 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     ) : isLibrarySearchActive && librarySearchLoading ? (
         <span role="status">{t('folder_searching_libraries')}</span>
     ) : null;
-    const selectionStatusText = isDashboard || isCatalogView || listFeedback
+    const selectionStatusParts = isDashboard || isCatalogView || listFeedback
         ? undefined
-        : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes, folderCount);
+        : formatStatusParts(t, catalogLanguage, folderTotals, selectedFiles.length, selectedFilesTotalBytes);
+    const selectionLabel = selectedFiles.length > 0
+        ? t('workspace.chosenCount', [selectedFiles.length.toLocaleString(catalogLanguage)])
+        : t('workspace.selectAll');
 
   // View Stack
   const renderViewStack = () => {
@@ -4823,7 +4840,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     total={activeRawFileData.length}
                     t={t}
                 />}
-              {(!isReadingList || isCollectionView || isFavoritesView) && (
+              {showBrowseFilters && (
                 <FolderToolbar
                   t={t}
                   sortKey={sortKey}
@@ -4832,66 +4849,50 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   onToggleSortOrder={handleToggleSortOrder}
                   groupKey={groupKey}
                   setGroupKey={setGroupKey}
-                  metadataMissingOnly={metadataMissingOnly}
-                  setMetadataMissingOnly={setMetadataMissingOnly}
-                  savedLayouts={savedLayouts}
-                  onEditLayout={name => {
-                      setLayoutEditorTarget(typeof name === 'string' ? name : '');
-                      setShowLayoutDialog(true);
+                  filters={{
+                      selection: activeBrowseSelection,
+                      formats: browseChoices.formats,
+                      initials: browseChoices.initials,
+                      onChange: changeBrowseFilters,
+                      onReset: resetFolderFilters,
+                      count: filteredFileData.length,
+                      folderCount,
+                      showingFolderList,
+                      includeSubfolders: showingFolderList && includeSubfolders,
+                      filesOnly,
+                      metadataMissingOnly,
+                      scanBusy: shouldDisableFolderToggles(scanning, preparingDuplicates),
+                      onToggleSubfolders: handleIncludeSubfoldersChange,
+                      onToggleFilesOnly: () => {
+                          clearSelection();
+                          setFilesOnly(value => !value);
+                      },
+                      onToggleMetadata: () => setMetadataMissingOnly(value => !value),
                   }}
-                  onSaveLayout={handleSaveLayout}
-                  onDeleteLayout={handleDeleteLayout}
-                  onApplyLayout={handleApplyLayout}
-                  onExportCsv={handleExportCsv}
-                >
-                    <button
-                        className={`toolbar-btn folder-checkable-btn folder-toolbar-tooltip-btn ${includeSubfolders ? 'checked' : ''}`}
-                        type="button"
-                        data-tooltip={t('folder.toolbar.include_subfolders_hint')}
-                        aria-label={t(folderToggleLabelKey('subfolders', includeSubfolders))}
-                        aria-description={t('folder.toolbar.include_subfolders_hint')}
-                        aria-pressed={includeSubfolders}
-                        disabled={shouldDisableFolderToggles(scanning, preparingDuplicates)}
-                        onClick={handleIncludeSubfoldersChange}
-                    >
-                        {t(folderToggleLabelKey('subfolders', includeSubfolders))}
-                    </button>
-                    <button
-                        className={`toolbar-btn folder-checkable-btn folder-toolbar-tooltip-btn ${filesOnly ? 'checked' : ''}`}
-                        type="button"
-                        data-tooltip={t('folder.toolbar.files_only_hint')}
-                        aria-label={t('folder.toolbar.files_only')}
-                        aria-description={t('folder.toolbar.files_only_hint')}
-                        aria-pressed={filesOnly}
-                        onClick={() => {
-                            clearSelection();
-                            setFilesOnly(value => !value);
-                        }}
-                    >
-                        {t('folder.toolbar.files_only')}
-                    </button>
-                    <button
-                        className={`toolbar-btn folder-checkable-btn folder-toolbar-tooltip-btn ${enableDupCheck ? 'checked' : ''}`}
-                        type="button"
-                        data-tooltip={t('folder.toolbar.duplicate_check_hint')}
-                        aria-label={t(folderToggleLabelKey('duplicates', enableDupCheck))}
-                        aria-description={t('folder.toolbar.duplicate_check_hint')}
-                        aria-pressed={enableDupCheck}
-                        aria-busy={listDuplicateCheck.busy}
-                        disabled={shouldDisableFolderToggles(scanning, preparingDuplicates)}
-                        onClick={handleDupCheckChange}
-                    >
-                        {listDuplicateCheck.busy && <FaIcon name="spinner" className="content-index-spinner" size={11} />}
-                        {t(folderToggleLabelKey('duplicates', enableDupCheck))}
-                    </button>
-                </FolderToolbar>
+                />
               )}
+                {browseChoices && <FolderQuickFilters
+                    formats={browseChoices.formats}
+                    selection={activeBrowseSelection}
+                    onChange={changeBrowseFilters}
+                    t={t}
+                />}
                 {(!isCatalogView || showDetailPanel) && !isDashboard && <div className="folder-view-tools">
+                    {showBrowseFilters && (
+                        <FolderLayoutMenu
+                            t={t}
+                            savedLayouts={savedLayouts}
+                            onEditLayout={openLayoutEditor}
+                            onSaveLayout={handleSaveLayout}
+                            onDeleteLayout={handleDeleteLayout}
+                            onApplyLayout={handleApplyLayout}
+                        />
+                    )}
                     {!isCatalogView && (
                         <div className="view-controls">
                             {[
                                 ['table', 'menu_detail', 'List'],
-                                ['thumbnail', 'menu_thumbnail', 'Grid2X2'],
+                                ['thumbnail', 'menu_thumbnail', 'LayoutGrid'],
                                 ['tile', 'menu_tile', 'Rows3'],
                             ].map(([mode, label, icon]) => (
                                 <button key={mode} type="button"
@@ -4905,6 +4906,26 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                                 </button>
                             ))}
                         </div>
+                    )}
+                    {showBrowseFilters && (
+                        <FolderMoreMenu
+                            t={t}
+                            collectionRoot={readingListKind === 'collections'}
+                            onEditLayout={openLayoutEditor}
+                            onExportCsv={handleExportCsv}
+                            detailPosition={nextDetailPosition}
+                            onMoveDetails={() => changeDetailPanelPosition(nextDetailPosition)}
+                            hasResults={displayedFileData.length > 0}
+                            onSelectAll={selectAll}
+                            duplicateEnabled={enableDupCheck}
+                            duplicateBusy={listDuplicateCheck.busy}
+                            scanBusy={shouldDisableFolderToggles(scanning, preparingDuplicates)}
+                            onToggleDuplicates={handleDupCheckChange}
+                            onCheckMissing={checkMissingVolumes}
+                            checkingMissing={isCheckingMissing}
+                            canRename={selectedFileObjects.length > 0 && !hasSelectedDirectories}
+                            onRename={() => setShowMultiRenameDialog(true)}
+                        />
                     )}
                     {showDetailPanel && (
                         <button type="button" className="folder-detail-panel-toggle"
@@ -4931,6 +4952,87 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   <FaIcon name={readingLists.collections.length ? 'gear' : 'plus'} size={12} />
                   {t(readingLists.collections.length ? 'reading_lists.manage' : 'reading_lists.create')}
               </button>}
+              {!isDashboard && <div className="folder-search-control">
+                {!isReadingList && libraries.length > 0 && (
+                    <ToolbarSelect
+                        className="browse-search-location"
+                        menuClassName="folder-search-menu"
+                        chevron
+                        label={t('workspace.searchPlace')}
+                        value={searchHere ? 'here' : 'libraries'}
+                        options={[
+                            { value: 'here', label: t('workspace.searchHere') },
+                            { value: 'libraries', label: t('workspace.searchLibraries') },
+                        ]}
+                        onChange={value => {
+                            if (searchHere === (value === 'here')) return;
+                            librarySearchRequestRef.current += 1;
+                            setSearchHere(value === 'here');
+                            clearBrowseFilters();
+                        }}
+                    />
+                )}
+                {!isReadingList && libraries.length > 0 && !searchHere && (
+                    <ToolbarSelect
+                        className="folder-search-scope"
+                        menuClassName="folder-search-menu"
+                        chevron
+                        label={t('folder_search_scope')}
+                        value={searchScope}
+                        options={[
+                            { value: 'metadata', label: t('folder_search_scope_metadata') },
+                            { value: 'content', label: t('folder_search_scope_content') },
+                            { value: 'all', label: t('folder_search_scope_all') },
+                        ]}
+                        onChange={value => {
+                            if (value !== searchScope) handleSearchScopeChange(value);
+                        }}
+                    />
+                )}
+                <FolderSearchInput
+                    key={searchResetToken}
+                    initialQuery={appliedSearchQuery}
+                    inputRef={searchInputRef}
+                    onApplyQuery={applySearchQuery}
+                    onClearQuery={clearAppliedSearchQuery}
+                    shortcutLabel={isApplePlatform(runtimePlatform) ? '⌘ F' : 'Ctrl F'}
+                    searchPlaceholder={searchPlaceholder}
+                    librarySearchLoading={librarySearchLoading}
+                    clearLabel={t('folder_search_clear')}
+                    searchLabel={t('btn_search')}
+                    searchHistory={searchHistory}
+                    onRemoveSearchHistory={removeSearchQuery}
+                    onClearSearchHistory={clearSearchHistory}
+                    historyLabel={t('folder_search_history')}
+                    historyEmptyLabel={t('folder_search_history_empty')}
+                    historyDeleteLabel={t('folder_search_history_delete')}
+                    historyClearLabel={t('folder_search_history_clear')}
+                />
+                {!isReadingList && <div className="content-index-control">
+                    <button
+                        type="button"
+                        className={`content-index-btn ${contentIndexRunning ? 'is-running' : ''}`}
+                        onClick={openContentIndexDialog}
+                        title={contentIndexButtonLabel}
+                        aria-label={contentIndexButtonLabel}
+                        aria-haspopup="dialog"
+                        aria-busy={contentIndexRunning}
+                    >
+                        {contentIndexRunning ? (
+                            <span className="content-index-spinner" aria-hidden="true">
+                                <FaIcon name="spinner" size={12} />
+                            </span>
+                        ) : (
+                            <UiIcon name="Database" size={16} />
+                        )}
+                    </button>
+                    {showContentIndexSearchHint && (
+                        <div className="content-index-search-hint" role="status" aria-live="polite">
+                            {t('folder_content_index_search_hint')}
+                        </div>
+                    )}
+                </div>}
+              </div>}
               {!isReadingList && (
                 <button
                   type="button"
@@ -4949,71 +5051,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   )}
                 </button>
               )}
-              {!isDashboard && <div className="folder-search-control">
-                {!isReadingList && libraries.length > 0 && (
-                    <select className="browse-search-location" value={searchHere ? 'here' : 'libraries'}
-                        aria-label={t('workspace.searchPlace')}
-                        onChange={event => {
-                            librarySearchRequestRef.current += 1;
-                            setSearchHere(event.target.value === 'here');
-                            clearBrowseFilters();
-                        }}>
-                        <option value="libraries">{t('workspace.searchLibraries')}</option>
-                        <option value="here">{t('workspace.searchHere')}</option>
-                    </select>
-                )}
-                <FolderSearchInput
-                  key={searchResetToken}
-                  initialQuery={appliedSearchQuery}
-                  inputRef={searchInputRef}
-                  onApplyQuery={applySearchQuery}
-                  onClearQuery={clearAppliedSearchQuery}
-                  onSearchScopeChange={handleSearchScopeChange}
-                  searchPlaceholder={searchPlaceholder}
-                  librarySearchLoading={librarySearchLoading}
-                  clearLabel={t('folder_search_clear')}
-                  searchLabel={t('btn_search')}
-                  searchScope={searchScope}
-                  searchScopeLabel={t('folder_search_scope')}
-                  searchScopeMetadataLabel={t('folder_search_scope_metadata')}
-                  searchScopeContentLabel={t('folder_search_scope_content')}
-                  searchScopeAllLabel={t('folder_search_scope_all')}
-                  showSearchScope={!isReadingList && libraries.length > 0 && !searchHere}
-                    searchHistory={searchHistory}
-                    onRemoveSearchHistory={removeSearchQuery}
-                    onClearSearchHistory={clearSearchHistory}
-                    historyLabel={t('folder_search_history')}
-                    historyEmptyLabel={t('folder_search_history_empty')}
-                    historyDeleteLabel={t('folder_search_history_delete')}
-                    historyClearLabel={t('folder_search_history_clear')}
-                />
-              </div>}
-              {!isReadingList && <div className="content-index-control">
-                <button
-                  type="button"
-                  className={`content-index-btn ${contentIndexRunning ? 'is-running' : ''}`}
-                  onClick={openContentIndexDialog}
-                  title={contentIndexButtonLabel}
-                  aria-label={contentIndexButtonLabel}
-                  aria-busy={contentIndexRunning}
-                >
-                  {contentIndexRunning ? (
-                    <span className="content-index-spinner" aria-hidden="true">
-                      <FaIcon name="spinner" size={12} />
-                    </span>
-                  ) : (
-                    <FaIcon name="fileLines" size={12} />
-                  )}
-                </button>
-                {showContentIndexSearchHint && (
-                  <div className="content-index-search-hint" role="status" aria-live="polite">
-                    {t('folder_content_index_search_hint')}
-                  </div>
-                )}
-              </div>}
               {isRecentReading && (
                 <button
-                  className="refresh-btn recent-reading-clear-button"
+                  className="refresh-btn recent-reading-clear-button is-danger"
                   onClick={() => void clearRecentReading()}
                   title={t('folder.recent.clear')}
                   disabled={recentReadingFiles.length === 0}
@@ -5028,12 +5068,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             {isRecentList && <p className="reading-list-note">{t(`reading_lists.${isRecentReading ? 'recent_reading_hint' : readingListKind === 'recent-added' ? 'recent_added_hint' : 'recent_updated_hint'}`)}</p>}
 
 
-            {browseChoices && <FolderQuickFilters
-                choices={browseChoices}
-                selection={browseSelection.scope === browseScope ? browseSelection : {}}
-                onChange={changeBrowseFilters}
-                t={t}
-            />}
             {isLibrarySearchActive && !librarySearchLoading && (searchWarning || librarySearchResults.length >= LIBRARY_SEARCH_RESULT_LIMIT) && (
                 <div className="browse-notice" role="status">
                     <UiIcon name="AlertCircle" size={15} />
@@ -5158,21 +5192,28 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     <UiIcon name={isDetailPanelRight ? 'PanelBottom' : 'PanelRight'} size={17} />
                 </button>
             )}
-            <div className="status-info" title={selectionStatusText}>
+            <div className="status-info" title={selectionStatusParts?.join(' · ')}>
               {isDashboard ? dashboardStatus : isCatalogView
                 ? readingListKind === 'authors'
                     ? t('reading_lists.authors_status', [authorCount.toLocaleString(catalogLanguage), authorBookCount.toLocaleString(catalogLanguage)])
                     : t('reading_lists.annotations_status', [annotationCatalog.entries.length.toLocaleString(catalogLanguage)])
                 : listFeedback
                 ? filteredFileData.length > 0 && listFeedback
-                : selectionStatusText}
+                : <span className="folder-status-totals">
+                    {selectionStatusParts.map((part, index) => (
+                        <span key={index}>
+                            {index > 0 && <span className="folder-status-dot"> · </span>}
+                            <span className="folder-status-label">{part}</span>
+                        </span>
+                    ))}
+                </span>}
             </div>
             {!isCatalogView && displayedFileData.length > 0 && (
                 <button type="button" className="browse-select-all"
-                    aria-label={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
+                    aria-label={selectedFiles.length ? selectionLabel + ', ' + t('workspace.clearChoices') : selectionLabel}
                     title={t(selectedFiles.length ? 'workspace.clearChoices' : 'workspace.selectAll')}
                     data-selected={selectedFiles.length > 0} onClick={selectedFiles.length ? clearSelection : selectAll}>
-                    {selectedFiles.length > 0 ? <>{selectedFiles.length.toLocaleString(catalogLanguage)}<UiIcon name="X" size={13} /></> : t('workspace.selectAll')}
+                    {selectionLabel}{selectedFiles.length > 0 && <UiIcon name="X" size={13} />}
                 </button>
             )}
             {!isCatalogView && (
@@ -5364,7 +5405,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
               <div className="folder-context-menu-separator" />
-              <ContextMenuItem onClick={() => handleContextAction('delete-folder')} danger={contextMenu.source === 'list'} label={t(contextMenu.source === 'list' && selectedEntryObjects.length > 1 ? 'action_del_entries' : isFavoritesView && contextMenu.source === 'list' ? 'dlg_del_folder_title' : 'action_del_folder')} shortcut={isFavoritesView && contextMenu.source === 'list' ? '' : 'Del'} />
+              <ContextMenuItem onClick={() => handleContextAction('delete-folder')} danger label={t(contextMenu.source === 'list' && selectedEntryObjects.length > 1 ? 'action_del_entries' : isFavoritesView && contextMenu.source === 'list' ? 'dlg_del_folder_title' : 'action_del_folder')} shortcut={isFavoritesView && contextMenu.source === 'list' ? '' : 'Del'} />
                 <div className="folder-context-menu-separator" role="separator" />
               <ContextMenuItem onClick={() => handleContextAction('refresh-folder')} label={t('action_refresh')} shortcut="F5" />
             </>
@@ -5697,6 +5738,44 @@ function ContextMenuItem({ label, shortcut = '', icon = '', onClick, disabled = 
   );
 }
 
+function ContentIndexPath({ dbPath, t }) {
+    const [copyStatus, setCopyStatus] = useState('');
+    useEffect(() => {
+        if (!copyStatus) return;
+        const timer = window.setTimeout(() => setCopyStatus(''), 2200);
+        return () => window.clearTimeout(timer);
+    }, [copyStatus]);
+
+    const copyPath = async () => {
+        try {
+            await navigator.clipboard.writeText(dbPath);
+            setCopyStatus('copied');
+        } catch {
+            setCopyStatus('copyFailed');
+        }
+    };
+
+    return (
+        <div className="content-index-path-row">
+            <span>{t('folder_content_index_path')}</span>
+            <code title={dbPath}>{dbPath || '-'}</code>
+            <div className="content-index-copy-actions" data-status={copyStatus}>
+                <span role="status">{copyStatus && t('workspace.' + copyStatus)}</span>
+                <button
+                    type="button"
+                    className="ui-icon-button content-index-copy"
+                    aria-label={t('workspace.copyIndexPath')}
+                    data-tooltip={t('workspace.copyIndexPath')}
+                    disabled={!dbPath.trim()}
+                    onClick={copyPath}
+                >
+                    <UiIcon name={copyStatus === 'copied' ? 'Check' : 'Copy'} />
+                </button>
+            </div>
+        </div>
+    );
+}
+
 function ContentIndexDialog({
   status,
   actionLoading,
@@ -5753,10 +5832,7 @@ function ContentIndexDialog({
         </div>
         <div className="content-index-dialog-body">
           <p className="content-index-description">{t('folder_content_index_description')}</p>
-          <div className="content-index-path-row">
-            <span>{t('folder_content_index_path')}</span>
-            <code title={status?.dbPath || ''}>{status?.dbPath || '-'}</code>
-          </div>
+          <ContentIndexPath key={status?.dbPath} dbPath={status?.dbPath || ''} t={t} />
           <div className="content-index-summary">
             <div><span>{t('folder_content_index_documents')}</span><strong>{Number(status?.totalCount) || 0}</strong></div>
             <div><span>{t('folder_content_index_searchable')}</span><strong>{searchableDocumentCount}</strong></div>
@@ -5808,7 +5884,7 @@ function ContentIndexDialog({
           )}
           <button
             type="button"
-            className={clearConfirm ? 'danger' : ''}
+            className="danger"
             onClick={confirmClear}
             disabled={actionLoading || running}
           >
@@ -6093,7 +6169,7 @@ function LayoutEditDialog({ layout, savedLayouts, initialTarget = '', onApply, o
                                     <button
                                         type="button"
                                         role="switch"
-                                        className="layout-column-toggle"
+                                        className="settings-provider-switch"
                                         aria-checked={column.visible}
                                         aria-labelledby={`layout-column-${column.key}`}
                                         disabled={isApplying}
@@ -6420,12 +6496,17 @@ function formatBytes(bytes) {
   return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-function formatStatus(t, selectedFiles, files, selectedSizeBytes, folderCount) {
-  const selectedSize = formatBytes(selectedSizeBytes);
-    if (folderCount > 0) {
-        return t('folder_status_entries', [selectedFiles.length, folderCount, files.length - folderCount, selectedSize]);
+function formatStatusParts(t, language, { folderCount, fileCount, totalBytes, pending }, selectedCount, selectedBytes) {
+    const parts = [];
+    if (folderCount > 0) parts.push(t('workspace.directoryTotals', [folderCount.toLocaleString(language)]));
+    if (fileCount == null || totalBytes == null) {
+        parts.push(t(pending ? 'workspace.countingFiles' : 'workspace.unknownFileTotals'));
+    } else {
+        parts.push(t('workspace.fileTotals', [fileCount.toLocaleString(language), formatBytes(totalBytes)]));
     }
-  return t('folder_status_sel', [selectedFiles.length, files.length, selectedSize]);
+    const totals = parts.join(' · ');
+    if (!selectedCount) return [totals];
+    return [totals, t('workspace.selectedSize', [selectedBytes == null ? '—' : formatBytes(selectedBytes)])];
 }
 
 export { FolderTab };

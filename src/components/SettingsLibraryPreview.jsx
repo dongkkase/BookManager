@@ -1,5 +1,5 @@
 import React from 'react';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 import { buildLibraryItems, groupLibraryItems } from '../libraryPresentation';
 import { fontVarsForConfig } from '../fontPolicy';
 
@@ -13,7 +13,7 @@ export function SettingsLibraryPreview({ entries, selectedPath, onSelect, config
             <div className="settings-library-preview-canvas" style={fontVarsForConfig(config)}>
                 <div className="settings-library-preview-header">
                     <span>{t('folder.sidebar.libraries')}</span>
-                    <FaIcon name="angleDown" size={10} />
+                    <UiIcon name="ChevronDown" size={14} />
                 </div>
                 {entries.length === 0 ? (
                     <p className="settings-library-preview-empty">{t('folder.sidebar.empty_libraries')}</p>
@@ -33,6 +33,7 @@ export function SettingsLibraryPreview({ entries, selectedPath, onSelect, config
                                                 title={`${item.name}\n${item.path}`}
                                                 onClick={() => onSelect(item.path)}
                                             >
+                                                <UiIcon name="FolderOpen" size={17} />
                                                 <span>{item.name}</span>
                                             </button>
                                         </li>

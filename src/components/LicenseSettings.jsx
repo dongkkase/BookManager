@@ -1,4 +1,5 @@
 import React from 'react';
+import { UiIcon } from './UiIcon';
 import appLicense from '../../LICENSE?raw';
 import thirdPartyNotices from '../../THIRD_PARTY_NOTICES.md?raw';
 
@@ -18,7 +19,7 @@ export function LicenseSettings({ t }) {
             <fieldset className="settings-fieldset">
                 <legend>BookManager</legend>
                 <div className="settings-license-heading">
-                    <span className="settings-license-badge">{licenseName}</span>
+                    <span className="settings-license-badge"><UiIcon name="FileCheck" size={17} />{licenseName}</span>
                     <span className="settings-license-copyright">{copyrightNotice}</span>
                 </div>
                 <p className="settings-help">{t('settings.licenses.app_description')}</p>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
 
 export function SettingsDataFolder({ t }) {
     const [folderPath, setFolderPath] = React.useState('');
@@ -69,7 +69,7 @@ export function SettingsDataFolder({ t }) {
                     onClick={openFolder}
                     disabled={loading || opening || !folderPath}
                 >
-                    <FaIcon name="folderOpen" aria-hidden="true" />
+                    <UiIcon name="FolderOpen" size={17} />
                 </button>
             </div>
             {error && (

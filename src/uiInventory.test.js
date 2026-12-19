@@ -223,8 +223,9 @@ test('작업 화면은 외부 링크와 아이콘 전용 환경 설정 버튼을
     ]);
     assert.doesNotMatch(sources.app, /<UiIcon name="Settings" \/>\{t\('settings_btn'\)\}/);
     assert.doesNotMatch(sources.app, /openExternal\?\.\(ISSUE_URL\)/);
-    assert.match(sources.app, /className="workspace-utilities"[\s\S]*?className="ui-icon-button top-btn-settings"/);
-    assert.match(sources.app, /className="workspace-support"[\s\S]*?top-language-switcher[\s\S]*?AppSupportActions/);
+    assert.match(sources.app, /className="workspace-utilities"[\s\S]*?className="top-language-switcher"[\s\S]*?className="ui-icon-button top-btn-settings"/);
+    assert.doesNotMatch(sources.app, /className="workspace-support"[\s\S]*?top-language-switcher/);
+    assert.match(sources.app, /className="workspace-support"[\s\S]*?AppSupportActions/);
     assert.match(sources.workspaceCss, /\.workspace-header\s*\{[\s\S]*?var\(--control-height-lg\)/);
     assert.match(sources.workspaceCss, /\.workspace-support \.top-btn\s*\{[\s\S]*?var\(--control-height-sm\)/);
 });
