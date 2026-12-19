@@ -73,15 +73,14 @@ test('구조 정리 제목과 원본 이름은 하나의 세로 텍스트 묶음
     assert.match(originalNameDeclarations, /margin-left\s*:\s*0\s*;/);
 });
 
-test('구조 정리 경로 입력창과 행 메뉴는 같은 높이를 사용한다', () => {
+test('구조 정리 경로 입력창과 작은 행 메뉴는 별도 높이로 세로 중앙에 정렬된다', () => {
     const pathInputDeclarations = declarationsForSelector(organizerCss, '.org-path-input');
     const menuWrapDeclarations = declarationsForSelector(organizerCss, '.org-row-menu-wrap');
     const menuButtonDeclarations = declarationsForSelector(organizerCss, '.org-path-widget .org-row-menu-button');
-    const pathInputHeight = lastPropertyValue(pathInputDeclarations, 'height');
-    const menuWrapHeight = lastPropertyValue(menuWrapDeclarations, 'height');
+    const pathCell = declarationsForSelector(organizerCss, '.org-col-path');
 
-    assert.ok(pathInputHeight, '경로 입력창에 명시적인 높이가 필요합니다.');
-    assert.notEqual(pathInputHeight, 'auto');
-    assert.equal(menuWrapHeight, pathInputHeight);
+    assert.equal(lastPropertyValue(pathCell, 'align-items'), 'center');
+    assert.equal(lastPropertyValue(pathInputDeclarations, 'height'), 'var(--archive-field-height)');
+    assert.equal(lastPropertyValue(menuWrapDeclarations, 'height'), 'max(28px, var(--control-height-sm))');
     assert.equal(lastPropertyValue(menuButtonDeclarations, 'height'), '100%');
 });

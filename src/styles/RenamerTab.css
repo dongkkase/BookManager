@@ -662,7 +662,9 @@
 
 .renamer-tab {
     --archive-head: max(34px, var(--control-height) + 4px);
-    --archive-row: max(38px, var(--control-height) + 8px);
+    --archive-row: max(40px, var(--control-height) + 8px);
+    --archive-row-font: var(--archive-control-font);
+    --archive-entry-height: max(29px, var(--control-height));
     display: grid;
     grid-template-columns: clamp(190px, 21%, 340px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -689,19 +691,21 @@
 }
 .renamer-tab :is(.renamer-label, .renamer-btn-toggle) { font-weight: 620; }
 .renamer-tab :is(.renamer-select, .renamer-input-custom, .renamer-stepper, .renamer-btn-toggle) {
-    height: var(--archive-head);
+    height: var(--archive-field-height);
     background: var(--ui-card);
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
     color: var(--ui-ink);
-    font-size: var(--font-sm);
-    font-weight: 550;
+    font-size: var(--font-base);
+    font-weight: 500;
 }
 .renamer-tab .renamer-pattern { flex: 0 1 clamp(224px, 23em, 32vw); min-width: 170px; }
 .renamer-tab .renamer-pattern .renamer-select {
     width: 100%;
+    height: max(34px, var(--control-height));
     justify-content: space-between;
-    padding-inline: 10px;
+    padding: 0 11px;
+    font-size: var(--archive-control-font);
     font-weight: 600;
 }
 .renamer-tab .renamer-pattern .renamer-select:is(:hover:not(:disabled), [aria-expanded=true]) {
@@ -719,7 +723,12 @@
     background: var(--ui-tint);
     border-radius: 18px;
 }
-.renamer-tab .renamer-input-custom { flex: 0 1 212px; min-width: 94px; }
+.renamer-tab .renamer-input-custom {
+    flex: 0 1 212px;
+    min-width: 94px;
+    padding: 0 9px 2px;
+    line-height: normal;
+}
 .renamer-start-control {
     display: inline-flex;
     align-items: center;
@@ -745,8 +754,14 @@
     background: transparent;
     border-radius: 6px;
     font-variant-numeric: tabular-nums;
-    font-weight: 560;
+    font-weight: 620;
 }
+.renamer-tab .renamer-stepper .renamer-input-num {
+    font-size: inherit;
+    line-height: normal;
+    padding-bottom: 2px;
+}
+.renamer-tab .renamer-stepper .renamer-btn-icon { height: var(--archive-icon-size); }
 .renamer-stepper .renamer-btn-icon { color: var(--ui-muted); }
 .renamer-stepper .renamer-btn-icon:focus-visible { outline-offset: -2px; }
 .renamer-stepper input::-webkit-inner-spin-button { appearance: none; }
@@ -799,10 +814,11 @@
 .renamer-tab .renamer-section:first-child { flex: 1 1 0; }
 .renamer-tab :is(.renamer-target-actions, .renamer-inner-section > .renamer-section-title) {
     flex: none;
-    min-height: max(46px, var(--control-height) + 16px);
+    min-height: 47px;
     background: var(--ui-card);
-    padding: 6px 14px;
+    padding: var(--archive-bar-padding) 14px;
     border: 0;
+    border-bottom: 1px solid var(--ui-line);
 }
 .renamer-tab .renamer-section-title {
     display: flex;
@@ -826,19 +842,20 @@
 }
 .renamer-tab .renamer-batch-toggle {
     min-width: 0;
-    padding-inline: 10px;
-    min-height: var(--control-height);
-    height: max(30px, var(--control-height));
+    padding: 0 11px;
+    height: var(--archive-action-height);
+    font-size: var(--archive-control-font);
+    font-weight: 600;
 }
 .renamer-tab .renamer-batch-toggle.active, .renamer-tab .renamer-batch-toggle:hover {
     color: var(--ui-accent);
     background: var(--ui-tint);
 }
-.renamer-tab .renamer-table-wrapper { border: 0; border-top: 1px solid var(--ui-line); border-radius: 0; }
+.renamer-tab .renamer-table-wrapper { border: 0; border-radius: 0; }
 .renamer-tab .renamer-table-wrapper:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
 .renamer-tab .renamer-table {
     min-width: max(714px, 42em);
-    font-size: var(--font-base);
+    font-size: var(--archive-row-font);
     font-weight: 510;
     font-variant-numeric: tabular-nums;
 }
@@ -885,8 +902,8 @@
     background: transparent;
     color: var(--ui-muted);
     border: 0;
-    width: 24px;
-    height: 26px;
+    width: var(--archive-icon-size);
+    height: var(--archive-icon-size);
     padding: 0;
 }
 .renamer-tab .renamer-order-btns { gap: 1px; }
@@ -894,13 +911,15 @@
 .renamer-tab .renamer-archive-delete-btn:hover { color: var(--ui-danger); background: var(--ui-danger-soft); }
 .renamer-tab .renamer-entry-input {
     background: var(--ui-bg);
-    padding: 0 9px;
+    padding: 0 9px 2px;
+    line-height: normal;
     border-radius: 7px;
     border: 1px solid var(--ui-line);
     font-weight: 510;
-    font-size: var(--font-base);
-    height: max(28px, var(--control-height));
+    font-size: var(--archive-row-font);
+    height: var(--archive-entry-height);
 }
+.renamer-tab .renamer-table tbody input.renamer-entry-input { min-height: var(--control-height-sm); }
 .renamer-tab .renamer-entry-input:focus { border-color: var(--ui-accent); }
 .renamer-tab .renamer-entry-input:disabled { background: transparent; color: var(--ui-muted); text-decoration: none; }
 .renamer-tab .renamer-entry-input[aria-invalid="true"] { border-color: var(--ui-danger); }
@@ -932,16 +951,41 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 10px;
+    min-height: var(--dropdown-row-height);
+    padding: 0 10px;
     font-size: var(--font-base);
     font-weight: 550;
 }
 .renamer-tab .renamer-rename-dialog { border-radius: 14px; padding: 20px; }
-.renamer-tab .renamer-rename-dialog :is(button,input) { min-height: var(--ui-hit); font-size: var(--font-base); }
-@media (max-width: 1150px), (max-height: 760px) {
-    .renamer-tab { gap: 8px; --archive-row: max(33px, var(--control-height) + 5px); }
-    .renamer-tab .renamer-options-bar { padding-block: 6px; gap: 6px; }
+.renamer-tab .renamer-rename-dialog input {
+    height: var(--archive-field-height);
+    padding: 0 9px 2px;
+    line-height: normal;
+    font-size: var(--font-base);
+}
+.renamer-tab .renamer-rename-close {
+    display: grid;
+    place-items: center;
+    width: var(--archive-field-height);
+    height: var(--archive-field-height);
+    padding: 0;
+}
+.renamer-tab .renamer-rename-actions button {
+    min-height: max(36px, var(--control-height));
+    padding-block: 0;
+    font-size: var(--font-base);
+    font-weight: 600;
+}
+@media (max-width: 1200px), (max-height: 810px) {
+    .renamer-tab {
+        gap: 9px;
+        --archive-row: max(32px, var(--control-height) + 4px);
+        --archive-row-font: calc((var(--font-xs) + var(--font-sm)) / 2);
+        --archive-entry-height: max(26px, var(--control-height-sm));
+    }
+    .renamer-tab .renamer-options-bar { padding-block: 7px; gap: 6px; }
     .renamer-tab .renamer-pattern { flex-basis: min(26vw, 280px); }
+    .renamer-tab .renamer-pattern .renamer-select { font-size: var(--font-sm); }
     .renamer-tab .renamer-input-custom { flex-basis: 120px; }
     .renamer-tab .renamer-preview-img-box { padding: 5px; }
     .renamer-tab .renamer-file-cell { gap: 5px; }

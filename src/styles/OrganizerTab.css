@@ -348,7 +348,7 @@
 .org-row-menu-wrap {
   position: relative;
   flex: 0 0 auto;
-  height: var(--control-height);
+    height: max(28px, var(--control-height-sm));
 }
 
 .org-path-widget .org-row-menu-button {
@@ -356,6 +356,8 @@
   align-items: center;
   gap: 4px;
   height: 100%;
+    padding: 0 8px;
+    line-height: 1.4;
 }
 
 .org-path-widget .org-row-menu-button.active {
@@ -416,7 +418,7 @@
 }
 
 .org-path-input {
-  height: var(--control-height);
+    height: var(--archive-field-height);
 }
 
 .org-volume-input {
@@ -494,8 +496,8 @@
    include all separators so a long expanded group occupies the same space off screen. */
 .organizer-tab {
     --org-header: max(34px, var(--control-height) + 5px);
-    --org-root: max(54px, var(--font-base) * 3.8);
-    --org-child: max(31px, var(--control-height) + 2px);
+    --org-root: max(57px, var(--font-base) * 3.8);
+    --org-child: max(32px, var(--control-height) + 2px);
     padding: 0 var(--ui-gap) 12px;
     background: var(--ui-panel);
     font-weight: 500;
@@ -512,10 +514,13 @@
     color: var(--ui-muted);
     font-size: var(--font-sm);
 }
-.org-local-toolbar { border-bottom: none; }
-.organizer-tab :is(.org-btn, .org-path-widget button, .org-delete-row-btn) {
+.org-local-toolbar {
+    border-bottom: none;
+    padding-block: var(--archive-bar-padding);
+}
+.organizer-tab :is(.org-btn, .org-row-menu-button, .org-path-action-button, .org-delete-row-btn) {
     border-radius: var(--ui-radius);
-    font-weight: 560;
+    font-weight: 580;
     border-color: var(--ui-line);
     font-size: var(--font-sm);
 }
@@ -524,9 +529,12 @@
     align-items: center;
     gap: 6px;
 }
-.org-btn {
-    min-height: max(33px, var(--control-height));
+.organizer-tab .org-btn {
+    min-height: var(--archive-action-height);
     height: auto;
+    padding: 0 11px;
+    font-size: var(--archive-control-font);
+    font-weight: 600;
     background: var(--ui-card);
 }
 .org-warning {
@@ -640,20 +648,21 @@ button.org-warning:hover { background: color-mix(in srgb, var(--ui-warning) 10%,
 .org-child-row.selected,
 .org-tree-item-group.selected > .org-root-row { background: var(--ui-tint); }
 .org-path-widget .org-path-input {
-    padding: 3px 9px;
+    padding: 0 9px 2px;
+    line-height: normal;
     background: var(--ui-bg);
     border-color: var(--ui-line);
     border-radius: 7px;
-    font-size: var(--font-sm);
+    font-size: var(--archive-control-font);
     font-weight: 490;
 }
-.org-path-widget :is(.org-row-menu-wrap, .org-path-input) { height: max(31px, var(--control-height)); }
 .org-path-widget .org-path-action-button,
 .org-col-actions .org-delete-row-btn {
     border: 0;
     background: transparent;
     color: var(--ui-muted);
-    height: 28px;
+    width: var(--archive-icon-size);
+    height: var(--archive-icon-size);
 }
 .org-path-widget .org-path-action-button:hover:not(:disabled),
 .org-local-toolbar .org-btn.active { background: var(--ui-tint); color: var(--ui-accent); }
@@ -667,6 +676,21 @@ button.org-warning:hover { background: color-mix(in srgb, var(--ui-warning) 10%,
     border-radius: var(--ui-radius);
     line-height: 1.6;
     overflow-wrap: anywhere;
+}
+.organizer-tab .multi-rename-titlebar .ui-icon-button {
+    width: var(--archive-field-height);
+    height: var(--archive-field-height);
+}
+.organizer-tab .multi-rename-rules :is(input:not([type="checkbox"]), select),
+.organizer-tab .multi-rename-footer .ui-button {
+    padding-block: 0 2px;
+    line-height: normal;
+}
+@media (max-width: 1200px), (max-height: 810px) {
+    .organizer-tab {
+        --org-root: max(43px, var(--font-base) * 3.2);
+        --org-child: max(25px, var(--control-height-sm));
+    }
 }
 @media (max-width: 1100px) {
     .org-tree-container { --org-tree-columns: minmax(195px, 1fr) minmax(324px, 1.65fr) 65px 88px 56px; }

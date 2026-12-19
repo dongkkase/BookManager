@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 
-test('압축 파일 이름 변경 대화상자는 취소와 오류를 처리하고 선택 항목을 갱신한다', async t => {
+test('압축 작업의 입력란과 메뉴를 정렬하고 이름 변경 시 취소·오류와 선택 항목 갱신을 처리한다', async t => {
     if (process.env.BOOKMANAGER_RENDERER_TESTS !== '1') {
         t.skip('Set BOOKMANAGER_RENDERER_TESTS=1 to run the isolated Electron renderer.');
         return;
@@ -24,11 +24,14 @@ test('압축 파일 이름 변경 대화상자는 취소와 오류를 처리하�
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import OrganizerTab from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/OrganizerTab.jsx')}`)};
 import RenamerTab from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/RenamerTab.jsx')}`)};
 import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/motionPolicy.js')}`)};
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/Workspace.css')}`)};
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 async function until(predicate, message) {
@@ -55,6 +58,10 @@ const existing = new Set(['/fixture/first.cbz', '/fixture/second.cbz', '/fixture
 window.addEventListener('bookmanager:tab-ready', event => { if (event.detail?.tabId === 'renamer') ready = true; });
 window.addEventListener('bookmanager:working-state', event => { if (event.detail?.tabId === 'renamer') working = event.detail.isWorking; });
 window.electronAPI = {
+    analyzeOrganizer: async paths => ({ items: paths.map(filepath => ({
+        id: filepath, name: 'first.cbz', filepath, out_path: '/fixture/first', checked: true,
+        volumes: [{ id: '1', new_name: '01', type: 'folder' }],
+    })) }),
     analyzeRenamer: async paths => ({ items: paths.map(filepath => ({
         id: filepath, filepath, name: filepath.split('/').pop(), checked: true,
         entries: [{ id: filepath + ':1', originalPath: '001.jpg', oldName: '001.jpg', size_kb: 1 }],
@@ -76,6 +83,7 @@ window.electronAPI = {
     executeRenamer: async () => { calls.execute += 1; return { success: true, outputFiles: [] }; },
 };
 const t = (key, values) => translate(key, 'ko', values);
+document.documentElement.dataset.appMode = 'light';
 applyMotionPreference('reduced');
 const root = createRoot(document.getElementById('root'));
 const row = filepath => [...document.querySelectorAll('[data-renamer-archive-id]')]
@@ -104,6 +112,22 @@ async function expectClosed() {
     await frame();
 }
 window.renameTests = (async () => {
+    const height = selector => document.querySelector(selector).offsetHeight;
+    const organizerReady = new Promise(resolve => window.addEventListener('bookmanager:tab-ready', resolve, { once: true }));
+    root.render(<OrganizerTab config={{ language: 'ko' }} t={t} />);
+    await organizerReady;
+    window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: {
+        activeTab: 'organizer', action: 'drop-paths', paths: ['/fixture/first.cbz'],
+    } }));
+    await until(() => document.querySelector('.org-path-input'), 'Organizer did not load');
+    const pathBox = document.querySelector('.org-path-input').getBoundingClientRect();
+    check(pathBox.height === 32 && height('.org-local-toolbar .org-btn') === 30, 'Compact organizer controls');
+    for (const trigger of document.querySelectorAll('.org-path-widget .org-row-menu-button')) {
+        const box = trigger.getBoundingClientRect();
+        check(box.height === 28 && Math.abs(box.top + box.height / 2 - pathBox.top - pathBox.height / 2) < 1,
+            'Row menu and path input must share a vertical center');
+    }
+
     root.render(<RenamerTab config={{ language: 'ko' }} saveConfig={() => {}} t={t} showToast={notice => calls.notices.push(notice)} />);
     await until(() => ready, 'Renamer did not become ready');
     window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: {
@@ -123,6 +147,12 @@ window.renameTests = (async () => {
     const stepper = document.querySelector('.renamer-stepper');
     const [minus, plus] = stepper.querySelectorAll('button');
     const number = stepper.querySelector('input');
+    check(stepper.offsetHeight === 32 && number.offsetHeight === 28 && minus.offsetHeight === 27 && plus.offsetHeight === 27,
+        'Start control dimensions: ' + [stepper, number, minus, plus].map(control => control.offsetHeight));
+    for (const [selector, expected] of [['#renamer-pattern-select', 34], ['.renamer-input-custom', 32],
+        ['.renamer-batch-toggle', 30], ['.renamer-entry-input', 26]]) {
+        check(height(selector) === expected, selector + ' must be ' + expected + 'px, got ' + height(selector));
+    }
     const start = Number(number.value);
     plus.click();
     await frame();
@@ -169,6 +199,7 @@ window.renameTests = (async () => {
     await frame();
 
     await openRename();
+    check(input().offsetHeight === 32 && height('.renamer-rename-confirm') === 36, 'Archive name dialog controls');
     await document.fonts.ready;
     await frame();
     await window.rendererTest.capture();

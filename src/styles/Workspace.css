@@ -793,8 +793,7 @@
     background: var(--ui-tint);
     border-radius: 6px;
 }
-.workspace-toolbar[data-queue] .ui-button,
-.archive-run-bar .app-run-button {
+.workspace-toolbar[data-queue] .ui-button {
     min-height: max(34px, var(--control-height));
     gap: 6px;
     font-size: var(--font-base);
@@ -810,6 +809,28 @@
     --ui-gap: 20px;
     background: var(--ui-panel);
 }
+.workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]),
+.organizer-tab, .renamer-tab, .archive-run-bar {
+    --archive-control-font: calc((var(--font-sm) + var(--font-base)) / 2);
+    --archive-action-height: max(34px, var(--control-height));
+    --archive-field-height: max(32px, var(--control-height));
+    --archive-icon-size: max(27px, var(--control-height-sm));
+    --archive-bar-padding: 11px;
+}
+.workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]) {
+    padding-block: 18px 15px;
+}
+.workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]) .ui-button,
+:is(.organizer-tab, .renamer-tab) .archive-empty .ui-button,
+.archive-run-bar .app-run-button {
+    min-height: var(--archive-action-height);
+    padding: 0 11px;
+    gap: 6px;
+    font-size: var(--archive-control-font);
+    font-weight: 600;
+    white-space: nowrap;
+}
+:is(.organizer-tab, .renamer-tab) .archive-empty .ui-button { min-height: max(34px, var(--control-height)); }
 .archive-run-bar,
 .archive-totals,
 .archive-run-note {
@@ -820,8 +841,8 @@
 .archive-run-bar {
     flex: none;
     flex-wrap: wrap;
-    margin: 0 var(--ui-gap) 12px;
-    padding: 10px 16px;
+    margin: 0 var(--ui-gap) 14px;
+    padding: 12px 16px;
     background: var(--ui-card);
     border: 1px solid var(--ui-line);
     border-radius: 14px;
@@ -848,19 +869,34 @@
 .archive-run-note svg { flex: none; }
 .archive-run-bar .app-run-button {
     min-width: 114px;
-    min-height: max(35px, var(--control-height));
-    padding: 5px 11px;
+    min-height: max(37px, var(--control-height));
+    padding-inline: 17px;
+    font-weight: 650;
     justify-content: center;
-}
-@media (max-width: 1240px), (max-height: 790px) {
-    .app-container:has(> .archive-run-bar) { --ui-gap: 12px; }
-    .archive-run-bar { margin-bottom: 10px; padding: 7px 10px; }
 }
 @media (max-width: 1150px), (max-height: 760px) {
     .workspace-toolbar[data-queue] { padding-block: 8px; gap: 5px; }
     .workspace-queue-title { font-size: var(--font-17); gap: 7px; }
     .workspace-toolbar[data-queue] .ui-button { font-size: var(--font-sm); padding-inline: 8px; }
     .archive-run-note { max-width: 44%; }
+}
+@media (max-width: 1200px), (max-height: 800px) {
+    .app-container:has(> .archive-run-bar) { --ui-gap: 12px; }
+    .workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]),
+    .organizer-tab, .renamer-tab {
+        --archive-action-height: max(30px, var(--control-height));
+        --archive-bar-padding: 8px;
+    }
+    .workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]) {
+        padding-block: 10px;
+        gap: 5px;
+        --archive-control-font: var(--font-sm);
+    }
+    .workspace-toolbar:is([data-queue="organizer"], [data-queue="renamer"]) .ui-button {
+        padding: 0 8px 1px;
+        line-height: 1.4;
+    }
+    .archive-run-bar { margin-bottom: 9px; padding: 8px 11px; }
 }
 @media (max-width: 920px) {
     .workspace-toolbar[data-queue] .ui-button > svg { display: none; }
