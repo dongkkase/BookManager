@@ -8,7 +8,7 @@ import { SmoothCoverImage } from '../SmoothCoverImage';
 import { CoverEditorPanelSplit } from './CoverEditorPanelSplit';
 import { CoverEditorWebSearch } from './CoverEditorWebSearch';
 import { ResultLogDialog } from '../ResultLogDialog';
-import noImage from '../../images/noimage.png';
+import { CoverArtwork } from '../CoverArtwork';
 import workingAnimation from '../../images/rainbow cat remix.gif';
 import { DRAG_DROP_IMAGES, selectRandomResource } from '../../resourcePolicy';
 import { createCoverEditorResultLog } from '../../coverEditorResultLog';
@@ -1398,7 +1398,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     <div className="cover-editor-image">
                         {coverLoading ? <span role="status">{t('cover_editor_loading')}</span> : info?.coverDataUrl ? <SmoothCoverImage src={info.coverDataUrl} alt={t('cover_editor_current')} />
                             : selectedEntry?.error || coverError ? <span>{selectedEntry?.error || coverError}</span>
-                                : <SmoothCoverImage src={noImage} alt={t('cover_editor_no_cover')} className="cover-editor-no-image" />}
+                                : <CoverArtwork fallbackAlt={t('cover_editor_no_cover')} className="cover-editor-no-image" />}
                     </div>
                     <div className="cover-editor-preview-actions">
                         <span title={info && storageText(info)}>
@@ -1416,7 +1416,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     <h3>{t('cover_editor_new')}{image && <span className="cover-editor-preview-name">{t(`cover_editor_source_${image.source}`)}</span>}</h3>
                     <div ref={candidateRef} className={`cover-editor-image cover-editor-candidate ${image ? 'has-image' : ''}`} aria-busy={imageLoading}>
                         {previewImage ? <SmoothCoverImage src={previewImage.dataUrl} alt={t('cover_editor_new')} />
-                            : <SmoothCoverImage src={noImage} alt={t('cover_editor_preview_empty')} className="cover-editor-no-image" />}
+                            : <CoverArtwork fallbackAlt={t('cover_editor_preview_empty')} className="cover-editor-no-image" />}
                         {arrivalHighlight > 0 && <span key={arrivalHighlight} className="cover-editor-arrival-highlight" aria-hidden="true" />}
                         {imageLoading && <span className="cover-editor-image-loading" role="status">{t('cover_editor_loading')}</span>}
                     </div>

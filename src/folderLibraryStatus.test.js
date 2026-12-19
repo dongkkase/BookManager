@@ -58,7 +58,7 @@ test('최신 인덱스 상태의 라이브러리는 새로고침 아이콘을 �
     assert.equal(shouldShowLibrarySyncButton(state, { nowMs }), false);
 });
 
-test('24시간이 지난 인덱스 시간은 날짜로 표시한다', () => {
+test('24시간이 지난 인덱스 시간은 월.일로 줄이고 도움말에는 연도를 남긴다', () => {
     const nowMs = Date.parse('2026-06-21T12:00:00.000Z');
     const state = {
         status: 'ready',
@@ -67,7 +67,9 @@ test('24시간이 지난 인덱스 시간은 날짜로 표시한다', () => {
         lastScannedAt: '2026-06-20T10:00:00.000Z',
     };
 
-    assert.equal(libraryStatusText(t, state, { nowMs, folderCount: 2 }), '폴더: 2 · items: 12 · 2026-06-20');
+    assert.equal(libraryStatusText(t, state, { nowMs, folderCount: 2 }), '폴더: 2 · items: 12 · 06.20');
+    assert.equal(libraryStatusText(t, state, { nowMs, folderCount: 2, includeYear: true }), '폴더: 2 · items: 12 · 2026-06-20');
+    assert.equal(libraryStatusText(t, { ...state, lastScannedAt: '2025-01-03T11:00:00' }, { nowMs }), '폴더: 0 · items: 12 · 01.03');
 });
 
 test('업데이트가 필요한 라이브러리만 새로고침 아이콘을 표시한다', () => {

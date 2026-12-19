@@ -4,6 +4,9 @@ import { FaIcon } from '../components/FaIcon';
 import MenuSurface, { useMenuSurfaceOpen } from '../components/MenuSurface';
 import { CoverArtwork } from '../components/CoverArtwork';
 import { UiIcon } from '../components/UiIcon';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import workingImage from '../images/app.png';
+import workingAnimation from '../images/rainbow cat remix.gif';
 import leftSidebarIcon from '../images/left_sidebar.svg';
 import { FolderSidebar } from '../components/folder/FolderSidebar';
 import { ReadingCollectionsDialog } from '../components/folder/ReadingCollections';
@@ -248,21 +251,27 @@ const typeSpecificViewerPath = (config, filePath) => {
 };
 
 const viewerErrorMessage = result => result?.message || result?.error || '';
-const READING_LIST_KINDS = ['dashboard', 'favorites', 'recent-added', 'recent-updated', 'wishlist', 'collections', 'collection', 'authors', 'annotations'];
+const READING_LIST_KINDS = ['dashboard', 'completed', 'favorites', 'recent-added', 'recent-updated', 'wishlist', 'collections', 'collection', 'authors', 'annotations'];
 
-function FolderScanFeedback({ compact = false, message = '', onCancel, t }) {
-    const resolvedMessage = message || t('msg_loading_list');
+function FolderScanFeedback({ compact, message, progress, onCancel, t }) {
+    const reducedMotion = useReducedMotion();
+    const caption = message || t('msg_loading_list');
+    const percent = progress > 0 ? Math.min(100, Math.round(progress)) : null;
     return (
-        <div
-            className={`folder-scan-feedback ${compact ? 'is-compact' : 'is-empty'}`}
-            role="status"
-            aria-live="polite"
-        >
-            <FaIcon name="spinner" className="content-index-spinner" size={18} />
-            <span>{resolvedMessage}</span>
-            <button type="button" onClick={() => void onCancel?.()}>
-                {t('cancel_btn')}
-            </button>
+        <div className={`folder-scan-feedback ${compact ? 'is-compact' : 'is-empty'}`}>
+            {!compact && <img src={reducedMotion ? workingImage : workingAnimation} alt="" />}
+            <span className="folder-scan-caption" role="status" aria-live="polite" title={caption}>{caption}</span>
+            <div className="folder-scan-actions">
+                <div className="workspace-meter" role="progressbar" aria-label={t('msg_processing_overlay')}
+                    aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+                    <span style={percent === null ? undefined : { width: percent + '%' }} />
+                </div>
+                {percent !== null && <strong>{percent}%</strong>}
+                <button className="ui-button" type="button" onClick={() => void onCancel()}>
+                    <UiIcon name="Square" size={12} />
+                    {t('cancel_btn')}
+                </button>
+            </div>
         </div>
     );
 }
@@ -607,7 +616,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
   // --- 폴더 상태 ---
   const [selectedFolderPath, setSelectedFolderPath] = useState('');
-  const { scanning, scanProgress, scanFailed, statusMessage, scanFolder, cancelScan, getCachedFiles, updateCachedFiles, clearCache: clearFolderCache } = useFolderScan(t);
+  const { scanning, scanProgress, scanFailed, scanCancelled, statusMessage, scanFolder, cancelScan, getCachedFiles, updateCachedFiles, clearCache: clearFolderCache } = useFolderScan(t);
   const selectedFolderPathRef = useRef('');
   const mainAreaRef = useRef(null);
   const rightPanelRef = useRef(null);
@@ -779,6 +788,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         setCanGoBackFromAuthor(Boolean(action));
     }, []);
     const isAuthorDetail = readingListKind === 'authors' && canGoBackFromAuthor;
+    const isCompletedList = readingListKind === 'completed';
     const isRecentList = isRecentReading || readingListKind.startsWith('recent-');
     const [recentListOptionsByKind, setRecentListOptionsByKind] = useState({});
     const recentListOptions = useMemo(() => recentListOptionsByKind[folderSource] || defaultRecentListOptions(folderSource), [folderSource, recentListOptionsByKind]);
@@ -829,6 +839,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const [annotationToolbarTarget, setAnnotationToolbarTarget] = useState(null);
     const activeCollection = readingLists.collections.find(collection => collection.id === selectedCollectionId);
     const readingListTitle = isFavoritesView ? t('folder.sidebar.favorites') : isRecentReading ? t('folder.recent.title')
+        : isCompletedList ? t('dashboard.finished_shelf')
         : readingListKind === 'collection' ? activeCollection?.name || t('reading_lists.collections')
             : t(`reading_lists.${readingListKind.replaceAll('-', '_')}`);
     const [folderNavigation, setFolderNavigation] = useState({ entries: [], index: -1 });
@@ -1510,14 +1521,14 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   );
     const groupFiles = useMemo(() => createFolderGroupingCache(), []);
   const unfoldedFileData = useMemo(
-    () => isRecentList
-      ? [{ name: '', files: sortRecentListFiles(filteredFileData, recentListOptions) }]
+    () => isRecentList || isCompletedList
+      ? [{ name: '', files: isCompletedList ? filteredFileData : sortRecentListFiles(filteredFileData, recentListOptions) }]
       : readingListKind && !isCollectionView && !isFavoritesView
         ? groupFiles(filteredFileData, 'none', 'readingListAddedAt', 'desc')
       : groupFiles(filteredFileData, groupKey, sortKey, sortOrder, {
           fallbackGroupName: t('folder_group_uncategorized'),
         }),
-    [filteredFileData, groupFiles, groupKey, isCollectionView, isFavoritesView, isRecentList, readingListKind, recentListOptions, sortKey, sortOrder, t],
+    [filteredFileData, groupFiles, groupKey, isCollectionView, isCompletedList, isFavoritesView, isRecentList, readingListKind, recentListOptions, sortKey, sortOrder, t],
   );
     const groupedFileData = useMemo(() => foldFileGroups(unfoldedFileData,
         foldedGroups.scope === groupScope ? foldedGroups.names : null), [unfoldedFileData, foldedGroups, groupScope]);
@@ -2445,6 +2456,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             if (direction < 0) authorBackRef.current?.();
             return;
         }
+        if (direction < 0 && readingListKind === 'completed') {
+            handleSelectReadingList('dashboard', '', 'back');
+            return;
+        }
         if (direction < 0 && readingListKind === 'collection') {
             handleSelectReadingList('collections', '', 'back', collectionRootLocationRef.current);
             return;
@@ -2465,6 +2480,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }, [handlePathNavigation, handleSelectReadingList, isReadingList, readingListKind]);
 
     const handleParentFolderNavigation = useCallback(async () => {
+        if (readingListKind === 'completed') {
+            handleSelectReadingList('dashboard', '', 'back');
+            return;
+        }
         if (readingListKind === 'collection') {
             handleSelectReadingList('collections', '', 'back', collectionRootLocationRef.current);
             return;
@@ -2591,7 +2610,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
     useFolderMouseNavigation({
         isVisible: isFolderTabVisible,
-        canNavigate: () => (!isReadingList || isCollectionView || isAuthorDetail) && canFocusGotoPath(),
+        canNavigate: () => (!isReadingList || isCollectionView || isAuthorDetail || isCompletedList) && canFocusGotoPath(),
         onNavigate: handleFolderHistoryNavigation,
     });
 
@@ -3757,8 +3776,10 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
 
   const showLibraryContextMenu = useCallback((event, folderPath) => {
     event.preventDefault();
-    setContextMenu({ type: 'library', x: event.clientX, y: event.clientY, folderPath });
-  }, []);
+    const anchor = event.currentTarget?.closest?.('.library-menu-btn')?.getBoundingClientRect();
+    const [{ name }] = buildLibraryItems([folderPath], libraryEntries);
+    setContextMenu({ type: 'library', x: anchor?.right ?? event.clientX, y: anchor?.bottom ?? event.clientY, folderPath, name });
+  }, [libraryEntries]);
 
   const showFolderError = useCallback(async (messageKey, detail) => {
     await window.electronAPI?.showMessage?.({
@@ -4600,6 +4621,20 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     });
   }, [columnLayout, config?.language, config?.lang, coverPreviewStore, filteredFileData, unfoldedFileData, t]);
 
+    const showingFolderList = !isReadingList && !isLibrarySearchActive && (!isFolderTagSearchActive || searchHere);
+    const showingFolderScan = showingFolderList && scanning;
+    const listFeedback = showingFolderScan ? (
+        <FolderScanFeedback
+            compact={filteredFileData.length > 0}
+            message={statusMessage}
+            progress={scanProgress}
+            onCancel={cancelScan}
+            t={t}
+        />
+    ) : isLibrarySearchActive && librarySearchLoading ? (
+        <span role="status">{t('folder_searching_libraries')}</span>
+    ) : null;
+
   // View Stack
   const renderViewStack = () => {
     const viewNavigationRestore = characterIndexNavigation?.files === displayedFileData
@@ -4727,7 +4762,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
           <div className="right-toolbar">
               <FolderPathBar
                 value={gotoPathDraft}
-                idleLocation={isRecentList || readingListKind === 'wishlist' ? readingListTitle : ''}
+                idleLocation={isRecentList || isCompletedList || readingListKind === 'wishlist' ? readingListTitle : ''}
                 virtualLocation={isCatalogView || isFavoritesView ? readingListTitle : isCollectionView ? `${t('reading_lists.collections')}${readingListKind === 'collection' ? ` / ${activeCollection?.name || ''}` : ''}` : ''}
                 history={gotoPathHistory}
                 inputRef={gotoPathInputRef}
@@ -4740,9 +4775,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 favoriteDisabled={savingPathFavorite}
                 onToggleFavorite={togglePathFavorite}
                 shortcutLabel={formatPrimaryShortcut('L', runtimePlatform)}
-                canGoBack={isAuthorDetail || readingListKind === 'collection' || (!isReadingList && (folderNavigation.index > 0 || Boolean(collectionFolderOriginRef.current)))}
+                canGoBack={isAuthorDetail || isCompletedList || readingListKind === 'collection' || (!isReadingList && (folderNavigation.index > 0 || Boolean(collectionFolderOriginRef.current)))}
                 canGoForward={!isReadingList && folderNavigation.index < folderNavigation.entries.length - 1}
-                canGoUp={readingListKind === 'collection' || Boolean(upFolderPath) || (!isReadingList && collectionFolderOriginRef.current?.path === selectedFolderPath)}
+                canGoUp={isCompletedList || readingListKind === 'collection' || Boolean(upFolderPath) || (!isReadingList && collectionFolderOriginRef.current?.path === selectedFolderPath)}
                 onBack={() => void handleFolderHistoryNavigation(-1)}
                 onForward={() => void handleFolderHistoryNavigation(1)}
                 onUp={handleParentFolderNavigation}
@@ -4988,7 +5023,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
             onWheelCapture={cancelFolderLocationRestore}
             ref={viewContainerRef}
             style={{ '--folder-view-width': `${viewContainerWidth}px` }}
-            aria-busy={isReadingList ? (isRecentReading ? recentReadingLoading : readingLists.loading || (isDashboard && readingLists.overviewLoading)) : scanning}
+            aria-busy={isReadingList ? (isRecentReading ? recentReadingLoading : readingLists.loading || (isDashboard && readingLists.overviewLoading)) : Boolean(listFeedback)}
           >
             {readingListKind && !isDashboard && readingListError ? (
                 <div className="recent-reading-state" role="alert">
@@ -5037,12 +5072,12 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 readingListKind === 'authors'
                     ? <AuthorsBrowser key={libraryPathsKey} files={readingLists.files} profileStore={authorProfileStore} query={localSearchQuery} language={config?.language || config?.lang || 'ko'} thumbnailScale={itemScales.thumbnail} onOpenFile={openFileInViewer} onSelectBook={handleAuthorBookSelect} selectedBookPath={authorBookPath} onBackActionChange={handleAuthorBackActionChange} t={t} />
                     : <AnnotationsBrowser key={libraryPathsKey} catalog={annotationCatalog} onRefresh={refreshAnnotations} onDelete={deleteAnnotation} query={localSearchQuery} language={catalogLanguage} onOpenFile={openFileInViewer} toolbarTarget={annotationToolbarTarget} />
-             ) : !filteredFileData.length && (isLibrarySearchActive && librarySearchLoading || !isReadingList && scanning) ? (
-                <div className="recent-reading-state" role="status">{t(isLibrarySearchActive ? 'folder_searching_libraries' : 'msg_loading_list')}</div>
-             ) : !filteredFileData.length && !isReadingList && !isLibrarySearchActive && scanFailed ? (
-                <div className="browse-empty" role="alert">
-                    <UiIcon name="FolderX" size={32} />
-                    <strong>{t('workspace.folderOffline')}</strong>
+             ) : !filteredFileData.length && listFeedback ? (
+                showingFolderScan ? listFeedback : <div className="recent-reading-state">{listFeedback}</div>
+             ) : !filteredFileData.length && showingFolderList && (scanFailed || scanCancelled) ? (
+                <div className="browse-empty" role={scanFailed ? 'alert' : 'status'}>
+                    <UiIcon name={scanFailed ? 'FolderX' : 'FolderSync'} size={32} />
+                    <strong>{t(scanFailed ? 'workspace.folderOffline' : 'folder_library_scan_cancelled')}</strong>
                     <span>{selectedFolderPath}</span>
                     <button type="button" onClick={() => void handleRefresh()}>{t('action_refresh')}</button>
                 </div>
@@ -5075,14 +5110,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     scrollContainerRef={viewContainerRef}
                     t={t}
                 />
-             )}
-             {!isReadingList && scanning && (
-               <FolderScanFeedback
-                 compact={filteredFileData.length > 0}
-                 message={statusMessage}
-                 onCancel={cancelScan}
-                 t={t}
-               />
              )}
           </div>
           
@@ -5143,10 +5170,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 ? readingListKind === 'authors'
                     ? t('reading_lists.authors_status', [authorCount.toLocaleString(catalogLanguage), authorBookCount.toLocaleString(catalogLanguage)])
                     : t('reading_lists.annotations_status', [annotationCatalog.entries.length.toLocaleString(catalogLanguage)])
-                : !isReadingList && scanning
-                ? statusMessage || t('msg_loading_list')
-                : librarySearchLoading && isLibrarySearchActive
-                ? t('folder_searching_libraries')
+                : listFeedback
+                ? filteredFileData.length > 0 && listFeedback
                 : formatStatus(t, selectedFiles, filteredFileData, selectedFilesTotalBytes, folderCount)}
             </div>
             {!isCatalogView && displayedFileData.length > 0 && (
@@ -5254,7 +5279,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 { action: 'edit-cover', label: t('folder.detail.edit_cover'), icon: 'image', disabled: !supportsCoverEditor(contextMenu?.file) },
             ]}
         />
-        <ContextMenu open={Boolean(contextMenu) && contextMenu.source !== 'detail'} x={contextMenu?.x} y={contextMenu?.y}>
+        <ContextMenu open={Boolean(contextMenu) && contextMenu.source !== 'detail'} x={contextMenu?.x} y={contextMenu?.y}
+            libraryName={contextMenu?.type === 'library' ? contextMenu.name : ''}>
             {contextMenu && <>
             {contextMenu.type === 'collection' ? <>
                 <ContextMenuItem label={t('reading_lists.open')} icon="folderOpen" onClick={() => {
@@ -5265,7 +5291,17 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     closeContextMenu();
                 }} />)}
             </> : <>
-            <ContextMenuSubmenu label={t('reading_lists.add')} icon="plus">
+            {contextMenu.type === 'library' && <>
+                <ContextMenuItem onClick={() => handleContextAction('sync-library')} icon={<UiIcon name="RefreshCw" size={15} />} label={t('setting_update_index')} />
+                <ContextMenuItem onClick={() => handleContextAction('optimize-library')} icon={<UiIcon name="Tags" size={15} />} label={t('menu_optimize_meta')} />
+                <div className="folder-context-menu-separator" role="separator" />
+                <ContextMenuItem icon={<UiIcon name="SlidersHorizontal" size={15} />} label={t('folder_library_manage')} onClick={() => {
+                    closeContextMenu();
+                    openLibrarySettings();
+                }} />
+                <div className="folder-context-menu-separator" role="separator" />
+            </>}
+            <ContextMenuSubmenu label={t('reading_lists.add')} icon={contextMenu.type === 'library' ? <UiIcon name="Plus" size={15} /> : 'plus'}>
                 <ContextMenuItem onClick={() => handleContextAction('wishlist-add')} disabled={listMembershipBusy || !canAddToWishlist} label={t('reading_lists.wishlist_add')} />
                 <ContextMenuItem onClick={() => handleContextAction('wishlist-remove')} danger={contextMenu.type === 'file' || contextMenu.source === 'list'} disabled={listMembershipBusy || !canRemoveFromWishlist} label={t('reading_lists.wishlist_remove')} />
                 {readingListKind === 'collection' && (contextMenu.type === 'file' || contextMenu.source === 'list') ? (
@@ -5274,19 +5310,17 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                     <ContextMenuItem onClick={() => handleContextAction('collection-add')} label={t('reading_lists.collection_add')} />
                 )}
             </ContextMenuSubmenu>
-            <div className="folder-context-menu-separator" />
+            {contextMenu.type !== 'library' && <div className="folder-context-menu-separator" role="separator" />}
           {contextMenu.type === 'library' ? (
             <>
-              <ContextMenuItem onClick={() => handleContextAction('sync-library')} label={t('setting_update_index')} />
-              <ContextMenuItem onClick={() => handleContextAction('optimize-library')} label={t('menu_optimize_meta')} />
-                <ContextMenuSubmenu label={t('tools.context_menu')} icon="fileLines">
+                <ContextMenuSubmenu label={t('tools.context_menu')} icon={<UiIcon name="FileText" size={15} />}>
                     <ContextMenuItem onClick={() => handleContextAction('send-filename-optimizer')} icon="fileSignature" label={t('tools.item.filename_optimizer')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-cleanup')} icon="sliders" label={t('tools.item.comic_tag_cleanup')} />
                     <ContextMenuItem onClick={() => handleContextAction('send-comic-tag-add')} icon="plus" label={t('tools.item.comic_tag_add')} />
                 </ContextMenuSubmenu>
-              <div className="folder-context-menu-separator" />
-              <ContextMenuItem onClick={() => handleContextAction('open-explorer')} icon="folderOpen" label={t('action_open_exp')} />
-                <ContextMenuItem onClick={() => handleContextAction('remove-library')} danger label={t('folder.sidebar.remove_library')} />
+                <ContextMenuItem onClick={() => handleContextAction('open-explorer')} icon={<UiIcon name="FolderOpen" size={15} />} label={t('action_open_exp')} />
+                <div className="folder-context-menu-separator" role="separator" />
+                <ContextMenuItem onClick={() => handleContextAction('remove-library')} icon={<UiIcon name="Trash2" size={15} />} danger label={t('folder.sidebar.remove_library')} />
             </>
           ) : contextMenu.type === 'folder' ? (
             <>
@@ -5515,7 +5549,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   );
 }
 
-function ContextMenu({ open, x, y, children }) {
+function ContextMenu({ open, x, y, libraryName, children }) {
   const menuRef = useRef(null);
   const [position, setPosition] = useState({ x, y });
 
@@ -5530,17 +5564,22 @@ function ContextMenu({ open, x, y, children }) {
       window.innerWidth,
       window.innerHeight,
     ));
-  }, [open, x, y]);
+  }, [open, x, y, libraryName]);
 
   return (
     <MenuSurface
         open={open}
       ref={menuRef}
-      className="folder-context-menu"
+      className={libraryName ? 'folder-context-menu folder-library-menu' : 'folder-context-menu'}
         role="menu"
+        aria-label={libraryName || undefined}
       style={{ left: position.x, top: position.y }}
       onClick={event => event.stopPropagation()}
     >
+      {libraryName && <>
+          <strong className="folder-library-menu-title" title={libraryName}>{libraryName}</strong>
+          <div className="folder-context-menu-separator" role="separator" />
+      </>}
       {children}
     </MenuSurface>
   );
@@ -5614,7 +5653,7 @@ function ContextMenuSubmenu({ label, icon = '', children }) {
       >
         {icon && (
           <span className="folder-context-menu-icon">
-            <FaIcon name={icon} size={12} />
+            {React.isValidElement(icon) ? icon : <FaIcon name={icon} size={12} />}
           </span>
         )}
         <span className="folder-context-menu-label">{label}</span>
@@ -5645,7 +5684,7 @@ function ContextMenuItem({ label, shortcut = '', icon = '', onClick, disabled = 
     <button type="button" className={`folder-context-menu-item${danger ? ' is-danger' : ''}`} onClick={onClick} disabled={disabled}>
       {resolvedIcon && (
         <span className="folder-context-menu-icon">
-          <FaIcon name={resolvedIcon} size={12} />
+          {React.isValidElement(resolvedIcon) ? resolvedIcon : <FaIcon name={resolvedIcon} size={12} />}
         </span>
       )}
       <span className="folder-context-menu-label">{label}</span>

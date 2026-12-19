@@ -148,16 +148,56 @@ export function saveReadingMonthlyGoal(db, month, goal) {
     return { month, goal: { books, minutes } };
 }
 
+// Reuse the visible month and fetch only the days needed to compare two rolling weeks.
+export function recentReadingDays(db, epochId, byDate, today) {
+    const cursor = new Date(`${today}T12:00:00`);
+    cursor.setDate(cursor.getDate() - 13);
+    const dates = Array.from({ length: 14 }, () => {
+        const date = readingActivityDate(cursor);
+        cursor.setDate(cursor.getDate() + 1);
+        return date;
+    });
+    const missing = dates.filter(date => !byDate.has(date));
+    const seconds = new Map(missing.map(date => [date, 0]));
+    if (missing.length) {
+        const local = db.prepare(`SELECT date, SUM(seconds) AS seconds FROM reading_daily_activity
+            WHERE date BETWEEN ? AND ? AND reading_epoch_id = ? GROUP BY date`)
+            .all(missing[0], missing.at(-1), epochId);
+        for (const row of local) seconds.set(row.date, row.seconds);
+        for (const month of new Set(missing.map(date => date.slice(0, 7)))) {
+            for (const record of synchronizedReadingActivity(db, month)) {
+                if (!seconds.has(record.localDate)) continue;
+                seconds.set(record.localDate, Math.min(Number.MAX_SAFE_INTEGER, seconds.get(record.localDate) + record.durationSeconds));
+            }
+        }
+    }
+    return dates.map(date => ({ date, seconds: Math.floor(byDate.get(date)?.seconds ?? seconds.get(date)) }));
+}
+
+export function completedReadingShelf(library, db, libraryPaths, { columns = 'files.*', preview = false } = {}) {
+    const scope = createLibraryPathScope(library, libraryPaths, 'files.path');
+    const source = `FROM reading_states states JOIN files ON files.path = states.file_path
+        WHERE states.status = 'completed' AND states.deleted_at = '' AND (${scope.where})`;
+    const rows = db.prepare(`SELECT ${columns}, states.updated_at AS reading_state_updated_at,
+        (SELECT MAX(completed_at) FROM reading_completions WHERE path = files.path) AS completed_at
+        ${source} ORDER BY COALESCE(completed_at, states.updated_at) DESC, files.path ${preview ? 'LIMIT 12' : ''}`)
+        .all(...scope.params);
+    const count = preview && rows.length === 12
+        ? db.prepare(`SELECT COUNT(*) ${source}`).pluck().get(...scope.params) : rows.length;
+    return { rows, count };
+}
+
 export function readingActivityDashboard(library, db, month, libraryPaths) {
+    const today = readingActivityDate();
     validateReadingActivityMonth(month);
     const identity = readingActivityIdentity(db);
     const scope = createLibraryPathScope(library, libraryPaths, 'path');
     const activity = db.prepare(`SELECT date, path, seconds FROM reading_daily_activity
         WHERE date >= ? AND date <= ? AND reading_epoch_id = ? ORDER BY date, seconds DESC, path`)
-        .all(`${month}-01`, `${month}-31` < readingActivityDate() ? `${month}-31` : readingActivityDate(), identity.current_epoch_id);
+        .all(`${month}-01`, `${month}-31` < today ? `${month}-31` : today, identity.current_epoch_id);
     const completions = db.prepare(`SELECT date, path FROM reading_completions
         WHERE month = ? AND reading_epoch_id = ? AND (${scope.where}) ORDER BY date, path`).all(month, identity.current_epoch_id, ...scope.params);
-    const synchronized = synchronizedReadingActivity(db, month).filter(record => record.localDate <= readingActivityDate());
+    const synchronized = synchronizedReadingActivity(db, month).filter(record => record.localDate <= today);
     const dayCount = new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate();
     const days = Array.from({ length: dayCount }, (_, index) => ({
         date: `${month}-${String(index + 1).padStart(2, '0')}`, seconds: 0, completedCount: 0, books: new Map(),
@@ -187,16 +227,10 @@ export function readingActivityDashboard(library, db, month, libraryPaths) {
         day.completedCount += 1;
         day.books.set(item.path, { path: item.path, seconds: 0, ...day.books.get(item.path), completed: true });
     }
-    const shelfScope = createLibraryPathScope(library, libraryPaths, 'files.path');
-    const completedWhere = `states.status = 'completed' AND states.deleted_at = '' AND (${shelfScope.where})`;
-    const completedCount = db.prepare(`SELECT COUNT(*) AS count FROM reading_states states
-        JOIN files ON files.path = states.file_path WHERE ${completedWhere}`).get(...shelfScope.params).count;
-    const completedRows = db.prepare(`SELECT files.*, states.updated_at AS reading_state_updated_at,
-        (SELECT MAX(completed_at) FROM reading_completions WHERE path = files.path) AS completed_at
-        FROM reading_states states JOIN files ON files.path = states.file_path WHERE ${completedWhere}
-        ORDER BY COALESCE(completed_at, states.updated_at) DESC, files.path LIMIT 12`).all(...shelfScope.params);
+    const { rows: completedRows, count: completedCount } = completedReadingShelf(library, db, libraryPaths, { preview: true });
     return {
         month,
+        recentDays: recentReadingDays(db, identity.current_epoch_id, byDate, today),
         sync: {
             source: 'readive',
             lastSyncedAt: db.prepare('SELECT value FROM library_meta WHERE key = ?').get('readive_reading_activity_synced_at')?.value || '',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { randomPassage, dashboardDate, dashboardMonth, dashboardMonthDays, readingDurationLabel, shiftDashboardMonth } from './dashboardActivityState.js';
+import { randomPassage, dashboardDate, dashboardMonth, dashboardMonthDays, readingDurationLabel, shiftDashboardMonth, weeklyReadingSummary } from './dashboardActivityState.js';
 
 test('독서 달력은 로컬 날짜와 연도 경계에 맞춰 월을 이동한다', () => {
     assert.equal(dashboardMonth(new Date(2026, 0, 1, 0, 1)), '2026-01');
@@ -58,4 +58,21 @@ test('문장 선택은 빈 문장을 건너뛰며 문장이 없으면 빈 상태
     assert.equal(randomPassage([], noRandom), null);
     assert.equal(randomPassage(undefined, noRandom), null);
     assert.equal(randomPassage([{ id: 'blank', text: '' }], noRandom), null);
+});
+
+test('주간 독서 시간은 달력에서 고른 달과 무관하게 최근 일주일을 직전 일주일과 비교한다', () => {
+    const recentDays = [85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62].map((minutes, index) => ({
+        date: dashboardDate(new Date(2026, 11, 4 + index, 12)), seconds: minutes * 60,
+    }));
+    const result = weeklyReadingSummary({ month: '2026-11', days: [], recentDays }, '2026-12-17');
+    assert.deepEqual(result.days, recentDays.slice(7));
+    assert.equal(result.seconds, 380 * 60);
+    assert.equal(result.change, 12);
+    const empty = weeklyReadingSummary(null, '2027-01-02');
+    assert.equal(empty.days[0].date, '2026-12-27');
+    assert.equal(empty.days.at(-1).date, '2027-01-02');
+    assert.equal(empty.seconds, 0);
+    assert.equal(empty.change, null);
+    const days = [{ date: '2026-12-22', seconds: 240 }, { date: '2027-01-02', seconds: 60 }];
+    assert.equal(weeklyReadingSummary({ days }, '2027-01-02').change, -75);
 });

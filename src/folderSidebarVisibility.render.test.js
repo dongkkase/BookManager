@@ -27,6 +27,8 @@ import { applyMotionPreference } from './src/motionPolicy.js';
 import './src/styles/global.css';
 import './src/styles/FolderTab.css';
 import './src/styles/ReadingLists.css';
+import './src/styles/AppAppearance.css';
+import './src/styles/WorkspaceNavigation.css';
 const storageKey = 'bookmanager.folderSidebar.readingDisplayFields';
 const orderStorageKey = 'bookmanager.folderSidebar.readingOrder';
 const t = (key, values) => translate(key, 'ko', values);
@@ -63,11 +65,11 @@ window.electronAPI = {
 };
 applyMotionPreference('reduced');
 localStorage.clear();
-function renderSidebar(selected = 'authors') {
+function renderSidebar(selected = 'authors', selectedFolderPath = '') {
     root.render(<div className="folder-tab"><div className="folder-main-area">
         <aside className="folder-left-panel" style={{ width: 280 }}><div className="sidebar-container">
             <FolderSidebar key={++mount} t={t} libraries={libraries} favorites={favorites}
-                readingListSelected={selected} collectionCount={2} recentReadingCount={3}
+                readingListSelected={selected} selectedFolderPath={selectedFolderPath} collectionCount={2} recentReadingCount={3}
                 recentAddedCount={4} recentUpdatedCount={5} wishlistCount={6}
                 authorCount={7} annotationCount={8} missingCount={9}
                 onSelectReadingList={kind => navigation.push(kind)}
@@ -290,6 +292,32 @@ window.runFolderSidebarVisibilityTest = async () => {
     checkOrder(defaultOrder);
     const bounds = menu().getBoundingClientRect();
     check(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, 'The menu must stay inside the window');
+    keyDown('Escape');
+    document.documentElement.dataset.appMode = 'light';
+    document.documentElement.style.setProperty('--ui-accent', '#5742d4');
+    document.documentElement.style.setProperty('--ui-tint', '#ebe9ff');
+    const treeToggle = () => document.querySelector('.sidebar-section-folders .sidebar-section-toggle-btn');
+    const parent = () => document.querySelector('.folder-tree-row[aria-level="1"]');
+    const child = () => document.querySelector('.folder-tree-row[aria-level="2"]');
+    const nestedPath = libraries[0] + '/series';
+    window.electronAPI.getLibraryFolderChildren = async () => ({ indexed: true, children: [{ name: 'series', path: nestedPath }] });
+    renderSidebar('', libraries[0]);
+    await until(() => parent()?.getAttribute('aria-selected') === 'true', 'Tree root not selected');
+    check(getComputedStyle(parent()).borderLeftWidth === '0px', 'Tree inherited a navigation selection bar');
+    const folderColor = getComputedStyle(parent().querySelector('.folder-tree-icon')).color;
+    check(folderColor !== getComputedStyle(parent()).color, 'The folder icon lost its own color');
+    parent().querySelector('button').click();
+    await until(() => child()?.clientHeight, 'Missing child row');
+    check(child().querySelector('.folder-tree-guide.is-branch.is-last'), 'Missing terminal branch');
+    check(getComputedStyle(parent().querySelector('.folder-tree-icon')).color === folderColor, 'Expanded root changed color');
+    treeToggle().click();
+    await until(() => treeToggle().getAttribute('aria-expanded') === 'false' && !parent().clientHeight, 'Folder section did not collapse');
+    treeToggle().click();
+    await until(() => child()?.clientHeight && parent().getAttribute('aria-expanded') === 'true', 'Tree expansion was lost');
+    renderSidebar('', nestedPath);
+    await until(() => child()?.getAttribute('aria-selected') === 'true', 'The selected child was not revealed');
+    const line = getComputedStyle(child().querySelector('.is-branch'), '::after');
+    check(line.backgroundColor === getComputedStyle(child()).color && line.width !== '0px', 'Selected branch does not follow the accent');
     return { itemCount: items.length, navigationCount: navigation.length, pinnedDashboard: true, savedVisibility: true, savedOrder: true, keyboardNavigation: true, dragReordering: true, librarySettings: true };
 };
 `;

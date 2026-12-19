@@ -102,6 +102,16 @@ window.runFolderTreeViewportTest = async () => {
             if (index === 23) measurements.push(measurement);
         }
     }
+    const section = list.closest('.sidebar-section-folders');
+    const beforeCollapse = list.scrollTop;
+    const firstRow = list.querySelector('.folder-tree-row').dataset.folderSidebarPath;
+    section.classList.add('is-collapsed');
+    await frames(4);
+    check(list.clientHeight === 0, 'The folder section should hide its tree');
+    section.classList.remove('is-collapsed');
+    await frames(4);
+    sample('restored', beforeCollapse);
+    check(list.querySelector('.folder-tree-row').dataset.folderSidebarPath === firstRow, 'Reopening the tree changed its virtual window');
     const oldHeight = list.querySelector('.folder-tree-row-height-probe').getBoundingClientRect().height;
     const padding = parseFloat(getComputedStyle(list).paddingTop);
     const anchorRow = (list.scrollTop - padding) / oldHeight;

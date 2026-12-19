@@ -329,7 +329,8 @@ window.readingListTests = (async () => {
     changed();
     await until(() => {
         const placeholder = rowFor(folder.path)?.querySelector('.folder-cover-placeholder .cover-placeholder-image');
-        return coverRequests() > beforeEmpty && placeholder?.complete && placeholder.naturalWidth > 0;
+        return coverRequests() > beforeEmpty && placeholder?.dataset.artwork === 'folder'
+            && placeholder.getBoundingClientRect().width > 0 && placeholder.getBBox().height > 0;
     }, 'Folder without a cover did not display its placeholder image');
     folderCover = coverSource + '#old';
     holdPreviews = true;

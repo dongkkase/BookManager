@@ -21,7 +21,7 @@ export function normalizeLibraryKey(folderPath = '', platform = resolveRuntimePl
         .toLowerCase();
 }
 
-export function formatLibraryRelativeTime(t, isoValue = '', nowMs = Date.now()) {
+export function formatLibraryRelativeTime(t, isoValue = '', nowMs = Date.now(), includeYear = false) {
     const timestamp = Date.parse(isoValue);
     if (!Number.isFinite(timestamp)) return t('folder_library_never_scanned');
     const seconds = Math.max(0, Math.floor((nowMs - timestamp) / 1000));
@@ -31,10 +31,9 @@ export function formatLibraryRelativeTime(t, isoValue = '', nowMs = Date.now()) 
     const hours = Math.floor(minutes / 60);
     if (hours < 24) return t('folder_library_time_hours', [hours]);
     const date = new Date(timestamp);
-    const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return includeYear ? `${date.getFullYear()}-${month}-${day}` : `${month}.${day}`;
 }
 
 export function isLibraryScanning(state, options = {}) {
@@ -67,7 +66,7 @@ export function libraryScanStatusText(t, state, options = {}) {
     if (status === 'scanning') return t('folder_library_scanning');
     if (status === 'cancelled') return t('folder_library_scan_cancelled');
     if (status === 'error') return t('folder_library_scan_failed');
-    return formatLibraryRelativeTime(t, state.lastScannedAt, options.nowMs);
+    return formatLibraryRelativeTime(t, state.lastScannedAt, options.nowMs, options.includeYear);
 }
 
 export function libraryStatusText(t, state, options = {}) {

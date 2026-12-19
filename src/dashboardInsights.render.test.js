@@ -150,11 +150,26 @@ window.runDashboardInsightsTests = async () => {
     await until(() => recommendation()?.dataset.filePath, 'Recommendation fixture did not load');
     check(document.querySelector('.dashboard-time-total strong').textContent === readingDurationLabel(4200, t), 'Reading-time total is incorrect');
     check(journal().querySelector('.dashboard-tracking-note').textContent.includes(t('dashboard.tracking_hint')), 'Tracking limitations are missing');
+    const weekly = document.querySelector('.dashboard-weekly');
+    const week = [...weekly.querySelectorAll('.dashboard-weekly-chart button')];
+    check(week.length === 7 && week.at(-1).dataset.date === dashboardDate(), 'The weekly chart must end today');
+    week[0].click();
+    await ready(week[0].dataset.date.slice(0, 7));
+    check(journal().querySelector('[aria-pressed="true"]').dataset.date === week[0].dataset.date, 'Weekly chart opened the wrong day');
+    byLabel(t('dashboard.journal'), weekly).click();
+    await ready();
+    const today = journal().querySelector('[aria-current="date"]');
+    check(today.getAttribute('aria-pressed') === 'true', 'Reading journal did not select today');
+    today.focus();
+    today.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await frames();
+    check(document.activeElement.dataset.date === currentMonth + '-' + String(Math.max(1, Number(dashboardDate().slice(-2)) - 1)).padStart(2, '0'),
+        'Arrow keys did not move calendar focus');
     journal().querySelector('[data-date="' + activeDate + '"]').click();
     await until(() => journal().querySelector('.dashboard-day-detail button'), 'Selected calendar day did not show its books');
     journal().querySelector('.dashboard-day-detail button').click();
     check(opened.at(-1) === files[0].path, 'Calendar day opened the wrong book');
-    check(journal().querySelector('.dashboard-synced-activity')?.textContent === t('dashboard.synced_day', [readingDurationLabel(600, t), 3]), 'Readive daily totals were not distinguished from local book details');
+    check(journal().querySelector('.dashboard-synced-activity')?.getAttribute('aria-label') === t('dashboard.synced_day', [readingDurationLabel(600, t), 3]), 'Readive daily totals were not distinguished from local book details');
     syncedOnly = true;
     render(true);
     await ready();
@@ -295,7 +310,9 @@ window.runDashboardInsightsTests = async () => {
 
     const firstShelfTitles = [...shelf().querySelectorAll('.dashboard-finished-book')].map(button => button.title);
     const shelfColumns = getComputedStyle(shelf().querySelector('.dashboard-finished-books')).gridTemplateColumns.split(' ').length;
-    check(firstShelfTitles.length === Math.min(12, shelfColumns * 2), 'Finished shelf must fit two rows to its available width');
+    check(firstShelfTitles.length === Math.min(12, shelfColumns), 'Finished shelf must fit one row to its available width');
+    byLabel(t('reading_lists.dashboard_view_all'), shelf()).click();
+    check(navigated.at(-1) === 'completed', 'Finished shelf opened an unrelated list');
     byLabel(t('dashboard.next_books'), shelf()).click();
     await frames();
     check(shelf().querySelector('.dashboard-finished-book').title === files[firstShelfTitles.length].title, 'Shelf next page did not advance');
@@ -377,7 +394,7 @@ window.verifyInsightsLayout = async (theme = 'dark', section = '') => {
     await document.fonts.ready;
     await frames(5);
     check(dashboard.scrollWidth <= dashboard.clientWidth + 1, 'Dashboard overflows horizontally at ' + window.innerWidth + ' in ' + theme);
-    for (const element of document.querySelectorAll('.dashboard-journal-grid, .dashboard-calendar-panel, .dashboard-time-panel, .dashboard-passage-card, .dashboard-finished-books')) {
+    for (const element of document.querySelectorAll('.dashboard-journal-grid, .dashboard-calendar-panel, .dashboard-day-detail, .dashboard-monthly-goal, .dashboard-weekly, .dashboard-passage-card, .dashboard-finished-books')) {
         const bounds = element.getBoundingClientRect();
         check(bounds.left >= -1 && bounds.right <= window.innerWidth + 1, element.className + ' escapes the viewport at ' + window.innerWidth);
     }
@@ -427,9 +444,9 @@ app.whenReady().then(async () => {
     await capture('insights-overview-wide-dark');
     await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".dashboard-journal")');
     await capture('insights-journal-wide-dark');
-    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".reading-dashboard-reading-row")');
+    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".dashboard-keepsakes")');
     await capture('insights-reading-wide-dark');
-    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".reading-dashboard-library-row")');
+    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".dashboard-finished")');
     await capture('insights-shelves-wide-dark');
     await window.webContents.executeJavaScript('window.verifyPreferenceLayout()');
     await capture('insights-preferences-wide-dark');
@@ -441,13 +458,13 @@ app.whenReady().then(async () => {
     window.setContentSize(640, 1000);
     await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".dashboard-journal")');
     await capture('insights-journal-narrow-dark');
-    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".reading-dashboard-library-row")');
+    await window.webContents.executeJavaScript('window.verifyInsightsLayout("dark", ".dashboard-finished")');
     await capture('insights-shelves-narrow-dark');
     window.setContentSize(1400, 1000);
     await window.webContents.executeJavaScript('window.verifyInsightsLayout("light", ".dashboard-journal")');
     await capture('insights-journal-wide-light');
     window.setContentSize(640, 1000);
-    await window.webContents.executeJavaScript('window.verifyInsightsLayout("light", ".reading-dashboard-library-row")');
+    await window.webContents.executeJavaScript('window.verifyInsightsLayout("light", ".dashboard-finished")');
     await capture('insights-shelves-narrow-light');
     console.log('DASHBOARD_INSIGHTS_RESULT=' + JSON.stringify({ ...result, widths: [1400, 640], themes: ['dark', 'light'] }));
     app.exit(0);

@@ -17,9 +17,10 @@ export function createLibraryApi(store, wait) {
         exists: path => !!find(path),
         getRoots: () => [ROOT, ALL],
         getSpecialPaths: () => ({ home: ROOT, documents: ROOT }),
-        getLibraryScanStates: () => config.libraries.map(libraryPath => ({
+        getLibraryScanStates: () => config.libraries.map((libraryPath, index) => ({
             libraryPath, status: 'indexed', needsScan: false, indexedCount: find(libraryPath)?.file_count || 0,
-            lastCheckedAt: '2026-12-17T05:20:00Z', lastScannedAt: '2026-12-17T05:20:00Z',
+            lastCheckedAt: '2026-12-17T05:20:00Z',
+            lastScannedAt: new Date(2026, 11, 17 - index, 14, 20).toISOString(),
         })),
         getLibraryFolderChildren: (root, path) => ({
             indexed: true, children: children(path || root).map(child => ({

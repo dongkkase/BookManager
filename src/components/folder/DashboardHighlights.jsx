@@ -107,55 +107,62 @@ export function DashboardContinue({ books, loading, error, onRefresh, onNavigate
     </section>;
 }
 
-export function DashboardLatest({ files, dateFormat, onNavigate, onOpenFile, t }) {
+export function DashboardBookShelf({ files, dateFormat, onNavigate, onOpenFile, t, finished = false, count, loading, children }) {
     const [start, setStart] = useState(0);
     const [columns, setColumns] = useState(6);
     const shelf = useRef(null);
     useLayoutEffect(() => {
         const node = shelf.current;
         const measure = () => {
-            const width = node.clientWidth;
-            if (!width) return;
-            const col = Math.max(140, parseFloat(getComputedStyle(node).fontSize) * 11);
-            setColumns(Math.max(1, Math.min(6, Math.floor((width + 16) / (col + 16)))));
+            if (!node.clientWidth) return;
+            const width = Math.max(145, parseFloat(getComputedStyle(node).fontSize) * 12);
+            setColumns(Math.max(1, Math.min(8, Math.round((node.clientWidth + 24) / (width + 24)))));
         };
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(node);
         return () => observer.disconnect();
     }, []);
-    const last = Math.max(0, files.length - columns);
-    const offset = Math.min(start, last);
-    const visible = files.slice(offset, offset + columns);
-    return <section className="reading-dashboard-section reading-dashboard-latest-section" aria-label={t('reading_lists.dashboard_latest')}>
+    const canPage = files.length > columns;
+    const offset = canPage && start < files.length ? start : 0;
+    const visible = Array.from({ length: Math.min(files.length, columns) }, (_, index) => files[(offset + index) % files.length]);
+    const move = direction => setStart((offset + direction * columns + files.length) % files.length);
+    const title = t(finished ? 'dashboard.finished_shelf' : 'reading_lists.recent_added');
+    const description = finished ? t('dashboard.book_count', [count || 0]) : t('reading_lists.dashboard_latest_hint');
+    return <section ref={shelf} className={`reading-dashboard-section ${finished ? 'dashboard-finished' : 'reading-dashboard-latest-section'}`}
+        aria-label={finished ? `${title} · ${description}` : t('reading_lists.dashboard_latest')} aria-busy={loading}>
         <div className="reading-dashboard-section-heading">
-            <h2 title={t('reading_lists.dashboard_latest_hint')}>{t('reading_lists.recent_added')}</h2>
+            <h2 title={description}>{title}</h2>
             <div className="dashboard-shelf-controls">
-                {last > 0 && <>
-                    <button type="button" aria-label={t('workspace.prevShelf')} disabled={!offset}
-                        onClick={() => setStart(Math.max(0, offset - columns))}><UiIcon name="ChevronLeft" /></button>
-                    <button type="button" aria-label={t('workspace.nextShelf')} disabled={offset === last}
-                        onClick={() => setStart(Math.min(last, offset + columns))}><UiIcon name="ChevronRight" /></button>
+                {canPage && <>
+                    <button type="button" aria-label={t(finished ? 'dashboard.previous_books' : 'workspace.prevShelf')}
+                        onClick={() => move(-1)}><UiIcon name="ChevronLeft" /></button>
+                    <button type="button" aria-label={t(finished ? 'dashboard.next_books' : 'workspace.nextShelf')}
+                        onClick={() => move(1)}><UiIcon name="ChevronRight" /></button>
                 </>}
-                <button type="button" className="reading-dashboard-link" onClick={() => onNavigate?.('recent-added')}>
+                <button type="button" className="reading-dashboard-link" onClick={() => onNavigate?.(finished ? 'completed' : 'recent-added')}>
                     {t('reading_lists.dashboard_view_all')}<UiIcon name="ChevronRight" size={13} />
                 </button>
             </div>
         </div>
-        <div ref={shelf} className="reading-dashboard-latest" aria-live="polite" style={{ '--columns': columns }}>
+        {visible.length ? <div className={`dashboard-book-row ${finished ? 'dashboard-finished-books' : 'reading-dashboard-latest'}`}
+            aria-live="polite" style={{ '--columns': columns }}>
             {visible.map(file => {
-                const date = dashboardAddedTimestamp(file);
+                const date = !finished && dashboardAddedTimestamp(file);
                 const added = date && !Number.isNaN(new Date(date).getTime()) ? dateFormat.format(date) : t('reading_lists.dashboard_date_unknown');
-                return <button type="button" className="reading-dashboard-latest-book" key={dashboardFilePath(file)}
-                    title={[bookTitle(file), bookByline(file), added].filter(Boolean).join('\n')} onClick={() => onOpenFile?.(file)}>
+                return <button type="button" key={dashboardFilePath(file)}
+                    className={`dashboard-shelf-book ${finished ? 'dashboard-finished-book' : 'reading-dashboard-latest-book'}`}
+                    title={finished ? bookTitle(file) : [bookTitle(file), bookByline(file), added].filter(Boolean).join('\n')}
+                    onClick={() => onOpenFile?.(file)}>
                     <span className="reading-dashboard-cover" aria-hidden="true">
                         <DashboardArtwork file={file} />
+                        <span className="dashboard-shelf-read"><UiIcon name="BookOpen" size={16} />{t('reading_lists.dashboard_read')}</span>
                     </span>
                     <strong className="reading-dashboard-book-title">{bookTitle(file)}</strong>
                     <span className="reading-dashboard-book-author">{bookByline(file)}</span>
-                    <span className="dashboard-visually-hidden">{added}</span>
+                    {!finished && <span className="dashboard-visually-hidden">{added}</span>}
                 </button>;
             })}
-        </div>
+        </div> : children}
     </section>;
 }

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 
-test('하위 폴더 포함과 파일만보기는 목록을 반복 갱신하지 않는다', async t => {
+test('폴더 스캔 안내는 한 곳에만 표시하고 하위 폴더 포함과 파일만보기는 목록을 반복 갱신하지 않는다', async t => {
     if (process.env.BOOKMANAGER_RENDERER_TESTS !== '1' || (process.platform === 'linux' && !process.env.DISPLAY)) {
         t.skip('Set BOOKMANAGER_RENDERER_TESTS=1 with a display to run the isolated Electron renderer.');
         return;
@@ -25,6 +25,8 @@ import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(project
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/Workspace.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
 const t = (key, values) => translate(key, 'ko', values);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -131,11 +133,64 @@ async function verify(mode, scenario) {
     check(scans === scanCount, mode + ': files-only toggle unexpectedly rescanned');
     return { mode, scenario, scans: after.scans - before.scans, previews: after.previews - before.previews, commits: after.commits - before.commits, mutations: after.mutations - before.mutations };
 }
+async function verifyScanFeedback() {
+    let releaseInitial, releaseRecursive, quickFiles, progress;
+    const stopped = [];
+    const batch = folders.slice(0, 3);
+    const api = window.electronAPI;
+    api.readDir = () => new Promise(resolve => { releaseInitial = resolve; });
+    api.getFilePreview = async () => ({ success: false });
+    api.stopTask = async task => stopped.push(task);
+    api.onFolderQuickFiles = callback => { quickFiles = callback; };
+    api.onScanProgress = callback => { progress = callback; };
+    api.scanFolder = async (folderPath, options) => {
+        if (options.reportQuickFiles) {
+            const request = { folderPath, requestId: options.requestId, cacheKey: options.resultCacheKey };
+            progress({ ...request, progress: 38, message: '폴더 38개 확인 중' });
+            quickFiles({ ...request, files: batch });
+            await new Promise(resolve => { releaseRecursive = resolve; });
+        }
+        return batch;
+    };
+    const feedback = () => document.querySelector('.folder-scan-feedback');
+    const singleCaption = message => {
+        const text = document.querySelector('.folder-right-panel').innerText;
+        check(text.split(message).length === 2 && !text.includes(t('msg_loading_list')), 'Duplicated loading caption');
+        check(!idle() && !view().querySelector('.recent-reading-state, .browse-empty'), 'Another state is beneath the scan');
+    };
+    document.documentElement.dataset.appMode = 'light';
+    applyMotionPreference('full');
+    root.render(<FolderTab key={++mountKey} config={{ libraries: [], folder_last_path: '/fixture', folder_view_mode: 'thumbnail' }}
+        t={t} saveConfig={async () => {}} showToast={() => {}} />);
+    await until(() => releaseInitial && view()?.querySelector('.folder-scan-feedback.is-empty img')?.naturalWidth, 'Missing scan artwork');
+    singleCaption(t('folder.status.scanning'));
+    const cat = feedback().querySelector('img').src;
+    applyMotionPreference('reduced');
+    await until(() => feedback().querySelector('img').src !== cat, 'Reduced motion left a GIF running');
+    feedback().querySelector('button').click();
+    await until(() => idle() && !feedback() && stopped.includes('folder:scan'), 'Cancel did not end the scan');
+    releaseInitial(batch);
+    await frame();
+    check(!items().length && view().innerText.includes(t('folder_library_scan_cancelled')), 'Cancelled scan was treated as an empty or completed folder');
+
+    api.readDir = async () => batch;
+    view().querySelector('.browse-empty button').click();
+    await until(() => idle() && folderItems().length > 0, 'Retry did not restore the folder');
+    button('folder_inc_sub_on').click();
+    await until(() => releaseRecursive && folderItems().length && document.querySelector('.status-info .folder-scan-feedback.is-compact'), 'First batch did not move feedback below the list');
+    singleCaption('폴더 38개 확인 중');
+    const meter = feedback().querySelector('[role="progressbar"]');
+    check(meter.getAttribute('aria-valuenow') === '38', 'Scan progress was lost');
+    check(meter.getBoundingClientRect().left > feedback().querySelector('.folder-scan-caption').getBoundingClientRect().right, 'Progress overlaps the caption');
+    releaseRecursive();
+    await until(() => idle() && !feedback() && folderItems().length, 'Progress did not clear after completion');
+}
 window.runFolderFilesOnlyTests = async () => {
     const results = [];
     for (const scenario of ['shrink', 'size-sort']) {
         for (const mode of ['table', 'tile', 'thumbnail']) results.push(await verify(mode, scenario));
     }
+    await verifyScanFeedback();
     root.unmount();
     return results;
 };

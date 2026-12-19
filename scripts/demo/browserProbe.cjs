@@ -76,6 +76,20 @@ async function check() {
         verify(!localStorage.length && !sessionStorage.length && main.localStorage.getItem(topKey), 'Frame storage isolation');
         localStorage.setItem(topKey, 'preserved');
         sessionStorage.setItem('marker', 'preserved');
+        await wait(() => find('.dashboard-weekly-summary') && find('.dashboard-synced-activity'), 'reading dashboard');
+        verify(find('.dashboard-weekly-summary strong').textContent === '6시간 20분'
+            && find('.dashboard-weekly-change').title.includes('+12%'), 'weekly comparison');
+        verify(find('.dashboard-time-total strong').textContent === '13시간 33분'
+            && find('.dashboard-synced-activity b').textContent === '14분', 'reading journal totals');
+        find('.dashboard-weekly-chart button').click();
+        await wait(() => find('.dashboard-calendar-days [aria-pressed="true"]')?.dataset.date === '2026-12-11', 'weekly drill-down');
+        const firstFinished = find('.dashboard-finished-book').title;
+        find('.dashboard-finished .reading-dashboard-link').click();
+        await wait(() => find('[data-file-index="0"]') && ui.body.textContent.includes('4438개'), 'completed books list');
+        verify(ui.querySelectorAll('[data-file-index]').length < 300, 'virtual completed books list');
+        verify(find('[data-file-index="0"]').dataset.filePath.includes(firstFinished), 'completed shelf order');
+        find('.folder-goto-path-icon').click();
+        await wait(() => find('.dashboard-weekly-summary'), 'return to dashboard');
         const first = (await api.listRecentReading(1))[0];
         verify(first.readingState.pageIndex === 204, 'Resume page');
         document.querySelector('#guide').click();
@@ -163,6 +177,16 @@ async function check() {
         const sync = () => [...ui.querySelectorAll('.folder-context-menu button')]
             .find(button => button.textContent.includes('인덱스 색인 갱신'));
         await wait(sync, 'library commands');
+        const menu = find('.folder-library-menu');
+        const optimize = [...menu.querySelectorAll('button')].find(button => button.textContent.includes('메타데이터 최적화'));
+        verify(sync().querySelector('svg.ui-icon') && optimize?.querySelector('svg.ui-icon'), 'library action icons');
+        verify(menu.offsetWidth >= 246 && menu.querySelectorAll('[role="separator"]').length >= 3
+            && menu.querySelector('.folder-library-menu-title').textContent === '소설', 'library menu layout');
+        verify(main.getComputedStyle(menu).boxShadow.includes('0px 16px 60px')
+            && main.getComputedStyle(menu.querySelector('[role="separator"]')).backgroundColor !== main.getComputedStyle(menu).backgroundColor,
+            'library menu shadow and dividers');
+        verify(library.querySelectorAll('.library-scan-count svg.ui-icon[width="11"]').length === 2
+            && find('[data-folder-sidebar-path="/서재/만화"] .library-scan-time')?.textContent === '12.16', 'library count icons and date');
         sync().click();
         await wait(() => find('dialog.sample-message[open] button:last-child'), 'index confirmation');
         find('dialog.sample-message button:last-child').click();

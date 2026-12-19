@@ -86,10 +86,14 @@ function FolderTreeComponent({
         const container = containerRef.current;
         if (!list || !container) return;
         const measuredHeight = probeRef.current?.getBoundingClientRect().height;
+        if (!measuredHeight || !container.clientHeight) {
+            setViewport(previous => previous.height === 0 ? previous : { ...previous, height: 0 });
+            return;
+        }
         const next = {
             scrollTop: Math.max(0, viewportOffset(list, container)),
-            height: container.clientHeight || 280,
-            rowHeight: measuredHeight > 0 ? measuredHeight : 28,
+            height: container.clientHeight,
+            rowHeight: measuredHeight,
         };
         setViewport(previous => previous.scrollTop === next.scrollTop && previous.height === next.height && previous.rowHeight === next.rowHeight ? previous : next);
     }, []);
@@ -164,8 +168,10 @@ function FolderTreeComponent({
         const list = listRef.current;
         const container = containerRef.current;
         if (oldHeight === viewport.rowHeight || !list || !container) return;
-        const anchor = previous.scrollTop / oldHeight * viewport.rowHeight;
-        container.scrollTo({ top: container.scrollTop + anchor - viewportOffset(list, container), behavior: 'instant' });
+        if (previous.scrollTop > 0) {
+            const anchor = previous.scrollTop / oldHeight * viewport.rowHeight;
+            container.scrollTo({ top: container.scrollTop + anchor - viewportOffset(list, container), behavior: 'instant' });
+        }
         const selectedIndex = rows.findIndex((row, index) => row.kind === 'node' && treePathKey(row.path) === selectionKey
             && index * oldHeight < previous.scrollTop + previous.height && (index + 1) * oldHeight > previous.scrollTop);
         if (selectedIndex >= 0) scrollToRow(selectedIndex);
@@ -334,11 +340,14 @@ function FolderTreeComponent({
                                 onClick={event => { event.stopPropagation(); focusRow(row.key); onToggle?.(row.path); }}
                                 onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); }}
                             >
-                                <UiIcon name={row.expanded ? 'ChevronDown' : 'ChevronRight'} size={13} />
+                                <UiIcon name={row.expanded ? 'ChevronDown' : 'ChevronRight'} size={14} />
                             </button>
                         ) : <span className="folder-tree-expander is-placeholder" aria-hidden="true" />}
                         <span className="folder-tree-icon">
-                            <UiIcon name={row.node.isFolder === false ? 'FileText' : row.expanded ? 'FolderOpen' : 'Folder'} size={15} />
+                            <UiIcon
+                                name={row.node.isSystemRoot ? 'Monitor' : row.node.isFolder === false ? 'FileText' : row.expanded ? 'FolderOpen' : 'Folder'}
+                                size={row.level === 1 ? 16 : 14}
+                            />
                         </span>
                         <span className="folder-tree-name">{row.node.name}</span>
                     </li>

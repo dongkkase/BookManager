@@ -559,11 +559,6 @@
 }
 [data-app-mode] .folder-detail-panel .folder-detail-overlay { background: transparent; }
 [data-app-mode] .detail-panel-wrap .detail-cover-image { box-shadow: 0 4px 13px #18293928; }
-[data-app-mode] .detail-panel-wrap .detail-cover-placeholder {
-    background: var(--ui-card);
-    color: var(--ui-muted);
-    border-color: var(--ui-edge);
-}
 [data-app-mode] .detail-panel-wrap .detail-cover-caption {
     color: var(--ui-muted);
     overflow-wrap: anywhere;
@@ -730,7 +725,7 @@
 }
 .browse-batch-covers span:nth-child(2) { transform: translateY(-2px); }
 .browse-batch-covers span:nth-child(3) { transform: rotate(10deg); }
-.browse-batch-covers img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.browse-batch-covers :is(img, .cover-placeholder-image) { position: absolute; width: 100%; height: 100%; object-fit: cover; }
 .browse-batch-actions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 188px), 1fr));

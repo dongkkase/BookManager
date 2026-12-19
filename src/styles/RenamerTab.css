@@ -51,8 +51,10 @@
 
 .renamer-no-image {
     align-self: center;
-    color: var(--ui-muted, #8a8a8a);
-    font-size: var(--font-sm);
+    aspect-ratio: 3 / 4;
+    width: auto;
+    max-width: 100%;
+    border-radius: 6px;
 }
 
 .renamer-divider {

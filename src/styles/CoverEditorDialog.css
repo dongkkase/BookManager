@@ -1805,6 +1805,10 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
 
 .cover-editor-no-image {
     align-self: center;
+    aspect-ratio: 3 / 4;
+    width: auto;
+    max-width: 100%;
+    border-radius: 6px;
 }
 
 .cover-editor-embedded .cover-editor-preview-actions {

@@ -189,6 +189,9 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
         void refreshOverview();
         const unsubscribe = window.electronAPI?.onReadingListsChanged?.(onChange);
         const unsubscribeScan = window.electronAPI?.onScanComplete?.(onChange);
+        const unsubscribeReading = window.electronAPI?.onRecentReadingChanged?.(() => {
+            if (listIdRef.current === 'completed') void refreshRef.current();
+        });
         const timer = window.setInterval(() => {
             invalidateInactiveLists();
             void refreshOverview();
@@ -200,6 +203,7 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             overviewRef.current += 1;
             unsubscribe?.();
             unsubscribeScan?.();
+            unsubscribeReading?.();
             window.clearInterval(timer);
             window.removeEventListener('focus', onFocus);
             window.removeEventListener('bookmanager:metadata-saved', onChange);

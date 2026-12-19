@@ -113,7 +113,7 @@
     color: var(--ui-accent);
 }
 
-[data-app-mode] .folder-sidebar .nav-list > li:not(.folder-tree-spacer, .library-group-header, .folder-tree-status) {
+[data-app-mode] .folder-sidebar .nav-list:not(.folder-tree-list) > li:not(.library-group-header) {
     color: var(--ui-ink);
     border-radius: 6px;
     font-weight: 500;
@@ -121,12 +121,11 @@
     font-size: var(--font-sm);
 }
 
-[data-app-mode] .folder-sidebar .nav-list > li:is(.recent-reading-list-item, .library-list-item):not(.selected):is(:hover, :focus-within),
-[data-app-mode] .folder-sidebar .folder-tree-row:hover:not(.selected) {
+[data-app-mode] .folder-sidebar .nav-list > li:is(.recent-reading-list-item, .library-list-item):not(.selected):is(:hover, :focus-within) {
     background: var(--ui-hover);
 }
 
-[data-app-mode] .folder-sidebar .nav-list > li.selected:not(.folder-tree-spacer) {
+[data-app-mode] .folder-sidebar .nav-list:not(.folder-tree-list) > li.selected {
     background: var(--ui-tint);
     color: var(--ui-accent);
     border-left-color: var(--ui-accent);
@@ -253,22 +252,27 @@
     line-height: 1.4;
 }
 
-[data-app-mode] .folder-tree-expander {
-    color: var(--ui-muted);
-    background: none;
+[data-app-mode="light"] .folder-tree-list {
+    --folder-ink: #b97a19;
+    --folder-tree-hover: #e7eff1;
+}
+[data-app-mode="dark"] .folder-tree-list { --folder-ink: #ebbc6e; }
+
+[data-app-mode] .sidebar-section-folders .folder-sidebar-header-actions {
+    flex-shrink: 1;
+    gap: 0;
 }
 
-[data-app-mode] .folder-tree-icon {
-    color: var(--ui-warning);
-    fill: color-mix(in srgb, var(--ui-warning) 12%, transparent);
+[data-app-mode] .sidebar-section-folders .folder-sidebar-header-actions .folder-sidebar-icon-btn {
+    width: 22px;
+    min-width: 18px;
 }
 
-[data-app-mode] .folder-tree-icon svg { fill: inherit; }
-[data-app-mode] .folder-tree-row[aria-level]:not([aria-level="1"]) .folder-tree-icon { color: var(--ui-muted); fill: var(--ui-tint); }
-[data-app-mode] .folder-tree-row.selected .folder-tree-icon { color: var(--ui-accent); fill: none; }
-[data-app-mode] .folder-tree-row .folder-tree-name { color: inherit; }
-[data-app-mode] .folder-tree-list .folder-tree-guide::before,
-[data-app-mode] .folder-tree-list .folder-tree-guide::after { background: var(--ui-line); }
+[data-app-mode] .sidebar-section-folders .sidebar-section-toggle-btn {
+    flex: 1 0 auto;
+    gap: 6px;
+    padding-inline: 1px;
+}
 
 .workspace-library-actions {
     display: flex;

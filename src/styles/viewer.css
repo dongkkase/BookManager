@@ -182,7 +182,7 @@ body,
     min-width: 0;
 }
 
-.audiobook-cover > img {
+.audiobook-cover > :is(img, .cover-placeholder-image) {
     display: block;
     width: 100%;
     min-width: 0;

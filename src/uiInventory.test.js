@@ -120,8 +120,8 @@ test('14.3 input 전수 목록이 실제 제어와 연결되어 있다', () => {
     assertInventory('renamer', [
         ['내부 파일명 custom pattern', 'value={customText}'],
         ['내부 파일명 시작 번호', 'value={startNum}'],
-        ['내부 파일명 미리보기 noimage fallback', "import noImage from '../images/noimage.png'"],
-        ['내부 파일명 미리보기 빈 상태 이미지', 'src={noImage}'],
+        ['내부 파일명 표지 미리보기 빈 상태', '<CoverArtwork fallbackAlt={activeArchive ?'],
+        ['내부 파일명 내부 미리보기 빈 상태', '<CoverArtwork fallbackAlt={activeEntry ?'],
     ]);
     assertInventory('metadata', [
         ['메타데이터 검색어', 'value={searchQuery}'],

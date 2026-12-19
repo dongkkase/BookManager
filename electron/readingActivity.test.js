@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { LibraryDB } from './database/library_db.js';
-import { moveReadingActivityPaths, readingActivityDate, recordReadingCompletion } from './readingActivity.js';
+import { readingActivityIdentity } from './readive/readingActivity.js';
+import { moveReadingActivityPaths, readingActivityDate, recentReadingDays, recordReadingCompletion } from './readingActivity.js';
 import { readingListsRequest, registerReadingListsIpc } from './readingLists.js';
 
 async function fixture(t) {
@@ -301,8 +302,14 @@ test('대시보드 IPC는 현재 등록 범위와 캐시 표지를 사용하며 
         assert.equal(result.completedFiles[0].path, value.files[0]);
         assert.equal(result.completedFiles[0].cover, `cached:${path.join(value.root, '0.jpg')}`);
         assert.equal(Object.hasOwn(result, 'completedRows'), false);
+        assert.equal(result.recentDays.length, 14);
+        assert.equal(result.recentDays.at(-1).date, readingActivityDate());
+        const completed = await request({ operation: 'list', id: 'completed' });
+        assert.deepEqual(completed.files.map(file => file.path), [value.files[0]]);
+        assert.equal(completed.files[0].cover, result.completedFiles[0].cover);
         assert.equal(broadcasts, 0);
         libraryPaths = [];
+        assert.deepEqual((await request({ operation: 'list', id: 'completed', libraryPaths: [value.folder] })).files, []);
         assert.equal((await request({ operation: 'dashboard', month, libraryPaths: [value.folder] })).completedCount, 0);
         const saved = await request({ operation: 'dashboard-goal', month, goal: { books: 3, minutes: 120 } });
         assert.equal(saved.success, true);
@@ -311,4 +318,49 @@ test('대시보드 IPC는 현재 등록 범위와 캐시 표지를 사용하며 
     } finally {
         await controller.dispose();
     }
+});
+
+test('연말을 걸치는 주간 합계는 다른 달의 로컬 기록과 동기화 기록을 한 번만 집계한다', async t => {
+    const value = await fixture(t);
+    const db = value.library.getConnection();
+    const { current_epoch_id: epoch, source_id: source } = readingActivityIdentity(db);
+    const addLocal = db.prepare(`INSERT INTO reading_daily_activity (date, path, seconds, reading_epoch_id)
+        VALUES (?, ?, ?, ?)`);
+    addLocal.run('2025-12-31', value.files[0], 80.5, epoch);
+    addLocal.run('2025-12-31', value.files[1], 10.5, epoch);
+    addLocal.run('2025-12-30', value.files[0], 50, 'previous-epoch');
+    addLocal.run('2026-01-01', value.files[0], 31, epoch);
+    const addRemote = db.prepare(`INSERT INTO synced_reading_activity_days
+        (device_id, local_date, duration_seconds, page_turn_count, book_keys_json, epoch_id, revision, writer_device_id, updated_at)
+        VALUES (?, ?, ?, 0, '[]', ?, 1, ?, '2026-01-02T00:00:00Z')`);
+    addRemote.run(source, '2025-12-31', 91, epoch, source);
+    addRemote.run('tablet', '2025-12-31', 60, epoch, 'tablet');
+    addRemote.run('tablet', '2026-01-01', 17, epoch, 'tablet');
+    addRemote.run('other', '2025-12-31', 500, 'previous-epoch', 'other');
+    const january = await dashboard(value, '2026-01');
+    const byDate = new Map(january.days.map(day => [day.date, day]));
+    const week = recentReadingDays(db, epoch, byDate, '2026-01-02');
+    assert.equal(week.length, 14);
+    assert.equal(week[0].date, '2025-12-20');
+    assert.deepEqual(week.slice(-4).map(day => day.seconds), [0, 151, 48, 0]);
+    assert.deepEqual(recentReadingDays(db, epoch, new Map(), '2026-01-02'), week);
+    assert.equal(january.totals.seconds, 48);
+});
+
+test('완독 전체 목록은 최근 열두 권 뒤의 도서도 같은 정렬과 등록 범위로 제공한다', async t => {
+    const value = await fixture(t);
+    const paths = Array.from({ length: 15 }, (_, index) => path.join(value.folder, 'set', `${index}.epub`));
+    const other = path.join(value.root, 'outside', 'other.epub');
+    await value.library.upsertFileInfoBulk([...paths, other].map(file => ({ path: file, title: path.basename(file) })));
+    for (const file of [...paths, other]) await value.library.upsertReadingState(file, { status: 'completed' });
+    const data = await dashboard(value, readingActivityDate().slice(0, 7));
+    const list = () => readingListsRequest(value.library, { operation: 'list', id: 'completed' }, [value.folder]);
+    const { rows } = await list();
+    assert.equal(data.completedCount, 15);
+    assert.equal(data.completedRows.length, 12);
+    assert.deepEqual(rows.slice(0, 12).map(item => item.path), data.completedRows.map(item => item.path));
+    assert.deepEqual(rows.map(item => item.path).sort(), paths.slice().sort());
+    assert.ok(rows.every(item => Boolean(item.list_added_at)));
+    await value.library.upsertReadingState(paths[0], { status: 'unread' });
+    assert.equal((await list()).rows.length, 14);
 });

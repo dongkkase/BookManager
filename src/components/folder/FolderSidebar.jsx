@@ -579,7 +579,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
       try {
         if (window.electronAPI && window.electronAPI.getRoots) {
           const fetchedRoots = await window.electronAPI.getRoots();
-          const rootNodes = fetchedRoots.map(r => ({ name: r, path: r, isFolder: true }));
+          const rootNodes = fetchedRoots.map(r => ({ name: r, path: r, isFolder: true, isSystemRoot: true }));
           if (!cancelled) setRoots(rootNodes);
         }
       } catch (error) {
@@ -680,6 +680,7 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                     const status = libraryStatusClass(scanState);
                   const libraryMetaText = libraryStatusText(t, scanState, {
                     folderCount: libraryFolderCounts[libraryKey] || 0,
+                    includeYear: true,
                   });
                   const isSyncing = isLibraryScanning(scanState);
                   const showSyncButton = shouldShowLibrarySyncButton(scanState);
@@ -703,12 +704,12 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
                       <button type="button" className="library-list-main" aria-current={currentRoot ? 'location' : undefined} title={`${lib}\n${libraryMetaText}`}>
                         <span className="library-list-name" title={item.name}>{item.name}</span>
                         {showStatus && <span className={`library-scan-status ${status}`} title={libraryMetaText}>
-                            {libraryDisplayFields.folders && <span className="library-scan-count">
-                                <FaIcon name="folder" size={10} title={t('folder.detail.folder_count')} />
+                            {libraryDisplayFields.folders && <span className="library-scan-count" title={t('folder.detail.folder_count')}>
+                                <UiIcon name="Folder" size={11} />
                                 <span>{Number(libraryFolderCounts[libraryKey] || 0).toLocaleString()}</span>
                             </span>}
-                            {libraryDisplayFields.files && <span className="library-scan-count">
-                                <FaIcon name="file" size={10} title={t('folder.detail.file_count')} />
+                            {libraryDisplayFields.files && <span className="library-scan-count" title={t('folder.detail.file_count')}>
+                                <UiIcon name="File" size={11} />
                                 <span>{Number(scanState?.indexedCount ?? scanState?.fileCount ?? 0).toLocaleString()}</span>
                             </span>}
                             {libraryDisplayFields.updatedAt && <span className="library-scan-time">{libraryScanStatusText(t, scanState)}</span>}
@@ -873,9 +874,9 @@ function FolderSidebar({ t, libraries = EMPTY_ITEMS, libraryEntries = EMPTY_ITEM
     }, [onLibraryContextMenu, onFolderContextMenu]);
 
   const renderFolderTree = () => (
-    <div className="sidebar-section sidebar-section-folders">
+    <div className={`sidebar-section sidebar-section-folders${isSectionCollapsed('folders') ? ' is-collapsed' : ''}`}>
       <div className="nav-header">
-        <span className="nav-header-title">{t('folder.sidebar.folders')}</span>
+        {renderSectionToggle('folders', t('folder.sidebar.folders'))}
         <div className="folder-sidebar-header-actions">
           {[
             ['desktop', 'folder_desktop', 'Monitor'],

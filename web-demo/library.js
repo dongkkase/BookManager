@@ -267,6 +267,8 @@ export async function createLibrary({ seed, art, storage, events, platform, prog
                     return String(version) === catalogVersion ? { unchanged: true, catalogVersion }
                         : { files: catalog(), catalogVersion: String(version) };
                 }
+                if (id === 'completed') return { files: catalog().filter(file => file.readingState?.status === 'completed')
+                    .map(file => ({ ...file, readingListAddedAt: file.readingState.updatedAt || ZERO_DAY })) };
                 if (id === 'recent-added') return { files: files.slice(0, 186).filter(Boolean).map(preview) };
                 if (id === 'recent-updated') return { files: files.slice(0, 144).filter(file => file && file.id % 2 === 0).map(preview) };
                 if (set) return { files: [...set].map(find).filter(Boolean).map(file => ({

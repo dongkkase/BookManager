@@ -64,6 +64,22 @@ test('가상 서재에서 메뉴 진입, 직접 선택, 결과 전달과 편집�
     const song = store.byId(27);
     const host = { notify() {} };
 
+    await t.test('같은 표지와 날짜를 쓰는 주간 기록, 월간 기록과 완독 전체 목록', () => {
+        const current = store.list({ operation: 'dashboard', month: '2026-12' });
+        const past = store.list({ operation: 'dashboard', month: '2026-11' });
+        assert.deepEqual(current.recentDays, past.recentDays);
+        assert.equal(current.recentDays.length, 14);
+        assert.deepEqual(current.totals, { readingDays: 13, seconds: 813 * 60, completedBooks: 6 });
+        const day = current.days[16];
+        assert.equal(day.bookCount, 2);
+        assert.equal(day.syncedSeconds, 14 * 60);
+        assert.equal(day.books.reduce((total, book) => total + book.seconds, day.syncedSeconds), day.seconds);
+        const completed = store.list({ operation: 'list', id: 'completed' }).files;
+        assert.equal(completed.length, totals.finished);
+        assert.equal(current.completedFiles.length, 12);
+        assert.ok(current.completedFiles.every((book, index) => book.cover && book.path === completed[index].path));
+    });
+
     await t.test('초기 서재와 중첩된 폴더, 대표 표지', () => {
         const data = store.list({ operation: 'overview' });
         assert.equal(store.scan(ALL).length, manifest.books);

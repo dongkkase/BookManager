@@ -1,17 +1,17 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useAnimationControls } from 'motion/react';
 import { UiIcon } from '../UiIcon';
-import { DashboardArtwork, DashboardContinue, DashboardLatest, bookTitle, bookByline } from './DashboardHighlights';
+import { DashboardArtwork, DashboardContinue, DashboardBookShelf, bookTitle, bookByline } from './DashboardHighlights';
 import { RecommendationShuffleOverlay } from './RecommendationShuffleOverlay';
 import { RecommendationPreferences } from './RecommendationPreferences';
 import { CoverPreviewDialog } from './CoverPreviewDialog';
 import { DashboardReadingInsights } from './DashboardReadingInsights';
-import { DashboardFinishedShelf, DashboardPassage } from './DashboardReadingShelves';
+import { DashboardFinishedShelf, DashboardPassage, DashboardWeeklyTime } from './DashboardReadingShelves';
 import { DashboardLibraryOnboarding } from './DashboardLibraryOnboarding';
 import { useDailyRecommendation } from '../../hooks/useDailyRecommendation';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useDashboardActivity } from '../../hooks/useDashboardActivity';
-import { dashboardMonth } from '../../dashboardActivityState';
+import { dashboardDate, dashboardMonth } from '../../dashboardActivityState';
 import { dashboardFilePath, selectDashboardRecent } from '../../readingDashboardState';
 import { dashboardCatalogSummary } from '../../dashboardCatalogCache';
 import { trackTelemetry } from '../../telemetry.js';
@@ -223,6 +223,17 @@ function RegisteredDashboard({
     annotationCatalog, onRefreshAnnotations, onRefreshCatalog, onRefreshOverview,
     onOpenFile, onNavigate, onOpenLibrarySettings, onRefreshRecent, onDetails, month, setMonth, activity,
 }) {
+    const journalRef = useRef(null);
+    const [selectedDate, setSelectedDate] = useState(() => dashboardDate());
+    const selectDate = date => {
+        setMonth(date.slice(0, 7));
+        setSelectedDate(date);
+    };
+    const openJournal = date => {
+        selectDate(date);
+        journalRef.current?.focus({ preventScroll: true });
+        journalRef.current?.scrollIntoView({ block: 'start' });
+    };
     const catalog = dashboardCatalogSummary(files, 12);
     const continueBooks = useMemo(() => selectDashboardRecent(recentFiles), [recentFiles]);
     const recommendation = useDailyRecommendation(files);
@@ -275,13 +286,15 @@ function RegisteredDashboard({
             })}</div>
         </div>
         <div className="reading-dashboard-main">
-            {catalog.latest.length > 0 && <DashboardLatest files={catalog.latest} onOpenFile={onOpenFile}
+            {catalog.latest.length > 0 && <DashboardBookShelf files={catalog.latest} onOpenFile={onOpenFile}
                 dateFormat={dateFormat} onNavigate={onNavigate} t={t} />}
             <div className="dashboard-keepsakes">
-                <DashboardFinishedShelf activity={activity} onOpenFile={onOpenFile} t={t} />
+                <DashboardWeeklyTime activity={activity} locale={locale} onOpenJournal={openJournal} t={t} />
                 <DashboardPassage catalog={annotationCatalog} onOpenFile={onOpenFile} onNavigate={onNavigate} onRefresh={onRefreshAnnotations} t={t} />
             </div>
-            <DashboardReadingInsights activity={activity} month={month} onMonthChange={setMonth} files={files} language={language} t={t} onOpenFile={onOpenFile} />
+            <DashboardFinishedShelf activity={activity} onOpenFile={onOpenFile} onNavigate={onNavigate} t={t} />
+            <DashboardReadingInsights activity={activity} month={month} journalRef={journalRef} selectedDate={selectedDate}
+                onSelectDate={selectDate} files={files} locale={locale} t={t} onOpenFile={onOpenFile} />
         </div>
         <div className="reading-dashboard-library-note"><UiIcon name="FolderOpen" /><p>{t('reading_lists.dashboard_scope_hint')}</p></div>
     </>;

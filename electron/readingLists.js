@@ -4,14 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { readingActionFormat } from './readingActions.js';
 import { createLibraryPathScope } from './libraryPathScope.js';
 import { initializeReadingFileActivity } from './readingFileActivity.js';
-import { moveReadingActivityPaths, readingActivityDashboard, saveReadingMonthlyGoal } from './readingActivity.js';
+import { completedReadingShelf, moveReadingActivityPaths, readingActivityDashboard, saveReadingMonthlyGoal } from './readingActivity.js';
 
 const RECENT_ACTIVITY_LIMIT = 1000;
 const RECENT_ACTIVITY_DAYS = 14;
 const CATALOG_FILE_COLUMNS = [
     'path', 'mtime', 'size', 'ext', 'title', 'series', 'volume', 'writer', 'creators', 'genre',
     'thumb_path', 'cover_override_path', 'has_metadata', 'metadata_override',
-];
+].map(column => `files.${column}`).join(', ');
 
 function recentActivityCutoff() {
     return new Date(Date.now() - RECENT_ACTIVITY_DAYS * 86400000).toISOString();
@@ -181,6 +181,11 @@ export async function readingListsRequest(library, request = {}, libraryPaths = 
                 WHERE list_id = ? ORDER BY is_directory, added_at, path`).all(request.id) };
         }
         if (operation === 'list') {
+            if (request.id === 'completed') {
+                const { rows } = completedReadingShelf(library, db, libraryPaths, { columns: CATALOG_FILE_COLUMNS });
+                for (const row of rows) row.list_added_at = row.completed_at ?? row.reading_state_updated_at;
+                return { rows };
+            }
             if (request.id === 'library-catalog') {
                 const scope = createLibraryPathScope(library, libraryPaths, 'files.path');
                 // data_version tracks other connections and total_changes tracks this connection.
@@ -191,8 +196,7 @@ export async function readingListsRequest(library, request = {}, libraryPaths = 
                 ]);
                 if (request.catalogVersion === catalogVersion) return { catalogVersion, unchanged: true };
                 // Catalog cards open books by path; long metadata belongs to the viewer and detail queries.
-                const columns = CATALOG_FILE_COLUMNS.map(column => `files.${column}`).join(', ');
-                const rows = db.prepare(`SELECT ${columns}, COALESCE(activity.added_at, '') AS list_added_at
+                const rows = db.prepare(`SELECT ${CATALOG_FILE_COLUMNS}, COALESCE(activity.added_at, '') AS list_added_at
                     FROM files LEFT JOIN reading_file_activity activity ON activity.path = files.path
                     WHERE ${scope.where} ORDER BY files.path`).all(...scope.params);
                 return { rows: rows.filter(row => readingActionFormat(row.path)), catalogVersion };
@@ -344,12 +348,13 @@ export function registerReadingListsIpc({ ipcMain, getMainWindow, createLibrary,
                 return { success: true, ...dashboard, completedFiles };
             }
             if (result.rows) {
-                // Catalog and recent activity use the DB snapshot; opening a book verifies its original path.
-                const snapshot = ['library-catalog', 'recent-added', 'recent-updated'].includes(request.id);
+                // These lists read the DB snapshot. Opening a book verifies its original path.
+                const catalog = request.id === 'library-catalog' || request.id === 'completed';
+                const snapshot = catalog || ['recent-added', 'recent-updated'].includes(request.id);
                 const { rows, ...metadata } = result;
                 return { success: true, ...metadata, files: await hydrateReadingListRows(rows, normalizeFile, {
                     verifyPresence: !snapshot,
-                    catalog: request.id === 'library-catalog',
+                    catalog,
                 }) };
             }
             if (result.previewRows) return { success: true, file: await loadCollectionPreview(result.previewRows, loadPreview) };

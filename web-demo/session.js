@@ -101,7 +101,7 @@ export function journalForMonth(month, store) {
         });
         return {
             date: `${month}-${String(day).padStart(2, '0')}`, seconds: total * 60, books,
-            bookCount: books.length + Number(remote > 0), hasActivity: total > 0,
+            bookCount: books.length, hasActivity: total > 0, hasSyncedActivity: remote > 0,
             syncedBookCount: Number(remote > 0), syncedSeconds: remote * 60, completedCount: 0,
         };
     });
@@ -110,9 +110,12 @@ export function journalForMonth(month, store) {
     const completed = store.catalog().filter(file => file.readingState?.status === 'completed');
     for (let i = 0; i < completedBooks; i++) active[Math.floor(i * active.length / completedBooks)].completedCount = 1;
     return {
+        recentDays: minutes.map((value, index) => ({
+            date: `2026-12-${String(index + 1).padStart(2, '0')}`, seconds: value * 60,
+        })).slice(-14),
         month, days, sync: { source: 'readive', syncedDevices: 1, lastSyncedAt: '2026-12-17T04:00:00.000Z' },
         trackingStartedAt: '2026-01-01', goal: store.goals.get(month) || { books: 0, minutes: 0 },
         totals: { seconds: days.reduce((sum, day) => sum + day.seconds, 0), readingDays: active.length, completedBooks },
-        completedFiles: completed.slice(0, 12), completedCount: completed.length,
+        completedFiles: completed.slice(0, 12).map(store.preview), completedCount: completed.length,
     };
 }

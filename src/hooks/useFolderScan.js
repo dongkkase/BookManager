@@ -401,7 +401,7 @@ export function useFolderScan(t) {
   const [scanProgress, setScanProgress] = useState(0);
   const [fileDataCache, setFileDataCache] = useState({});
   const [statusMessage, setStatusMessage] = useState('');
-    const [scanFailed, setScanFailed] = useState(false);
+    const [scanIssue, setScanIssue] = useState('');
   const [abortController, setAbortController] = useState(null);
 
   const currentFolderRef = useRef(null);
@@ -468,7 +468,7 @@ export function useFolderScan(t) {
     }
 
     const cacheKey = getCacheKey(folderPath, options);
-    if (!silent) setScanFailed(false);
+    if (!silent) setScanIssue('');
         const previousScope = scanScopeRef.current;
         if (previousScope?.cacheKey !== cacheKey) scanScopeRef.current = { cacheKey };
         const requestScope = scanScopeRef.current;
@@ -651,7 +651,7 @@ export function useFolderScan(t) {
       } catch (error) {
         console.error('폴더 스캔 실패:', error);
         if (isCurrentRequest() && !silent) {
-            setScanFailed(true);
+            setScanIssue('failed');
             setStatusMessage(t('folder.status.error') || '스캔 중 오류 발생');
         }
         return [];
@@ -690,10 +690,11 @@ export function useFolderScan(t) {
       abortController.abort();
       setAbortController(null);
     }
+    if (scanning) setScanIssue('cancelled');
     setScanning(false);
     setStatusMessage(t('msg_cancelled') || '스캔이 취소되었습니다');
     return await window.electronAPI?.stopTask?.('folder:scan');
-  }, [abortController, t]);
+  }, [abortController, scanning, t]);
 
   // --- 캐시에서 파일 데이터 가져오기 ---
   const getCachedFiles = useCallback((folderPath, options = {}) => {
@@ -960,7 +961,7 @@ export function useFolderScan(t) {
       if (!isCurrentScanEvent(data)) return;
       const { error, message } = data || {};
       console.error('스캔 오류:', error || message);
-      setScanFailed(true);
+      setScanIssue('failed');
       setScanning(false);
       setStatusMessage(message || (t('folder.status.error') || '스캔 중 오류 발생'));
     };
@@ -1002,7 +1003,8 @@ export function useFolderScan(t) {
     scanning,
     scanProgress,
     fileDataCache,
-    scanFailed,
+    scanFailed: scanIssue === 'failed',
+    scanCancelled: scanIssue === 'cancelled',
     statusMessage,
     scanFolder,
     cancelScan,
