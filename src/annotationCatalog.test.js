@@ -10,6 +10,7 @@ import {
     deleteCatalogAnnotation,
     filterAnnotations,
     groupAnnotationsByBook,
+    groupAnnotationsByDay,
     groupAnnotationsByMonth,
     readAnnotationCatalog,
     summarizeAnnotations,
@@ -443,6 +444,36 @@ test('최신순·오래된순 모두 날짜 미상은 마지막에 배치하고 
     const groups = groupAnnotationsByMonth(newest);
     assert.deepEqual(groups.map(group => group.key), ['2026-10', '2026-09', '2025-10', 'unknown']);
     assert.equal(groups[0].entries.length, 2);
+});
+
+test('별도 표시 색상이 있는 밑줄은 색상과 표시 방식을 독립적으로 집계하고 일반 저장값도 유지한다', () => {
+    const storage = indexedStorageFor({
+        [key(file.path)]: JSON.stringify([
+            { id: 'a', text: '색이 있는 밑줄', color: 'underline', markerColor: 'green' },
+            { id: 'b', text: '기존 하이라이트', color: 'green' },
+            { id: 'c', text: '기존 취소선', color: 'strikethrough', markerColor: 'unsupported' },
+        ]),
+    });
+    const { entries } = readAnnotationCatalog([file], storage);
+    const summary = summarizeAnnotations(entries);
+    assert.deepEqual(summary.colors, [{ color: 'green', count: 2 }, { color: 'strikethrough', count: 1 }]);
+    assert.deepEqual(summary.styles.map(item => item.count), [1, 1, 1]);
+    const marks = filterAnnotations(entries, { color: 'green', style: 'underline' });
+    assert.deepEqual(marks.map(entry => entry.text), ['색이 있는 밑줄']);
+    const [record] = JSON.parse(createAnnotationExport(marks, { format: 'json' }).text);
+    assert.equal(record.style, 'underline');
+    assert.equal(record.color, 'green');
+});
+
+test('주석은 로컬 날짜별로 모으며 자정과 연도 경계, 날짜가 없는 항목을 구별한다', () => {
+    const entries = [
+        new Date(2026, 0, 1, 23, 59), new Date(2026, 0, 1, 0, 0), new Date(2025, 11, 31, 23, 59), null, null,
+    ].map((date, index) => ({ id: String(index), timestamp: date?.getTime() ?? null }));
+    const groups = groupAnnotationsByDay(entries);
+    assert.deepEqual(groups.map(group => group.key), ['2026-01-01', '2025-12-31', 'unknown']);
+    assert.deepEqual(groups.map(group => group.entries.length), [2, 1, 2]);
+    assert.deepEqual(groups.flatMap(group => group.entries), entries);
+    assert.deepEqual(groupAnnotationsByDay([]), []);
 });
 
 test('도서별 그룹은 제목을 정렬하되 같은 제목의 다른 도서와 주석 입력 순서를 보존한다', () => {

@@ -139,6 +139,7 @@ export function readAnnotationCatalog(files, storage, { platform = currentPlatfo
                     text: highlight.text.trim(),
                     snippet: textValue(highlight.snippet),
                     color: normalizeHighlightColor(highlight.color),
+                    ...(ANNOTATION_COLORS.includes(highlight.markerColor) ? { markerColor: highlight.markerColor } : {}),
                     timestamp: annotationTimestamp(highlight),
                     pageIndex: Number.isInteger(pageIndex) && pageIndex >= 0 ? pageIndex : null,
                     source: {
@@ -222,7 +223,7 @@ function searchValue(value) {
 export function filterAnnotations(entries, { query = '', color = '', bookPath = '', style = '', month = '', sort = 'newest' } = {}) {
     const words = searchValue(query).split(/\s+/).filter(Boolean);
     return entries.filter(entry => {
-        if (color && entry.color !== color) return false;
+        if (color && (entry.markerColor ?? entry.color) !== color) return false;
         if (bookPath && entry.path !== bookPath) return false;
         if (style && annotationStyle(entry.color) !== style) return false;
         if (month && annotationMonthKey(entry.timestamp) !== month) return false;
@@ -244,10 +245,24 @@ export function annotationMonthKey(timestamp) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
+export function annotationDayKey(timestamp) {
+    const month = annotationMonthKey(timestamp);
+    if (month === 'unknown') return month;
+    return `${month}-${String(new Date(timestamp).getDate()).padStart(2, '0')}`;
+}
+
 export function groupAnnotationsByMonth(entries) {
+    return groupAnnotationsByDate(entries, annotationMonthKey);
+}
+
+export function groupAnnotationsByDay(entries) {
+    return groupAnnotationsByDate(entries, annotationDayKey);
+}
+
+function groupAnnotationsByDate(entries, keyFor) {
     const groups = new Map();
     for (const entry of entries) {
-        const key = annotationMonthKey(entry.timestamp);
+        const key = keyFor(entry.timestamp);
         if (!groups.has(key)) groups.set(key, { key, timestamp: entry.timestamp, entries: [] });
         groups.get(key).entries.push(entry);
     }
@@ -277,7 +292,8 @@ export function summarizeAnnotations(entries, now = new Date()) {
     });
     const monthLookup = new Map(months.map(month => [month.key, month]));
     for (const entry of entries) {
-        colors.set(entry.color, (colors.get(entry.color) || 0) + 1);
+        const color = entry.markerColor ?? entry.color;
+        colors.set(color, (colors.get(color) || 0) + 1);
         styleLookup.get(annotationStyle(entry.color)).count += 1;
         if (!books.has(entry.path)) books.set(entry.path, { path: entry.path, file: entry.file, title: entry.title, author: entry.author, count: 0 });
         books.get(entry.path).count += 1;
@@ -318,7 +334,7 @@ function exportAnnotation(entry) {
         title: String(entry.title ?? ''),
         author: String(entry.author ?? ''),
         text: String(entry.text ?? ''),
-        color: entry.color,
+        color: entry.markerColor ?? entry.color,
         style: annotationStyle(entry.color),
         page: Number.isInteger(entry.pageIndex) && entry.pageIndex >= 0 ? entry.pageIndex + 1 : null,
         createdAt: timestamp === null ? null : new Date(timestamp).toISOString(),

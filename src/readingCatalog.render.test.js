@@ -31,6 +31,7 @@ import { authorKey } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/a
 import { AUTOMATIC_AUTHOR_PROFILES_KEY } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/authorProfileStore.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
 const t = (key, values) => translate(key, 'ko', values);
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -93,6 +94,8 @@ const apiQueries = [];
 const profileOptions = [];
 const profilePhotoSaves = [];
 const profilePhotoConfirmations = [];
+let annotationDeleteAnswer = 'yes';
+const annotationDeleteQuestions = [];
 let failNextProfilePhotoSave = false;
 let allowMissingProfilePhoto = false;
 let releaseFirstProfile;
@@ -120,7 +123,14 @@ let catalogResponseGate = null;
 let catalogResponses = 0;
 let catalogReuses = 0;
 window.electronAPI = {
-    showMessage: async options => { profilePhotoConfirmations.push(options); return 'yes'; },
+    showMessage: async options => {
+        if (options.title === '주석 삭제') {
+            annotationDeleteQuestions.push(options);
+            return annotationDeleteAnswer;
+        }
+        profilePhotoConfirmations.push(options);
+        return 'yes';
+    },
     saveAuthorProfilePhoto: async profile => {
         profilePhotoSaves.push(profile);
         if (failNextProfilePhotoSave && profile.id === 'wikipedia:ko:12345' || profile.id === 'OL404A' && !allowMissingProfilePhoto) {
@@ -200,54 +210,57 @@ function checkCatalogFooter(expected) {
     check(footer.querySelectorAll('.folder-detail-position-button').length === 1, 'Catalog bottom bar must preserve the detail position switch');
 }
 function checkAnnotationToolbar() {
-    const controls = document.querySelector('.right-toolbar-left .annotations-toolbar-controls');
-    check(controls && document.querySelectorAll('.annotations-toolbar-controls').length === 1, 'Annotation controls must appear once in the existing top toolbar');
-    check(controls.querySelector('button[aria-haspopup="menu"][aria-label="주석 묶기"]') && controls.querySelector('button[aria-haspopup="menu"][aria-label="주석 정렬"]') && controls.querySelector('.annotations-density'), 'Top toolbar must contain grouping, sorting and compact view controls');
-    check(!document.querySelector('.annotations-feed .annotations-toolbar, .annotations-feed .annotations-toolbar-controls'), 'Annotation feed must not keep a separate toolbar row');
+    const controls = document.querySelector('.annotation-timeline + .annotations-toolbar-controls');
+    check(controls && document.querySelectorAll('.annotations-toolbar-controls').length === 1, 'Annotation controls belong immediately below the monthly chart');
+    check(controls.querySelectorAll('button[aria-haspopup="menu"]').length === 4 && controls.querySelector('.annotations-sort svg')
+        && controls.querySelector('.annotations-density svg') && controls.querySelector('.annotations-reset svg'), 'Missing annotation view controls');
+    check([...controls.querySelectorAll('.toolbar-dropdown-label')].map(node => node.textContent).join(',') === '모든 표시,모든 색상,모든 도서,날짜별', 'Default annotation filters differ from the selected design');
+    check(!document.querySelector('aside.annotations-summary') && !document.querySelector('.right-toolbar').offsetHeight
+        && !document.querySelector('.right-bottom-bar').offsetHeight, 'Annotation pages must not show a second toolbar, summary rail or file footer');
     return controls;
 }
+function annotationSelect(name) {
+    return document.querySelector('.annotations-' + name + '-select > button');
+}
 function checkAnnotationDates() {
-    const dayFormatter = new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric' });
-    for (const group of document.querySelectorAll('.annotations-month')) {
-        let previousDay;
-        for (const entry of group.querySelectorAll('article.annotation-entry')) {
-            const date = entry.querySelector(':scope > .annotation-date');
-            const card = entry.querySelector(':scope > .annotation-card');
-            const bookTitle = (card.querySelector('.annotation-book-link strong') || group.querySelector('h3 .annotation-book-link strong'))?.textContent;
+    const groups = [...document.querySelectorAll('.annotations-group')];
+    check(groups.length > 0, 'Missing annotation groups');
+    for (const group of groups) {
+        const heading = group.querySelector('h3 span').textContent;
+        const cards = group.querySelectorAll('article.annotation-card');
+        check(parseInt(group.querySelector('h3 small').textContent, 10) >= cards.length, 'Annotation group total must include entries still waiting to render');
+        for (const card of cards) {
+            const date = card.querySelector('.annotation-text .annotation-date');
+            const bookTitle = card.querySelector('.annotation-book-link strong')?.textContent;
             const file = files.find(item => item.title === bookTitle);
             check(file, 'Annotation fixture book is missing: ' + bookTitle);
             const marks = JSON.parse(getStorageItem.call(localStorage, 'bookmanager-viewer-highlights:' + file.path));
-            const mark = marks.find(item => item.text.trim() === card.querySelector('blockquote').textContent);
+            const quote = card.querySelector('blockquote').textContent;
+            const mark = marks.find(item => item.text.trim() === quote || (card.querySelector('[aria-expanded="false"]') && item.text.startsWith(quote.slice(0, -1))));
             check(mark, 'Annotation fixture text is missing');
             const timestamp = mark.createdAt ? new Date(mark.createdAt) : null;
-            const calendarDay = timestamp ? [timestamp.getFullYear(), timestamp.getMonth(), timestamp.getDate()].join('/') : null;
-            const repeated = previousDay !== undefined && calendarDay === previousDay;
-            previousDay = calendarDay;
-            check(date && !card.querySelector('.annotation-date'), 'Annotation dates must appear only in the left rail instead of the card footer');
-            if (repeated) {
-                check(date.classList.contains('is-repeated') && date.tagName === 'DIV' && date.textContent === '' && date.getAttribute('aria-hidden') === 'true', 'Consecutive annotations on the same calendar day must preserve an empty, hidden date rail');
-            } else if (timestamp) {
-                check(date.tagName === 'TIME' && date.dateTime === timestamp.toISOString(), 'The first annotation of each day and group must expose its stored timestamp');
-                const day = date.querySelector('.annotation-date-day');
-                const year = date.querySelector('.annotation-date-year');
-                check(day?.textContent === dayFormatter.format(timestamp) && year?.textContent === String(timestamp.getFullYear()), 'Annotation date rail must preserve the Korean month/day and separate year');
-                check(date.getAttribute('aria-label') && date.title, 'Annotation date rail must provide its full date and time for accessibility');
-                check(year.getBoundingClientRect().top >= day.getBoundingClientRect().bottom, 'Annotation month/day and year must occupy separate lines');
+            const calendarDay = timestamp ? [timestamp.getFullYear(), String(timestamp.getMonth() + 1).padStart(2, '0'), String(timestamp.getDate()).padStart(2, '0')].join('.') : '날짜 정보 없음';
+            check(heading === (group.classList.contains('is-book-group') ? bookTitle : calendarDay), 'Annotation is grouped under the wrong heading');
+            check(date.textContent === calendarDay, 'Each quotation must show its local date');
+            if (timestamp) {
+                check(date.tagName === 'TIME' && date.dateTime === timestamp.toISOString(), 'Each annotation must retain its exact timestamp');
+                check(date.getAttribute('aria-label') && date.title, 'Annotation date must provide its full date and time for accessibility');
             } else {
-                check(date.classList.contains('is-unknown') && date.textContent === '날짜 정보 없음' && !date.hasAttribute('datetime'), 'Undated annotations must retain an explicit label without inventing a timestamp');
+                check(date.classList.contains('is-unknown') && !date.hasAttribute('datetime'), 'Missing timestamps must not be invented');
             }
-            const bounds = entry.getBoundingClientRect();
+            check(card.querySelector('.annotation-page').textContent === (mark.pageIndex + 1) + '쪽', 'Incorrect one-based page label');
+            check(card.querySelector('.annotation-book-link small').textContent.endsWith(' · EPUB'), 'Book byline must include its format');
+            const bounds = card.getBoundingClientRect();
             const dateBounds = date.getBoundingClientRect();
-            const cardBounds = card.getBoundingClientRect();
-            check(dateBounds.right <= cardBounds.left && Math.abs(dateBounds.top - cardBounds.top) <= 1, 'Annotation date rail must stay on the left and align with the top of its card');
-            check(entry.scrollWidth <= entry.clientWidth + 1 && dateBounds.left >= bounds.left - 1 && cardBounds.right <= bounds.right + 1, 'Annotation date rail and card must not overflow their row');
+            check(card.scrollWidth <= card.clientWidth + 1 && dateBounds.left >= bounds.left && dateBounds.right <= bounds.right, 'Annotation contents must fit inside their card');
+            check(Math.abs(bounds.width - group.getBoundingClientRect().width) < 1 && dateBounds.top > card.querySelector('.annotation-entry-header').getBoundingClientRect().bottom, 'Quotation metadata must sit below the book in a full-width card');
         }
     }
 }
 function checkAnnotationActions(card) {
     const actions = card.querySelector(':scope > .annotation-entry-header > .annotation-entry-actions');
     check(actions && !card.querySelector('.annotation-card-footer button'), 'Annotation actions must appear in the top-right header instead of the footer');
-    const expected = [['annotation-copy', '문장 복사'], ['annotation-open', '도서 열기'], ['annotation-delete', '주석 삭제']];
+    const expected = [['annotation-open', '도서 열기'], ['annotation-copy', '문장 복사'], ['annotation-delete', '주석 삭제']];
     const buttons = [...actions.querySelectorAll('button')];
     check(buttons.length === expected.length, 'Annotation header must provide copy, open and delete actions');
     buttons.forEach((control, index) => {
@@ -508,31 +521,31 @@ window.catalogResult = (async () => {
     check(document.querySelector('.author-card').textContent.includes('Jane Austen'), 'Global author search result incorrect');
     check(badge('저자') === String(names.length), 'Author search changed the total sidebar badge');
     checkCatalogFooter('저자 21명 · 도서 21권');
+    document.documentElement.dataset.appMode = 'light';
+    document.documentElement.style.setProperty('--ui-accent', '#1859c5');
+    document.documentElement.style.setProperty('--ui-tint', '#e4eeff');
     const readsBeforeFirstAnnotations = highlightReads;
     await click('주석', document.querySelector('.sidebar-container'));
     await until(() => document.querySelectorAll('.annotation-card').length === 10, 'Annotations did not load');
-    check(!document.querySelector('.annotations-heading'), 'Annotation intro header must be removed');
+    check(document.querySelector('.annotations-heading h1')?.textContent === '주석' && document.querySelector('.annotations-back')?.textContent.includes('서재로 돌아가기'), 'Missing annotation header or back link');
+    check(document.querySelector('.annotations-heading .search-input')?.placeholder === '문장 또는 도서' && document.querySelectorAll('.search-input').length === 1, 'Annotation search must be part of the page heading');
     const annotationToolbar = checkAnnotationToolbar();
     check(!document.querySelector('.annotations-export, button[aria-label="주석 내보내기"]'), 'Annotation export controls must not be displayed');
-    const summary = document.querySelector('aside.annotations-summary');
-    check(summary?.querySelector('.annotations-summary-content') && getComputedStyle(summary).display !== 'none', 'Statistics and filters must always be displayed');
-    check(!summary.querySelector('button[aria-expanded], .annotations-summary-toggle'), 'Statistics must not have a collapse control');
-    checkCatalogFooter('주석 10개');
+    check(document.querySelector('.annotations-total strong').textContent === '10개', 'The chart must show the total annotation count');
     check(highlightReads === readsBeforeFirstAnnotations, 'Opening annotations must reuse the badge data');
     await capture('annotations');
     const longCard = [...document.querySelectorAll('.annotation-card')].find(card => card.textContent.includes('빛을 향해 떠나는'));
     check(longCard.querySelector('blockquote').textContent === longQuote && !longCard.querySelector('.annotation-expand'), 'Normal view must show the full quote');
     const densityToggle = annotationToolbar.querySelector('.annotations-density');
-    check(densityToggle?.textContent.trim() === '간결하게 보기' && !densityToggle.querySelector('svg'), 'Compact view must use a visible text button without an icon');
+    check(densityToggle?.textContent.trim() === '간결하게 보기' && densityToggle.querySelector('svg'), 'Compact view must have a square icon and a visible label');
     const annotationActions = checkAnnotationActions(longCard);
     const actionOpacity = () => Number(getComputedStyle(annotationActions).opacity);
     document.activeElement?.blur();
     await nativeHover(annotationToolbar);
-    await until(() => actionOpacity() === 0, 'Annotation actions must stay hidden until hover or keyboard focus');
+    check(actionOpacity() === 1, 'Annotation actions must be visible before hover');
     applyMotionPreference('full'); await frame();
     await nativeHover(longCard);
-    await until(() => actionOpacity() > 0 && actionOpacity() < 1, 'Annotation actions must fade in through an intermediate opacity with full motion');
-    await until(() => actionOpacity() === 1, 'Hovering an annotation must finish revealing its actions');
+    check(actionOpacity() === 1, 'Hovering must keep annotation actions visible');
     for (const control of annotationActions.querySelectorAll('button')) {
         await nativeHover(control);
         await until(() => document.querySelector('[role="tooltip"]')?.textContent === control.getAttribute('data-tooltip'), 'Annotation action hover did not show its tooltip');
@@ -540,80 +553,80 @@ window.catalogResult = (async () => {
     }
     await capture('annotation-actions-hover');
     await nativeHover(annotationToolbar);
-    await until(() => actionOpacity() > 0 && actionOpacity() < 1, 'Annotation actions must fade out through an intermediate opacity when hover ends');
-    await until(() => actionOpacity() === 0, 'Annotation actions must finish hiding after hover ends');
+    check(actionOpacity() === 1, 'Leaving a card must not hide its controls');
     annotationActions.querySelector('.annotation-copy').focus(); await frame();
-    await until(() => actionOpacity() === 1, 'Keyboard focus must reveal annotation actions without hovering');
-    document.activeElement?.blur();
-    await until(() => actionOpacity() === 0, 'Annotation actions must finish hiding after focus leaves');
+    check(actionOpacity() === 1 && document.activeElement === annotationActions.querySelector('.annotation-copy'), 'Keyboard focus must reach the visible copy action');
+    document.activeElement.blur();
     applyMotionPreference('reduced'); await frame();
     await nativeHover(longCard);
-    await until(() => {
-        const opacity = actionOpacity();
-        check(opacity === 0 || opacity === 1, 'Reduced motion must not fade while showing annotation actions');
-        return opacity === 1;
-    }, 'Reduced motion must show annotation actions without a fade');
     await nativeHover(annotationToolbar);
-    await until(() => {
-        const opacity = actionOpacity();
-        check(opacity === 0 || opacity === 1, 'Reduced motion must not fade while hiding annotation actions');
-        return opacity === 0;
-    }, 'Reduced motion must hide annotation actions without a fade');
+    check(actionOpacity() === 1, 'Reduced motion must keep all actions visible');
     checkAnnotationDates();
-    check(document.querySelectorAll('.annotation-date.is-repeated').length === 2, 'Different times on the same local day must share the first date label');
-    check(longCard.parentElement.querySelector(':scope > time.annotation-date').dateTime === new Date(2026, 9, 25, 23, 30).toISOString(), 'Annotation date rail must preserve the stored creation timestamp');
+    check(document.querySelectorAll('.annotations-group').length === 8 && longCard.closest('.annotations-group').querySelector('h3 small').textContent === '3개', 'Three annotations on one local day must share a single heading and count');
+    check(longCard.querySelector('time.annotation-date').dateTime === new Date(2026, 9, 25, 23, 30).toISOString(), 'Annotation cards must preserve the stored creation timestamp');
     densityToggle.click(); await frame();
     check(document.querySelector('.annotations-browser.is-compact'), 'Compact view did not change the feed');
     check(document.querySelectorAll('.annotation-card').length === 10, 'Compact view must preserve all displayed annotations');
     await until(() => longCard.querySelector('.annotation-expand'), 'Compact view did not expose the overflowing quote control');
     const expandQuote = longCard?.querySelector('.annotation-expand');
-    check(expandQuote?.getAttribute('aria-expanded') === 'false', 'Long quotes must start collapsed');
+    check(expandQuote?.getAttribute('aria-expanded') === 'false' && longCard.querySelector('blockquote').textContent === longQuote.slice(0, 36) + '…', 'Long quotes must start as a short preview');
     expandQuote.click(); await frame();
     check(expandQuote.getAttribute('aria-expanded') === 'true', 'Long quote expansion failed');
     check(longCard.querySelector('blockquote').textContent === longQuote, 'Expanding a quote changed its text');
+    expandQuote.click(); await frame();
     longCard.querySelector('.annotation-copy').click();
     await until(() => copiedQuotes.length === 1, 'Annotation copy did not reach the clipboard');
     check(copiedQuotes[0] === longQuote, 'Annotation copy must include the full quote');
     await until(() => longCard.querySelector('.annotation-copy')?.getAttribute('aria-label') === '복사됨', 'Copying must provide an accessible success state');
     check(longCard.querySelector('.annotation-copy svg') && !longCard.querySelector('.annotation-copy').textContent.trim(), 'Copy feedback must preserve its icon button');
     check([...document.querySelectorAll('[aria-live="polite"]')].some(node => node.textContent.includes('복사됨')), 'Copy feedback must announce success to assistive technology');
-    expandQuote.click(); await frame();
     await capture('annotations-compact');
     checkAnnotationDates();
     densityToggle.click(); await frame();
     await setSelect(document.querySelector('button[aria-haspopup="menu"][aria-label="주석 묶기"]'), 'book');
-    check(document.querySelectorAll('.annotations-month.is-book-group').length === 10, 'Book grouping must include each annotated book');
+    check(document.querySelectorAll('.annotations-group.is-book-group').length === 10, 'Book grouping must include each annotated book');
     check(document.querySelectorAll('.annotation-card').length === 10, 'Book grouping lost annotations');
-    check([...document.querySelectorAll('.annotations-month.is-book-group')].every(group => group.querySelectorAll('.annotation-book-link').length === 1 && !group.querySelector('.annotation-card .annotation-book-link')), 'Book grouping must show its book information once in the group header');
+    check([...document.querySelectorAll('.annotations-group.is-book-group')].every(group => group.querySelector('h3 span').textContent === group.querySelector('.annotation-book-link strong').textContent), 'Every book group must retain a clickable cover and title');
     checkAnnotationDates();
     await capture('annotations-by-book');
     await setSelect(document.querySelector('button[aria-haspopup="menu"][aria-label="주석 묶기"]'), 'date');
-    check(!document.querySelector('.annotations-month.is-book-group'), 'Date grouping did not restore the timeline');
-    await setSelect(annotationToolbar.querySelector('button[aria-haspopup="menu"][aria-label="주석 정렬"]'), 'oldest');
+    check(!document.querySelector('.annotations-group.is-book-group'), 'Date grouping did not restore the timeline');
+    await click('주석 정렬', annotationToolbar);
+    check(annotationToolbar.querySelector('.annotations-sort').dataset.value === 'oldest', 'Sort arrow did not toggle');
     check(document.querySelector('.annotation-book-link').textContent.includes(files[9].title), 'Top toolbar oldest-first sorting did not reorder annotations');
     checkAnnotationDates();
-    await setSelect(annotationToolbar.querySelector('button[aria-haspopup="menu"][aria-label="주석 정렬"]'), 'newest');
+    await click('주석 정렬', annotationToolbar);
+    check(annotationToolbar.querySelector('.annotations-sort').dataset.value === 'newest', 'Sort arrow did not toggle');
     check(document.querySelector('.annotation-card blockquote').textContent === longQuote, 'Top toolbar newest-first sorting did not restore the latest annotation');
-    const yellow = document.querySelector('.annotations-color-filters .annotation-color.is-yellow').closest('button');
-    yellow.click(); await frame();
+    const query = document.querySelector('.annotations-heading .search-input');
+    setInput(query, '빛을 향해 떠나는'); await frame();
+    check(document.querySelectorAll('.annotation-card').length === 1 && document.querySelector('.annotations-total strong').textContent === '1개', 'Passage search must update the feed and count as you type');
+    setInput(query, '일치하지 않는 문구'); await frame();
+    check(document.querySelector('.annotations-empty h3')?.textContent === '조건에 맞는 주석이 없습니다' && document.querySelector('.annotations-total strong').textContent === '0개', 'An unmatched search must show a clear empty state');
+    await click('필터 초기화', annotationToolbar);
+    check(document.querySelector('.annotations-heading .search-input').value === '', 'Reset must clear the search field');
+    await setSelect(annotationSelect('color'), 'yellow');
     check(document.querySelector('.annotation-book-link').textContent.includes(files[1].title), 'Date filter fixture must hide the original first annotation');
     checkAnnotationDates();
     await click('필터 초기화', annotationToolbar);
-    const blue = [...document.querySelectorAll('.annotations-color-filters button')].find(node => node.textContent.includes('파랑'));
-    check(blue, 'Blue color filter missing'); blue.click(); await frame();
-    check(document.querySelectorAll('.annotation-card').length === 2, 'Annotation color filter failed');
+    await setSelect(annotationSelect('color'), 'blue');
+    check(document.querySelectorAll('.annotation-card').length === 2 && document.querySelector('.annotations-total strong').textContent === '2개', 'Annotation color filter failed');
     check(badge('주석') === '10', 'Annotation filters changed the total sidebar badge');
-    checkCatalogFooter('주석 10개');
     check(annotationToolbar.querySelector('.annotations-reset'), 'Filter reset must stay with the annotation toolbar controls');
     await click('필터 초기화', annotationToolbar);
-    const shelfSearch = document.querySelector('input[aria-label="주석 도서 검색"]');
-    check(shelfSearch, 'Shelf search is missing');
+    const bookMenu = await openToolbarMenu(annotationSelect('book'));
+    const shelfSearch = bookMenu.querySelector('input[aria-label="주석 도서 검색"]');
+    check(shelfSearch && bookMenu.querySelectorAll('.annotations-shelf-book').length === 8, 'Book dropdown must expose a searchable set of covers');
+    bookMenu.querySelector('.annotations-more-books').click(); await frame();
+    check(bookMenu.querySelectorAll('.annotations-shelf-book').length === 10, 'Show more books did not extend the shelf');
     setInput(shelfSearch, files[9].title); await frame();
-    check(document.querySelectorAll('.annotations-shelf-book').length === 1 && document.querySelector('.annotations-shelf-book').textContent.includes(files[9].title), 'Shelf search must find books beyond the initial visible shelf');
-    const shelf = document.querySelector('.annotations-shelf-book'); shelf.click(); await frame();
-    check(document.querySelectorAll('.annotation-card').length === 1, 'Annotation book filter failed');
+    check(bookMenu.querySelectorAll('.annotations-shelf-book').length === 1 && bookMenu.querySelector('.annotations-shelf-book').textContent.includes(files[9].title), 'Shelf search must find books beyond the initial visible shelf');
+    bookMenu.querySelector('.annotations-shelf-book').click(); await frame();
+    check(document.querySelectorAll('.annotation-card').length === 1 && annotationSelect('book').getAttribute('aria-expanded') === 'false', 'Annotation book filter failed');
     check(document.querySelector('.annotation-book-link').textContent.includes(files[9].title), 'Shelf search selected the wrong book');
-    setInput(shelfSearch, ''); await frame();
+    const reopenedBookMenu = await openToolbarMenu(annotationSelect('book'));
+    check(reopenedBookMenu.querySelector('[aria-checked="true"]').title === files[9].title, 'A selected book beyond the first eight must remain visible on reopening');
+    await nativeEscape();
     await click('필터 초기화');
     const paletteStorageKey = 'bookmanager-viewer-highlights:' + files[0].path;
     const originalPaletteMarks = JSON.parse(localStorage.getItem(paletteStorageKey));
@@ -628,38 +641,46 @@ window.catalogResult = (async () => {
     localStorage.setItem(paletteStorageKey, JSON.stringify([...originalPaletteMarks, ...paletteMarks]));
     window.dispatchEvent(new StorageEvent('storage', { key: paletteStorageKey }));
     await until(() => badge('주석') === '25' && document.querySelectorAll('.annotation-card').length === 25, 'New highlight colors did not load from storage');
-    checkCatalogFooter('주석 25개');
+    check(document.querySelector('.annotations-total strong').textContent === '25개', 'Chart total must refresh after viewer changes');
+    const noteStrokes = {
+        yellow: '#e7ac27', green: '#449858', blue: '#4b8fe3', pink: '#df78a4', purple: '#9762d9',
+        orange: '#eb8631', red: '#df5454', cyan: '#269c9b', gray: '#8c95a5',
+    };
+    await openToolbarMenu(annotationSelect('color'));
     for (const color of HIGHLIGHT_COLORS) {
         const marker = document.querySelector('.annotations-color-filters .annotation-color.is-' + color.id);
         const filter = marker?.closest('button');
         const count = additionalColors.includes(color) ? additionalColors.indexOf(color) + 1 : 2;
-        const rgb = 'rgb(' + color.hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(', ') + ')';
+        const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(', ') + ')';
         check(filter?.textContent.includes(color.label) && filter.querySelector('small')?.textContent === String(count), 'Color count or label is wrong: ' + color.id);
-        check(getComputedStyle(marker).backgroundColor === rgb, 'Summary marker must match the shared palette: ' + color.id);
-        const card = document.querySelector('.annotation-entry.is-' + color.id + ' .annotation-card');
-        check(card && getComputedStyle(card).borderLeftColor === rgb, 'Annotation marker must match its stored color: ' + color.id);
+        check(getComputedStyle(marker).backgroundColor === rgb(color.hex), 'Summary marker must match the shared palette: ' + color.id);
+        const card = document.querySelector('.annotation-entry.is-' + color.id + ' .annotation-text');
+        check(card?.dataset.color === color.id && getComputedStyle(card).borderLeftColor === rgb(noteStrokes[color.id] || color.hex),
+            'The quote rule must use the design shade for the saved color: ' + color.id);
     }
     await capture('annotation-colors');
+    await nativeEscape();
     for (const [index, color] of additionalColors.entries()) {
-        document.querySelector('.annotations-color-filters .annotation-color.is-' + color.id).closest('button').click();
-        await frame();
+        await setSelect(annotationSelect('color'), color.id);
         check(document.querySelectorAll('.annotation-card').length === index + 1, 'New color filter returned the wrong count: ' + color.id);
         check([...document.querySelectorAll('.annotation-entry')].every(entry => entry.classList.contains('is-' + color.id)), 'New color filter mixed persisted colors: ' + color.id);
         check(badge('주석') === '25', 'Color filtering changed the full annotation count');
         await click('필터 초기화');
     }
-    await openToolbarMenu(annotationToolbar.querySelector('button[aria-label="주석 정렬"]'));
+    await openToolbarMenu(annotationSelect('group'));
     await click('저자', document.querySelector('.sidebar-container'));
     await until(() => document.querySelector('.authors-browser'), 'Could not leave annotations for the palette revisit check');
-    check(!document.querySelector('.folder-toolbar-menu[aria-label="주석 정렬"]'), 'Leaving annotations must remove its open toolbar menu');
+    check(!document.querySelector('.folder-toolbar-menu[aria-label="주석 묶기"]'), 'Leaving annotations must remove its open toolbar menu');
     check(!document.querySelector('.annotations-toolbar-controls') && !annotationToolbar.isConnected, 'Leaving annotations must remove its toolbar controls');
     await click('주석', document.querySelector('.sidebar-container'));
     await until(() => document.querySelectorAll('.annotation-card').length === 25, 'New highlight colors were lost when reopening annotations');
     check(checkAnnotationToolbar() !== annotationToolbar, 'Reopening annotations must attach the current toolbar controls');
+    await openToolbarMenu(annotationSelect('color'));
     for (const [index, color] of additionalColors.entries()) {
         const filter = document.querySelector('.annotations-color-filters .annotation-color.is-' + color.id)?.closest('button');
         check(filter?.querySelector('small')?.textContent === String(index + 1), 'Persisted color counts changed when reopening annotations: ' + color.id);
     }
+    await nativeEscape();
     localStorage.setItem(paletteStorageKey, JSON.stringify(originalPaletteMarks));
     window.dispatchEvent(new StorageEvent('storage', { key: paletteStorageKey }));
     await until(() => badge('주석') === '10' && document.querySelectorAll('.annotation-card').length === 10, 'Color fixtures did not restore before existing annotation checks');
@@ -671,35 +692,42 @@ window.catalogResult = (async () => {
     localStorage.setItem(paletteStorageKey, JSON.stringify([...originalPaletteMarks, ...strikeMarks]));
     window.dispatchEvent(new StorageEvent('storage', { key: paletteStorageKey }));
     await until(() => badge('주석') === '13' && document.querySelectorAll('.annotation-card').length === 13, 'Strikethrough annotations did not load from viewer storage');
-    checkCatalogFooter('주석 13개');
+    check(document.querySelector('.annotations-total strong').textContent === '13개', 'The chart must include all three annotation styles');
+    await openToolbarMenu(annotationSelect('style'));
     const styleControl = label => [...document.querySelectorAll('.annotations-style-filters button')].find(control => control.textContent.includes(label));
     for (const [label, count] of [['하이라이트', '10'], ['밑줄', '1'], ['취소선', '2']]) {
         check(styleControl(label)?.querySelector('small')?.textContent === count, 'Annotation styles must count strikethroughs separately: ' + label);
     }
+    await nativeEscape();
+    await openToolbarMenu(annotationSelect('color'));
     const strikeColor = document.querySelector('.annotations-color-filters .annotation-color.is-strikethrough')?.closest('button');
     check(strikeColor?.textContent.includes('취소선') && strikeColor.querySelector('small')?.textContent === '2', 'Strikethrough summary marker and count are missing');
-    check(document.querySelectorAll('.annotation-entry.is-strikethrough .annotation-card .annotation-color.is-strikethrough').length === 2, 'Stored strikethroughs must keep their marker instead of becoming highlights');
-    const underlineColor = getComputedStyle(document.querySelector('.annotation-entry.is-underline .annotation-card')).borderLeftColor;
-    for (const card of document.querySelectorAll('.annotation-entry.is-strikethrough .annotation-card')) {
+    check(strikeColor.querySelector('svg'), 'Strikethroughs must use their own filter icon');
+    await nativeEscape();
+    check(document.querySelectorAll('.annotation-entry.is-strikethrough .annotation-entry-meta').length === 2, 'Stored strikethroughs must keep their marker instead of becoming highlights');
+    const underlineColor = getComputedStyle(document.querySelector('.annotation-entry.is-underline .annotation-text')).borderLeftColor;
+    for (const card of document.querySelectorAll('.annotation-entry.is-strikethrough')) {
         check(getComputedStyle(card.querySelector('blockquote')).textDecorationLine === 'line-through', 'Strikethrough annotation text must render its saved decoration');
-        check(card.querySelector('.annotation-color.is-strikethrough svg') && getComputedStyle(card).borderLeftColor === underlineColor, 'Strikethroughs must use their own symbol with the neutral annotation color');
+        check(card.querySelector('.annotation-entry-meta').textContent.includes('취소선') && getComputedStyle(card.querySelector('.annotation-text')).borderLeftColor === underlineColor, 'Strikethroughs must use the neutral marker and correct style label');
     }
     checkAnnotationDates();
     await capture('annotations-strikethrough');
     for (const [label, count] of [['하이라이트', 10], ['밑줄', 1], ['취소선', 2]]) {
+        await openToolbarMenu(annotationSelect('style'));
         styleControl(label).click(); await frame();
         check(document.querySelectorAll('.annotation-card').length === count, 'Style filtering mixed strikethroughs with another annotation type: ' + label);
         if (label === '취소선') check([...document.querySelectorAll('.annotation-entry')].every(entry => entry.classList.contains('is-strikethrough')), 'Strikethrough style filter returned another annotation type');
         check(badge('주석') === '13', 'Strikethrough style filtering changed the total sidebar badge');
         await click('필터 초기화');
     }
-    strikeColor.click(); await frame();
+    await setSelect(annotationSelect('color'), 'strikethrough');
     check(document.querySelectorAll('.annotation-entry.is-strikethrough').length === 2 && document.querySelectorAll('.annotation-card').length === 2, 'Strikethrough color filter returned another annotation type');
     await click('필터 초기화');
     await click('저자', document.querySelector('.sidebar-container'));
     await until(() => document.querySelector('.authors-browser'), 'Could not leave annotations after storing strikethroughs');
     await click('주석', document.querySelector('.sidebar-container'));
     await until(() => document.querySelectorAll('.annotation-card').length === 13 && document.querySelectorAll('.annotation-entry.is-strikethrough').length === 2, 'Persisted strikethroughs were lost when reopening annotations');
+    await openToolbarMenu(annotationSelect('style'));
     check(styleControl('취소선')?.querySelector('small')?.textContent === '2', 'Reopening annotations changed the strikethrough count');
     styleControl('취소선').click(); await frame();
     const strikeCard = [...document.querySelectorAll('.annotation-card')].find(card => card.querySelector('blockquote').textContent === strikeMarks[0].text);
@@ -711,14 +739,23 @@ window.catalogResult = (async () => {
     const opensBeforeStrike = opened.length;
     await nativeEnter(strikeCard.querySelector('.annotation-open'));
     check(opened.length === opensBeforeStrike + 1 && opened.at(-1) === files[0].path, 'Strikethrough open action did not open its book');
+    annotationDeleteAnswer = 'no';
+    await nativeEnter(strikeCard.querySelector('.annotation-delete'));
+    check(annotationDeleteQuestions.at(-1)?.defaultChoice === 'no' && annotationDeleteQuestions.at(-1)?.message.includes(strikeMarks[0].text), 'Delete must ask for confirmation and identify the chosen quote');
+    check(badge('주석') === '13' && document.querySelectorAll('.annotation-card').length === 2, 'Cancelling must not delete an annotation');
+    annotationDeleteAnswer = 'yes';
     await nativeEnter(strikeCard.querySelector('.annotation-delete'));
     await until(() => badge('주석') === '12' && document.querySelectorAll('.annotation-card').length === 1, 'Deleting a filtered strikethrough must update the feed and total count');
     check(document.querySelector('.annotation-card blockquote').textContent === strikeMarks[1].text, 'Deleting a strikethrough removed the wrong mark');
+    await openToolbarMenu(annotationSelect('style'));
     check(styleControl('취소선')?.querySelector('small')?.textContent === '1' && styleControl('밑줄')?.querySelector('small')?.textContent === '1' && styleControl('하이라이트')?.querySelector('small')?.textContent === '10', 'Deleting a strikethrough must update only its style count');
+    await nativeEscape();
+    await openToolbarMenu(annotationSelect('color'));
     check(document.querySelector('.annotations-color-filters .annotation-color.is-strikethrough').closest('button').querySelector('small').textContent === '1', 'Deleting a strikethrough must update its color count');
+    await nativeEscape();
     check(JSON.stringify(JSON.parse(localStorage.getItem(paletteStorageKey))) === JSON.stringify([...originalPaletteMarks, ...strikeMarks.slice(1)]), 'Strikethrough deletion must persist its removal and preserve other annotation styles');
     check(opened.length === opensBeforeStrike + 1, 'Deleting a strikethrough must not open its book');
-    checkCatalogFooter('주석 12개');
+    check(document.querySelector('.annotations-total strong').textContent === '1개', 'Filtered chart total must update after deletion');
     await click('저자', document.querySelector('.sidebar-container'));
     await until(() => document.querySelector('.authors-browser'), 'Could not leave annotations after deleting a strikethrough');
     await click('주석', document.querySelector('.sidebar-container'));
@@ -733,7 +770,7 @@ window.catalogResult = (async () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'bookmanager-viewer-highlights:' + files[0].path }));
     await until(() => document.querySelectorAll('.annotation-card').length === 11, 'Viewer storage change did not refresh annotations');
     check(badge('주석') === '11', 'Annotation badge did not update after a viewer storage change');
-    checkCatalogFooter('주석 11개');
+    check(document.querySelector('.annotations-total strong').textContent === '11개', 'The chart total did not update with the sidebar badge');
     const otherBookMarks = localStorage.getItem('bookmanager-viewer-highlights:' + files[1].path);
     const deleteCard = [...document.querySelectorAll('.annotation-card')].find(card => card.querySelector('blockquote').textContent === longQuote);
     const opensBeforeDelete = opened.length;
@@ -744,13 +781,17 @@ window.catalogResult = (async () => {
     const remainingMarks = updated.filter(mark => mark.id !== 'mark-0');
     check(JSON.stringify(JSON.parse(localStorage.getItem(paletteStorageKey))) === JSON.stringify(remainingMarks), 'Deleting an annotation must persist only its removal and preserve other marks in the same book');
     check(localStorage.getItem('bookmanager-viewer-highlights:' + files[1].path) === otherBookMarks, 'Deleting an annotation modified another book');
-    checkCatalogFooter('주석 10개');
-    check([...document.querySelectorAll('.annotations-summary-total strong')].map(node => node.textContent).join(',') === '10,10', 'Deleting an annotation must update its totals while retaining books with other annotations');
+    check(document.querySelector('.annotations-total strong').textContent === '10개', 'Deleting an annotation must update the unfiltered chart total');
+    await openToolbarMenu(annotationSelect('color'));
     check(document.querySelector('.annotations-color-filters .annotation-color.is-blue').closest('button').querySelector('small').textContent === '1', 'Deleting an annotation must update its color count');
-    check([...document.querySelectorAll('.annotations-shelf-book')].find(book => book.title === files[0].title)?.querySelector('b').textContent === '1', 'Deleting an annotation must update the annotated book count');
+    await nativeEscape();
+    const updatedBooks = await openToolbarMenu(annotationSelect('book'));
+    check(updatedBooks.querySelector('.folder-list-menu-title').textContent.includes('10권'), 'Deleting one mark must retain books with other annotations');
+    check([...updatedBooks.querySelectorAll('.annotations-shelf-book')].find(book => book.title === files[0].title)?.querySelector('.annotations-option-count').textContent === '1', 'Deleting an annotation must update the annotated book count');
+    await nativeEscape();
     checkAnnotationDates();
     const nextSameDayEntry = [...document.querySelectorAll('article.annotation-entry')].find(entry => entry.querySelector('.annotation-book-link strong')?.textContent === files[1].title);
-    check(nextSameDayEntry?.querySelector(':scope > time.annotation-date'), 'Deleting the first annotation of a day must move its date label to the next annotation');
+    check(nextSameDayEntry?.closest('.annotations-group').querySelector('h3 small').textContent === '2개', 'Deleting one entry must update the group count for that day');
     await click('저자', document.querySelector('.sidebar-container'));
     await until(() => document.querySelector('.authors-browser'), 'Could not leave annotations after deleting a mark');
     await click('주석', document.querySelector('.sidebar-container'));
@@ -770,15 +811,18 @@ window.catalogResult = (async () => {
     localStorage.setItem('bookmanager-viewer-highlights:' + files[0].path, JSON.stringify([...updated, ...paginationMarks]));
     window.dispatchEvent(new StorageEvent('storage', { key: 'bookmanager-viewer-highlights:' + files[0].path }));
     await until(() => badge('주석') === '141', 'Bulk annotation storage change did not update the catalog');
-    const underlineFilter = [...document.querySelectorAll('.annotations-style-filters button')].find(node => node.textContent.includes('밑줄'));
-    check(underlineFilter, 'Underline style filter is missing'); underlineFilter.click(); await frame();
+    await setSelect(annotationSelect('style'), 'underline');
     check(document.querySelectorAll('.annotation-card').length === 100, 'Large annotation results must initially render only one page');
     checkAnnotationDates();
-    check(document.querySelectorAll('time.annotation-date').length === 2, 'Each paginated calendar day must have only one date label');
+    check(document.querySelectorAll('.annotations-group').length === 2 && document.querySelectorAll('time.annotation-date').length === 100, 'Each loaded card needs a timestamp under its day heading');
     check(!button('주석 더 보기'), 'Automatic pagination must not require a load-more button');
-    checkCatalogFooter('주석 141개');
+    check(badge('주석') === '141' && document.querySelector('.annotations-total strong').textContent === '130개', 'The filtered count must include unrendered and undated marks');
     const monthButtons = [...document.querySelectorAll('button.annotations-chart-column')];
     check(monthButtons.length === 12, 'Monthly activity must expose twelve filter buttons');
+    monthButtons[0].click(); await frame();
+    check(document.querySelector('.annotations-empty') && monthButtons[0].getAttribute('aria-pressed') === 'true', 'A month with no matching marks must show an empty state');
+    await click('전체 기간', document.querySelector('.annotation-timeline'));
+    check(document.querySelectorAll('.annotation-card').length === 100 && annotationSelect('style').dataset.value === 'underline', 'Clearing only the month must preserve the style filter');
     monthButtons.at(-1).click(); await frame();
     check(monthButtons.at(-1).getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.annotation-card').length === 65, 'Current month filter must combine with the style filter');
     monthButtons.at(-2).click(); await frame();
@@ -791,13 +835,12 @@ window.catalogResult = (async () => {
     annotationScroller.dispatchEvent(new Event('scroll'));
     await until(() => document.querySelectorAll('.annotation-card').length === 130, 'Scrolling to the sentinel did not automatically load the next annotation page');
     checkAnnotationDates();
-    check(document.querySelectorAll('time.annotation-date').length === 2, 'Appending another page must not repeat the preceding calendar day label');
-    check([...document.querySelectorAll('.annotations-month')].some(group => group.textContent.includes('날짜 정보 없음')), 'Automatic pagination lost the undated annotation group');
-    const unknownDate = document.querySelector('.annotation-entry > .annotation-date.is-unknown');
-    check(unknownDate?.textContent === '날짜 정보 없음' && !unknownDate.hasAttribute('datetime'), 'Undated annotations must retain an explicit left-rail label without inventing a timestamp');
+    check(document.querySelectorAll('.annotations-group').length === 3 && document.querySelectorAll('time.annotation-date').length === 129, 'Appending another page must not repeat the preceding day heading');
+    check([...document.querySelectorAll('.annotations-group')].some(group => group.textContent.includes('날짜 정보 없음')), 'Automatic pagination lost the undated annotation group');
+    const unknownDate = document.querySelector('.annotation-entry .annotation-date.is-unknown');
+    check(unknownDate?.textContent === '날짜 정보 없음' && !unknownDate.hasAttribute('datetime'), 'Undated annotations must retain an explicit date label without inventing a timestamp');
     await click('필터 초기화');
-    const highlightFilter = [...document.querySelectorAll('.annotations-style-filters button')].find(node => node.textContent.includes('하이라이트'));
-    highlightFilter.click(); await frame();
+    await setSelect(annotationSelect('style'), 'highlight');
     check(document.querySelectorAll('.annotation-card').length === 11, 'Highlight style filter must exclude underlines');
     await click('필터 초기화');
     localStorage.setItem('bookmanager-viewer-highlights:' + files[0].path, JSON.stringify(updated));
@@ -808,29 +851,28 @@ window.catalogResult = (async () => {
     check(browser.scrollWidth <= browser.clientWidth + 1, 'Narrow annotations overflow horizontally');
     checkAnnotationDates();
     const narrowControls = checkAnnotationToolbar();
-    const narrowSort = narrowControls.querySelector('button[aria-label="주석 정렬"]');
-    const annotationSortMenu = await openToolbarMenu(narrowSort);
-    const menuBounds = annotationSortMenu.getBoundingClientRect();
-    check(menuBounds.left >= 0 && menuBounds.right <= innerWidth && menuBounds.top >= 0 && menuBounds.bottom <= innerHeight, 'Annotation sort menu must stay inside the narrow window');
-    await until(() => !annotationSortMenu.getAnimations().some(animation => animation.playState === 'running')
-        && Number(getComputedStyle(annotationSortMenu).opacity) === 1, 'Annotation sort menu must finish opening before capture');
-    await capture('annotations-sort-menu');
+    const narrowGroup = annotationSelect('group');
+    const annotationGroupMenu = await openToolbarMenu(narrowGroup);
+    const menuBounds = annotationGroupMenu.getBoundingClientRect();
+    check(menuBounds.left >= 0 && menuBounds.right <= innerWidth && menuBounds.top >= 0 && menuBounds.bottom <= innerHeight, 'Annotation grouping menu must stay inside the narrow window');
+    await until(() => !annotationGroupMenu.getAnimations().some(animation => animation.playState === 'running')
+        && Number(getComputedStyle(annotationGroupMenu).opacity) === 1, 'Annotation grouping menu must finish opening before capture');
+    await capture('annotations-group-menu');
     await nativeEscape();
-    check(narrowSort.getAttribute('aria-expanded') === 'false' && document.activeElement === narrowSort, 'Closing the annotation menu must restore trigger focus');
-    const topToolbar = narrowControls.closest('.right-toolbar');
+    check(narrowGroup.getAttribute('aria-expanded') === 'false' && document.activeElement === narrowGroup, 'Closing the annotation menu must restore trigger focus');
+    const topToolbar = narrowControls;
     check(topToolbar.scrollWidth <= topToolbar.clientWidth + 1, 'Narrow annotation toolbar overflows horizontally');
     const topBounds = topToolbar.getBoundingClientRect();
     check([...narrowControls.querySelectorAll('button')].every(control => {
         const bounds = control.getBoundingClientRect();
         return bounds.left >= topBounds.left && bounds.right <= topBounds.right + 1;
     }), 'Narrow annotation controls must remain inside the toolbar');
-    const narrowSummary = document.querySelector('.annotations-summary');
-    check(narrowSummary.querySelector('.annotations-summary-content') && getComputedStyle(narrowSummary).display !== 'none' && !narrowSummary.querySelector('button[aria-expanded]'), 'Narrow statistics and filters must remain visible without a collapse control');
-    check(document.querySelector('.annotations-feed').getBoundingClientRect().top >= document.querySelector('.annotations-summary').getBoundingClientRect().bottom,
-        'Narrow annotation statistics overlap the feed');
-    checkCatalogFooter('주석 11개');
-    check(document.querySelector('.right-bottom-bar').getBoundingClientRect().bottom <= window.innerHeight, 'Narrow catalog bottom bar is outside the window');
-    await click('저자', document.querySelector('.sidebar-container'));
+    const narrowChart = document.querySelector('.annotation-timeline');
+    check(narrowChart.getBoundingClientRect().bottom <= topBounds.top && topBounds.bottom <= document.querySelector('.annotations-group').getBoundingClientRect().top,
+        'Narrow monthly chart and toolbar must stay above the feed without overlapping');
+    check(narrowChart.scrollWidth <= narrowChart.clientWidth + 1, 'Narrow monthly chart overflows its card');
+    await click('서재로 돌아가기', browser);
+    delete document.documentElement.dataset.appMode;
     await until(() => document.querySelectorAll('.author-card').length === names.length, 'Returning to authors failed');
     localStorage.setItem('bookmanager-viewer-highlights:' + files[0].path, JSON.stringify(updated.slice(0, -1)));
     window.dispatchEvent(new StorageEvent('storage', { key: 'bookmanager-viewer-highlights:' + files[0].path }));
@@ -1060,7 +1102,7 @@ window.catalogResult = (async () => {
     checkCatalogFooter('저자 0명 · 도서 0권');
     root.unmount();
     return { authorCount: names.length, annotationCount: 11, keyboardOpenedBooks: opened.length, profilePersisted: true, automaticPhotos: true, permanentPhotos: { automatic: true, manual: true, failedSavePreservesPhoto: true, retry: true }, backgroundPhotos: { beforeAuthorPage: true, repeatedCatalogRefreshes: backgroundRefreshes, sharedRequest: true, continuesAfterLeaving: true, cached: true }, initialsFallback: true, manualOverride: true, narrowLayout: true, authorBackNavigation: true,
-        sidebarBadges: true, automaticAuthorScroll: true, annotationTools: { grouping: true, compact: true, copy: true, delete: true, hoverActions: true, actionFade: true, actionTooltips: true, alwaysVisibleFilters: true, monthlyFilters: true, automaticScroll: true },
+        sidebarBadges: true, automaticAuthorScroll: true, annotationTools: { grouping: true, compact: true, copy: true, delete: true, visibleActions: true, confirmedDeletion: true, liveSearch: true, dailyGroups: true, actionTooltips: true, alwaysVisibleFilters: true, monthlyFilters: true, automaticScroll: true },
         largeCatalog: { books: catalogBookCount, authors: largeAuthorTotal, coldEntry, focusEntry, largeAnnotationsMs, revisitMs, annotationStorageReads } };
 })();
 `);

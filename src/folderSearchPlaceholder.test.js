@@ -51,7 +51,9 @@ test('폴더 검색은 자동 적용하지 않고 제출 또는 기록 선택으
     assert.doesNotMatch(folderSource, /FOLDER_SEARCH_DEBOUNCE_MS/);
     assert.doesNotMatch(folderSearchInputSource, /setTimeout/);
     assert.equal(folderSearchInputSource.match(/onApplyQuery\s*\(/g)?.length, 1);
-    assert.match(folderSearchInputSource, /onChange=\{event\s*=>\s*setSearchQuery\(event\.target\.value\)\}/);
+    assert.match(folderSearchInputSource, /onChange=\{event\s*=>\s*\{\s*setSearchQuery\(event\.target\.value\);\s*if \(onLiveQuery\)/);
+    assert.match(folderSource, /onLiveQuery=\{isAnnotations \? setAppliedSearchQuery : undefined\}/);
+    assert.match(folderSearchInputSource, /if \(!isComposingRef\.current\) onLiveQuery\(event\.target\.value\);/);
     assert.match(folderSearchInputSource, /<form[\s\S]*?className="search-input-wrap"[\s\S]*?role="search"[\s\S]*?onSubmit=\{handleSubmit\}\s*>/);
     assert.match(folderSearchInputSource, /const submitSearch\s*=\s*\(\)\s*=>\s*\{\s*if \(isComposingRef\.current\) return;\s*const inputValue = inputRef\.current\?\.value \?\? searchQuery;\s*executeSearch\(inputValue\.trim\(\)\);\s*\};/);
     assert.match(folderSearchInputSource, /const handleSubmit\s*=\s*event\s*=>\s*\{\s*event\.preventDefault\(\);\s*submitSearch\(\);\s*\};/);
@@ -88,7 +90,8 @@ test('검색 위치와 대상 메뉴, 검색어, 내용 인덱스는 하나의 �
     assert.doesNotMatch(control, /<select\b/);
     assert.equal(control.match(/<ToolbarSelect\b/g)?.length, 2);
     assert.equal(control.match(/menuClassName="folder-search-menu"/g)?.length, 2);
-    assert.match(control, /browse-search-location[\s\S]*?libraries\.length > 0 && !searchHere[\s\S]*?folder-search-scope[\s\S]*?<FolderSearchInput[\s\S]*?content-index-control[\s\S]*?<UiIcon name="Database"/);
+    assert.match(folderSource, /const renderSearchInput = \(placeholder = searchPlaceholder\) => \(\s*<FolderSearchInput/);
+    assert.match(control, /browse-search-location[\s\S]*?libraries\.length > 0 && !searchHere[\s\S]*?folder-search-scope[\s\S]*?\{renderSearchInput\(\)\}[\s\S]*?content-index-control[\s\S]*?<UiIcon name="Database"/);
     assert.match(control, /value=\{searchScope\}/);
     assert.match(control, /handleSearchScopeChange\(value\)/);
     assert.match(folderStyles, /\.folder-search-control:is\(:focus-within,[^{]+\{[^}]*border-color:\s*var\(--ui-accent\);[^}]*box-shadow:/);

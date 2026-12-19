@@ -320,28 +320,28 @@
 
 [data-app-mode] .view-container { background: var(--ui-bg); }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"]:not([data-path-open]) .right-toolbar,
-[data-app-mode] .folder-main-area[data-shelf="dashboard"]:not([data-path-open]) .folder-goto-path-bar {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"]):not([data-path-open]) .right-toolbar,
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"]):not([data-path-open]) .folder-goto-path-bar {
     display: none;
 }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"] .right-bottom-bar {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"]) .right-bottom-bar {
     display: none;
 }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"] .folder-right-panel {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"]) .folder-right-panel {
     position: relative;
 }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .right-toolbar {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"])[data-path-open] .right-toolbar {
     display: contents;
 }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .right-toolbar > :not(.folder-goto-path-bar) {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"])[data-path-open] .right-toolbar > :not(.folder-goto-path-bar) {
     display: none;
 }
 
-[data-app-mode] .folder-main-area[data-shelf="dashboard"][data-path-open] .folder-goto-path-bar {
+[data-app-mode] .folder-main-area:is([data-shelf="dashboard"], [data-shelf="annotations"])[data-path-open] .folder-goto-path-bar {
     position: absolute;
     inset: 0 0 auto;
     background: var(--ui-card);

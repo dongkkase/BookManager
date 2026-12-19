@@ -358,6 +358,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
     inputRef,
     initialQuery = '',
     onApplyQuery,
+    onLiveQuery,
     onClearQuery,
     shortcutLabel,
     searchPlaceholder,
@@ -502,9 +503,15 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
                     aria-busy={librarySearchLoading}
                     aria-controls={showHistory ? historyId : undefined}
                     autoComplete="off"
-                    onFocus={() => setShowHistory(true)}
-                    onClick={() => setShowHistory(true)}
-                    onChange={event => setSearchQuery(event.target.value)}
+                    onFocus={() => setShowHistory(!onLiveQuery || searchHistory.length > 0)}
+                    onClick={() => setShowHistory(!onLiveQuery || searchHistory.length > 0)}
+                    onChange={event => {
+                        setSearchQuery(event.target.value);
+                        if (onLiveQuery) {
+                            setShowHistory(false);
+                            if (!isComposingRef.current) onLiveQuery(event.target.value);
+                        }
+                    }}
                     onKeyDown={handleKeyDown}
                     onCompositionStart={() => {
                         isComposingRef.current = true;
@@ -512,6 +519,7 @@ const FolderSearchInput = React.memo(function FolderSearchInput({
                     onCompositionEnd={event => {
                         isComposingRef.current = false;
                         setSearchQuery(event.currentTarget.value);
+                        onLiveQuery?.(event.currentTarget.value);
                     }}
                 />
                 {!searchQuery && <SlidingSearchPlaceholder key={searchPlaceholder} text={searchPlaceholder} />}
@@ -774,7 +782,8 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     const isRecentReading = folderSource === 'recent-reading';
     const readingListKind = READING_LIST_KINDS.includes(folderSource) ? folderSource : '';
     const isDashboard = readingListKind === 'dashboard';
-    const isCatalogView = isDashboard || readingListKind === 'authors' || readingListKind === 'annotations';
+    const isAnnotations = readingListKind === 'annotations';
+    const isCatalogView = isDashboard || readingListKind === 'authors' || isAnnotations;
     const isFavoritesView = readingListKind === 'favorites';
     const isCollectionView = readingListKind === 'collections' || readingListKind === 'collection';
     const isReadingList = isRecentReading || Boolean(readingListKind);
@@ -833,7 +842,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         return paths.size;
     }, [catalogAuthors]);
     const { catalog: annotationCatalog, refresh: refreshAnnotations, deleteAnnotation } = useAnnotationCatalog(readingLists.catalogFiles);
-    const [annotationToolbarTarget, setAnnotationToolbarTarget] = useState(null);
+    const annotationOriginRef = useRef(null);
     const activeCollection = readingLists.collections.find(collection => collection.id === selectedCollectionId);
     const readingListTitle = isFavoritesView ? t('folder.sidebar.favorites') : isRecentReading ? t('folder.recent.title')
         : isCompletedList ? t('dashboard.finished_shelf')
@@ -1790,6 +1799,9 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
   }, [cancelFolderLocationRestore, clearSelection, loadRecentReading, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage]);
 
     const handleSelectReadingList = useCallback((kind, collectionId = '', source = 'navigation', returning = null) => {
+        if (kind === 'annotations' && !isAnnotations) {
+            annotationOriginRef.current = source ? { kind: folderSource, collectionId: selectedCollectionId } : null;
+        }
         if (kind === 'collection' && readingListKind === 'collections') {
             collectionRootLocationRef.current = captureShelfLocation(`collection://${collectionId}`);
         } else if (kind !== 'collection') {
@@ -1811,7 +1823,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         if (returning?.query) setAppliedSearchQuery(returning.query);
         setContextMenu(null);
         if (kind === readingListKind && collectionId === selectedCollectionId && !['dashboard', 'authors', 'annotations'].includes(kind)) void refreshReadingList();
-    }, [cancelFolderLocationRestore, captureShelfLocation, clearSelection, readingListKind, refreshReadingList, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage, selectedCollectionId]);
+    }, [cancelFolderLocationRestore, captureShelfLocation, clearSelection, folderSource, isAnnotations, readingListKind, refreshReadingList, rememberCurrentFolderLocation, resetSearchQuery, saveFolderPage, selectedCollectionId]);
 
     const changeListMembership = useCallback(async (action, paths, { preserveSelection = false } = {}) => {
         if (!paths.length || listMembershipBusyRef.current) return;
@@ -4698,6 +4710,40 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
     }
   };
 
+    const renderSearchInput = (placeholder = searchPlaceholder) => (
+        <FolderSearchInput
+            key={searchResetToken}
+            initialQuery={appliedSearchQuery}
+            inputRef={searchInputRef}
+            onApplyQuery={applySearchQuery}
+            onLiveQuery={isAnnotations ? setAppliedSearchQuery : undefined}
+            onClearQuery={clearAppliedSearchQuery}
+            shortcutLabel={isApplePlatform(runtimePlatform) ? '⌘ F' : 'Ctrl F'}
+            searchPlaceholder={placeholder}
+            librarySearchLoading={librarySearchLoading}
+            clearLabel={t('folder_search_clear')}
+            searchLabel={t('btn_search')}
+            searchHistory={searchHistory}
+            onRemoveSearchHistory={removeSearchQuery}
+            onClearSearchHistory={clearSearchHistory}
+            historyLabel={t('folder_search_history')}
+            historyEmptyLabel={t('folder_search_history_empty')}
+            historyDeleteLabel={t('folder_search_history_delete')}
+            historyClearLabel={t('folder_search_history_clear')}
+        />
+    );
+
+    const returnFromAnnotations = () => {
+        const origin = annotationOriginRef.current;
+        if (origin?.kind === 'recent-reading') return handleSelectRecentReading();
+        if (origin?.kind === 'folder' && selectedFolderPath) {
+            return handleSafeFolderNavigation(selectedFolderPath, { source: 'shortcut' });
+        }
+        const kind = origin?.kind === 'collection' && !readingLists.collections.some(item => item.id === origin.collectionId)
+            ? 'collections' : origin?.kind;
+        handleSelectReadingList(READING_LIST_KINDS.includes(kind) ? kind : 'dashboard', kind === 'collection' ? origin.collectionId : '', 'back');
+    };
+
   return (
     <FolderCoverPreviewContext.Provider value={coverPreviewStore}>
     <div className="folder-tab">
@@ -4828,7 +4874,6 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                 />
               </button>}
               
-              {readingListKind === 'annotations' && <div className="annotations-toolbar-slot" ref={setAnnotationToolbarTarget} />}
                 {isRecentList && <RecentReadingToolbar
                     inline
                     kind={folderSource}
@@ -4952,7 +4997,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                   <FaIcon name={readingLists.collections.length ? 'gear' : 'plus'} size={12} />
                   {t(readingLists.collections.length ? 'reading_lists.manage' : 'reading_lists.create')}
               </button>}
-              {!isDashboard && <div className="folder-search-control">
+              {!isDashboard && !isAnnotations && <div className="folder-search-control">
                 {!isReadingList && libraries.length > 0 && (
                     <ToolbarSelect
                         className="browse-search-location"
@@ -4989,25 +5034,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
                         }}
                     />
                 )}
-                <FolderSearchInput
-                    key={searchResetToken}
-                    initialQuery={appliedSearchQuery}
-                    inputRef={searchInputRef}
-                    onApplyQuery={applySearchQuery}
-                    onClearQuery={clearAppliedSearchQuery}
-                    shortcutLabel={isApplePlatform(runtimePlatform) ? '⌘ F' : 'Ctrl F'}
-                    searchPlaceholder={searchPlaceholder}
-                    librarySearchLoading={librarySearchLoading}
-                    clearLabel={t('folder_search_clear')}
-                    searchLabel={t('btn_search')}
-                    searchHistory={searchHistory}
-                    onRemoveSearchHistory={removeSearchQuery}
-                    onClearSearchHistory={clearSearchHistory}
-                    historyLabel={t('folder_search_history')}
-                    historyEmptyLabel={t('folder_search_history_empty')}
-                    historyDeleteLabel={t('folder_search_history_delete')}
-                    historyClearLabel={t('folder_search_history_clear')}
-                />
+                {renderSearchInput()}
                 {!isReadingList && <div className="content-index-control">
                     <button
                         type="button"
@@ -5140,7 +5167,18 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
              ) : isCatalogView ? (
                 readingListKind === 'authors'
                     ? <AuthorsBrowser key={libraryPathsKey} files={readingLists.files} profileStore={authorProfileStore} query={localSearchQuery} language={config?.language || config?.lang || 'ko'} thumbnailScale={itemScales.thumbnail} onOpenFile={openFileInViewer} onSelectBook={handleAuthorBookSelect} selectedBookPath={authorBookPath} onBackActionChange={handleAuthorBackActionChange} t={t} />
-                    : <AnnotationsBrowser key={libraryPathsKey} catalog={annotationCatalog} onRefresh={refreshAnnotations} onDelete={deleteAnnotation} query={localSearchQuery} language={catalogLanguage} onOpenFile={openFileInViewer} toolbarTarget={annotationToolbarTarget} />
+                    : <AnnotationsBrowser
+                        key={libraryPathsKey}
+                        catalog={annotationCatalog}
+                        onRefresh={refreshAnnotations}
+                        onDelete={deleteAnnotation}
+                        query={localSearchQuery}
+                        renderSearch={renderSearchInput}
+                        onResetSearch={resetSearchQuery}
+                        onBack={returnFromAnnotations}
+                        language={catalogLanguage}
+                        onOpenFile={openFileInViewer}
+                    />
              ) : !filteredFileData.length && listFeedback ? (
                 showingFolderScan ? listFeedback : <div className="recent-reading-state">{listFeedback}</div>
              ) : !filteredFileData.length && showingFolderList && (scanFailed || scanCancelled) ? (

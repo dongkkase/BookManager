@@ -26,6 +26,8 @@ import { applyMotionPreference } from ${JSON.stringify(`/@fs/${path.join(project
 import { translate } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/utils/i18n.js')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/App.css')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/AppAppearance.css')}`)};
+document.documentElement.dataset.appMode = 'light';
 const t = (key, values) => translate(key, 'ko', values);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -391,6 +393,18 @@ window.readingListTests = (async () => {
     check(!recentMenu('추가 날짜') && !document.querySelector('.recent-list-toolbar button[aria-expanded="true"]'), 'Changing recent-list screens must remove the previous open menu');
     await until(() => rowPaths().length === 3 && recentControl('업데이트 날짜'), 'Updated list did not load');
     checkRecentToolbar('recent-updated');
+    const pathInput = document.querySelector('.goto-path-input');
+    const pathTitle = document.querySelector('.folder-goto-path-control .browse-path');
+    check(pathInput.value === '' && pathTitle.textContent === '최근 업데이트 됨', 'Expected a list title without a folder path');
+    const titleOnly = () => pathTitle.offsetWidth > 0 && getComputedStyle(pathInput).opacity === '0';
+    check(titleOnly(), 'Path placeholder overlaps the recent list title');
+    pathInput.focus();
+    await frame();
+    check(!pathTitle.offsetWidth && getComputedStyle(pathInput).opacity === '1'
+        && pathInput.matches(':placeholder-shown') && document.querySelector('.folder-goto-path-history'),
+        'Focusing the path must reveal its hint and history without the list title');
+    pathInput.blur();
+    check(titleOnly(), 'Blurring the path must restore the list title immediately');
     check(recentControl('업데이트 날짜').dataset.value === '14', 'Added filters leaked into updated list');
     await selectOption('업데이트 날짜', '1');
     check(rowPaths().length === 1 && rowFor(book.path), 'Update date filter used the wrong date');

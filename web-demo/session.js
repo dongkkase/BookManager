@@ -53,11 +53,15 @@ export function seedReadingStorage(storage, seed, files) {
     }));
     for (const [id, highlights] of Object.entries(seed.annotations)) {
         const key = 'bookmanager-viewer-highlights:' + files[id].path;
-        storage.setItem(key, JSON.stringify(highlights.map((mark, i) => ({
-            id: `sample-${id}-${i}`, text: mark.text, pageIndex: mark.page - 1, note: mark.note || '',
-            color: ({ 노랑: 'yellow', 파랑: 'blue', 초록: 'green', 분홍: 'pink' })[mark.color] || 'yellow',
-            createdAt: Date.parse(mark.date.replaceAll('.', '-') + 'T11:45:00') - i,
-        }))));
+        storage.setItem(key, JSON.stringify(highlights.map((mark, i) => {
+            const markerColor = ({ 노랑: 'yellow', 파랑: 'blue', 초록: 'green', 분홍: 'pink' })[mark.color] || 'yellow';
+            return {
+                id: `sample-${id}-${i}`, text: mark.text, pageIndex: mark.page - 1, note: mark.note || '',
+                color: ({ 밑줄: 'underline', 취소선: 'strikethrough' })[mark.type] || markerColor,
+                markerColor,
+                createdAt: Date.parse(mark.date.replaceAll('.', '-') + 'T11:45:00') - i,
+            };
+        })));
     }
     for (const file of files) {
         if (!file.marks) continue;

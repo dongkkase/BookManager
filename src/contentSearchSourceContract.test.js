@@ -48,9 +48,10 @@ test('폴더탭은 파일 정보, 내용, 전체 검색과 별도 인덱스 관�
     assert.match(folderTab, /stopContentIndex/);
     assert.match(folderTab, /clearContentIndex/);
     assert.match(folderTab, /const contentIndexRunning = Boolean\(contentIndexStatus\?\.running \|\| contentIndexProgress\.running\)/);
-    assert.match(folderTab, /contentIndexRunning \? \(\s*<span className="content-index-spinner" aria-hidden="true">\s*<FaIcon name="spinner" size=\{12\} \/>/);
-    assert.match(folderTab, /:\s*\(\s*<FaIcon name="fileLines" size=\{12\} \/>/);
-    assert.match(folderTab, /aria-busy=\{contentIndexRunning\}/);
+    const indexButton = folderTab.match(/<button\b[^>]*\bcontent-index-btn\b[\s\S]*?<\/button>/)?.[0] || '';
+    assert.match(indexButton, /contentIndexRunning \? \(\s*<span className="content-index-spinner" aria-hidden="true">\s*<FaIcon name="spinner" size=\{12\} \/>/);
+    assert.match(indexButton, /:\s*\(\s*<UiIcon name="Database" size=\{16\} \/>/);
+    assert.match(indexButton, /aria-busy=\{contentIndexRunning\}/);
     assert.match(folderStyles, /\.content-index-spinner\s*\{[\s\S]*?display:\s*inline-flex;[\s\S]*?animation:\s*folder-content-index-spin 800ms linear infinite;/);
     assert.match(folderStyles, /@keyframes folder-content-index-spin\s*\{[\s\S]*?rotate\(0deg\)[\s\S]*?rotate\(360deg\)/);
     assert.match(read('src/styles/motion.css'), /:root\[data-motion="reduced"\][\s\S]*?animation:\s*none !important;/);

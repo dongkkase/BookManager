@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readMaterials, verified } from '../scripts/demo/materials.mjs';
+import { filterAnnotations, readAnnotationCatalog, summarizeAnnotations } from '../src/annotationCatalog.js';
 import { summarizeFolderContents } from '../src/folderSelectionState.js';
 import { createLibrary, ALL } from './library.js';
 import { createLibraryApi } from './libraryApi.js';
@@ -64,6 +65,20 @@ test('가상 서재에서 메뉴 진입, 직접 선택, 결과 전달과 편집�
     const title = '별의 항해자';
     const song = store.byId(27);
     const host = { notify() {} };
+
+    await t.test('주석 페이지가 최종 시안의 표시 방식과 색상, 날짜를 함께 보존한다', () => {
+        const books = Object.keys(seed.annotations).map(id => store.byId(Number(id)));
+        const { entries, errors } = readAnnotationCatalog(books, store.storage);
+        assert.deepEqual(errors, []);
+        assert.equal(entries.length, 6);
+        const summary = summarizeAnnotations(entries, new Date(2026, 11, 17));
+        assert.deepEqual(summary.styles.map(item => item.count), [3, 2, 1]);
+        assert.deepEqual(summary.months.map(month => month.count), [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 2]);
+        const [green] = filterAnnotations(entries, { style: 'underline', color: 'green' });
+        assert.equal(green.text, seed.annotations[3][0].text);
+        assert.equal(green.pageIndex, 78);
+        assert.equal(filterAnnotations(entries, { style: 'strikethrough', color: 'pink' }).length, 1);
+    });
 
     await t.test('같은 표지와 날짜를 쓰는 주간 기록, 월간 기록과 완독 전체 목록', () => {
         const current = store.list({ operation: 'dashboard', month: '2026-12' });

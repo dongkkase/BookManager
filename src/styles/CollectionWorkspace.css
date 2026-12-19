@@ -6,7 +6,7 @@
     container: browse / inline-size;
 }
 
-[data-app-mode] .folder-main-area:not([data-shelf="dashboard"]) .right-toolbar {
+[data-app-mode] .folder-main-area:not([data-shelf="dashboard"], [data-shelf="annotations"]) .right-toolbar {
     display: grid;
     grid-template-columns: minmax(265px, 1fr) minmax(300px, min(56%, 680px));
     align-items: center;
@@ -180,14 +180,15 @@
 .browse-path > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browse-path > :last-child { color: var(--ui-ink); font-weight: 680; flex-shrink: .35; }
 [data-app-mode] .folder-goto-path-control input:focus ~ .browse-path { display: none; }
+/* Keep the input clickable, but hide both its text and native placeholder behind the path. */
 [data-app-mode] .folder-goto-path-control:has(.browse-path) input.goto-path-input[type="text"]:not(:focus) {
-    color: transparent;
-    background: transparent;
+    opacity: 0;
 }
 [data-app-mode] .folder-goto-path-bar .folder-goto-path-control input.goto-path-input[type="text"] {
     font-weight: 500;
     font-size: var(--font-sm);
     background: transparent;
+    transition: none;
 }
 
 [data-app-mode] .right-toolbar-right :is(.folder-tag-search-btn, .recent-reading-clear-button),
@@ -309,7 +310,7 @@
 }
 
 @container browse (max-width: 760px) {
-    [data-app-mode] .folder-main-area:not([data-shelf="dashboard"]) .right-toolbar {
+    [data-app-mode] .folder-main-area:not([data-shelf="dashboard"], [data-shelf="annotations"]) .right-toolbar {
         grid-template-columns: minmax(0, 1fr);
         gap: 5px;
         padding-block: 6px;
