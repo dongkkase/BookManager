@@ -52,13 +52,16 @@ const covers = new Map(results.map(({ id }, index) => {
         encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height
             + '"><rect width="100%" height="100%" fill="#00000' + id + '" /></svg>')];
 }));
-function checkCover(image, index) {
+function checkCover(image, index, verticalAlign = 'center') {
     const [width, height] = coverSizes[index];
     const box = image.getBoundingClientRect();
     const slot = image.parentElement.getBoundingClientRect();
     const scale = Math.min(slot.width / width, slot.height / height);
     check(Math.abs(box.width - width * scale) <= 1 && Math.abs(box.height - height * scale) <= 1,
         image.className + ' does not fit the full cover without bars or cropping');
+    const top = slot.top + (verticalAlign === 'top' ? 0 : (slot.height - box.height) / 2);
+    check(Math.abs(box.top - top) <= 1 && Math.abs(box.left - slot.left - (slot.width - box.width) / 2) <= 1,
+        image.className + ' should be horizontally centered and vertically aligned to ' + verticalAlign);
 }
 results.forEach((result, index) => { result.coverUrl = [...covers.keys()][index]; });
 let requests = 0;
@@ -334,8 +337,22 @@ window.metadataSettingsTests = (async () => {
                 && q('.meta-api-summary-card p').textContent === translate('info_no_summary', language),
                 'Sparse result retained fields from the previous book');
         }
-        checkCover(q('.meta-api-large-cover'), index);
+        const detailCover = q('.meta-api-large-cover');
+        checkCover(detailCover, index, 'top');
         checkCover(list()[index].querySelector('.meta-api-thumb'), index);
+        if (index === 2) {
+            for (const width of [480, 320]) {
+                preview.style.width = width + 'px';
+                await frame();
+                checkCover(detailCover, index, 'top');
+                const box = detailCover.getBoundingClientRect();
+                const gap = parseFloat(getComputedStyle(q('.meta-api-preview-main')).rowGap);
+                const expectedTop = width === 480 ? box.top : box.bottom + gap;
+                check(Math.abs(q('.meta-api-book-heading').getBoundingClientRect().top - expectedTop) <= 1,
+                    'Landscape cover is detached from its heading at ' + width + 'px');
+            }
+            preview.style.removeProperty('width');
+        }
     }
     observer.disconnect();
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);

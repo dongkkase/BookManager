@@ -990,9 +990,11 @@ textarea.meta-auto-height-textarea {
 
 .meta-api-cover-slot {
     grid-area: cover;
+    align-items: start;
     width: 100%;
     aspect-ratio: 2 / 3;
-    max-height: min(43vh, 340px);
+    --cover-height-limit: min(43vh, 340px);
+    max-height: var(--cover-height-limit);
 }
 
 @container metadata-detail (width >= 520px) {
@@ -1122,10 +1124,18 @@ textarea.meta-auto-height-textarea {
         grid-template-columns: 29% minmax(0, 1fr);
         grid-template-areas: "source source" "cover heading" "facts facts";
         grid-template-rows: auto;
-        align-items: center;
         gap: 14px 18px;
     }
     .meta-api-preview h2 { font-size: var(--font-2xl); }
+    /* 원래 2:3 영역의 높이 제한을 유지하되, 짧은 표지 아래에 빈 줄을 남기지 않습니다. */
+    .meta-api-cover-slot:has(> img) {
+        container-type: inline-size;
+        grid-template-rows: auto;
+        aspect-ratio: auto;
+    }
+    .meta-api-cover-slot > img {
+        width: min(100%, min(150cqw, var(--cover-height-limit)) * var(--meta-cover-ratio, 2 / 3));
+    }
     .meta-api-highlights { --stat-gap: 9px; }
     .meta-api-facts { margin-top: 0; gap: 6px 18px; }
     .meta-api-preview section { margin-top: 16px; padding-top: 16px; }
@@ -1133,7 +1143,7 @@ textarea.meta-auto-height-textarea {
 
 @container metadata-detail (width < 335px) {
     .meta-api-preview-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "source" "cover" "heading" "facts"; }
-    .meta-api-cover-slot { width: min(55%, 170px); margin: auto; }
+    .meta-api-cover-slot { width: min(55%, 170px); margin-inline: auto; }
 }
 
 .meta-status-row span:first-child {
