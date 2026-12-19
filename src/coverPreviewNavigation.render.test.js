@@ -226,6 +226,10 @@ async function verifyNavigationButtons(current, preference) {
             direction + ': keyboard tooltip must fit in the viewport');
     };
     assertBounds();
+    // Keyboard focus can already show the close hint. Give it a real pointer
+    // entry and exit before checking that navigation hints disappear.
+    const closeButton = current.querySelector('.detail-cover-preview-close').getBoundingClientRect();
+    await nativeInput({ kind: 'hover', x: Math.round(closeButton.x + closeButton.width / 2), y: Math.round(closeButton.y + closeButton.height / 2) });
     await hoverHint(previous, 'previous');
     await nativePointer(previous, 'click');
     await expectSelection(0, current, preference + ' previous button');

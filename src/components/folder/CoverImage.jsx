@@ -22,6 +22,10 @@ function rememberLoadedCoverSource(src = '') {
 }
 
 function coverImageKey(file = {}) {
+    if (file.isDirectory) {
+        // Directory timestamps can arrive separately from the cover file.
+        return [file.cover || '', file.cover_file_path || '', file.cover_file_mtime || 0, file.cover_file_size || 0].join('|');
+    }
   return [
     file.cover || '',
     file.mtime ?? file.modified ?? '',

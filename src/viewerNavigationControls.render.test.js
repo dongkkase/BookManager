@@ -36,6 +36,8 @@ test('공통 뷰어의 처음·끝 버튼, 방향별 단축키와 탐색바 툴�
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+// The built viewer loads the shared WorkspaceGuide stylesheet after viewer.css.
+import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/viewer.css')}`)};
 import ViewerApp from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/ViewerApp.jsx')}`)};
 import ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/styles/global.css')}`)};
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -122,6 +124,10 @@ async function checkShortcutGuide(label) {
     button('.viewer-toolbar', '사용법').click();
     await until(() => document.querySelector('.viewer-help-shortcuts kbd'), label + ': shortcut list missing');
     const guide = document.querySelector('.viewer-help-shortcuts');
+    const body = guide.closest('.viewer-help-content');
+    const style = getComputedStyle(body);
+    const available = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    check(Math.abs(guide.querySelector('section').getBoundingClientRect().width - available) < 1, label + ': shortcut list leaves a blank column');
     const keys = [...guide.querySelectorAll('kbd')];
     const rows = [...guide.querySelectorAll('dl > div')];
     check(keys[0].textContent === 'Tab' && keys.at(-1).textContent === 'Esc', label + ': shortcut labels changed');
@@ -131,11 +137,86 @@ async function checkShortcutGuide(label) {
     const tabs = document.querySelectorAll('.viewer-help-tabs button');
     tabs[1].click();
     await until(() => document.querySelector('.viewer-help-toolbar-icon'), label + ': missing toolbar help');
+    const icons = [...document.querySelectorAll('.viewer-help-toolbar-icon .viewer-help-icon-image')];
+    check(icons.length > 0 && icons.every(icon => {
+        const css = getComputedStyle(icon);
+        const tile = getComputedStyle(icon.parentElement);
+        return css.maskImage !== 'none' && css.filter === 'none' && css.backgroundColor === tile.color && tile.color !== tile.backgroundColor;
+    }), label + ': help SVGs must follow the toolbar help text color');
+    for (const tab of [...tabs].slice(2)) {
+        tab.click();
+        await until(() => tab.getAttribute('aria-selected') === 'true', label + ': could not open ' + tab.textContent);
+        const rows = [...body.querySelectorAll('.viewer-help-row')];
+        check(rows.length > 0 && rows.every(row => {
+            const tile = row.querySelector('.viewer-help-toolbar-icon');
+            const glyph = tile?.querySelector('svg path, .viewer-icon-mask');
+            if (!glyph || !glyph.getBoundingClientRect().width) return false;
+            const css = getComputedStyle(glyph);
+            const background = getComputedStyle(tile);
+            const ink = glyph.matches('path') ? css.fill : css.maskImage !== 'none' && css.backgroundColor;
+            return ink === background.color && ink !== background.backgroundColor;
+        }), label + ': blank or low-contrast help icon in ' + tab.textContent);
+    }
     tabs[0].click();
     await until(() => document.querySelector('.viewer-help-shortcuts kbd'), label + ': shortcut list did not return');
     key('Escape');
     await until(() => !document.querySelector('.viewer-help-modal'), label + ': shortcut dialog did not close');
 }
+window.checkLongNavigation = async () => {
+    const original = window.viewerAPI.listComicPages;
+    window.viewerAPI.listComicPages = async () => ({
+        pages: Array.from({ length: 2000 }, (_, index) => ({ ...pages[index % pages.length], name: index + '.png' })),
+    });
+    localStorage.clear();
+    localStorage.setItem('bookmanager-viewer-prefs:comic', JSON.stringify({
+        flowMode: 'spread', spreadCoverFirst: true, slideNavOpen: false, readerSettings: { pageEffect: 'none' },
+    }));
+    loadSession = null;
+    root.render(<ViewerApp key="long-navigation" />);
+    await until(() => loadSession, 'Long book did not subscribe to sessions');
+    await loadSession({ id: 'long', type: 'comic', filePath: '/fixture/long.cbz', fileName: 'Long book', preview: true });
+    await until(() => document.querySelector('.viewer-app:not(.is-initial-render-loading) .viewer-slide-toggle'), 'Long book did not load');
+    refreshAppearance({ language: 'ko', motion_preference: 'full', app_color_mode: 'light' });
+    const toggle = document.querySelector('.viewer-slide-toggle');
+    const strip = document.querySelector('.viewer-slide-strip');
+    const buttons = () => [...strip.querySelectorAll('.viewer-slide-thumb')];
+    const active = () => strip.querySelector('[aria-current="page"]');
+    const centered = () => {
+        if (active()?.lastElementChild.textContent !== '1000–1001') return false;
+        const page = active().getBoundingClientRect();
+        const bounds = strip.getBoundingClientRect();
+        return Math.abs(page.x + page.width / 2 - bounds.x - bounds.width / 2) < 1;
+    };
+    toggle.click();
+    await until(() => active()?.lastElementChild.textContent === '1', 'Missing single front cover');
+    const width = strip.scrollWidth;
+    check(width > 100000 && buttons().length < 32, 'Large strip did not limit mounted thumbnails');
+    strip.scrollLeft = width / 2;
+    const middle = () => buttons().find(node => node.lastElementChild.textContent === '1000–1001');
+    await until(middle, 'Missing spread at the midpoint');
+    middle().click();
+    await until(centered, 'Active spread not centered after thumbnail click');
+    button('.viewer-toolbar', '읽기방향').click();
+    await until(() => strip.dir === 'rtl' && strip.scrollLeft < 0 && centered(), 'RTL switch lost the current spread');
+    strip.style.maxWidth = '560px';
+    await settle();
+    check(centered(), 'Narrowing the strip hid the active spread');
+    strip.scrollLeft = -width;
+    await until(() => buttons().at(-1)?.lastElementChild.textContent === '2000', 'Last RTL page is unreachable');
+    strip.style.removeProperty('max-width');
+    await settle();
+    check(buttons().at(-1)?.lastElementChild.textContent === '2000', 'Resize reset a manual scroll');
+    check(buttons().length < 32 && strip.scrollWidth === width, 'Scrolling changed strip width or mounted too many thumbnails');
+    toggle.click();
+    await frame();
+    check(strip.parentElement.inert, 'Closing strip remained interactive');
+    toggle.click();
+    await until(centered, 'Rapid reopening lost the current page');
+    await settle();
+    toggle.click();
+    await until(() => buttons().length === 0, 'Closed strip retained thumbnail buttons');
+    window.viewerAPI.listComicPages = original;
+};
 window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = 'reading-natural', flowMode = 'single', coverFirst = false }) => {
     const label = [type, direction, arrowMode, flowMode, coverFirst, innerWidth].join('/');
     localStorage.clear();
@@ -179,6 +260,8 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
     check(previous.dataset.tooltip.includes(expectedArrow + ' / ↑ / PageUp'), label + ': incorrect previous-page shortcut');
     if (innerWidth > 1320) await checkTooltip(last(toolbar), 'bottom');
     const strip = document.querySelector('.viewer-slide-strip');
+    const nav = strip.closest('.viewer-slide-nav');
+    const navHeight = nav.offsetHeight;
     check(getComputedStyle(strip).webkitMaskImage.includes('linear-gradient'), label + ': thumbnail edges are not faded');
     const stripBounds = strip.getBoundingClientRect();
     for (const control of left) {
@@ -219,6 +302,7 @@ window.runNavigation = async ({ type = 'comic', direction = 'ltr', arrowMode = '
     document.querySelector('.viewer-slide-toggle').click();
     await settle();
     const controls = document.querySelector(slide);
+    check(nav.offsetHeight === navHeight && navHeight > 0, label + ': closing the strip changed layout height');
     check(controls.inert && controls.getAttribute('aria-hidden') === 'true', label + ': closed navigation must not receive focus');
     last(slide).focus();
     check(document.activeElement !== last(slide), label + ': hidden navigation received focus');
@@ -288,6 +372,7 @@ app.whenReady().then(async () => {
         const image = await window.webContents.capturePage();
         require('fs').writeFileSync(process.env.BOOKMANAGER_NAVIGATION_SCREENSHOT + '.wide.png', image.toPNG());
     }
+    await window.webContents.executeJavaScript('window.checkLongNavigation()');
     window.setSize(640, 760);
     results.push(await window.webContents.executeJavaScript('window.runNavigation({ direction: "rtl" })'));
     console.log('NAVIGATION_RESULT=' + JSON.stringify(results));

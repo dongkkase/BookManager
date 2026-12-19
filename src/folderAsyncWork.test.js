@@ -436,4 +436,12 @@ test('folders with only a front cover request rear covers once while completed s
     h.queue.enqueue([incomplete, complete]);
     await tick();
     assert.equal(h.jobs.length, 1);
+    const retained = { ...complete, folderPreviewPending: true };
+    h.queue.enqueue([retained]);
+    await tick();
+    assert.equal(h.jobs[1].file.path, 'complete');
+    h.jobs[1].finish();
+    h.queue.enqueue([retained]);
+    await tick();
+    assert.equal(h.jobs.length, 2, 'Only one recheck per list revision');
 });

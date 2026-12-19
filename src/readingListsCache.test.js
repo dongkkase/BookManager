@@ -195,6 +195,38 @@ for (const event of ['lists', 'scan', 'focus', 'bookmanager:metadata-saved', 'ti
     });
 }
 
+test('favorite folders retain only artwork until their current preview arrives', async () => {
+    const folder = { path: '/books/series', isDirectory: true, name: 'Old', cover: '' };
+    const app = await fixture({ listId: 'favorites', localFiles: [folder] });
+    try {
+        const preview = { ...folder, cover: 'front', folder_covers: [{ cover: 'back' }], mtime: 1 };
+        const previousUpdate = app.result().updateFilePreview;
+        previousUpdate(preview);
+        await app.settle();
+        app.update({ localFiles: [{ ...folder, name: 'New', mtime: 2 }] });
+        await app.settle();
+        previousUpdate({ ...preview, cover: 'obsolete' });
+        await app.settle();
+        const [retained] = app.result().files;
+        assert.equal(retained.name, 'New');
+        assert.equal(retained.mtime, 2);
+        assert.equal(retained.cover, 'front');
+        assert.deepEqual(retained.folder_covers, preview.folder_covers);
+        assert.equal(retained.folderPreviewPending, true);
+        app.result().updateFilePreview({ ...retained, cover: '', folder_covers: [], cover_file_path: '' });
+        await app.settle();
+        assert.equal(app.result().files[0].cover, '');
+        assert.equal(app.result().files[0].folderPreviewPending, false);
+        for (const change of [{ exists: false }, { isDirectory: false }, { cover: 'new' }, { path: '/other' }]) {
+            app.update({ localFiles: [preview] });
+            await app.settle();
+            app.update({ localFiles: [{ ...folder, ...change }] });
+            await app.settle();
+            assert.equal(app.result().files[0].cover, change.cover || '');
+        }
+    } finally { app.close(); }
+});
+
 test('manual list snapshots are bounded and hidden immediately when the library scope changes', async () => {
     const app = await fixture({ listId: 'collection-0' });
     try {

@@ -345,6 +345,16 @@ window.checkTallComicBoundary = async () => {
     await settle();
     return { approaching, crossed: bounded('giant-boundary-crossed') };
 };
+async function scrollToThumbnail(index) {
+    const strip = document.querySelector('.viewer-slide-strip');
+    const style = getComputedStyle(strip);
+    const stride = parseFloat(style.getPropertyValue('--viewer-slide-thumb-width')) + parseFloat(style.columnGap);
+    strip.scrollLeft = index * stride - strip.clientWidth / 2;
+    const find = () => [...strip.querySelectorAll('.viewer-slide-thumb.is-comic')].find(node => node.getAttribute('aria-label') === (index + 1) + ' 페이지로 이동');
+    await until(find, 'Missing thumbnail after scrolling to page ' + (index + 1));
+    check(strip.querySelectorAll('.viewer-slide-thumb').length <= Math.ceil(strip.clientWidth / stride) + 10, 'Offscreen thumbnail buttons were mounted');
+    return find();
+}
 window.checkComicResourceThumbnails = async () => {
     document.querySelector('.viewer-slide-toggle').click();
     await until(() => [...document.querySelectorAll('.viewer-slide-thumb.is-comic')].some(thumbnailReady), 'Visible thumbnails did not load');
@@ -354,16 +364,14 @@ window.checkComicResourceThumbnails = async () => {
     }
     const opened = bounded('thumbnails-open');
     const targetIndex = Math.floor(pageCount * 0.875);
-    const target = [...document.querySelectorAll('.viewer-slide-thumb.is-comic')].find(node => node.getAttribute('aria-label') === (targetIndex + 1) + ' 페이지로 이동');
-    check(target, 'Distant page disappeared from thumbnail navigation');
-    target.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const target = await scrollToThumbnail(targetIndex);
     await until(() => thumbnailReady(target), 'Distant thumbnail did not load');
     target.click();
     await until(() => centerPage()?.index === targetIndex, 'Thumbnail navigation lost its page target');
     await settle();
     bounded('thumbnails-jump');
     document.querySelector('.viewer-slide-toggle').click();
-    await until(() => document.querySelectorAll('.viewer-slide-thumb.is-comic img, .viewer-slide-thumb.is-comic canvas').length === 0, 'Closing thumbnails did not release their images');
+    await until(() => !document.querySelector('.viewer-slide-thumb.is-comic'), 'Closing thumbnails did not release their buttons and images');
     return opened;
 };
 window.checkComicResourceResume = async () => {
@@ -372,9 +380,7 @@ window.checkComicResourceResume = async () => {
         window.comicDebugTarget = index;
         document.querySelector('.viewer-slide-toggle').click();
         await until(() => document.querySelectorAll('.viewer-slide-thumb.is-comic').length > 0, 'Resume page navigation did not open');
-        const target = [...document.querySelectorAll('.viewer-slide-thumb.is-comic')].find(node => node.getAttribute('aria-label') === (index + 1) + ' 페이지로 이동');
-        check(target, 'Resume thumbnail target is missing');
-        target.scrollIntoView({ inline: 'center', block: 'nearest' });
+        const target = await scrollToThumbnail(index);
         target.click();
         await until(() => centerPage()?.index === index, () => 'Thumbnail jump did not reach the resume page: ' + JSON.stringify(window.comicResourceDebugSnapshot()));
         document.querySelector('.viewer-slide-toggle').click();

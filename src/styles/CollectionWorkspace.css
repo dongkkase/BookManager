@@ -1006,25 +1006,10 @@
     [data-app-mode] .browse-batch-actions .btn { min-height: 32px; }
 }
 
-[data-app-mode] .folder-item-cover-card {
-    --folder-stack-inset: clamp(5px, calc(var(--folder-stack-width) * .1), 18px);
-    --folder-stack-bottom: var(--folder-stack-inset);
-}
 [data-app-mode] .folder-item-cover-card > .folder-cover-layer:has(> img[hidden]) { display: none; }
-[data-app-mode] .folder-item-cover-card > .folder-cover-layer.is-back {
-    inset: 0 0 var(--folder-stack-inset) var(--folder-stack-inset);
-    opacity: .86;
-    filter: none;
-    transform: none;
-}
-[data-app-mode] .folder-item-cover-card > .folder-cover-layer.is-middle {
-    inset: calc(var(--folder-stack-inset) / 2);
-    transform: none;
-}
 [data-app-mode] .folder-item-cover-card:has(.folder-cover-layer > img:not([hidden])) > :is(.thumb-image, .tile-image) {
     position: absolute;
-    left: 0;
-    top: var(--folder-stack-inset);
+    inset: 0 auto auto 0;
     z-index: 2;
 }
 [data-app-mode] .folder-item-cover-card:not(:has(.folder-cover-layer > img:not([hidden]))) > :is(.thumb-image, .tile-image) {
@@ -1121,9 +1106,8 @@
 [data-app-mode] .table-cover-stack:has(.folder-cover-layer > img:not([hidden])) > .table-cover-image {
     position: absolute;
     z-index: 2;
-    left: 0;
-    bottom: 0;
-    height: calc(100% - var(--folder-stack-inset));
+    inset: 0 auto auto 0;
+    height: calc(100% - var(--folder-stack-bottom));
     width: calc(100% - var(--folder-stack-inset));
 }
 

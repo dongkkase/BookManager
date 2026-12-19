@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { buildComicSlideThumbGroups } from './viewerComicSlideThumbs.js';
+import { buildComicSlideThumbGroups, slideThumbLayout } from './viewerComicSlideThumbs.js';
 
 const viewerSource = fs.readFileSync(new URL('./ViewerApp.jsx', import.meta.url), 'utf8');
 const viewerCss = fs.readFileSync(new URL('./styles/viewer.css', import.meta.url), 'utf8');
@@ -92,12 +92,21 @@ test('합쳐진 썸네일의 클릭 대상은 RTL에서도 해당 펼침면의 �
     assert.equal(pairedGroup.groupStartIndex, 1);
 });
 
+test('단독 표지와 가로장이 섞인 만화에서 보이는 구간만 만들어도 전체 순서와 펼침면 시작 쪽이 같다', () => {
+    const pages = comicPages(2000);
+    const step = index => index % 7 === 0 ? 1 : 2;
+    const layout = slideThumbLayout(pages.length, true, step);
+    const options = { pages, readingDirection: 'rtl', layout };
+    assert.equal(layout.pageAt(layout.count), pages.length);
+    assert.deepEqual(buildComicSlideThumbGroups({ ...options, first: 400, end: 404 }).map(group => group.pageIndexes),
+        [[700], [702, 701], [704, 703], [706, 705]]);
+    const tail = buildComicSlideThumbGroups({ ...options, first: layout.count - 2, end: layout.count + 5 });
+    assert.equal(tail.length, 2);
+    assert.ok(tail.at(-1).pageIndexes.includes(pages.length - 1));
+});
+
 test('만화 슬라이드 탐색기는 그룹을 렌더링하고 클릭 시 펼침면 시작 페이지로 이동한다', () => {
-    assert.match(
-        viewerSource,
-        /const comicSlideThumbGroups = buildComicSlideThumbGroups\(\{\s*pages,\s*spread: flowMode === 'spread',\s*readingDirection,\s*getStepSizeForIndex,\s*\}\);/,
-    );
-    assert.match(viewerSource, /return comicSlideThumbGroups\.map\(group => \{/);
+    assert.match(viewerSource, /<SlideThumbWindow\b[^>]*comic=\{session.type === 'comic'\}[^>]*getStepSizeForIndex=\{mixedSpreads \? getStepSizeForIndex : undefined\}/);
     assert.match(viewerSource, /const items = group\.pageIndexes\.map\(\(index, itemIndex\) => \{/);
     assert.match(viewerSource, /active=\{group\.pageIndexes\.includes\(pageIndex\)\}/);
     assert.match(
@@ -112,7 +121,7 @@ test('두 장 썸네일은 넓어진 한 버튼 안에서 두 페이지가 같�
     assert.match(viewerSource, /\{items\.map\(item => \(\s*<span[\s\S]*?className="viewer-slide-thumb-comic-page"/);
     assert.match(
         viewerCss,
-        /\.viewer-slide-thumb\.is-comic\.is-spread \{\s*width:\s*110px;/,
+        /\.viewer-slide-thumb\.is-spread \{\s*width:\s*var\(--viewer-slide-spread-width\);/,
     );
     assert.match(
         viewerCss,

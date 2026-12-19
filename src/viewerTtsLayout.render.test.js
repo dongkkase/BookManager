@@ -45,12 +45,19 @@ const chapter = {
     },
 };
 let loadSession;
+const previews = new Map();
 window.viewerAPI = {
     getCurrentSession: async () => null,
     onLoadSession: callback => { loadSession = callback; return () => {}; },
     getConfig: async () => ({ language: 'ko', motion_preference: 'reduced' }),
     getText: async () => ({ text: paragraphs.join('\\n\\n') }),
     getEpubText: async () => ({ chapters: [chapter], toc: [], fonts: [] }),
+    getSupertonicModelStatus: async () => ({ installed: true }),
+    createSupertonicTts: request => new Promise(resolve => previews.set(request.requestId, { request, resolve })),
+    cancelTts: requestId => {
+        previews.get(requestId)?.resolve({ code: 'TTS_CANCELLED' });
+        previews.delete(requestId);
+    },
     listComicPages: async () => ({ pages: [] }),
     listBundledFonts: async () => [], listSystemFonts: async () => [],
 };
@@ -149,20 +156,51 @@ window.runTtsLayout = async ({ type, flowMode, epubStyle = 'optimized', motion =
     check(innerWidth < 980 || profiles.every(profile =>
         Math.abs(profile.getBoundingClientRect().top - profiles[0].getBoundingClientRect().top) <= 1),
         'Desktop reading profiles should be side by side');
-    const dialogue = profiles[1].querySelector('legend input');
+    const dialogue = profiles[1].querySelector('legend input[role="switch"]');
+    const thought = profiles[2].querySelector('legend input[role="switch"]');
+    check(dialogue && thought && body.scrollWidth <= body.clientWidth + 1, 'Missing role switches or clipped controls');
     const previous = dialogue.checked;
+    const thoughtEnabled = thought.checked;
     dialogue.click();
     await settle();
     check(dialogue.checked !== previous && profiles[1].disabled === previous, 'Independent dialogue toggle');
+    check(thought.checked === thoughtEnabled && !profiles[0].disabled, 'Dialogue changed another role');
     dialogue.click();
     await settle();
     check(dialogue.checked === previous, 'Role can be enabled again');
     profiles[0].querySelector('details summary').click();
     await settle();
     check(body.scrollHeight > body.clientHeight, 'Long settings must scroll inside the popover');
+    const footer = rect('.viewer-supertonic-footer');
+    body.scrollTop = body.scrollHeight;
+    await frame();
+    check(rect('.viewer-supertonic-footer').top === footer.top && rect('.viewer-supertonic-settings-body').bottom <= footer.top + 1,
+        'Scrolling must keep preview and reset available');
+    const mode = name => body.querySelector('.viewer-supertonic-effect-mode input[value="' + name + '"]');
+    for (const name of ['skip', 'original', 'shorten']) {
+        mode(name).click();
+        await frame();
+        check(mode(name).checked && Boolean(body.querySelector('.viewer-supertonic-effects-controls')) === (name === 'shorten'),
+            'Wrong scream controls for ' + name);
+    }
+    const rolePreview = profiles[1].querySelector('.viewer-supertonic-preview');
+    const samplePreview = document.querySelector('.viewer-supertonic-footer .viewer-supertonic-preview');
+    rolePreview.click();
+    await until(() => previews.size === 1 && rolePreview.classList.contains('is-playing'), 'Role preview did not start');
+    const [roleId] = previews.keys();
+    check(previews.get(roleId).request.reading.narration.speed === 1.05, 'Preview used the wrong role');
+    samplePreview.click();
+    await until(() => !previews.has(roleId) && previews.size === 1 && samplePreview.classList.contains('is-playing'),
+        'Full sample did not replace role preview');
+    check(!rolePreview.classList.contains('is-playing'), 'Previous role still appears to be playing');
+    samplePreview.click();
+    await until(() => !previews.size && !samplePreview.classList.contains('is-playing'), 'Preview stop did not cancel speech');
     checkReaderUnchanged();
-    document.querySelector('.viewer-tts-settings-toggle').click();
+    if (type === 'text') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    else document.querySelector('.viewer-supertonic-header button').click();
     await settle();
+    check(!document.querySelector('.viewer-supertonic-settings') && document.activeElement.matches('.viewer-tts-settings-toggle'),
+        'Closing reading settings must return focus to the TTS toolbar');
     expectedReader = null;
     document.querySelector('.viewer-toolbar-toggle').click();
     await settle();

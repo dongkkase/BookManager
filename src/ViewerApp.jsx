@@ -1,6 +1,7 @@
 import { epubTtsText, sliceEpubTtsEdits } from '../electron/epubTts.js';
 import { selectionEpubTtsText } from './viewerEpubTts.js';
 import React, { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import ViewerPageCurlBook, { PAGE_CURL_SNAPSHOT_TIMEOUT } from './ViewerPageCurlBook';
 import ViewerComicScroll from './ViewerComicScroll';
 import { useComicPageRequest } from './useComicPageRequest';
@@ -25,7 +26,7 @@ import { CoverArtwork } from './components/CoverArtwork';
 import { AudiobookViewer } from './components/viewer/AudiobookViewer';
 import { ViewerScrollOptions, ViewerScrollPopover } from './components/viewer/ViewerScrollControls';
 import EpubOriginalDocument, { canMeasureEpubTextTogether, EpubTextMeasurementFrame } from './components/viewer/EpubOriginalDocument';
-import EpubSlideThumbWindow from './components/viewer/EpubSlideThumbWindow';
+import SlideThumbWindow from './components/viewer/SlideThumbWindow';
 import EpubInlineMedia from './components/viewer/EpubInlineMedia';
 import { EpubAudioControls } from './components/viewer/EpubAudioControls';
 import { mapEpubAudioTracks } from './epubAudioContext';
@@ -53,7 +54,6 @@ import ViewerComicPngThumbnail from './ViewerComicPngThumbnail';
 import ViewerComicTiledPage from './ViewerComicTiledPage';
 import useComicPngPage from './useComicPngPage';
 import { normalizeViewerArrowKeyMode, viewerArrowKeyPageDelta } from './viewerArrowKeyPolicy';
-import { buildComicSlideThumbGroups, buildSlideThumbGroups } from './viewerComicSlideThumbs';
 import {
   buildFlipBookPageModel,
   buildFlipBookStructureKey,
@@ -374,7 +374,6 @@ const READER_PAGE_FIT_SCALE_STEP = 0.88;
 const READER_PAGE_FIT_SCALE_RECOVERY_STEP = 1.08;
 const READER_RENDER_OVERFLOW_TOLERANCE = 3;
 const READER_RENDER_UNDERFILL_THRESHOLD = 0.82;
-const READER_SLIDE_WINDOW_RADIUS = 80;
 const SWIPE_MIN_DISTANCE = 64;
 const SWIPE_AXIS_LOCK_RATIO = 1.35;
 const SWIPE_MAX_DURATION = 900;
@@ -3184,6 +3183,11 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
   const [open, setOpen] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
     const [readingSettingsOpen, setReadingSettingsOpen] = useState(false);
+    const readingSettingsButtonRef = useRef(null);
+    const closeReadingSettings = useCallback(() => {
+        setReadingSettingsOpen(false);
+        readingSettingsButtonRef.current?.focus({ preventScroll: true });
+    }, []);
     const ttsTransition = useViewerTtsTransition(open);
     useEffect(() => {
         if (closeMenu) setOpen(false);
@@ -3193,7 +3197,8 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
         return () => onMenuOpenChange?.(false);
     }, [onMenuOpenChange, open]);
   const [pendingPlayAfterPageMove, setPendingPlayAfterPageMove] = useState(false);
-  const [previewingVoiceValue, setPreviewingVoiceValue] = useState('');
+    const [voicePreview, setVoicePreview] = useState(null);
+    const previewingVoiceValue = voicePreview?.voiceValue || '';
   const suppressEndRef = useRef(false);
   const previousSpeechTextRef = useRef('');
   const previousTtsPageRef = useRef(null);
@@ -3786,7 +3791,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
     detachedRemoteTtsToken += 1;
     stopDetachedRemoteTtsAudio();
     window.speechSynthesis?.cancel?.();
-    if (!options.skipState) setPreviewingVoiceValue('');
+    if (!options.skipState) setVoicePreview(null);
   }, []);
 
   const handleVoicePreview = useCallback(async (voiceValue, readingProfile = null) => {
@@ -3804,7 +3809,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
     stopVoicePreview();
     const previewRunId = voicePreviewRunRef.current + 1;
     voicePreviewRunRef.current = previewRunId;
-    setPreviewingVoiceValue(voiceValue);
+    setVoicePreview({ voiceValue, readingProfile });
     try {
       if (voiceValue.startsWith('system:')) {
         const synth = window.speechSynthesis;
@@ -3876,7 +3881,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
     } finally {
       if (voicePreviewRunRef.current === previewRunId) {
         voicePreviewCancelRef.current = null;
-        setPreviewingVoiceValue('');
+        setVoicePreview(null);
       }
     }
   }, [language, onToast, settings, stopCurrentTtsWithoutAutoAdvance, stopVoicePreview, voices]);
@@ -3970,7 +3975,8 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
   const handleTtsKeyDown = useCallback(event => {
     if (event.key === 'Escape') {
       stopKeyboardShortcutEvent(event);
-      setOpen(false);
+      if (readingSettingsOpen) closeReadingSettings();
+      else setOpen(false);
       return;
     }
     if (isPlainSpaceKeyEvent(event) && !event.target?.closest?.('.viewer-dropdown-menu, .viewer-tts-rate-popover, .viewer-supertonic-settings')) {
@@ -3979,7 +3985,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
       return;
     }
     event.stopPropagation?.();
-  }, [handlePlayPause]);
+  }, [closeReadingSettings, handlePlayPause, readingSettingsOpen]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -4178,6 +4184,7 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
                 <button
                     type="button"
                     className={`viewer-tts-action viewer-tts-settings-toggle ${readingSettingsOpen ? 'is-active' : ''}`}
+                    ref={readingSettingsButtonRef}
                     data-tooltip={viewerText('viewer.tts.supertonic_details.title', 'Supertonic 낭독 스타일')}
                     aria-label={viewerText('viewer.tts.supertonic_details.title', 'Supertonic 낭독 스타일')}
                     aria-haspopup="dialog"
@@ -4212,6 +4219,9 @@ function ViewerTtsControls({ text = '', prefetchPages = [], previousPages = [], 
                     voices={SUPERTONIC_TTS_VOICES}
                     baseVoice={settings.supertonicVoice}
                     text={viewerText}
+                    onClose={closeReadingSettings}
+                    previewing={voicePreview?.readingProfile}
+                    onStopPreview={stopVoicePreview}
                     onChange={supertonicReading => {
                         setPendingPlayAfterPageMove(false);
                         stopCurrentTtsWithoutAutoAdvance();
@@ -4388,31 +4398,31 @@ function ViewerHelpModal({ open, onClose }) {
     { icon: 'gear', title: viewerText('viewer.toolbar.settings_group', '설정'), description: viewerText('viewer.help.toolbar_settings', '뷰어 배경, 읽기, 표시 옵션을 조정합니다.') },
   ];
   const settingsRows = [
-        { title: viewerText('viewer.settings.arrow_key_mode', '좌/우 방향키'), description: viewerText('viewer.help.settings_arrow_key_mode', '만화책에서 좌우 방향키와 상단 이동 버튼의 방향을 선택합니다. 읽기 방향을 따르거나, 읽기 방향과 관계없이 왼쪽은 이전장·오른쪽은 다음장으로 고정할 수 있습니다.') },
-    { title: viewerText('viewer.settings.background', '배경'), description: viewerText('viewer.help.settings_background', '단색 배경 또는 페이지 색을 반영하는 몰입형 배경을 선택합니다.') },
-    { title: viewerText('viewer.settings.theme', '테마'), description: viewerText('viewer.help.settings_theme', '텍스트와 PDF 뷰어의 기본 배경과 글자 색을 선택합니다.') },
-    { title: viewerText('viewer.settings.font_scale', '글자 배율'), description: viewerText('viewer.help.settings_font_scale', 'EPUB/TXT 글자 크기를 제작자 스타일 비율을 유지한 채 조절합니다.') },
-    { title: viewerText('viewer.settings.line_height', '줄간격'), description: viewerText('viewer.help.settings_line_height', 'EPUB/TXT 본문의 줄 사이 간격을 조절합니다.') },
-    { title: viewerText('viewer.settings.letter_spacing', '글씨 간격'), description: viewerText('viewer.help.settings_letter_spacing', 'EPUB/TXT 본문의 글자 사이 간격을 조절합니다.') },
-    { title: viewerText('viewer.settings.padding_y', '상/하 여백'), description: viewerText('viewer.help.settings_padding_y', 'EPUB/TXT 페이지의 위아래 여백을 조절합니다.') },
-    { title: viewerText('viewer.settings.padding_x', '좌/우 여백'), description: viewerText('viewer.help.settings_padding_x', 'EPUB/TXT 페이지의 좌우 여백을 조절합니다.') },
-    { title: viewerText('viewer.settings.paragraph_spacing', '문단 간격'), description: viewerText('viewer.help.settings_paragraph_spacing', 'EPUB/TXT 문단 사이 간격을 조절합니다.') },
-    { title: viewerText('viewer.settings.text_align', '글 정렬'), description: viewerText('viewer.help.settings_text_align', '본문을 왼쪽, 양쪽, 오른쪽 맞춤으로 표시합니다.') },
-    { title: viewerText('viewer.settings.text_direction', '텍스트 방향'), description: viewerText('viewer.help.settings_text_direction', '텍스트를 수평 또는 수직 방향으로 표시합니다.') },
-    { title: viewerText('viewer.settings.hide_header', '머릿글 숨기기'), description: viewerText('viewer.help.settings_header', '페이지 상단 제목 표시 여부를 조절합니다.') },
-    { title: viewerText('viewer.settings.hide_footer', '바닥글 숨기기'), description: viewerText('viewer.help.settings_footer', '페이지 번호 표시 여부를 조절합니다.') },
-    { title: viewerText('viewer.settings.wrap', '줄바꿈'), description: viewerText('viewer.help.settings_wrap', '텍스트 줄바꿈 기준을 단어 또는 글자 단위로 선택합니다.') },
-    { title: viewerText('viewer.settings.page_effect', '넘김효과'), description: viewerText('viewer.help.settings_page_effect', '페이지 이동 시 효과없음, 슬라이드, 페이드, 책 넘김 효과를 선택합니다.') },
+        { icon: 'arrowRightArrowLeft', title: viewerText('viewer.settings.arrow_key_mode', '좌/우 방향키'), description: viewerText('viewer.help.settings_arrow_key_mode', '만화책에서 좌우 방향키와 상단 이동 버튼의 방향을 선택합니다. 읽기 방향을 따르거나, 읽기 방향과 관계없이 왼쪽은 이전장·오른쪽은 다음장으로 고정할 수 있습니다.') },
+    { icon: 'image', title: viewerText('viewer.settings.background', '배경'), description: viewerText('viewer.help.settings_background', '단색 배경 또는 페이지 색을 반영하는 몰입형 배경을 선택합니다.') },
+    { icon: 'palette', title: viewerText('viewer.settings.theme', '테마'), description: viewerText('viewer.help.settings_theme', '텍스트와 PDF 뷰어의 기본 배경과 글자 색을 선택합니다.') },
+    { icon: 'textHeight', title: viewerText('viewer.settings.font_scale', '글자 배율'), description: viewerText('viewer.help.settings_font_scale', 'EPUB/TXT 글자 크기를 제작자 스타일 비율을 유지한 채 조절합니다.') },
+    { icon: 'arrowsUpDown', title: viewerText('viewer.settings.line_height', '줄간격'), description: viewerText('viewer.help.settings_line_height', 'EPUB/TXT 본문의 줄 사이 간격을 조절합니다.') },
+    { icon: 'textWidth', title: viewerText('viewer.settings.letter_spacing', '글씨 간격'), description: viewerText('viewer.help.settings_letter_spacing', 'EPUB/TXT 본문의 글자 사이 간격을 조절합니다.') },
+    { iconSrc: fitWidthOrHeightIcon, rotate: 90, title: viewerText('viewer.settings.padding_y', '상/하 여백'), description: viewerText('viewer.help.settings_padding_y', 'EPUB/TXT 페이지의 위아래 여백을 조절합니다.') },
+    { iconSrc: fitWidthOrHeightIcon, title: viewerText('viewer.settings.padding_x', '좌/우 여백'), description: viewerText('viewer.help.settings_padding_x', 'EPUB/TXT 페이지의 좌우 여백을 조절합니다.') },
+    { icon: 'paragraph', title: viewerText('viewer.settings.paragraph_spacing', '문단 간격'), description: viewerText('viewer.help.settings_paragraph_spacing', 'EPUB/TXT 문단 사이 간격을 조절합니다.') },
+    { icon: 'alignJustify', title: viewerText('viewer.settings.text_align', '글 정렬'), description: viewerText('viewer.help.settings_text_align', '본문을 왼쪽, 양쪽, 오른쪽 맞춤으로 표시합니다.') },
+    { iconSrc: leftReadIcon, title: viewerText('viewer.settings.text_direction', '텍스트 방향'), description: viewerText('viewer.help.settings_text_direction', '텍스트를 수평 또는 수직 방향으로 표시합니다.') },
+    { icon: 'windowMaximize', title: viewerText('viewer.settings.hide_header', '머릿글 숨기기'), description: viewerText('viewer.help.settings_header', '페이지 상단 제목 표시 여부를 조절합니다.') },
+    { icon: 'windowMinimize', title: viewerText('viewer.settings.hide_footer', '바닥글 숨기기'), description: viewerText('viewer.help.settings_footer', '페이지 번호 표시 여부를 조절합니다.') },
+    { icon: 'turnDown', title: viewerText('viewer.settings.wrap', '줄바꿈'), description: viewerText('viewer.help.settings_wrap', '텍스트 줄바꿈 기준을 단어 또는 글자 단위로 선택합니다.') },
+    { icon: 'bookOpen', title: viewerText('viewer.settings.page_effect', '넘김효과'), description: viewerText('viewer.help.settings_page_effect', '페이지 이동 시 효과없음, 슬라이드, 페이드, 책 넘김 효과를 선택합니다.') },
   ];
   const navigationRows = [
-    { title: viewerText('viewer.navigation.toc', '목차'), description: viewerText('viewer.help.navigation_toc', '파일에 포함된 목차를 표시하고 항목을 클릭하면 해당 위치로 이동합니다.') },
-    { title: viewerText('viewer.navigation.search_placeholder', '책에서 찾기'), description: viewerText('viewer.help.navigation_search', '검색어를 입력하고 Enter를 누르면 정확히 일치하는 문자열을 찾습니다.') },
-    { title: viewerText('viewer.navigation.search_results', '검색결과'), description: viewerText('viewer.help.navigation_results', '검색 결과는 앞뒤 문맥과 함께 표시되며 클릭하면 해당 페이지로 이동합니다.') },
-    { title: viewerText('viewer.navigation.highlights', '하이라이트'), description: viewerText('viewer.help.navigation_highlights', '본문에서 추가한 하이라이트를 확인하고 이동하거나 삭제합니다.') },
+    { icon: 'list', title: viewerText('viewer.navigation.toc', '목차'), description: viewerText('viewer.help.navigation_toc', '파일에 포함된 목차를 표시하고 항목을 클릭하면 해당 위치로 이동합니다.') },
+    { icon: 'search', title: viewerText('viewer.navigation.search_placeholder', '책에서 찾기'), description: viewerText('viewer.help.navigation_search', '검색어를 입력하고 Enter를 누르면 정확히 일치하는 문자열을 찾습니다.') },
+    { iconSrc: listSearchIcon, title: viewerText('viewer.navigation.search_results', '검색결과'), description: viewerText('viewer.help.navigation_results', '검색 결과는 앞뒤 문맥과 함께 표시되며 클릭하면 해당 페이지로 이동합니다.') },
+    { icon: 'highlighter', title: viewerText('viewer.navigation.highlights', '하이라이트'), description: viewerText('viewer.help.navigation_highlights', '본문에서 추가한 하이라이트를 확인하고 이동하거나 삭제합니다.') },
   ];
   const contextRows = [
-    { title: viewerText('viewer.help.context_open_title', '컨텍스트 메뉴 열기'), description: viewerText('viewer.help.context_open', '텍스트를 드래그하면 선택이 끝난 지점에 플로팅 툴바가 나옵니다. 만화책 두장보기에서는 페이지를 우클릭하면 컨텍스트 메뉴가 나옵니다.') },
-    { title: viewerText('viewer.context.comic_single_page', '이 페이지를 단독장으로 분리'), description: viewerText('viewer.help.context_comic_single_page', '만화책 두장보기에서 순서가 어긋난 페이지를 단독 페이지로 분리해 이후 펼침 흐름을 다시 맞춥니다.') },
+    { icon: 'computerMouse', title: viewerText('viewer.help.context_open_title', '컨텍스트 메뉴 열기'), description: viewerText('viewer.help.context_open', '텍스트를 드래그하면 선택이 끝난 지점에 플로팅 툴바가 나옵니다. 만화책 두장보기에서는 페이지를 우클릭하면 컨텍스트 메뉴가 나옵니다.') },
+    { iconSrc: readModeOnePageIcon, title: viewerText('viewer.context.comic_single_page', '이 페이지를 단독장으로 분리'), description: viewerText('viewer.help.context_comic_single_page', '만화책 두장보기에서 순서가 어긋난 페이지를 단독 페이지로 분리해 이후 펼침 흐름을 다시 맞춥니다.') },
   ];
   const tabs = [
     { id: 'shortcuts', label: viewerText('viewer.help.tab_shortcuts', '단축키') },
@@ -4425,12 +4435,13 @@ function ViewerHelpModal({ open, onClose }) {
     if (item.icon) return <FaIcon name={item.icon} />;
     if (item.iconSrc) {
       return (
-        <img
-          className="viewer-help-icon-image"
-          src={item.iconSrc}
-          alt=""
-          aria-hidden="true"
-          style={item.rotate ? { transform: `rotate(${item.rotate}deg)` } : undefined}
+        <span
+            className="viewer-help-icon-image viewer-icon-mask"
+            aria-hidden="true"
+            style={{
+                maskImage: `url("${item.iconSrc}")`,
+                transform: item.rotate ? `rotate(${item.rotate}deg)` : undefined,
+            }}
         />
       );
     }
@@ -4926,17 +4937,10 @@ function PdfThumbnailCanvas({ pdfDocument, pageNumber }) {
 }
 
 function PdfSlideThumb({ pdfDocument, items = [], pageLabel, ariaPageLabel, active, onClick }) {
-  const itemRef = useRef(null);
   const isSpread = items.length > 1;
-
-  useEffect(() => {
-    if (!active) return;
-    itemRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [active]);
 
   return (
     <button
-      ref={itemRef}
       type="button"
       className={viewerClassName(
         'viewer-slide-thumb',
@@ -5044,7 +5048,7 @@ function ComicOriginalThumbnailImage({ item }) {
     </>;
 }
 
-function ComicSlideThumb({ items = [], pageLabel, ariaPageLabel, active, navigationDirection = 'ltr', onClick }) {
+function ComicSlideThumb({ items = [], pageLabel, ariaPageLabel, active, onClick }) {
   const itemRef = useRef(null);
   const [visible, setVisible] = useState(active);
 
@@ -5052,11 +5056,6 @@ function ComicSlideThumb({ items = [], pageLabel, ariaPageLabel, active, navigat
 
   const isSpread = items.length > 1;
   const ready = items.length > 0 && items.every(item => Boolean(item.src));
-
-  useEffect(() => {
-    if (!active) return;
-    itemRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [active, navigationDirection]);
 
   return (
     <button
@@ -5092,18 +5091,11 @@ function ComicSlideThumb({ items = [], pageLabel, ariaPageLabel, active, navigat
   );
 }
 
-function ReaderSlideThumb({ items = [], pageLabel, ariaPageLabel, active, onClick, centerOnActive = true }) {
-  const itemRef = useRef(null);
+function ReaderSlideThumb({ items = [], pageLabel, ariaPageLabel, active, onClick }) {
   const isSpread = items.length > 1;
-
-  useEffect(() => {
-    if (!active || !centerOnActive) return;
-    itemRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
-  }, [active, centerOnActive]);
 
   return (
     <button
-      ref={itemRef}
       type="button"
       className={viewerClassName(
         'viewer-slide-thumb',
@@ -10659,16 +10651,11 @@ function ViewerApp() {
     restoreViewerFocus();
   }, [restoreViewerFocus]);
   const renderSlideThumbs = () => {
-    if (readingOpeningPages) return null;
-    if (!slideNavAvailable) return null;
-    if (session?.type === 'pdf') {
-      const pdfSlideThumbGroups = buildSlideThumbGroups({
-        items: Array.from({ length: pdfPageCount }, (_, index) => index),
-        spread: flowMode === 'spread',
-        getStepSizeForIndex,
-      });
-      return pdfSlideThumbGroups.map(group => {
-        const pageLabel = slideThumbPageLabel(group.pageIndexes);
+    if (readingOpeningPages || !slideNavAvailable) return null;
+    const mixedSpreads = flowMode === 'spread' && (session.type === 'comic' || (session.type === 'pdf' && selectedFlowMode === 'auto'));
+    const renderGroup = group => {
+      const pageLabel = slideThumbPageLabel(group.pageIndexes);
+      if (session.type === 'pdf') {
         const items = group.pageIndexes.map(index => ({
           pageIndex: index,
           pageNumber: index + 1,
@@ -10684,17 +10671,8 @@ function ViewerApp() {
             onClick={runToolbarAction(() => goSlideNavPage(group.groupStartIndex))}
           />
         );
-      });
-    }
-    if (session?.type === 'comic') {
-      const comicSlideThumbGroups = buildComicSlideThumbGroups({
-        pages,
-        spread: flowMode === 'spread',
-        readingDirection,
-        getStepSizeForIndex,
-      });
-      return comicSlideThumbGroups.map(group => {
-        const pageLabel = slideThumbPageLabel(group.pageIndexes);
+      }
+      if (session.type === 'comic') {
         const items = group.pageIndexes.map((index, itemIndex) => {
           const page = group.pages[itemIndex];
           const fallbackSrc = pageData[page.name];
@@ -10718,16 +10696,11 @@ function ViewerApp() {
             pageLabel={pageLabel}
             ariaPageLabel={pageLabel}
             active={group.pageIndexes.includes(pageIndex)}
-            navigationDirection={slideNavDirection}
             onClick={runToolbarAction(() => goSlideNavPage(group.groupStartIndex))}
           />
         );
-      });
-    }
-    if (session?.type === 'epub' || session?.type === 'text') {
-      const readerItems = session.type === 'epub' ? epubPages : textReaderItems;
-      const renderGroup = group => {
-        const pageLabel = slideThumbPageLabel(group.pageIndexes);
+      }
+      if (session.type === 'epub' || session.type === 'text') {
         const items = group.pageIndexes.map((index, itemIndex) => ({
           item: group.items[itemIndex],
           pageIndex: index,
@@ -10740,24 +10713,25 @@ function ViewerApp() {
             pageLabel={pageLabel}
             ariaPageLabel={pageLabel}
             active={group.pageIndexes.includes(pageIndex)}
-            centerOnActive={session.type !== 'epub'}
             onClick={runToolbarAction(() => goSlideNavPage(group.groupStartIndex))}
           />
         );
-      };
-      if (session.type === 'epub') {
-          return <EpubSlideThumbWindow items={readerItems} spread={flowMode === 'spread'} pageIndex={pageIndex} renderGroup={renderGroup} />;
       }
-      const startIndex = Math.max(0, pageIndex - READER_SLIDE_WINDOW_RADIUS);
-      const endIndex = Math.min(readerItems.length, pageIndex + READER_SLIDE_WINDOW_RADIUS + 1);
-      const readerSlideThumbGroups = buildSlideThumbGroups({
-          items: readerItems,
-          spread: flowMode === 'spread',
-          getStepSizeForIndex,
-      }).filter(group => group.pageIndexes.some(index => index === 0 || index === readerItems.length - 1 || (index >= startIndex && index < endIndex)));
-      return readerSlideThumbGroups.map(renderGroup);
-    }
-    return null;
+      return null;
+    };
+    return (
+        <SlideThumbWindow
+            pageCount={pageCount}
+            items={flowItems}
+            comic={session.type === 'comic'}
+            spread={flowMode === 'spread'}
+            getStepSizeForIndex={mixedSpreads ? getStepSizeForIndex : undefined}
+            pageIndex={pageIndex}
+            direction={slideNavDirection}
+            renderGroup={renderGroup}
+            reducedMotion={reducedMotion}
+        />
+    );
   };
 
   if (session?.type === 'audio') {
@@ -11138,7 +11112,9 @@ function ViewerApp() {
                     aria-label={viewerText('viewer.navigation.page_nav', '페이지 네비게이션')}
                     onWheel={handleSlideNavWheel}
                 >
-                    {!initialRenderLoading && (!['epub', 'comic'].includes(session?.type) || slideNavOpen) && renderSlideThumbs()}
+                    <AnimatePresence key={session.id || session.filePath} initial={false}>
+                        {!initialRenderLoading && slideNavOpen && renderSlideThumbs()}
+                    </AnimatePresence>
                 </div>
                 <div className="viewer-slide-buttons" role="group" aria-label={viewerText('viewer.toolbar.page_navigation', '페이지 이동')}>
                     <ToolbarButton

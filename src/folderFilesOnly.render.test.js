@@ -47,6 +47,9 @@ function configureScenario(scenario) {
     folders = Array.from({ length: scenario === 'shrink' ? 1500 : 100 }, (_, index) => ({
         path: '/fixture/folder-' + index, full_path: '/fixture/folder-' + index,
         name: 'Folder ' + String(index).padStart(3, '0'), isDirectory: true, size: 0, mtime: 1, exists: true,
+        ...(scenario === 'size-sort' && index % 4 === 0 ? {
+            cover, folder_covers: [{ cover: cover.replace('36536c', '639ba0') }, { cover: cover.replace('36536c', 'ca8041') }],
+        } : {}),
     }));
     books = folders.slice(0, scenario === 'shrink' ? 200 : 100).flatMap((folder, index) =>
         Array.from({ length: scenario === 'shrink' ? 2 : 48 }, (_, part) => ({
@@ -99,7 +102,21 @@ const scroller = () => view()?.querySelector('.file-table-container, .tile-grid,
 const idle = () => view()?.getAttribute('aria-busy') === 'false';
 const snapshot = () => ({ scans, previews, commits, mutations });
 let mountKey = 0;
+function checkFolderLayers(mode) {
+    const card = view().querySelector('.folder-item-cover-card:has(.is-back)');
+    check(card, mode + ': missing folder cover stack');
+    for (const [layer, degrees, scale] of [['middle', 1, 0.98], ['back', 2, 0.96]]) {
+        const css = getComputedStyle(card.querySelector('.folder-cover-layer.is-' + layer));
+        const matrix = new DOMMatrixReadOnly(css.transform);
+        check(Math.abs(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI - degrees) < 0.01, mode + ': incorrect rotation for ' + layer);
+        check(Math.abs(Math.hypot(matrix.a, matrix.b) - scale) < 0.001, mode + ': incorrect scale for ' + layer);
+        check(css.opacity === (layer === 'back' ? '0.75' : '1') && css.filter === (layer === 'back' ? 'blur(0.5px)' : 'none'), mode + ': incorrect depth for ' + layer);
+    }
+    const front = card.querySelector(':scope > :is(.thumb-image, .tile-image, .table-cover-image)');
+    check(front.offsetTop === 0 && front.offsetLeft === 0 && front.offsetWidth < card.offsetWidth, mode + ': incorrect front cover offset');
+}
 async function verify(mode, scenario) {
+    document.documentElement.dataset.appMode = mode === 'tile' ? 'light' : 'dark';
     configureScenario(scenario);
     root.render(<Profiler id="folder" onRender={() => { commits += 1; }}><FolderTab key={++mountKey}
         config={{ libraries: [], folder_sort_key: 'size', folder_last_path: '/fixture', folder_view_mode: mode, folder_item_scales: { table: 75, tile: 50, thumbnail: 50 } }}
@@ -110,6 +127,10 @@ async function verify(mode, scenario) {
     const fileTotals = scenario === 'shrink' ? '파일 400개 · 400.0 KB' : '파일 4,800개 · 4.7 MB';
     const folderTotals = (scenario === 'shrink' ? '폴더 1,500개' : '폴더 100개') + ' · ' + fileTotals;
     await until(() => status() === folderTotals, mode + ': folder totals missing before expanding children');
+    if (scenario === 'size-sort') {
+        await until(() => view().querySelector('.folder-item-cover-card .is-back > img')?.naturalWidth, mode + ': nested covers did not load');
+        checkFolderLayers(mode);
+    }
     await openFilter();
     check(button('folder_inc_sub_on').getAttribute('aria-checked') === 'false', mode + ': recursive filtering must start off');
     button('folder.toolbar.files_only').click();

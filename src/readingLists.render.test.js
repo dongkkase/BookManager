@@ -43,6 +43,7 @@ async function until(predicate, message) {
 const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();
 const book = { path: '/fixture/book.epub', full_path: '/fixture/book.epub', name: 'book.epub', title: 'Test book', ext: '.epub', size: 200, exists: true, readingListAddedAt: daysAgo(2) };
 const folder = { path: '/fixture/series', full_path: '/fixture/series', name: 'series', title: 'series', isDirectory: true, is_folder: true, size: 0, exists: true, readingListAddedAt: '2026-01-02' };
+const secondFolder = { ...folder, path: '/fixture/other', full_path: '/fixture/other', name: 'other', title: 'other' };
 const childBook = { ...book, path: '/fixture/series/child.epub', full_path: '/fixture/series/child.epub', name: 'child.epub' };
 const entries = new Map([book, folder, childBook].map(entry => [entry.path, entry]));
 const books = new Map([['want-to-read', []]]);
@@ -59,6 +60,8 @@ const previewRequests = [];
 const pendingPreviews = [];
 let folderCover = coverSource;
 let holdPreviews = false;
+let holdWishlist = false;
+let releaseWishlist;
 const recentFiles = [
     { ...book, lastReadAt: daysAgo(20), readingState: { status: 'reading', scrollPercent: 25 } },
     { ...childBook, title: 'A child', readingListAddedAt: daysAgo(0.5), lastReadAt: daysAgo(2), readingState: { status: 'completed' } },
@@ -85,8 +88,14 @@ window.electronAPI = {
     showInFolder: async filePath => { revealedPaths.push(filePath); return { success: true }; },
     getFilePreview: async filePath => {
         previewRequests.push(filePath);
-        if (filePath !== folder.path) return { success: false };
-        const result = { success: true, file: { ...folder, cover: folderCover, cover_file_path: folderCover ? childBook.path : '' } };
+        if (filePath !== folder.path && filePath !== secondFolder.path) return { success: false };
+        const entry = filePath === folder.path ? folder : secondFolder;
+        const cover = entry === folder ? folderCover : coverSource + '#other';
+        const result = { success: true, file: {
+            ...entry, mtime: 1730000000000, cover, cover_file_path: cover ? filePath + '/child.epub' : '',
+            cover_file_mtime: cover ? 1729000000000 : 0, cover_file_size: cover ? childBook.size : 0,
+            folder_covers: cover ? [{ cover: cover + '#layer' }] : [],
+        } };
         if (holdPreviews) return await new Promise(resolve => pendingPreviews.push(() => resolve(result)));
         return result;
     },
@@ -111,6 +120,7 @@ window.electronAPI = {
             return { success: true, file: { isDirectory: true, is_folder: true, cover } };
         }
         if (operation === 'list') {
+            if (id === 'want-to-read' && holdWishlist) await new Promise(resolve => { releaseWishlist = resolve; });
             if (id === 'recent-added' && holdRecentAdded) return await new Promise(resolve => { releaseRecentAdded = () => resolve({ success: true, files: recentFiles }); });
             if (id === 'recent-updated' && holdRecentUpdates) return await new Promise(resolve => { releaseRecent = () => resolve({ success: true, files: [{ ...book, name: 'stale.epub' }] }); });
             return { success: true, files: id === 'recent-added' ? recentFiles : id === 'recent-updated' ? recentFiles.map((file, index) => ({ ...file, readingListAddedAt: daysAgo(index + 0.5) })) : [...(books.get(id) || [])] };
@@ -129,7 +139,7 @@ window.electronAPI = {
 const root = createRoot(document.getElementById('root'));
 root.render(<>
     <div style={{ position: 'fixed', top: 0, right: 0, zIndex: 500 }}><AppSupportActions t={t} showToast={collectNotice} /></div>
-    <FolderTab config={{ libraries: [], folder_view_mode: 'table' }} t={t} saveConfig={async () => {}} showToast={collectNotice} />
+    <FolderTab config={{ libraries: [], folder_view_mode: 'table', folder_detail_panel_position: 'right' }} t={t} saveConfig={async () => {}} showToast={collectNotice} />
 </>);
 const button = (text, scope = document) => [...scope.querySelectorAll('button')].find(item => !item.closest('[inert]')
     && (item.textContent.trim() === text || item.querySelector('.recent-reading-list-main')?.textContent.trim() === text));
@@ -255,9 +265,53 @@ const collectionPath = 'collection://collection-1';
 const collectionCoverImage = () => [...document.querySelectorAll('.view-container [data-file-path]')].find(item => item.dataset.filePath === collectionPath)?.querySelector('img');
 const loadedCollectionCover = expected => collectionCoverImage()?.complete && collectionCoverImage().naturalWidth > 0 && collectionCoverImage().getAttribute('src') === expected;
 const navigateBack = () => document.querySelector('button[aria-label="' + t('folder.goto.back') + '"]').click();
-const folderCoverImage = () => [...document.querySelectorAll('.view-container [data-file-path]')].find(item => item.dataset.filePath === folder.path)?.querySelector('img');
+const folderCoverImage = () => [...document.querySelectorAll('.view-container [data-file-path]')].find(item => item.dataset.filePath === folder.path)?.querySelector('img:not(.folder-cover-layer img)');
 const loadedFolderCover = () => folderCoverImage()?.complete && folderCoverImage().naturalWidth > 0
     && folderCoverImage().getAttribute('src') === folderCover;
+async function verifyThumbnailReturn() {
+    applyMotionPreference('full');
+    books.set('want-to-read', [folder, secondFolder, book]);
+    changed();
+    await until(() => document.querySelectorAll('.thumbnail-item .folder-cover-layer img').length === 2,
+        'Wishlist did not load both folder stacks');
+    const sidebar = document.querySelector('.sidebar-container');
+    await click('저자', sidebar);
+    await until(() => !document.querySelector('#folder-detail-panel'), 'Authors did not close the details panel');
+    holdWishlist = true;
+    holdPreviews = true;
+    await click('읽고 싶은 책', sidebar);
+    await until(() => releaseWishlist && document.querySelector('.thumbnail-item'), 'Cached wishlist did not appear');
+    const items = [...document.querySelectorAll('.thumbnail-item')];
+    const images = [...document.querySelectorAll('.thumbnail-item img')];
+    const sources = images.map(image => image.src);
+    const geometry = () => items.map(item => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        return [x, y, width, height].join(',');
+    }).join('|');
+    const layouts = new Set([geometry()]);
+    check(items.length === 3 && images.length === 5 && items.every(item => item.offsetWidth > 0),
+        'Missing cached folders or book');
+    holdWishlist = false;
+    releaseWishlist();
+    await until(() => {
+        layouts.add(geometry());
+        return pendingPreviews.length === 2;
+    }, 'Returning to the wishlist must recheck its covers');
+    holdPreviews = false;
+    pendingPreviews.splice(0).forEach(resolve => resolve());
+    const start = performance.now();
+    while (performance.now() - start < 350) {
+        await frame();
+        layouts.add(geometry());
+        check(images.every((image, index) => image.isConnected && image.src === sources[index]),
+            'A cached stack or book cover was replaced while rechecking the wishlist');
+    }
+    check(layouts.size === 1, 'Unstable wishlist thumbnails: ' + [...layouts]);
+    books.set('want-to-read', [folder]);
+    changed();
+    await until(() => document.querySelectorAll('.thumbnail-item').length === 1, 'Wishlist did not refresh');
+    applyMotionPreference('reduced');
+}
 async function openContext(filePath = book.path) {
     const row = rowFor(filePath);
     check(row, 'Missing context row: ' + filePath);
@@ -316,6 +370,7 @@ window.readingListTests = (async () => {
         [...document.querySelectorAll('.view-icon-btn')].find(item => item.getAttribute('aria-label') === t(label)).click();
         await frame();
         await until(loadedFolderCover, 'Wishlist cover missing in view: ' + label);
+        if (label === 'menu_thumbnail') await verifyThumbnailReturn();
     }
     const coverRequests = () => previewRequests.filter(filePath => filePath === folder.path).length;
     const beforeRefresh = coverRequests();

@@ -6,6 +6,34 @@ import { prepareAuthorCatalog } from '../authorCatalog.js';
 const EMPTY_FILES = [];
 const MANUAL_SNAPSHOT_LIMIT = 8;
 
+function folderArtwork(file) {
+    return {
+        cover: file.cover,
+        thumb_path: file.thumb_path,
+        folder_covers: file.folder_covers,
+        cover_file_path: file.cover_file_path,
+        cover_file_mtime: file.cover_file_mtime,
+        cover_file_size: file.cover_file_size,
+    };
+}
+
+// List membership arrives before directory previews. Keep only the artwork
+// while the visible folders are checked again, never the previous metadata.
+function retainFolderPreviews(files, previousFiles) {
+    if (!previousFiles?.length || !files.length) return files;
+    const previews = new Map();
+    for (const file of previousFiles) {
+        if (file.isDirectory && file.path && file.cover && file.exists !== false) previews.set(file.path, file);
+    }
+    if (!previews.size) return files;
+    return files.map(file => {
+        if (!file.isDirectory || file.exists === false || file.cover || Object.hasOwn(file, 'cover_file_path')
+            || Array.isArray(file.folder_covers)) return file;
+        const previous = previews.get(file.path);
+        return previous ? { ...file, ...folderArtwork(previous), folderPreviewPending: true } : file;
+    });
+}
+
 export function useReadingLists(listId, t, localFiles = null, libraryPaths = [], language = 'ko') {
     const libraryScopeKey = JSON.stringify([...new Set(libraryPaths)].sort());
     const isRecentList = listId === 'recent-added' || listId === 'recent-updated';
@@ -81,11 +109,11 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             const result = await window.electronAPI?.readingLists?.({ operation: 'overview' });
             if (!result?.success) throw new Error(result?.error || 'unavailable');
             if (sequence === overviewRef.current) {
-                setOverview({
+                setOverview(current => ({
                     ...result,
                     libraryScopeKey,
                     previewRevision: sequence,
-                    collections: result.collections.map(collection => ({
+                    collections: retainFolderPreviews(result.collections.map(collection => ({
                         ...collection,
                         collectionId: collection.id,
                         path: `collection://${collection.id}`,
@@ -97,8 +125,8 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
                         cover: '',
                         created: collection.created_at || '',
                         readingListAddedAt: collection.created_at || '',
-                    })),
-                });
+                    })), current.libraryScopeKey === libraryScopeKey ? current.collections : null),
+                }));
                 setOverviewError('');
             }
         } catch {
@@ -110,7 +138,12 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
     const refresh = useCallback(async ({ allowCached = false } = {}) => {
         const sequence = ++requestRef.current;
         if (localFiles !== null) {
-            setSnapshot({ id: listId, files: localFiles, previewRevision: sequence });
+            setSnapshot(current => ({
+                id: listId,
+                libraryScopeKey,
+                files: retainFolderPreviews(localFiles, current.id === listId && current.libraryScopeKey === libraryScopeKey ? current.files : null),
+                previewRevision: sequence,
+            }));
             setLoading(false);
             setError('');
             return;
@@ -153,7 +186,10 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
                     setManualSnapshots(current => Object.fromEntries([
                         ...Object.entries(current).filter(([id, value]) => id !== listId && value.libraryScopeKey === libraryScopeKey)
                             .slice(-(MANUAL_SNAPSHOT_LIMIT - 1)),
-                        [listId, nextSnapshot],
+                        [listId, {
+                            ...nextSnapshot,
+                            files: retainFolderPreviews(result.files, current[listId]?.libraryScopeKey === libraryScopeKey ? current[listId].files : null),
+                        }],
                     ]));
                 }
             }
@@ -228,7 +264,7 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             setOverview(current => current.previewRevision !== previewRevision ? current : ({
                 ...current,
                 collections: current.collections.map(collection => collection.collectionId === file.collectionId
-                    ? { ...collection, cover: file.cover, folder_covers: file.folder_covers, thumb_path: file.thumb_path, cover_file_path: file.cover_file_path }
+                    ? { ...collection, ...folderArtwork(file), folderPreviewPending: false }
                     : collection),
             }));
             return;
@@ -238,9 +274,11 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             let changed = false;
             const files = current.files.map(entry => {
                 if (entry.path !== file.path) return entry;
-                const updated = mergeFolderFileCacheUpdate(entry, localFiles !== null
-                    ? { ...file, name: entry.name, title: entry.title }
-                    : file);
+                const updated = mergeFolderFileCacheUpdate(entry, {
+                    ...file,
+                    ...(localFiles !== null ? { name: entry.name, title: entry.title } : {}),
+                    folderPreviewPending: false,
+                });
                 if (updated !== entry) changed = true;
                 return updated;
             });
@@ -252,21 +290,20 @@ export function useReadingLists(listId, t, localFiles = null, libraryPaths = [],
             return updated === current[listId] ? current : { ...current, [listId]: updated };
         });
     }, [listId, localFiles, previewRevision]);
+    const listLoaded = visibleSnapshot?.id === listId && visibleSnapshot.libraryScopeKey === libraryScopeKey;
     return {
         ...overview,
         recentAddedCount: overview.libraryScopeKey === libraryScopeKey ? overview.recentAddedCount : 0,
         recentUpdatedCount: overview.libraryScopeKey === libraryScopeKey ? overview.recentUpdatedCount : 0,
         catalogLoaded: catalogSnapshot?.libraryScopeKey === libraryScopeKey,
         catalogFiles: catalogSnapshot?.libraryScopeKey === libraryScopeKey ? catalogSnapshot.files : EMPTY_FILES,
-        files: listId === 'collections' ? overview.collections
-            : visibleSnapshot?.id === listId && (localFiles !== null || visibleSnapshot.libraryScopeKey === libraryScopeKey) ? visibleSnapshot.files : EMPTY_FILES,
+        files: listId === 'collections' ? overview.collections : listLoaded ? visibleSnapshot.files : EMPTY_FILES,
         loading,
         error: listId === 'collections' ? overviewError : error,
         overviewError,
         overviewLoading,
         overviewLoaded: overview.previewRevision > 0,
-        listLoaded: listId === 'collections' ? overview.previewRevision > 0
-            : visibleSnapshot?.id === listId && (localFiles !== null || visibleSnapshot.libraryScopeKey === libraryScopeKey),
+        listLoaded: listId === 'collections' ? overview.previewRevision > 0 : listLoaded,
         refresh,
         refreshOverview,
         mutate,

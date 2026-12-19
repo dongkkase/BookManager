@@ -71,7 +71,8 @@
     filter: brightness(0) opacity(0.72);
 }
 
-.viewer-tool-button .viewer-tool-icon-image.viewer-icon-mask {
+.viewer-tool-button .viewer-tool-icon-image.viewer-icon-mask,
+.viewer-help-toolbar-icon .viewer-icon-mask {
     flex: 0 0 auto;
     background-color: currentColor;
     filter: none;
@@ -147,13 +148,7 @@
     z-index: 24;
 }
 
-.viewer-app .viewer-slide-nav.is-open {
-    background: var(--ui-panel);
-    border-top-color: var(--ui-line);
-    box-shadow: var(--ui-shadow);
-}
-
-.viewer-app:has(.viewer-position) .viewer-slide-toggle {
+.viewer-app:has(.viewer-position) .viewer-slide-nav .viewer-slide-toggle {
     inset: auto 14px -37px auto;
     transform: none;
     border-radius: 8px;

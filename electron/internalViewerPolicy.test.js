@@ -1046,10 +1046,10 @@ test('PDF 뷰어는 PDF.js로 페이지를 직접 렌더링하고 책갈피 페�
     assert.match(viewerAppSource, /setBasePageSize\(current => current\?\.pdfDocument === pdfDocument && current\?\.pageNumber === pageNumber[\s\S]*?width: baseViewport\.width, height: baseViewport\.height/);
     assert.match(viewerStyleSource, /viewer-pdf-canvas-wrap\.is-ready \.viewer-pdf-canvas[\s\S]*?background:\s*#ffffff/);
     assert.match(viewerStyleSource, /viewer-app\.has-slide-nav-open \.viewer-content/);
-    assert.match(viewerStyleSource, /\.viewer-content[\s\S]*?transition:\s*padding-bottom 220ms ease/);
-    assert.match(viewerStyleSource, /\.viewer-slide-nav[\s\S]*?transition:[\s\S]*?height 220ms ease/);
-    assert.match(viewerStyleSource, /\.viewer-slide-strip[\s\S]*?transform:\s*translateY\(18px\)/);
-    assert.match(viewerStyleSource, /\.viewer-slide-nav\.is-open \.viewer-slide-strip[\s\S]*?transform:\s*translateY\(0\)/);
+    assert.doesNotMatch(viewerStyleSource, /\.(?:viewer-content|viewer-slide-nav|viewer-slide-controls)\s*\{[^}]*transition:[^;]*(?:height|padding|box-shadow)/);
+    assert.match(viewerStyleSource, /\.viewer-slide-nav\s*\{[^}]*height:\s*var\(--viewer-slide-height/);
+    assert.match(viewerStyleSource, /\.viewer-slide-controls\s*\{[^}]*transition:\s*opacity[^;]*transform/);
+    assert.match(viewerStyleSource, /\.viewer-slide-nav\.is-open \.viewer-slide-controls\s*\{[^}]*transform:\s*translateY\(0\)/);
     assert.match(viewerAppSource, /aria-hidden=\{!slideNavOpen\}/);
     assert.match(viewerStyleSource, /viewer-slide-strip\s*\{[^}]*mask-image: linear-gradient\(to right, transparent, #000 24px, #000 calc\(100% - 24px\), transparent\)/);
     assert.match(viewerAppSource, /aria-hidden=\{!slideNavOpen\} inert=\{slideNavOpen \? undefined : .{2}\}/);

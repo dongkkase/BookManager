@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { buildSlideThumbGroups } from './viewerComicSlideThumbs.js';
+import { buildSlideThumbGroups, slideThumbLayout } from './viewerComicSlideThumbs.js';
 
 const viewerSource = fs.readFileSync(new URL('./ViewerApp.jsx', import.meta.url), 'utf8');
 
@@ -152,8 +152,10 @@ test('목차와 EPUB 내부 목차 이동은 렌더 시작점과 실제 선택 �
 });
 
 test('PDF 슬라이드 탐색기는 펼침면 그룹의 활성 상태와 시작 페이지 이동을 사용한다', () => {
-    assert.match(viewerSource, /const pdfSlideThumbGroups = buildSlideThumbGroups\(\{/);
-    assert.match(viewerSource, /return pdfSlideThumbGroups\.map\(group =>/);
+    const layout = slideThumbLayout(10001, true);
+    const tail = buildSlideThumbGroups({ layout, first: 4999, end: 5001 });
+    assert.deepEqual(tail.map(group => group.pageIndexes), [[9998, 9999], [10000]]);
+    assert.match(viewerSource, /const mixedSpreads = [^\n]*session\.type === 'pdf' && selectedFlowMode === 'auto'/);
     assert.match(viewerSource, /<PdfSlideThumb[\s\S]*?active=\{group\.pageIndexes\.includes\(pageIndex\)\}/);
     assert.match(
         viewerSource,
@@ -172,9 +174,10 @@ test('PDF 펼침면 썸네일은 한 버튼 안에 비버튼 페이지 슬롯 �
 });
 
 test('EPUB과 TXT 슬라이드 탐색기는 펼침면 그룹의 활성 상태와 시작 페이지 이동을 사용한다', () => {
-    assert.match(viewerSource, /const readerSlideThumbGroups = buildSlideThumbGroups\(\{/);
-    assert.match(viewerSource, /<EpubSlideThumbWindow\b[^>]*renderGroup=\{renderGroup\}/);
-    assert.match(viewerSource, /readerSlideThumbGroups\.map\(renderGroup\)/);
+    const items = slideItems(501);
+    const groups = buildSlideThumbGroups({ items, spread: true, first: 120, end: 122 });
+    assert.deepEqual(groups.map(group => group.items.map(item => item.id)), [['page-241', 'page-242'], ['page-243', 'page-244']]);
+    assert.match(viewerSource, /<SlideThumbWindow\b[^>]*items=\{flowItems\}[^>]*renderGroup=\{renderGroup\}/);
     assert.match(viewerSource, /<ReaderSlideThumb[\s\S]*?active=\{group\.pageIndexes\.includes\(pageIndex\)\}/);
     assert.match(
         viewerSource,

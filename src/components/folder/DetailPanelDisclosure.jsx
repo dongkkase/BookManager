@@ -11,8 +11,9 @@ export function DetailPanelDisclosure({ open, position, size, onSettled, label, 
     const animatingRef = useRef(false);
     const onSettledRef = useRef(onSettled);
     onSettledRef.current = onSettled;
-    const basis = useMotionValue('0px');
-    const opacity = useMotionValue(0);
+    // Reserve the panel before the grid measures a newly mounted list.
+    const basis = useMotionValue(`${open ? size : 0}px`);
+    const opacity = useMotionValue(open ? 1 : 0);
     const isRight = position === 'right';
     const visible = open || (!reducedMotion && present);
 
@@ -21,9 +22,9 @@ export function DetailPanelDisclosure({ open, position, size, onSettled, label, 
         previousRef.current = { open, position };
         const targetSize = `${open ? size : 0}px`;
         const targetOpacity = open ? 1 : 0;
-        const immediate = reducedMotion
-            || (previous && previous.position !== position)
-            || (previous && previous.open === open && !animatingRef.current);
+        const immediate = reducedMotion || !previous
+            || previous.position !== position
+            || (previous.open === open && !animatingRef.current);
         let disposed = false;
         let finished = false;
         let timer;
