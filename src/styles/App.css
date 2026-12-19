@@ -2378,30 +2378,7 @@ textarea.result-log-content,
 }
 
 .settings-file-association-option input[type="checkbox"] {
-    appearance: none;
-    width: 18px;
-    height: 18px;
     margin: 0;
-    border: 1px solid var(--ui-edge, #9a9a9a);
-    border-radius: 4px;
-    background-color: var(--ui-card, #1f1f1f);
-    display: grid;
-    place-content: center;
-}
-
-.settings-file-association-option input[type="checkbox"]:checked {
-    border-color: var(--ui-accent, #3aa9e8);
-    background-color: var(--ui-tint, #3aa9e8);
-}
-
-.settings-file-association-option input[type="checkbox"]:checked::after {
-    content: "";
-    width: 8px;
-    height: 5px;
-    margin-top: -2px;
-    border-left: 2px solid var(--ui-edge, #fff);
-    border-bottom: 2px solid var(--ui-edge, #fff);
-    transform: rotate(-45deg);
 }
 
 .settings-file-association-option strong {
@@ -2722,43 +2699,7 @@ textarea.result-log-content,
 }
 
 .settings-check-row input[type="checkbox"] {
-  appearance: none;
-  width: var(--checkbox-size);
-  height: var(--checkbox-size);
-  inline-size: var(--checkbox-size);
-  block-size: var(--checkbox-size);
-  min-width: var(--checkbox-size);
-  max-width: var(--checkbox-size);
-  min-height: var(--checkbox-size);
-  max-height: var(--checkbox-size);
-  aspect-ratio: 1 / 1;
-  padding: 0;
-  border: 1px solid var(--ui-edge, #9a9a9a);
-  border-radius: 5px;
-  margin: 0;
-  background-color: var(--ui-card, #1f1f1f);
-  display: grid;
-  place-content: center;
-}
-
-.settings-check-row input[type="checkbox"]:checked {
-  background-color: var(--ui-tint, #3aa9e8);
-  border-color: var(--ui-accent, #3aa9e8);
-}
-
-.settings-check-row input[type="checkbox"]:checked::after {
-  content: "";
-  width: 8px;
-  height: 5px;
-  border-left: 2px solid var(--ui-edge, #fff);
-  border-bottom: 2px solid var(--ui-edge, #fff);
-  transform: rotate(-45deg);
-  margin-top: -2px;
-}
-
-.settings-file-association-option input[type="checkbox"]:checked::after,
-.settings-check-row input[type="checkbox"]:checked::after {
-    position: static;
+    margin: 0;
 }
 
 .settings-check-row small {

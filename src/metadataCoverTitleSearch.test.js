@@ -53,9 +53,10 @@ test('Gemini와 OpenAI 모두 표지 판독 후 웹 검색으로 제목을 검�
     assert.match(ipcSource, /api_cover_title_verification_failed/);
 });
 
-test('AI 원제 찾기 버튼을 검색 컨트롤 맨 앞에 배치하고 높이를 통일한다', () => {
-    assert.match(metadataSource, /meta-api-search-controls">\s*<button[\s\S]*?className="meta-ai-title-btn"[\s\S]*?<select value=\{dialogApi\}/);
-    assert.match(metadataStyles, /\.meta-api-search-controls > select,[\s\S]*?\.meta-api-search-controls > \.meta-ai-title-combobox,[\s\S]*?\.meta-api-search-controls > button\s*\{[\s\S]*?height: var\(--control-height-lg\)/);
+test('검색 소스, 입력, 검색, AI 원제 찾기를 순서대로 배치하고 높이를 통일한다', () => {
+    assert.match(metadataSource, /meta-api-search-controls">[\s\S]*?<select value=\{dialogApi\}[\s\S]*?meta-ai-title-combobox[\s\S]*?meta-run-search[\s\S]*?className="meta-ai-title-btn"/);
+    assert.match(metadataStyles, /\.meta-api-source select\s*\{[^}]*height: var\(--meta-source-height\)/);
+    assert.match(metadataStyles, /\.meta-api-search-controls > \.meta-ai-title-combobox,[\s\S]*?\.meta-api-search-controls > button\s*\{[\s\S]*?height: var\(--meta-action-height\)/);
     assert.match(metadataStyles, /\.meta-ai-title-input\s*\{[\s\S]*?height: 100%/);
 });
 

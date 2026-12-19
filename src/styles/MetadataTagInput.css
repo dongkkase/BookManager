@@ -60,8 +60,11 @@
 
 .meta-tag-chip button {
     flex: 0 0 auto;
-    width: 14px;
-    height: 14px;
+    display: inline-grid;
+    place-items: center;
+    width: max(16px, 1em);
+    height: max(16px, 1em);
+    min-height: 0;
     padding: 0;
     color: var(--ui-ink, #fff);
     background: transparent;

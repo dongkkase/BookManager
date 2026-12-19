@@ -2037,12 +2037,12 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
       libraryPhaseRef.current = libraryPhase;
       setDuplicatePreparationStatus(message);
       setDuplicatePreparationProgress(progress);
-      if (data.currentFile || data.currentFileName) {
-        folderStatusItemRef.current = {
+      folderStatusItemRef.current = {
           currentItem: data.currentFile || folderStatusItemRef.current.currentItem,
           currentItemName: data.currentFileName || data.currentFile || folderStatusItemRef.current.currentItemName,
-        };
-      }
+          indeterminate: data.indeterminate,
+          total: data.total,
+      };
       emitStatusState('folder', {
         task: data.task,
         display: 'library-slide',
@@ -2052,10 +2052,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         phase: work.phase,
         libraryPhase,
         libraryTaskMode: work.libraryTaskMode,
-        indeterminate: data.indeterminate,
-        total: data.total,
-        currentItem: folderStatusItemRef.current.currentItem,
-        currentItemName: folderStatusItemRef.current.currentItemName,
+        ...folderStatusItemRef.current,
       });
     });
     return () => {
@@ -2079,8 +2076,7 @@ function FolderTab({ config, saveConfig, t, showToast, onPanelChange, onHelp, on
         phase: folderTaskCancelling ? 'cancelling' : work.phase,
         libraryPhase: libraryPhaseRef.current || (libraryTaskMode === 'metadata' ? 'metadata' : 'indexing'),
         libraryTaskMode,
-        currentItem: folderStatusItemRef.current.currentItem,
-        currentItemName: folderStatusItemRef.current.currentItemName,
+        ...folderStatusItemRef.current,
       });
       return;
     }

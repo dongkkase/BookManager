@@ -1427,18 +1427,18 @@ async function runLayout(scale, selectedLanguage = 'ko') {
         if (id === 'viewer') {
             const input = panel().querySelector('.settings-file-association-option input');
             check(input && !input.disabled, context + ': no file association checkbox');
-            const mark = () => input.nextElementSibling;
             const original = input.checked;
             input.click();
-            await until(() => input.checked !== original && !!mark().querySelector('path') === input.checked, context + ': checkbox icon did not toggle');
+            await until(() => input.checked !== original, context + ': file association checkbox did not toggle');
             const control = input.getBoundingClientRect();
-            const icon = mark().getBoundingClientRect();
-            check(mark().querySelector('rect') && icon.width > 0 && icon.height > 0
-                && Math.abs(control.left + control.width / 2 - icon.left - icon.width / 2) < 1
-                && Math.abs(control.top + control.height / 2 - icon.top - icon.height / 2) < 1,
-                context + ': checkbox and icon centers do not match ' + JSON.stringify({ control, icon }));
+            const field = input.closest('label').getBoundingClientRect();
+            const style = getComputedStyle(input);
+            check(style.appearance === 'auto' && style.opacity === '1' && style.visibility === 'visible'
+                && control.width > 0 && control.width === control.height
+                && Math.abs(control.top + control.height / 2 - field.top - field.height / 2) < 1,
+                context + ': system checkbox hidden or off center ' + JSON.stringify({ control, field }));
             input.click();
-            await until(() => input.checked === original && !!mark().querySelector('path') === original, context + ': checkbox icon did not reset');
+            await until(() => input.checked === original, context + ': file association checkbox did not reset');
         }
         if (id === 'licenses') {
             check(panel().querySelector('.settings-license-badge')?.textContent === 'MIT License', context + ': app license missing');

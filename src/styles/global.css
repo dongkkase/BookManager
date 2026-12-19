@@ -74,7 +74,10 @@
   --control-height-sm: 24px;
   --control-height: 28px;
   --control-height-lg: 34px;
-  --checkbox-size: 16px;
+  --checkbox-size: 15px;
+    --dropdown-radius: 10px;
+    --dropdown-shadow: 0 12px 32px #060e241c, 0 2px 8px #12183015;
+    --dropdown-row-height: max(35px, var(--control-height));
   --table-cell-y: 6px;
   
   /* 간격 */
@@ -263,43 +266,28 @@ input:focus, textarea:focus, select:focus {
 
 /* 체크박스 */
 input[type="checkbox"] {
-  appearance: none;
-  -webkit-appearance: none;
-  width: var(--checkbox-size);
-  height: var(--checkbox-size);
-  inline-size: var(--checkbox-size);
-  block-size: var(--checkbox-size);
-  min-width: var(--checkbox-size);
-  max-width: var(--checkbox-size);
-  min-height: var(--checkbox-size);
-  max-height: var(--checkbox-size);
-  aspect-ratio: 1 / 1;
-  box-sizing: border-box;
-  flex: 0 0 var(--checkbox-size);
-  display: inline-grid;
-  place-content: center;
-  padding: 0;
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  line-height: 1;
-  cursor: pointer;
-  position: relative;
+    appearance: auto;
+    accent-color: var(--ui-accent, var(--accent-primary));
+    width: var(--checkbox-size);
+    height: var(--checkbox-size);
+    inline-size: var(--checkbox-size);
+    block-size: var(--checkbox-size);
+    min-width: var(--checkbox-size);
+    max-width: var(--checkbox-size);
+    min-height: var(--checkbox-size);
+    max-height: var(--checkbox-size);
+    aspect-ratio: 1 / 1;
+    box-sizing: border-box;
+    flex: 0 0 var(--checkbox-size);
+    display: inline-block;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    cursor: pointer;
 }
 
-input[type="checkbox"]:checked {
-  background-color: var(--accent-primary);
-  border-color: var(--accent-primary);
-}
-
-input[type="checkbox"]:checked::after {
-  content: '✓';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  color: white;
-  font-size: var(--font-xs);
+input[type="checkbox"]:disabled {
+    cursor: default;
 }
 
 table th,

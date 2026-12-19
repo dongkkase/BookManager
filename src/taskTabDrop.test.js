@@ -59,15 +59,16 @@ function fixture(tab, options = {}) {
         state, calls, oldItem, dependencies,
         action: detail => handlers.handleAppAction({ detail: { action: 'drop-paths', activeTab: tab, paths: ['/books/new.cbz'], ...detail } }),
         finish: async (items = [{ id: 'new', filepath: '/books/new.cbz' }]) => { finish({ items }); await done; },
+        cancel: async () => { finish({ cancelled: true }); await done; },
         fail: async () => { fail(new Error('Analysis failed')); await done; },
     };
 }
 
 for (const tab of ['organizer', 'renamer', 'metadata']) {
-    test(`${tab}: 위쪽 드롭은 분석 전에 전체 비우기를 실행하고 새 목록을 추가한다`, async () => {
+    test(`${tab}: 위쪽 드롭은 전체 비우기를 실행하고 새 목록을 추가한다`, async () => {
         const value = fixture(tab);
         value.action({ dropMode: 'replace' });
-        assert.deepEqual(value.state.fileList, []);
+        assert.deepEqual(value.state.fileList, tab === 'metadata' ? [value.oldItem] : []);
         assert.deepEqual(value.calls.analyze, [['/books/new.cbz']]);
         if (tab === 'organizer') {
             assert.equal(value.state.expandedItems.size, 0);
@@ -79,13 +80,14 @@ for (const tab of ['organizer', 'renamer', 'metadata']) {
             assert.equal(value.state.innerPreview, '');
             assert.equal(value.dependencies.previewRequestRef.current.cover, 2);
         } else {
-            assert.equal(value.state.selectedFileId, null);
+            await value.finish();
+            assert.equal(value.state.selectedFileId, 'new');
             assert.deepEqual(value.state.batchMetadataByFileId, {});
             assert.deepEqual(value.state.epubImagesByFilePath, {});
             assert.equal(value.state.collapsedGroups.size, 0);
             assert.equal(value.dependencies.coverLoadRequestsRef.current.size, 0);
         }
-        await value.finish();
+        if (tab !== 'metadata') await value.finish();
         assert.deepEqual(value.state.fileList.map(item => item.filepath), ['/books/new.cbz']);
         assert.deepEqual(value.calls.errors, []);
     });
@@ -137,6 +139,19 @@ for (const tab of ['organizer', 'renamer', 'metadata']) {
         }
     });
 }
+
+test('metadata: 교체 분석 중 작업 중단은 이전 선택과 편집 내용을 보존하고 작업 잠금을 해제한다', async () => {
+    const value = fixture('metadata');
+    value.action({ dropMode: 'replace' });
+    await value.cancel();
+    assert.equal(value.state.isWorking, false);
+    assert.equal(value.state.taskPhase, 'idle');
+    assert.equal(value.state.selectedFileId, 'old');
+    assert.deepEqual(value.state.fileList, [value.oldItem]);
+    assert.deepEqual(value.state.batchMetadataByFileId, { old: {} });
+    assert.equal(value.dependencies.coverLoadRequestsRef.current.size, 1);
+    assert.equal(value.state.statusMessage, 'msg_cancelled');
+});
 
 test('metadata: 다시 추가한 경로는 원본 초안, 체크와 이전 검색값을 유지한다', async () => {
     const value = fixture('metadata');

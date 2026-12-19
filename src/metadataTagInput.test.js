@@ -42,8 +42,8 @@ function fixture(value = '') {
         useCallback: callback => callback,
     };
     const module = { exports: {} };
-    new Function('module', 'React', 'useState', 'useRef', 'useMemo', 'useCallback', compiled)(
-        module, react, react.useState, react.useRef, react.useMemo, react.useCallback,
+    new Function('module', 'React', 'useState', 'useRef', 'useMemo', 'useCallback', 'UiIcon', compiled)(
+        module, react, react.useState, react.useRef, react.useMemo, react.useCallback, () => null,
     );
     const props = {
         value,

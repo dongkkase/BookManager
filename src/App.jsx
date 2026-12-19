@@ -3,7 +3,7 @@ import { UiIcon } from './components/UiIcon';
 import { ToolHeadingHost } from './components/ToolHeading';
 import { WorkspaceMenu } from './components/WorkspaceMenu';
 import { TaskDropFan } from './components/TaskDropFan';
-import { formatQueueSize } from './archiveWorkspace';
+import { formatQueueCount, formatQueueSize } from './archiveWorkspace';
 import { JOB_TABS, TAB_ICONS, isMenuShortcut, taskDropSnapshot } from './workspaceCommands';
 import { formatPrimaryShortcut } from './interactionPolicy';
 import { TabBar } from './components/TabBar';
@@ -780,9 +780,14 @@ function App() {
         }
         if (type === 'help') void openSupportLink(target);
     };
-    const cancelWork = () => {
+    const cancelWork = async () => {
         if (effectiveWorkingTab === 'folder' && currentLibraryWork()) {
             return stopLibraryWork(window.electronAPI);
+        }
+        if (effectiveWorkingTab === 'metadata') {
+            const response = await window.electronAPI.stopTask('metadata');
+            if (!response?.success) throw new Error(response?.message || 'task_cancel_not_found');
+            return;
         }
         dispatchTabAction(effectiveWorkingTab, { activeTab: effectiveWorkingTab, action: 'cancel-current' });
     };
@@ -800,6 +805,7 @@ function App() {
     hasItems: false,
     allChecked: true,
   };
+    const uncheckAll = activeToolbarState.hasItems && activeToolbarState.allChecked;
   const fileToolbarEnabled = isFileToolbarEnabled(activeTab, isAppLocked, activeToolbarState);
   const activeStatus = statusStates[activeTab] || {
     message: t('status_wait'),
@@ -990,8 +996,8 @@ function App() {
                     <h1 className="workspace-queue-title">
                         <UiIcon name={TAB_ICONS[activeTab]} size={22} />
                         {translatedTabs.find(tab => tab.id === activeTab)?.label}
-                        <span className="queue-count">{t(activeTab === 'organizer' ? 'workspace.numGroups' : 'workspace.numFiles',
-                            [(activeToolbarState.groupCount ?? activeToolbarState.totalCount ?? 0).toLocaleString(language)])}</span>
+                        <span className="queue-count">{formatQueueCount(t, language, activeTab === 'organizer' ? 'numGroups' : 'numFiles',
+                            activeToolbarState.groupCount ?? activeToolbarState.totalCount ?? 0)}</span>
                     </h1>
                 )}
                 <button className="ui-button" disabled={!fileToolbarEnabled} onClick={() => dispatchAppAction('add-folder')}>
@@ -1002,12 +1008,12 @@ function App() {
                 </button>
                 <button className="ui-button" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems}
                     onClick={() => dispatchAppAction('toggle-all')} title={t('toggle_all')}>
-                    <UiIcon name={activeToolbarState.allChecked ? 'SquareCheck' : 'Square'} />
-                    {t(activeToolbarState.hasItems && activeToolbarState.allChecked ? 'workspace.uncheckAll' : 'workspace.checkAll')}
+                    <UiIcon name={uncheckAll ? 'Square' : 'SquareCheck'} />
+                    {t(uncheckAll ? 'workspace.uncheckAll' : 'workspace.checkAll')}
                 </button>
                 <button className="ui-button is-danger" disabled={!fileToolbarEnabled || activeToolbarState.checkedCount === 0}
                     data-tooltip={t('workspace.removeNote')} onClick={() => dispatchAppAction('remove-selected')}>
-                    <UiIcon name="Trash2" />{t('workspace.checkRemove')}
+                    <UiIcon name="Trash2Outline" />{t('workspace.checkRemove')}
                 </button>
                 <button className="ui-button is-danger" disabled={!fileToolbarEnabled || !activeToolbarState.hasItems} onClick={() => dispatchAppAction('clear-all')}>
                     <UiIcon name="X" />{t('clear_all')}
@@ -1093,9 +1099,8 @@ function App() {
         {showRunButton && (
             <div className="archive-run-bar" inert={backgroundInert}>
                 <div className="archive-totals" role="status">
-                    <strong>{t('workspace.checkedItems', [activeToolbarState.checkedCount.toLocaleString(language)])}</strong>
-                    <span>{t(activeTab === 'organizer' ? 'workspace.numEntries' : 'workspace.numPages',
-                        [(activeToolbarState.outputCount || 0).toLocaleString(language)])}</span>
+                    <strong>{formatQueueCount(t, language, 'checkedItems', activeToolbarState.checkedCount)}</strong>
+                    <span>{formatQueueCount(t, language, activeTab === 'organizer' ? 'numEntries' : 'numPages', activeToolbarState.outputCount || 0)}</span>
                     <span>{formatQueueSize(activeToolbarState.sizeMb)}</span>
                     {activeToolbarState.marked > 0 && <b>{t('workspace.numMarked', [activeToolbarState.marked])}</b>}
                 </div>

@@ -3628,15 +3628,22 @@ export function setupIPCHandlers(configManager, getExecutableDir, getResourcePat
     });
 
   ipcMain.handle('metadata:analyze', async (event, paths, options = {}) => {
-    const sevenZExe = options.sevenZExe || await getBinPath('7za') || await getBinPath('7z');
-    return analyzeMetadataInputs(paths, {
-      ...options,
-      sevenZExe,
-      dbPath: libraryDbPath(),
-      lang: options.lang || configManager.getConfig()?.language || configManager.getConfig()?.lang || 'ko',
-    }, (progress) => {
-      event.sender.send('task:progress', { task: 'metadata:analyze', ...progress });
-    });
+    const taskId = 'metadata';
+    const controller = cancellationRegistry.start(event.sender.id, taskId);
+    try {
+        const sevenZExe = options.sevenZExe || await getBinPath('7za') || await getBinPath('7z');
+        return await analyzeMetadataInputs(paths, {
+            ...options,
+            sevenZExe,
+            dbPath: libraryDbPath(),
+            shouldCancel: () => controller.shouldCancel(),
+            lang: options.lang || configManager.getConfig()?.language || configManager.getConfig()?.lang || 'ko',
+        }, (progress) => {
+            event.sender.send('task:progress', { task: 'metadata:analyze', ...progress });
+        });
+    } finally {
+        cancellationRegistry.finish(event.sender.id, taskId, controller);
+    }
   });
 
   ipcMain.handle('metadata:latest', async (_event, criteria = {}) => {

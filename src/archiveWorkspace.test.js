@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { archiveQueueState, checkOrganizerOutputs, organizerOutput, organizerOutputPlan } from './archiveWorkspace.js';
+import { archiveQueueState, checkOrganizerOutputs, formatQueueCount, organizerOutput, organizerOutputPlan } from './archiveWorkspace.js';
+import { translate } from './utils/i18n.js';
 import { revealTaskOffset, taskRows, treeGeometry, treeWindow } from './taskListWindow.js';
 import { renamerConflicts } from './renamerPolicy.js';
 import { groupOrganizerItems } from './organizerPolicy.js';
+
+test('내부 파일명 변경의 대상 개수와 보유 쪽수에 언어별 단위와 숫자 구분을 적용한다', () => {
+    const count = (language, unit, value) => formatQueueCount(
+        (key, values) => translate(key, language, values), language, unit, value,
+    );
+    assert.equal(count('ko', 'renCount', 10), '10개');
+    assert.equal(count('ko', 'numPages', 1234), '1,234쪽');
+    assert.equal(count('en', 'renCount', 1), '1 file');
+    assert.equal(count('en', 'renCount', 2), '2 files');
+    assert.equal(count('en', 'numPages', 1), '1 page');
+    assert.equal(count('en', 'numPages', 0), '0 pages');
+    assert.equal(count('ja', 'renCount', 1), '1件');
+    assert.equal(count('ja', 'numPages', 1234), '1,234ページ');
+});
 
 const file = (n, count = 4) => ({
     id: String(n), filepath: '/books/' + n + '.CBZ', out_path: '/books/', series_title: 'Group ' + n,

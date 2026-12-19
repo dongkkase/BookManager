@@ -80,6 +80,12 @@ export async function checkOrganizerOutputs(plan, exists, active) {
     return active() ? conflicts : null;
 }
 
+export function formatQueueCount(t, language, unit, count) {
+    const singular = { numFiles: 'oneFile', renCount: language === 'en' ? 'oneFile' : 'renCount', checkedItems: 'oneChecked', numPages: 'onePage' };
+    const key = count === 1 ? singular[unit] || unit : unit;
+    return t('workspace.' + key, [count.toLocaleString(language)]);
+}
+
 export function formatQueueSize(sizeMb = 0) {
     return sizeMb >= 1024 ? (sizeMb / 1024).toFixed(1) + ' GB' : sizeMb.toFixed(1) + ' MB';
 }

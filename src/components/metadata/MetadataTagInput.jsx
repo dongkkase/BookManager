@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { UiIcon } from '../UiIcon';
 import '../../styles/MetadataTagInput.css';
 
 function splitTagValues(value = '') {
@@ -17,7 +18,7 @@ function joinTagValues(values = []) {
     return tags.join(', ');
 }
 
-function TagInput({ className = '', value, placeholder = '', disabled = false, ariaLabel, onChange }) {
+function TagInput({ className = '', value, placeholder = '', additionalPlaceholder = '', removeLabel, disabled = false, ariaLabel, onChange }) {
     const inputRef = useRef(null);
     const isComposingRef = useRef(false);
     const pendingBlurRef = useRef(false);
@@ -50,11 +51,11 @@ function TagInput({ className = '', value, placeholder = '', disabled = false, a
                         onClick={event => {
                             event.stopPropagation();
                             removeTag(tag);
-                        }} aria-label={`Remove ${tag}`}>×</button>
+                        }} aria-label={removeLabel?.(tag) || `Remove ${tag}`}><UiIcon name="X" size={12} /></button>
                 </span>
             ))}
             <input ref={inputRef} type="text" value={draft} disabled={disabled}
-                placeholder={tags.length === 0 ? placeholder : ''} aria-label={ariaLabel}
+                placeholder={tags.length === 0 ? placeholder : additionalPlaceholder} aria-label={ariaLabel}
                 onChange={event => setDraft(event.target.value)}
                 onCompositionStart={() => {
                     isComposingRef.current = true;

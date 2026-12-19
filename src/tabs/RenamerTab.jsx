@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { UiIcon } from '../components/UiIcon';
 import { TaskTableRows } from '../components/TaskTableRows';
 import { useTaskViewport } from '../hooks/useTaskViewport';
-import { FaIcon } from '../components/FaIcon';
+import { ToolbarSelect } from '../components/folder/ToolbarDropdown';
 import MenuSurface from '../components/MenuSurface';
 import { ArchiveEmpty } from '../components/ArchiveEmpty';
 import { ResultLogDialog } from '../components/ResultLogDialog';
 import { filterExistingResultPaths } from '../resultLog';
-import { archiveQueueState } from '../archiveWorkspace';
+import { archiveQueueState, formatQueueCount } from '../archiveWorkspace';
 import { emitToolbarState } from '../toolbarState';
 import { beginPathAnalysis, emitStatusState } from '../statusState';
 import {
@@ -24,7 +24,6 @@ import {
   toggleRenamerEntryDelete,
 } from '../renamerPolicy';
 import '../styles/RenamerTab.css';
-import { DRAG_DROP_IMAGES, selectRandomResource } from '../resourcePolicy';
 import { shouldPlayCompletionSound } from '../completionSoundPolicy';
 import { isTextEntryTarget } from '../interactionPolicy';
 import { partitionSkippedFiles } from '../notificationPolicy';
@@ -82,7 +81,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const dragDropImage = useMemo(() => selectRandomResource(DRAG_DROP_IMAGES), []);
+    const language = config?.language || config?.lang || 'ko';
   const initialRenamerOptions = normalizeRenamerOptionsFromConfig(config);
   const initialRenamerBatchOptions = normalizeRenamerBatchOptionsFromConfig(config);
   const [fileList, setFileList] = useState([]);
@@ -930,7 +929,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
   return (
     <div className="renamer-tab" data-empty={!fileList.length}>
       <div className="renamer-left-panel">
-        <div className="renamer-preview-title"><UiIcon name="BookOpen" />{t('cover_preview')}</div>
+        <div className="renamer-preview-title"><UiIcon name="BookOpen" size={15} />{t('cover_preview')}</div>
         <div className="renamer-preview-img-box">
           {coverPreview && !previewError.cover
             ? <SmoothCoverImage src={coverPreview} alt="" onError={() => setPreviewError(current => ({ ...current, cover: true }))} />
@@ -940,7 +939,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
         <div className="renamer-caption" title={activeArchive?.filepath}>{activeArchive?.name}</div>
         <div className="renamer-divider" />
 
-        <div className="renamer-preview-title"><UiIcon name="Image" />{t('inner_preview')}</div>
+        <div className="renamer-preview-title"><UiIcon name="ImageOutline" size={15} />{t('inner_preview')}</div>
         <div className="renamer-preview-img-box">
           {innerPreview && !previewError.inner
             ? <SmoothCoverImage src={innerPreview} alt="" onError={() => setPreviewError(current => ({ ...current, inner: true }))} />
@@ -953,18 +952,11 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
 
       <div className="renamer-right-panel">
         <div className="renamer-options-bar">
-          <label className="renamer-label" htmlFor="renamer-pattern-select">{t('pattern_lbl')}</label>
-          <select
-            id="renamer-pattern-select"
-            className="renamer-select"
-            value={patternIndex}
-            onChange={(event) => setPatternIndex(Number(event.target.value))}
-            disabled={keepName}
-          >
-            {patternLabels.map((label, index) => (
-              <option key={`${label}-${index}`} value={index}>{label}</option>
-            ))}
-          </select>
+            <label className="renamer-label" htmlFor="renamer-pattern-select">{t('pattern_lbl')}</label>
+            <ToolbarSelect id="renamer-pattern-select" label={t('pattern_lbl')} value={patternIndex}
+                className="renamer-pattern" buttonClassName="renamer-select" menuClassName="renamer-pattern-menu"
+                options={patternLabels.map((label, value) => ({ label, value }))} optionIcon="Type" chevron
+                onChange={setPatternIndex} disabled={keepName} />
 
           <input
             ref={customInputRef}
@@ -976,23 +968,21 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
             disabled={keepName || patternIndex !== 4}
           />
 
-          <label className="renamer-label renamer-start-label" htmlFor="renamer-start-num">{t('tab2_start_num')}</label>
-          <div className="renamer-stepper">
-            <button type="button" className="renamer-btn-icon" onClick={() => handleStartNumChange(-1)}
-                aria-label={t('workspace.renStartMinus')} disabled={keepName || startNum <= 0}><UiIcon name="Minus" size={14} /></button>
-          <input
-            id="renamer-start-num"
-            type="number"
-            className="renamer-input-num"
-            value={startNum}
-            min="0"
-            max="999999"
-            onChange={(event) => setStartNum(clampStartNumber(event.target.value))}
-            disabled={keepName}
-          />
-            <button type="button" className="renamer-btn-icon" onClick={() => handleStartNumChange(1)}
-                aria-label={t('workspace.renStartPlus')} disabled={keepName || startNum >= 999999}><UiIcon name="Plus" size={14} /></button>
-          </div>
+            <div className="renamer-start-control">
+                <label className="renamer-label" htmlFor="renamer-start-num">{t('tab2_start_num')}</label>
+                <div className="renamer-stepper">
+                    <button type="button" className="renamer-btn-icon" onClick={() => handleStartNumChange(-1)}
+                        aria-label={t('workspace.renStartMinus')} disabled={keepName || startNum <= 0}>
+                        <UiIcon name="Minus" size={15} />
+                    </button>
+                    <input id="renamer-start-num" type="number" className="renamer-input-num" value={startNum} min="0" max="999999"
+                        onChange={event => setStartNum(clampStartNumber(event.target.value))} disabled={keepName} />
+                    <button type="button" className="renamer-btn-icon" onClick={() => handleStartNumChange(1)}
+                        aria-label={t('workspace.renStartPlus')} disabled={keepName || startNum >= 999999}>
+                        <UiIcon name="Plus" size={15} />
+                    </button>
+                </div>
+            </div>
 
           <label className="renamer-checkbox-label renamer-keep-name">
             <input
@@ -1007,7 +997,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
         <div className="renamer-content-area">
           {fileList.length === 0 ? (
             <div className="renamer-empty-state">
-              <ArchiveEmpty image={dragDropImage} title={t('tab2')} t={t}
+              <ArchiveEmpty icon="FolderInput" title={t('tab2')} t={t}
                   onFolder={handleSelectFolder} onFiles={handleSelectFiles} />
             </div>
           ) : (
@@ -1015,7 +1005,10 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
               <div className="renamer-section">
                 <div className="renamer-target-actions">
                     <div className="renamer-section-title">
-                        {t('target_lbl')} <span className="queue-count">{fileList.length}</span>
+                        {t('workspace.renTargets')}
+                        <span className="queue-count">
+                            {formatQueueCount(t, language, allChecked ? 'renCount' : 'chosenCount', checkedCount)}
+                        </span>
                     </div>
                   <div className="renamer-spacer" />
                   <button className={`renamer-btn-toggle renamer-batch-toggle ${capAllChecked ? 'active' : ''}`} aria-pressed={capAllChecked} onClick={toggleAllCap} disabled={fileList.length === 0} title={t('tt_cap_opt')}>
@@ -1105,7 +1098,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
                                     updateFile(file.id, current => ({ ...current, checked: !current.checked }), false);
                                   }}
                                 />
-                                <UiIcon name="FileArchive" size={14} />
+                                <UiIcon name="FileArchive" size={15} />
                                 <span className="renamer-file-name" title={file.name}>{file.name}</span>
                                 {changeBadges.length > 0 && (
                                   <span className="renamer-format-badges" title={badgeTitle} aria-label={badgeTitle}>
@@ -1117,9 +1110,9 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
                               </div>
                             </td>
                             <td className="renamer-cell-center renamer-missing-pages" title={file.missingPages || ''}>
-                                {file.missingPages && <UiIcon name="AlertTriangle" size={13} />} {file.missingPages || ''}
+                                {file.missingPages && <UiIcon name="AlertTriangle" size={15} />} {file.missingPages || ''}
                             </td>
-                            <td className="renamer-cell-center">{file.count}</td>
+                            <td className="renamer-cell-center">{file.count?.toLocaleString(language)}</td>
                             <td className="renamer-cell-center">{Number(file.sizeMb || 0).toFixed(1)} MB</td>
                             <td className="renamer-cell-center">
                               <input
@@ -1160,7 +1153,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
                                   handleRemoveArchive(file.id);
                                 }}
                               >
-                                <UiIcon name="Trash2" size={14} />
+                                <UiIcon name="Trash2Outline" size={15} />
                               </button>
                             </td>
                           </tr>
@@ -1174,13 +1167,14 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
 
               <div className="renamer-section renamer-inner-section">
                 <div className="renamer-section-title">
-                    {t('inner_lbl')} <span className="queue-count">{activeArchive?.count || 0}</span>
+                    {t('workspace.renInner')}
+                    <span className="queue-count">{formatQueueCount(t, language, 'numPages', activeArchive?.count ?? activeEntries.length)}</span>
                     {markedCount > 0 && <span className="queue-count is-marked">{t('workspace.numMarked', [markedCount])}</span>}
                     {conflicts.size > 0 && <span className="queue-count is-marked" title={t('workspace.duplicateEntry')}>
                         {t('workspace.conflictCount', [conflicts.size])}
                     </span>}
                     <span className="renamer-active-name" title={activeArchive?.filepath}>{activeArchive?.name}</span>
-                    <span className="renamer-order-help"><UiIcon name="GripVertical" size={14} />{t('workspace.dragOrder')}</span>
+                    <span className="renamer-order-help"><UiIcon name="GripVerticalOutline" size={14} />{t('workspace.dragOrder')}</span>
                 </div>
                 <div
                   ref={innerTableRef}
@@ -1247,7 +1241,7 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
                             />
                           </td>
                           <td title={entry.originalPath}>
-                              <span className="renamer-grip" title={t('workspace.dragOrder')}><UiIcon name="GripVertical" size={15} /></span>
+                              <span className="renamer-grip" title={t('workspace.dragOrder')}><UiIcon name="GripVerticalOutline" size={14} /></span>
                               {entry.oldName}
                           </td>
                           <td>
@@ -1274,16 +1268,16 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
                           <td className="renamer-cell-center">
                             <div className="renamer-order-btns">
                               <button type="button" aria-label={t('move_top')} onClick={() => handleMoveEntry(activeArchive.id, index, 'top')} disabled={index === 0}>
-                                <FaIcon name="anglesUp" size={10} />
+                                <UiIcon name="ArrowUpToLine" size={15} />
                               </button>
                               <button type="button" aria-label={t('move_up')} onClick={() => handleMoveEntry(activeArchive.id, index, 'up')} disabled={index === 0}>
-                                <FaIcon name="angleUp" size={10} />
+                                <UiIcon name="ChevronUp" size={15} />
                               </button>
                               <button type="button" aria-label={t('move_down')} onClick={() => handleMoveEntry(activeArchive.id, index, 'down')} disabled={index === activeArchive.entries.length - 1}>
-                                <FaIcon name="angleDown" size={10} />
+                                <UiIcon name="ChevronDown" size={15} />
                               </button>
                               <button type="button" aria-label={t('move_bottom')} onClick={() => handleMoveEntry(activeArchive.id, index, 'bottom')} disabled={index === activeArchive.entries.length - 1}>
-                                <FaIcon name="anglesDown" size={10} />
+                                <UiIcon name="ArrowDownToLine" size={15} />
                               </button>
                             </div>
                           </td>
@@ -1336,9 +1330,9 @@ function RenamerTab({ config, saveConfig, t, showToast }) {
           onClick={event => event.stopPropagation()}
         >
             {contextMenu && <>
-          <button onClick={() => handleArchiveContextAction('show')}>{t('action_find_path')}</button>
-          <button onClick={() => handleArchiveContextAction('rename')}>{t('action_rename_file')}</button>
-          <button onClick={() => handleArchiveContextAction('reload')}>{t('action_reload_file')}</button>
+          <button onClick={() => handleArchiveContextAction('show')}><UiIcon name="FolderSearch" size={15} />{t('action_find_path')}</button>
+          <button onClick={() => handleArchiveContextAction('rename')}><UiIcon name="PencilOutline" size={15} />{t('action_rename_file')}</button>
+          <button onClick={() => handleArchiveContextAction('reload')}><UiIcon name="RefreshCw" size={15} />{t('action_reload_file')}</button>
             </>}
         </MenuSurface>
     </div>
@@ -1365,7 +1359,7 @@ function ArchiveRenameDialog({ initialValue, busy, onConfirm, onClose, t }) {
                 onSubmit={event => { event.preventDefault(); if (!busy) onConfirm(draft); }}>
                 <div className="renamer-rename-header">
                     <h2 id="renamer-rename-title">{t('msg_rename_title')}</h2>
-                    <button type="button" className="renamer-rename-close" disabled={busy} aria-label={t('btn_close')} onClick={onClose}>×</button>
+                    <button type="button" className="renamer-rename-close" disabled={busy} aria-label={t('btn_close')} onClick={onClose}><UiIcon name="X" size={17} /></button>
                 </div>
                 <label htmlFor="renamer-archive-name-input">{t('msg_rename_desc')}</label>
                 <input ref={inputRef} id="renamer-archive-name-input" value={draft} disabled={busy}

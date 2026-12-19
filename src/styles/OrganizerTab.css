@@ -368,12 +368,14 @@
   right: 0;
   top: 100%;
   z-index: 30;
-  min-width: 150px;
-  padding: 4px;
-  background: var(--ui-card, #303030);
-  border: 1px solid var(--ui-edge, #5e5e5e);
-  border-radius: 4px;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+    min-width: 150px;
+    padding: 5px;
+    background: var(--ui-card);
+    border: 1px solid var(--ui-edge);
+    --menu-surface-radius: var(--dropdown-radius);
+    box-shadow: var(--dropdown-shadow);
+    overflow: auto;
+    max-height: 55vh;
 }
 
 .org-path-widget .org-row-menu button,
@@ -381,18 +383,22 @@
 .org-batch-filename-menu button {
   display: block;
   width: 100%;
-  min-height: var(--control-height-sm);
-  padding: 5px 8px;
-  text-align: left;
-  background: transparent;
-  border-color: transparent;
-  border-radius: 3px;
+    min-height: var(--dropdown-row-height);
+    padding: 6px 10px;
+    text-align: left;
+    background: transparent;
+    color: var(--ui-ink);
+    border: 0;
+    border-radius: 6px;
+    font-size: var(--font-base);
+    font-weight: 450;
 }
 
 .org-path-widget .org-row-menu button:hover,
 .org-batch-folder-menu button:hover,
 .org-batch-filename-menu button:hover {
-  background: var(--ui-hover, #484848);
+    background: var(--ui-hover);
+    color: var(--ui-accent);
 }
 
 .org-path-input,
@@ -651,23 +657,9 @@ button.org-warning:hover { background: color-mix(in srgb, var(--ui-warning) 10%,
 }
 .org-path-widget .org-path-action-button:hover:not(:disabled),
 .org-local-toolbar .org-btn.active { background: var(--ui-tint); color: var(--ui-accent); }
-.organizer-tab .org-row-menu {
-    overflow: auto;
-    max-height: 55vh;
-    padding: 5px;
-    box-shadow: var(--ui-floating);
-    border-color: var(--ui-line);
-    border-radius: 10px;
-}
 .org-row-menu.opens-above {
     bottom: 100%;
     top: auto;
-}
-.organizer-tab .org-row-menu button {
-    padding: 7px 10px;
-    border: 0;
-    border-radius: 5px;
-    font-size: var(--font-sm);
 }
 .org-result-errors {
     margin: 6px 0 0;

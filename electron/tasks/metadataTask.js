@@ -116,7 +116,7 @@ function isZipArchive(filePath) {
   return ext === '.zip' || ext === '.cbz';
 }
 
-async function expandInputPaths(paths) {
+async function expandInputPaths(paths, shouldCancel) {
   const archives = [];
 
   async function walk(currentPath) {
@@ -136,13 +136,16 @@ async function expandInputPaths(paths) {
     if (currentPath.split(path.sep).includes('bak')) return;
     const entries = await fsp.readdir(currentPath, { withFileTypes: true });
     for (const entry of entries) {
+        if (shouldCancel?.()) return;
       await walk(path.join(currentPath, entry.name));
     }
   }
 
   for (const inputPath of paths || []) {
+    if (shouldCancel?.()) return [];
     if (inputPath) await walk(inputPath);
   }
+  if (shouldCancel?.()) return [];
   return [...new Set(archives)].sort(naturalCompare);
 }
 
@@ -1838,7 +1841,10 @@ export async function analyzeMetadataInputs(paths, options = {}, onProgress) {
   const defaultLanguageISO = normalizeLanguageIso(options.languageISO || options.defaultLanguageISO || options.lang || 'ko');
   const includeCovers = options.includeCovers !== false;
 
-  const archives = await expandInputPaths(paths);
+  const { shouldCancel } = options;
+  const cancelled = { cancelled: true, items: [], skippedFiles: [], publisherOptions: [], seriesGroupOptions: [] };
+  const archives = await expandInputPaths(paths, shouldCancel);
+  if (shouldCancel?.()) return cancelled;
   const items = [];
   const skippedFiles = [];
   const { libraryDb, shouldClose } = await createLibraryDbHandle(options);
@@ -1851,6 +1857,7 @@ export async function analyzeMetadataInputs(paths, options = {}, onProgress) {
 
   try {
     for (let index = 0; index < archives.length; index += 1) {
+        if (shouldCancel?.()) return cancelled;
       const filePath = archives[index];
       const filename = path.basename(filePath);
       onProgress?.({
@@ -1992,6 +1999,7 @@ export async function analyzeMetadataInputs(paths, options = {}, onProgress) {
     if (shouldClose) await libraryDb.close();
   }
 
+  if (shouldCancel?.()) return cancelled;
   onProgress?.({ progress: 100, message: taskText(options.lang, 'task_analysis_done') });
   return { items, skippedFiles, publisherOptions, seriesGroupOptions };
 }

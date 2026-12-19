@@ -35,7 +35,9 @@ test('표, 체크박스, 아이콘 컨트롤은 공통 배율 변수를 사용�
     const iconSource = readFileSync(path.join(srcRoot, 'components/FaIcon.jsx'), 'utf8');
 
     assert.match(globalStyles, /--control-height:\s*28px/);
-    assert.match(globalStyles, /--checkbox-size:\s*16px/);
+    assert.match(globalStyles, /--checkbox-size:\s*15px/);
+    assert.match(globalStyles, /input\[type="checkbox"\] \{\s*appearance: auto;\s*accent-color: var\(--ui-accent/);
+    assert.doesNotMatch(globalStyles, /input\[type="checkbox"\]:checked::after/);
     assert.match(globalStyles, /input\[type="checkbox"\][\s\S]*aspect-ratio:\s*1\s*\/\s*1/);
     assert.match(globalStyles, /input\[type="checkbox"\][\s\S]*flex:\s*0\s+0\s+var\(--checkbox-size\)/);
     assert.match(globalStyles, /input\[type="checkbox"\][\s\S]*padding:\s*0/);

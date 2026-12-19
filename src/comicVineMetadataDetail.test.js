@@ -221,6 +221,8 @@ function renderSearchDialog(results, { apiSource = 'Vine', language = 'en' } = {
         useEffect() {},
         useLayoutEffect() {},
         FaIcon: () => null,
+        UiIcon: () => null,
+        LANGUAGE_LABELS: {},
         RemoteCoverImage: () => null,
         ALL_METADATA_API_SOURCES,
         UNIFIED_METADATA_API_SOURCE,
@@ -250,8 +252,8 @@ test('Comic Vine search results immediately render separate writer and penciller
     assert.match(list, /Writer: Other writer/);
     assert.match(list, /Penciller: Other artist/);
     assert.doesNotMatch(list, /Stale author/);
-    assert.match(html, /<dt><span>Writer<\/span><\/dt><dd><span[^>]*>Selected writer<\/span><\/dd>/);
-    assert.match(html, /<dt><span>Penciller<\/span><\/dt><dd><span[^>]*>Selected artist<\/span><\/dd>/);
+    assert.match(html, /<dt>Writer<\/dt><dd><span[^>]*>Selected writer<\/span><\/dd>/);
+    assert.match(html, /<dt>Penciller<\/dt><dd><span[^>]*>Selected artist<\/span><\/dd>/);
 });
 
 test('Comic Vine creators stay separated and translated inside unified search', () => {
@@ -269,8 +271,8 @@ test('an illustrator-only Comic Vine record does not appear as its writer', () =
     const html = renderSearchDialog([{ id: 1, apiSource: 'Vine', title: 'Comic', author: 'Only artist', Writer: '', metadata: { Writer: '', Penciller: 'Only artist' } }]);
     assert.match(html, /Writer: -/);
     assert.match(html, /Penciller: Only artist/);
-    assert.match(html, /<dt><span>Writer<\/span><\/dt><dd><span[^>]*>-<\/span><\/dd>/);
-    assert.match(html, /<dt><span>Penciller<\/span><\/dt><dd><span[^>]*>Only artist<\/span><\/dd>/);
+    assert.match(html, /<dt>Writer<\/dt><dd><span[^>]*>-<\/span><\/dd>/);
+    assert.match(html, /<dt>Penciller<\/dt><dd><span[^>]*>Only artist<\/span><\/dd>/);
 });
 
 test('first-issue credits are identified in the list tooltip and detail preview in all app languages', () => {

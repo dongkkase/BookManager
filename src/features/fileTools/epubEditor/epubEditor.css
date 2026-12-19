@@ -307,10 +307,10 @@
 .ee-font-controls .ee-font-size { width: 90px; }
 .ee-menu-trigger.is-icon-only { min-width: 39px; width: auto; }
 .ee-menu-trigger > span:last-child { font-size: var(--font-3xs); opacity: .7; margin-left: auto; }
-.ee-format-menu { position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px)); padding: 7px; overflow: auto; border: 1px solid var(--border-color, var(--ui-edge)); border-radius: 8px; background: var(--bg-secondary, #242a2d); color: var(--text-primary, #e8e9e6); box-shadow: 0 8px 28px #0005; }
+.ee-format-menu { position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px)); padding: 5px; overflow: auto; border: 1px solid var(--ui-edge); --menu-surface-radius: var(--dropdown-radius); background: var(--ui-card); color: var(--ui-ink); box-shadow: var(--dropdown-shadow); }
 .ee-format-menu::backdrop { background: transparent; }
-.ee-format-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 37px; padding: 7px 9px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; text-align: left; }
-.ee-format-menu > button:hover, .ee-format-menu > button[aria-checked="true"] { background: var(--ee-accent-soft); border-color: var(--ee-accent); }
+.ee-format-menu > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--dropdown-row-height); padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; }
+.ee-format-menu > button:hover, .ee-format-menu > button[aria-checked="true"] { background: var(--ui-tint); color: var(--ui-accent); }
 .ee-format-option > span { flex: 1; }
 .ee-format-option kbd { color: var(--text-secondary, #9ca4a6); font: 10px monospace; }
 .ee-format-menu .is-heading1 > span { font-size: var(--font-4xl); font-weight: 700; }

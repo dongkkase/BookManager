@@ -98,10 +98,6 @@
     white-space: nowrap;
 }
 
-.renamer-start-label {
-    margin-left: 6px;
-}
-
 .renamer-select,
 .renamer-input-custom,
 .renamer-input-num {
@@ -115,11 +111,6 @@
     font-family: inherit;
     font-size: var(--font-sm);
     font-weight: 800;
-}
-
-.renamer-select {
-    flex: 1 1 auto;
-    min-width: 240px;
 }
 
 .renamer-input-custom {
@@ -706,22 +697,58 @@
     font-size: var(--font-sm);
     font-weight: 550;
 }
-.renamer-tab .renamer-select { flex: 0 1 270px; min-width: 185px; }
+.renamer-tab .renamer-pattern { flex: 0 1 clamp(224px, 23em, 32vw); min-width: 170px; }
+.renamer-tab .renamer-pattern .renamer-select {
+    width: 100%;
+    justify-content: space-between;
+    padding-inline: 10px;
+    font-weight: 600;
+}
+.renamer-tab .renamer-pattern .renamer-select:is(:hover:not(:disabled), [aria-expanded=true]) {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
+}
+.renamer-tab .ui-icon, .renamer-pattern-menu .ui-icon { stroke-width: 1.8; }
+.renamer-tab .archive-empty-icon {
+    display: block;
+    margin: 0 auto 16px;
+    box-sizing: content-box;
+    padding: 19px;
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    border-radius: 18px;
+}
 .renamer-tab .renamer-input-custom { flex: 0 1 212px; min-width: 94px; }
-.renamer-tab .renamer-start-label { margin-left: auto; }
-.renamer-stepper {
+.renamer-start-control {
     display: inline-flex;
     align-items: center;
-    overflow: hidden;
+    flex: none;
+    gap: 8px;
+    margin-left: auto;
+}
+.renamer-stepper {
+    display: inline-grid;
+    grid-template-columns: max(27px, 2em) max(51px, 6ch + 8px) max(27px, 2em);
+    padding: 1px;
+    align-items: center;
 }
 .renamer-stepper:focus-within { outline: 2px solid var(--ui-focus); }
-.renamer-stepper :is(button, input) {
+.renamer-tab .renamer-stepper :is(.renamer-btn-icon, .renamer-input-num) {
+    width: 100%;
     height: 100%;
-    border: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
     background: transparent;
-    border-radius: 0;
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 560;
 }
-.renamer-stepper .renamer-input-num { font-weight: 560; padding: 0; flex-basis: 60px; }
+.renamer-stepper .renamer-btn-icon { color: var(--ui-muted); }
+.renamer-stepper .renamer-btn-icon:focus-visible { outline-offset: -2px; }
 .renamer-stepper input::-webkit-inner-spin-button { appearance: none; }
 .renamer-stepper button:hover:not(:disabled) { color: var(--ui-accent); background: var(--ui-tint); }
 .renamer-tab .renamer-keep-name { color: var(--ui-ink); margin-left: 12px; }
@@ -845,9 +872,10 @@
     gap: 8px;
     cursor: pointer;
 }
-.renamer-tab input[type=checkbox] { margin: 0; --checkbox-size: 15px; accent-color: var(--ui-accent); }
 .renamer-tab .renamer-file-cell > svg { flex: none; color: var(--ui-muted); }
 .renamer-tab .renamer-format-badges { margin-left: auto; }
+.renamer-tab .selected :is(.renamer-file-cell > svg, .renamer-grip) { color: var(--ui-accent); }
+.renamer-tab tr:not(.selected, :hover) .renamer-grip { opacity: .65; }
 .renamer-tab .renamer-table .selected td { color: var(--ui-accent); }
 .renamer-tab .renamer-table .selected td:first-child { box-shadow: inset 3px 0 var(--ui-accent); }
 .renamer-tab .renamer-table .renamer-missing-pages { color: var(--ui-warning); }
@@ -900,13 +928,20 @@
     box-shadow: var(--ui-floating);
     padding: 6px;
 }
-.renamer-tab .renamer-context-menu button { padding: 8px 10px; font-size: var(--font-base); font-weight: 550; }
+.renamer-tab .renamer-context-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: var(--font-base);
+    font-weight: 550;
+}
 .renamer-tab .renamer-rename-dialog { border-radius: 14px; padding: 20px; }
 .renamer-tab .renamer-rename-dialog :is(button,input) { min-height: var(--ui-hit); font-size: var(--font-base); }
 @media (max-width: 1150px), (max-height: 760px) {
     .renamer-tab { gap: 8px; --archive-row: max(33px, var(--control-height) + 5px); }
     .renamer-tab .renamer-options-bar { padding-block: 6px; gap: 6px; }
-    .renamer-tab .renamer-select { flex-basis: 225px; }
+    .renamer-tab .renamer-pattern { flex-basis: min(26vw, 280px); }
     .renamer-tab .renamer-input-custom { flex-basis: 120px; }
     .renamer-tab .renamer-preview-img-box { padding: 5px; }
     .renamer-tab .renamer-file-cell { gap: 5px; }

@@ -1613,7 +1613,6 @@ function SettingsModal({ isOpen = true, onClose, config, onSave, onPersistViewer
                                                                     disabled={fileAssociationControlsDisabled}
                                                                     aria-label={`${extensionLabel} ${label('file_association_checkbox_aria', '연결 대상 선택')}`}
                                                                 />
-                                                                <UiIcon name={selectedFileAssociations.includes(extension) ? 'SquareCheck' : 'Square'} size={15} />
                                                                 <strong>{extensionLabel}</strong>
                                                                 <span
                                                                     className={`settings-file-association-badge is-${statusType}`}

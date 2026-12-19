@@ -254,7 +254,7 @@ export function ToolbarDropdown({
 }
 
 export function ToolbarSelect({
-    id, menuTitle, align,
+    id, menuTitle, align, optionIcon,
     label, value, options, onChange, className = '', buttonClassName = '', menuClassName = '', chevron, disabled = false,
 }) {
     const [open, setOpen] = useState(false);
@@ -290,7 +290,9 @@ export function ToolbarSelect({
                         setOpen(false);
                     }}
                 >
-                    {!menuTitle && <span className="check-mark" aria-hidden="true">{option === selected ? '✓' : ''}</span>}
+                    {!menuTitle && <span className="check-mark" aria-hidden="true">
+                        {option === selected ? <UiIcon name="Check" size={14} /> : optionIcon && <UiIcon name={optionIcon} size={14} />}
+                    </span>}
                     <span className="dropdown-item-label">{option.label}</span>
                     {menuTitle && option === selected && <UiIcon name="Check" size={15} />}
                 </button>

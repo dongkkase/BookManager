@@ -525,9 +525,22 @@
 }
 
 .workspace-lock .app-library-scan-stage:has(.app-library-indexing-visual) {
-    height: auto;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
     min-height: 0;
     mask-image: none;
+}
+
+.workspace-lock .app-library-indexing-visual {
+    min-height: 0;
+}
+
+.workspace-lock .app-library-scan-info {
+    display: grid;
+    justify-items: center;
+    grid-template-rows: auto max(31px, 1.35 * var(--font-sm) + 14px);
+    grid-template-columns: minmax(0, 1fr);
 }
 
 .workspace-lock .app-library-scan-card {

@@ -110,12 +110,41 @@ window.renameTests = (async () => {
         activeTab: 'renamer', action: 'drop-paths', paths: ['/fixture/first.cbz', '/fixture/second.cbz', '/fixture/exclude.cbz'],
     } }));
     await until(() => row('/fixture/first.cbz') && row('/fixture/second.cbz') && !working, 'Fixture archives did not load');
+    const queueCounts = () => [...document.querySelectorAll('.renamer-tab .queue-count')].map(node => node.innerText);
+    check(queueCounts().includes('3개') && queueCounts().includes('1쪽'), 'Missing archive/page units: ' + queueCounts());
+    const archiveCheck = row('/fixture/first.cbz').querySelector('input[type=checkbox]');
+    check(getComputedStyle(archiveCheck).appearance === 'auto', 'A custom checkbox hides the system checkmark');
+    archiveCheck.click();
+    await frame();
+    check(queueCounts().includes('2개 선택') && document.querySelector('.renamer-check-all input').indeterminate,
+        'The count or the mixed checkbox lost the partial selection');
+    archiveCheck.click();
+    await frame();
+    const stepper = document.querySelector('.renamer-stepper');
+    const [minus, plus] = stepper.querySelectorAll('button');
+    const number = stepper.querySelector('input');
+    const start = Number(number.value);
+    plus.click();
+    await frame();
+    check(Number(number.value) === start + 1, 'Increase did not adjust the start number');
+    minus.click();
+    await frame();
+    check(Number(number.value) === start, 'Decrease did not restore the start number');
+    const trigger = document.getElementById('renamer-pattern-select');
+    trigger.click();
+    await until(() => document.querySelector('.renamer-pattern-menu .dropdown-item.active'), 'Pattern selection missing');
+    check(document.querySelectorAll('.renamer-pattern-menu .dropdown-item').length === 5, 'Missing filename pattern');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await until(() => trigger.getAttribute('aria-expanded') === 'false', 'Pattern menu failed to close');
     const font = document.documentElement.style;
     font.setProperty('--font-base', '20px');
     font.setProperty('--font-sm', '19px');
     await document.fonts.ready;
     await frame();
     const tables = [...document.querySelectorAll('.renamer-table-wrapper')];
+    const [left, center, right] = [minus, number, plus].map(node => node.getBoundingClientRect());
+    check(left.width > 0 && right.width > 0 && left.right <= center.left && center.right <= right.left
+        && Math.abs(left.top - right.top) <= 1 && Math.abs(left.height - right.height) <= 1, 'Start controls overlap');
     check(tables.length === 2, 'Both tables should remain on screen');
     for (const table of tables) {
         check(table.clientWidth && table.scrollWidth <= table.clientWidth + 1, 'Last column requires horizontal scrolling at large font size ' + [table.clientWidth, table.scrollWidth]);
@@ -133,6 +162,7 @@ window.renameTests = (async () => {
         'Remove button is covered or outside the table');
     remove.click();
     await until(() => !row('/fixture/exclude.cbz'), 'Archive was not removed from the queue');
+    check(queueCounts().includes('2개'), 'Removing an archive did not update the count');
     check(row('/fixture/first.cbz') && row('/fixture/second.cbz') && !calls.execute, 'Removal affected the remaining archives');
     font.removeProperty('--font-base');
     font.removeProperty('--font-sm');

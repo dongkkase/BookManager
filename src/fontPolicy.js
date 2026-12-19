@@ -32,7 +32,7 @@ export function fontVarsForConfig(config = {}) {
         '--control-height-sm': size(24),
         '--control-height': size(28),
         '--control-height-lg': size(34),
-        '--checkbox-size': size(16),
+        '--checkbox-size': size(15),
         '--table-cell-y': `${Math.round(6 * scale)}px`,
     };
 }

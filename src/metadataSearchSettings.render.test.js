@@ -20,6 +20,7 @@ test('metadata search settings filter results, persist tag toggles, and isolate 
         await fs.writeFile(path.join(directory, 'fixture.jsx'), `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { SelectMenuLayer } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/components/SelectMenuLayer.jsx')}`)};
 import { MetadataTab, MetadataSearchDialog } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/tabs/MetadataTab.jsx')}`)};
 import { TooltipLayer } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/components/TooltipLayer.jsx')}`)};
 import { normalizeMetadataSearchSettings } from ${JSON.stringify(`/@fs/${path.join(projectRoot, 'src/metadataSearchSettings.js')}`)};
@@ -38,6 +39,10 @@ const results = [
     { id: 2, title: '[특별 세트]' + title + '(총 14권)', metadata: { Tags: '로맨스, 광고' }, ridiDetailResolved: true },
     { id: 3, title: '전생에 마술사단장이던 나, 당신을 사랑할 일 없다고 말한 남편이', metadata: { Tags: '연재, 로맨스' }, ridiDetailResolved: true },
 ];
+const covers = new Map(results.map(({ id }) => ['https://example.invalid/' + id, 'data:image/svg+xml,' +
+    encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="96"><rect width="64" height="96" fill="#00000' + id + '" /></svg>')]));
+results.forEach((result, index) => { result.coverUrl = [...covers.keys()][index]; });
+let requests = 0;
 let settings = normalizeMetadataSearchSettings();
 let type = 'comic';
 let language = 'ko';
@@ -49,11 +54,14 @@ let selections = 0;
 let closes = 0;
 let state = { results, requestId: 1, apiSource: '리디북스', query: title, page: 1, hasNext: true };
 const apiSources = [{ value: '리디북스', labelKey: 'api_ridi' }];
-window.electronAPI = { clearApiCache: async () => { clears++; return { success: true }; } };
+window.electronAPI = {
+    clearApiCache: async () => { clears++; return { success: true }; },
+    fetchImageDataUrl: async url => { requests++; await frame(); return covers.get(url); },
+};
 document.documentElement.dataset.motion = 'reduced';
 const root = createRoot(document.getElementById('root'));
 function render() {
-    root.render(<><MetadataSearchDialog state={state} apiSources={apiSources} searchSettings={settings}
+    root.render(<><SelectMenuLayer /><MetadataSearchDialog state={state} apiSources={apiSources} searchSettings={settings}
         searchSettingType={type} minWidth={720} minHeight={560} t={(key, values) => translate(key, language, values)}
         onClose={() => { closes++; }} onSelect={() => { selections++; }}
         onSearch={() => { searches++; state = { ...state, requestId: state.requestId + 1 }; render(); }}
@@ -117,6 +125,13 @@ window.metadataSettingsTests = (async () => {
     const row = n => document.querySelectorAll('.meta-tree-file')[n];
     const field = (id, selector = '.meta-col-my input') => q('[data-meta-field="' + id + '"] ' + selector);
     await until(() => row(1) && field('Count'), 'Metadata queue did not load');
+    // Measure layout independently of the dialog's entrance transform.
+    const height = selector => q(selector).offsetHeight;
+    check(height('.meta-search-field select') === 32 && height('.meta-search-field:nth-child(2)') === 34
+        && height('.meta-search-btn') === 34, 'Metadata query controls differ from the design');
+    check(height('.meta-top-action-buttons button') === 34 && height('.meta-btn-save') === 34
+        && height('.meta-form-row .meta-input') === 36 && height('.meta-copy-btn') === 26, 'Editor controls differ from the design');
+    check(getComputedStyle(q('.meta-section-tabs button.active')).backgroundImage === 'none', 'Tab still has a gradient');
     check(document.querySelectorAll('.meta-tree-file').length < 50, 'Large tree mounted all files');
     check(field('Count').value === '0', 'Numeric zero lost');
     field('Count', '.meta-copy-btn:last-child').click();
@@ -141,7 +156,7 @@ window.metadataSettingsTests = (async () => {
     key('c');
     await frame();
     check(!writes.length && !row(1).querySelector('.meta-file-state i'), 'Settings allowed a background command');
-    modal().querySelector('footer button').click();
+    modal().querySelector('.meta-settings-cancel').click();
     await until(() => !modal(), 'Editor modal did not close');
     key('c');
     await until(() => row(1).querySelector('.meta-file-state i'), 'C skipped an unchecked comic');
@@ -173,10 +188,61 @@ window.metadataSettingsTests = (async () => {
     await until(() => q('[aria-posinset="1199"].selected'), 'Arrow at end of queue failed');
     render();
     await until(() => list().length === 3, 'Initial results missing');
+    for (const [selector, expected] of [['.meta-api-source select', 32], ['.meta-ai-title-input', 34],
+        ['.meta-api-translate-btn', 34], ['.meta-api-action-controls .primary', 34]]) {
+        check(height(selector) === expected, selector + ' height ' + height(selector) + ', expected ' + expected);
+    }
+    const page = q('.meta-api-page-controls');
+    check([...page.querySelectorAll('button')].map(button => button.textContent).join('|') === '이전|다음'
+        && page.querySelector('strong').textContent === '1 페이지'
+        && page.querySelector('.meta-api-page-status').textContent.trim() === '1 페이지'
+        && q('.meta-results-heading b').textContent === '3건', 'Count or paging labels misplaced');
+    const sourceField = q('.meta-api-source select');
+    sourceField.click();
+    await until(() => q('.select-popup:popover-open'), 'Search source menu did not open');
+    sourceField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await frame();
+    check(!q('.select-popup'), 'Escape left the source menu open');
+    check(closes === 0, 'Escape on the source menu also closed the search dialog');
+    check(document.activeElement === sourceField, 'Search source lost focus to ' + document.activeElement.className);
+    const loaded = index => q('.meta-api-large-cover')?.naturalWidth > 0
+        && q('.meta-api-large-cover').src === covers.get(results[index].coverUrl);
+    await until(() => loaded(0), 'Preview cover did not load');
+    let flashes = 0;
+    const observer = new MutationObserver(() => { if (q('.meta-api-large-no-cover')) flashes++; });
+    observer.observe(q('.meta-api-preview'), { subtree: true, childList: true });
+    for (const index of [1, 2, 0, 0]) {
+        list()[index].click();
+        await until(() => loaded(index), 'Stale preview for result ' + index);
+    }
+    observer.disconnect();
+    check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);
     await openSettings();
     check(modal().contains(document.activeElement), 'Focus escaped the native settings dialog');
+    const typeField = modal().querySelector('select');
+    check(height('dialog select') === 32 && height('.meta-settings-cancel') === 34, 'Settings controls differ from the design');
+    const dropdownKey = key => typeField.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    typeField.focus();
+    dropdownKey(' ');
+    await until(() => modal().querySelector('.select-popup:popover-open'), 'Style menu not available inside modal');
+    dropdownKey('ArrowDown'); await frame();
+    dropdownKey('Enter'); await frame();
+    check(typeField.value === 'epub' && !q('.select-popup'), 'Keyboard option not applied');
+    typeField.click(); await frame();
+    dropdownKey('Escape'); await frame();
+    check(!q('.select-popup') && modal() && document.activeElement === typeField, 'Escape closed parent or lost focus');
+    typeField.click(); await frame();
+    q('.select-popup [role=option]').click(); await frame();
+    check(typeField.value === 'comic' && !q('.select-popup'), 'Pointer option not applied');
+    const clear = modal().querySelector('.meta-search-settings-cache button');
+    clear.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    await until(() => modal().querySelector('[role=tooltip]'), 'Cache explanation tooltip missing');
+    check(!clears && modal().querySelector('[role=tooltip]').textContent === clear.dataset.tooltip, 'Hover changed cache');
+    clear.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await enter('excludedTitleTerms', '취소할 문구');
-    modal().querySelector('footer button').click();
+    check(height('dialog .meta-tag-input') === 39 && height('dialog .meta-tag-chip') === 24,
+        'A single exclusion chip made the settings input taller');
+    modal().querySelector('.meta-settings-cancel').click();
     await until(() => !modal(), 'Cancel did not close settings');
     check(saves === 0 && list().length === 3, 'Cancel persisted the draft');
     await openSettings();
@@ -199,7 +265,7 @@ window.metadataSettingsTests = (async () => {
     await until(() => !modal() && list().length === 1, 'Saved filters did not update the current results');
     check(settings.epub.excludedTags[0] === 'EPUB 전용', 'Saving lost another type');
     check(settings.txt.excludedTags.length === 0, 'TXT inherited EPUB tags');
-    check(document.querySelector('.meta-api-page-status small').textContent.includes('1'), 'Visible result count is wrong');
+    check(q('.meta-results-heading b').textContent === '1건', 'Visible result count is wrong');
     check(chip('광고').classList.contains('excluded') && Number(getComputedStyle(chip('광고')).opacity) < 0.5, 'Excluded tag was not dimmed');
     chip('광고').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
     await until(() => document.querySelector('[role="tooltip"]'), 'Tag tooltip missing');
@@ -236,6 +302,7 @@ window.metadataSettingsTests = (async () => {
     await enter('excludedTitleTerms', '전생');
     await apply();
     await until(() => !modal() && list().length === 0, 'All matching results were not excluded');
+    check(q('.meta-results-heading b').textContent === '0건', 'Empty count is wrong');
     check(!document.querySelector('.meta-api-page-controls button:last-child').disabled, 'Filtering an entire page blocked the next page');
     check(document.querySelector('.meta-api-action-controls .primary').disabled, 'Empty results can still be applied');
     check(closes === 0, 'Nested dialog closed its parent');
@@ -243,17 +310,19 @@ window.metadataSettingsTests = (async () => {
     await until(() => list().length === 3, 'Type restore failed');
     for (const value of ['en', 'ja', 'ko']) {
         language = value; render(); await frame();
+        check(q('.meta-results-heading b').textContent === ({ en: '3 items', ja: '3件', ko: '3건' })[language],
+            'Missing result count unit for ' + language);
         await openSettings();
         check(!modal().textContent.includes('metadata_search_settings.') && !modal().textContent.includes('btn_apply'), 'Missing settings translations');
         check(modal().scrollWidth <= modal().clientWidth + 1, 'Settings overflow horizontally');
-        modal().querySelector('footer button').click();
+        modal().querySelector('.meta-settings-cancel').click();
         await until(() => !modal(), 'Translated settings failed to close');
     }
     await openSettings();
     return { saves, searches, clears, queueLength: rows.length, savedCounts: writes.map(batch => batch.length), typeIsolation: true, failureRecovery: true, tooltips: true };
 })();
 `);
-        await fs.writeFile(path.join(directory, 'index.html'), '<div id="root"></div><script type="module" src="/fixture.jsx"></script>');
+        await fs.writeFile(path.join(directory, 'index.html'), '<!doctype html><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
         server = await createServer({
             configFile: false, root: directory, cacheDir: path.join(directory, '.vite'), logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },

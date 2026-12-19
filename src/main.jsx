@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
+import { SelectMenuLayer } from './components/SelectMenuLayer.jsx';
 import { TelemetryErrorBoundary } from './components/TelemetryErrorBoundary.jsx';
 import { installTelemetryErrorHandlers, reportTelemetryError } from './telemetry.js';
 import { initializeMotionPreference } from './motionPolicy.js';
@@ -26,7 +27,12 @@ function renderRoot(Component) {
     )
     : <Component />;
 
-    root.render(<TelemetryErrorBoundary source={isViewerWindow ? 'viewer-react' : 'renderer-react'}>{app}</TelemetryErrorBoundary>);
+    root.render(
+        <TelemetryErrorBoundary source={isViewerWindow ? 'viewer-react' : 'renderer-react'}>
+            <SelectMenuLayer />
+            {app}
+        </TelemetryErrorBoundary>
+    );
 }
 
 if (isViewerWindow) {

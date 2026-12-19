@@ -2,10 +2,10 @@ import React from 'react';
 import { SUPPORTED_ARCHIVE_EXTENSIONS } from '../dropPolicy';
 import { UiIcon } from './UiIcon';
 
-export function ArchiveEmpty({ image, title, onFolder, onFiles, note, t }) {
+export function ArchiveEmpty({ image, icon, title, onFolder, onFiles, note, t }) {
     return (
         <div className="archive-empty">
-            <img src={image} alt="" />
+            {icon ? <UiIcon className="archive-empty-icon" name={icon} size={35} /> : <img src={image} alt="" />}
             <strong>{title}</strong>
             <p>{t('drag_drop')}</p>
             <div>

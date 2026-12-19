@@ -64,6 +64,6 @@ export function beginPathAnalysis(tabId, message) {
         emitStatusState(tabId, { phase: 'idle' });
     };
     activeAnalysis = finish;
-    emitStatusState(tabId, { phase: 'analyzing', message, canCancel: tabId === 'renamer' });
+    emitStatusState(tabId, { phase: 'analyzing', message, canCancel: tabId === 'renamer' || tabId === 'metadata' });
     return finish;
 }

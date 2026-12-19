@@ -1563,27 +1563,28 @@ body,
   width: max(100%, 190px);
   max-height: 300px;
   overflow: auto;
-  padding: 5px;
-  border: 1px solid var(--ui-line);
-  border-radius: 6px;
-  background: var(--ui-card);
-  box-shadow: var(--ui-floating);
+    padding: 5px;
+    border: 1px solid var(--ui-edge);
+    --menu-surface-radius: var(--dropdown-radius);
+    background: var(--ui-card);
+    box-shadow: var(--dropdown-shadow);
 }
 
 .viewer-dropdown-option {
-  width: 100%;
-  min-height: 28px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ui-ink);
-  font-size: var(--font-sm);
-  cursor: pointer;
-  padding-left:20px;
+    width: 100%;
+    min-height: var(--dropdown-row-height);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ui-ink);
+    font-size: var(--font-base);
+    font-weight: 450;
+    cursor: pointer;
 }
 
 .viewer-dropdown-option-row {
@@ -1665,9 +1666,14 @@ body,
   text-align: left;
 }
 
-.viewer-dropdown-option:hover,
+.viewer-dropdown-option:hover {
+    color: var(--ui-accent);
+    background: var(--ui-hover);
+}
+
 .viewer-dropdown-option.is-selected {
-  background: var(--ui-line);
+    color: var(--ui-accent);
+    background: var(--ui-tint);
 }
 
 .viewer-settings-panel .viewer-dropdown {

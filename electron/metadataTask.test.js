@@ -23,6 +23,22 @@ import {
     replaceZipEntry,
 } from './core/zipArchive.js';
 
+test('메타데이터 분석 중단은 미완성 목록과 완료 진행률을 전달하지 않는다', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-input-cancel-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(directory, name), 'example');
+    for (const limit of [0, 1, 2]) {
+        const progress = [];
+        const result = await analyzeMetadataInputs([directory], {
+            shouldCancel: () => progress.length >= limit,
+            includeCovers: false, includeLibraryOptions: false,
+        }, tick => progress.push(tick.progress));
+        assert.equal(result.cancelled, true);
+        assert.deepEqual(result.items, []);
+        assert.deepEqual(progress, [0, 50].slice(0, limit));
+    }
+});
+
 function pdfObject(number, body) {
     return {
         number,

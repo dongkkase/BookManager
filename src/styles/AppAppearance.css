@@ -143,28 +143,6 @@
     background-color: var(--ui-disabled);
 }
 
-[data-app-mode] input[type="checkbox"] {
-    border-color: var(--ui-edge);
-    border-radius: 4px;
-}
-
-[data-app-mode] input[type="checkbox"]:is(:checked, :indeterminate) {
-    background: var(--ui-accent);
-    border-color: var(--ui-accent);
-}
-
-[data-app-mode] input[type="checkbox"]:checked::after {
-    color: var(--ui-on-accent);
-    font-weight: 800;
-}
-
-[data-app-mode] input[type="checkbox"]:indeterminate::after {
-    content: '';
-    width: calc(var(--checkbox-size) * .5);
-    height: 2px;
-    background: var(--ui-on-accent);
-}
-
 .ui-icon {
     display: inline-block;
     flex: none;

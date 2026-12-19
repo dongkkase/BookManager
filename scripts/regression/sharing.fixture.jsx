@@ -91,7 +91,9 @@ window.runTest = async () => {
         const trigger = find(selector);
         await click(selector);
         const menu = document.getElementById(trigger.getAttribute('aria-controls'));
-        check(menu?.matches('.folder-list-menu[role="menu"]') && getComputedStyle(menu).borderRadius === '11px', 'common list menu');
+        const radius = getComputedStyle(document.documentElement).getPropertyValue('--dropdown-radius').trim();
+        check(menu?.matches('.folder-list-menu[role="menu"]') && radius === '10px'
+            && getComputedStyle(menu).borderRadius === radius, 'common list menu');
         const selected = menu.querySelector('[role="menuitemradio"][aria-checked="true"]');
         check(selected?.dataset.value === trigger.dataset.value && selected.querySelector('.ui-icon'), 'selected address');
         check(document.activeElement === selected, 'selected address focus');
