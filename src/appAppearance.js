@@ -111,18 +111,62 @@ export const APP_ACCENTS = Object.freeze(Object.fromEntries(Object.entries(ACCEN
 
 export const APP_MODES = ['light', 'dark', 'system'];
 export const APP_STYLES = ['standard', 'classic'];
-export const APP_BACKGROUNDS = [
-    'plain', 'dots', 'cross', 'grid', 'blueprint',
+export const BASIC_PATTERNS = [
+    'dots', 'cross', 'grid', 'blueprint',
     'linen', 'ruled', 'rings', 'weave', 'confetti',
+];
+export const BASIC_BACKGROUNDS = [
+    'plain', ...BASIC_PATTERNS,
     'halo', 'horizon', 'spotlight', 'clouds', 'dusk',
     'meadow', 'ocean', 'aurora', 'prism', 'sunset',
 ];
+
+// Preserve the preview's repeat width and unrounded viewBox aspect ratio.
+const patternTiles = {
+    'kr-dancheong': { width: 190, ratio: 1 },
+    'kr-jogakbo': { width: 254, ratio: 224 / 256 },
+    'kr-kkotsal': { width: 140, ratio: 83.138 / 144 },
+    'us-ohio-star': { width: 214, ratio: 1 },
+    'us-fraktur': { width: 270, ratio: 202 / 284 },
+    'us-deco': { width: 133, ratio: 192 / 124 },
+    'jp-seigaiha': { width: 88, ratio: 56 / 104 },
+    'jp-asanoha': { width: 118, ratio: 83.138 / 144 },
+    'jp-ume': { width: 294, ratio: 240 / 320 },
+    'cn-cloud': { width: 245, ratio: 184 / 264 },
+    'cn-leiwen': { width: 114, ratio: 1 },
+    'cn-peony': { width: 260, ratio: 216 / 296 },
+    'fr-jouy': { width: 364, ratio: 340 / 400 },
+    'fr-lys': { width: 130, ratio: 160 / 148 },
+    'fr-nouveau': { width: 182, ratio: 276 / 196 },
+};
+export const WORLD_PATTERNS = Object.keys(patternTiles);
+export const APP_BACKGROUNDS = [...BASIC_BACKGROUNDS, ...WORLD_PATTERNS];
+
+export function patternImage(id, mode) {
+    const url = new URL(`./images/patterns/${mode}/${id}.svg`, import.meta.url);
+    return `url("${url.href}")`;
+}
+
+export function patternSize(id, scale) {
+    const tile = patternTiles[id];
+    const width = Math.round(tile.width * scale / 100);
+    return width + 'px ' + Math.round(width * tile.ratio) + 'px';
+}
+
+export const patternDensity = mode => mode === 'dark' ? 18 : 13;
+
 export const APP_RADII = ['square', 'default', 'round', 'pill'];
+export const PATTERN_SLIDERS = {
+    app_pattern_scale: { label: 'patternScale', min: 55, max: 200, step: 5, initial: 100 },
+    // null follows the effective theme. Zero is an explicit, fully faded background.
+    app_pattern_density: { label: 'patternDensity', min: 0, max: 35, step: 1, initial: null },
+};
 export const APP_SLIDERS = {
     app_top_glow: { label: 'glow', min: 0, max: 200, step: 10, initial: 0 },
     app_surface_opacity: { label: 'opacity', min: 80, max: 100, step: 1, initial: 92 },
     app_surface_brightness: { label: 'brightness', min: 0, max: 100, step: 5, initial: 50 },
 };
+const allSliders = Object.entries({ ...APP_SLIDERS, ...PATTERN_SLIDERS });
 
 function choice(value, options) {
     return options.includes(value) ? value : options[0];
@@ -144,7 +188,7 @@ export function workspaceAppearance(config) {
         app_background: choice(config?.app_background, APP_BACKGROUNDS),
         app_radius: APP_RADII.includes(config?.app_radius) ? config.app_radius : 'default',
     };
-    for (const [key, { initial, min, max, step }] of Object.entries(APP_SLIDERS)) {
+    for (const [key, { initial, min, max, step }] of allSliders) {
         const value = config?.[key];
         appearance[key] = Number.isFinite(value)
             ? Math.min(max, Math.max(min, Math.round(value / step) * step))

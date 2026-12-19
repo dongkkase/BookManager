@@ -177,18 +177,32 @@ async function checkWorkspace(main, runMain) {
         await visible('[data-swatch="' + color + '"][aria-checked="true"]');
         workspace.palette.push(color);
     }
+    await click('[data-background-group="world"]');
+    await click('[data-choice="kr-dancheong"]');
+    await visible('[name="app_pattern_scale"]');
+    await runMain(`(() => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        for (const [key, value] of [['app_pattern_scale', 120], ['app_pattern_density', 21]]) {
+            const input = document.querySelector('[name="' + key + '"]');
+            set.call(input, value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    })()`);
     await runMain("document.querySelector('.ui-palette-menu').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', cancelable: true }))");
     await checkFocus('.ui-palette > button');
     await click('.ui-palette + button');
     await until(async () => {
         const config = await runMain('window.electronAPI.getConfig()');
-        return config.app_accent === 'mint' && config.app_color_mode === 'dark' && config.last_tab_id === 'folder';
+        return config.app_accent === 'mint' && config.app_color_mode === 'dark' && config.last_tab_id === 'folder'
+            && config.app_background === 'kr-dancheong' && config.app_pattern_scale === 120 && config.app_pattern_density === 21;
     }, 'saved appearance');
     await new Promise(resolve => {
         main.webContents.once('did-finish-load', resolve);
         main.reload();
     });
-    await visible('[data-app-mode="dark"][data-app-accent="mint"] .reading-dashboard');
+    await visible('[data-app-mode="dark"][data-app-accent="mint"][data-app-background="kr-dancheong"] .reading-dashboard');
+    assert(await runMain("getComputedStyle(document.querySelector('.app-container')).backgroundSize.endsWith('228px 228px')"));
+    assert.equal(await runMain("document.documentElement.style.getPropertyValue('--app-pattern-density')"), '21%');
     if (!empty) await visible('.reading-dashboard-latest-book .dashboard-no-art-title');
     workspace.restored = true;
     main.hide();
@@ -261,6 +275,7 @@ async function check() {
             mode: document.documentElement.dataset.appMode, accent: document.documentElement.dataset.appAccent,
         })`);
         assert.deepEqual(report.workspace.viewerTheme, { mode: 'dark', accent: 'mint' });
+        assert.equal(await evaluate(viewer, "document.documentElement.hasAttribute('data-app-background')"), false);
         assert.equal(await evaluate(viewer, 'window.viewerAPI.openTtsSettings().then(result => result.success)'), true);
         await until(() => runMain("!!document.querySelector('#settings-tab-ttsApi[aria-selected=true]')"), 'TTS settings');
         await runMain("document.querySelector('.settings-modal-content .modal-close').click()");

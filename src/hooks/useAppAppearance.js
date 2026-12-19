@@ -1,5 +1,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { APP_ACCENTS, APP_SLIDERS, appAppearance, createAppearanceWriter, workspaceAppearance } from '../appAppearance';
+import {
+    APP_ACCENTS, APP_SLIDERS, WORLD_PATTERNS, appAppearance, createAppearanceWriter,
+    patternDensity, patternImage, patternSize, workspaceAppearance,
+} from '../appAppearance';
 import { fontVarsForConfig } from '../fontPolicy';
 
 const windowFonts = fontVarsForConfig();
@@ -53,12 +56,37 @@ export function useAppAppearance(config, saveConfig, showToast, language) {
 
     const mode = useAppearanceRoot(settings, language, fonts);
     const { app_style, app_background, app_radius, app_top_glow, app_surface_opacity, app_surface_brightness } = settings;
+    const { app_pattern_scale, app_pattern_density } = settings;
+    const motif = WORLD_PATTERNS.includes(app_background) ? app_background : null;
     useLayoutEffect(() => {
         const root = document.documentElement;
         root.dataset.appStyle = app_style;
         root.dataset.appBackground = app_background;
         root.dataset.appRadius = app_radius;
     }, [app_style, app_background, app_radius]);
+
+    // Only swap the artwork when the motif or resolved system theme changes.
+    useLayoutEffect(() => {
+        const root = document.documentElement;
+        root.toggleAttribute('data-app-motif', !!motif);
+        if (motif) root.style.setProperty('--app-pattern', patternImage(motif, mode));
+        else root.style.removeProperty('--app-pattern');
+    }, [motif, mode]);
+
+    useLayoutEffect(() => {
+        const style = document.documentElement.style;
+        if (motif) style.setProperty('--app-pattern-size', patternSize(motif, app_pattern_scale));
+        else style.removeProperty('--app-pattern-size');
+        style.setProperty('--app-pattern-scale', app_pattern_scale / 100);
+    }, [motif, app_pattern_scale]);
+
+    useLayoutEffect(() => {
+        const style = document.documentElement.style;
+        const initial = patternDensity(mode);
+        const density = app_pattern_density ?? initial;
+        style.setProperty('--app-pattern-density', density + '%');
+        style.setProperty('--app-pattern-strength', density / initial);
+    }, [mode, app_pattern_density]);
 
     // Keep the backdrop mounted during a drag. Removing it on each step invalidates every pane.
     useLayoutEffect(() => {
@@ -78,6 +106,12 @@ export function useAppAppearance(config, saveConfig, showToast, language) {
         delete root.dataset.appRadius;
         root.removeAttribute('data-app-backdrop');
         root.removeAttribute('data-app-shaded');
+        root.removeAttribute('data-app-motif');
+        root.style.removeProperty('--app-pattern');
+        root.style.removeProperty('--app-pattern-size');
+        root.style.removeProperty('--app-pattern-scale');
+        root.style.removeProperty('--app-pattern-density');
+        root.style.removeProperty('--app-pattern-strength');
         root.style.removeProperty('--app-top-glow');
         root.style.removeProperty('--app-surface-opacity');
         root.style.removeProperty('--app-brightness');

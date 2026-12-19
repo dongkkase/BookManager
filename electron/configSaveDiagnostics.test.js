@@ -294,11 +294,16 @@ test('설정 적용 알림은 사용 가능한 색상과 낭독 키 유무만 �
     assert.equal(message.app_accent, 'mint');
     assert.equal(message.hasTtsOpenAiKey, true);
     assert.doesNotMatch(JSON.stringify(message), /sample-key|api_keys/);
-    await fixture.save({ app_color_mode: 'system', app_accent: 'lilac', app_background: 'grid', app_radius: 'pill' });
+    await fixture.save({
+        app_color_mode: 'system', app_accent: 'lilac', app_background: 'kr-kkotsal', app_radius: 'pill',
+        app_pattern_scale: 135, app_pattern_density: 20,
+    });
     const system = fixture.notifications.at(-1)[1];
     assert.equal(system.app_color_mode, 'system');
     assert.equal(system.app_accent, 'lilac');
     assert.equal('app_background' in system, false);
+    assert.equal('app_pattern_scale' in system, false);
+    assert.equal('app_pattern_density' in system, false);
     assert.equal('app_radius' in system, false);
     await fixture.save({ app_color_mode: 'unknown', app_accent: '__proto__' });
     const last = fixture.notifications.at(-1)[1];

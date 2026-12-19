@@ -56,14 +56,14 @@
 [data-app-background] {
     --app-pattern: none;
     --app-pattern-size: auto;
-    --tile: 22px;
-    --hairline: color-mix(in srgb, var(--ui-ink) 7%, transparent);
-    --speck: color-mix(in srgb, var(--ui-ink) 15%, transparent);
-    --bloom: 17%;
+    --tile: calc(22px * var(--app-pattern-scale, 1));
+    --hairline: color-mix(in srgb, var(--ui-ink) calc(7% * var(--app-pattern-strength, 1)), transparent);
+    --speck: color-mix(in srgb, var(--ui-ink) calc(15% * var(--app-pattern-strength, 1)), transparent);
+    --bloom: calc(17% * var(--app-pattern-strength, 1));
     --accent-wash: color-mix(in srgb, var(--ui-accent) var(--bloom), transparent);
 }
 
-:root[data-app-mode="dark"] { --bloom: 20%; }
+:root[data-app-mode="dark"] { --bloom: calc(20% * var(--app-pattern-strength, 1)); }
 
 .ui-choices-background [data-app-background] {
     --tile: 9px;
@@ -187,9 +187,17 @@
     --card-surface: color-mix(in srgb, var(--ui-card) var(--app-surface-opacity), transparent);
     --bar-surface: color-mix(in srgb, var(--ui-bg) var(--app-surface-opacity), transparent);
     --glow-color: color-mix(in srgb, var(--ui-accent) calc(var(--app-top-glow) * .1), transparent);
+    --app-glow: radial-gradient(ellipse 75% 51% at 50% 0, var(--glow-color), transparent);
     background-color: var(--base-bg);
-    background-image: radial-gradient(ellipse 75% 51% at 50% 0, var(--glow-color), transparent), var(--app-pattern);
+    background-image: var(--app-glow), var(--app-pattern);
     background-size: 100% 100%, var(--app-pattern-size);
+}
+
+:root[data-app-motif] .app-container {
+    --pattern-paper: color-mix(in srgb, transparent var(--app-pattern-density), var(--base-bg));
+    background-image: var(--app-glow), linear-gradient(var(--pattern-paper), var(--pattern-paper)), var(--app-pattern);
+    background-size: 100% 100%, 100% 100%, var(--app-pattern-size);
+    background-position: center;
 }
 
 :root[data-app-backdrop][data-app-background="plain"] .app-container {

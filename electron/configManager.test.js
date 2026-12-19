@@ -1009,6 +1009,16 @@ test('앱 색상과 밝기를 부분 저장하고 재시작해도 언어·서재
     assert.equal(after.viewer_theme, 'sepia');
     assert.equal(after.font_scale, 125);
     assert.deepEqual(after.libraries, before.libraries);
+
+    const pattern = { app_background: 'kr-dancheong', app_pattern_scale: 135, app_pattern_density: 0 };
+    assert.equal(manager.saveConfig(pattern), true);
+    const restored = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    for (const [key, value] of Object.entries({ ...surfaces, ...pattern })) assert.equal(restored[key], value, key);
+    assert.equal(manager.saveConfig({ app_pattern_density: null }), true);
+    const reset = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    assert.equal(reset.app_pattern_density, null);
+    assert.equal(reset.app_background, pattern.app_background);
+    assert.deepEqual(reset.libraries, before.libraries);
 });
 
 test('문자열 탭 ID 없이 저장한 이전 번호는 기본 폴더 ID에 덮이지 않는다', t => {

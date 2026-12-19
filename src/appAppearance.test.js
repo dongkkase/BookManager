@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
     ACCENT_SWATCHES, APP_ACCENTS, APP_BACKGROUNDS, APP_MODES, APP_RADII, APP_SLIDERS, APP_STYLES,
-    appAppearance, createAppearanceWriter, nextChoice, swatchInk, workspaceAppearance,
+    BASIC_BACKGROUNDS, PATTERN_SLIDERS, WORLD_PATTERNS, appAppearance, createAppearanceWriter,
+    nextChoice, patternDensity, patternSize, swatchInk, workspaceAppearance,
 } from './appAppearance.js';
 import { SUPPORTED_LANGUAGES, translate } from './utils/i18n.js';
 
@@ -20,27 +22,63 @@ test('화면 꾸미기의 설정값은 정해진 종류와 수치 범위를 벗�
     const defaults = {
         app_color_mode: 'light', app_accent: 'blue', app_style: 'standard', app_background: 'plain',
         app_radius: 'default', app_top_glow: 0, app_surface_opacity: 92, app_surface_brightness: 50,
+        app_pattern_scale: 100, app_pattern_density: null,
     };
     assert.deepEqual(workspaceAppearance(), defaults);
     assert.deepEqual(workspaceAppearance({
         app_style: ['classic'], app_radius: 'constructor', app_background: 'url(test)',
         app_top_glow: NaN, app_surface_opacity: null, app_surface_brightness: '90',
+        app_pattern_scale: Infinity, app_pattern_density: '0',
     }), defaults);
     const config = {
         app_color_mode: 'system', app_accent: 'sky', app_style: 'classic', app_background: 'aurora',
         app_radius: 'round', app_top_glow: 213, app_surface_opacity: 72, app_surface_brightness: 43,
     };
     assert.deepEqual(workspaceAppearance({ ...config, language: 'ja', viewer_theme: 'night' }), {
-        ...config, app_top_glow: 200, app_surface_opacity: 80, app_surface_brightness: 45,
+        ...defaults, ...config, app_top_glow: 200, app_surface_opacity: 80, app_surface_brightness: 45,
     });
     assert.deepEqual(appAppearance(config), { app_color_mode: 'system', app_accent: 'sky' });
 });
 
-test('팔레트의 화살표는 색상 16열과 배경 5열의 같은 열을 따라 순환한다', () => {
+test('기본 배경 20종과 세계 문양 15종을 복원하고 문양 크기와 농도를 제한한다', () => {
+    assert.equal(BASIC_BACKGROUNDS.length, 20);
+    assert.equal(WORLD_PATTERNS.length, 15);
+    assert.equal(new Set(APP_BACKGROUNDS).size, 35);
+    for (const app_background of APP_BACKGROUNDS) {
+        assert.equal(workspaceAppearance({ app_background }).app_background, app_background);
+    }
+    assert.equal(patternDensity('light'), 13);
+    assert.equal(patternDensity('dark'), 18);
+    for (const [scale, density, size, amount] of [[0, 0, 55, 0], [127, -5, 125, 0], [255, 50, 200, 35]]) {
+        const settings = workspaceAppearance({ app_pattern_scale: scale, app_pattern_density: density });
+        assert.equal(settings.app_pattern_scale, size);
+        assert.equal(settings.app_pattern_density, amount);
+    }
+});
+
+test('세계 문양의 라이트·다크 SVG를 원래 비율로 정수 픽셀에 맞춰 반복한다', () => {
+    const tiles = new Set();
+    for (const id of WORLD_PATTERNS) {
+        for (const mode of ['light', 'dark']) {
+            const svg = readFileSync(new URL(`./images/patterns/${mode}/${id}.svg`, import.meta.url), 'utf8');
+            tiles.add(svg);
+            const [, width, height, x, y] = svg.match(/<svg [^>]*width="(\d+)" height="(\d+)" viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+            assert.equal(patternSize(id, 100), width + 'px ' + height + 'px');
+            for (const scale of [55, 135, 200]) {
+                const w = Math.round(width * scale / 100);
+                assert.equal(patternSize(id, scale), w + 'px ' + Math.round(w * y / x) + 'px');
+            }
+        }
+    }
+    assert.equal(tiles.size, 30);
+});
+
+test('팔레트의 화살표는 색상 16열과 기본 배경 5열, 세계 문양 3열의 같은 열을 따라 순환한다', () => {
     const colors = Object.keys(APP_ACCENTS);
     assert.equal(colors.length, 64);
-    assert.equal(APP_BACKGROUNDS.length, 20);
-    for (const [options, columns] of [[colors, 16], [APP_BACKGROUNDS, 5], [APP_MODES, 1], [APP_STYLES, 1], [APP_RADII, 1]]) {
+    for (const [options, columns] of [
+        [colors, 16], [BASIC_BACKGROUNDS, 5], [WORLD_PATTERNS, 3], [APP_MODES, 1], [APP_STYLES, 1], [APP_RADII, 1],
+    ]) {
         for (const [index, value] of options.entries()) {
             const move = key => nextChoice(options, value, key, columns);
             assert.equal(move('Home'), options[0]);
@@ -57,8 +95,9 @@ test('팔레트의 화살표는 색상 16열과 배경 5열의 같은 열을 따
 test('화면 꾸미기 설정과 각 선택지의 한국어·영어·일본어 이름이 있다', () => {
     const labels = [
         'appearance', 'theme', 'accent', 'style', 'background', 'radius', 'resetAppearance', 'resetHint',
+        'basicBackgrounds', 'worldPatterns', 'resetPattern', 'kr', 'us', 'jp', 'cn', 'fr',
         ...Object.keys(APP_ACCENTS), ...APP_BACKGROUNDS, ...APP_MODES, ...APP_STYLES, ...APP_RADII,
-        ...Object.values(APP_SLIDERS).map(option => option.label),
+        ...Object.values({ ...APP_SLIDERS, ...PATTERN_SLIDERS }).map(option => option.label),
     ];
     for (const lang of SUPPORTED_LANGUAGES) {
         for (const name of labels) {

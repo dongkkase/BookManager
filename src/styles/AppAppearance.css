@@ -403,6 +403,45 @@
     gap: 6px;
 }
 
+.ui-background-groups {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    background: var(--ui-soft);
+    border: 1px solid var(--ui-line);
+    border-radius: min(10px, var(--ui-radius));
+    padding: 2px;
+}
+
+.ui-background-groups + span {
+    display: flex;
+    align-items: center;
+    min-height: 2.8em;
+    text-align: right;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.ui-background-groups button {
+    min-height: 24px;
+    padding-inline: 9px;
+    border: 1px solid transparent;
+    border-radius: min(7px, var(--ui-radius));
+}
+
+.ui-background-groups button:hover,
+.ui-pattern-options button:hover {
+    color: var(--ui-ink);
+    background: var(--ui-hover);
+}
+
+.ui-background-groups button[aria-pressed="true"] {
+    background: var(--ui-card);
+    color: var(--ui-accent);
+    border-color: var(--ui-line);
+    box-shadow: 0 1px 4px #0b1a2812;
+}
+
 .ui-choices-background button,
 .ui-choices-radius button {
     height: max(32px, var(--ui-hit));
@@ -442,6 +481,54 @@
     border-color: var(--ui-accent);
     box-shadow: 0 0 0 1px var(--ui-accent);
     color: var(--ui-accent);
+}
+
+.ui-world-patterns {
+    grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 6px 8px;
+}
+
+.ui-world-patterns small {
+    color: var(--ui-muted);
+    font-size: inherit;
+    padding-right: 4px;
+}
+
+.ui-choices-background.ui-world-patterns button {
+    height: clamp(36px, 4.5vh, 54px);
+}
+
+.ui-world-patterns span {
+    background-position: center;
+    box-shadow: inset 0 0 0 1px #18273712;
+}
+
+.ui-world-patterns .ui-icon {
+    background: var(--ui-accent);
+    color: var(--ui-on-accent);
+    box-shadow: 0 0 0 2px var(--ui-card), 0 1px 5px #0005;
+}
+
+.ui-pattern-options {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ui-pattern-options .ui-appearance-sliders {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    gap: 2px;
+}
+
+.ui-pattern-options button {
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--ui-line);
 }
 
 .ui-choices-radius {
@@ -510,8 +597,11 @@
     box-shadow: 0 1px 3px #10151930;
 }
 
-@media (max-height: 800px) {
+@media (max-height: 960px) {
     .ui-palette-scroll { gap: 9px; padding-block: 10px; }
     .ui-palette-label { margin-bottom: 5px; }
+}
+
+@media (max-height: 800px) {
     .ui-choices-background button { height: 28px; }
 }
