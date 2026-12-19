@@ -34,10 +34,15 @@ async function until(predicate, message) {
     throw new Error(message);
 }
 const title = '추방당한 전생 중기사는 게임 지식으로 무쌍한다';
+const longSummary = '다음 책을 선택하기 전에 줄거리를 아래로 스크롤합니다. '.repeat(50);
 const results = [
-    { id: 1, title, metadata: { Title: title, Tags: '로맨스, 광고', Genre: '판타지' }, ridiDetailResolved: true },
+    { id: 1, title, author: '서지윤', rating: '9.6', ridiDetailResolved: true, metadata: {
+        Title: title, Tags: '로맨스, 광고', Genre: '판타지', Publisher: '새벽문고', PubDate: '2026-04-18',
+        Count: '7', AgeRating: '전체 이용가', ISBN: '9788901023456', LanguageISO: 'ko', Summary: longSummary,
+        Web: 'https://example.invalid/source',
+    } },
     { id: 2, title: '[특별 세트]' + title + '(총 14권)', metadata: { Tags: '로맨스, 광고' }, ridiDetailResolved: true },
-    { id: 3, title: '전생에 마술사단장이던 나, 당신을 사랑할 일 없다고 말한 남편이', metadata: { Tags: '연재, 로맨스' }, ridiDetailResolved: true },
+    { id: 3, title: '전생에 마술사단장이던 나, 당신을 사랑할 일 없다고 말한 남편이', metadata: { Tags: '연재, 로맨스', Summary: longSummary }, ridiDetailResolved: true },
 ];
 const coverSizes = [[48, 106], [80, 80], [110, 62]];
 const covers = new Map(results.map(({ id }, index) => {
@@ -67,7 +72,9 @@ let selections = 0;
 let closes = 0;
 let state = { results, requestId: 1, apiSource: '리디북스', query: title, page: 1, hasNext: true };
 const apiSources = [{ value: '리디북스', labelKey: 'api_ridi' }];
+const opened = [];
 window.electronAPI = {
+    openExternal: url => opened.push(url),
     clearApiCache: async () => { clears++; return { success: true }; },
     fetchImageDataUrl: async url => { requests++; await frame(); return covers.get(url); },
 };
@@ -271,13 +278,36 @@ window.metadataSettingsTests = (async () => {
     const loaded = index => q('.meta-api-large-cover')?.naturalWidth > 0
         && q('.meta-api-large-cover').src === covers.get(results[index].coverUrl);
     await until(() => loaded(0), 'Preview cover did not load');
+    const preview = q('.meta-api-preview');
+    check(q('.meta-api-preview h2').textContent === title && q('.meta-api-byline dd').textContent === results[0].author,
+        'Book title and author are missing from the heading');
+    const highlights = q('.meta-api-highlights').textContent;
+    check(['9.6', '전체권수7', '전체 이용가'].every(value => highlights.includes(value)), 'Missing rating, volumes or age rating');
+    check([...preview.querySelectorAll('.meta-api-facts dd')].map(node => node.textContent).join('|')
+        === '새벽문고|2026-04-18|판타지|9788901023456', 'Publication details are incomplete');
+    check(q('.meta-api-origin small').textContent === '한국어' && q('.meta-api-summary-card p').textContent === longSummary,
+        'Missing language or truncated summary');
+    q('.meta-api-link').click();
+    check(opened.length === 1 && opened[0] === results[0].metadata.Web, 'Source did not open the selected book');
+    preview.scrollTop = 80;
+    await frame();
+    check(preview.scrollTop > 0, 'Long summary is unreachable');
+    list()[0].click();
+    await frame();
+    check(preview.scrollTop > 0, 'Reselecting the same book reset the scroll position');
     let flashes = 0;
     const observer = new MutationObserver(() => { if (q('.meta-api-large-no-cover')) flashes++; });
     observer.observe(q('.meta-api-preview'), { subtree: true, childList: true });
-    for (const index of [1, 2, 0, 0]) {
+    for (const index of [2, 1, 0, 0]) {
         list()[index].click();
         await until(() => loaded(index), 'Stale preview for result ' + index);
         await frame();
+        check(preview.scrollTop === 0 && preview.scrollWidth <= preview.clientWidth, 'New result opened scrolled or overflowed');
+        if (index === 1) {
+            check(!q('.meta-api-link, .meta-api-facts, .meta-api-byline, .meta-api-highlights')
+                && q('.meta-api-summary-card p').textContent === translate('info_no_summary', language),
+                'Sparse result retained fields from the previous book');
+        }
         checkCover(q('.meta-api-large-cover'), index);
         checkCover(list()[index].querySelector('.meta-api-thumb'), index);
     }
@@ -285,7 +315,8 @@ window.metadataSettingsTests = (async () => {
     check(!flashes && requests === results.length, 'Cover flashed or was fetched twice: ' + [flashes, requests]);
     const searchBounds = () => ['.meta-search-close', '.meta-ai-title-input', '.meta-run-search', '.meta-ai-title-btn',
         '.meta-api-dialog-body', '.meta-api-results-panel', '.meta-api-preview', '.meta-api-dialog-footer',
-        '.meta-api-translate-btn', '.meta-api-preview h2', '.meta-api-large-cover', '.meta-api-preview dl'].map(selector => {
+        '.meta-api-translate-btn', '.meta-api-preview h2', '.meta-api-large-cover', '.meta-api-byline', '.meta-api-facts',
+        '.meta-search-tag-pick', '.meta-api-summary-card'].map(selector => {
         const box = q(selector).getBoundingClientRect();
         return [box.x, box.y, box.width, box.height].join(',');
     }).join('|');

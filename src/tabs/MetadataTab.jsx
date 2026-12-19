@@ -3186,6 +3186,7 @@ function MetadataSearchDialog({
 }) {
   const dialogRef = useRef(null);
   const resultRefs = useRef([]);
+    const previewRef = useRef(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [dialogApi, setDialogApi] = useState(state.apiSource || apiSources[0]?.value || '');
   const [dialogQuery, setDialogQuery] = useState(state.query || state.actualQuery || '');
@@ -3227,6 +3228,10 @@ function MetadataSearchDialog({
     const translationRequestRef = useRef(0);
     const selected = showTranslated && translatedResult?.key === selectedResultKey ? translatedResult.result : rawSelected;
     const selectedCoverUrl = selected ? apiResultCoverUrl(selected) : '';
+
+    useLayoutEffect(() => {
+        if (previewRef.current) previewRef.current.scrollTop = 0;
+    }, [selectedResultKey]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -3517,6 +3522,22 @@ function MetadataSearchDialog({
     const selectedLanguage = selected ? metadataValue(selected, 'LanguageISO') : '';
   const selectedIsbn = selected ? metadataValue(selected, 'ISBN', 'isbn') : '';
     const selectedTags = selected ? metadataSearchResultTags(selected) : [];
+    const selectedSource = selected ? apiSourceLabel(selected.apiSource || state.apiSource) : '';
+    const separateCreators = isComicVineResult(selected);
+    const credits = selected ? [
+        [text('meta_writer', '작가'), separateCreators ? metadataValue(selected, 'Writer') : authorNames(selected)],
+        [text('t3_f_pen', '그림 작가'), separateCreators && metadataValue(selected, 'Penciller')],
+    ].filter(([, value]) => separateCreators || value) : [];
+    const publicationFields = selected ? [
+        [text('meta_publisher', '출판사'), metadataValue(selected, 'publisher', 'Publisher')],
+        [text('meta_pub_date', '출간일'), publicationDate],
+        [text('meta_genre', '장르'), metadataValue(selected, 'Genre')],
+        [text('t3_f_isbn', 'ISBN'), selectedIsbn || (bookType === 'book' ? '—' : '')],
+    ].filter(([, value]) => value) : [];
+    const rating = selected && metadataValue(selected, 'rating', 'Rating', 'CommunityRating');
+    const volumeCount = selected && metadataValue(selected, 'Count');
+    const ageRating = selected && metadataValue(selected, 'AgeRating');
+    const summary = selected && metadataValue(selected, 'summary', 'Summary');
     const toggleExcludedTag = async tag => {
         if (savingTagRef.current) return;
         savingTagRef.current = true;
@@ -3534,15 +3555,6 @@ function MetadataSearchDialog({
             setSavingTag(false);
         }
     };
-  const renderValue = (value, className = '') => (
-    <span
-      className={`meta-api-value ${className}`.trim()}
-      title={String(value || '-')}
-    >
-      {value || '-'}
-    </span>
-  );
-
   const link = selected && metadataValue(selected, 'link', 'Web');
   const openLink = () => {
     if (window.getSelection?.()?.toString()) return;
@@ -3585,7 +3597,7 @@ function MetadataSearchDialog({
     }
     const isDialogTextInput = isMetadataTextInput(event.target) && dialogRef.current?.contains?.(event.target);
     if (event.target?.dataset?.aiTitleInput === 'true') return;
-    if (event.target?.closest('.meta-api-header-error') && ['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    if (event.target?.closest?.('.meta-api-header-error') && ['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && targetTag !== 'SELECT') {
       if (state.loading || visibleResults.length === 0) return;
       event.preventDefault();
@@ -3799,104 +3811,102 @@ function MetadataSearchDialog({
             <button onClick={() => runSearch((state.page || 1) + 1)} disabled={state.loading || !state.hasNext}>{text('api_page_next', '다음')}<UiIcon name="ChevronRight" size={13} /></button>
           </div>
           </div>
-          <div className="meta-api-preview">
-            {selected ? (
-              <div className="meta-api-preview-surface">
-                <div className="meta-api-preview-content">
-                  <div className="meta-result-source">
-                      <span>{apiSourceLabel(selected.apiSource || state.apiSource)}</span>
-                      <small>{LANGUAGE_LABELS[selectedLanguage]?.split(' (')[0] || selectedLanguage}</small>
-                    <button
-                      type="button"
-                      className={`meta-api-translate-btn ${showTranslated ? 'original' : ''}`}
-                      aria-busy={translating}
-                      disabled={translating || comicVineDetailPending}
-                      onClick={toggleTranslation}
-                    >
-                      <UiIcon name="Languages" size={15} />
-                        <span aria-hidden={translating}>
-                            {showTranslated ? text('btn_original_web', '원문') : text('btn_translate_web', '번역')}
-                        </span>
-                        <span aria-hidden={!translating}>{text('btn_translating', '번역 중...')}</span>
-                    </button>
-                  </div>
-                  <h2>{selected.title}</h2>
-                    {comicVineDetailPending && <div role="status">{text('loading', '로딩 중...')}</div>}
-                    {rawSelected?.comicVineDetailError && <div className="meta-api-translation-error" role="alert">{rawSelected.comicVineDetailError}</div>}
-                  <div className="meta-api-preview-main">
-                    <div className="meta-cover-slot meta-api-cover-slot">
-                        <RemoteCoverImage requests={coverRequests} preview src={comicVineSearchThumbnail(rawSelected)} className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" />
-                    </div>
-                    <div className="meta-api-preview-card">
-                      <dl>
-                        <dt>{text('meta_writer', '작가')}</dt><dd>{renderValue(isComicVineResult(selected) ? metadataValue(selected, 'Writer') : authorNames(selected))}</dd>
-                        {isComicVineResult(selected) && (
-                            <>
-                                <dt>{text('t3_f_pen', '그림 작가')}</dt><dd>{renderValue(metadataValue(selected, 'Penciller'))}</dd>
-                            </>
+            <div className="meta-api-preview" ref={previewRef}>
+                {selected ? (
+                    <>
+                        <div className={`meta-api-preview-main${!selectedCoverUrl && !publicationFields.length ? ' is-compact' : ''}`}>
+                            <div className="meta-cover-slot meta-api-cover-slot">
+                                <RemoteCoverImage requests={coverRequests} preview src={comicVineSearchThumbnail(rawSelected)}
+                                    className="meta-api-large-cover" fallbackClassName="meta-api-large-no-cover" />
+                            </div>
+                            <div className="meta-api-book-source">
+                                <div className="meta-api-origin">
+                                    {link ? (
+                                        <button type="button" className="meta-api-link" role="link" title={link}
+                                            aria-label={`${selectedSource} ${text('meta_link', '링크')}`} onClick={openLink}>
+                                            {selectedSource}<UiIcon name="ArrowUpRight" size={13} />
+                                        </button>
+                                    ) : <span>{selectedSource}</span>}
+                                    {selectedLanguage && <small>{LANGUAGE_LABELS[selectedLanguage]?.split(' (')[0] || selectedLanguage}</small>}
+                                </div>
+                                <button
+                                    type="button"
+                                    className={`meta-api-translate-btn ${showTranslated ? 'original' : ''}`}
+                                    aria-busy={translating}
+                                    disabled={translating || comicVineDetailPending}
+                                    onClick={toggleTranslation}
+                                >
+                                    <span aria-hidden={translating}>
+                                        <UiIcon name="Languages" size={15} />
+                                        {showTranslated ? text('btn_original_web', '원문') : text('btn_translate_web', '번역')}
+                                    </span>
+                                    <span aria-hidden={!translating}>
+                                        <UiIcon name="Languages" size={15} />{text('btn_translating', '번역 중...')}
+                                    </span>
+                                </button>
+                            </div>
+                            <div className="meta-api-book-heading">
+                                <h2>{selected.title || metadataValue(selected, 'Title') || '—'}</h2>
+                                {credits.length > 0 && (
+                                    <dl className="meta-api-byline">
+                                        {credits.map(([role, name]) => (
+                                            <div key={role}>
+                                                <dt>{role}</dt>
+                                                <dd><span title={name || undefined}>{name || '-'}</span></dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                )}
+                                {comicVineCreditsNote(selected) && <small className="meta-api-result-meta">{comicVineCreditsNote(selected)}</small>}
+                                {comicVineDetailPending && <div role="status">{text('loading', '로딩 중...')}</div>}
+                                {rawSelected?.comicVineDetailError && <div className="meta-api-detail-error" role="alert">{rawSelected.comicVineDetailError}</div>}
+                                {(rating || volumeCount || ageRating) && (
+                                    <div className="meta-api-highlights">
+                                        {rating && <span title={text('meta_rating', '평점')} className="meta-api-rating">
+                                            <UiIcon name="Star" size={14} />{rating}
+                                        </span>}
+                                        {volumeCount && <span><small>{text('meta_count', '전체권수')}</small>{volumeCount}</span>}
+                                        {ageRating && <span title={text('meta_age_rating', '연령등급')}>{ageRating}</span>}
+                                    </div>
+                                )}
+                            </div>
+                            {publicationFields.length > 0 && (
+                                <dl className="meta-api-facts">
+                                    {publicationFields.map(([label, value]) => (
+                                        <React.Fragment key={label}>
+                                            <dt>{label}</dt>
+                                            <dd>{value}</dd>
+                                        </React.Fragment>
+                                    ))}
+                                </dl>
+                            )}
+                        </div>
+                        {selectedTags.length > 0 && (
+                            <section className="meta-search-tag-pick">
+                                <h3><UiIcon name="Tags" size={16} />{text('meta_genre', '장르')} · {text('t3_f_tags_lbl', '태그')}</h3>
+                                <span>{t('workspace.metaPickTags')}</span>
+                                <div className="meta-api-preview-tags">
+                                    {selectedTags.map(tag => {
+                                        const excluded = isMetadataSearchTagExcluded(tag, activeSearchSettings);
+                                        const tooltip = t(`metadata_search_settings.${excluded ? 'include_tag' : 'exclude_tag'}`);
+                                        return <button key={tag} type="button" className={excluded ? 'excluded' : ''}
+                                            aria-pressed={!excluded} aria-label={`${tag}: ${tooltip}`} data-tooltip={tooltip}
+                                            disabled={savingTag} onClick={() => toggleExcludedTag(tag)}>
+                                            <UiIcon name={excluded ? 'Minus' : 'Check'} size={12} />{tag}
+                                        </button>;
+                                    })}
+                                </div>
+                            </section>
                         )}
-                        <dt>{text('meta_publisher', '출판사')}</dt><dd>{renderValue(metadataValue(selected, 'publisher', 'Publisher'))}</dd>
-                        {(bookType === 'book' || selectedIsbn) && (
-                          <>
-                            <dt>{text('t3_f_isbn', 'ISBN')}</dt><dd>{renderValue(selectedIsbn)}</dd>
-                          </>
-                        )}
-                        <dt>{text('meta_genre', '장르')}</dt><dd>{renderValue(metadataValue(selected, 'Genre'))}</dd>
-                        <dt>{text('meta_count', '전체권수')}</dt><dd>{renderValue(metadataValue(selected, 'Count'))}</dd>
-                        <dt>{text('meta_rating', '평점')}</dt><dd>{renderValue(metadataValue(selected, 'rating', 'Rating', 'CommunityRating'))}</dd>
-                        <dt>{text('meta_age_rating', '연령등급')}</dt><dd>{renderValue(metadataValue(selected, 'AgeRating'))}</dd>
-                        <dt>{text('meta_pub_date', '출간일')}</dt><dd>{renderValue(publicationDate)}</dd>
-                        <dt>{text('meta_link', '링크')}</dt>
-                        <dd>
-                          {link ? (
-                            <span
-                              className="meta-api-link"
-                              role="link" title={link}
-                              tabIndex={0}
-                              onClick={openLink}
-                              onKeyDown={event => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault();
-                                  openLink();
-                                }
-                              }}
-                            >
-                              {apiSourceLabel(selected.apiSource || state.apiSource)}
-                              <UiIcon name="ArrowUpRight" size={13} />
-                            </span>
-                          ) : renderValue('-')}
-                        </dd>
-                      </dl>
-                        {comicVineCreditsNote(selected) && (
-                            <small className="meta-api-result-meta">{comicVineCreditsNote(selected)}</small>
-                        )}
-                    </div>
-                  </div>
-                  {selectedTags.length > 0 && <div className="meta-search-tag-pick">
-                    <h3>{text('meta_genre', '장르')} · {text('t3_f_tags_lbl', '태그')}</h3>
-                    <span>{t('workspace.metaPickTags')}</span>
-                  <div className="meta-api-preview-tags">
-                    {selectedTags.map(tag => {
-                        const excluded = isMetadataSearchTagExcluded(tag, activeSearchSettings);
-                        const tooltip = t(`metadata_search_settings.${excluded ? 'include_tag' : 'exclude_tag'}`);
-                        return <button key={tag} type="button" className={excluded ? 'excluded' : ''}
-                            aria-pressed={!excluded} aria-label={`${tag}: ${tooltip}`} data-tooltip={tooltip}
-                            disabled={savingTag} onClick={() => toggleExcludedTag(tag)}>
-                            <UiIcon name={excluded ? 'Minus' : 'Check'} size={12} />{tag}
-                        </button>;
-                    })}
-                  </div>
-                  </div>}
-                  <div className="meta-api-summary-card">
-                    <h3>{text('meta_summary', '줄거리')}</h3>
-                    {renderValue(metadataValue(selected, 'summary', 'Summary'), 'meta-api-long-value')}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="meta-api-empty">{text('meta_select_result', '결과를 선택하세요.')}</div>
-            )}
-          </div>
+                        <section className="meta-api-summary-card">
+                            <h3><UiIcon name="BookOpenText" size={16} />{text('meta_summary', '줄거리')}</h3>
+                            <p className={summary ? '' : 'is-empty'}>{summary || t('info_no_summary')}</p>
+                        </section>
+                    </>
+                ) : (
+                    <div className="meta-api-empty">{text('meta_select_result', '결과를 선택하세요.')}</div>
+                )}
+            </div>
         </div>
         <div className="meta-api-dialog-footer">
           <div className="meta-api-cache-notice" data-tooltip={text('api_cache_notice', '빠른 표시를 위해 검색 결과는 7일간 캐싱됩니다.')} tabIndex={0}>
