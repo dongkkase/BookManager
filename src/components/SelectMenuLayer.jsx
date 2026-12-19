@@ -16,7 +16,7 @@ function placeMenu(menu, select) {
     const gap = 4;
     const width = window.innerWidth - 2 * margin;
     menu.style.minWidth = Math.min(width, Math.max(146, rect.width)) + 'px';
-    menu.style.maxWidth = width + 'px';
+    menu.style.maxWidth = Math.min(width, Number(select.dataset.menuMaxWidth) || width) + 'px';
     menu.showPopover();
     const up = dropdownVerticalPlacement(rect, menu.offsetHeight + gap + margin, window.innerHeight) === 'up';
     const available = (up ? rect.top : window.innerHeight - rect.bottom) - gap - margin;

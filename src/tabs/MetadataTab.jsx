@@ -2470,24 +2470,25 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
             <div className="meta-form-row meta-epub-cover-row">
                 <div className="meta-col-label">{text('txt_cover_label', '표지')}</div>
                 <div className="meta-epub-cover-field">
-                    <div className="meta-epub-cover-thumb-box">
-                        <CoverArtwork src={activeItem.coverDataUrl} fallbackAlt={text('txt_cover_empty', '등록된 표지가 없습니다.')} smooth />
+                    <div className="meta-epub-cover-thumb-box meta-cover-slot">
+                        <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" fallbackAlt={text('txt_cover_empty', '등록된 표지가 없습니다.')} onLoad={fitMetadataCover} smooth />
                     </div>
                     <div className="meta-epub-cover-tools">
                         <div className="meta-epub-cover-buttons">
-                            <button type="button" onClick={handleSelectLocalTxtCover} disabled={isWorking}>
+                            <button type="button" className="meta-btn" onClick={handleSelectLocalTxtCover} disabled={isWorking}>
                                 <UiIcon name="FilePlus2" size={15} />
                                 <span>{text('txt_cover_choose', '표지 이미지 선택')}</span>
                             </button>
-                            <button type="button" onClick={handleRemoveTxtCover} disabled={isWorking || pendingReset || !hasCover}>
+                            <button type="button" className="meta-btn meta-remove-cover" onClick={handleRemoveTxtCover} disabled={isWorking || pendingReset || !hasCover}>
+                                <UiIcon name="Trash2Outline" size={15} />
                                 <span>{text('txt_cover_remove', '표지 삭제')}</span>
                             </button>
-                            <button type="button" onClick={handleCancelTxtCoverChange} disabled={isWorking || !activeItem.txtCoverChange}>
+                            <button type="button" className="meta-btn" onClick={handleCancelTxtCoverChange} disabled={isWorking || !activeItem.txtCoverChange}>
                                 <UiIcon name="RotateCcw" size={15} />
                                 <span>{text('txt_cover_cancel', '변경 취소')}</span>
                             </button>
                         </div>
-                        <div className="meta-epub-cover-status">
+                        <div className="meta-epub-cover-status" title={pendingCoverName || undefined}>
                             {pendingReset
                                 ? text('txt_cover_remove_pending', '저장하면 TXT 표지가 삭제됩니다.')
                                 : activeItem.txtCoverChange
@@ -2507,6 +2508,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         || fileNameFromPath(activeItem.epubCoverChange?.filePath);
       const coverResolution = activeItem.coverDataUrl ? activeItem.epubCoverResolution : null;
       const handleCoverImageLoad = (event) => {
+        fitMetadataCover(event);
         const { naturalWidth, naturalHeight } = event.currentTarget;
         if (!naturalWidth || !naturalHeight) return;
         updateItem(activeItem.id, item => {
@@ -2529,12 +2531,14 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         <div className="meta-form-row meta-epub-cover-row">
           <div className="meta-col-label">{text('meta_epub_cover_label', '표지')}</div>
           <div className="meta-epub-cover-field">
-            <div className="meta-epub-cover-thumb-box">
-                <CoverArtwork src={activeItem.coverDataUrl} fallbackAlt={t('no_image')} onLoad={handleCoverImageLoad} smooth />
+            <div className="meta-epub-cover-thumb-box meta-cover-slot">
+                <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" fallbackAlt={text('meta_epub_cover_missing', '등록된 표지가 없습니다.')} onLoad={handleCoverImageLoad} smooth />
             </div>
             <div className="meta-epub-cover-tools">
               <select
-                className="meta-epub-cover-select"
+                className="meta-epub-cover-select meta-input"
+                data-menu-max-width="520"
+                aria-label={text('meta_epub_cover_select_internal', 'EPUB 내부 이미지 선택')}
                 value={activeItem.epubCoverChange?.type === 'entry' ? activeItem.epubCoverChange.entryName : ''}
                 onChange={event => handleSelectEpubCoverEntry(event.target.value)}
                 disabled={isWorking || activeEpubImageState.loading || activeEpubImages.length === 0}
@@ -2555,6 +2559,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
               <div className="meta-epub-cover-buttons">
                 <button
                   type="button"
+                  className="meta-btn"
                   onClick={handleSelectLocalEpubCover}
                   disabled={isWorking}
                   title={text('meta_epub_cover_file', '로컬 이미지 선택')}
@@ -2564,6 +2569,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                 </button>
                 <button
                   type="button"
+                  className="meta-btn"
                   onClick={handleResetEpubCoverChange}
                   disabled={isWorking || !activeItem.epubCoverChange}
                   title={text('meta_epub_cover_reset', '표지 변경 취소')}
@@ -2572,20 +2578,20 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                   <span>{text('meta_epub_cover_reset_short', '원본')}</span>
                 </button>
               </div>
-              <div className={`meta-epub-cover-status ${activeEpubImageState.error ? 'error' : ''}`}>
+              <div className={`meta-epub-cover-status ${activeEpubImageState.error ? 'error' : ''}`} title={activeEpubImageState.error || pendingCoverName || undefined}>
                 {activeEpubImageState.error
                   || (activeItem.epubCoverChange
                     ? `${text('meta_epub_cover_pending_prefix', '저장 시 표지 변경')}: ${pendingCoverName}`
-                    : text('meta_epub_cover_original', '저장된 EPUB 표지를 사용합니다.'))}
+                    : activeItem.coverDataUrl ? text('meta_epub_cover_original', '저장된 EPUB 표지를 사용합니다.') : text('meta_epub_cover_missing', '등록된 표지가 없습니다.'))}
               </div>
-              <div className="meta-epub-cover-resolution">
+              {activeItem.coverDataUrl && <div className="meta-epub-cover-resolution">
                 <span>{text('meta_epub_cover_resolution', '해상도')}</span>
                 <strong>
                   {coverResolution?.width && coverResolution?.height
-                    ? `${coverResolution.width} x ${coverResolution.height}`
+                    ? `${coverResolution.width} × ${coverResolution.height}`
                     : text('meta_epub_cover_resolution_unknown', '확인 중')}
                 </strong>
-              </div>
+              </div>}
             </div>
           </div>
         </div>
@@ -2601,13 +2607,14 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
         <div className="meta-form-row meta-epub-cover-row meta-audio-cover-row">
           <div className="meta-col-label">{text('audio_cover_label', '썸네일')}</div>
           <div className="meta-epub-cover-field">
-            <div className="meta-epub-cover-thumb-box">
-                <CoverArtwork src={activeItem.coverDataUrl} fallbackAlt={t('audio_no_cover')} smooth />
+            <div className="meta-epub-cover-thumb-box meta-cover-slot">
+                <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" fallbackAlt={t('audio_no_cover')} onLoad={fitMetadataCover} smooth />
             </div>
             <div className="meta-epub-cover-tools">
               <div className="meta-epub-cover-buttons">
                 <button
                   type="button"
+                  className="meta-btn"
                   onClick={handleExportAudioCover}
                   disabled={isWorking || !activeItem.coverDataUrl}
                   title={text('audio_cover_export', '오디오북 썸네일 저장')}
@@ -2617,6 +2624,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                 </button>
                 <button
                   type="button"
+                  className="meta-btn"
                   onClick={handleSelectLocalAudioCover}
                   disabled={isWorking || !activeMetadataWriteSupported}
                   title={text('audio_cover_replace', '오디오북 썸네일 교체')}
@@ -2626,6 +2634,7 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                 </button>
                 <button
                   type="button"
+                  className="meta-btn"
                   onClick={handleResetAudioCoverChange}
                   disabled={isWorking || !activeMetadataWriteSupported || pendingReset || (!activeItem.audioCoverChange && !activeItem.audioCoverOverride)}
                   title={text('audio_cover_reset', '원본 임베디드 표지로 복원')}
@@ -2634,14 +2643,14 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                   <span>{text('audio_cover_reset_short', '원본')}</span>
                 </button>
               </div>
-              <div className="meta-epub-cover-status">
+              <div className="meta-epub-cover-status" title={pendingCoverName || undefined}>
                 {pendingReset
                   ? text('audio_cover_reset_pending', '저장하면 원본 임베디드 표지로 복원됩니다.')
                   : activeItem.audioCoverChange
                     ? `${text('audio_cover_pending_prefix', '저장 시 썸네일 교체')}: ${pendingCoverName}`
                     : activeItem.audioCoverOverride
                       ? text('audio_cover_custom_active', '사용자 지정 썸네일을 사용하고 있습니다.')
-                      : text('audio_cover_embedded_active', '오디오 파일의 임베디드 표지를 사용합니다.')}
+                      : activeItem.coverDataUrl ? text('audio_cover_embedded_active', '오디오 파일의 임베디드 표지를 사용합니다.') : t('audio_no_cover')}
               </div>
             </div>
           </div>

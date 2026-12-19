@@ -312,6 +312,73 @@ window.metadataSettingsTests = (async () => {
     await frame();
     check(header.getAttribute('aria-pressed') === 'false' && writes.length === 2,
         'Legacy toggle did not clear the queue or unexpectedly saved files');
+    const formats = ['epub', 'txt', 'm4b', 'mp3'];
+    const samples = [...covers.values()];
+    const formatRows = formats.map((ext, index) => ({
+        ...series(index + 1, 'Formats', ext),
+        bookType: index < 2 ? 'book' : 'audio',
+        coverDataUrl: samples[index],
+    }));
+    const longName = '긴 내부 이미지 이름'.repeat(30) + '.jpg';
+    Object.assign(window.electronAPI, {
+        analyzeMetadata: async () => ({ items: formatRows }),
+        listMetadataEpubImages: async () => ({ images: [{ name: 'Images/2.jpg', label: longName }] }),
+        loadMetadataEpubImage: async () => samples[1],
+        loadMetadataCover: async path => formatRows.find(item => item.filepath === path)?.coverDataUrl,
+        selectFile: async () => '/' + longName,
+        loadMetadataImageFile: async () => samples[0],
+    });
+    root.render(<div style={{ height: '95vh' }}><SelectMenuLayer /><MetadataTab key="formats" config={{}} saveConfig={async () => {}}
+        t={(key, values) => translate(key, 'ko', values)} showToast={() => {}} /></div>);
+    await until(() => q('.meta-empty-drop'), 'Format fixture missing');
+    await frame();
+    window.dispatchEvent(new CustomEvent('bookmanager:action', { detail: { activeTab: 'metadata', action: 'load-paths', paths: ['/Formats'] } }));
+    await until(() => row(3) && q('.meta-epub-cover-select:enabled'), 'Format queue did not load');
+    const thumb = '.meta-epub-cover-thumb-box';
+    async function checkEditorCover(index) {
+        await until(() => index == null ? q(thumb + ' svg') : q(thumb + ' img')?.naturalWidth === coverSizes[index][0],
+            'Missing editor thumbnail for ' + index);
+        await frame();
+        if (index != null) checkCover(q(thumb + ' img'), index);
+        const scroll = q('.meta-form-scroll');
+        const slot = q(thumb).getBoundingClientRect();
+        const titleInput = field('Title');
+        check(slot.width > 0 && slot.height > 0 && slot.height <= 108 && slot.bottom < titleInput.getBoundingClientRect().top,
+            'Thumbnail displaced the title field');
+        check(scroll.scrollWidth <= scroll.clientWidth + 1 && titleInput.offsetHeight === 36, 'Metadata fields overflowed');
+        const buttons = [...document.querySelectorAll('.meta-epub-cover-buttons button')];
+        check(buttons.length >= 2 && buttons.every(button => button.offsetHeight === 34 && button.scrollWidth <= button.clientWidth + 1),
+            'Cover buttons were clipped or misaligned');
+        return buttons;
+    }
+    const epubButtons = await checkEditorCover(0);
+    const entrySelect = q('.meta-epub-cover-select');
+    check(entrySelect.offsetHeight === epubButtons[0].offsetHeight, 'EPUB select and buttons are misaligned');
+    entrySelect.click();
+    await until(() => q('.select-popup:popover-open'), 'EPUB image menu missing');
+    check(q('.select-popup').offsetWidth <= 520, 'A single filename expanded the image menu across the window');
+    q('.select-popup [role=option]:last-child').click();
+    await checkEditorCover(1);
+    check(q('.meta-epub-cover-status').title === longName, 'Full internal filename was lost');
+    epubButtons[1].click();
+    await checkEditorCover(0);
+    row(1).click();
+    const txtButtons = await checkEditorCover(1);
+    txtButtons[1].click();
+    await checkEditorCover(null);
+    txtButtons[2].click();
+    await checkEditorCover(1);
+    row(2).click();
+    const audioButtons = await checkEditorCover(2);
+    audioButtons[1].click();
+    await checkEditorCover(0);
+    audioButtons[2].click();
+    await checkEditorCover(2);
+    row(3).click();
+    const emptyButtons = await checkEditorCover(null);
+    check(emptyButtons[0].disabled && !emptyButtons[1].disabled && emptyButtons[2].disabled, 'Incorrect actions for audio without a cover');
+    check(writes.length === 2, 'Cover preview unexpectedly wrote metadata');
+
     render();
     await until(() => list().length === 3, 'Initial results missing');
     const checkControl = (selector, expected) => {

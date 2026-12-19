@@ -81,15 +81,6 @@
   box-sizing: border-box;
 }
 
-.meta-epub-cover-row {
-  align-items: start;
-  margin-bottom: 12px;
-}
-
-.meta-epub-cover-row .meta-input {
-    padding-right: calc(var(--meta-stepper-width) + 11px);
-}
-
 .meta-input {
   width: 100%;
   min-width: 0;
