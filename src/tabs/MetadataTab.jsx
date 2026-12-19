@@ -602,6 +602,15 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
   }, [activeItem?.audioCoverChange, activeItem?.epubCoverChange, activeItem?.coverDataUrl, activeItem?.filepath, activeItem?.textCoverRevision, activeItem?.txtCoverChange]);
 
   const groupedItems = useMemo(() => groupItems(fileList), [fileList]);
+    const folderSummary = useMemo(() => {
+        if (!selectedGroup) return null;
+        const files = groupedItems.find(group => group.name === selectedGroup)?.children;
+        if (!files) return null;
+        return {
+            count: files.length,
+            checked: files.reduce((count, file) => file.checked === false ? count : count + 1, 0),
+        };
+    }, [groupedItems, selectedGroup]);
   const visibleTreeNodes = useMemo(
     () => metadataTreeVisibleNodes(groupedItems, collapsedGroups),
     [groupedItems, collapsedGroups],
@@ -2699,13 +2708,17 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
           <span className="meta-tree-toggle-count">{t('workspace.metaCheck', [checkedCount.toLocaleString()])}</span>
         </button>
 
-        {activeItem && (
-            <div className="meta-summary" title={activeItem.filepath}>
-                <div className="meta-preview-img-box">
+        <div className="meta-summary" title={activeItem?.filepath || selectedGroup || undefined}>
+            <div className="meta-preview-img-box">
+                {activeItem ? (
                     <CoverArtwork src={activeItem.coverDataUrl} className="meta-cover-image" smooth
                         fallbackAlt={activeBookType === 'audio' ? t('audio_no_cover')
                             : activeIsTxt ? text('txt_cover_empty', '등록된 표지가 없습니다.') : t('no_image')} />
-                </div>
+                ) : (
+                    <CoverArtwork isDirectory className="meta-cover-image" />
+                )}
+            </div>
+            {activeItem ? (
                 <div>
                     <strong>{activeItem.name}</strong>
                     <span>
@@ -2715,8 +2728,14 @@ function MetadataTab({ config, saveConfig, t, showToast }) {
                     <span>{activeBookType === 'comic' ? 'ComicInfo' : activeItem.name.split('.').pop().toUpperCase()} · {metadataModifiedDate(activeItem).slice(0, 10)}</span>
                     {!activeMetadataWriteSupported && <b>{activeMetadataWriteMessage || t('msg_unsupported_format')}</b>}
                 </div>
-            </div>
-        )}
+            ) : (
+                <div>
+                    <strong>{selectedGroup || t('workspace.metaTaskList')}</strong>
+                    <span>{formatQueueCount(t, language, 'numFiles', folderSummary?.count ?? fileList.length)}</span>
+                    <span>{t('workspace.metaCheck', [(folderSummary?.checked ?? checkedCount).toLocaleString(language)])}</span>
+                </div>
+            )}
+        </div>
 
         <MetadataTaskTree
             treeContainerRef={treeContainerRef} groupedItems={groupedItems} collapsedGroups={collapsedGroups}
@@ -2967,13 +2986,11 @@ function MetadataTaskTree({
                 return (
                 <React.Fragment key={dir.name}>
                 {gap > 0 && <li aria-hidden="true" style={{ height: gap }} />}
-                <li
-                  className={`meta-tree-dir ${selectedGroup === dir.name ? 'selected' : ''}`}
-                  data-meta-tree-key={`group:${dir.name}`}
-                >
+                <li className={`meta-tree-dir ${selectedGroup === dir.name ? 'selected' : ''}`}>
                   <button
                     type="button"
                     className="meta-tree-dir-button"
+                    data-meta-tree-key={`group:${dir.name}`}
                     aria-expanded={!collapsed}
                     title={dir.name}
                     onClick={() => handleGroupClick(dir.name)}

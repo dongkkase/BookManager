@@ -164,6 +164,36 @@ window.metadataSettingsTests = (async () => {
     check(row(0).classList.contains('selected'), 'Checking a file moved the editor');
     row(1).querySelector('input').click();
     await frame();
+    const tree = q('.meta-tree-container');
+    const move = key => tree.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    const queuePosition = () => [tree.getBoundingClientRect().top, tree.clientHeight,
+        tree.scrollTop, height('.meta-preview-img-box')].join('|');
+    const initialPosition = queuePosition();
+    move('ArrowUp');
+    await until(() => q('.meta-tree-dir.selected'), 'Folder was not focused');
+    check(q('.meta-preview-img-box [data-artwork="folder"]') && queuePosition() === initialPosition,
+        'Folder focus removed the preview or shifted the queue');
+    const summary = q('.meta-summary');
+    check(summary.querySelector('strong').textContent === 'A' && summary.textContent.includes('3개 파일')
+        && summary.textContent.includes('1개 체크'), 'Folder preview does not describe the focused group');
+    move('ArrowLeft');
+    await until(() => q('.meta-tree-dir.selected [aria-expanded="false"]'), 'Folder did not collapse');
+    check(queuePosition() === initialPosition, 'Collapsing the folder shifted the queue');
+    move('ArrowRight');
+    await until(() => q('.meta-tree-dir.selected [aria-expanded="true"]'), 'Folder did not expand');
+    move('ArrowDown');
+    await until(() => row(0).classList.contains('selected') && field('Count'), 'File was not focused again');
+    check(queuePosition() === initialPosition && summary.querySelector('strong').textContent === rows[0].name,
+        'File focus shifted the queue or did not restore the file preview');
+    check(field('Count').value === '1' && field('Count', '.meta-col-res input').value === '1', 'Preview change lost a draft');
+    row(3).click();
+    await until(() => row(3).classList.contains('selected'), 'First file in the large group was not focused');
+    const beforeLargeGroup = queuePosition();
+    move('ArrowUp');
+    await until(() => q('.meta-tree-dir.selected'), 'Large group was not focused');
+    check(queuePosition() === beforeLargeGroup, 'Focusing a visible folder scrolled its entire subtree into view');
+    row(0).click();
+    await until(() => row(0).classList.contains('selected'), 'First file did not regain focus');
     q('.meta-settings-trigger').click();
     await until(modal, 'Editor did not open search settings');
     const key = (key, modifiers = {}) => window.dispatchEvent(new KeyboardEvent('keydown', {
@@ -196,7 +226,6 @@ window.metadataSettingsTests = (async () => {
     await save(true);
     check(writes[1].map(item => item.id).join('|') === [rows[0].id, rows[3].id].join('|'), 'Save all ignored checks');
     check(row(3).querySelector('.meta-file-state i') && !row(0).querySelector('.meta-file-state i'), 'Partial save discarded work');
-    const tree = q('.meta-tree-container');
     tree.scrollTop = tree.scrollHeight;
     await until(() => q('[aria-posinset="1200"]'), 'End of queue not reachable');
     q('[aria-posinset="1200"]').click();
