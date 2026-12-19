@@ -70,6 +70,7 @@ rename_history.json
 thumbnails/
 
 # Temporary and backup files
+/backup/legacy-3.20.0-561b821/
 temp_screenshot*.png
 *.tmp
 *.temp

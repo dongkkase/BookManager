@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "electron:rebuild": "electron-builder install-app-deps",
     "electron:dev": "node electron/runElectronDev.cjs --dist-watch",
+    "electron:dev:legacy": "node scripts/runLegacyElectron.cjs",
     "electron:dev:rebuild": "npm run electron:rebuild && npm run electron:dev",
     "electron:dev:unsafe": "node electron/runElectronDev.cjs --dist-watch --unsafe-dev-node",
     "electron:dev:unsafe:rebuild": "npm run electron:rebuild && npm run electron:dev:unsafe",
