@@ -1,0 +1,270 @@
+/* The reader keeps its own paper and image backgrounds. These rules belong to the main window. */
+:root[data-app-mode="light"][data-app-style="classic"] {
+    --base-bg: #f7f2e8;
+    --base-panel: #efe9dc;
+    --base-card: #fffdf6;
+    --base-soft: #f5f0e6;
+    --base-hover: #e9e0ce;
+    --ui-ink: #302b24;
+    --ui-muted: #695e51;
+    --base-line: #dfd6c5;
+    --base-edge: #bfb29e;
+    --ui-shadow: 0 2px 1px #6758390b, 0 6px 16px #6758390a;
+}
+
+:root[data-app-mode="dark"][data-app-style="classic"] {
+    --base-bg: #1c1917;
+    --base-panel: #221f1c;
+    --base-card: #2b2723;
+    --base-soft: #26221e;
+    --base-hover: #38332d;
+    --ui-ink: #fbf4e6;
+    --ui-muted: #c6bba9;
+    --base-line: #463e35;
+    --base-edge: #6b6052;
+}
+
+[data-app-style="classic"] :is(.reading-dashboard h1, .reading-dashboard h2, .workspace-queue-title,
+    .file-tools-header h1, .file-tools-category h2, .sharing-tab h2, .release-tab h2, .ui-palette-header strong) {
+    font-family: 'Iowan Old Style', 'AppleMyungjo', 'Yu Mincho', Batang, serif;
+    letter-spacing: -.035em;
+}
+
+:root[data-app-shaded] {
+    --dim: max(0%, (50% - var(--app-brightness)) * .22);
+    --lift: max(0%, (var(--app-brightness) - 50%) * .24);
+    --ui-bg: color-mix(in srgb, color-mix(in srgb, var(--base-bg), black var(--dim)), white var(--lift));
+    --ui-panel: color-mix(in srgb, color-mix(in srgb, var(--base-panel), black var(--dim)), white var(--lift));
+    --ui-card: color-mix(in srgb, color-mix(in srgb, var(--base-card), black var(--dim)), white var(--lift));
+    --ui-soft: color-mix(in srgb, color-mix(in srgb, var(--base-soft), black var(--dim)), white var(--lift));
+}
+
+:root[data-app-mode="dark"][data-app-shaded] {
+    --dim: max(0%, (50% - var(--app-brightness)) * 1.5);
+    --ui-line: color-mix(in srgb, var(--base-line), white var(--lift));
+    --ui-edge: color-mix(in srgb, var(--base-edge), white var(--lift));
+    --ui-hover: color-mix(in srgb, var(--base-hover), white var(--lift));
+}
+
+:root[data-app-mode="light"][data-app-shaded] {
+    --ui-line: color-mix(in srgb, var(--base-line), black var(--dim));
+    --ui-edge: color-mix(in srgb, var(--base-edge), black var(--dim));
+    --ui-hover: color-mix(in srgb, var(--base-hover), black var(--dim));
+}
+
+/* Use the same motifs at two scales. The swatches have more contrast than the workspace. */
+[data-app-background] {
+    --app-pattern: none;
+    --app-pattern-size: auto;
+    --tile: 22px;
+    --hairline: color-mix(in srgb, var(--ui-ink) 7%, transparent);
+    --speck: color-mix(in srgb, var(--ui-ink) 15%, transparent);
+    --bloom: 17%;
+    --accent-wash: color-mix(in srgb, var(--ui-accent) var(--bloom), transparent);
+}
+
+:root[data-app-mode="dark"] { --bloom: 20%; }
+
+.ui-choices-background [data-app-background] {
+    --tile: 9px;
+    --hairline: color-mix(in srgb, var(--ui-ink) 15%, transparent);
+    --speck: color-mix(in srgb, var(--ui-ink) 42%, transparent);
+    --bloom: 50%;
+}
+
+[data-app-background="dots"] {
+    --app-pattern: radial-gradient(circle, var(--speck) 1px, transparent 1.25px);
+    --app-pattern-size: var(--tile) var(--tile);
+}
+
+[data-app-background="cross"] {
+    --app-pattern:
+        radial-gradient(ellipse 3.5px 1px, var(--speck) 70%, transparent),
+        radial-gradient(ellipse 1px 3.5px, var(--speck) 70%, transparent);
+    --app-pattern-size: var(--tile) var(--tile), var(--tile) var(--tile);
+}
+
+[data-app-background="grid"] {
+    --app-pattern: linear-gradient(var(--hairline) 1px, transparent 1px),
+        linear-gradient(90deg, var(--hairline) 1px, transparent 1px);
+    --app-pattern-size: var(--tile) var(--tile), var(--tile) var(--tile);
+}
+
+[data-app-background="blueprint"] {
+    --app-pattern: linear-gradient(var(--accent-wash) 1px, transparent 1px),
+        linear-gradient(90deg, var(--accent-wash) 1px, transparent 1px),
+        linear-gradient(var(--hairline) 1px, transparent 1px),
+        linear-gradient(90deg, var(--hairline) 1px, transparent 1px);
+    --major: calc(2 * var(--tile));
+    --minor: calc(var(--tile) / 2);
+    --app-pattern-size: var(--major) var(--major), var(--major) var(--major),
+        var(--minor) var(--minor), var(--minor) var(--minor);
+}
+
+[data-app-background="linen"] {
+    --app-pattern: repeating-linear-gradient(135deg, var(--hairline) 0 1px, transparent 1px calc(var(--tile) / 2));
+}
+
+[data-app-background="ruled"] {
+    --app-pattern: linear-gradient(var(--hairline) 1px, transparent 1px);
+    --app-pattern-size: 100% var(--tile);
+}
+
+[data-app-background="rings"] {
+    --app-pattern: repeating-radial-gradient(circle at 50% -20%, var(--hairline) 0 1px, transparent 1.5px var(--tile));
+}
+
+[data-app-background="weave"] {
+    --app-pattern: conic-gradient(from 45deg, var(--hairline) 25%, transparent 0 50%, var(--hairline) 0 75%, transparent 0);
+    --app-pattern-size: var(--tile) var(--tile);
+}
+
+[data-app-background="confetti"] {
+    --app-pattern: radial-gradient(circle at 20% 30%, var(--speck) 1px, transparent 1.5px),
+        radial-gradient(circle at 65% 60%, var(--accent-wash) 1.5px, transparent 2px),
+        radial-gradient(circle at 70% 10%, var(--speck) .7px, transparent 1px);
+    --sprinkle: calc(2.5 * var(--tile)) calc(2 * var(--tile));
+    --app-pattern-size: var(--sprinkle), var(--sprinkle), var(--sprinkle);
+}
+
+[data-app-background="halo"] {
+    --app-pattern: radial-gradient(ellipse at 50% 42%, var(--accent-wash), transparent 68%);
+}
+
+[data-app-background="horizon"] {
+    --app-pattern: linear-gradient(transparent 5%, var(--accent-wash) 48%, transparent 56%),
+        linear-gradient(transparent 55%, var(--hairline) 72%, transparent);
+}
+
+[data-app-background="spotlight"] {
+    --app-pattern: radial-gradient(ellipse 60% 90% at 76% 0, var(--accent-wash), transparent),
+        radial-gradient(ellipse at 30% 125%, var(--speck), transparent 65%);
+}
+
+[data-app-background="clouds"] {
+    --app-pattern: radial-gradient(ellipse 60% 70% at 6% 15%, var(--speck), transparent),
+        radial-gradient(ellipse 60% 80% at 94% 71%, var(--accent-wash), transparent),
+        radial-gradient(ellipse 52% 45% at 40% 82%, var(--hairline), transparent);
+}
+
+[data-app-background="dusk"] {
+    --app-pattern: linear-gradient(35deg, var(--accent-wash), transparent 45%),
+        linear-gradient(150deg, transparent 32%, var(--speck));
+}
+
+[data-app-background="meadow"] {
+    --app-pattern: radial-gradient(ellipse at 0 100%, color-mix(in srgb, #29bd81 var(--bloom), transparent), transparent 75%),
+        radial-gradient(ellipse at 90% 6%, color-mix(in srgb, #e2c546 var(--bloom), transparent), transparent 65%);
+}
+
+[data-app-background="ocean"] {
+    --app-pattern: radial-gradient(ellipse at 13% 0, color-mix(in srgb, #00c4dc var(--bloom), transparent), transparent 74%),
+        linear-gradient(160deg, transparent 35%, color-mix(in srgb, #4d64ff var(--bloom), transparent));
+}
+
+[data-app-background="aurora"] {
+    --app-pattern: radial-gradient(ellipse at 10% 20%, color-mix(in srgb, #9d6aff var(--bloom), transparent), transparent 66%),
+        radial-gradient(ellipse at 75% 0, color-mix(in srgb, #00d6c6 var(--bloom), transparent), transparent 60%),
+        radial-gradient(ellipse at 50% 100%, color-mix(in srgb, #5082f1 var(--bloom), transparent), transparent 72%);
+}
+
+[data-app-background="prism"] {
+    --app-pattern: radial-gradient(ellipse at 45% 0, color-mix(in srgb, #ffd45f var(--bloom), transparent), transparent 68%),
+        radial-gradient(ellipse at 0 46%, color-mix(in srgb, #f46caf var(--bloom), transparent), transparent 68%),
+        radial-gradient(ellipse at 98% 60%, color-mix(in srgb, #53ded1 var(--bloom), transparent), transparent 72%),
+        radial-gradient(ellipse at 45% 100%, color-mix(in srgb, #757eff var(--bloom), transparent), transparent 72%);
+}
+
+[data-app-background="sunset"] {
+    --app-pattern: linear-gradient(145deg, color-mix(in srgb, #fd9b39 var(--bloom), transparent), transparent 55%),
+        linear-gradient(35deg, transparent 20%, color-mix(in srgb, #ed6385 var(--bloom), transparent) 60%, transparent 98%),
+        radial-gradient(ellipse at 100% 0, color-mix(in srgb, #805ab7 var(--bloom), transparent), transparent 60%);
+}
+
+/* A single continuous background under the panes, never a filter on books or text. */
+:root[data-app-backdrop] .app-container {
+    --chrome-surface: color-mix(in srgb, var(--ui-panel) var(--app-surface-opacity), transparent);
+    --card-surface: color-mix(in srgb, var(--ui-card) var(--app-surface-opacity), transparent);
+    --bar-surface: color-mix(in srgb, var(--ui-bg) var(--app-surface-opacity), transparent);
+    --glow-color: color-mix(in srgb, var(--ui-accent) calc(var(--app-top-glow) * .1), transparent);
+    background-color: var(--base-bg);
+    background-image: radial-gradient(ellipse 75% 51% at 50% 0, var(--glow-color), transparent), var(--app-pattern);
+    background-size: 100% 100%, var(--app-pattern-size);
+}
+
+:root[data-app-backdrop][data-app-background="plain"] .app-container {
+    background-color: color-mix(in srgb, var(--base-bg), var(--ui-accent) max(0%, 92% - var(--app-surface-opacity)));
+}
+
+/* Captions sit directly on the wallpaper, unlike text inside a panel. */
+:root[data-app-backdrop] :is(.thumbnail-grid .thumb-label > small, .reading-dashboard-book-author, .tile-grid .tile-meta-line) {
+    color: color-mix(in srgb, var(--ui-muted), var(--ui-ink) 48%);
+}
+
+:root[data-app-backdrop] .app-container :is(
+    .app-content, .folder-tab, .folder-right-panel, .view-container, .reading-dashboard, .annotations-browser,
+    .authors-browser-shell, .thumbnail-grid, .tile-grid, .file-table-container, .detail-panel-wrap,
+    .detail-panel-disclosure-content, .workspace-toolbar[data-queue], .organizer-tab, .renamer-tab,
+    .metadata-tab, .file-tools-tab, .sharing-tab, .release-tab
+) {
+    background-color: transparent;
+}
+
+:root[data-app-backdrop] .app-container :is(
+    .workspace-header, .app-bottom-bar, .folder-left-panel, .folder-detail-panel, .release-summary
+) {
+    background-color: var(--chrome-surface);
+}
+
+:root[data-app-backdrop] .folder-main-area .folder-browser-pane :is(.right-toolbar, .right-bottom-bar) {
+    background-color: var(--bar-surface);
+}
+
+:root[data-app-backdrop] .app-container :is(
+    .reading-dashboard-stats, .dashboard-weekly, .dashboard-calendar-panel, .dashboard-day-detail, .dashboard-monthly-goal,
+    .annotation-timeline, .annotation-card, .file-tools-category, .file-tools-upcoming, .sharing-services,
+    .sharing-network, .release-card, .release-version-nav, .meta-left-panel, .meta-right-panel, .meta-bottom-bar,
+    .renamer-left-panel, .renamer-options-bar, .renamer-section, .archive-run-bar, .org-local-toolbar, .org-content-area
+) {
+    background-color: var(--card-surface);
+}
+
+:root[data-app-backdrop] .file-table tbody tr.file-row:not(:hover, .selected, .active-selection, [data-marquee]) td {
+    background-color: var(--card-surface);
+}
+
+/* Keep cover artwork, status dots, checkboxes and reader controls in their native shapes. */
+:root[data-app-radius="square"] { --ui-radius: 0px; --ui-card-radius: 0px; }
+:root[data-app-radius="round"] { --ui-radius: 12px; --ui-card-radius: 20px; }
+:root[data-app-radius="pill"] { --ui-radius: 22px; --ui-card-radius: 26px; }
+
+:root[data-app-radius]:not([data-app-radius="default"]) {
+    --radius-sm: min(10px, var(--ui-radius));
+    --radius-md: min(14px, var(--ui-radius));
+    --radius-lg: var(--ui-radius);
+    --dropdown-radius: min(16px, var(--ui-radius));
+}
+
+:root[data-app-radius]:not([data-app-radius="default"]) .app-container :is(
+    .reading-list-nav-button, .folder-sidebar .nav-list > li:is(.recent-reading-list-item, .library-list-item),
+    .folder-tree-row, .reading-dashboard-settings,
+    .reading-dashboard-link, .reading-dashboard-recommendation-read, .reading-dashboard-continue-book,
+    .dashboard-continue-link, .folder-search-control, .folder-tag-search-btn, .folder-browser-pane .toggle-btn,
+    .folder-browser-pane .view-controls, .folder-browser-pane .view-icon-btn, .folder-layout-control > button,
+    .meta-input, .meta-tree-file, .meta-tree-dir, .meta-search-field, .file-tool-item, .sharing-services button
+) {
+    border-radius: var(--ui-radius);
+}
+
+:root[data-app-radius]:not([data-app-radius="default"]) .app-container :is(
+    .dashboard-weekly, .dashboard-passage, .dashboard-calendar-panel, .dashboard-monthly-goal, .dashboard-day-detail, .annotation-timeline,
+    .annotation-card, .file-tools-upcoming, .release-summary, .release-card, .release-version-nav, .sharing-services,
+    .sharing-network, .sharing-log-card, .meta-left-panel, .meta-right-panel, .meta-bottom-bar, .renamer-section,
+    .renamer-left-panel, .renamer-options-bar, .renamer-empty-state, .archive-run-bar
+) {
+    border-radius: var(--ui-card-radius);
+}
+
+:root[data-app-radius]:not([data-app-radius="default"]) .organizer-tab .org-local-toolbar {
+    border-radius: var(--ui-card-radius) var(--ui-card-radius) 0 0;
+}

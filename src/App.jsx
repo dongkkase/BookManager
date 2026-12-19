@@ -69,6 +69,7 @@ import {
 import './styles/App.css';
 import './styles/AppAppearance.css';
 import './styles/Workspace.css';
+import './styles/WorkspaceSurfaces.css';
 import './styles/SettingsWorkspace.css';
 
 function lazyTab(loader, exportName) {

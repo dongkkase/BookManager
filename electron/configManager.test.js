@@ -995,7 +995,13 @@ test('앱 색상과 밝기를 부분 저장하고 재시작해도 언어·서재
     writeDataConfig(root, { lang: 'ja', libraries: [root], viewer_theme: 'sepia', font_scale: 125 });
     const before = manager.loadConfig();
     assert.equal(manager.saveConfig({ app_accent: 'rose', app_color_mode: 'dark' }), true);
+    const surfaces = {
+        app_style: 'classic', app_radius: 'square', app_background: 'dots',
+        app_top_glow: 40, app_surface_opacity: 88, app_surface_brightness: 30,
+    };
+    assert.equal(manager.saveConfig(surfaces), true);
     const after = new ConfigManager(root, root, { platform: 'linux' }).loadConfig();
+    for (const [key, value] of Object.entries(surfaces)) assert.equal(after[key], value, key);
     assert.equal(after.app_accent, 'rose');
     assert.equal(after.app_color_mode, 'dark');
     assert.equal(after.language, 'ja');
