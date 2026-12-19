@@ -71,7 +71,7 @@
 }
 
 .update-version b {
-    color: var(--ui-accent);
+    color: var(--ui-ink);
 }
 
 .update-window p {

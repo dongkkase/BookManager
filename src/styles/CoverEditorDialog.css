@@ -2065,12 +2065,6 @@ body:has(.cover-editor-backdrop) .app-toast-layer {
     text-align: center;
 }
 
-.cover-editor-tool-empty .renamer-empty-image {
-    width: clamp(128px, 28vh, 256px);
-    max-width: 100%;
-    margin-bottom: 12px;
-}
-
 .cover-editor-tool-empty p {
     margin: 0;
 }

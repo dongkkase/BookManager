@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FaIcon } from './FaIcon';
+import { UiIcon } from './UiIcon';
+import { ToolbarSelect } from './folder/ToolbarDropdown';
+import { normalizeLibraryKey } from '../folderLibraryStatus';
 import { formatReadiveBytes } from '../readiveTransferPolicy';
+import { networkAddressOptions } from '../sharingWorkspace';
 import { isMotionReduced, subscribeMotionPreference } from '../motionPolicy';
 import '../styles/ReadiveTransfer.css';
 
@@ -47,11 +50,11 @@ export function useReadiveStatus(isActive = true) {
     return { status, refresh, statusError: error, statusLoaded };
 }
 
-export function ReadiveJobs({ jobs = [], devices = [], t, onCancel, busy = false, showDestination = false }) {
+export function ReadiveJobs({ jobs = [], devices = [], t, onCancel, busy = false, showDestination = false, showTitle = true }) {
     if (!jobs.length) return null;
     return (
         <div className="readive-jobs">
-            <h3>{t('readive.jobs')}</h3>
+            {showTitle && <h3>{t('readive.jobs')}</h3>}
             {jobs.map(job => {
                 const total = job.summary?.files ?? job.fileCount ?? 0;
                 const received = job.receivedEntryIds?.length ?? job.completedFileIds?.length ?? 0;
@@ -78,10 +81,60 @@ export function ReadiveJobs({ jobs = [], devices = [], t, onCancel, busy = false
     );
 }
 
-export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'default', attentionRequest = null, isActive = true }) {
+function ReadiveLibraries({ libraries, t }) {
+    const [counts, setCounts] = useState(new Map());
+    // Status polling replaces the arrays. Only query the index when the library paths change.
+    const pathsKey = JSON.stringify(libraries.map(library => library.path).filter(Boolean));
+    useEffect(() => {
+        let current = true;
+        const paths = JSON.parse(pathsKey);
+        if (!paths.length || !window.electronAPI?.getLibraryScanStates) return;
+        const load = async () => {
+            try {
+                const states = await window.electronAPI.getLibraryScanStates(paths);
+                if (!current || !Array.isArray(states)) return;
+                const next = new Map();
+                for (const state of states) {
+                    const count = state.indexedCount ?? state.fileCount;
+                    if (Number.isInteger(count) && count >= 0) {
+                        next.set(normalizeLibraryKey(state.libraryPath || state.library_path), count);
+                    }
+                }
+                setCounts(next);
+            } catch {
+                if (current) setCounts(new Map());
+            }
+        };
+        void load();
+        return () => { current = false; };
+    }, [pathsKey]);
+
+    return (
+        <section className="readive-libraries">
+            <h3>{t('readive.shared_libraries')}</h3>
+            {libraries.length ? (
+                <ul>
+                    {libraries.map(library => {
+                        const count = counts.get(normalizeLibraryKey(library.path));
+                        return (
+                            <li key={library.id} title={library.path}>
+                                <UiIcon name="Folder" size={16} />
+                                <span>{library.name}</span>
+                                {count != null && <small>{t('workspace.readiveBookCount', [count.toLocaleString()])}</small>}
+                            </li>
+                        );
+                    })}
+                </ul>
+            ) : <p className="sharing-desc">{t('readive.no_libraries')}</p>}
+        </section>
+    );
+}
+
+export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'default', attentionRequest = null, isActive = true, onTransfer }) {
     const sharing = variant === 'sharing';
     const { status, refresh, statusError, statusLoaded } = useReadiveStatus(isActive);
     const [address, setAddress] = useState(null);
+    const [manual, setManual] = useState(false);
     const [port, setPort] = useState(null);
     const panelRef = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -91,10 +144,15 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
     const [attentionVisible, setAttentionVisible] = useState(false);
     const consumedAttentionRef = useRef(null);
     const attentionCancelRef = useRef(null);
-    const interfaces = status.interfaces || [];
-    const selectedAddress = status.running ? status.address : address ?? (config?.readive_address || interfaces[0]?.address || '');
+    const interfaces = (status.interfaces || []).filter(item => item.address);
+    const preferred = interfaces.find(item => item.address === (address ?? config?.readive_address));
+    const selectedAddress = status.running ? status.address || ''
+        : manual ? address : preferred?.address || interfaces[0]?.address || '';
     const selectedPort = status.running ? status.port : port ?? config?.readive_port ?? 19421;
     const availableAddress = interfaces.some(item => item.address === selectedAddress);
+    const addressLabel = t('workspace.readiveIp');
+    const addressOptions = networkAddressOptions(interfaces, status.running ? selectedAddress : null);
+    addressOptions.push({ value: '', label: t(interfaces.length ? 'readive.manual_address' : 'readive.no_interface') });
     const portNumber = Number(selectedPort);
     const validPort = /^\d+$/.test(selectedPort) && portNumber >= 1024 && portNumber <= 65535;
     const fieldsDisabled = busy || status.running || !statusLoaded || statusError;
@@ -190,121 +248,119 @@ export function ReadiveConnectionPanel({ t, config, saveConfig, variant = 'defau
 
     return (
         <section ref={panelRef} className={sharing ? `sharing-groupbox readive-sharing-panel${attentionVisible ? ' is-connection-attention' : ''}` : 'readive-panel'} aria-labelledby="readive-connection-title">
-            <h2 id="readive-connection-title" className={sharing ? 'sharing-groupbox-title' : undefined}>
-                {t(sharing ? 'readive.interface' : 'readive.title')}
-                {sharing && known && <span className={`sharing-state${status.running ? ' is-running' : ''}`}>
-                    {t(status.running ? 'workspace.sharingRunning' : 'workspace.sharingStopped')}
-                </span>}
-            </h2>
-            <div className={sharing ? 'sharing-groupbox-content' : undefined}>
-                {!sharing && <p className="readive-connection-description">{t('readive.description')}</p>}
-                <p className={sharing ? 'sharing-desc' : undefined}>{t('reading_lists.shared_hint')}</p>
-                <div className="readive-connection-toolbar">
-                    <label className="readive-network-field" htmlFor="readive-interface">
-                        {t('readive.interface')}
-                        <select id="readive-interface" value={availableAddress ? selectedAddress : ''} disabled={fieldsDisabled || !interfaces.length} onChange={event => setAddress(event.target.value)}>
-                            <option value="">{t(interfaces.length ? 'readive.manual_address' : 'readive.no_interface')}</option>
-                            {interfaces.map(item => (
-                                <option key={item.address} value={item.address}>
-                                    {item.name}{item.kind === 'tailscale' && !/tailscale/i.test(item.name) ? ' (Tailscale)' : ''} · {item.address}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="readive-network-field" htmlFor="readive-ip">
-                        IP
-                        <input id="readive-ip" type="text" spellCheck={false} value={selectedAddress} disabled={fieldsDisabled} onChange={event => setAddress(event.target.value.trim())} />
-                    </label>
-                    <label className="readive-network-field" htmlFor="readive-port">
-                        {t('tab_sharing_port')}
-                        <input id="readive-port" type="number" min={1024} max={65535} value={selectedPort} disabled={fieldsDisabled} onChange={event => setPort(event.target.value)} />
-                    </label>
-                    <button
-                        type="button"
-                        className={sharing ? `sharing-btn-toggle${status.running ? ' running' : ''}` : undefined}
-                        disabled={busy || !statusLoaded || (!status.running && (statusError || !availableAddress || !validPort))}
-                        onClick={() => run(toggleConnection)}
-                    >
-                        <FaIcon name={status.running ? 'stopCircle' : 'powerOff'} />
-                        {t(busy ? 'tab_sharing_processing' : status.running ? 'readive.stop' : 'readive.start')}
-                    </button>
-                </div>
-                {statusLoaded && !statusError && !status.running && !availableAddress && (
-                    <p className="readive-error">{t(interfaces.length ? 'readive.invalid_address' : 'readive.no_interface')}</p>
-                )}
-                {!status.running && !validPort && <p className="readive-error">{t('sharing_invalid_port')}</p>}
-                <div className="readive-connection-layout">
-                    <div className="readive-connection-details">
-                        <div className="readive-pairing">
-                            <div className={`readive-pairing-content${!pairing ? ' readive-pairing-empty' : ''}`}>
-                                <h3 className="readive-pairing-title">{t('readive.pair_title')}</h3>
-                                <p className={sharing ? 'sharing-desc' : undefined}>{t(status.running ? 'readive.pair_instructions' : 'readive.pair_enable_hint')}</p>
-                                <p className={sharing ? 'sharing-desc' : undefined}>{t('readive.pair_once')}</p>
+            <div className="readive-connection-layout">
+                <section className="readive-connection-details">
+                    <header className="sharing-groupbox-title">
+                        <h2 id="readive-connection-title">{t(sharing ? 'readive.pair_title' : 'readive.title')}</h2>
+                        <button
+                            type="button"
+                            className={sharing ? `sharing-btn-toggle${status.running ? ' running' : ''}` : undefined}
+                            disabled={busy || !statusLoaded || (!status.running && (statusError || !availableAddress || !validPort))}
+                            onClick={() => run(toggleConnection)}
+                        >
+                            {t(busy ? 'tab_sharing_processing' : status.running ? 'readive.stop' : 'readive.start')}
+                        </button>
+                    </header>
+                    <div className="readive-pairing">
+                        {pairing?.qrDataUrl ? (
+                            <div className="readive-qr-card">
+                                <img className="readive-pairing-qr" src={pairing.qrDataUrl} alt={t('readive.qr_alt')} />
                             </div>
-                            {pairing?.qrDataUrl && (
-                                <div className="readive-qr-card">
-                                    <img className="readive-pairing-qr" src={pairing.qrDataUrl} alt={t('readive.qr_alt')} />
-                                </div>
-                            )}
+                        ) : sharing && <div className="readive-qr-idle"><UiIcon name="QrCode" size={64} /></div>}
+                        <div className="readive-pairing-content">
+                            {known && <p className="sharing-desc">{t(status.running ? 'readive.pair_instructions' : 'readive.pair_enable_hint')}</p>}
+                            <p className="sharing-desc">{t('readive.pair_once')}</p>
                         </div>
-                        {status.running && !statusError && <details className="readive-network-settings">
-                            <summary>{t('readive.network_settings')}</summary>
-                            <div className="readive-network-content">
-                                <p className={sharing ? 'sharing-desc' : undefined}>
-                                    {t('readive.manual_instructions', { address: status.address, port: status.port })}
-                                </p>
-                            </div>
-                        </details>}
                     </div>
-                    <div className="readive-devices">
-                        <h3 className={sharing ? 'sharing-label' : undefined}>{t('readive.devices')}</h3>
-                        {known && !status.devices?.length && <p className={sharing ? 'sharing-desc' : undefined}>{t('readive.no_devices')}</p>}
+                    <div className="readive-connection-toolbar">
+                        <div className="readive-network-field">
+                            <label htmlFor="readive-interface">{addressLabel}</label>
+                            <ToolbarSelect
+                                id="readive-interface" className="sharing-input-select"
+                                label={addressLabel} menuTitle={addressLabel} align="end" chevron
+                                options={addressOptions} value={availableAddress || status.running ? selectedAddress : ''}
+                                disabled={!isActive || fieldsDisabled || !interfaces.length}
+                                onChange={next => {
+                                    setManual(next === '');
+                                    setAddress(next);
+                                }}
+                            />
+                        </div>
+                        <label className="readive-network-field" htmlFor="readive-ip" hidden={!manual || status.running}>
+                            {t('readive.manual_address')}
+                            <input id="readive-ip" type="text" spellCheck={false} value={selectedAddress} disabled={fieldsDisabled}
+                                onChange={event => setAddress(event.target.value.trim())} />
+                        </label>
+                        {known && !status.running && !availableAddress && (
+                            <p className="readive-error">{t(interfaces.length ? 'readive.invalid_address' : 'readive.no_interface')}</p>
+                        )}
+                        <label className="readive-network-field" htmlFor="readive-port">
+                            <span>
+                                {t('workspace.sharingPort')}
+                                {status.running && <small>{t('workspace.readivePortHint')}</small>}
+                            </span>
+                            <input id="readive-port" type="number" min={1024} max={65535} value={selectedPort}
+                                disabled={fieldsDisabled} onChange={event => setPort(event.target.value)} />
+                        </label>
+                        {!status.running && !validPort && <p className="readive-error">{t('sharing_invalid_port')}</p>}
+                    </div>
+                    {known && status.running && <details className="readive-network-settings">
+                        <summary><UiIcon name="ShieldCheck" />{t('readive.network_settings')}</summary>
+                        <div className="readive-network-content">
+                            <p className="sharing-desc">
+                                {t('readive.manual_instructions', { address: status.address, port: status.port })}
+                            </p>
+                        </div>
+                    </details>}
+                    {(error || statusError) && <p className="readive-error" role="alert">{error || t('readive.status_failed')}</p>}
+                </section>
+                <div className="readive-device-column">
+                    <section className="readive-devices">
+                        <h3>{t('readive.devices')}</h3>
+                        {known && !status.devices?.length && <p className="sharing-desc">{t('readive.no_devices')}</p>}
                         {known && status.devices?.map(device => (
                             <div className="readive-device" key={device.id}>
-                                <span className="readive-device-name">
-                                    <FaIcon name="link" />
-                                    <span>
-                                        {device.name}
-                                        {Number.isFinite(Date.parse(device.lastSeenAt)) && (
-                                            <small>{t('workspace.readiveLastSeen', [new Date(device.lastSeenAt).toLocaleString()])}</small>
-                                        )}
-                                    </span>
-                                </span>
-                                {revokeId === device.id ? <>
-                                    <span className="readive-device-confirm">
-                                        {t('readive.revoke_confirm')} {t('workspace.readiveDevicesWarning')}
-                                    </span>
-                                    <button type="button" className={sharing ? 'sharing-btn-copy' : undefined} disabled={busy} onClick={() => run(async () => {
-                                        await window.electronAPI.revokeReadiveDevice({ deviceId: device.id });
-                                        setRevokeId('');
-                                    })}>{t('readive.revoke')}</button>
-                                    <button type="button" className={sharing ? 'sharing-btn-copy' : undefined} onClick={() => setRevokeId('')}>{t('btn_cancel')}</button>
-                                </> : <button type="button" className={`readive-device-unlink${sharing ? ' sharing-btn-copy' : ''}`} title={t('readive.unlink')} aria-label={`${device.name} ${t('readive.unlink')}`} disabled={busy} onClick={() => setRevokeId(device.id)}><FaIcon name="unlink" /></button>}
+                                <div className="readive-device-name">
+                                    <UiIcon name={/ipad|tablet|태블릿/i.test(device.name) ? 'Tablet' : 'Smartphone'} />
+                                    <span>{device.name}</span>
+                                    {Number.isFinite(Date.parse(device.lastSeenAt)) && (
+                                        <small>{t('workspace.readiveLastSeen', [new Date(device.lastSeenAt).toLocaleString()])}</small>
+                                    )}
+                                </div>
+                                {revokeId === device.id ? (
+                                    <div className="readive-device-confirm">
+                                        <p>{t('readive.revoke_confirm')} {t('workspace.readiveDevicesWarning')}</p>
+                                        <button type="button" onClick={() => setRevokeId('')}>{t('btn_cancel')}</button>
+                                        <button type="button" className="readive-revoke" disabled={busy} onClick={() => run(async () => {
+                                            await window.electronAPI.revokeReadiveDevice({ deviceId: device.id });
+                                            setRevokeId('');
+                                        })}>{t('readive.revoke')}</button>
+                                    </div>
+                                ) : <>
+                                    <span className="sharing-state is-running">{t('workspace.readiveRegistered')}</span>
+                                    <button type="button" className="readive-device-unlink" aria-label={`${device.name} ${t('readive.unlink')}`}
+                                        disabled={busy} onClick={() => setRevokeId(device.id)}>{t('readive.revoke')}</button>
+                                </>}
                             </div>
                         ))}
-                    </div>
-                    {sharing && known && (
-                        <section className="readive-libraries">
-                            <h3>{t('readive.shared_libraries')} <small>{libraries.length.toLocaleString()}</small></h3>
-                            <p className="sharing-desc">{t(libraries.length ? 'readive.shared_libraries_description' : 'readive.no_libraries')}</p>
-                            {libraries.length > 0 && (
-                                <ul>
-                                    {libraries.map(library => (
-                                        <li key={library.id} title={library.path}>
-                                            <FaIcon name="folderOpen" />
-                                            <span>{library.name}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </section>
-                    )}
+                        {sharing && onTransfer && (
+                            <button type="button" className="readive-send" onClick={onTransfer}
+                                disabled={!known || busy || !status.running || !status.devices?.length}>
+                                <UiIcon name="Send" />{t('readive.send')}
+                            </button>
+                        )}
+                        {sharing && known && (
+                            <details className="readive-transfer-history" open={Boolean(status.jobs?.length)}>
+                                <summary><UiIcon name="History" size={15} />{t('readive.jobs')}</summary>
+                                {status.jobs?.length ? (
+                                    <ReadiveJobs jobs={status.jobs} devices={status.devices} t={t} busy={busy} showDestination showTitle={false}
+                                        onCancel={jobId => run(() => window.electronAPI.cancelReadiveTransfer({ jobId }))} />
+                                ) : <p className="sharing-desc">{t('workspace.readiveNoJobs')}</p>}
+                            </details>
+                        )}
+                    </section>
+                    {sharing && known && <ReadiveLibraries libraries={libraries} t={t} />}
                 </div>
-                {sharing && known && status.jobs?.length > 0 && (
-                    <ReadiveJobs jobs={status.jobs} devices={status.devices} t={t} busy={busy} showDestination
-                        onCancel={jobId => run(() => window.electronAPI.cancelReadiveTransfer({ jobId }))} />
-                )}
-                {(error || statusError) && <p className="readive-error" role="alert">{error || t('readive.status_failed')}</p>}
             </div>
         </section>
     );

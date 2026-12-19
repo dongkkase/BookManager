@@ -600,12 +600,13 @@
 
 .workspace-meter:not([aria-valuenow]) span {
     width: 40%;
-    animation: workspace-pending 1.45s ease-in-out infinite alternate;
+    animation: workspace-pending 1.8s linear infinite;
 }
 
+/* At 40% of the track width, the segment clears the right edge at 250%. */
 @keyframes workspace-pending {
-    from { transform: translateX(0); }
-    to { transform: translateX(150%); }
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
 }
 
 :root[data-motion="reduced"] .workspace-meter:not([aria-valuenow]) span {
@@ -835,7 +836,7 @@
     text-align: center;
     padding: 14px;
 }
-.archive-empty img { display: block; width: clamp(60px, 10vh, 105px); margin: auto auto 12px; }
+.archive-empty img { display: block; width: clamp(78px, 11vh, 105px); margin: auto auto 12px; }
 .archive-empty strong { font-size: var(--font-lg); color: var(--ui-ink); }
 .archive-empty p { margin: 6px 0 14px; }
 .archive-empty > div { display: flex; justify-content: center; gap: 8px; }

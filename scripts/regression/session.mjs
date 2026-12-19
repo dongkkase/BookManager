@@ -147,17 +147,29 @@ async function checkWorkspace(main, runMain) {
             await visible('.app-tab-panel:not([hidden]) ' + selector);
             workspace.visited.push(id);
         }
-        await click('[data-tool-shortcut]');
+        await click('[data-tab="tools"]');
+        await click('.file-tool-item[data-tool-id="epub-editor"]');
         await visible('.epub-editor-tool');
+        await visible('.tab-item[data-tab="tools"][aria-current="page"]');
         await runMain("window.testEditor = document.querySelector('.epub-editor-tool'); true");
         await click('[data-tab="folder"]');
         await visible('.reading-dashboard');
-        await click('[data-tool-shortcut]');
+        await click('[data-tab="tools"]');
         await visible('.epub-editor-tool');
+        assert(await runMain("window.testEditor === document.querySelector('.epub-editor-tool')"));
+        await click('[data-tab="folder"]');
+        await visible('.reading-dashboard');
+        await click('.workspace-menu-button');
+        await visible('.ui-command-results [role="option"]');
+        await runMain(`[...document.querySelectorAll('.ui-command-results [role="option"]')]
+            .find(button => button.querySelector('span')?.textContent === 'EPUB 제작').click()`);
+        await visible('.epub-editor-tool');
+        await visible('.tab-item[data-tab="tools"][aria-current="page"]');
         assert(await runMain("window.testEditor === document.querySelector('.epub-editor-tool')"));
         workspace.sameSession = true;
         await click('[data-tab="folder"]');
         await visible('.reading-dashboard');
+        await runMain('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
     }
     await click('.ui-palette > button');
     for (const color of ['rose', 'mint']) {
@@ -200,7 +212,8 @@ async function check() {
     assert.equal(await runMain('window.electronAPI.getAppDataPath()'), data);
     assert.equal(await runMain('!!window.electronAPI && !window.viewerAPI && !window.require && !window.process'), true);
     assert.equal(await runMain("document.documentElement.dataset.motion"), 'reduced');
-    assert.equal(await runMain("document.querySelectorAll('.tab-item[data-tab]').length"), 7);
+    assert.deepEqual(await runMain("[...document.querySelectorAll('.tab-bar-container .tab-item')].map(button => button.dataset.tab)"),
+        ['folder', 'organizer', 'renamer', 'metadata', 'tools', 'sharing', 'releases']);
     const config = await runMain('window.electronAPI.getConfig()');
     assert.equal(config.libraries.length, empty ? 0 : 1);
     assert.equal(config.telemetry_error_reports, false);

@@ -189,9 +189,35 @@ async function verifyScanFeedback() {
         t={t} saveConfig={async () => {}} showToast={() => {}} />);
     await until(() => releaseInitial && view()?.querySelector('.folder-scan-feedback.is-empty img')?.naturalWidth, 'Missing scan artwork');
     singleCaption(t('folder.status.scanning'));
+    const track = feedback().querySelector('[role="progressbar"]');
+    const fill = track.querySelector('span');
+    const checkStopPosition = () => {
+        const bar = track.getBoundingClientRect();
+        const stop = feedback().querySelector('button').getBoundingClientRect();
+        check(bar.width > 0 && stop.top > bar.bottom, 'Stop button must sit below the scan meter');
+        check(Math.abs(stop.left + stop.width / 2 - bar.left - bar.width / 2) < 1, 'Stop button must be centered under the meter');
+    };
+    checkStopPosition();
+    const slide = fill.getAnimations().find(animation => animation.animationName === 'workspace-pending');
+    check(slide && slide.effect.getTiming().iterations === Infinity, 'Indeterminate scan needs a repeating meter');
+    const { duration } = slide.effect.getTiming();
+    const bounds = track.getBoundingClientRect();
+    for (const cycle of [0, 1]) {
+        slide.currentTime = cycle * duration;
+        check(fill.getBoundingClientRect().right <= bounds.left + 1, 'Scan meter must enter from the left every cycle');
+        slide.currentTime = (cycle + 0.999) * duration;
+        check(fill.getBoundingClientRect().left >= bounds.right - 1, 'Scan meter must exit on the right before repeating');
+    }
     const cat = feedback().querySelector('img').src;
     applyMotionPreference('reduced');
     await until(() => feedback().querySelector('img').src !== cat, 'Reduced motion left a GIF running');
+    check(!fill.getAnimations().length, 'Reduced motion left the scan meter moving');
+    progress({ folderPath: '/fixture', progress: 38 });
+    await until(() => track.getAttribute('aria-valuenow') === '38', 'Missing percentage before the first batch');
+    checkStopPosition();
+    check(Math.abs(fill.getBoundingClientRect().left - track.getBoundingClientRect().left) < 1
+        && Math.abs(fill.getBoundingClientRect().width - track.getBoundingClientRect().width * 0.38) < 1,
+        'Known scan progress must fill the track to the reported percentage');
     feedback().querySelector('button').click();
     await until(() => idle() && !feedback() && stopped.includes('folder:scan'), 'Cancel did not end the scan');
     releaseInitial(batch);

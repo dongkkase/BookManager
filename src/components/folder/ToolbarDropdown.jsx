@@ -4,6 +4,7 @@ import { dropdownVerticalPlacement } from '../../interactionPolicy';
 import { UiIcon } from '../UiIcon.jsx';
 import { FaIcon } from '../FaIcon';
 import MenuSurface from '../MenuSurface';
+import '../../styles/ToolbarDropdown.css';
 
 const OPEN_EVENT = 'bookmanager-toolbar-dropdown-open';
 
@@ -22,6 +23,7 @@ function focusMenuItem(menu, item) {
 }
 
 export function ToolbarDropdown({
+    triggerId,
     buttonClassName = '',
     buttonLabel,
     icon,
@@ -199,11 +201,12 @@ export function ToolbarDropdown({
     return (
         <div className={`toolbar-dropdown ${className}`}>
             <button
+                id={triggerId}
                 ref={triggerRef}
                 type="button"
                 className={`toolbar-btn ${buttonClassName}`}
                 aria-label={ariaLabel || label}
-                aria-description={tooltip}
+                aria-description={tooltip ?? (heading && value !== undefined ? label : undefined)}
                 data-tooltip={isOpen ? undefined : tooltip}
                 aria-busy={busy}
                 aria-haspopup="menu"
@@ -251,12 +254,16 @@ export function ToolbarDropdown({
 }
 
 export function ToolbarSelect({
+    id, menuTitle, align,
     label, value, options, onChange, className = '', buttonClassName = '', menuClassName = '', chevron, disabled = false,
 }) {
     const [open, setOpen] = useState(false);
     const selected = options.find(option => String(option.value) === String(value));
     return (
         <ToolbarDropdown
+            triggerId={id}
+            menuTitle={menuTitle}
+            align={align}
             className={`toolbar-select ${className}`}
             buttonClassName={buttonClassName}
             menuClassName={menuClassName}
@@ -274,17 +281,18 @@ export function ToolbarSelect({
                     type="button"
                     role="menuitemradio"
                     tabIndex={-1}
-                    aria-checked={String(option.value) === String(value)}
+                    aria-checked={option === selected}
                     data-value={String(option.value)}
                     disabled={option.disabled}
-                    className={`dropdown-item${String(option.value) === String(value) ? ' active' : ''}`}
+                    className={`dropdown-item${option === selected ? ' active' : ''}`}
                     onClick={() => {
                         onChange(option.value);
                         setOpen(false);
                     }}
                 >
-                    <span className="check-mark" aria-hidden="true">{String(option.value) === String(value) ? '✓' : ''}</span>
+                    {!menuTitle && <span className="check-mark" aria-hidden="true">{option === selected ? '✓' : ''}</span>}
                     <span className="dropdown-item-label">{option.label}</span>
+                    {menuTitle && option === selected && <UiIcon name="Check" size={15} />}
                 </button>
             ))}
         </ToolbarDropdown>

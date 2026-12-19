@@ -1,0 +1,185 @@
+.toolbar-dropdown {
+    position: relative;
+}
+
+.toolbar-dropdown .toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.toolbar-select,
+.toolbar-select > .toolbar-btn {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.toolbar-dropdown-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.toolbar-dropdown > .toolbar-btn > svg {
+    flex-shrink: 0;
+}
+
+.dropdown-menu {
+    position: absolute;
+    top: 27px;
+    left: 0;
+    z-index: 30;
+    width: max-content;
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    padding: 4px;
+    background: var(--ui-card, #202020);
+    border: 1px solid var(--ui-line, #555);
+    border-radius: 3px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.dropdown-menu-up {
+    top: auto;
+    bottom: calc(100% + 3px);
+}
+
+.dropdown-item {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    white-space: nowrap;
+    align-items: center;
+    min-height: var(--control-height-sm);
+    padding: 3px 8px;
+    color: var(--ui-ink, #eee);
+    border-radius: 2px;
+    font-size: var(--font-xs);
+    width: 100%;
+    border: none;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dropdown-item:hover,
+.dropdown-item.active {
+    background: var(--ui-tint, #315064);
+}
+
+.dropdown-menu.folder-toolbar-menu {
+    position: fixed;
+    z-index: 1600;
+    bottom: auto;
+    max-height: calc(100vh - 16px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.folder-toolbar-menu .dropdown-item {
+    line-height: 1.4;
+}
+
+.folder-toolbar-menu .check-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+}
+
+.folder-toolbar-menu .dropdown-item-label {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.folder-toolbar-menu .dropdown-item.active,
+.folder-toolbar-menu .dropdown-item[aria-checked="true"] {
+    color: var(--ui-accent, #fff);
+    background: var(--ui-tint, #315064);
+    box-shadow: inset 0 0 0 1px #4aa8e7;
+}
+
+.folder-toolbar-menu .dropdown-item:focus-visible {
+    outline: 2px solid var(--ui-accent, #4db8ff);
+    outline-offset: -2px;
+    background: var(--ui-tint, #315064);
+}
+
+.dropdown-separator {
+    height: 1px;
+    margin: 4px;
+    background: var(--ui-hover, #555);
+}
+
+.folder-goto-path-history,
+.folder-toolbar-menu.folder-list-menu {
+    padding: 8px;
+    color: var(--ui-ink);
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
+    --menu-surface-radius: 11px;
+    box-shadow: 0 16px 60px #08152c26, 0 3px 12px #08152c12;
+    font-size: var(--font-base);
+    font-weight: 450;
+    letter-spacing: -.022em;
+    scrollbar-width: thin;
+}
+
+.folder-goto-path-history-title,
+.folder-list-menu-title {
+    padding: 8px;
+    color: var(--ui-muted);
+    font-size: var(--font-sm);
+    line-height: 1.4;
+    font-weight: 650;
+}
+
+.folder-goto-path-option,
+.folder-list-menu button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 7px;
+    min-height: max(33px, var(--control-height));
+    padding: 3px 9px;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    font: inherit;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+
+.folder-list-menu .dropdown-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15px;
+}
+
+.folder-goto-path-option.active,
+.folder-list-menu .dropdown-item:is(.active, [aria-checked="true"]),
+.folder-list-menu button[aria-checked="true"] {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    box-shadow: none;
+}
+
+.folder-goto-path-option:hover,
+.folder-list-menu button:not(:disabled):hover {
+    color: var(--ui-accent);
+    background: var(--ui-hover);
+}
+
+.folder-list-menu button:focus-visible {
+    outline: 2px solid var(--ui-accent);
+    outline-offset: -2px;
+}
+
+.folder-list-menu .dropdown-separator {
+    margin: 6px 0;
+    background: var(--ui-line);
+}

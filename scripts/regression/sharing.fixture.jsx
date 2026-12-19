@@ -4,13 +4,20 @@ import { translate } from '../../src/utils/i18n';
 import { useConfig } from '../../src/hooks/useConfig';
 import SharingTab from '../../src/tabs/SharingTab';
 import '../../src/styles/global.css';
+import '../../src/styles/App.css';
 import '../../src/styles/AppAppearance.css';
-import { check, click, fill, find, until, wait } from './rendererActions';
+import { check, click, fill, find, press, until, wait } from './rendererActions';
 
 window.runTest = async () => {
     const root = createRoot(find('#root'));
     const config = { webdav_username: 'demo', webdav_password: 'example', web_port: 8082, untouched: 7 };
     const addresses = [{ address: '192.0.2.10' }, { address: '192.0.2.20' }];
+    const connection = {
+        running: false, devices: [{ id: 'sample', name: 'Tablet' }], jobs: [], interfaces: addresses,
+        libraries: [{ id: 'library', path: '/demo/books', name: 'Books' }],
+    };
+    config.readive_address = '192.0.2.51';
+    let countQueries = 0;
     const status = {
         localIp: addresses[0].address, addresses, OPDS: { running: true, secure: true, port: 8443 },
         Web: { running: false }, WebDAV: { running: false },
@@ -60,9 +67,17 @@ window.runTest = async () => {
             status[name] = { running: false };
             return { running: false };
         },
-        getReadiveStatus: async () => ({
-            running: false, devices: [], jobs: [], libraries: [], interfaces: addresses,
-        }),
+        getReadiveStatus: async () => structuredClone(connection),
+        getLibraryScanStates: async paths => {
+            countQueries++;
+            return paths.map(libraryPath => ({ libraryPath, indexedCount: 35091 }));
+        },
+        startReadiveServer: async ({ address, port }) => {
+            Object.assign(connection, { running: true, address, port, pairing: {
+                qrDataUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg"><rect width="128" height="128"/></svg>'),
+            } });
+        },
+        stopReadiveServer: async () => { connection.running = false; },
     };
     function App(props) {
         const { config, saveConfig, reloadConfig } = useConfig();
@@ -72,6 +87,16 @@ window.runTest = async () => {
     }
     const render = (isActive, attentionRequest) => root.render(<App isActive={isActive} attentionRequest={attentionRequest} />);
     const button = key => `.sharing-protocol:has(#${key}-port) .sharing-btn-toggle`;
+    const openAddressMenu = async selector => {
+        const trigger = find(selector);
+        await click(selector);
+        const menu = document.getElementById(trigger.getAttribute('aria-controls'));
+        check(menu?.matches('.folder-list-menu[role="menu"]') && getComputedStyle(menu).borderRadius === '11px', 'common list menu');
+        const selected = menu.querySelector('[role="menuitemradio"][aria-checked="true"]');
+        check(selected?.dataset.value === trigger.dataset.value && selected.querySelector('.ui-icon'), 'selected address');
+        check(document.activeElement === selected, 'selected address focus');
+        return menu;
+    };
     const tls = () => find('#sharing-https-enabled');
     const pw = () => find('#webdav-password');
     render(true);
@@ -81,10 +106,30 @@ window.runTest = async () => {
     pending({ ...status, OPDS: { running: false } });
     await until(() => find('#opds-url').value === 'https://192.0.2.10:8443/opds', 'late response');
     check(tls().disabled && find('#opds-port').disabled && !find('#web-port').disabled, 'protocol locks');
+    check(tls().role === 'switch' && tls().getAttribute('aria-checked') === 'true', 'running HTTPS switch');
+    check(tls().offsetWidth === 40 && tls().offsetHeight === 24 && tls().firstElementChild.offsetWidth === 16, 'shared switch style');
+    await click('.sharing-network-help');
+    check(!find('#sharing-network-notes').hidden, 'network help');
+    await click('.sharing-network-help');
+    check(find('#sharing-network-notes').hidden, 'close network help');
     await click('.sharing-protocol .sharing-btn-copy');
     check(copied === find('#opds-url').value, 'copy URL');
-    await fill('#sharing-server-address', addresses[1].address);
-    check(find('#opds-url').value.includes('192.0.2.20'), 'validated address');
+    await openAddressMenu('#sharing-server-address');
+    press(document.activeElement, 'ArrowDown');
+    check(document.activeElement.dataset.value === addresses[1].address, 'next server address');
+    press(document.activeElement, 'Escape');
+    await until(() => document.activeElement === find('#sharing-server-address'), 'return to address control');
+    check(!config.sharing_server_address, 'escape keeps server address');
+    await openAddressMenu('#sharing-server-address');
+    press(document.activeElement, 'Enter');
+    await wait();
+    check(!config.sharing_server_address, 'selecting the current address does not write settings');
+    await openAddressMenu('#sharing-server-address');
+    press(document.activeElement, 'End');
+    press(document.activeElement, 'Enter');
+    await until(() => config.sharing_server_address === addresses[1].address
+        && find('#opds-url').value.includes(addresses[1].address)
+        && find('#sharing-server-address').dataset.value === addresses[1].address, 'validated keyboard address change');
     rejectStop = true;
     await click(button('opds'));
     check(find('#opds-port').disabled, 'stop failure keeps running server');
@@ -113,14 +158,41 @@ window.runTest = async () => {
     await click(button('webdav'));
     rejectSave = true;
     await click('#sharing-https-enabled');
-    check(!tls().checked, 'failed HTTPS save');
+    check(tls().getAttribute('aria-checked') === 'false', 'failed HTTPS save');
     rejectSave = false;
+    await click('#sharing-https-label');
+    await until(() => config.sharing_https_enabled && tls().getAttribute('aria-checked') === 'true', 'HTTPS enabled');
+    await click('#sharing-https-enabled');
+    await until(() => !config.sharing_https_enabled && tls().getAttribute('aria-checked') === 'false', 'HTTPS disabled');
     const count = statusCount;
+    const addressMenu = await openAddressMenu('#sharing-server-address');
     render(false);
-    await wait();
+    await until(() => !addressMenu.isConnected, 'leaving sharing closes the address menu');
     render(true, {});
     await until(() => find('.sharing-workspace.is-direct') && statusCount > count, 'request connection');
+    await until(() => find('.readive-libraries li small')?.textContent === '35,091권', 'indexed library count');
     check(!find('.readive-qr-card') && subscriptions === 1 && config.untouched === 7, 'independent connection state');
+    check(find('#readive-interface').dataset.value === addresses[0].address && !find('#readive-ip').offsetWidth, 'default to detected address');
+    check(config.readive_address === '192.0.2.51', 'address fallback does not write config');
+    const menu = await openAddressMenu('#readive-interface');
+    menu.querySelector('[data-value=""]').click();
+    await until(() => find('#readive-ip').offsetWidth, 'show manual address');
+    check(find('#readive-ip').offsetWidth && find('.readive-sharing-panel .sharing-btn-toggle').disabled, 'manual address mode');
+    const manual = await openAddressMenu('#readive-interface');
+    manual.querySelector(`[data-value="${addresses[1].address}"]`).click();
+    await until(() => !find('#readive-ip').offsetWidth, 'select detected address');
+    await click('.readive-sharing-panel .sharing-btn-toggle');
+    await until(() => find('.readive-pairing-qr') && !find('.readive-send').disabled, 'registered device and QR');
+    check(find('#readive-port').disabled && find('#readive-interface').disabled, 'running interface lock');
+    check(config.readive_address === addresses[1].address && countQueries === 1, 'only selected address saved, no index polling');
+    await click('.readive-network-settings summary');
+    check(find('.readive-network-content').textContent.includes(addresses[1].address), 'manual pairing instructions');
+    await click('.readive-sharing-panel .sharing-btn-toggle');
+    await until(() => !find('.readive-pairing-qr') && find('.readive-send').disabled, 'stopped connection');
+    publish({ protocol: 'Web', message: 'earlier' });
+    publish({ protocol: 'OPDS', type: 'ERROR', message: 'newest' });
+    await until(() => find('.sharing-log-console > div')?.textContent.includes('newest'), 'latest log first');
+    check(find('.sharing-log-console > div').classList.contains('sharing-log-error'), 'error log');
     await click('.sharing-switch');
     check(find('.sharing-services') && find('.sharing-log-console').textContent.includes('started'), 'return');
     root.unmount();

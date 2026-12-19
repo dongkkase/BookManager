@@ -109,6 +109,10 @@ async function check() {
         }
         find('.ui-palette > button').click();
         document.querySelector('#guide').click();
+        verify(ui.querySelectorAll('.tab-bar-container .tab-item').length === 7, 'seven workspace tabs');
+        document.querySelector('[data-scene="epub-editor"]').click();
+        await wait(() => find('.epub-editor-tool') && find('[data-tab="tools"][aria-current="page"]'), 'EPUB editor via guide');
+        document.querySelector('#guide').click();
         document.querySelector('[data-scene="books"]').click();
         const row = index => find('[data-file-index="' + index + '"]');
         const path = index => row(index)?.dataset.filePath;

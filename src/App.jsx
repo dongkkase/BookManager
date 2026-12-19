@@ -479,6 +479,8 @@ function App() {
             mode: event.detail?.mode,
             source: event.detail?.source,
         });
+      } else if (tabId === 'tools' && event.detail?.toolId) {
+        dispatchTabAction(tabId, { action: 'open-tool', activeTab: tabId, toolId: event.detail.toolId });
       }
     };
     window.addEventListener('bookmanager:navigate', handleNavigate);
@@ -740,7 +742,7 @@ function App() {
 
     const openWorkspaceTab = target => {
         handleTabChange(target);
-        if (target === 'tools' && activeTool === 'epub-editor' && !navigationBlocked.current) {
+        if (target === 'tools' && activeTab === 'tools' && activeTool === 'epub-editor' && !navigationBlocked.current) {
             dispatchTabAction('tools', { action: 'tool-catalog', activeTab: 'tools' });
         }
     };
@@ -921,9 +923,7 @@ function App() {
             </div>
             <TabBar tabs={translatedTabs} activeTab={activeTab} onTabChange={openWorkspaceTab}
                 onTabDrop={handleTabDrop} disabled={dropInteractionBlocked}
-                releaseNotice={releaseUpdates.unread[0]} t={t}
-                epubActive={activeTab === 'tools' && activeTool === 'epub-editor'}
-                onEpub={() => chooseCommand({ type: 'tool', target: 'epub-editor' })} />
+                releaseNotice={releaseUpdates.unread[0]} t={t} />
             <div className="workspace-utilities">
                 <button ref={menuTrigger} className="ui-button is-tonal workspace-menu-button"
                     onClick={() => setMenu('commands')} aria-haspopup="dialog" aria-label={t('workspace.menu')}

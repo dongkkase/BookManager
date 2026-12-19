@@ -8,9 +8,11 @@
 }
 
 .sharing-workspace {
-    max-width: 1620px;
+    --sharing-gap: clamp(14px, 1.6vw, 20px);
+    --sharing-inset: clamp(16px, 1.8vw, 24px);
+    max-width: 1500px;
     margin: auto;
-    padding: clamp(20px, 3.8vh, 44px) clamp(20px, 4.5vw, 84px);
+    padding: clamp(22px, 3vw, 50px);
 }
 
 .sharing-header,
@@ -19,7 +21,7 @@
 .sharing-address,
 .sharing-row,
 .sharing-option-row,
-.sharing-tab h2,
+.sharing-workspace h2,
 .sharing-server-error,
 .sharing-url {
     display: flex;
@@ -37,23 +39,24 @@
 }
 
 .sharing-header {
-    margin-bottom: clamp(16px, 2.5vh, 30px);
+    margin-bottom: var(--sharing-gap);
 }
 
 .sharing-tab h1 {
-    font-size: var(--font-3xl);
+    font-size: var(--font-5xl);
+    line-height: 1.36;
     font-weight: 750;
     letter-spacing: -0.04em;
 }
 
-.sharing-tab h2,
-.sharing-tab h3 {
+.sharing-workspace h2,
+.sharing-workspace h3 {
     font-size: var(--font-lg);
     font-weight: 700;
 }
 
 .sharing-tab .sharing-desc {
-    margin-top: 5px;
+    margin-top: 7px;
     color: var(--ui-muted);
     font-size: var(--font-sm);
     line-height: 1.65;
@@ -61,9 +64,9 @@
     overflow-wrap: anywhere;
 }
 
-.sharing-tab button,
-.sharing-tab select,
-.sharing-tab input:not([type="checkbox"]) {
+.sharing-workspace button:where(:not(.settings-provider-switch)),
+.sharing-workspace select,
+.sharing-workspace input {
     min-height: max(34px, var(--ui-hit));
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
@@ -74,7 +77,7 @@
     font-family: inherit;
 }
 
-.sharing-tab button {
+.sharing-workspace button:where(:not(.settings-provider-switch)) {
     display: inline-flex;
     justify-content: center;
     align-items: center;
@@ -84,31 +87,33 @@
     cursor: pointer;
 }
 
-.sharing-tab button:hover:not(:disabled) {
+.sharing-workspace button:where(:not(.settings-provider-switch)):hover:not(:disabled) {
     background: var(--ui-soft);
     border-color: var(--ui-edge);
 }
 
-.sharing-tab :is(select, input):disabled {
+.sharing-workspace :is(select, input):disabled {
     color: var(--ui-muted);
     background: var(--ui-panel);
     cursor: default;
 }
 
-.sharing-tab button:disabled {
+.sharing-workspace button:where(:not(.settings-provider-switch)):disabled {
     color: var(--ui-disabled);
     background: var(--ui-soft);
     cursor: default;
 }
 
-.sharing-tab button:is(.sharing-switch, .sharing-btn-toggle):not(.running):enabled {
+.sharing-workspace:not(.is-direct) .sharing-switch:enabled,
+.sharing-workspace :is(.sharing-btn-toggle:not(.running), .readive-send):enabled {
     background: var(--ui-accent);
     color: var(--ui-on-accent);
     border-color: transparent;
     padding-inline: 14px;
 }
 
-.sharing-tab button:is(.sharing-switch, .sharing-btn-toggle):not(.running):enabled:hover {
+.sharing-workspace:not(.is-direct) .sharing-switch:enabled:hover,
+.sharing-workspace :is(.sharing-btn-toggle:not(.running), .readive-send):enabled:hover {
     background: var(--accent-hover);
 }
 
@@ -124,25 +129,29 @@
 
 .sharing-content {
     display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
-    gap: var(--ui-gap);
+    grid-template-columns: minmax(0, 1.7fr) minmax(312px, 1fr);
+    gap: var(--sharing-gap);
 }
 
 .sharing-services,
 .sharing-network,
 .sharing-log-card,
-.sharing-tab .readive-sharing-panel {
+.sharing-tab .readive-connection-details,
+.sharing-tab .readive-devices,
+.sharing-tab .readive-libraries {
     min-width: 0;
-    padding: 0 clamp(16px, 1.7vw, 26px);
+    padding: var(--sharing-gap) var(--sharing-inset);
+    background: var(--ui-card);
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-card-radius);
-    box-shadow: var(--ui-shadow);
+    border-radius: 15px;
 }
 
-.sharing-protocol,
-.sharing-network,
-.sharing-log-card {
-    padding-block: clamp(16px, 2vh, 24px);
+.sharing-services {
+    padding-block: 0;
+}
+
+.sharing-protocol {
+    padding-block: var(--sharing-gap);
 }
 
 .sharing-protocol + .sharing-protocol {
@@ -153,8 +162,7 @@
     align-items: flex-start;
 }
 
-.sharing-protocol h2 svg,
-.sharing-port-note svg {
+.sharing-protocol h2 svg {
     color: var(--ui-accent);
     flex: none;
 }
@@ -162,21 +170,21 @@
 .sharing-state {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
     white-space: nowrap;
     color: var(--ui-muted);
-    font-size: var(--font-sm);
+    font-size: var(--font-xs);
     font-weight: 600;
-    padding: 4px 10px;
+    padding: 3px 9px;
     background: var(--ui-soft);
     border-radius: 20px;
 }
 
 .sharing-state::before {
     content: "";
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     background: currentColor;
     border-radius: 50%;
 }
@@ -270,17 +278,57 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--ui-gap);
+    gap: var(--sharing-gap);
+}
+
+.sharing-network-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.sharing-network-heading h2 {
+    font-size: var(--font-15);
+}
+
+.sharing-network button.sharing-network-help {
+    min-height: 26px;
+    width: 26px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-muted);
+}
+
+.sharing-network button.sharing-network-help[aria-expanded="true"] {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
 }
 
 .sharing-address {
-    margin-top: 15px;
+    margin-top: 18px;
     flex-wrap: wrap;
+    font-weight: 600;
 }
 
-.sharing-input-select {
+.sharing-tab .sharing-input-select {
+    width: max-content;
+    min-width: min(16em, 72%);
     max-width: 100%;
-    min-width: 0;
+}
+
+.sharing-tab .sharing-input-select > .toolbar-btn {
+    width: 100%;
+    justify-content: space-between;
+    gap: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+.sharing-tab .sharing-input-select > .toolbar-btn[aria-expanded="true"] {
+    color: var(--ui-accent);
+    background: var(--ui-tint);
+    border-color: var(--ui-accent);
 }
 
 .sharing-option-row {
@@ -290,14 +338,22 @@
     font-weight: 600;
 }
 
-.sharing-option-row input {
-    order: 1;
-    accent-color: var(--ui-accent);
-    width: 18px;
-    height: 18px;
+.sharing-option-row .settings-provider-switch:disabled {
+    opacity: .5;
+    cursor: default;
 }
 
-.sharing-port-note,
+.sharing-option-row:has(:enabled) {
+    cursor: pointer;
+}
+
+.sharing-option-row .sharing-desc {
+    display: block;
+    font-weight: 400;
+    margin-top: 5px;
+}
+
+#sharing-network-notes:not([hidden]),
 .sharing-server-error {
     margin-top: 14px;
     padding: 12px;
@@ -310,6 +366,12 @@
     font-size: var(--font-sm);
 }
 
+#sharing-network-notes {
+    flex-direction: column;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
 .sharing-server-error {
     color: var(--ui-danger);
     margin-bottom: 14px;
@@ -320,41 +382,51 @@
     flex-direction: column;
     flex: 1;
     min-height: 218px;
-    background: var(--ui-panel);
-    gap: 10px;
+    background: color-mix(in srgb, var(--ui-panel) 85%, var(--ui-line));
+    gap: 8px;
 }
 
-.sharing-log-card small,
-.readive-libraries h3 small {
-    font-weight: 600;
-    color: var(--ui-muted);
-    font-size: var(--font-sm);
+.sharing-log-card h2,
+.sharing-workspace .sharing-groupbox-title h2 {
+    font-size: var(--font-xl);
+    letter-spacing: -.04em;
 }
 
 .sharing-log-console {
     flex: 1 1 0;
     overflow: auto;
-    min-height: 140px;
+    min-height: 132px;
     font-size: var(--font-sm);
-    color: var(--ui-muted);
     user-select: text;
-    line-height: 1.65;
+    line-height: 1.6;
 }
 
 .sharing-log-console > div {
     display: grid;
+    align-items: baseline;
     white-space: pre-wrap;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 12px;
     overflow-wrap: anywhere;
-    border-bottom: 1px solid var(--ui-line);
-    padding: 8px 0;
+    padding: 13px 0;
     content-visibility: auto;
-    contain-intrinsic-size: auto 38px;
+    contain-intrinsic-size: auto 46px;
+}
+
+.sharing-log-console > :not(:last-child) {
+    border-bottom: 1px solid var(--ui-line);
 }
 
 .sharing-log-console time {
-    font-family: var(--font-mono);
+    color: var(--ui-muted);
+    font: var(--font-xs) ui-monospace, monospace;
+    letter-spacing: 0;
+    white-space: nowrap;
+}
+
+.sharing-log-console > p {
+    padding-block: 13px;
+    color: var(--ui-muted);
 }
 
 .sharing-log-console .sharing-log-error {
@@ -365,34 +437,37 @@
     grid-template-columns: minmax(0, 1fr);
 }
 
-.sharing-tab .readive-sharing-panel {
-    padding-block: 20px;
-    margin-bottom: 0;
+.is-direct .sharing-log-console {
+    flex: auto;
+    max-height: 28em;
+    min-height: 0;
 }
 
-.readive-sharing-panel .sharing-groupbox-content > .sharing-desc {
-    margin-bottom: 16px;
+.sharing-tab .readive-sharing-panel {
+    margin: 0;
+    border-radius: 15px;
 }
 
 .sharing-tab .readive-connection-layout {
-    margin-top: 18px;
-    grid-template-columns: 1.1fr 1fr;
-    gap: 16px;
-}
-
-.sharing-tab .readive-connection-details,
-.sharing-tab .readive-devices,
-.sharing-tab .readive-libraries {
-    margin: 0;
-    min-width: 0;
-    padding: 18px;
-    border: 1px solid var(--ui-line);
-    border-radius: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sharing-gap);
 }
 
 .sharing-tab .readive-connection-details {
-    grid-row: span 2;
     align-items: stretch;
+    gap: 0;
+}
+
+.sharing-groupbox-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sharing-workspace :is(.sharing-switch, .sharing-btn-toggle, .readive-send) {
+    min-height: max(36px, var(--ui-hit));
+    padding-inline: 13px;
+    border-radius: 9px;
 }
 
 .sharing-tab .readive-pairing {
@@ -400,69 +475,220 @@
     flex-direction: column;
     align-items: center;
     text-align: center;
-    padding: 12px;
-    gap: 18px;
-    background: transparent;
-    border: 0;
+    margin: 25px 0 20px;
+    gap: 16px;
 }
 
 .sharing-tab .readive-pairing-content {
     flex: none;
-    text-align: center;
+    gap: 4px;
+    padding: 0 12px;
 }
 
-.sharing-tab .readive-qr-card {
-    width: auto;
+.sharing-tab .readive-pairing-content p {
+    margin: 0;
+}
+
+.sharing-tab :is(.readive-qr-card, .readive-qr-idle) {
+    display: grid;
+    place-items: center;
+    width: clamp(152px, 20vw, 256px);
+    max-width: 100%;
+    aspect-ratio: 1;
     background: white;
-    border-radius: 10px;
+    border: 1px solid var(--ui-line);
+    border-radius: 9px;
     padding: 6px;
 }
 
-.sharing-tab .readive-device .readive-device-confirm + button {
-    color: var(--ui-danger);
-}
-
-.sharing-tab .readive-device:has(.readive-device-confirm) {
-    padding: 14px;
-    border-radius: var(--ui-radius);
-    border: 1px solid var(--ui-edge);
-    background: var(--ui-soft);
+.sharing-tab .readive-qr-idle {
+    color: var(--ui-disabled);
+    background: var(--ui-panel);
 }
 
 .sharing-tab .readive-pairing-qr {
-    width: clamp(176px, 24vh, 270px);
-    max-width: 100%;
     height: auto;
-    image-rendering: pixelated;
+    background: white;
+}
+
+.sharing-tab .readive-connection-toolbar {
+    display: block;
+    margin-top: auto;
+}
+
+.sharing-tab .readive-network-field {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 0;
+    border-top: 1px solid var(--ui-line);
+    color: var(--ui-ink);
+    font-size: var(--font-base);
+    font-weight: 600;
+}
+
+.sharing-tab .readive-network-field[hidden] {
+    display: none;
+}
+
+.sharing-tab .readive-network-field :is(input, .sharing-input-select) {
+    max-width: 72%;
+    flex: none;
+    font-weight: 400;
+}
+
+.sharing-tab #readive-port {
+    width: 7em;
+}
+
+.sharing-tab .readive-network-field small,
+.sharing-tab .readive-device-name small,
+.sharing-tab .readive-libraries small {
+    display: block;
+    font-size: var(--font-sm);
+    color: var(--ui-muted);
+    line-height: 1.5;
+    font-weight: 400;
+}
+
+.sharing-tab .readive-network-field small {
+    margin-top: 5px;
 }
 
 .sharing-tab .readive-network-settings {
-    width: 100%;
-}
-
-.sharing-tab .readive-device .readive-device-name {
-    min-width: 100px;
+    padding: 0;
+    border: 0;
     color: var(--ui-ink);
 }
 
-.readive-device-name small {
-    display: block;
+.readive-sharing-panel summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    font-size: var(--font-base);
+    font-weight: 600;
+    list-style: none;
+}
+
+.sharing-tab .readive-network-settings > summary {
+    min-height: max(36px, var(--ui-hit));
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+}
+
+.sharing-tab .readive-network-settings > summary:hover {
+    background: var(--ui-hover);
+}
+
+.sharing-tab .readive-device-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sharing-gap);
+    min-width: 0;
+}
+
+.sharing-workspace :is(.readive-devices, .readive-libraries) h3 {
+    font-size: var(--font-15);
+    margin-bottom: 10px;
+    letter-spacing: -.03em;
+}
+
+.sharing-tab .readive-device {
+    margin: 0;
+    gap: 12px;
+    padding-block: 13px;
+}
+
+.sharing-tab .readive-device-name {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 7px;
+    flex: 1 1 140px;
+    align-items: center;
+    font-weight: 600;
+    font-size: var(--font-base);
+}
+
+.sharing-tab .readive-device-name small {
+    grid-column: 1 / -1;
+}
+
+.sharing-tab .readive-device-name svg,
+.sharing-tab .readive-libraries svg {
     color: var(--ui-muted);
-    margin-top: 3px;
+}
+
+.sharing-tab .readive-device button.readive-device-unlink {
+    width: auto;
+    border: none;
+    padding-inline: 2px;
+    color: var(--ui-accent);
+}
+
+.sharing-tab .readive-device button.readive-device-unlink:hover,
+.sharing-tab .readive-device button.readive-revoke {
+    color: var(--ui-danger);
+    background: var(--ui-danger-soft);
+}
+
+.sharing-tab .readive-device-confirm {
+    padding: 12px;
+    border-radius: var(--ui-radius);
+    background: var(--ui-soft);
+    color: var(--ui-ink);
+    text-align: right;
+}
+
+.sharing-tab .readive-device-confirm p {
+    text-align: left;
+    margin-bottom: 8px;
+}
+
+.sharing-tab .readive-revoke {
+    margin-left: 8px;
+}
+
+.sharing-tab .readive-send {
+    width: 100%;
+    margin-top: 10px;
+}
+
+.sharing-tab .readive-transfer-history > summary {
+    color: var(--ui-accent);
+    margin: 10px auto -4px;
+    min-height: 26px;
+}
+
+.sharing-tab .readive-transfer-history > summary:hover {
+    text-decoration: underline;
+}
+
+.sharing-tab .readive-libraries {
+    margin: 0;
+    flex: 1;
 }
 
 .sharing-tab .readive-libraries ul {
     list-style: none;
-    max-height: clamp(120px, 24vh, 320px);
+    max-height: clamp(200px, 34vh, 400px);
     overflow: auto;
-    margin-top: 12px;
+    padding: 0;
 }
 
 .sharing-tab .readive-libraries li {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 9px;
-    padding: 10px 3px;
+    gap: 8px;
+    min-height: 50px;
+    font-weight: 550;
+    font-size: var(--font-base);
+}
+
+.sharing-tab .readive-libraries li + li {
     border-top: 1px solid var(--ui-line);
 }
 
@@ -473,14 +699,19 @@
     text-overflow: ellipsis;
 }
 
-.sharing-tab .readive-jobs {
-    margin-top: 20px;
+.readive-sharing-panel .readive-jobs {
+    max-height: 300px;
+    overflow: auto;
+    margin-top: 10px;
 }
 
-.sharing-tab .readive-job {
-    margin-top: 10px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+.readive-sharing-panel .readive-job > div {
+    min-width: 0;
+}
+
+.readive-sharing-panel .readive-error {
+    margin-bottom: 10px;
+    color: var(--ui-danger);
 }
 
 @media (max-width: 980px) {

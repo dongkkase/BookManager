@@ -79,6 +79,15 @@
     accent-color: var(--ui-accent);
 }
 
+:root[data-app-accent="violet"] { --empty-art-filter: hue-rotate(36deg); }
+:root[data-app-accent="mint"] { --empty-art-filter: hue-rotate(-62deg); }
+:root[data-app-accent="rose"] { --empty-art-filter: hue-rotate(105deg); }
+:root[data-app-accent="amber"] { --empty-art-filter: hue-rotate(157deg); }
+
+[data-app-mode] :is(.folder-empty-image, .archive-empty > img, .renamer-empty-image) {
+    filter: var(--empty-art-filter, none);
+}
+
 [data-app-mode] .folder-dialog-backdrop {
     background: var(--ui-scrim);
 }

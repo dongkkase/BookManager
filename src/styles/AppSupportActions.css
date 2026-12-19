@@ -30,6 +30,24 @@
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 
+.app-support-actions .app-support-button:is(.app-support-star, .app-support-sponsor) {
+    width: auto;
+    gap: 3px;
+    padding-inline: 3px 8px;
+    font: inherit;
+    white-space: nowrap;
+}
+
+.app-support-label {
+    color: var(--ui-muted, #adb4bf);
+    font-weight: 550;
+    font-size: var(--font-xs, 12px);
+}
+
+.app-support-button:is(:hover, :focus-visible, [data-pulse]) .app-support-label {
+    color: var(--ui-ink, #fff);
+}
+
 .app-support-divider {
     flex: 0 0 1px;
     height: 14px;
@@ -83,8 +101,9 @@
 }
 
 .app-support-button-visual {
-    width: 100%;
     height: 100%;
+    aspect-ratio: 1;
+    flex: none;
     font-size: calc(1px * var(--font-scale, 1));
 }
 

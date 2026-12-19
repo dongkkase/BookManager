@@ -296,6 +296,15 @@ window.runFolderSidebarVisibilityTest = async () => {
     document.documentElement.dataset.appMode = 'light';
     document.documentElement.style.setProperty('--ui-accent', '#5742d4');
     document.documentElement.style.setProperty('--ui-tint', '#ebe9ff');
+    renderSidebar('recent-added');
+    await frames();
+    const selectedReading = document.querySelector('.sidebar-section-reading .reading-list-nav-button[aria-current="page"]');
+    check(selectedReading?.textContent.includes(t('reading_lists.recent_added')), 'The current reading item must be announced');
+    const selectedStyle = getComputedStyle(selectedReading.parentElement);
+    check(selectedStyle.borderLeftWidth === '0px' && selectedStyle.boxShadow === 'none', 'Selected reading item must not have an accent rail');
+    check(selectedStyle.backgroundColor !== getComputedStyle(dashboard().parentElement).backgroundColor
+        && Number(getComputedStyle(selectedReading).fontWeight) > Number(getComputedStyle(dashboard()).fontWeight),
+        'Selected reading item needs background and type emphasis');
     const treeToggle = () => document.querySelector('.sidebar-section-folders .sidebar-section-toggle-btn');
     const parent = () => document.querySelector('.folder-tree-row[aria-level="1"]');
     const child = () => document.querySelector('.folder-tree-row[aria-level="2"]');

@@ -73,6 +73,7 @@ export function AppSupportActions({ t, showToast }) {
                 onClick={() => openExternal(GITHUB_URL)}
             >
                 <SupportButtonVisual><FaIcon name="star" size={16} /></SupportButtonVisual>
+                <span className="app-support-label">{t('support.star_label')}</span>
             </button>
             <button
                 type="button"
@@ -87,6 +88,7 @@ export function AppSupportActions({ t, showToast }) {
                         <path fillRule="evenodd" d={MUG_HEART_PATH} />
                     </svg>
                 </SupportButtonVisual>
+                <span className="app-support-label">{t('support.sponsor')}</span>
             </button>
             <span className="app-support-divider" aria-hidden="true" />
             <button

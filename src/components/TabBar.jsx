@@ -3,7 +3,7 @@ import { canAcceptTabDrop, isFilePathDrag } from '../appShell';
 import { TAB_ICONS } from '../workspaceCommands';
 import { UiIcon } from './UiIcon';
 
-export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = false, releaseNotice, t, onEpub, epubActive }) {
+export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = false, releaseNotice, t }) {
     const [dragHoverTab, setDragHoverTab] = useState('');
     const hoverTimerRef = useRef(null);
     const currentHover = useRef('');
@@ -37,7 +37,7 @@ export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = fal
 
     useEffect(() => {
         nav.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [activeTab, epubActive]);
+    }, [activeTab]);
 
     const handleDragOver = (event, tabId) => {
         if (!isFilePathDrag(event.dataTransfer)) {
@@ -73,36 +73,24 @@ export function TabBar({ tabs, activeTab, onTabChange, onTabDrop, disabled = fal
     return (
         <nav ref={nav} className="tab-bar-container" aria-label={t('workspace.navigation')}>
             {tabs.map(tab => {
-                const active = activeTab === tab.id && !(tab.id === 'tools' && epubActive);
+                const active = activeTab === tab.id;
                 const unread = tab.id === 'releases' && releaseNotice;
                 return (
-                    <React.Fragment key={tab.id}>
-                        <button type="button"
-                            className={`tab-item ${active ? 'active' : ''} ${dragHoverTab === tab.id ? 'drag-hover' : ''}`.trim()}
-                            onClick={() => onTabChange(tab.id)} disabled={disabled} data-tab={tab.id}
-                            aria-current={active ? 'page' : undefined} aria-label={tab.label}
-                            onDragEnter={event => handleDragOver(event, tab.id)}
-                            onDragOver={event => handleDragOver(event, tab.id)}
-                            onDragLeave={event => {
-                                if (!event.currentTarget.contains(event.relatedTarget)) clearDragHover();
-                            }}
-                            onDrop={event => handleDrop(event, tab.id)}
-                            data-tooltip={unread ? t('release_new_notice', [releaseNotice.date]) : tab.label}>
-                            <UiIcon name={TAB_ICONS[tab.id]} size={15} />
-                            <span>{tab.id === 'releases' ? t('workspace.release') : tab.label}</span>
-                            {unread && <i className="ui-release-dot" aria-label={t('release_new_notice', [releaseNotice.date])} />}
-                        </button>
-                        {tab.id === 'tools' && (
-                            <button type="button" data-tool-shortcut="epub-editor" disabled={disabled}
-                                className={epubActive ? 'tab-item active' : 'tab-item'}
-                                aria-current={epubActive ? 'page' : undefined} aria-label={t('workspace.epub')}
-                                onClick={onEpub} data-tooltip={t('workspace.epub')}
-                                onDragEnter={clearDragHover} onDrop={event => handleDrop(event, null)}>
-                                <UiIcon name="NotebookPen" size={15} />
-                                <span>{t('workspace.epub')}</span>
-                            </button>
-                        )}
-                    </React.Fragment>
+                    <button key={tab.id} type="button"
+                        className={`tab-item ${active ? 'active' : ''} ${dragHoverTab === tab.id ? 'drag-hover' : ''}`.trim()}
+                        onClick={() => onTabChange(tab.id)} disabled={disabled} data-tab={tab.id}
+                        aria-current={active ? 'page' : undefined} aria-label={tab.label}
+                        onDragEnter={event => handleDragOver(event, tab.id)}
+                        onDragOver={event => handleDragOver(event, tab.id)}
+                        onDragLeave={event => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) clearDragHover();
+                        }}
+                        onDrop={event => handleDrop(event, tab.id)}
+                        data-tooltip={unread ? t('release_new_notice', [releaseNotice.date]) : tab.label}>
+                        <UiIcon name={TAB_ICONS[tab.id]} size={15} />
+                        <span>{tab.id === 'releases' ? t('workspace.release') : tab.label}</span>
+                        {unread && <i className="ui-release-dot" aria-label={t('release_new_notice', [releaseNotice.date])} />}
+                    </button>
                 );
             })}
         </nav>

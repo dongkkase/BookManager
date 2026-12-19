@@ -226,9 +226,9 @@
 }
 
 .renamer-empty-image {
-    width: 256px;
-    opacity: 0.55;
-    margin-bottom: 20px;
+    width: clamp(78px, 11vh, 105px);
+    max-width: 100%;
+    margin-bottom: 12px;
 }
 
 .renamer-empty-text {

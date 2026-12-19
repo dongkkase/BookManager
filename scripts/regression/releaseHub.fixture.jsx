@@ -65,6 +65,11 @@ window.runTest = async () => {
     await click('.release-version-link:last-child');
     await until(() => find('.release-version-link:last-child[aria-current]'), 'Active version');
     await wait(850);
+    const currentVersion = getComputedStyle(find('.release-version-link[aria-current]'));
+    const textColor = getComputedStyle(find('.release-tab')).color;
+    check(currentVersion.color === textColor && currentVersion.borderLeftWidth === '0px', 'neutral version selection');
+    check(getComputedStyle(find('.release-card-title')).color === textColor, 'neutral version title');
+    check(getComputedStyle(find('.release-actions > span')).color === textColor, 'neutral available version');
     const scroller = find('.release-scroll-area');
     const offset = scroller.scrollTop;
     check(offset > 0, 'Article did not scroll');
@@ -94,6 +99,7 @@ window.runTest = async () => {
     const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     prompt('confirm');
     await until(() => document.activeElement.matches('.update-window .btn-secondary'), 'Default decline');
+    check(getComputedStyle(find('.update-version b')).color === textColor, 'neutral version in dialog');
     escape();
     check(response === 'no', 'Escape accepted update');
     response = '';

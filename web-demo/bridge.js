@@ -153,9 +153,7 @@ export function connect(store, host, { operations = {}, openViewer, examples = {
             'comic-tag-add': paths([4, 8, 13, 16]), 'epub-optimizer': paths([0, 1, 3, 7]),
         };
         if (Object.hasOwn(toolPaths, scene)) {
-            const targets = toolPaths[scene];
-            if (scene === 'epub-editor') document.querySelector('[data-tool-shortcut="epub-editor"]')?.click();
-            else command('navigate', { tabId: 'tools', toolId: scene, paths: targets, source: 'folder' });
+            command('navigate', { tabId: 'tools', toolId: scene, paths: toolPaths[scene], source: 'folder' });
             return;
         }
         command('navigate', { tabId: scene });

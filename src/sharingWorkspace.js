@@ -9,6 +9,18 @@ export function normalizeSharingPort(value, fallback) {
     return Number.isInteger(port) ? Math.max(1024, Math.min(65535, port)) : fallback;
 }
 
+export function networkAddressOptions(interfaces, currentAddress) {
+    const options = interfaces.map(({ address, name, kind }) => {
+        const suffix = kind === 'tailscale' && !/tailscale/i.test(name) ? ' (Tailscale)' : '';
+        const label = name && name !== address ? `${name}${suffix} · ${address}` : address;
+        return { value: address, label };
+    });
+    if (currentAddress && !options.some(option => option.value === currentAddress)) {
+        options.unshift({ value: currentAddress, label: currentAddress });
+    }
+    return options;
+}
+
 // Preserve immediate saves while serializing overlapping edits and merging intermediate keystrokes.
 export function createSharingWriter(save) {
     let scheduled = null;

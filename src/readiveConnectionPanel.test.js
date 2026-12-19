@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { transformSync } from 'esbuild';
 import * as transferPolicy from './readiveTransferPolicy.js';
+import * as libraryStatus from './folderLibraryStatus.js';
+import * as sharingWorkspace from './sharingWorkspace.js';
 import * as motionPolicy from './motionPolicy.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -141,7 +143,10 @@ async function fixture(options = {}) {
             react: renderer.react,
             '../readiveTransferPolicy': transferPolicy,
             '../motionPolicy': motionPolicy,
-            './FaIcon': { FaIcon: 'Icon' },
+            './UiIcon': { UiIcon: 'Icon' },
+            './folder/ToolbarDropdown': { ToolbarSelect: 'ToolbarSelect' },
+            '../sharingWorkspace': sharingWorkspace,
+            '../folderLibraryStatus': libraryStatus,
             '../styles/ReadiveTransfer.css': {},
         };
         const module = { exports: {} };
@@ -201,29 +206,64 @@ test('enabling the server displays its QR and disabling removes it without a sep
     try {
         assert.equal(value.qr(), undefined);
         assert.equal(value.button('readive.start').props.disabled, false);
-        const network = nodes(value.tree()).find(node => node.type === 'select');
-        assert.equal(network.props.value, '192.168.0.2');
-        const tunnel = nodes(network).find(node => node.type === 'option' && node.props.value === '100.80.0.12');
-        assert.equal(textContent(tunnel), 'utun8 (Tailscale) · 100.80.0.12');
-        network.props.onChange({ target: { value: tunnel.props.value } });
+        const network = () => nodes(value.tree()).find(node => node.props?.id === 'readive-interface');
+        assert.equal(network().props.value, '192.168.0.2');
+        const tunnel = network().props.options.find(option => option.value === '100.80.0.12');
+        assert.equal(tunnel.label, 'utun8 (Tailscale) · 100.80.0.12');
+        network().props.onChange(tunnel.value);
         value.render();
         await value.button('readive.start').props.onClick();
         await value.settle();
         assert.deepEqual(value.calls.starts, [{ address: '100.80.0.12', port: 19421 }]);
         assert.equal(value.qr().props.src, value.state.pairing.qrDataUrl);
         assert.equal(value.button('readive.stop').props.disabled, false);
-        assert.equal(nodes(value.tree()).find(node => node.type === 'select').props.disabled, true);
+        assert.equal(network().props.disabled, true);
         assert.equal(value.calls.pairings, 0);
         await value.button('readive.stop').props.onClick();
         await value.settle();
         assert.equal(value.calls.stops, 1);
         assert.equal(value.qr(), undefined);
         assert.equal(value.button('readive.start').props.disabled, false);
-        assert.equal(nodes(value.tree()).find(node => node.type === 'select').props.disabled, false);
+        assert.equal(network().props.disabled, false);
         await value.button('readive.start').props.onClick();
         await value.settle();
         assert.equal(value.qr().props.src, pairingForSession(2).qrDataUrl);
         assert.equal(value.calls.pairings, 0);
+    } finally { value.close(); }
+});
+
+test('리디브는 현재 네트워크에 있는 저장 주소를 우선하고 없으면 감지한 주소로 시작한다', async () => {
+    const saved = [];
+    const value = await fixture({ config: { readive_address: '192.168.1.250' }, saveConfig: async patch => saved.push(patch) });
+    const field = id => nodes(value.tree()).find(node => node.props?.id === id);
+    try {
+        assert.equal(field('readive-interface').props.value, '192.168.0.2');
+        assert.equal(field('readive-ip').props.value, '192.168.0.2');
+        assert.equal(value.button('readive.start').props.disabled, false);
+        value.state.interfaces.shift();
+        await value.advance(2000);
+        assert.equal(field('readive-interface').props.value, '192.168.0.3');
+        value.state.interfaces = [];
+        await value.advance(2000);
+        assert.equal(field('readive-interface').props.disabled, true);
+        assert.equal(value.button('readive.start').props.disabled, true);
+        value.state.interfaces = [{ name: 'Wi-Fi', address: '192.168.0.7' }];
+        await value.advance(2000);
+        assert.equal(field('readive-interface').props.value, '192.168.0.7');
+        assert.deepEqual(saved, []);
+        assert.deepEqual(value.calls.starts, []);
+    } finally { value.close(); }
+});
+
+test('실행 중인 리디브는 네트워크가 바뀌어도 실제 서버 주소를 표시한다', async () => {
+    const value = await fixture({ running: true, config: { readive_address: '192.168.0.3' } });
+    try {
+        value.state.interfaces.shift();
+        await value.advance(2000);
+        const select = nodes(value.tree()).find(node => node.props?.id === 'readive-interface');
+        assert.equal(select.props.value, '192.168.0.2');
+        assert.ok(select.props.options.some(option => option.value === '192.168.0.2' && option.label === option.value));
+        assert.equal(select.props.disabled, true);
     } finally { value.close(); }
 });
 
@@ -239,9 +279,12 @@ test('manual address and port edits validate the local endpoint, survive polling
     try {
         assert.equal(field('readive-ip').props.value, config.readive_address);
         assert.equal(field('readive-port').props.value, config.readive_port);
-        edit('readive-interface', '');
+        field('readive-interface').props.onChange('');
+        value.render();
         assert.equal(field('readive-ip').props.value, '');
         edit('readive-ip', '192.168.0.250');
+        await value.advance(2000);
+        assert.equal(field('readive-ip').props.value, '192.168.0.250');
         assert.equal(value.button('readive.start').props.disabled, true);
         edit('readive-ip', '192.168.0.2');
         assert.equal(field('readive-interface').props.value, '192.168.0.2');

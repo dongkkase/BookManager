@@ -66,8 +66,9 @@ const EXTRA_TRANSLATIONS = {
     },
     support: {
         actions: '프로젝트 지원 및 모바일 앱',
-        github: 'GitHub 스타',
-        sponsor: 'BookManager 후원',
+        github: 'GitHub 스타로 응원하기',
+        star_label: '스타로 응원하기',
+        sponsor: '개발자 후원하기',
         ios: 'App Store에서 Readive 다운로드',
         android: 'Google Play에서 Readive 다운로드',
         ios_description: '좋아하는 책, 어디서든 읽어 볼까요?\nApp Store에서 Readive를 만나 보세요.',
@@ -1148,7 +1149,8 @@ const EXTRA_TRANSLATIONS = {
     support: {
         actions: 'Project support and mobile apps',
         github: 'Star on GitHub',
-        sponsor: 'Support BookManager',
+        star_label: 'Star on GitHub',
+        sponsor: 'Support the developer',
         ios: 'Download Readive on the App Store',
         android: 'Download Readive on Google Play',
         ios_description: 'Take your favorite books with you.\nGet Readive on the App Store.',
@@ -2229,7 +2231,8 @@ const EXTRA_TRANSLATIONS = {
     support: {
         actions: 'プロジェクトの支援とモバイルアプリ',
         github: 'GitHubでスターを付ける',
-        sponsor: 'BookManagerを支援',
+        star_label: 'スターを付ける',
+        sponsor: '開発者を支援',
         ios: 'App StoreでReadiveをダウンロード',
         android: 'Google PlayでReadiveをダウンロード',
         ios_description: 'お気に入りの本と一緒に出かけませんか？\nApp Store で Readive をダウンロード',

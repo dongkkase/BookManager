@@ -90,7 +90,6 @@
     min-height: max(38px, var(--control-height-lg));
     padding: 8px 10px;
     border: 0;
-    border-left: 2px solid transparent;
     border-radius: 7px;
     background: transparent;
     color: var(--ui-muted, #b9bdc1);
@@ -107,10 +106,9 @@
 }
 
 .release-version-link[aria-current="location"] {
-    border-left-color: var(--accent-primary, #3498db);
-    background: var(--ui-tint);
-    color: var(--ui-accent);
-    font-weight: 600;
+    background: var(--ui-soft);
+    color: var(--ui-ink);
+    font-weight: 650;
 }
 
 .release-version-link:focus-visible {
@@ -131,7 +129,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--ui-accent);
+    background: var(--ui-muted);
 }
 
 @container release-tab (max-width: 680px) {
@@ -181,13 +179,13 @@
     overflow-wrap: anywhere;
 }
 
-.release-card.is-new {
-    border-left: 4px solid var(--accent-primary, #007acc);
-    padding-left: calc(clamp(16px, 2vw, 28px) - 3px);
+.release-card-title .release-new-badge {
+    color: var(--ui-muted);
+    background: var(--ui-soft);
 }
 
 .release-card-title {
-  color: var(--ui-accent, #3498DB);
+    color: var(--ui-ink);
   font-size: var(--font-xl);
   font-weight: bold;
   margin-bottom: 15px;
@@ -431,7 +429,7 @@
     margin-left: auto;
     gap: 9px;
     font-size: var(--font-sm);
-    color: var(--ui-accent);
+    color: var(--ui-ink);
 }
 
 .release-actions .btn {

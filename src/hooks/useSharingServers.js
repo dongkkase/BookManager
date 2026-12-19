@@ -18,7 +18,7 @@ export function useSharingServers({ config, saveConfig, reloadConfig, isActive, 
     translate.current = t;
     const appendLog = useCallback((type, message) => {
         const log = { id: ++sequence.current, time: new Date().toTimeString().slice(0, 8), type, message };
-        setLogs(previous => [...previous.slice(1 - logLimit), log]);
+        setLogs(previous => [log, ...previous.slice(0, logLimit - 1)]);
     }, []);
 
     const apply = useCallback(next => {

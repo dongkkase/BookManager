@@ -69,7 +69,18 @@ const styles = kind => {
     return { target, icon: getComputedStyle(icon), ring: getComputedStyle(visual, '::before'), particles: [getComputedStyle(burst, '::before'), getComputedStyle(burst, '::after')] };
 };
 window.supportMotion = {
-    ready: (async () => { while (!button('sponsor')) await frame(); await frame(); })(),
+    ready: (async () => {
+        while (!button('sponsor')) await frame();
+        await frame();
+        for (const [kind, text] of [['star', '스타로 응원하기'], ['sponsor', '개발자 후원하기']]) {
+            const target = button(kind);
+            const label = target.querySelector('.app-support-label');
+            const bounds = label.getBoundingClientRect();
+            check(label.textContent === text && bounds.width > 0, kind + ': label');
+            check(bounds.left >= target.querySelector('.app-support-button-visual').getBoundingClientRect().right
+                && bounds.right <= target.getBoundingClientRect().right, kind + ': label overlaps the icon or leaves the button');
+        }
+    })(),
     point(kind) {
         const rect = button(kind).getBoundingClientRect();
         return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };

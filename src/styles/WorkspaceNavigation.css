@@ -117,7 +117,7 @@
     color: var(--ui-ink);
     border-radius: 6px;
     font-weight: 500;
-    border-left: 3px solid transparent;
+    border-left: 0;
     font-size: var(--font-sm);
 }
 
@@ -126,10 +126,9 @@
 }
 
 [data-app-mode] .folder-sidebar .nav-list:not(.folder-tree-list) > li.selected {
-    background: var(--ui-tint);
-    color: var(--ui-accent);
-    border-left-color: var(--ui-accent);
-    font-weight: 670;
+    background: color-mix(in srgb, var(--ui-tint) 72%, var(--ui-panel));
+    color: var(--ui-ink);
+    font-weight: 680;
 }
 
 [data-app-mode] .folder-sidebar .nav-list > li.recent-reading-list-item {
@@ -139,7 +138,7 @@
 
 [data-app-mode] .folder-sidebar .reading-list-nav-button {
     min-height: var(--ui-row);
-    padding: 2px 9px 2px 7px;
+    padding: 2px 9px 2px 10px;
     gap: 3px;
     font: inherit;
     color: inherit;
@@ -165,9 +164,18 @@
     font-weight: 500;
 }
 
-[data-app-mode] .selected :is(.recent-reading-count, .recent-reading-list-main .ui-icon) {
+[data-app-mode] .selected .recent-reading-list-main .ui-icon {
     color: var(--ui-accent);
-    font-weight: 650;
+    stroke-width: 2;
+}
+
+[data-app-mode] .selected .recent-reading-count {
+    color: var(--ui-ink);
+    font-weight: 600;
+}
+
+[data-app-mode] .folder-sidebar .reading-list-nav-button:focus-visible {
+    outline: 2px solid var(--ui-focus);
 }
 
 [data-app-mode] .folder-sidebar .library-group-header {
@@ -178,7 +186,7 @@
 }
 
 [data-app-mode] .folder-sidebar .nav-list > li.library-list-item {
-    padding: 3px 2px 3px 6px;
+    padding: 3px 2px 3px 9px;
     position: relative;
 }
 
@@ -205,7 +213,7 @@
 [data-app-mode] .library-list-item::before {
     content: '';
     position: absolute;
-    left: 6px;
+    left: 9px;
     top: calc(.7em + 1px);
     width: 5px;
     height: 5px;

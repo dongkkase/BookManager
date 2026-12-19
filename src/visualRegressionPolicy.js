@@ -134,13 +134,17 @@ export const VISUAL_STYLE_CONTRACTS = Object.freeze([
     },
     {
         file: 'src/styles/ReadingDashboard.css',
-        fragments: ['.dashboard-lead', '.dashboard-journey', '.reading-dashboard-latest', '@container'],
+        fragments: ['.dashboard-lead', '.dashboard-journey', '.dashboard-book-row', '.dashboard-shelf-book', '@container'],
     },
   {
     file: 'src/styles/SharingTab.css',
     fragments: [
       '.sharing-tab',
       '.sharing-log-console',
+      '.sharing-log-card',
+      '.sharing-option-row .settings-provider-switch',
+      '.readive-connection-details',
+      '.readive-qr-idle',
       'white-space: pre-wrap',
       ':hover',
     ],
