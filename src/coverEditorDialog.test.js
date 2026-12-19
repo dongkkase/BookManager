@@ -314,6 +314,7 @@ function fileButton(value, name) {
 }
 
 const coverScopeSelect = value => value.all(node => node.type === 'select' && node.props['aria-label'] === 'cover_editor_scope')[0];
+const coverOperation = value => value.all(node => node.type === 'select' && node.props['aria-label'] === 'cover_editor_operation')[0];
 
 async function selectEmbeddedFile(value, name) {
     fileButton(value, name).props.onMouseDown(event({ button: 0, target: { closest: () => null } }));
@@ -1662,7 +1663,8 @@ test('cover help opens beside the inert editor and closing it preserves the sele
         const header = childrenOf(value.dialog()).find(node => node.type === 'header');
         const buttons = nodes(header).filter(node => node.type === 'button');
         assert.deepEqual(buttons.map(node => node.props['aria-label']), ['cover_editor_help_button', 'cover_editor_close']);
-        assert.equal(textContent(buttons[0]), '?');
+        assert.equal(childrenOf(buttons[0])[0].props.name, 'CircleHelp');
+        assert.equal(childrenOf(buttons[1])[0].props.name, 'X');
         buttons[0].props.onClick();
         value.render();
         const help = helpDialog(value);
@@ -2738,11 +2740,12 @@ test('the embedded select-all button reflects target checks without changing the
             const button = value.button('toggle_all');
             assert.equal(button.props.disabled, false);
             assert.equal(button.props['aria-pressed'], checked.every(Boolean));
+            assert.equal(childrenOf(button)[0].props.name, checked.every(Boolean) ? 'SquareCheck' : checked.some(Boolean) ? 'SquareMinus' : 'Square');
             button.props.onClick(event());
             assert.equal(fileButton(value, 'second.cbz').props['aria-selected'], true);
             assert.equal(value.currentImage().props.src, fileInfo('second.cbz').coverDataUrl);
             assert.equal(value.newImage().props.src, preview('/images/new.png').dataUrl);
-            assert.equal(value.input('cover_editor_add').props.checked, true);
+            assert.equal(coverOperation(value).props.value, 'add');
             assert.equal(value.input('cover_editor_backup').props.checked, true);
             assert.equal(value.input('cover_editor_renumber').props.checked, true);
         }
@@ -2763,7 +2766,7 @@ test('the embedded tool keeps file addition in the shared toolbar and locks sele
     try {
         assert.deepEqual(value.calls.inspect, []);
         assert.equal(value.dialog(), undefined);
-        assert.ok(value.text().includes('drag_drop'));
+        assert.ok(value.text().includes('cover_editor_tool_empty'));
         assert.equal(value.currentImage(), undefined);
         assert.equal(value.newImage(), undefined);
         assert.equal(value.button('cover_editor_save').props.disabled, true);
@@ -2773,7 +2776,7 @@ test('the embedded tool keeps file addition in the shared toolbar and locks sele
         assert.equal(value.button('toggle_all').props['aria-pressed'], false);
         value.button('toggle_all').props.onClick(event());
         assert.equal(value.calls.toggledAll, 0);
-        assert.equal(value.all(node => node.props.className === 'renamer-archive-delete-btn').length, 0);
+        assert.equal(value.all(node => node.props.className === 'cover-editor-file-remove').length, 0);
         value.updateProps({ files: [selectedFile('added.cbz')] });
         await value.settle();
         assert.deepEqual(value.calls.inspect, ['/library/added.cbz']);
@@ -2781,7 +2784,7 @@ test('the embedded tool keeps file addition in the shared toolbar and locks sele
         assert.equal(value.button('toggle_all').props.disabled, true);
         value.button('toggle_all').props.onClick(event());
         assert.equal(value.calls.toggledAll, 0);
-        const remove = value.all(node => node.props.className === 'renamer-archive-delete-btn')[0];
+        const remove = value.all(node => node.props.className === 'cover-editor-file-remove')[0];
         assert.equal(remove.props.disabled, true);
         remove.props.onClick(event());
         assert.deepEqual(value.calls.removedFiles, []);
@@ -2807,11 +2810,11 @@ test('the embedded worklist uses the shared table, plain status columns, and ind
     try {
         const table = value.all(node => node.props.className === 'renamer-table')[0];
         assert.ok(table);
-        assert.deepEqual(nodes(table).filter(node => node.type === 'th').map(textContent), ['col_name', 'cover_editor_tool_page_count', 'col_size', 'tf_col_status', 'cover_editor_filename_preview', 'cover_editor_tool_remove']);
+        assert.deepEqual(nodes(table).filter(node => node.type === 'th').map(textContent), ['col_name', 'cover_editor_tool_page_count', 'col_size', 'cover_editor_filename_preview', 'tf_col_status', 'cover_editor_tool_remove']);
         assert.equal(value.all(node => node.props.className === 'cover-editor-file-detail-toggle').length, 0);
         assert.equal(value.all(node => node.props.className === 'cover-editor-file-badges').length, 0);
-        assert.deepEqual(childrenOf(fileButton(value, 'first.cbz')).map(textContent), ['first.cbz', '12', '1.5 MB', 'cover_editor_cover_required', 'cover_editor_filename_preview', '']);
-        assert.deepEqual(childrenOf(fileButton(value, 'notes.txt')).map(textContent), ['notes.txtworkspace.coverDB', '—', '1.5 MB', 'cover_editor_cover_required', 'cover_editor_filename_preview', '']);
+        assert.deepEqual(childrenOf(fileButton(value, 'first.cbz')).map(textContent), ['first.cbz', '12', '1.5 MB', 'cover_editor_filename_preview', 'cover_editor_cover_required', '']);
+        assert.deepEqual(childrenOf(fileButton(value, 'notes.txt')).map(textContent), ['notes.txtworkspace.coverDB', '—', '1.5 MB', 'cover_editor_filename_preview', 'cover_editor_cover_required', '']);
         const wrapper = () => value.all(node => node.props.className === 'renamer-table-wrapper cover-editor-file-table')[0];
         assert.equal(wrapper().props.tabIndex, 0);
         fileButton(value, 'notes.txt').props.onMouseDown(event({ button: 0, target: { closest: () => null } }));
@@ -2874,7 +2877,9 @@ test('checking embedded targets preserves inspection and cover state and saves o
     const value = await fixture({ embedded: true, files, inspect: path => fileInfo(path.split('/').at(-1)),
         preferences: { mode: 'add', backup: true, renumber: true } });
     try {
-        assert.equal(value.input('cover_editor_add'), undefined);
+        assert.equal(coverOperation(value).props.disabled, true);
+        assert.equal(coverOperation(value).props.value, 'replace');
+        assert.deepEqual(childrenOf(coverOperation(value)).map(node => node.props.value), ['replace']);
         await value.browse();
         const initialInspections = [...value.calls.inspect];
         const notesCheckbox = value.all(node => node.props.className === 'cover-editor-file-check' && node.props['aria-label'] === 'notes.txt')[0];
@@ -2888,7 +2893,7 @@ test('checking embedded targets preserves inspection and cover state and saves o
         assert.deepEqual(value.calls.inspect, initialInspections);
         assert.deepEqual(value.calls.released, []);
         assert.equal(value.newImage().props.src, preview('/images/new.png').dataUrl);
-        assert.equal(value.input('cover_editor_add').props.checked, true);
+        assert.equal(coverOperation(value).props.value, 'add');
         assert.equal(value.input('cover_editor_renumber').props.checked, true);
         assert.equal(value.button('cover_editor_save').props.disabled, false);
         await value.button('cover_editor_save').props.onClick();
@@ -2973,7 +2978,7 @@ test('the first embedded single-file inspection restores cover-aware defaults an
                     value.updateProps({ files: [selectedFile('uncovered.cbz')] });
                     await value.settle();
                 }
-                assert.equal(value.input(`cover_editor_${preferences?.mode || 'add'}`).props.checked, true);
+                assert.equal(coverOperation(value).props.value, preferences?.mode || 'add');
                 assert.equal(value.input('cover_editor_renumber').props.checked, preferences?.renumber ?? true);
                 assert.equal(value.input('cover_editor_backup').props.checked, preferences?.backup ?? true);
                 assert.deepEqual(value.calls.preferences, []);
@@ -2991,20 +2996,20 @@ test('empty-tool option edits and defaults already applied to a batch survive la
         const value = await fixture({ embedded: true, files: initialFiles, inspect: path => fileInfo(path.split('/').at(-1), { coverDataUrl: '' }) });
         try {
             if (!initialFiles.length) {
-                value.input('cover_editor_replace').props.onChange();
+                coverOperation(value).props.onChange({ target: { value: 'replace' } });
                 value.input('cover_editor_backup').props.onChange({ target: { checked: false } });
                 await value.settle();
             }
             value.updateProps({ files: [selectedFile('uncovered.cbz')] });
             await value.settle();
-            assert.equal(value.input('cover_editor_replace').props.checked, true);
+            assert.equal(coverOperation(value).props.value, 'replace');
             assert.equal(value.input('cover_editor_renumber').props.checked, false);
             assert.equal(value.input('cover_editor_backup').props.checked, Boolean(initialFiles.length));
             value.updateProps({ files: [selectedFile('uncovered.cbz'), selectedFile('next.cbz')] });
             await value.settle();
             value.updateProps({ files: [selectedFile('next.cbz')] });
             await value.settle();
-            assert.equal(value.input('cover_editor_replace').props.checked, true);
+            assert.equal(coverOperation(value).props.value, 'replace');
             assert.equal(value.input('cover_editor_renumber').props.checked, false);
             assert.equal(value.input('cover_editor_backup').props.checked, Boolean(initialFiles.length));
         } finally { value.close(); }
@@ -3336,23 +3341,23 @@ test('adding and removing files retain their folder cover, while clearing releas
     const value = await fixture({ embedded: true, files: [selectedFile('first.cbz')], inspect: path => fileInfo(path.split('/').at(-1)) });
     try {
         await value.browse();
-        value.input('cover_editor_add').props.onChange();
+        coverOperation(value).props.onChange({ target: { value: 'add' } });
         value.input('cover_editor_renumber').props.onChange({ target: { checked: false } });
         value.input('cover_editor_backup').props.onChange({ target: { checked: false } });
         await value.settle();
         value.updateProps({ files: [selectedFile('first.cbz'), selectedFile('second.cbz')] });
         await value.settle();
         assert.equal(value.newImage().props.src, preview('/images/new.png').dataUrl);
-        assert.equal(value.input('cover_editor_add').props.checked, true);
+        assert.equal(coverOperation(value).props.value, 'add');
         value.updateProps({ files: [selectedFile('second.cbz')] });
         await value.settle();
         assert.equal(value.currentImage().props.src, fileInfo('second.cbz').coverDataUrl);
         assert.equal(value.newImage().props.src, preview('/images/new.png').dataUrl);
         value.updateProps({ files: [] });
         await value.settle();
-        assert.ok(value.text().includes('drag_drop'));
+        assert.ok(value.text().includes('cover_editor_tool_empty'));
         assert.equal(value.newImage(), undefined);
-        assert.equal(value.input('cover_editor_add').props.checked, true);
+        assert.equal(coverOperation(value).props.value, 'add');
         assert.equal(value.input('cover_editor_renumber').props.checked, false);
         assert.equal(value.input('cover_editor_backup').props.checked, false);
         assert.deepEqual(value.calls.released, [{ imagePath: '/images/new.png' }]);
@@ -3618,7 +3623,8 @@ test('embedded book and image drops reach the wrapper from every editor surface 
         assert.equal(localPanel.props.onClick, undefined);
         assert.equal(localPanel.props.onDrop, undefined);
         assert.equal(localPanel.props.onDragOver, undefined);
-        assert.ok(textContent(localPanel).includes('cover_editor_source_local_hint'));
+        assert.ok(textContent(localPanel).includes('workspace.coverPaste'));
+        assert.ok(nodes(localPanel).some(node => node.props.title === 'cover_editor_source_local_hint'));
         assert.equal(value.calls.imageDropAvailable.at(-1), true);
         value.button('cover_editor_help_button').props.onClick();
         value.render();
@@ -4060,8 +4066,8 @@ test('a dropped cover invalidated by changed targets is released without replayi
 test('new-cover actions share a separate row below image details with edit after clear', async () => {
     const value = await fixture({ embedded: true, files: [selectedFile('book.cbz')] });
     try {
-        assert.equal(value.button('cover_editor_clear'), undefined);
-        assert.equal(value.button('cover_editor_edit'), undefined);
+        assert.equal(value.button('cover_editor_clear').props.disabled, true);
+        assert.equal(value.button('cover_editor_edit').props.disabled, true);
         await value.browse();
         const clear = value.button('cover_editor_clear');
         const edit = value.button('cover_editor_edit');
@@ -4076,8 +4082,8 @@ test('new-cover actions share a separate row below image details with edit after
         assert.equal(edit.props.disabled, false);
         clear.props.onClick();
         await value.settle();
-        assert.equal(value.button('cover_editor_clear'), undefined);
-        assert.equal(value.button('cover_editor_edit'), undefined);
+        assert.equal(value.button('cover_editor_clear').props.disabled, true);
+        assert.equal(value.button('cover_editor_edit').props.disabled, true);
     } finally { value.close(); }
 });
 

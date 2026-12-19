@@ -22,6 +22,7 @@ test('표지 도구의 검색어·반분 레이아웃과 실제 내장 페이지
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { CoverEditorDialog } from ${source('src/components/folder/CoverEditorDialog.jsx')};
+import { SelectMenuLayer } from ${source('src/components/SelectMenuLayer.jsx')};
 import { AuthorProfileEditorDialog } from ${source('src/components/folder/AuthorProfileEditorDialog.jsx')};
 import { translate } from ${source('src/utils/i18n.js')};
 import { applyMotionPreference } from ${source('src/motionPolicy.js')};
@@ -59,10 +60,12 @@ window.selectEngine = value => {
     select.value = value; select.dispatchEvent(new Event('change', { bubbles: true }));
 };
 window.root = createRoot(document.getElementById('root'));
-window.root.render(React.createElement(CoverEditorDialog, { embedded: true,
-    files: ['/books/은하 여행/은하 여행 01권.cbz', '/books/다른 책/다른 책 02권.cbz'].map(full_path => ({ full_path, name: full_path.split('/').at(-1), checked: true })),
-    t: (key, values) => translate(key, 'ko', values), onClose() {}, onToggleAll() {}, onToggleFile() {},
-}));
+window.root.render(<>
+    <SelectMenuLayer />
+    <CoverEditorDialog embedded
+        files={['/books/은하 여행/은하 여행 01권.cbz', '/books/다른 책/다른 책 02권.cbz'].map(full_path => ({ full_path, name: full_path.split('/').at(-1), checked: true }))}
+        t={(key, values) => translate(key, 'ko', values)} onClose={() => {}} onToggleAll={() => {}} onToggleFile={() => {}} />
+</>);
 `);
         await fs.writeFile(path.join(directory, 'index.html'), '<style>html,body,#root{width:100%;height:100%;margin:0}#root{box-sizing:border-box;padding:12px}</style><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
         await fs.writeFile(path.join(directory, 'preload.cjs'), `
@@ -224,6 +227,12 @@ app.whenReady().then(async () => {
     await until(() => !view(), 'Help must not be covered by a native page');
     await run("document.querySelector('.cover-editor-help-dialog button').click()");
     await until(() => view() === currentView, 'Closing help must restore the page');
+    const engineSelect = "document.querySelector('.cover-editor-web-toolbar select')";
+    await run(engineSelect + ".dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))");
+    await until(() => run("!!document.querySelector('.select-popup:popover-open')"), 'Search engine menu did not open');
+    await until(() => !view(), 'The native search page must not cover the engine menu');
+    await run(engineSelect + ".dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await until(() => view() === currentView, 'Cancelling the menu must restore the same native search page');
     await run("document.getElementById('root').hidden = true");
     await until(() => !view(), 'Hidden app tab must hide the native page');
     await run("document.getElementById('root').hidden = false");

@@ -17,7 +17,7 @@ function tabStops(dialog) {
 
 function revealField({ target }) {
     // 브라우저는 스크롤 경계에 일부만 보이는 입력란을 그대로 두기도 한다.
-    if (target.matches('.ee-studio :is(input, select, textarea)')) {
+    if (target.matches(':is(.ee-studio, .cover-editor-image-edit-host) :is(input, select, textarea)')) {
         target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 }
@@ -30,7 +30,7 @@ export function focusDialogFieldAfterRender(field) {
     });
 }
 
-export default function EditorDialog({ title, onClose, children, footer, className = '', onKeyDown, onSubmit, onDragEnter, onDragOver, onDragLeave, onDrop }) {
+export default function EditorDialog({ title, onClose, closeIcon, children, footer, className = '', onKeyDown, onSubmit, onDragEnter, onDragOver, onDragLeave, onDrop }) {
     const titleId = useId();
     const ref = useRef(null);
     const closeButton = useRef(null);
@@ -80,7 +80,7 @@ export default function EditorDialog({ title, onClose, children, footer, classNa
     };
     const Content = onSubmit ? 'form' : 'div';
     return <dialog className={`ee-dialog ${className}`} ref={ref} aria-labelledby={titleId} aria-modal="true" onKeyDown={handleKeyDown} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-        <header><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="ee-dialog-close" aria-label={l('close')} aria-keyshortcuts="Escape" title={`${l('close')} (Esc)`} onClick={onClose}><span aria-hidden="true">×</span></button></header>
+        <header><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="ee-dialog-close" aria-label={l('close')} aria-keyshortcuts="Escape" title={`${l('close')} (Esc)`} onClick={onClose}>{closeIcon ?? <span aria-hidden="true">×</span>}</button></header>
         <Content className="ee-dialog-content" onSubmit={onSubmit} onFocus={revealField}>
             <div className="ee-dialog-body">{children}</div>
             {footer && <footer className="ee-dialog-footer">{footer}</footer>}

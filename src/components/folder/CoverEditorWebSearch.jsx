@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaIcon } from '../FaIcon';
+import { UiIcon } from '../UiIcon';
 
 export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searchRequest, active, disabled, onSelectImage, t, purpose = 'cover', hint }) {
     const [engine, setEngine] = useState('google');
@@ -130,10 +130,10 @@ export function CoverEditorWebSearch({ query, onQueryChange, selectionKey, searc
                     disabled={disabled} onChange={event => onQueryChange(event.target.value)} />
                 {(query || status !== 'idle') && <button type="button" className="cover-editor-search-clear" disabled={disabled}
                     aria-label={t('cover_editor_metadata_reset')} title={t('cover_editor_metadata_reset')}
-                    onClick={() => { close(); onQueryChange(''); inputRef.current?.focus(); }}>×</button>}
+                    onClick={() => { close(); onQueryChange(''); inputRef.current?.focus(); }}><UiIcon name="X" size={14} /></button>}
             </div>
             <button type="submit" className="cover-editor-search-submit" disabled={disabled || !query.trim() || !available}>
-                <FaIcon name="search" /> {t('t3_btn_search')}
+                <UiIcon name="Search" size={15} />{t('t3_btn_search')}
             </button>
         </form>
         {surface}

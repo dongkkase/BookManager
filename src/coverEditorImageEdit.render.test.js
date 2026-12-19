@@ -136,6 +136,20 @@ async function runCoverImageChecks() {
         check(clearBounds.top >= sizeBounds.bottom, 'Clear selection and edit must sit below the image dimensions');
         check(Math.abs(clearBounds.top - editBounds.top) < 1 && editBounds.left > clearBounds.right, 'Edit must be to the right of clear selection on the same new row');
         let opened = await openEditor();
+        const close = opened.dialog.querySelector('.ee-dialog-close');
+        for (const control of [close, button('90° 회전', opened.dialog), button('적용', opened.dialog)]) {
+            check(control.querySelector('svg.ui-icon path'), 'Missing image edit icon: ' + control.textContent);
+        }
+        const field = opened.dialog.querySelector('.ee-image-crop-numbers input');
+        field.focus();
+        await frame();
+        const fieldStyle = getComputedStyle(field);
+        const focusExtent = parseFloat(fieldStyle.outlineWidth) + parseFloat(fieldStyle.outlineOffset);
+        const panel = field.closest('.ee-image-edit-options').getBoundingClientRect();
+        const bounds = field.getBoundingClientRect();
+        check(focusExtent > 0 && bounds.left - focusExtent >= panel.left && bounds.top - focusExtent >= panel.top
+            && bounds.right + focusExtent <= panel.right && bounds.bottom + focusExtent <= panel.bottom,
+            'The crop input focus ring must fit within the scrollable panel: ' + JSON.stringify({ focusExtent, panel, bounds }));
         button('90° 회전', opened.dialog).click();
         await until(() => opened.dialog.textContent.includes('480 × 320 px'), 'Rotation must update the output dimensions');
         await until(() => opened.dialog.querySelector('.ee-image-edit-picture img')?.naturalWidth === 480, 'Rotation must update the actual preview bitmap');
@@ -241,12 +255,13 @@ import { CoverEditorDialog } from ${source('src/components/folder/CoverEditorDia
 import { translate } from ${source('src/utils/i18n.js')};
 import ${source('src/styles/global.css')};
 import ${source('src/styles/App.css')};
-window.coverImageTests = (${runCoverImageChecks.toString()})();
+import ${source('src/styles/AppAppearance.css')};
+window.coverImageTests = ${runCoverImageChecks.toString()};
 `);
         const appHtml = await fs.readFile(path.join(projectRoot, 'index.html'), 'utf8');
         const contentSecurityPolicy = appHtml.match(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i)?.[0];
         assert.ok(contentSecurityPolicy, 'The renderer test must preserve the production content security policy');
-        await fs.writeFile(path.join(directory, 'index.html'), contentSecurityPolicy + '<style>html,body,#root{width:100%;height:100%;margin:0}#root{box-sizing:border-box;padding:16px}</style><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
+        await fs.writeFile(path.join(directory, 'index.html'), '<!doctype html><html lang="ko" data-app-mode="light" style="--ui-accent:#175ac5;--ui-tint:#e4efff">' + contentSecurityPolicy + '<style>html,body,#root{width:100%;height:100%;margin:0}#root{box-sizing:border-box;padding:16px}</style><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
         server = await createServer({
             configFile: false, root: directory, cacheDir: path.join(directory, '.vite'), logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },
@@ -279,7 +294,10 @@ app.whenReady().then(async () => {
         await fs.writeFile(path.join(${JSON.stringify(screenshotDirectory)}, 'cover-image-' + name + '.png'), capture.toPNG());
     });` : ''}
     await window.loadURL(${JSON.stringify('http://127.0.0.1:PORT/'.replace('PORT', String(server.httpServer.address().port)))});
-    const result = await window.webContents.executeJavaScript('window.coverImageTests');
+    // 숨겨진 검사 창에서도 실제 :focus 스타일을 계산한다.
+    window.webContents.debugger.attach('1.3');
+    await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const result = await window.webContents.executeJavaScript('window.coverImageTests()');
     console.log('COVER_IMAGE_EDIT_RESULT=' + JSON.stringify(result));
     app.exit(0);
 }).catch(error => { console.error(error); app.exit(1); });

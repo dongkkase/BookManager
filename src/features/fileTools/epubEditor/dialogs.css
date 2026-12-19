@@ -1,5 +1,5 @@
-/* 표지 편집기에서 재사용하는 이미지 편집창은 해당 화면의 스타일을 유지한다. */
-.epub-editor-tool:not(.cover-editor-image-edit-host) .ee-dialog {
+/* EPUB과 표지 도구의 이미지 편집창에 같은 팝업과 포커스 규칙을 적용한다. */
+.epub-editor-tool .ee-dialog[open] {
     --dialog-padding: 22px;
     --dialog-field-height: 38px;
     max-width: calc(100vw - 32px);
@@ -107,7 +107,7 @@
     box-shadow: var(--ui-floating);
 }
 
-.epub-editor-tool:not(.cover-editor-image-edit-host) :is(.ee-dialog, .ee-context-toolbar) {
+.epub-editor-tool :is(.ee-dialog[open], .ee-context-toolbar) {
     --dialog-focus-space: 7px;
 
     & :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), select, textarea) {
@@ -158,7 +158,7 @@
     }
 }
 
-.epub-editor-tool:not(.cover-editor-image-edit-host) .ee-dialog {
+.epub-editor-tool .ee-dialog[open] {
     & .ee-character-search input {
         width: 100%;
         padding-left: 36px;

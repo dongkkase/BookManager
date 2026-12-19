@@ -29,7 +29,7 @@ const toolCards = {
     'filename-optimizer': ['FilePenLine', 'toolFilename'],
     'archive-organizer': ['FileArchive', 'toolArchive'],
     'inner-renamer': ['FilePenLine', 'toolRenamer'],
-    'cover-editor': ['Image', 'toolCover'],
+    'cover-editor': ['ImageOutline', 'toolCover'],
     'epub-optimizer': ['SlidersHorizontal', 'toolOptimize'],
     'metadata-manager': ['Tags', 'toolMetadata'],
     'comic-tag-cleanup': ['Minus', 'toolRemoveTags'],

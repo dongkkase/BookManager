@@ -52,7 +52,24 @@ async function checkGroups() {
     const save = () => document.querySelector('.cover-editor-save');
     await until(() => group('별빛 여행') && !browse()?.disabled, 'Groups did not finish loading');
     check(document.querySelectorAll('[data-cover-group]').length === 3, 'Nested folders must form separate groups');
+    const editButton = () => document.querySelector('.cover-editor-candidate-actions button:last-child');
     const groupToggle = () => document.querySelector('.cover-editor-toggle-groups');
+    const operation = document.querySelector('.cover-editor-operation');
+    const renumber = document.querySelector('.cover-editor-checks label:last-child input');
+    check(document.querySelector('.cover-editor-format').textContent === 'CBZ', 'Current file format must be visible');
+    check(operation && !operation.disabled && operation.options.length === 2, 'Comics support both cover operations');
+    for (const mode of ['add', 'replace']) {
+        operation.value = mode;
+        operation.dispatchEvent(new Event('change', { bubbles: true }));
+        await frame();
+        check(operation.value === mode && renumber.checked === (mode === 'add'), 'Cover operation must update the numbering default');
+    }
+    for (const control of [editButton(), groupToggle(), browse(), save(), document.querySelector('.cover-editor-group-select')]) {
+        check(control.querySelector('svg.ui-icon :is(path, rect, circle)'), 'Missing cover control icon: ' + control.textContent);
+    }
+    await document.fonts.ready;
+    const editTop = editButton().getBoundingClientRect().top;
+    check(editButton().disabled, 'Keep the edit action in place while no new cover is selected');
     groupToggle().click();
     await until(() => !document.querySelector('[data-cover-file]'), 'Collapse all must hide every file row');
     check(groupToggle().textContent === t('cover_editor_groups_expand_all'), 'Collapsed groups must offer expand all');
@@ -60,7 +77,10 @@ async function checkGroups() {
     await until(() => document.querySelectorAll('[data-cover-file]').length === files.length, 'Expand all must restore every file row');
     browse().click();
     await until(() => newCover() === covers['/images/A.png'], 'First group cover was not selected');
+    check(!editButton().disabled && Math.abs(editButton().getBoundingClientRect().top - editTop) < 1,
+        'Assigning a cover must enable editing without moving the button');
     check(save().disabled, 'Other groups still require covers');
+    check(document.querySelector('.cover-ready-meter progress').value === 2, 'The first cover must count both files in its group');
     group('바람의 기록').querySelector('.cover-editor-group-select').click();
     await until(() => group('바람의 기록').querySelector('[aria-pressed="true"]'), 'Second group was not selected');
     check(newCover() !== covers['/images/A.png'], 'Another group inherited the first group cover');
@@ -71,6 +91,7 @@ async function checkGroups() {
     await frame();
     browse().click();
     await until(() => !save().disabled, 'All checked groups have covers');
+    check(document.querySelector('.cover-editor-readiness')?.dataset.ready === 'true', 'All covers should be ready to save');
     const toggle = group('별빛 여행').querySelector('.cover-editor-group-toggle');
     toggle.focus();
     toggle.click();
@@ -176,6 +197,7 @@ import { translate } from ${source('src/utils/i18n.js')};
 import { applyMotionPreference } from ${source('src/motionPolicy.js')};
 import ${source('src/styles/global.css')};
 import ${source('src/styles/App.css')};
+import ${source('src/styles/AppAppearance.css')};
 applyMotionPreference('reduced');
 window.groupChecks = (${checkGroups.toString()})();
 window.checkLargeList = ${checkLargeList.toString()};
@@ -183,7 +205,7 @@ window.checkLargeList = ${checkLargeList.toString()};
         const appHtml = await fs.readFile(path.join(projectRoot, 'index.html'), 'utf8');
         const policy = appHtml.match(/<meta[^>]+http-equiv="Content-Security-Policy"[^>]*>/i)?.[0];
         assert.ok(policy);
-        await fs.writeFile(path.join(directory, 'index.html'), policy + '<style>html,body,#root{width:100%;height:100%;margin:0}#root{box-sizing:border-box;padding:12px}</style><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
+        await fs.writeFile(path.join(directory, 'index.html'), '<!doctype html><html lang="ko" data-app-mode="light" style="--ui-accent:#175ac5;--ui-tint:#e4efff">' + policy + '<style>html,body,#root{width:100%;height:100%;margin:0}#root{box-sizing:border-box;padding:12px}</style><div id="root"></div><script type="module" src="/fixture.jsx"></script>');
         server = await createServer({ configFile: false, root: directory, cacheDir: path.join(directory, '.vite'), logLevel: 'error',
             resolve: { alias: { react: path.join(projectRoot, 'node_modules/react'), 'react-dom': path.join(projectRoot, 'node_modules/react-dom') } },
             server: { host: '127.0.0.1', port: 0, strictPort: true, fs: { allow: [directory, projectRoot] } } });

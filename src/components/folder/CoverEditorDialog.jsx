@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaIcon } from '../FaIcon';
 import { UiIcon } from '../UiIcon';
 import { useToolHeading } from '../ToolHeading';
 import { useTaskViewport } from '../../hooks/useTaskViewport';
@@ -8,7 +7,6 @@ import { SmoothCoverImage } from '../SmoothCoverImage';
 import { CoverEditorPanelSplit } from './CoverEditorPanelSplit';
 import { CoverEditorWebSearch } from './CoverEditorWebSearch';
 import { ResultLogDialog } from '../ResultLogDialog';
-import { CoverArtwork } from '../CoverArtwork';
 import workingAnimation from '../../images/rainbow cat remix.gif';
 import { DRAG_DROP_IMAGES, selectRandomResource } from '../../resourcePolicy';
 import { createCoverEditorResultLog } from '../../coverEditorResultLog';
@@ -36,6 +34,7 @@ const COVER_HELP_FORMATS = [
     { formats: 'PDF', storage: 'local', description: 'storage_pdf' },
     { formats: '3GP · AMR · CAF · WEBM', storage: 'local', description: 'storage_audio_local' },
 ];
+const SOURCE_ICONS = { local: 'ImageOutline', metadata: 'Search', archive: 'FileArchive' };
 const ARCHIVE_PAGE_SIZE = 40;
 const ARCHIVE_THUMBNAIL_BATCH_SIZE = 8;
 const EMPTY_METADATA_SEARCH = { query: '', page: 1, results: [], hasNext: false, failures: [], searched: false, failed: false };
@@ -1049,11 +1048,18 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
         result.cancelledCount > 0 && t('cover_editor_count_cancelled', [result.cancelledCount]),
         warningCount > 0 && t('cover_editor_count_warning', [warningCount]),
     ].filter(Boolean).join(' · ') : '';
-    const footerStatus = saving
-        ? progress ? t('cover_editor_batch_progress', [progress.completed, progress.total]) : t('cover_editor_saving')
-        : hasRunResult ? loggedStats || result?.batch ? resultCounts : [t('cover_editor_saved'), warningCount > 0 && t('cover_editor_count_warning', [warningCount])].filter(Boolean).join(' · ')
-            : (individualCovers || embedded) && missingCoverCount > 0 ? t('cover_editor_missing_covers', [missingCoverCount])
-                : canBackup && backup ? t('cover_editor_backup_hint') : '';
+    const previewSaveStatus = embedded && !saving && !hasRunResult && readyEntries.length > 0;
+    let footerStatus = canBackup && backup ? t('cover_editor_backup_hint') : '';
+    if (saving) {
+        footerStatus = progress ? t('cover_editor_batch_progress', [progress.completed, progress.total]) : t('cover_editor_saving');
+    } else if (hasRunResult) {
+        footerStatus = loggedStats || result?.batch ? resultCounts
+            : [t('cover_editor_saved'), warningCount > 0 && t('cover_editor_count_warning', [warningCount])].filter(Boolean).join(' · ');
+    } else if ((individualCovers || embedded) && missingCoverCount > 0) {
+        footerStatus = t('cover_editor_missing_covers', [missingCoverCount]);
+    } else if (previewSaveStatus) {
+        footerStatus = t('workspace.coverSaveReady');
+    }
     const statusTone = saving ? 'is-working' : hasRunResult ? footerFailureCount > 0 ? 'has-error'
         : warningCount > 0 || footerCancelledCount > 0 ? 'has-warning' : 'is-success' : '';
     const showResultDetails = () => {
@@ -1086,7 +1092,9 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     const embeddedFileList = !embedded ? null : entries.length === 0 ? (
         <div className="renamer-empty-state cover-editor-tool-empty">
             <img src={dragDropImage} alt="" className="renamer-empty-image" />
-            <p className="renamer-empty-text">{t('drag_drop')}</p>
+            <strong>{t('cover_editor_title')}</strong>
+            <p>{t('cover_editor_tool_empty')}</p>
+            <small>{t('cover_editor_kind_comic')} · EPUB · TXT · PDF · {t('cover_editor_kind_audio')}</small>
         </div>
     ) : (
         <div ref={fileTableRef} className="renamer-table-wrapper cover-editor-file-table" tabIndex={0}
@@ -1095,11 +1103,11 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 aria-rowcount={groups.reduce((total, group) => total + (collapsedGroups[group.key] ? 1 : group.entries.length + 1), 1)}>
                 <thead><tr>
                     <th scope="col">{t('col_name')}</th>
-                    <th scope="col" style={{ width: '10%' }}>{t('cover_editor_tool_page_count')}</th>
-                    <th scope="col" style={{ width: '15%' }}>{t('col_size')}</th>
-                    <th scope="col" style={{ width: '20%' }}>{t('tf_col_status')}</th>
-                    <th scope="col" style={{ width: '88px' }}>{t('cover_editor_filename_preview')}</th>
-                    <th scope="col" style={{ width: '8%' }}>{t('cover_editor_tool_remove')}</th>
+                    <th scope="col">{t('cover_editor_tool_page_count')}</th>
+                    <th scope="col">{t('col_size')}</th>
+                    <th scope="col">{t('cover_editor_filename_preview')}</th>
+                    <th scope="col">{t('tf_col_status')}</th>
+                    <th scope="col">{t('cover_editor_tool_remove')}</th>
                 </tr></thead>
                 {groupWindow.map(({ item: group, gap, start, end, before, after }) => <React.Fragment key={group.key}>
                     {gap > 0 && <tbody aria-hidden="true">{space(gap)}</tbody>}
@@ -1111,7 +1119,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                     aria-label={t(collapsedGroups[group.key] ? 'cover_editor_group_expand' : 'cover_editor_group_collapse', [group.path])}
                                     aria-expanded={!collapsedGroups[group.key]}
                                     onClick={() => setCollapsedGroups(current => ({ ...current, [group.key]: !current[group.key] }))}>
-                                    <FaIcon name={collapsedGroups[group.key] ? 'angleRight' : 'angleDown'} aria-hidden="true" />
+                                    <UiIcon name={collapsedGroups[group.key] ? 'ChevronRight' : 'ChevronDown'} size={14} />
                                 </button>
                                 <button type="button" className="cover-editor-group-select" disabled={busy}
                                     title={group.path} aria-pressed={selectedGroup.key === group.key}
@@ -1122,12 +1130,12 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                     onDoubleClick={() => {
                                         if (!busy) setCollapsedGroups(current => ({ ...current, [group.key]: !current[group.key] }));
                                     }}>
-                                    <FaIcon name="folderOpen" aria-hidden="true" />
+                                    <UiIcon name={collapsedGroups[group.key] ? 'Folder' : 'FolderOpen'} size={16} />
                                     <span className="cover-editor-group-name">{group.name || t('cover_editor_tool_files')}</span>
                                     <span className="cover-editor-group-path">{group.path}</span>
                                 </button>
                                 <span className="cover-editor-group-count">{t('cover_editor_group_count', [group.entries.filter(({ entry }) => checkedPaths.has(entry.filePath)).length, group.entries.length])}</span>
-                                {!individualCovers && <span className="cover-editor-group-status">{t(images.groups[group.key] ? 'cover_editor_cover_assigned' : 'cover_editor_cover_required')}</span>}
+                                {!individualCovers && <span className="cover-editor-group-status" data-assigned={Boolean(images.groups[group.key])}>{t(images.groups[group.key] ? 'cover_editor_cover_assigned' : 'cover_editor_cover_required')}</span>}
                                 <button type="button" className="cover-editor-group-remove" disabled={busy || !onRemoveGroup}
                                     title={t('cover_editor_group_remove', [group.name])} aria-label={t('cover_editor_group_remove', [group.path])}
                                     onClick={event => {
@@ -1138,7 +1146,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                             selectedPathRef.current = groups.find(item => item.key !== group.key)?.entries[0].entry.filePath || '';
                                         }
                                         onRemoveGroup(group.key);
-                                    }}><FaIcon name="trash" size={11} aria-hidden="true" /></button>
+                                    }}><UiIcon name="X" size={15} /></button>
                             </div>
                         </td>
                     </tr>
@@ -1177,7 +1185,6 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             </div></td>
                             <td className="renamer-cell-center">{entry.info?.kind === 'comic' && Number.isFinite(entry.info.pageCount) ? entry.info.pageCount : '—'}</td>
                             <td className="renamer-cell-center">{Number.isFinite(entry.info?.size) ? `${(entry.info.size / (1024 * 1024)).toFixed(1)} MB` : '—'}</td>
-                            <td className="renamer-cell-center" title={entry.error || statusText}><span className="cover-state" data-status={status}>{statusText}</span></td>
                             <td className="renamer-cell-center">
                                 <button type="button" className="cover-editor-filename-preview-button" aria-haspopup="dialog"
                                     aria-label={t('cover_editor_filename_preview_file', [name])}
@@ -1189,10 +1196,11 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                         if (busy || result || !renumber || !entry.info?.canRenumber || !entry.info?.pages?.length) return;
                                         filenameButtonRef.current = event.currentTarget;
                                         setFilenamePreviewPath(entry.filePath);
-                                    }}>{t('cover_editor_filename_preview')}</button>
+                                    }}><UiIcon name="Eye" size={14} />{t('cover_editor_filename_preview')}</button>
                             </td>
+                            <td className="renamer-cell-center" title={entry.error || statusText}><span className="cover-state" data-status={status}>{statusText}</span></td>
                             <td className="renamer-cell-center">
-                                <button type="button" className="renamer-archive-delete-btn" title={t('cover_editor_tool_remove_hint')}
+                                <button type="button" className="cover-editor-file-remove" title={t('cover_editor_tool_remove_hint')}
                                     aria-label={t('cover_editor_tool_remove_file', [name])} disabled={busy || !onRemoveFile}
                                     onClick={event => {
                                         event.stopPropagation();
@@ -1202,7 +1210,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                             selectedPathRef.current = (entries[index + 1] || entries[index - 1])?.filePath || '';
                                         }
                                         onRemoveFile(entry.filePath);
-                                    }}><FaIcon name="trash" size={11} aria-hidden="true" /></button>
+                                    }}><UiIcon name="X" size={15} /></button>
                             </td>
                         </tr>;
                     })}
@@ -1238,7 +1246,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             aria-controls={`${titleId}-file-${index}`} aria-label={t('cover_editor_file_details', [name])}
                             title={t('cover_editor_file_details', [name])}
                             onClick={() => setExpandedFiles(value => ({ ...value, [entry.filePath]: !value[entry.filePath] }))}>
-                            <FaIcon name={expanded ? 'angleUp' : 'angleDown'} aria-hidden="true" />
+                            <UiIcon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={15} />
                         </button>
                     </div>
                     {expanded && <div id={`${titleId}-file-${index}`} className="cover-editor-file-result">
@@ -1258,21 +1266,25 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 {['local', 'metadata', 'archive'].map(source => <button key={source} id={`${titleId}-source-${source}`} type="button" role="tab"
                     aria-selected={imageSource === source} aria-controls={`${titleId}-source-panel`}
                     disabled={loading || saving || externalBusy || Boolean(result)} onClick={() => changeImageSource(source)}>
-                    {embedded && <UiIcon name={source === 'local' ? 'Image' : source === 'archive' ? 'BookOpen' : 'Search'} size={15} />}
+                    <UiIcon name={SOURCE_ICONS[source]} size={15} />
                     {t(`cover_editor_source_${source}`)}
                 </button>)}
                 {embedded && <span className="cover-source-selection" title={individualCovers ? filePath : selectedGroup.path}>
-                    {t(individualCovers ? 'workspace.coverPerFile' : 'workspace.coverByGroup')} · {individualCovers ? selectedEntry?.name : selectedGroup.name}
+                    {t(individualCovers ? 'workspace.coverPerFile' : 'workspace.coverByGroup')} · <b>{individualCovers ? selectedEntry?.name : selectedGroup.name}</b>
                 </span>}
             </div>
             <div id={`${titleId}-source-panel`} className={`cover-editor-source-panel is-${imageSource}`}
                 role="tabpanel" aria-labelledby={`${titleId}-source-${imageSource}`}>
                 <div className="cover-editor-local-split" hidden={imageSource !== 'local'}>
                     {embedded ? <div ref={localSourceRef} className="cover-editor-local-picker" tabIndex={0} aria-label={t('cover_editor_source_local')}>
-                        <UiIcon name="Image" size={27} />
+                        <UiIcon name="UploadCloud" size={28} />
                         <strong>{t('workspace.coverDrop')}</strong>
-                        <p className="cover-editor-note">{t('cover_editor_source_local_hint')}</p>
-                        <button type="button" className="cover-editor-browse" onClick={browseImage} disabled={busy || Boolean(result)}>{t('cover_editor_local_browse')}</button>
+                        <p className="cover-editor-note" title={t('cover_editor_source_local_hint')}>
+                            {t('workspace.coverPaste')} · <kbd>{/Mac/.test(globalThis.navigator?.platform) ? '⌘ V' : 'Ctrl+V'}</kbd>
+                        </p>
+                        <button type="button" className="cover-editor-browse" onClick={browseImage} disabled={busy || Boolean(result)}>
+                            <UiIcon name="FileImage" size={15} />{t('cover_editor_local_browse')}
+                        </button>
                         <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
                     </div> : <button ref={localSourceRef} type="button" className={`cover-editor-local-picker cover-editor-drop ${dragging ? 'is-dragging' : ''}`}
                         onClick={browseImage} disabled={busy || Boolean(result)} aria-label={t('cover_editor_local_browse')}
@@ -1280,7 +1292,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                         onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
                         onDragOver={event => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = busy || result ? 'none' : 'copy'; }}
                         onDrop={handleDrop}>
-                        <FaIcon name="image" size={30} />
+                        <UiIcon name="UploadCloud" size={30} />
                         <span className="cover-editor-note">{t('cover_editor_source_local_hint')}</span>
                         <span className="cover-editor-browse">{t('cover_editor_local_browse')}</span>
                         <small>JPEG · PNG · WebP · GIF · BMP · 16 MiB</small>
@@ -1305,60 +1317,85 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                     disabled={busy || Boolean(result)} onChange={event => setSearchQuery(event.target.value)} />
                                 {(searchQuery || metadataSearch.searched || metadataLoading) && <button type="button" className="cover-editor-search-clear"
                                     onClick={resetMetadataSearch} disabled={busy || Boolean(result)}
-                                    title={t('cover_editor_metadata_reset')} aria-label={t('cover_editor_metadata_reset')}>×</button>}
+                                    title={t('cover_editor_metadata_reset')} aria-label={t('cover_editor_metadata_reset')}><UiIcon name="X" size={16} /></button>}
                             </div>
                             <button type="submit" className="cover-editor-search-submit" disabled={busy || Boolean(result) || !searchQuery.trim()}
                                 title={t('cover_editor_metadata_search')} aria-label={t('cover_editor_metadata_search')}>
-                                <FaIcon name="search" /> {t('t3_btn_search')}
+                                <UiIcon name="Search" size={15} />{t('t3_btn_search')}
                             </button>
                         </form>
                         <div className="cover-editor-pagination cover-editor-search-pagination">
+                            <button type="button" aria-label={t('cover_editor_metadata_previous')} title={t('cover_editor_metadata_previous')}
+                                disabled={busy || metadataLoading || Boolean(result) || !metadataSearch.searched || metadataSearch.failed || metadataSearch.page <= 1}
+                                onClick={() => loadMetadataResults(metadataSearch.query, metadataSearch.page - 1)}><UiIcon name="ChevronLeft" size={15} /></button>
                             {metadataSearch.searched && !metadataSearch.failed && <span role="status">{t('cover_editor_metadata_page', [metadataSearch.page])}</span>}
-                            <button type="button" disabled={busy || metadataLoading || Boolean(result) || !metadataSearch.searched || metadataSearch.failed || metadataSearch.page <= 1}
-                                onClick={() => loadMetadataResults(metadataSearch.query, metadataSearch.page - 1)}>{t('cover_editor_metadata_previous')}</button>
-                            <button type="button" disabled={busy || metadataLoading || Boolean(result) || !metadataSearch.searched || metadataSearch.failed || !metadataSearch.hasNext}
-                                onClick={() => loadMetadataResults(metadataSearch.query, metadataSearch.page + 1)}>{t('cover_editor_metadata_next')}</button>
+                            <button type="button" aria-label={t('cover_editor_metadata_next')} title={t('cover_editor_metadata_next')}
+                                disabled={busy || metadataLoading || Boolean(result) || !metadataSearch.searched || metadataSearch.failed || !metadataSearch.hasNext}
+                                onClick={() => loadMetadataResults(metadataSearch.query, metadataSearch.page + 1)}><UiIcon name="ChevronRight" size={15} /></button>
                         </div>
                     </div>
                     {metadataLoading ? <div className="cover-editor-search-loading" role="status" aria-live="polite" aria-label={t('cover_editor_metadata_loading')}>
                         {reducedMotion ? <span>{t('cover_editor_metadata_loading')}</span> : <img src={workingAnimation} alt="" />}
                     </div> : <>
+                        {!metadataSearch.results.length && !metadataSearch.searched && !metadataSearch.failed &&
+                            <p className="cover-editor-search-empty cover-editor-note">
+                                <UiIcon name="Search" size={24} />
+                                {t('cover_editor_metadata_hint')}
+                            </p>}
                         <ul ref={metadataResultsRef} className="cover-editor-search-results" aria-label={t('cover_editor_source_metadata')}>
-                                {metadataSearch.results.map(item => {
-                                    const resultKey = metadataSearchResultKey(item);
-                                    const title = metadataResultTitle(item) || t('cover_editor_metadata_untitled');
-                                    const thumbnail = coverEditorMetadataThumbnail(item);
-                                    const author = item.author || item.metadata?.Writer || '';
-                                    const requestId = metadataRequestRef.current;
-                                    const loadedArtwork = metadataSearch.artwork?.[resultKey];
-                                    const artwork = loadedArtwork?.requestId === requestId && loadedArtwork.thumbnail === thumbnail ? loadedArtwork : null;
-                                    const dimensions = artwork?.width > 0 && artwork?.height > 0
-                                        ? `${artwork.width} × ${artwork.height}` : t('cover_editor_metadata_dimensions_unknown');
-                                    return <li key={resultKey}><button type="button" title={title} disabled={busy || Boolean(result)}
-                                        aria-pressed={image?.source === 'metadata' && image.resultKey === resultKey} onClick={() => chooseMetadataImage(item)}>
-                                        <span className="cover-editor-search-artwork"><FaIcon name="image" size={24} aria-hidden="true" />
-                                            {thumbnail && <SmoothCoverImage src={thumbnail} alt="" hidden={artwork?.failed} loading="lazy" referrerPolicy="no-referrer"
-                                                onError={event => updateMetadataArtwork(requestId, resultKey, thumbnail, event.currentTarget, true)}
-                                                onLoad={event => updateMetadataArtwork(requestId, resultKey, thumbnail, event.currentTarget)} />}
-                                            <span className="cover-editor-search-overlay">
-                                                <strong>{title}</strong>
-                                                {author && <span className="cover-editor-search-author">{author}</span>}
-                                                <small>{item.apiSource}</small>
-                                            </span>
-                                        </span>
-                                        <span className="cover-editor-search-dimensions" title={dimensions}>{dimensions}</span>
-                                    </button></li>;
-                                })}
-                                {metadataSearch.results.length === 0 && metadataSearch.searched && !metadataSearch.failed &&
-                                    <li className="cover-editor-search-empty cover-editor-note" role="status">{t('cover_editor_metadata_empty')}</li>}
-                            </ul>
+                            {metadataSearch.results.map(item => {
+                                const resultKey = metadataSearchResultKey(item);
+                                const title = metadataResultTitle(item) || t('cover_editor_metadata_untitled');
+                                const thumbnail = coverEditorMetadataThumbnail(item);
+                                const byline = [item.apiSource, item.author || item.metadata?.Writer].filter(Boolean).join(' · ');
+                                const requestId = metadataRequestRef.current;
+                                const loadedArtwork = metadataSearch.artwork?.[resultKey];
+                                const artwork = loadedArtwork?.requestId === requestId && loadedArtwork.thumbnail === thumbnail ? loadedArtwork : null;
+                                const dimensions = artwork?.width > 0 && artwork?.height > 0
+                                    ? `${artwork.width} × ${artwork.height}` : t('cover_editor_metadata_dimensions_unknown');
+                                return <li key={resultKey}><button type="button" title={title} disabled={busy || Boolean(result)}
+                                    aria-pressed={image?.source === 'metadata' && image.resultKey === resultKey} onClick={() => chooseMetadataImage(item)}>
+                                    <span className="cover-editor-search-artwork">
+                                        {(!thumbnail || artwork?.failed) && <UiIcon name="ImageOutline" size={24} />}
+                                        {thumbnail && <SmoothCoverImage src={thumbnail} alt="" hidden={artwork?.failed} loading="lazy" referrerPolicy="no-referrer"
+                                            onError={event => updateMetadataArtwork(requestId, resultKey, thumbnail, event.currentTarget, true)}
+                                            onLoad={event => updateMetadataArtwork(requestId, resultKey, thumbnail, event.currentTarget)} />}
+                                        <span className="cover-editor-card-check"><UiIcon name="Check" size={14} /></span>
+                                    </span>
+                                    <strong>{title}</strong>
+                                    <small title={byline}>{byline}</small>
+                                    <span className="cover-editor-search-dimensions" title={dimensions}>{dimensions}</span>
+                                </button></li>;
+                            })}
+                            {metadataSearch.results.length === 0 && metadataSearch.searched && !metadataSearch.failed &&
+                                <li className="cover-editor-search-empty cover-editor-note" role="status">
+                                    <UiIcon name="SearchX" size={24} />
+                                    {t('cover_editor_metadata_empty')}
+                                </li>}
+                        </ul>
                     </>}
                 </>}
                 {imageSource === 'archive' && (info?.canSelectArchiveImage ? <>
-                    <p className="cover-editor-archive-source" title={filePath}>{t('cover_editor_archive_from', [info.name || selectedEntry?.name])}</p>
-                    <p className="cover-editor-note">{t(isBatch ? 'cover_editor_archive_batch_hint' : 'cover_editor_archive_hint')}</p>
+                    <div className="cover-editor-archive-toolbar">
+                        <p className="cover-editor-archive-source" title={filePath}>
+                            <UiIcon name="FileArchive" size={15} />
+                            <span>{t('cover_editor_archive_from', [info.name || selectedEntry?.name])}</span>
+                        </p>
+                        {!archiveError && !archiveLoading && archiveImages.entries.length > 0 && <div className="cover-editor-pagination">
+                            <button type="button" aria-label={t('cover_editor_archive_previous')} title={t('cover_editor_archive_previous')}
+                                disabled={busy || archiveLoading || Boolean(result) || archiveImages.offset === 0}
+                                onClick={() => loadArchiveImages(Math.max(0, archiveImages.offset - ARCHIVE_PAGE_SIZE))}><UiIcon name="ChevronLeft" size={15} /></button>
+                            <span role="status">{t('cover_editor_archive_range', [archiveImages.offset + 1, archiveImages.offset + archiveImages.entries.length, archiveImages.total])}</span>
+                            <button type="button" aria-label={t('cover_editor_archive_next')} title={t('cover_editor_archive_next')}
+                                disabled={busy || archiveLoading || Boolean(result) || archiveImages.offset + archiveImages.entries.length >= archiveImages.total}
+                                onClick={() => loadArchiveImages(archiveImages.offset + ARCHIVE_PAGE_SIZE)}><UiIcon name="ChevronRight" size={15} /></button>
+                        </div>}
+                    </div>
+                    {!embedded && <p className="cover-editor-note">{t(isBatch ? 'cover_editor_archive_batch_hint' : 'cover_editor_archive_hint')}</p>}
                     {archiveError ? <div className="cover-editor-archive-error"><p role="alert">{archiveError}</p>
-                        <button type="button" disabled={archiveLoading || saving || Boolean(result)} onClick={() => loadArchiveImages(archiveImages.offset)}>{t('cover_editor_archive_retry')}</button></div>
+                        <button type="button" disabled={archiveLoading || saving || Boolean(result)} onClick={() => loadArchiveImages(archiveImages.offset)}>
+                            <UiIcon name="RefreshCw" size={14} />{t('cover_editor_archive_retry')}
+                        </button></div>
                         : archiveLoading ? <p role="status">{t('cover_editor_loading')}</p>
                             : archiveImages.entries.length ? <>
                                 <ul className="cover-editor-archive-list" aria-label={t('cover_editor_source_archive')}>
@@ -1367,65 +1404,67 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                         aria-pressed={image?.source === 'archive' && image.sourceFilePath === filePath && image.entryName === entry.name}
                                         onClick={() => chooseArchiveImage(entry.name)}>
                                         <span className="cover-editor-search-artwork cover-editor-archive-thumbnail">
-                                            {entry.thumbnailDataUrl ? <SmoothCoverImage src={entry.thumbnailDataUrl} alt="" loading="lazy" /> : <FaIcon name="image" size={24} aria-hidden="true" />}
+                                            {entry.thumbnailDataUrl ? <SmoothCoverImage src={entry.thumbnailDataUrl} alt="" loading="lazy" /> : <UiIcon name="ImageOutline" size={24} />}
                                             <span className="cover-editor-archive-number" aria-hidden="true">{archiveImages.offset + index + 1}</span>
-                                            <span className="cover-editor-search-overlay"><strong>{entry.name}</strong></span>
+                                            <span className="cover-editor-card-check"><UiIcon name="Check" size={14} /></span>
                                         </span>
+                                        <strong>{entry.name}</strong>
                                         <span className="cover-editor-search-dimensions">
                                             {entry.thumbnailDataUrl && entry.width > 0 && entry.height > 0 ? `${entry.width} × ${entry.height}`
                                                 : t(entry.thumbnailLoading ? 'cover_editor_archive_thumbnail_loading' : 'cover_editor_archive_thumbnail_unavailable')}
                                         </span>
                                     </button></li>)}
                                 </ul>
-                                <div className="cover-editor-pagination">
-                                    <span role="status">{t('cover_editor_archive_range', [archiveImages.offset + 1, archiveImages.offset + archiveImages.entries.length, archiveImages.total])}</span>
-                                    <button type="button" onClick={() => loadArchiveImages(Math.max(0, archiveImages.offset - ARCHIVE_PAGE_SIZE))}
-                                        disabled={busy || archiveLoading || Boolean(result) || archiveImages.offset === 0}>{t('cover_editor_archive_previous')}</button>
-                                    <button type="button" onClick={() => loadArchiveImages(archiveImages.offset + ARCHIVE_PAGE_SIZE)}
-                                        disabled={busy || archiveLoading || Boolean(result) || archiveImages.offset + archiveImages.entries.length >= archiveImages.total}>{t('cover_editor_archive_next')}</button>
-                                </div>
                             </> : <p className="cover-editor-note">{t('cover_editor_archive_empty')}</p>}
                 </> : <p className="cover-editor-note">{t(targets.length ? 'cover_editor_archive_unavailable' : 'cover_editor_archive_no_file')}</p>)}
             </div>
         </section>
     );
     const previewImage = imageArrival ? imageArrival.previousImage : image;
+    const selectedName = selectedEntry?.name || info?.name;
+    const format = selectedName?.match(/\.([a-z0-9]{1,10})$/i)?.[1].toUpperCase();
     const comparisonPanel = (
         <section className="cover-editor-comparison" aria-label={t('cover_editor_preview_title')}>
             <div className="cover-editor-previews">
                 <div className="cover-editor-preview">
-                    <h3>{t('cover_editor_current')}{(isBatch || embedded) && selectedEntry?.name && <span className="cover-editor-preview-name" title={filePath}>{selectedEntry.name}</span>}</h3>
+                    <h3>{t('cover_editor_current')}
+                        {embedded && format && <span className="cover-editor-format" data-kind={info?.kind}>{format}</span>}
+                        {!embedded && isBatch && <span className="cover-editor-preview-name" title={filePath}>{selectedName}</span>}
+                    </h3>
                     <div className="cover-editor-image">
                         {coverLoading ? <span role="status">{t('cover_editor_loading')}</span> : info?.coverDataUrl ? <SmoothCoverImage src={info.coverDataUrl} alt={t('cover_editor_current')} />
                             : selectedEntry?.error || coverError ? <span>{selectedEntry?.error || coverError}</span>
-                                : <CoverArtwork fallbackAlt={t('cover_editor_no_cover')} className="cover-editor-no-image" />}
+                                : <span className="cover-editor-placeholder"><UiIcon name="ImageOutline" size={32} />{t('cover_editor_no_cover')}</span>}
                     </div>
-                    <div className="cover-editor-preview-actions">
-                        <span title={info && storageText(info)}>
-                            {info && (info.coverEntry || t(`cover_editor_kind_${info.kind}`))}
-                            {embedded && info && <b>{t(info.conversion ? 'workspace.coverCopy'
-                                : info.storage === 'database' ? 'workspace.coverDB' : 'workspace.coverOriginal')}</b>}
-                        </span>
+                    <div className="cover-editor-preview-actions cover-editor-current-actions">
+                        <div className="cover-editor-current-info">
+                            {embedded && <strong title={filePath}>{selectedName}</strong>}
+                            <span title={info && storageText(info)}>
+                                {info && (info.coverEntry || t(`cover_editor_kind_${info.kind}`))}
+                            </span>
+                            {embedded && info && <small title={storageText(info)}>{t(info.conversion ? 'workspace.coverCopy'
+                                : info.storage === 'database' ? 'workspace.coverDB' : 'workspace.coverOriginal')}</small>}
+                        </div>
+                        {(embedded || info?.coverDataUrl) && <button type="button" onClick={exportCurrentCover} disabled={busy || !info?.coverDataUrl}
+                            aria-label={t('cover_editor_export')} title={t('cover_editor_export')}>
+                            <UiIcon name="Download" size={15} />{!embedded && t('cover_editor_export')}
+                        </button>}
                     </div>
-                    {info?.coverDataUrl && <div className="cover-editor-preview-actions cover-editor-current-actions">
-                        <button type="button" onClick={exportCurrentCover} disabled={busy}>{t('cover_editor_export')}</button>
-                    </div>}
                 </div>
-                {embedded && <div className="cover-editor-preview-divider" aria-hidden="true" />}
                 <div className="cover-editor-preview">
                     <h3>{t('cover_editor_new')}{image && <span className="cover-editor-preview-name">{t(`cover_editor_source_${image.source}`)}</span>}</h3>
                     <div ref={candidateRef} className={`cover-editor-image cover-editor-candidate ${image ? 'has-image' : ''}`} aria-busy={imageLoading}>
                         {previewImage ? <SmoothCoverImage src={previewImage.dataUrl} alt={t('cover_editor_new')} />
-                            : <CoverArtwork fallbackAlt={t('cover_editor_preview_empty')} className="cover-editor-no-image" />}
+                            : <span className="cover-editor-placeholder"><UiIcon name="ImageOutline" size={32} />{t('cover_editor_preview_empty')}</span>}
                         {arrivalHighlight > 0 && <span key={arrivalHighlight} className="cover-editor-arrival-highlight" aria-hidden="true" />}
                         {imageLoading && <span className="cover-editor-image-loading" role="status">{t('cover_editor_loading')}</span>}
                     </div>
                     <div className="cover-editor-preview-actions">
-                        <span title={image?.sourceTitle || image?.entryName || image?.imagePath}>{image ? `${image.width} × ${image.height} · ${Math.ceil(image.size / 1024)} KB` : t('cover_editor_select_hint')}</span>
+                        <span title={image?.sourceTitle || image?.entryName || image?.imagePath || t('cover_editor_select_hint')}>{image ? `${image.width} × ${image.height} · ${Math.ceil(image.size / 1024)} KB` : t('cover_editor_select_hint')}</span>
                     </div>
-                    {image && <div className="cover-editor-preview-actions cover-editor-candidate-actions">
-                        <button type="button" disabled={busy || Boolean(result)} onClick={clearImage}>{t('cover_editor_clear')}</button>
-                        <button ref={imageEditButtonRef} type="button" disabled={busy || Boolean(result) || imageLoading} onClick={openImageEditor}>{t('cover_editor_edit')}</button>
+                    {(embedded || image) && <div className="cover-editor-preview-actions cover-editor-candidate-actions">
+                        <button type="button" disabled={!image || busy || Boolean(result)} onClick={clearImage}><UiIcon name="X" size={14} />{t('cover_editor_clear')}</button>
+                        <button ref={imageEditButtonRef} type="button" disabled={!image || busy || Boolean(result) || imageLoading} onClick={openImageEditor}><UiIcon name="PencilOutline" size={14} />{t('cover_editor_edit')}</button>
                     </div>}
                 </div>
             </div>
@@ -1433,42 +1472,53 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
     );
     const optionsPanel = (
         <div className="cover-editor-options-toolbar">
-            {embedded && <button type="button" className={`renamer-btn-toggle cover-editor-toggle-all${allFilesChecked ? ' active' : ''}`}
+            {embedded && <button type="button" className="cover-editor-toggle-all"
+                title={t('toggle_all')} aria-label={t('toggle_all')}
                 aria-pressed={allFilesChecked} disabled={busy || !targets.length || !onToggleAll}
                 onClick={() => { if (!busy && targets.length) onToggleAll?.(); }}>
-                <FaIcon name="checkSquare" aria-hidden="true" />{t('toggle_all')}
+                <UiIcon name={allFilesChecked ? 'SquareCheck' : checkedPaths.size ? 'SquareMinus' : 'Square'} size={16} />
             </button>}
-            {embedded && <button type="button" className="renamer-btn-toggle cover-editor-toggle-groups"
+            {embedded && <button type="button" className="cover-editor-toggle-groups"
                 aria-expanded={groups.length > 0 && !allGroupsCollapsed} aria-controls={`${titleId}-files`}
                 disabled={busy || !groups.length}
                 onClick={() => {
                     if (!busy && groups.length) setCollapsedGroups(allGroupsCollapsed ? {} : Object.fromEntries(groups.map(group => [group.key, true])));
                 }}>
-                <FaIcon name={allGroupsCollapsed ? 'angleDown' : 'angleUp'} aria-hidden="true" />
+                <UiIcon name={allGroupsCollapsed ? 'ChevronsUpDown' : 'ListCollapse'} size={15} />
                 {t(allGroupsCollapsed ? 'cover_editor_groups_expand_all' : 'cover_editor_groups_collapse_all')}
             </button>}
             <fieldset className="cover-editor-options" disabled={busy || Boolean(result)} aria-label={embedded ? t('cover_editor_tool_options') : undefined}>
                 {!embedded && <legend className="cover-editor-section-title"><span aria-hidden="true">3</span>{t('cover_editor_operation')}</legend>}
                 <label className="cover-editor-scope">
                     {t('cover_editor_scope')}
-                    <select value={options.coverScope} aria-label={t('cover_editor_scope')} aria-describedby={`${titleId}-scope-hint`}
+                    <select value={options.coverScope} title={t(individualCovers ? 'cover_editor_scope_individual_hint' : embedded ? 'cover_editor_scope_folder_hint' : 'cover_editor_scope_group_hint')}
+                        aria-label={t('cover_editor_scope')} aria-describedby={`${titleId}-scope-hint`}
                         onChange={event => changeCoverScope(event.target.value)}>
                         <option value="group">{t('cover_editor_scope_group')}</option>
                         <option value="individual">{t('cover_editor_scope_individual')}</option>
                     </select>
                 </label>
-                {canAdd || emptySelection ? <div className="cover-editor-modes">
+                {embedded ? (
+                    <select className="cover-editor-operation" value={mode} aria-label={t('cover_editor_operation')}
+                        disabled={!canAdd && !emptySelection}
+                        title={canAdd || emptySelection ? t(mode === 'add' ? 'cover_editor_add_hint' : 'cover_editor_replace_hint')
+                            : isBatch ? t('cover_editor_batch_replace_only') : info && storageText(info)}
+                        onChange={event => changeOptions({ mode: event.target.value, renumber: event.target.value === 'add' })}>
+                        <option value="replace">{t('cover_editor_replace')}</option>
+                        {(canAdd || emptySelection) && <option value="add">{t('cover_editor_add')}</option>}
+                    </select>
+                ) : canAdd ? <div className="cover-editor-modes">
                     <label title={t('cover_editor_replace_hint')}><input type="radio" name={titleId} checked={mode === 'replace'} onChange={() => changeOptions({ mode: 'replace', renumber: false })} />{t('cover_editor_replace')}<small>{t('cover_editor_replace_hint')}</small></label>
                     <label title={t('cover_editor_add_hint')}><input type="radio" name={titleId} checked={mode === 'add'} onChange={() => changeOptions({ mode: 'add', renumber: true })} />{t('cover_editor_add')}<small>{t('cover_editor_add_hint')}</small></label>
                 </div> : <p>{isBatch ? t('cover_editor_batch_replace_only') : info && storageText(info)}</p>}
                 <div className="cover-editor-checks">
-                    {(canBackup || emptySelection) && <label title={t('cover_editor_backup_hint')} className={`renamer-btn-toggle cover-editor-option-toggle${backup ? ' active' : ''}`}>
+                    {(canBackup || emptySelection) && <label title={t('cover_editor_backup_hint')}>
                         <input type="checkbox" checked={backup} onChange={event => changeOptions({ backup: event.target.checked })} />
-                        <FaIcon name="checkSquare" aria-hidden="true" />{t('cover_editor_backup')}
+                        {t('cover_editor_backup')}
                     </label>}
-                    {(canRenumber || emptySelection) && <label title={t('cover_editor_renumber_hint')} className={`renamer-btn-toggle cover-editor-option-toggle${renumber ? ' active' : ''}`}>
+                    {(canRenumber || emptySelection) && <label title={t('cover_editor_renumber_hint')}>
                         <input type="checkbox" checked={renumber} onChange={event => changeOptions({ renumber: event.target.checked })} />
-                        <FaIcon name="checkSquare" aria-hidden="true" />{t('cover_editor_renumber')}
+                        {t('cover_editor_renumber')}
                     </label>}
                 </div>
                 {!isBatch && info?.conversion && <p className="cover-editor-notice">{t('cover_editor_conversion')}</p>}
@@ -1488,29 +1538,29 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 role={embedded ? 'region' : 'dialog'} aria-modal={embedded || helpOpen || filenamePreviewPath || imageEditTarget ? undefined : 'true'}
                 aria-hidden={helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || embedded && processing ? 'true' : undefined} inert={helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || embedded && processing ? '' : undefined}
                 aria-labelledby={titleId} aria-busy={processing} tabIndex={-1}>
-                {toolHeading(<header className="cover-editor-header" inert={embedded && (helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || processing) ? true : undefined}>
+                {toolHeading(<header className="cover-editor-header" inert={embedded && (helpOpen || resultLogOpen || filenamePreviewPath || imageEditTarget || processing) ? '' : undefined}>
                     <div className={embedded ? 'cover-editor-tool-heading' : undefined}>
                         {embedded && <button type="button" className="cover-editor-tool-back" onClick={onClose} disabled={busy}
                             aria-label={t('tools.back')} title={t('tools.back')}><UiIcon name="ArrowLeft" size={16} /></button>}
-                        <h2 id={titleId}>{embedded && <UiIcon name="Image" size={21} />}{t('cover_editor_title')}</h2>{!embedded && <p title={isBatch ? undefined : filePath}>{isBatch ? t('cover_editor_batch_title', [targets.length]) : info?.name || targets[0]?.name || filePath}</p>}
+                        <h2 id={titleId}>{embedded && <UiIcon name="ImageOutline" size={21} />}{t('cover_editor_title')}</h2>{!embedded && <p title={isBatch ? undefined : filePath}>{isBatch ? t('cover_editor_batch_title', [targets.length]) : info?.name || targets[0]?.name || filePath}</p>}
                     </div>
                     <div className="cover-editor-header-actions">
                         <button ref={helpButtonRef} type="button" className="cover-editor-help-button" onClick={() => setHelpOpen(true)}
                             title={t('cover_editor_help_button')} aria-label={t('cover_editor_help_button')} aria-haspopup="dialog">
-                            <span aria-hidden="true">?</span>
+                            <UiIcon name="CircleHelp" size={16} />
                         </button>
-                        {!embedded && <button type="button" onClick={close} disabled={saving} aria-label={t('cover_editor_close')}>×</button>}
+                        {!embedded && <button type="button" onClick={close} disabled={saving} aria-label={t('cover_editor_close')}><UiIcon name="X" size={16} /></button>}
                     </div>
                 </header>)}
                 <div className="cover-editor-body">
-                    {embedded ? <div className="cover-editor-tool-workspace">
-                        {comparisonPanel}
+                    {embedded ? <div className={`cover-editor-tool-workspace${entries.length ? '' : ' is-empty'}`}>
+                        {entries.length > 0 && comparisonPanel}
                         <CoverEditorPanelSplit disabled={busy} controlsId={`${titleId}-files`} t={t}>
                             <section ref={batchRef} id={`${titleId}-files`} className="cover-editor-tool-files" aria-label={t('cover_editor_tool_files')}>
                                 {optionsPanel}
-                                <p id={`${titleId}-scope-hint`} className="cover-editor-scope-hint">
+                                <p id={`${titleId}-scope-hint`} className="cover-editor-scope-hint" hidden>
                                     {t(individualCovers ? 'cover_editor_scope_individual_hint' : 'cover_editor_scope_folder_hint')}
-                                    {!individualCovers && filePath && <span className="cover-editor-active-group" title={selectedGroup.path}>{t('cover_editor_active_group', [selectedGroup.name])}</span>}
+                                    {!individualCovers && filePath && <span> {t('cover_editor_active_group', [selectedGroup.name])}</span>}
                                 </p>
                                 {embeddedFileList}
                                 {loading && <p className="cover-editor-note" role="status">{t('cover_editor_batch_inspecting', [inspectedCount, targets.length])}</p>}
@@ -1527,7 +1577,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             <span className="cover-editor-batch-name" title={filePath}>{selectedEntry?.name}</span>
                             {failureCount > 0 && <span className="cover-editor-batch-issue has-error">{t('cover_editor_count_failed', [failureCount])}</span>}
                             {warningCount > 0 && <span className="cover-editor-batch-issue has-warning">{t('cover_editor_count_warning', [warningCount])}</span>}
-                            <FaIcon name="angleDown" className="cover-editor-batch-chevron" aria-hidden="true" />
+                            <UiIcon name="ChevronDown" size={15} className="cover-editor-batch-chevron" />
                         </summary>
                         {fileList}
                         {inspectionFailureCount > 0 && <p className="cover-editor-note">{t('cover_editor_batch_inspect_hint')}</p>}
@@ -1551,7 +1601,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     {renderResultDetails(result)}
                 </div>}
                 <footer className="cover-editor-footer">
-                    {embedded && !saving && !hasRunResult && readyEntries.length > 0 &&
+                    {previewSaveStatus &&
                         <div className="cover-ready-meter">
                             <progress value={readyEntries.length - missingCoverCount} max={readyEntries.length}
                                 aria-label={t('cover_editor_cover_assigned')} />
@@ -1560,18 +1610,30 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     <div className={`cover-editor-footer-status ${statusTone}`}>
                         <span role="status" aria-label={loggedStats ? t('log_summary', [loggedStats.success.length, loggedStats.skip.length, loggedStats.error.length])
                             : result?.batch ? t('cover_editor_batch_summary', [result.successCount, result.failureCount + inspectionFailureCount, result.cancelledCount]) + (warningCount > 0 ? ` · ${t('cover_editor_count_warning', [warningCount])}` : '') : undefined}>
-                            {(saving || hasRunResult) && <FaIcon name={saving ? 'spinner' : footerFailureCount > 0 || warningCount > 0 ? 'info' : footerCancelledCount > 0 ? 'stopCircle' : 'circleCheck'} aria-hidden="true" />}
-                            <span>{footerStatus}{saving && cancelRequested && <small>{t('cover_editor_batch_cancelling')}</small>}</span>
+                            {(saving || hasRunResult) && <UiIcon name={saving ? 'RefreshCw' : footerFailureCount > 0 || warningCount > 0 ? 'Info' : footerCancelledCount > 0 ? 'Square' : 'CircleCheck'} size={15} />}
+                            <span className={previewSaveStatus ? 'cover-editor-readiness' : undefined}
+                                data-ready={previewSaveStatus ? missingCoverCount === 0 : undefined}
+                                title={previewSaveStatus && canBackup && backup ? t('cover_editor_backup_hint') : undefined}>
+                                {footerStatus}{saving && cancelRequested && <small>{t('cover_editor_batch_cancelling')}</small>}
+                            </span>
                         </span>
+                        {previewSaveStatus &&
+                            <span className="cover-editor-apply-hint">
+                                <UiIcon name={individualCovers ? 'File' : 'Folder'} size={14} />
+                                {t(individualCovers ? 'workspace.coverApplyFile' : 'workspace.coverApplyGroup')}
+                            </span>}
                         {!(embedded && saving) && (result || embedded && resultLog || (embedded || isBatch) && failureCount > 0) && <button ref={resultLinkRef} type="button" className="cover-editor-result-link"
                             aria-controls={embedded ? undefined : `${titleId}-${isBatch ? 'files' : 'result'}`} aria-expanded={embedded || isBatch ? undefined : resultDetailsOpen}
                             aria-haspopup={embedded ? 'dialog' : undefined}
-                            onClick={showResultDetails}>{t('cover_editor_view_result')}<FaIcon name="angleRight" aria-hidden="true" /></button>}
+                            onClick={showResultDetails}><UiIcon name="ClipboardList" size={15} />{t('cover_editor_view_result')}</button>}
                     </div>
-                    {saving && progress && <button type="button" onClick={cancelRemaining} disabled={cancelRequested}>{t('cover_editor_batch_cancel_remaining')}</button>}
+                    {saving && progress && <button type="button" onClick={cancelRemaining} disabled={cancelRequested}><UiIcon name="Square" size={14} />{t('cover_editor_batch_cancel_remaining')}</button>}
                     {!embedded && <button type="button" onClick={close} disabled={saving}>{t(result ? 'cover_editor_close' : 'cover_editor_cancel')}</button>}
-                    {embedded && result && <button type="button" onClick={onReset} disabled={busy || !onReset}>{t('cover_editor_tool_reset')}</button>}
-                    {!result && <button type="button" className="cover-editor-save" onClick={save} disabled={busy || imageLoading || !readyEntries.length || missingCoverCount > 0}>{saving ? t('cover_editor_saving') : isBatchSave ? t('cover_editor_batch_save', [readyEntries.length]) : t('cover_editor_save')}</button>}
+                    {embedded && result && <button type="button" onClick={onReset} disabled={busy || !onReset}><UiIcon name="RotateCcw" size={15} />{t('cover_editor_tool_reset')}</button>}
+                    {!result && <button type="button" className="cover-editor-save" onClick={save} disabled={busy || imageLoading || !readyEntries.length || missingCoverCount > 0}>
+                        <UiIcon name="Save" size={15} />
+                        {saving ? t('cover_editor_saving') : isBatchSave ? t('cover_editor_batch_save', [readyEntries.length]) : t('cover_editor_save')}
+                    </button>}
                 </footer>
             </section>
             {imageEditTarget && <React.Suspense fallback={<div className="cover-editor-help-backdrop" role="status">{t('cover_editor_loading')}</div>}>
@@ -1595,10 +1657,16 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                     <header className="cover-editor-header">
                         <h2 id={`${titleId}-filenames`}>{t('cover_editor_filename_preview_title')}</h2>
                         <button type="button" onClick={() => setFilenamePreviewPath('')} aria-label={t('cover_editor_close')}
-                            title={`${t('cover_editor_close')} (Esc)`}>×</button>
+                            title={`${t('cover_editor_close')} (Esc)`}><UiIcon name="X" size={16} /></button>
                     </header>
                     <div className="cover-editor-body cover-editor-filename-body" tabIndex={0}>
-                        <p className="cover-editor-filename-source" title={filenamePreviewPath}>{filenamePreviewInfo.name || filenamePreviewEntry.name}</p>
+                        <div className="cover-editor-filename-source">
+                            <UiIcon name="FileArchive" size={22} />
+                            <div>
+                                <strong title={filenamePreviewPath}>{filenamePreviewInfo.name || filenamePreviewEntry.name}</strong>
+                                <p>{t(mode === 'add' ? 'cover_editor_add' : 'cover_editor_replace')}</p>
+                            </div>
+                        </div>
                         <p id={`${titleId}-filenames-hint`} className="cover-editor-filename-note">{t('cover_editor_filename_preview_hint')}</p>
                         <div className="cover-editor-filename-table-scroll">
                             <table className="cover-editor-filename-table">
@@ -1609,11 +1677,11 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                                 <tbody>
                                     {mode === 'add' && <tr>
                                         <td>{t('cover_editor_new')}</td>
-                                        <td>{'0'.repeat(numberWidth)}{filenamePreviewImage?.extension || ''}</td>
+                                        <td><UiIcon name="ArrowRight" size={15} />{'0'.repeat(numberWidth)}{filenamePreviewImage?.extension || ''}</td>
                                     </tr>}
                                     {filenamePreviewPages.map((page, index) => <tr key={page.name}>
                                         <td>{page.name}</td>
-                                        <td>{String(index + (mode === 'add' ? 1 : 0)).padStart(numberWidth, '0')}{mode === 'replace' && page.name === filenamePreviewCoverEntry && filenamePreviewImage
+                                        <td><UiIcon name="ArrowRight" size={15} />{String(index + (mode === 'add' ? 1 : 0)).padStart(numberWidth, '0')}{mode === 'replace' && page.name === filenamePreviewCoverEntry && filenamePreviewImage
                                             ? filenamePreviewImage.extension : page.name.match(/\.[^.\/]+$/)?.[0] || ''}</td>
                                     </tr>)}
                                 </tbody>
@@ -1637,9 +1705,9 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                 <section ref={helpDialogRef} className="cover-editor-dialog cover-editor-help-dialog" data-folder-modal role="dialog" aria-modal="true"
                     aria-labelledby={`${titleId}-help`} aria-describedby={`${titleId}-help-intro`} tabIndex={-1}>
                     <header className="cover-editor-header">
-                        <h2 id={`${titleId}-help`}>{t('cover_editor_help_title')}</h2>
+                        <h2 id={`${titleId}-help`}><UiIcon name="CircleHelp" size={19} />{t('cover_editor_help_title')}</h2>
                         <button type="button" onClick={() => setHelpOpen(false)} aria-label={t('cover_editor_close')}
-                            title={`${t('cover_editor_close')} (Esc)`}>×</button>
+                            title={`${t('cover_editor_close')} (Esc)`}><UiIcon name="X" size={16} /></button>
                     </header>
                     <div className="cover-editor-body cover-editor-help-body" tabIndex={0}>
                         <p id={`${titleId}-help-intro`} className="cover-editor-help-intro">{t('cover_editor_help_intro')}</p>
@@ -1657,7 +1725,7 @@ export function CoverEditorDialog({ file, files, apiKeys = {}, metadataApiEnable
                             <h3 id={`${titleId}-help-sources`}>{t('cover_editor_help_sources_title')}</h3>
                             <dl className="cover-editor-help-options">
                                 {['local', 'metadata', 'archive'].map(source => <div key={source}>
-                                    <dt>{t(`cover_editor_source_${source}`)}</dt>
+                                    <dt><UiIcon name={SOURCE_ICONS[source]} size={15} />{t(`cover_editor_source_${source}`)}</dt>
                                     <dd>{t(`cover_editor_help_source_${source}`)}</dd>
                                 </div>)}
                             </dl>
