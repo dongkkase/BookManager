@@ -5,7 +5,7 @@ import { builtinContentTemplates, templateAssetIds, validateContentTemplate } fr
 import { captureTemplate } from './templateInsertion';
 import { editorExtensions } from './extensions';
 import { editorText as l } from './labels';
-import EditorDialog from './EditorDialog';
+import EditorDialog, { focusDialogFieldAfterRender } from './EditorDialog';
 import EditorIcon from './EditorIcon';
 import { CommandButton } from './FeatureToolbar';
 import { ParagraphMenu, StyleMenu, HighlightMenu } from './FormattingMenus';
@@ -66,7 +66,7 @@ export default function ContentTemplates({ editor, chapterId, chapterTitle, proj
     const choose = (item, isNew = false) => {
         setDraft(structuredClone(item)); setBaseline(signature(isNew ? blank() : item));
         setError(''); setNotice(''); setConfirm(null); setGeneration(value => value + 1); setUrls(null);
-        if (isNew) requestAnimationFrame(() => nameRef.current?.focus());
+        if (isNew) focusDialogFieldAfterRender(nameRef);
     };
     const guard = action => { if (busy) return; if (dirty) setConfirm({ kind: 'discard', action }); else action(); };
     const reload = async (reset = false) => {

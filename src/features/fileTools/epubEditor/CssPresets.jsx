@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CodeEditor from './CodeEditor';
-import EditorDialog from './EditorDialog';
+import EditorDialog, { focusDialogFieldAfterRender } from './EditorDialog';
 import EditorIcon from './EditorIcon';
 import { editorText as l } from './labels';
 import { matchesShortcut, shortcuts, shortcutLabel } from './shortcuts';
@@ -50,7 +50,7 @@ export default function CssPresets({ initialCss, currentCss, targetLabel, onAppl
     }, [currentCss, draft.css, mode]);
     const choose = item => {
         setDraft({ ...item }); setBaseline(signature(item)); setEditorKey(value => value + 1); setNotice(''); setError(value => !library || conflict ? value : ''); setConfirm(null);
-        if (!item.id) requestAnimationFrame(() => nameInput.current?.focus());
+        if (!item.id) focusDialogFieldAfterRender(nameInput);
     };
     const guard = action => {
         if (busy) return;
@@ -64,7 +64,7 @@ export default function CssPresets({ initialCss, currentCss, targetLabel, onAppl
             if (!alive.current) return;
             setLibrary(value); setConflict(false);
             if (reset) choose(value.presets.find(item => item.id === draft.id) || builtins[0]);
-            else if (initialCss != null) requestAnimationFrame(() => nameInput.current?.focus());
+            else if (initialCss != null) focusDialogFieldAfterRender(nameInput);
         } catch (failure) { if (alive.current) setError(failure.code || 'FILE_FAILED'); }
         finally { if (alive.current) setBusy(false); }
     };

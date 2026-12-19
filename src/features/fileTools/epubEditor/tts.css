@@ -4,10 +4,10 @@
 .ee-tts-fields h3 { font-size: var(--font-base); margin: 0 0 10px; }
 .ee-tts-fields .ee-muted { margin: 8px 0; }
 .ee-tts-modes, .ee-tts-listen { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.ee-tts-modes [aria-pressed="true"] { background: #789d8733; border-color: #93bd9e; }
+.ee-tts-modes [aria-pressed="true"] { color: var(--ui-accent); background: var(--ui-tint); border-color: var(--ui-accent); }
 .ee-tts-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ee-tts-comparison .ee-field { margin: 0 0 10px; min-width: 0; }
-.ee-tts-comparison textarea { font-family: inherit; line-height: 1.65; min-height: 140px; resize: vertical; }
+.ee-tts-comparison textarea { font-family: inherit; line-height: 1.65; min-height: 140px; height: clamp(116px, 24dvh, 175px); resize: vertical; }
 .ee-tts-dictionary { padding-top: 16px; border-top: 1px solid var(--border-color, #3b4146); }
 .ee-tts-dictionary-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ee-tts-dictionary-heading h3 { margin: 0; }
@@ -20,7 +20,7 @@
 .ee-tts-empty { padding: 12px; background: var(--bg-primary, #1b2023); border-radius: 6px; }
 .ee-tts-footer-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .ee-tts-footer-actions > div { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.ee-tts-error { color: var(--color-error, #ffb4ab); font-size: var(--font-sm); line-height: 1.6; margin: 0 0 10px; }
+.ee-tts-error { color: var(--ui-danger); font-size: var(--font-sm); line-height: 1.6; margin: 0 0 10px; }
 @media (max-width: 650px) {
     .ee-dialog.ee-tts-dialog { width: calc(100vw - 24px); max-height: calc(100vh - 24px); }
     .ee-tts-comparison { grid-template-columns: minmax(0, 1fr); }

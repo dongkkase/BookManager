@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { build } from 'vite';
 
-export async function checkRenderer(t, fixture) {
+export async function checkRenderer(t, fixture, { emulateFocus = false } = {}) {
     if (process.env.BOOKMANAGER_RENDERER_TESTS !== '1' || (process.platform === 'linux' && !process.env.DISPLAY)) {
         return t.skip('Set BOOKMANAGER_RENDERER_TESTS=1 with a display to run the isolated Electron renderer.');
     }
@@ -44,6 +44,11 @@ app.whenReady().then(async () => {
         (_, callback) => callback({ cancel: true }));
     win.webContents.on('console-message', (_, level, message) => { if (level >= 2) console.error(message); });
     await win.loadFile(path.join(__dirname, 'index.html'));
+    // A hidden window updates activeElement without firing focusin or matching :focus.
+    if (${emulateFocus}) {
+        win.webContents.debugger.attach('1.3');
+        await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    }
     await win.webContents.executeJavaScript('window.runTest()');
     console.log('RENDERER_PASSED');
     app.exit(0);

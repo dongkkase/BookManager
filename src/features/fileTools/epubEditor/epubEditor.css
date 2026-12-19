@@ -324,21 +324,41 @@
 .ee-menu-heading { padding: 10px 9px 5px; font-size: var(--font-xs); color: var(--text-secondary, #9ca4a6); }
 .ee-style-sample { display: block; width: 100%; }
 .ee-highlight-sample { display: inline-block; width: 30px; text-align: center; border-radius: 3px; }
-.ee-dialog.ee-character-dialog { width: min(600px, calc(100vw - 48px)); }
-.ee-quote-quick { padding: 10px; border: 1px solid var(--border-color, var(--ui-edge)); border-radius: 6px; }
+.ee-dialog.ee-character-dialog { width: min(700px, calc(100vw - 32px)); }
+.ee-character-dialog .ee-dialog-body { display: flex; flex-direction: column; gap: 14px; }
+.ee-character-dialog .ee-dialog-body > :not(.ee-character-grid) { flex: none; margin: 0; }
+.ee-quote-quick { padding: 12px; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 10px; }
 .ee-quote-quick > strong { font-size: var(--font-sm); }
-.ee-quote-quick > p { margin: 8px 0 0; }
-.ee-quote-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-.ee-quote-buttons .ee-button { flex-direction: column; gap: 2px; min-width: 0; padding: 6px 3px; white-space: normal; }
-.ee-quote-buttons .ee-button:nth-last-child(-n+2) { grid-column: span 2; flex-direction: row; gap: 8px; }
+.ee-quote-quick summary { width: fit-content; margin-top: 10px; cursor: pointer; color: var(--ui-muted); font-size: var(--font-sm); }
+.ee-quote-quick details > p.ee-muted { margin: 8px 0 0; }
+.ee-quote-buttons { display: grid; grid-template-columns: repeat(4, 42px) repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.ee-quote-buttons .ee-button { gap: 6px; min-width: 0; padding: 6px 3px; white-space: normal; background: var(--ui-card); }
+@media (max-width: 630px) {
+    .ee-quote-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .ee-quote-buttons .ee-button:nth-last-child(-n+2) { grid-column: span 2; }
+}
 .ee-quote-buttons kbd { font: 10px/1.4 sans-serif; overflow-wrap: anywhere; }
 .ee-quote-symbol, .ee-quote-icon { font-family: 'Apple Symbols', 'Segoe UI Symbol', serif; font-size: var(--font-3xl); line-height: 1; }
 .ee-quote-context-menu .ee-format-option { justify-content: flex-start; gap: 10px; }
 .ee-quote-context-menu .ee-quote-symbol { flex: 0 0 36px; }
-.ee-character-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.ee-character-filters input { flex: 1; }
-.ee-character-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 5px; max-height: min(310px, 40vh); overflow: auto; padding: 4px; }
-.ee-character-grid button { display: grid; place-items: center; min-height: 40px; padding: 3px; color: inherit; background: var(--bg-tertiary, #303735); border: 1px solid var(--border-color, var(--ui-edge)); border-radius: 5px; font-family: 'Apple Symbols', 'Segoe UI Symbol', serif; font-size: var(--font-3xl); }
+.ee-character-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 26%); gap: 12px; }
+.ee-character-search { display: flex; align-items: center; position: relative; color: var(--ui-muted); }
+.ee-character-search .ui-icon { position: absolute; left: 12px; pointer-events: none; }
+.ee-character-grid {
+    flex: 1 1 auto;
+    height: min(362px, 45vh);
+    min-height: 86px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+    grid-auto-rows: 40px;
+    align-content: start;
+    gap: 6px;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    padding-right: 4px;
+}
+.ee-character-grid [role="status"] { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--ui-muted); }
+.ee-character-grid button { display: grid; place-items: center; padding: 0; color: inherit; background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 7px; font-family: 'Apple Symbols', 'Segoe UI Symbol', serif; font-size: min(26px, var(--font-3xl)); line-height: 1; }
 .ee-character-grid.is-emoji button { font-family: 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif; }
 .ee-character-grid button:hover { border-color: var(--ee-accent); background: var(--ee-accent-soft); }
 .ee-character-grid button.is-invisible-character { font-family: sans-serif; font-size: var(--font-md); }
@@ -471,7 +491,8 @@
 .ee-management-dialog .ee-preset-layout { flex: 1; min-height: 0; }
 .ee-management-dialog .ee-preset-sidebar, .ee-management-dialog .ee-preset-detail { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ee-management-dialog .ee-preset-detail { padding-right: 6px; }
-.ee-management-dialog:not(.ee-paragraph-formats-dialog) .ee-preset-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.ee-management-dialog .ee-preset-sidebar > .ee-button { flex-shrink: 0; white-space: normal; overflow-wrap: anywhere; }
+.ee-management-dialog:not(.ee-paragraph-formats-dialog) .ee-preset-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto minmax(160px, 1fr); }
 .ee-management-dialog:not(.ee-paragraph-formats-dialog) .ee-preset-detail > :not(.ee-field) { grid-column: 1 / -1; }
 .ee-management-dialog .ee-preset-detail .ee-code-editor { min-height: 0; height: auto; }
 .ee-content-template-dialog .ee-template-body { display: flex; flex-direction: column; min-height: 0; }

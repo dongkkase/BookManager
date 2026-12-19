@@ -24,6 +24,7 @@ function placeMenu(menu, select) {
     menu.style.left = Math.max(margin, Math.min(rect.left, window.innerWidth - menu.offsetWidth - margin)) + 'px';
     menu.style.top = (up ? rect.top - gap - menu.offsetHeight : rect.bottom + gap) + 'px';
     menu.style.transformOrigin = up ? 'bottom left' : 'top left';
+    return rect;
 }
 
 function SelectOptions({ select, close, menuKey }) {
@@ -44,14 +45,17 @@ function SelectOptions({ select, close, menuKey }) {
 
     useLayoutEffect(() => {
         const popup = menu.current;
-        placeMenu(popup, select);
+        const anchor = placeMenu(popup, select);
         select.setAttribute('aria-expanded', 'true');
         select.setAttribute('aria-controls', id);
         const outside = event => {
             if (!popup.contains(event.target) && event.target !== select) close();
         };
         const scroll = event => {
-            if (event.target.contains?.(select)) close();
+            if (!event.target.contains?.(select)) return;
+            // 포커스 보정으로 이미 이동한 뒤 메뉴를 열면 이전 스크롤 이벤트가 뒤늦게 도착한다.
+            const current = select.getBoundingClientRect();
+            if (current.top !== anchor.top || current.left !== anchor.left) close();
         };
         const changes = new MutationObserver(close);
         changes.observe(select, { childList: true, subtree: true, attributeFilter: ['hidden', 'disabled', 'label', 'value'] });

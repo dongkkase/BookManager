@@ -15,6 +15,21 @@ function tabStops(dialog) {
         .sort((a, b) => (a.tabIndex > 0 ? a.tabIndex : Infinity) - (b.tabIndex > 0 ? b.tabIndex : Infinity));
 }
 
+function revealField({ target }) {
+    // 브라우저는 스크롤 경계에 일부만 보이는 입력란을 그대로 두기도 한다.
+    if (target.matches('.ee-studio :is(input, select, textarea)')) {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+}
+
+export function focusDialogFieldAfterRender(field) {
+    const previous = document.activeElement;
+    requestAnimationFrame(() => {
+        // 비동기 목록을 여는 사이 사용자가 선택한 다른 필드로부터 포커스를 빼앗지 않는다.
+        if (document.activeElement === previous || document.activeElement === document.body) field.current?.focus();
+    });
+}
+
 export default function EditorDialog({ title, onClose, children, footer, className = '', onKeyDown, onSubmit, onDragEnter, onDragOver, onDragLeave, onDrop }) {
     const titleId = useId();
     const ref = useRef(null);
@@ -66,7 +81,7 @@ export default function EditorDialog({ title, onClose, children, footer, classNa
     const Content = onSubmit ? 'form' : 'div';
     return <dialog className={`ee-dialog ${className}`} ref={ref} aria-labelledby={titleId} aria-modal="true" onKeyDown={handleKeyDown} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <header><h2 id={titleId}>{title}</h2><button ref={closeButton} type="button" className="ee-dialog-close" aria-label={l('close')} aria-keyshortcuts="Escape" title={`${l('close')} (Esc)`} onClick={onClose}><span aria-hidden="true">×</span></button></header>
-        <Content className="ee-dialog-content" onSubmit={onSubmit}>
+        <Content className="ee-dialog-content" onSubmit={onSubmit} onFocus={revealField}>
             <div className="ee-dialog-body">{children}</div>
             {footer && <footer className="ee-dialog-footer">{footer}</footer>}
         </Content>

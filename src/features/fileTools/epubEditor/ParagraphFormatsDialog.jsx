@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import EditorDialog from './EditorDialog';
+import EditorDialog, { focusDialogFieldAfterRender } from './EditorDialog';
 import EditorIcon from './EditorIcon';
 import { editorText as l } from './labels';
 import { matchesShortcut, shortcuts, shortcutLabel } from './shortcuts';
@@ -31,7 +31,7 @@ export default function ParagraphFormatsDialog({ editor, seed, selectedId, reque
         const next = { ...DEFAULT_PARAGRAPH_FORMAT, ...value };
         setDraft(next); setBaseline(signature(next)); setNotice(''); setConfirm(null);
         if (!conflict) setError('');
-        if (!next.id) requestAnimationFrame(() => nameInput.current?.focus());
+        if (!next.id) focusDialogFieldAfterRender(nameInput);
     };
     const publish = value => { setLibrary(value); onLibrary(value.formats); };
     const guard = action => {
@@ -86,7 +86,7 @@ export default function ParagraphFormatsDialog({ editor, seed, selectedId, reque
         const next = { ...draft, name };
         delete next.id;
         setDraft(next); setBaseline(signature(DEFAULT_PARAGRAPH_FORMAT)); setNotice('');
-        requestAnimationFrame(() => nameInput.current?.focus());
+        focusDialogFieldAfterRender(nameInput);
     };
     const patch = (key, value) => { setDraft(current => ({ ...current, [key]: value })); setNotice(''); };
     const numberField = (key, label, min, max, step) => <label className="ee-field" key={key}><span>{l(label)}</span><input type="number" min={min} max={max} step={step} placeholder={l('formatInherit')} value={draft[key] ?? ''} onChange={event => patch(key, event.target.value === '' ? null : Number(event.target.value))} /></label>;

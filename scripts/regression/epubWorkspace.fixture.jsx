@@ -4,11 +4,95 @@ import { createProject, paragraph, textContent } from '../../electron/epubEditor
 import { applyProjectChanges } from '../../electron/epubEditor/projectChanges';
 import Tool from '../../src/features/fileTools/epubEditor/EpubEditorTool';
 import ProjectChecks from '../../src/features/fileTools/epubEditor/ProjectChecks';
+import { SelectMenuLayer } from '../../src/components/SelectMenuLayer';
 import { check, click, find, fill, press, until, wait } from './rendererActions';
 import '../../src/styles/global.css';
 import '../../src/styles/AppAppearance.css';
 
+function checkFieldSpace(field, container) {
+    const box = field.getBoundingClientRect();
+    const parent = container.getBoundingClientRect();
+    const left = parent.left + container.clientLeft;
+    const top = parent.top + container.clientTop;
+    check(box.width && box.left >= left + 4 && box.right <= left + container.clientWidth - 4
+        && box.top >= top + 4 && box.bottom <= top + container.clientHeight - 4,
+        'clipped dialog focus ring in ' + container.className);
+}
+
+async function checkDialogs(editor) {
+    const keys = { metaKey: true, altKey: true, shiftKey: true };
+    editor.focus();
+    press(editor, '7', { ...keys, code: 'Digit7' });
+    const dialog = await until(() => find('dialog.ee-character-dialog[open]'), 'open special characters');
+    const search = find('.ee-character-filters input');
+    const category = find('.ee-character-filters select');
+    check(document.activeElement === search && getComputedStyle(dialog).borderRadius === '16px', 'character dialog and initial focus');
+    check(getComputedStyle(search).outlineWidth === '2px', 'character search focus indicator');
+    checkFieldSpace(search, find('.ee-dialog-body'));
+    checkFieldSpace(category, find('.ee-dialog-body'));
+    const height = dialog.offsetHeight;
+    await fill('.ee-character-filters input', 'no_such_character_783');
+    check(find('.ee-character-grid [role="status"]') && dialog.offsetHeight === height, 'stable empty character list');
+    category.focus();
+    press(category, 'F4');
+    await until(() => find('dialog .select-popup:popover-open'), 'dropdown in modal');
+    press(category, 'Escape');
+    await until(() => !find('.select-popup:popover-open'), 'close dropdown');
+    check(dialog.open && document.activeElement === category, 'dropdown Escape preserves field focus');
+    await click('.ee-dialog-close');
+    check(document.activeElement === editor, 'return to editor after dialog');
+
+    press(editor, 'k', { code: 'KeyK', metaKey: true });
+    const link = await until(() => find('.ee-context-toolbar .ee-link-form input:focus'), 'open link form');
+    const toolbar = link.closest('.ee-context-toolbar');
+    const targets = toolbar.querySelector('select');
+    checkFieldSpace(link, toolbar);
+    checkFieldSpace(targets, toolbar);
+    targets.focus();
+    press(targets, 'F4');
+    const chapter = await until(() => find('.select-popup:popover-open [role="option"]:nth-child(2)'), 'link target');
+    chapter.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await wait();
+    chapter.click();
+    await until(() => targets.isConnected && targets.value.startsWith('epub:'), 'choose internal link without closing toolbar');
+    press(targets, 'Escape');
+    await until(() => !find('.ee-link-form') && document.activeElement === editor, 'close link form');
+
+    press(editor, 'G', { ...keys, code: 'KeyG' });
+    const type = await until(() => find('.ee-format-fields select:enabled'), 'load paragraph formats');
+    const detail = find('.ee-preset-detail');
+    checkFieldSpace(find('.ee-preset-sidebar input'), find('.ee-preset-sidebar'));
+    checkFieldSpace(type, detail);
+    detail.scrollTop += type.getBoundingClientRect().top - detail.getBoundingClientRect().top + 5;
+    type.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await wait(100);
+    checkFieldSpace(type, detail);
+    check(find('dialog .select-popup:popover-open'), 'focus scroll closed the new dropdown');
+    check(getComputedStyle(type).outlineWidth === '2px' && document.activeElement === type, 'open dropdown focus indicator');
+    detail.scrollTop += 20;
+    await until(() => !find('.select-popup:popover-open'), 'scrolling the open dropdown away should dismiss it');
+    await click('.ee-dialog-close');
+
+    if (find('.ee-sidebar').hidden) await click('[data-panel-toggle="structure"]');
+    const remove = '.ee-chapter-list + .ee-chapter-actions button:last-child';
+    const count = () => find('.ee-chapter-list').childElementCount;
+    find(remove).focus();
+    await click(remove);
+    check(document.activeElement === find('.ee-dialog-footer button[type="button"]'), 'chapter delete defaults to cancel');
+    find('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true }));
+    await until(() => !find('dialog[open]'), 'cancel chapter delete');
+    check(count() === 3 && document.activeElement === find(remove), 'cancel leaves chapters and focus intact');
+    await click(remove);
+    await click('.ee-dialog-footer button[type="submit"]');
+    await until(() => count() === 2 && editor.textContent === '원고 2', 'remove chapter');
+    await click('.ee-chapter-actions + .ee-chapter-actions button:first-child');
+    await until(() => count() === 3, 'undo chapter removal');
+    await click('.ee-chapter-list .ee-chapter:first-child');
+    await until(() => editor.textContent === '원고 1 최신 수정', 'removed chapter content restored');
+}
+
 window.runTest = async () => {
+    document.documentElement.style.setProperty('--ui-accent', '#175ac5');
     const root = createRoot(find('#root'));
     const actions = [];
     let project = createProject('essay', 'ko');
@@ -26,7 +110,7 @@ window.runTest = async () => {
             return { ok: true, revision: data.project?.revision ?? project.revision, formats: [] };
         },
     };
-    root.render(<Tool />);
+    root.render(<><Tool /><SelectMenuLayer /></>);
     await click('.ee-continue .ee-button');
     const body = '.ee-paper .tiptap';
     const editor = await until(() => find(body), 'load editor');
@@ -119,6 +203,7 @@ window.runTest = async () => {
     await until(() => find('.ee-search-status')?.textContent.includes('3'), 'book scope');
     press(document.activeElement, 'Escape');
     await until(() => !find('.ee-search'), 'close search');
+    await checkDialogs(editor);
     await click('[data-panel="styles"]');
     check(find('.ee-inspector .ee-style-presets'), 'open styles');
     await click('[data-panel="assets"]');

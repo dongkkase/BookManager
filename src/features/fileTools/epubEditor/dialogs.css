@@ -1,0 +1,224 @@
+/* 표지 편집기에서 재사용하는 이미지 편집창은 해당 화면의 스타일을 유지한다. */
+.epub-editor-tool:not(.cover-editor-image-edit-host) .ee-dialog {
+    --dialog-padding: 22px;
+    --dialog-field-height: 38px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    padding: 0;
+    color: var(--ui-ink);
+    background: var(--ui-card);
+    border: 1px solid var(--ui-line);
+    border-radius: 16px;
+    box-shadow: 0 16px 60px #08152c26, 0 3px 12px #08152c12;
+    font: inherit;
+
+    &::backdrop {
+        background: var(--ui-scrim);
+        backdrop-filter: blur(3px);
+    }
+
+    & > header {
+        margin: 0;
+        padding: 16px var(--dialog-padding);
+        border-bottom: 1px solid var(--ui-line);
+    }
+
+    & > header h2 {
+        font-size: var(--font-xl);
+        font-weight: 680;
+        line-height: 1.4;
+    }
+
+    & .ee-dialog-close {
+        flex: 0 0 32px;
+        width: 32px;
+        height: 32px;
+        border-radius: 7px;
+        font-size: var(--font-2xl);
+        color: var(--ui-muted);
+    }
+
+    & .ee-dialog-close:hover {
+        color: var(--ui-ink);
+        background: var(--ui-hover);
+    }
+
+    & .ee-dialog-content,
+    & .ee-dialog-body {
+        flex: 1 1 auto;
+    }
+
+    & .ee-dialog-body {
+        padding: var(--dialog-padding);
+    }
+
+    & .ee-dialog-body > :first-child { margin-top: 0; }
+    & .ee-dialog-body > :last-child { margin-bottom: 0; }
+
+    & .ee-dialog-footer {
+        margin: 0;
+        padding: 14px var(--dialog-padding);
+        border-top: 1px solid var(--ui-line);
+        max-height: 48dvh;
+        overflow: auto;
+        flex-wrap: wrap;
+    }
+
+    & .ee-dialog-footer .ee-button {
+        min-height: 36px;
+        padding: 6px 13px;
+        border-radius: 9px;
+        font-size: var(--font-base);
+        line-height: 1.4;
+        white-space: normal;
+    }
+
+    & .ee-button.ee-danger:not(:disabled) {
+        color: var(--ui-danger);
+        border-color: color-mix(in srgb, var(--ui-danger) 30%, var(--ui-card));
+    }
+
+    & .ee-button.ee-danger:hover:not(:disabled) {
+        background: var(--ui-danger-soft);
+    }
+
+    & .ee-field > span {
+        color: var(--ui-muted);
+        font-size: var(--font-sm);
+        font-weight: 550;
+    }
+
+    & .ee-code-editor .cm-editor.cm-focused { outline: none; }
+
+    @media (max-width: 700px), (max-height: 650px) {
+        --dialog-padding: 14px;
+        --dialog-field-height: 34px;
+
+        & > header, & .ee-dialog-footer { padding-block: 10px; }
+    }
+}
+
+.epub-editor-tool .ee-context-toolbar {
+    --dialog-field-height: 34px;
+    padding: 7px;
+    background: var(--ui-card);
+    color: var(--ui-ink);
+    border-color: var(--ui-line);
+    box-shadow: var(--ui-floating);
+}
+
+.epub-editor-tool:not(.cover-editor-image-edit-host) :is(.ee-dialog, .ee-context-toolbar) {
+    --dialog-focus-space: 7px;
+
+    & :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), select, textarea) {
+        min-width: 0;
+        min-height: var(--dialog-field-height);
+        padding: 0 11px;
+        font-size: var(--font-base);
+        color: var(--ui-ink);
+        background-color: var(--ui-card);
+        border: 1px solid var(--ui-edge);
+        border-radius: 7px;
+        transition-property: color, background-color, border-color;
+    }
+
+    & textarea {
+        padding-block: 9px;
+        line-height: 1.55;
+    }
+
+    & select:not([multiple]) {
+        appearance: none;
+        padding-right: 32px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2375899a' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background-position: right 10px center;
+        background-repeat: no-repeat;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
+    & :is(input, textarea, select) {
+        scroll-margin-block: var(--dialog-focus-space);
+    }
+
+    & :is(input, textarea, select):disabled {
+        background-color: var(--ui-soft);
+        color: var(--ui-disabled);
+        cursor: default;
+    }
+
+    & :is(input, textarea, select)[aria-invalid="true"] {
+        border-color: var(--ui-danger);
+    }
+
+    & :is(input, textarea, select):focus,
+    & .ee-code-editor:focus-within {
+        outline: 2px solid var(--ui-focus);
+        outline-offset: 2px;
+    }
+}
+
+.epub-editor-tool:not(.cover-editor-image-edit-host) .ee-dialog {
+    & .ee-character-search input {
+        width: 100%;
+        padding-left: 36px;
+    }
+
+    /* 내부 스크롤 영역에도 포커스 선과 간격을 합친 너비 이상을 확보한다. */
+    & :is(.ee-dialog-body, .ee-dialog-footer, .ee-preset-detail, .ee-preset-sidebar, .ee-image-edit-options,
+        .ee-tts-dictionary-list, .ee-character-grid, .ee-shortcut-list, .ee-preset-list) {
+        scroll-padding: var(--dialog-focus-space);
+        scrollbar-width: thin;
+        overscroll-behavior: contain;
+    }
+
+    & :is(.ee-preset-detail, .ee-preset-sidebar, .ee-image-edit-options, .ee-tts-dictionary-list) {
+        padding-left: var(--dialog-focus-space);
+        margin-left: calc(-1 * var(--dialog-focus-space));
+        padding-block: var(--dialog-focus-space);
+    }
+
+    & :is(.ee-preset-detail, .ee-tts-dictionary-list) {
+        padding-right: var(--dialog-focus-space);
+    }
+
+    & :is(.ee-shortcut-item, .ee-preset-list button, .ee-character-grid button):focus-visible {
+        outline-offset: -2px;
+    }
+
+    & .ee-shortcut-item kbd {
+        padding: 3px 7px;
+        font: inherit;
+        font-size: var(--font-xs);
+        color: var(--ui-ink);
+        background: var(--ui-soft);
+        border: 1px solid var(--ui-line);
+        border-bottom-width: 2px;
+        border-radius: 5px;
+    }
+
+    &:has(.ee-table-grid) { width: min(460px, calc(100vw - 32px)); }
+    & .ee-table-grid { margin-inline: auto; }
+    & .ee-dialog-footer:has(> .ee-number-pair) {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    & .ee-dialog-footer > .ee-number-pair { width: 100%; margin: 0; }
+    & .ee-number-pair label { white-space: nowrap; }
+    & .ee-image-border-sample img { display: block; }
+    & .ee-image-crop-presets { grid-template-columns: repeat(auto-fit, minmax(4em, 1fr)); }
+    & .ee-image-edit-tabs { border-bottom-color: var(--ui-line); }
+    & .ee-image-edit-tabs button { color: var(--ui-muted); }
+    & .ee-image-edit-tabs button:hover:not(:disabled) {
+        background: var(--ui-hover);
+        color: var(--ui-ink);
+    }
+
+    & .ee-image-edit-tabs button[aria-selected="true"] {
+        color: var(--ui-accent);
+        border-bottom-color: var(--ui-accent);
+    }
+
+    & .ee-image-edit-tabs button:focus-visible { outline-color: var(--ui-focus); }
+}

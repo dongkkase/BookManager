@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { UiIcon } from '../../../components/UiIcon';
 import EditorDialog from './EditorDialog';
 import { editorText as l } from './labels';
 import { SPECIAL_CHARACTERS, EMOJI_CHARACTERS, ALL_EMOJI_CHARACTERS, SKIN_TONES, characterValue, characterDisplay, filterCharacters } from './characters';
@@ -62,20 +63,30 @@ export default function CharacterDialog({ editor, emoji = false, onClose }) {
                 {QUOTE_CHARACTERS.map(quote => <button type="button" key={quote.command} className="ee-button" title={characterTitle(catalogIndex.get(quote.value))} aria-label={l(quote.command)} disabled={!canInsertQuotes(editor)} onClick={() => insert(catalogIndex.get(quote.value))}><span className="ee-quote-symbol" aria-hidden="true">{quote.value}</span></button>)}
                 {QUOTE_PAIRS.map(pair => <button type="button" key={pair.command} className="ee-button" title={l(pair.command)} aria-label={l(pair.command)} disabled={!canInsertQuotes(editor)} onClick={() => wrap(pair)}><span className="ee-quote-symbol" aria-hidden="true">{pair.display}</span><span>{l(pair.command)}</span></button>)}
             </div>
-            <p className="ee-muted">{l('wrapQuotesHint')}</p>
-            <p className="ee-muted">{l('quoteShortcutsHint').replace('{single}', shortcutLabel('singleQuotes')).replace('{double}', shortcutLabel('doubleQuotes'))}</p>
+            <details>
+                <summary>{l('quoteHelp')}</summary>
+                <p className="ee-muted">{l('wrapQuotesHint')}</p>
+                <p className="ee-muted">{l('quoteShortcutsHint').replace('{single}', shortcutLabel('singleQuotes')).replace('{double}', shortcutLabel('doubleQuotes'))}</p>
+            </details>
         </section>}
         {emoji && <p className="ee-muted">{l('emojiCatalogHint').replace('{base}', EMOJI_CHARACTERS.length.toLocaleString()).replace('{total}', ALL_EMOJI_CHARACTERS.length.toLocaleString())}</p>}
         {!emoji && <p className="ee-muted">{l('imeCharactersHint')}</p>}
-        <div className="ee-character-filters"><input aria-label={l('characterSearch')} placeholder={l(emoji ? 'characterSearch' : 'imeCharacterSearch')} value={query} onChange={event => setQuery(event.target.value)} /><select aria-label={l('characterCategory')} value={category} onChange={event => setCategory(event.target.value)}>
-            {['all', 'recent'].map(value => <option key={value} value={value}>{l(`chars_${value}`)}</option>)}
-            {!emoji && <optgroup label={l('imeCharacters')}>{IME_SYMBOL_GROUPS.map(group => <option key={group.key} value={`ime:${group.key}`}>{group.key} · {l(group.key === 'ㄷ' ? 'imeMath' : `chars_${group.category}`)}</option>)}</optgroup>}
-            <optgroup label={l('characterCategory')}>{[...new Set(catalog.flatMap(entry => entry.categories || [entry.category]))].map(value => <option key={value} value={value}>{l(`chars_${value}`)}</option>)}</optgroup>
-        </select></div>
+        <div className="ee-character-filters">
+            <div className="ee-character-search">
+                <UiIcon name="Search" size={15} />
+                <input type="search" aria-label={l('characterSearch')} placeholder={l(emoji ? 'characterSearch' : 'imeCharacterSearch')}
+                    value={query} onChange={event => setQuery(event.target.value)} />
+            </div>
+            <select aria-label={l('characterCategory')} value={category} onChange={event => setCategory(event.target.value)}>
+                {['all', 'recent'].map(value => <option key={value} value={value}>{l(`chars_${value}`)}</option>)}
+                {!emoji && <optgroup label={l('imeCharacters')}>{IME_SYMBOL_GROUPS.map(group => <option key={group.key} value={`ime:${group.key}`}>{group.key} · {l(group.key === 'ㄷ' ? 'imeMath' : `chars_${group.category}`)}</option>)}</optgroup>}
+                <optgroup label={l('characterCategory')}>{[...new Set(catalog.flatMap(entry => entry.categories || [entry.category]))].map(value => <option key={value} value={value}>{l(`chars_${value}`)}</option>)}</optgroup>
+            </select>
+        </div>
         {emoji && <label className="ee-field"><span>{l('skinTone')}</span><select value={tone} onChange={event => setTone(event.target.value)}>{SKIN_TONES.map((value, index) => <option key={index} value={value}>{l(`skinTone${index}`)}</option>)}<option value="all">{l('skinToneAll')}</option></select></label>}
         <div ref={gridRef} className={`ee-character-grid${emoji ? ' is-emoji' : ''}`} role="group" aria-label={l(emoji ? 'emoji' : 'specialCharacters')} onKeyDown={navigate}>
+            {!values.length && <p role="status"><UiIcon name="SearchX" size={18} />{l('noMatches')}</p>}
             {values.map(entry => <button type="button" key={entry.value} className={['\u3000', '\u00ad'].includes(entry.value) ? 'is-invisible-character' : undefined} title={emoji ? entry.name : characterTitle(entry)} aria-label={`${characterDisplay(entry, tone)} · ${entry.name}`} onClick={() => insert(entry)}>{characterDisplay(entry, tone)}</button>)}
         </div>
-        {!values.length && <p className="ee-muted">{l('noMatches')}</p>}
     </EditorDialog>;
 }

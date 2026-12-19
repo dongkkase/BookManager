@@ -100,12 +100,12 @@ export function ShortcutHelp({ actions, onClose }) {
     const [query, setQuery] = useState('');
     return <EditorDialog title={l('shortcuts')} onClose={onClose}>
         <p className="ee-muted">{l('shortcutHint')}</p>
+        <input className="ee-command-search" type="search" aria-label={l('findCommand')} placeholder={l('findCommand')} value={query} onChange={event => setQuery(event.target.value)} />
+        <div className="ee-shortcut-list">{Object.keys(actions).filter(key => key !== 'shortcuts' && l(key).toLowerCase().includes(query.toLowerCase())).map(command => <button className="ee-shortcut-item" key={command} onClick={() => { onClose(); requestAnimationFrame(() => actions[command]()); }}><span className="ee-shortcut-name"><EditorIcon command={command} />{l(command)}</span><kbd>{shortcutLabel(command)}</kbd></button>)}</div>
         <details className="ee-tab-help" open>
             <summary>{l('tabHelp')}</summary>
             <ul>{['tabBodyHint', 'tabListHint', 'tabTableHint', 'tabCodeHint', 'tabSourceHint'].map(key => <li key={key}>{l(key)}</li>)}</ul>
         </details>
-        <input className="ee-command-search" aria-label={l('findCommand')} placeholder={l('findCommand')} value={query} onChange={event => setQuery(event.target.value)} />
-        <div className="ee-shortcut-list">{Object.keys(actions).filter(key => key !== 'shortcuts' && l(key).toLowerCase().includes(query.toLowerCase())).map(command => <button className="ee-shortcut-item" key={command} onClick={() => { onClose(); requestAnimationFrame(() => actions[command]()); }}><span className="ee-shortcut-name"><EditorIcon command={command} />{l(command)}</span><kbd>{shortcutLabel(command)}</kbd></button>)}</div>
         <p className="ee-muted">{l('keyboardNavigation')}</p>
         <p className="ee-muted">{l('zoomHint')}</p>
         <p className="ee-muted">{l('autoformatHint')}</p>

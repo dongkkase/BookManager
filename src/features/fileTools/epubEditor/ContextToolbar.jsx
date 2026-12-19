@@ -67,6 +67,9 @@ export default function ContextToolbar({ editor, stageRef, enabled, actions, def
         const pointerDown = event => {
             if (editor.view.dom.contains(event.target)) { dismissed.current = null; selecting.current = true; setContext(null); }
             else if (!shell.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
+                // 장 선택 메뉴는 툴바 밖에 렌더링되지만 링크 입력창의 일부다.
+                const menuId = linkOpen && shell.current?.querySelector('.ee-link-form select')?.getAttribute('aria-controls');
+                if (menuId && document.getElementById(menuId)?.contains(event.target)) return;
                 dismissed.current = editor.state.selection;
                 setContext(null);
                 setPanel(null);
