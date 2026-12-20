@@ -96,6 +96,7 @@ impl Manuscript {
         self.show(selection,false,w,cx);
         w.notify_text_input_changed(&self.focus);
     }
+    pub fn read_only(&mut self,locked:bool) {self.locked=locked;}
     pub fn drop_at(&self,point:Point<Pixels>)->Option<usize> {
         self.layout.bounds.contains(&point).then(||self.doc.clip(self.layout.hit(point)))
     }

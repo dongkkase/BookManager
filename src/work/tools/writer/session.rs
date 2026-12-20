@@ -82,7 +82,7 @@ impl Session {
         Ok(())
     }
 
-    fn paste(&mut self,r:Range<usize>,copy:&crate::writer::selection::Fragment)->Result<()> {
+    pub(super) fn paste(&mut self,r:Range<usize>,copy:&crate::writer::selection::Fragment)->Result<()> {
         ensure!(!self.composing && !self.reload,"글자 입력을 마친 뒤 붙여넣으세요.");
         let fragment=copy.prepare(&self.work.book,&self.current().id)?;
         let mut root=self.current().content.clone();

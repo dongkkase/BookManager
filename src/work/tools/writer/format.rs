@@ -78,7 +78,7 @@ impl Session {
         self.edited(root,r)
     }
 
-    fn format(&mut self,range:Range<usize>,style:Style)->Result<()> {
+    pub(super) fn format(&mut self,range:Range<usize>,style:Style)->Result<()> {
         match style {
             Style::Mark(kind)=>{
                 let on=self.on(style,range.start);

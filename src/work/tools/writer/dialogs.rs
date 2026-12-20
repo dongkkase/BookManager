@@ -40,6 +40,10 @@ impl Desk {
     }
 
     pub(super) fn close_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {
+            self.preset_request(presets::Action::Close,w,cx);
+            return;
+        }
         self.dismiss_tool_menu(w,cx);
         let t=self.studio_mut();
         t.target=None;
@@ -73,6 +77,7 @@ impl Desk {
 
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
+            Dialog::Presets(_)=>self.apply_preset(w,cx),
             Dialog::Typography(tab)=>self.apply_typeface(tab,w,cx),
             Dialog::Table(false)=>self.add_table(None,w,cx),
             Dialog::Table(true)=>self.edit_table(table::Operation::Style,w,cx),
@@ -99,6 +104,7 @@ impl Desk {
         match self.studio().dialog {
             Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
             Dialog::Blank=>("빈 줄 삭제",502.,true,281.),
+            Dialog::Presets(page)=>(if page==presets::Page::Formats {"문단 형식 관리"} else {"본문 템플릿"},1030f32.min(self.width-36.),true,725.),
             Dialog::Typography(_)=>("본문 서식",576.,true,480.),
             Dialog::Table(false)=>("표 삽입",513.,true,357.),
             Dialog::Table(true)=>("표와 셀 편집",543.,true,503.),
@@ -141,6 +147,7 @@ impl Desk {
         let mut confirm="확인";
         let mut cancel=true;
         match t.dialog {
+            Dialog::Presets(_)=>return self.preset_panel(cx),
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
             Dialog::Table(edit)=>return self.table_dialog(edit,cx),
             Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(cx),
@@ -212,6 +219,7 @@ impl Desk {
                 for (name,keys) in [("프로젝트 열기","Mod + O"),("TXT 불러오기","Mod + Alt + O"),("장 나누기 / 합치기","Mod + Enter / Mod + Alt + Shift + M"),("저장 / 다른 이름으로","Mod + S / Mod + Shift + S"),
                     ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
                     ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),("본문 찾기 / 바꾸기","Mod + F / Mod + H"),("이전 / 다음 결과","Shift + Enter / Enter"),
+                    ("문단 형식 관리 / 템플릿","Mod + Alt + Shift + G / L"),
                     ("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
                     form=form.child(row().w_full().child(label(name,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",cmd),c)));
                 }

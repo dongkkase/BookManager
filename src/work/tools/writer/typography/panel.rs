@@ -38,6 +38,7 @@ impl Desk {
                     headings.push((Style::Heading(i as u8),title));
                 }
                 form=form.child(sub("본문과 제목")).child(options(&headings,"type-head"))
+                    .child(self.paragraph_choices(cx))
                     .child(options(&[(Style::Paragraph(Block::List(false)),"글머리 목록"),
                         (Style::Paragraph(Block::List(true)),"번호 목록"),(Style::Paragraph(Block::Quote),"인용"),
                         (Style::Paragraph(Block::Code),"코드 블록")],"type-list"))

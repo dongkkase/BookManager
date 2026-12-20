@@ -133,6 +133,7 @@ impl Group {
             let mut y=px(0.);
             loop {
                 let mut part=Part::new(editor,at,inner,w);
+                y+=part.top;
                 part.top=y;
                 part.dx+=xs[r.col]+pad;
                 part.clip=Some((xs[r.col],xs[r.col+r.w]));
@@ -184,7 +185,7 @@ impl Band {
         if let Some(page)=&editor.page && let Some(group)=Group::new(page,at,width)
             && let Some(band)=group.layout(page,editor,width,w) {return band;}
         let p=Part::new(editor,at,width,w);
-        Self{start:p.start,next:p.next,top:px(0.),height:p.height,parts:vec![p],frames:vec![]}
+        Self{start:p.start,next:p.next,top:px(0.),height:p.top+p.height,parts:vec![p],frames:vec![]}
     }
     pub fn before(&self,text:&Rope)->Option<usize> {self.parts.first()?.before(text)}
     pub fn position(&self,at:usize)->Point<Pixels> {

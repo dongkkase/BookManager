@@ -92,6 +92,14 @@ impl Desk {
     }
 
     pub(super) fn typeface(&mut self,page:Page,w:&mut Window,cx:&mut Context<Self>) {
+        if page==Page::Paragraph && self.studio().presets.formats.is_none() {
+            let store=self.writer_store();
+            self.run_job("문단 형식 불러오기",w,cx,move|_|crate::writer::presets::Library::load(&store),move|s,lib,w,cx|{
+                s.studio_mut().presets.formats=Some(lib);
+                s.typeface(page,w,cx);
+            });
+            return;
+        }
         if matches!(page,Page::Text|Page::Background) && self.studio().typography.palette.is_none() {
             let import=self.lib.local && !self.automated;
             self.run_job("사용자 색상 불러오기",w,cx,move|_|color::Palette::load(import),move|s,p,w,cx|{

@@ -148,6 +148,7 @@ impl Flow {
             match action {
                 Block::Heading(level)=>{
                     paragraph(n);
+                    tidy(n,&["paragraphFormat"]);
                     if level>0 {n.kind="heading".into();n.attrs["level"]=json!(level);}
                 }
                 Block::Code if remove_code=>paragraph(n),

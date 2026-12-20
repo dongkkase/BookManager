@@ -62,7 +62,7 @@ impl Part {
         let fmt=if let Some(page)=&editor.page {
             page.format(start..end,width,run)
         } else {
-            paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),size:style.font_size.to_pixels(w.rem_size()),
+            paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:vec![run],marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
         let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content,&fmt,w));
@@ -76,7 +76,7 @@ impl Part {
         } else if let Some(p)=&rich {(fmt.width,p.height(fmt.step))}
         else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
         let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
-        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
+        Self{start,end,next,number,top:fmt.before,height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
     }
     fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)

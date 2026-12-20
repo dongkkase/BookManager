@@ -40,6 +40,7 @@ pub(super) struct Format {
     pub align:f32,
     pub step:Pixels,
     pub gap:Pixels,
+    pub before:Pixels,
     pub size:Pixels,
     pub runs:Vec<TextRun>,
     pub marker:String,
@@ -271,6 +272,7 @@ impl Page {
         }
         let height=numeric(&preset["lineHeight"],if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
         let step=px((max_size*height).max(max_size+3.).round());
+        let before=if span.start==row.start {px(numeric(&preset["spaceBefore"],0.)*size)} else {px(0.)};
         let gap=if span.end==row.end {px(numeric(&preset["spaceAfter"],numeric(&style["paragraphGap"],0.65))*size)} else {px(0.)};
         let default=if node.kind=="paragraph" {numeric(&style["indent"],0.)} else {0.};
         let amount=numeric(&node.attrs["firstLineIndent"],numeric(&preset["firstLineIndent"],default))*size;
@@ -285,6 +287,6 @@ impl Page {
             "center"=>0.5,"right"=>1.,_ if node.kind=="horizontalRule"=>0.5,_=>0.,
         };
         let object=(!node.textblock()).then(||self.object(node,width));
-        Format{indent,width,align,step,gap,size:px(size),runs,marker,object,first,metrics,justify:position=="justify"}
+        Format{indent,width,align,step,gap,before,size:px(size),runs,marker,object,first,metrics,justify:position=="justify"}
     }
 }

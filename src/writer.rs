@@ -20,6 +20,7 @@ pub(crate) mod blocks;
 pub(crate) mod selection;
 pub(crate) mod table;
 pub(crate) mod elements;
+pub(crate) mod presets;
 mod structure;
 pub(crate) mod history;
 mod validation;

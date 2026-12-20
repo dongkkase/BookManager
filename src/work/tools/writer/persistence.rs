@@ -22,6 +22,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {self.studio_mut().presets.sync(w,cx);}
         if let Some(q)=self.studio_mut().quick.take() && self.menu==Menu::None {self.quick_format(q,w,cx);}
         self.writer_search_tick(w,cx);
         let t=self.studio_mut();

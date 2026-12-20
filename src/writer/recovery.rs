@@ -23,8 +23,8 @@ pub(crate) struct Record {
 
 #[derive(Clone)]
 pub(crate) struct Store {
-    root:PathBuf,
-    legacy:Option<PathBuf>,
+    pub(super) root:PathBuf,
+    pub(super) legacy:Option<PathBuf>,
 }
 
 #[derive(Serialize,Deserialize)]

@@ -38,6 +38,7 @@ impl Desk {
             .child(button(toggle(false,"↶",c),"write-undo",c,cx,|s,w,cx|s.writer_history(false,false,w,cx)))
             .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
             .child(button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
+            .child(button(toggle(false,"템플릿",c),"write-templates",c,cx,|s,w,cx|s.open_presets(presets::Page::Templates,false,w,cx)))
             .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
             .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
         commands=commands.child(rule(c.line,18.).mx(px(3.)));
@@ -62,7 +63,9 @@ impl Desk {
         let mut tools=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(page,label)) in [(typography::Page::Paragraph,"문단 ▾"),(typography::Page::Font,"글꼴 ▾"),
             (typography::Page::Style,"스타일 ▾"),(typography::Page::Text,"글자색"),(typography::Page::Background,"배경색"),(typography::Page::Marker,"하이라이트")].into_iter().enumerate() {
-            tools=tools.child(button(toggle(false,label,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
+            let name=s.flow.row(at).node.attrs["paragraphFormat"]["name"].as_str();
+            let title=if j==0 && let Some(name)=name {format!("{} ▾",name.chars().take(12).collect::<String>())} else {label.into()};
+            tools=tools.child(button(toggle(j==0 && name.is_some(),title,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
         }
         for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
             if matches!(j,4|9|13) {tools=tools.child(rule(c.line,18.).mx(px(2.)));}
