@@ -16,7 +16,7 @@ fn main()->Result<()> {
     let mut text=String::new();
     io::stdin().lock().take(64*1024*1024).read_to_string(&mut text)?;
     let original=normalized(&text);
-    let mut doc=Document::new(leaf::load(path)?,Layout::default())?;
+    let mut doc=Document::new(leaf::load_book(path)?,Layout::default())?;
     let mut display=String::new();
     let mut rendered=String::new();
     let mut images=0;

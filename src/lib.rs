@@ -154,14 +154,63 @@ pub trait Source {
 }
 
 pub fn load(path: &Path) -> Result<Vec<u8>> {
-    load_document(path, false)
+    load_document(path, false, |len| Ok(vec![0; len]))
 }
 
 pub fn load_text(path: &Path) -> Result<Vec<u8>> {
-    load_document(path, true)
+    load_document(path, true, |len| Ok(vec![0; len]))
 }
 
-fn load_document(path: &Path, text: bool) -> Result<Vec<u8>> {
+/// An owned snapshot of a PDF or EPUB. The parser never maps the source file.
+pub enum BookBytes {
+    Owned(Vec<u8>),
+    #[cfg(target_os = "macos")]
+    Pages(memmap2::MmapMut),
+}
+
+impl From<Vec<u8>> for BookBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::Owned(bytes)
+    }
+}
+
+impl AsRef<[u8]> for BookBytes {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            #[cfg(target_os = "macos")]
+            Self::Pages(bytes) => bytes,
+        }
+    }
+}
+
+impl AsMut<[u8]> for BookBytes {
+    fn as_mut(&mut self) -> &mut [u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            #[cfg(target_os = "macos")]
+            Self::Pages(bytes) => bytes,
+        }
+    }
+}
+
+pub fn load_book(path: &Path) -> Result<BookBytes> {
+    load_document(path, false, |len| {
+        // macOS retains freed large malloc blocks. Anonymous pages are released
+        // when the last reader drops its snapshot, including after a parse error.
+        #[cfg(target_os = "macos")]
+        if len >= 1024 * 1024 {
+            return Ok(BookBytes::Pages(memmap2::MmapMut::map_anon(len)?));
+        }
+        Ok(BookBytes::Owned(vec![0; len]))
+    })
+}
+
+fn load_document<T: AsMut<[u8]>>(
+    path: &Path,
+    text: bool,
+    allocate: impl FnOnce(usize) -> Result<T>,
+) -> Result<T> {
     use std::io::Read;
     let file = book_file::open(path).context("파일을 찾을 수 없습니다. 저장소 연결을 확인하세요.")?;
     let info = file.metadata()?;
@@ -169,7 +218,8 @@ fn load_document(path: &Path, text: bool) -> Result<Vec<u8>> {
     ensure!(info.is_file() && info.len() > 0 && info.len() <= 1024*1024*1024, "1 GiB 이하의 비어 있지 않은 문서를 선택하세요.");
     // Keep the source immutable for the parser, even if a remote drive is
     // unplugged or its file is replaced. Disjoint reads share one open handle.
-    let mut data=vec![0u8;info.len() as usize];
+    let mut storage = allocate(info.len() as usize)?;
+    let data = storage.as_mut();
     #[cfg(unix)]
     if data.len()>=24*1024*1024 {
         use std::os::unix::fs::FileExt;
@@ -185,11 +235,11 @@ fn load_document(path: &Path, text: bool) -> Result<Vec<u8>> {
             Ok(())
         })?;
     } else {
-        (&file).read_exact(&mut data)?;
+        (&file).read_exact(data)?;
     }
     #[cfg(not(unix))]
-    (&file).read_exact(&mut data)?;
+    (&file).read_exact(data)?;
     let after=file.metadata()?;
     ensure!(after.len()==info.len() && after.modified().ok()==info.modified().ok(), "파일이 변경됐습니다. 다시 열어 주세요.");
-    Ok(data)
+    Ok(storage)
 }

@@ -35,9 +35,9 @@ fn main() -> Result<()> {
     if std::env::var_os("LEAF_FIXTURE_OUTPUT").is_some() {
         ensure!(matches!(path.file_stem().and_then(|s|s.to_str()), Some("01 Coast"|"02 바다를 걷는 시간")));
     }
-    let data = leaf::load(path)?;
+    let data = leaf::load_book(path)?;
     if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("pdf")) {
-        let pdf = leaf::pdf::Pdf::new(data)?;
+        let pdf = leaf::pdf::Pdf::new(std::sync::Arc::new(data))?;
         pages(&mut leaf::pdf::Document::new(&pdf)?, t)
     } else {
         let mut layout=leaf::epub::Layout::default();

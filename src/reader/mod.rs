@@ -172,8 +172,8 @@ impl Session {
 }
 
 pub(super) enum BookData {
-    Pdf(Vec<u8>),
-    Epub(Vec<u8>),
+    Pdf(leaf::BookBytes),
+    Epub(leaf::BookBytes),
     Text(Vec<u8>),
     Comic(Box<leaf::comic::Document>),
 }
@@ -209,9 +209,9 @@ pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Re
                 BookData::Text(bytes)
             }
         },
-        "epub" => BookData::Epub(leaf::load(&path)?),
+        "epub" => BookData::Epub(leaf::load_book(&path)?),
         "text" => BookData::Text(leaf::load_text(&path)?),
-        _ => BookData::Pdf(leaf::load(&path)?),
+        _ => BookData::Pdf(leaf::load_book(&path)?),
     };
     let lock = storage::annotation_lock()?;
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;

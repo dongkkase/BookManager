@@ -39,7 +39,7 @@ fn main() -> anyhow::Result<()> {
         ensure!(reference["width"].as_f64()==Some(width as f64) && pad>=0.);
         let layout = Layout{width,height,pad_x:pad,pad_y:pad,..Layout::default()};
         let start = Instant::now();
-        let mut doc = match Document::new(leaf::load(&input)?,layout) {
+        let mut doc = match Document::new(leaf::load_book(&input)?,layout) {
             Ok(doc) => doc,
             Err(e) => {
                 println!("Failed {id} {e}");

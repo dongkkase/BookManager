@@ -62,7 +62,7 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
                 }
                 BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(())),
                 BookData::Pdf(bytes) => {
-                    let pdf=pdf::Pdf::new(bytes).context("PDF")?;
+                    let pdf=pdf::Pdf::new(Arc::new(bytes)).context("PDF")?;
                     let source=pdf::Document::new(&pdf)?;
                     run(source,&rx,&events,|_,_|Ok(()))
                 }

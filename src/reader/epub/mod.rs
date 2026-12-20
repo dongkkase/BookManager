@@ -102,12 +102,12 @@ fn rectangle(pix:&mut Pixmap,r:Rect,ink:u32,scale:f32) {
 }
 
 impl Document {
-    pub fn new(bytes:Vec<u8>,layout:Layout)->Result<Self> {
-        Self::with_package(Package::new(bytes)?, layout)
+    pub fn new(bytes: impl Into<crate::BookBytes>, layout: Layout) -> Result<Self> {
+        Self::with_package(Package::new(bytes.into())?, layout)
     }
 
     pub fn first_page(bytes: Vec<u8>, bounds: Size) -> Result<Raster> {
-        let mut doc = Self::with_package(Package::read(bytes, true)?, Layout::default())?;
+        let mut doc = Self::with_package(Package::read(bytes.into(), true)?, Layout::default())?;
         let page = doc.meta.sizes.first().context("EPUB 첫 쪽이 없습니다.")?;
         doc.render(0, page.fit(bounds))
     }

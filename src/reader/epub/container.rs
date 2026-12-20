@@ -8,7 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
 
 pub struct Archive {
-    zip: ZipArchive<Cursor<Vec<u8>>>,
+    zip: ZipArchive<Cursor<crate::BookBytes>>,
     entries: HashMap<String,usize>,
     folded: HashMap<String,Option<String>>,
     remaining: usize,
@@ -54,8 +54,8 @@ fn decode(bytes: &[u8]) -> String {
 }
 
 impl Archive {
-    pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        let mut zip=ZipArchive::new(Cursor::new(bytes))?;
+    pub fn new(bytes: impl Into<crate::BookBytes>) -> Result<Self> {
+        let mut zip=ZipArchive::new(Cursor::new(bytes.into()))?;
         ensure!(zip.len()<=32_768,"EPUB에 파일이 너무 많습니다.");
         let mut entries=HashMap::new();
         let mut folded=HashMap::new();
@@ -186,11 +186,11 @@ pub fn declared_cover<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<String>
 }
 
 impl Package {
-    pub fn new(bytes:Vec<u8>) -> Result<Self> {
+    pub fn new(bytes: crate::BookBytes) -> Result<Self> {
         Self::read(bytes, false)
     }
 
-    pub(super) fn read(bytes: Vec<u8>, preview: bool) -> Result<Self> {
+    pub(super) fn read(bytes: crate::BookBytes, preview: bool) -> Result<Self> {
         let mut archive=Archive::new(bytes)?;
         if preview { archive.remaining = 12 * 1024 * 1024; }
         let container=archive.string("META-INF/container.xml")?;

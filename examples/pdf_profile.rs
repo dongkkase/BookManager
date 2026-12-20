@@ -9,7 +9,7 @@ fn main() -> Result<()> {
     let path = std::env::args_os().nth(1).ok_or_else(||anyhow::anyhow!("Missing local sample"))?;
     let path = Path::new(&path);
     ensure!(path.file_name().is_some_and(|f| f == "Sample.pdf"), "Use the isolated sample");
-    let pdf = Pdf::new(leaf::load(path)?)?;
+    let pdf = Pdf::new(std::sync::Arc::new(leaf::load_book(path)?))?;
     let mut doc = Document::new(&pdf)?;
     let mut values = vec![];
     for (i, original) in doc.meta().sizes.iter().enumerate() {

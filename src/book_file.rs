@@ -161,6 +161,46 @@ mod tests {
     }
 
     #[test]
+    fn large_book_snapshot_survives_truncation_and_disconnection() {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("바다.pdf");
+        let len = 24 * 1024 * 1024 + 7_usize;
+        let boundary = len.div_ceil(3);
+        let offsets = [0, boundary - 1, boundary, 2 * boundary - 1, 2 * boundary, len - 1];
+        let mut file = File::create(&path).unwrap();
+        for (index, offset) in offsets.iter().enumerate() {
+            file.seek(SeekFrom::Start(*offset as u64)).unwrap();
+            file.write_all(&[index as u8 + 1]).unwrap();
+        }
+        drop(file);
+        let bytes = crate::load_book(&path).unwrap();
+        #[cfg(target_os = "macos")]
+        assert!(matches!(bytes, crate::BookBytes::Pages(_)));
+        fs::write(&path, b"replacement").unwrap();
+        fs::remove_file(path).unwrap();
+        assert_eq!(bytes.as_ref().len(), len);
+        for (index, offset) in offsets.iter().enumerate() {
+            assert_eq!(bytes.as_ref()[*offset], index as u8 + 1);
+        }
+    }
+
+    #[test]
+    fn book_buffer_respects_size_limits_and_keeps_small_sources_in_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("작은 책.epub");
+        fs::write(&path, b"first").unwrap();
+        let bytes = crate::load_book(&path).unwrap();
+        assert!(matches!(bytes, crate::BookBytes::Owned(_)));
+        let empty = File::create(&path).unwrap();
+        assert!(crate::load_book(&path).is_err());
+        empty.set_len(1024 * 1024 * 1024 + 1).unwrap();
+        assert!(crate::load_book(&path).is_err());
+        assert_eq!(bytes.as_ref(), b"first");
+    }
+
+    #[test]
     fn text_limit_applies_to_the_file_being_read() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("권.txt");
