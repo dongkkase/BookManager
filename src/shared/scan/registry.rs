@@ -73,7 +73,7 @@ impl Shared {
         parse(&import::settings(&self.0.source.join("config.json"),&self.0.source)?)
     }
 
-    pub(crate) fn register(&self,expected:&[Registration],next:&[Registration])->Result<()> {
+    pub(crate) fn register(&self,expected:&[Registration],next:&[Registration])->Result<Vec<PathBuf>> {
         let mut seen=HashSet::new();
         let mut paths=Vec::new();
         for item in next {
@@ -86,8 +86,20 @@ impl Shared {
             }
             paths.push(key(&item.path)?);
         }
+        let previous=expected.iter().map(|r|signature(&r.path)).collect::<Result<HashSet<_>>>()?;
+        let changed=previous!=seen;
+        let mut scan=Vec::new();
         self.patch(|raw|{
             ensure!(parse(raw)?==expected,"다른 창에서 라이브러리 설정을 변경했습니다. F5로 다시 읽으세요.");
+            if changed {
+                raw["last_tab_id"]=Value::String("folder".into());
+                raw["last_tab_index"]=Value::from(0);
+                scan=next.iter().map(|r|r.path.clone()).collect();
+                if let Some(priority)=raw["last_selected_library"].as_str().and_then(|s|signature(Path::new(s)).ok())
+                    && let Some(i)=scan.iter().position(|p|signature(p).is_ok_and(|key|key==priority)){
+                    scan[..=i].rotate_right(1);
+                }
+            }
             let entries=raw["library_entries"].as_array().cloned().unwrap_or_default();
             let mut updated=Vec::new();
             for (item,path) in next.iter().zip(&paths) {
@@ -102,7 +114,8 @@ impl Shared {
             raw["dup_check_folders"]=serde_json::json!(paths);
             raw["library_entries"]=Value::Array(updated);
             Ok(())
-        })
+        })?;
+        Ok(scan)
     }
 
     pub(crate) fn states(&self,db:&Connection,roots:&[Registration])->Result<Vec<Status>> {

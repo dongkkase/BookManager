@@ -39,7 +39,8 @@ fn registry_keeps_unrelated_fields_rejects_duplicates_and_can_reopen_empty_catal
     draft.push(Registration::new(root.join("책장")));
     draft[0].alias="별칭".into();
     draft[0].group="테스트".into();
-    f.link.register(&before,&draft)?;
+    let scan=f.link.register(&before,&draft)?;
+    assert_eq!(scan.len(),draft.len());
     assert!(f.link.register(&before,&[]).is_err());
     let saved=f.link.registrations()?;
     assert_eq!(saved[0].alias,"별칭");
@@ -48,7 +49,16 @@ fn registry_keeps_unrelated_fields_rejects_duplicates_and_can_reopen_empty_catal
     assert_eq!(json["libraries"],json["dup_check_folders"]);
     assert_eq!(json["library_entries"][0]["other"],1);
     assert_eq!(json["api_keys"]["service"],"kept");
-    f.link.register(&saved,&[])?;
+    assert_eq!(json["last_tab_id"],"folder");
+    assert_eq!(json["last_tab_index"],0);
+    let mut renamed=saved.clone();
+    renamed.reverse();
+    renamed[0].alias="수정".into();
+    renamed[1].group.clear();
+    assert!(f.link.register(&saved,&renamed)?.is_empty());
+    assert_eq!(f.link.registrations()?,renamed);
+    assert_eq!(f.link.register(&renamed,&before)?,vec![before[0].path.clone()]);
+    assert!(f.link.register(&before,&[])?.is_empty());
     assert!(f.link.load()?.roots.is_empty() && root.join("노트.txt").is_file());
     f.link.register(&[],&before)?;
     assert_eq!(f.link.load()?.roots.len(),1);

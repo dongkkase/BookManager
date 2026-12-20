@@ -136,7 +136,7 @@ PDF 버전	PDF Version	PDFバージョン
 텍스트	Text	テキスト
 오디오	Audio	オーディオ
 전체 선택	Select All	すべて選択
-폴더 선택	Select Folder	フォルダを選択
+폴더 선택	Choose a folder	フォルダーを選択
 파일 선택	Select File	ファイルを選択
 종료	Quit	終了
 기본값	Default	デフォルト
@@ -440,7 +440,7 @@ Rust 앱에만 저장	Save to the Rust app only	Rust アプリにのみ保存
 모두 펼치기	Expand all	すべて展開
 항목 이동	Move items	項目を移動
 파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.	Cannot locate the file. Check the storage connection and file name.	ファイルが見つかりません。ストレージの接続とファイル名を確認してください。
-환경 설정   /   라이브러리	Preferences   /   Libraries	環境設定   /   ライブラリ
+환경 설정   /   라이브러리	Preferences   /   Library	環境設定   /   ライブラリ
 라이브러리 갱신	Refresh library	ライブラリを更新
 테마 색상	Theme color	テーマカラー
 사용 방법과 단축키	Guide and shortcuts	使い方とショートカット
@@ -1086,3 +1086,63 @@ Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Selec
 이전 완료 기록을 확인하세요.	Check the migration completion record.	移行の完了記録を確認してください。
 이전한 DB의 무결성 검사에 실패했습니다.	The migrated database failed the integrity check.	移行したデータベースの整合性を確認できませんでした。
 저장 폴더를 찾을 수 없습니다.	The data folder could not be found.	保存先が見つかりません。
+1 / 2 · 폴더 선택	1 / 2 · Choose a folder	1 / 2 · フォルダーを選択
+2 / 2 · 저장하고 시작	2 / 2 · Save and start	2 / 2 · 保存して始める
+책이 있는 폴더를 알려 주세요	Where do you keep your books?	本があるフォルダーを教えてください
+아래에서 책 폴더를 선택하세요. 하위 폴더에 있는 책도 함께 찾습니다.	Choose a book folder below. Books in its subfolders are included too.	下から本のフォルダーを選んでください。サブフォルダーの本も一緒に探します。
+라이브러리를 저장할 준비가 되었습니다	Your first library is ready to save	最初のライブラリを保存できます
+선택한 폴더를 확인한 뒤 저장하고 시작을 눌러 주세요. 책 목록과 표지는 자동으로 준비합니다.	Review your folders, then select Save and start. Your book list and covers will be prepared automatically.	選んだフォルダーを確認して「保存して始める」を押してください。本の一覧と表紙を自動で準備します。
+책 폴더 선택	Choose book folder	本のフォルダーを選択
+폴더 더 추가	Add another folder	フォルダーを追加
+저장하고 시작	Save and start	保存して始める
+저장하면 대시보드로 돌아가 책을 찾기 시작합니다.	Saving returns you to the dashboard and starts finding your books.	保存するとダッシュボードに戻り、本を探し始めます。
+책이 있는 폴더를 라이브러리에 추가하면 도서와 읽기 기록을 이곳에서 살펴볼 수 있습니다.	Add a folder of books to your library to see your collection and reading activity here.	本のあるフォルダーをライブラリに追加すると、書籍と読書履歴をここで確認できます。
+나만의 책장을 준비하는 첫 단계입니다.	Take the first step toward your own bookshelf.	自分だけの本棚を準備する最初の一歩です。
+BookManager 시작하기	Getting started with BookManager	BookManager をはじめる
+책이 있는 폴더부터 연결해 보세요	Start with the folder where your books live	本のあるフォルダーからつなげましょう
+원본 파일은 옮기지 않고, 폴더 위치만 등록합니다.	Your files stay where they are. Only the folder location is saved.	ファイルは移動せず、フォルダーの場所だけを登録します。
+라이브러리 시작 순서	Library setup steps	ライブラリの設定手順
+책을 보관한 폴더를 추가하세요.	Add the folder where you keep your books.	本を保存しているフォルダーを追加します。
+설정 적용	Save your settings	設定を保存
+저장하면 폴더의 책을 찾아옵니다.	Save to find the books in your folder.	保存するとフォルダー内の本を探します。
+독서 시작	Start reading	読書をはじめる
+대시보드에서 읽을 책을 만나세요.	Find your next book on the dashboard.	ダッシュボードで次の1冊を見つけましょう。
+책장이 준비되면 이곳에서	Once your bookshelf is ready	本棚が準備できたら
+읽지 않은 첫 권이나 단독권을 매일 최대 8권씩 만나보세요.	Discover up to 8 unread first volumes or standalone books each day.	未読の第1巻や1冊で完結する本に毎日最大8冊出会えます。
+읽던 책을 다시 찾고, 마지막 읽은 곳부터 이어가세요.	Find your current book and pick up where you left off.	読みかけの本を見つけて、最後に読んだ場所から続けられます。
+나의 독서 기록	My reading journal	私の読書記録
+독서 달력과 읽은 시간으로 쌓여가는 일상을 살펴보세요.	See your reading days and time grow on your calendar.	読書カレンダーと読んだ時間で、積み重ねた日々を振り返れます。
+폴더 등록을 마쳤습니다. 중단된 폴더는 라이브러리 갱신에서 다시 시도하세요.	Folders saved. Use Refresh library to resume scanning.	フォルダーを登録しました。ライブラリの更新で中断したスキャンを再開してください。
+폴더를 등록했습니다. 일부 폴더를 다시 갱신해 주세요.	Folders saved. Some folders need to be refreshed again.	フォルダーを登録しました。一部のフォルダーを再度更新してください。
+등록한 폴더에서 {}권을 찾았습니다. 표지 {}개 · 읽기 실패 {}권	Found {} books. {} covers · {} unreadable books	登録したフォルダーに{}冊ありました。表紙{}枚・読み込み失敗{}冊
+라이브러리 {}개	{} libraries	ライブラリ{}件
+비워 두면 폴더 이름 표시	Leave blank to use the folder name	空欄の場合はフォルダー名を表示
+그룹 없음	No group	グループなし
+라이브러리 추가	Add library	ライブラリを追加
+이미 등록된 폴더 {}개를 제외했습니다.	Skipped {} folders already registered.	登録済みのフォルダー{}件を除外しました。
+라이브러리 설정 적용	Save library settings	ライブラリ設定を適用
+폴더를 등록했습니다. 라이브러리에서 갱신을 눌러 도서를 불러오세요.	Folders saved. Refresh the library to find your books.	フォルダーを登録しました。ライブラリを更新して本を読み込んでください。
+라이브러리 설정을 적용했습니다.	Library settings applied.	ライブラリ設定を適用しました。
+선택 도서 강제 업데이트	Force refresh selected books	選択した本を強制更新
+중단했습니다. 이전 서재 목록을 유지합니다.	Stopped. The previous book list is preserved.	中断しました。以前の本の一覧を保持します。
+이 폴더 열기	Open this folder	このフォルダーを開く
+이름과 그룹 편집	Edit name and group	名前とグループを編集
+메타데이터 관리에 추가	Add to metadata manager	メタデータ管理に追加
+라이브러리에서 등록 해제…	Remove from library…	ライブラリから登録解除…
+기존 색인의 도서에서 메타데이터와 표지를 다시 읽습니다. 직접 편집한 값은 유지합니다.	Reload the metadata and covers of indexed books. Keep manual edits.	登録済みの本のメタデータと表紙を再読み込みします。手動の変更は残ります。
+하위 폴더까지 도서 목록과 중복 검사 색인을 갱신합니다. 미연결 도서는 목록에서 숨기고 기존 정보와 독서 기록은 보존합니다.	Refresh books and the duplicate index in all subfolders. Hide unavailable books and keep their details and reading history.	サブフォルダーを含む本の一覧と重複チェックの索引を更新します。接続できない本は非表示にし、情報や読書履歴は保持します。
+정보나 표지가 없거나 변경된 책을 확인합니다.	Check books with missing or changed details and covers.	情報や表紙がない本や変更された本を確認します。
+새로 추가되거나 변경된 책의 정보를 읽습니다.	Read details for new or changed books.	新規または変更された本の情報を読み込みます。
+전체 다시 스캔	Rescan all	すべて再スキャン
+색인에 있는 모든 책의 정보를 다시 읽습니다.	Reload details for all indexed books.	索引にあるすべての本の情報を再読み込みします。
+색인과 폴더 목록을 다시 만들고 모든 책을 읽습니다.	Rebuild the index and folder list and read all books.	索引とフォルダー一覧を作り直し、すべての本を読み込みます。
+추가할 폴더를 선택하세요.	Choose a folder to add.	追加するフォルダーを選択してください。
+표시 이름	Display name	表示名
+그룹	Group	グループ
+탐색 패널 미리보기	Sidebar preview	ナビゲーションのプレビュー
+등록한 폴더가 여기에 표시됩니다. 도서 원본은 옮기지 않습니다.	Saved folders will appear here. Your books will stay where they are.	登録したフォルダーがここに表示されます。元の本は移動しません。
+등록 해제	Remove	登録解除
+왼쪽 손잡이는 폴더, 오른쪽 이름은 그룹 이동입니다. Alt + ↑↓에 Shift를 더하면 그룹을 옮깁니다.	Drag the left handle for a folder or the name on the right for a group. Use Alt + ↑↓ for folders and add Shift for groups.	左のハンドルでフォルダー、右の名前でグループを移動します。Alt + ↑↓ に Shift を加えるとグループが移動します。
+원본은 현재 위치에 유지됩니다. 새 폴더를 등록한 뒤 라이브러리 갱신으로 도서를 불러오세요.	Files stay in place. Refresh the library after adding a folder to find your books.	原本は移動しません。フォルダーを登録したらライブラリを更新してください。
+폴더 {}개의 등록을 해제합니다. 원본 파일과 독서 기록은 유지됩니다.	Remove {} folders. Original files and reading history will be preserved.	フォルダー{}件の登録を解除します。元のファイルと読書履歴は保持されます。
+원본은 현재 위치에 유지됩니다. 폴더를 추가하면 책과 표지를 자동으로 찾습니다.	Original files stay in place. Adding a folder automatically finds books and covers.	元のファイルは移動しません。フォルダーを追加すると本と表紙を自動的に検索します。

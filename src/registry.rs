@@ -1,11 +1,22 @@
-//! Shared-root editor. Applying the draft only changes registration. Scanning
-//! and opening an ordinary read-only folder remain separate commands.
+//! Changing the registered set starts a smart scan. Renaming an alias or
+//! group and changing order only reload the saved view.
 use super::*;
 use shared::scan::{Registration,Scope};
 use unicode_normalization::UnicodeNormalization;
 
 mod panel;
 mod browse;
+#[cfg(feature="visual-checks")]
+mod probe;
+
+#[derive(Default)]
+struct Setup {
+    books:usize,
+    covers:usize,
+    failed:usize,
+    stopped:bool,
+    errors:Vec<String>,
+}
 
 pub struct Registry {
     fields:[Entity<TextInput>;2],
@@ -14,6 +25,10 @@ pub struct Registry {
     selected:usize,
     offset:ScrollHandle,
     error:Option<String>,
+    guided:bool,
+    add:FocusHandle,
+    cancel:FocusHandle,
+    save:FocusHandle,
 }
 
 impl Registry {
@@ -22,7 +37,8 @@ impl Registry {
         for input in &fields {
             cx.observe(input,|s,_,cx|if s.menu==Menu::Registry {cx.notify();}).detach();
         }
-        Self{fields,history:Default::default(),draft:Vec::new(),selected:0,offset:ScrollHandle::default(),error:None}
+        Self{fields,history:Default::default(),draft:Vec::new(),selected:0,offset:ScrollHandle::default(),error:None,guided:false,
+            add:cx.focus_handle(),cancel:cx.focus_handle(),save:cx.focus_handle()}
     }
 
     fn current(&self,cx:&App)->Vec<Registration> {
@@ -75,12 +91,17 @@ fn rearrange(data:&mut Vec<Registration>,from:usize,to:usize,group:bool)->usize 
 
 impl Desk {
     pub fn library_setup(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if self.lib.shared.is_some() {self.edit_libraries(None,false,w,cx);}
+        if self.lib.shared.is_some() {
+            self.edit_libraries(None,false,w,cx);
+            self.registry.guided=self.lib.registrations.is_empty() && self.lib.offline.is_empty() && self.lib.roots.is_empty();
+            if self.registry.guided {self.registry.add.focus(w,cx);}
+        }
         else {self.pick(w,cx);}
     }
 
     pub(crate) fn edit_libraries(&mut self,root:Option<usize>,remove:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.lib.shared.is_none() {return;}
+        self.registry.guided=false;
         self.registry.draft=self.lib.registrations.clone();
         let slot=root.and_then(|i|self.lib.roots.iter().position(|&r|r==i)).unwrap_or_default();
         self.menu=Menu::None;
@@ -94,6 +115,7 @@ impl Desk {
         let slot=self.registry.selected;
         self.registry.draft.remove(slot);
         self.registry.select(slot,w,cx);
+        if self.registry.draft.is_empty(){self.registry.add.focus(w,cx);}
     }
 
     fn choose_library(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -104,41 +126,96 @@ impl Desk {
             let Ok(Ok(Some(paths)))=dialog.await else {return;};
             let _=view.update_in(cx,|s,w,cx|{
                 if s.menu!=Menu::Registry {return;}
-                let reg=&mut s.registry;
-                reg.draft=reg.current(cx);
-                let n=reg.draft.len();
-                let mut duplicates=0;
-                for path in paths {
-                    let id=snapshot::key(&path);
-                    if reg.draft.iter().any(|r|snapshot::key(&r.path)==id) {duplicates+=1;}
-                    else {reg.draft.push(Registration::new(path));}
-                }
-                if reg.draft.len()>n {reg.select(n,w,cx);}
-                if duplicates>0 {reg.error=Some(format!("이미 등록된 폴더 {duplicates}개를 제외했습니다."));}
-                cx.notify();
+                s.add_registrations(paths,w,cx);
             });
         }).detach();
     }
 
+    fn add_registrations(&mut self,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>){
+        let reg=&mut self.registry;
+        reg.draft=reg.current(cx);
+        let n=reg.draft.len();
+        let mut duplicates=0;
+        for path in paths {
+            let id=snapshot::key(&path);
+            if reg.draft.iter().any(|r|snapshot::key(&r.path)==id) {duplicates+=1;}
+            else {reg.draft.push(Registration::new(path));}
+        }
+        if reg.draft.len()>n {
+            reg.select(n,w,cx);
+            if reg.guided{reg.save.focus(w,cx);}
+        }
+        if duplicates>0 {reg.error=Some(interface::format("이미 등록된 폴더 {}개를 제외했습니다.",&[&duplicates.to_string()]));}
+        cx.notify();
+    }
+
     fn apply_registration(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu!=Menu::Registry || self.work_busy(){return;}
         let Some(link)=self.lib.shared.clone() else {return;};
         let next=self.registry.current(cx);
         let before=self.lib.registrations.clone();
+        if self.registry.guided && (next.is_empty() || !before.is_empty()){return;}
         if next==before {self.menu=Menu::None;self.focus.focus(w,cx);cx.notify();return;}
         if self.automated && !self.safe_registry_fixture(next.iter().map(|r|&r.path)) {return;}
-        let first=next.iter().find(|r|!before.iter().any(|old|old.path==r.path)).map(|r|r.path.clone());
+        let setup=self.registry.guided;
+        let removing_all=next.is_empty();
         self.run_job("라이브러리 설정 적용",w,cx,move |progress|{
             ensure_ready(&progress)?;
             Ok(link.register(&before,&next).map_err(|e|e.to_string()))
         },move|s,result,w,cx|{
-            if let Err(e)=result {
-                s.menu=Menu::Registry;
-                s.registry.error=Some(e);
+            let folders=match result {
+                Ok(paths)=>paths,
+                Err(e)=>{
+                    s.menu=Menu::Registry;
+                    s.registry.error=Some(e);
+                    s.registry.add.focus(w,cx);
+                    return;
+                }
+            };
+            s.registry.guided=false;
+            if setup || removing_all {s.go(Route::Dashboard,w,cx);}
+            if !folders.is_empty(){
+                s.return_folder(w,cx);
+                s.start_registered_folders(folders.into_iter(),Setup::default(),w,cx);
                 return;
             }
             s.rescan(w,cx);
-            s.message(if first.is_some() {"폴더를 등록했습니다. 라이브러리에서 갱신을 눌러 도서를 불러오세요."}
-                else {"라이브러리 설정을 적용했습니다."},cx);
+            s.message(interface::tr("라이브러리 설정을 적용했습니다.").to_owned(),cx);
+        });
+    }
+
+    fn start_registered_folders(&mut self,mut paths:std::vec::IntoIter<PathBuf>,mut summary:Setup,w:&mut Window,cx:&mut Context<Self>){
+        let Some(root)=paths.next() else {
+            self.rescan(w,cx);
+            let message=if summary.stopped {
+                interface::tr("폴더 등록을 마쳤습니다. 중단된 폴더는 라이브러리 갱신에서 다시 시도하세요.").into()
+            }else if !summary.errors.is_empty() {
+                format!("{} · {}",interface::tr("폴더를 등록했습니다. 일부 폴더를 다시 갱신해 주세요."),summary.errors[0])
+            }else{
+                interface::format("등록한 폴더에서 {}권을 찾았습니다. 표지 {}개 · 읽기 실패 {}권",
+                    &[&number(summary.books),&number(summary.covers),&number(summary.failed)])
+            };
+            self.message(message,cx);
+            return;
+        };
+        let Some(link)=self.lib.shared.clone() else{return;};
+        self.stop_volumes();
+        self.tracking.invalidate();
+        self.run_job("라이브러리 갱신",w,cx,move|progress|{
+            let scope=Scope::Library{root,priority:None,metadata:false,force:false};
+            match link.scan(scope,&progress){
+                Ok(report)=>{
+                    summary.books+=report.total;
+                    summary.covers+=report.covers;
+                    summary.failed+=report.failed;
+                }
+                Err(_) if progress.stopped()=>summary.stopped=true,
+                Err(e)=>summary.errors.push(e.to_string()),
+            }
+            Ok(summary)
+        },move|s,report,w,cx|{
+            let remaining=if report.stopped{Vec::new().into_iter()}else{paths};
+            s.start_registered_folders(remaining,report,w,cx);
         });
     }
 
@@ -176,7 +253,23 @@ impl Desk {
             "up"|"down" if alt=>self.step_registration(key=="down",shift,w,cx),
             "escape"=>{self.menu=Menu::None;self.focus.focus(w,cx);}
             "enter" if cmd=>self.apply_registration(w,cx),
-            "tab"|"enter" if !self.registry.draft.is_empty()=>{
+            "enter"|"space" if self.registry.cancel.is_focused(w)=>{self.menu=Menu::None;self.focus.focus(w,cx);}
+            "enter"|"space" if self.registry.save.is_focused(w)=>self.apply_registration(w,cx),
+            "enter"|"space" if self.registry.add.is_focused(w)=>self.choose_library(w,cx),
+            "enter"|"space" if self.registry.guided && self.registry.draft.is_empty()=>self.choose_library(w,cx),
+            "enter" if self.registry.guided && self.focus.is_focused(w)=>self.apply_registration(w,cx),
+            "tab"=>{
+                let reg=&self.registry;
+                let mut stops=vec![reg.add.clone()];
+                if !reg.draft.is_empty(){stops.extend(reg.fields.iter().map(|field|field.focus_handle(cx)));}
+                stops.push(reg.cancel.clone());
+                if reg.current(cx)!=self.lib.registrations && (!reg.guided || !reg.draft.is_empty()){stops.push(reg.save.clone());}
+                let next=stops.iter().position(|h|h.is_focused(w)).map_or(if shift{stops.len()-1}else{0},|i|{
+                    (i+if shift{stops.len()-1}else{1})%stops.len()
+                });
+                stops[next].focus(w,cx);
+            }
+            "enter" if !self.registry.draft.is_empty()=>{
                 let i=usize::from(self.registry.fields[0].focus_handle(cx).is_focused(w));
                 self.registry.fields[i].focus_handle(cx).focus(w,cx);
             }

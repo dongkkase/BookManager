@@ -55,7 +55,15 @@ impl Desk {
         let data=reg.current(cx);
         let active=reg.selected;
         let wide=self.width>680.;
-        let mut list=col().w_full().h(px(296.)).id("registry-list").track_scroll(&reg.offset).overflow_y_scroll();
+        let initial=reg.guided && data.is_empty();
+        let choose=if initial{"책 폴더 선택"}else if reg.guided{"폴더 더 추가"}else{"폴더 추가"};
+        let guide=col().flex_none().w_full().p(px(14.)).gap(px(4.)).rounded(px(10.)).bg(rgb(c.tint))
+            .child(label(if initial{"1 / 2 · 폴더 선택"}else{"2 / 2 · 저장하고 시작"},11.,650.,c.accent))
+            .child(label(if initial{"책이 있는 폴더를 알려 주세요"}else{"라이브러리를 저장할 준비가 되었습니다"},16.,700.,c.ink).whitespace_normal())
+            .child(description(if initial{"아래에서 책 폴더를 선택하세요. 하위 폴더에 있는 책도 함께 찾습니다."}
+                else{"선택한 폴더를 확인한 뒤 저장하고 시작을 눌러 주세요. 책 목록과 표지는 자동으로 준비합니다."},c));
+        let height=if reg.guided{if initial{142.}else{187.}}else{296.};
+        let mut list=col().w_full().h(px(height)).id("registry-list").track_scroll(&reg.offset).overflow_y_scroll();
         let mut preview=col().w_full().id("registry-preview").max_h(px(116.)).overflow_y_scroll();
         let mut prior=None;
         for (i,v) in data.iter().enumerate() {
@@ -95,10 +103,15 @@ impl Desk {
                 editor=editor.child(label(*title,11.5,600.,c.muted)).child(row().px(px(9.)).h(px(33.)).w_full()
                     .rounded(px(7.)).border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).child(reg.fields[i].clone()));
             }
-            editor=editor.child(hairline(c.line).my(px(5.))).child(label("탐색 패널 미리보기",11.5,650.,c.muted)).child(preview);
+            if !reg.guided {
+                editor=editor.child(hairline(c.line).my(px(5.))).child(label("탐색 패널 미리보기",11.5,650.,c.muted)).child(preview);
+            }
         } else {editor=editor.child(description("등록한 폴더가 여기에 표시됩니다. 도서 원본은 옮기지 않습니다.",c));}
         let body=if wide {row().items_start()} else {col()};
-        let mut actions=row().gap(px(6.)).child(button(chip("FolderPlus","폴더 추가",c),"reg-add",c,cx,Self::choose_library));
+        let focus=move|s:StyleRefinement|s.border_1().border_color(rgb(c.accent)).bg(rgb(c.tint));
+        let add=chip("FolderPlus",choose,c).when(reg.guided,|n|n.px(px(14.)).h(px(35.)).border_1().border_color(rgb(c.accent)));
+        let mut actions=row().flex_wrap().gap(px(6.)).child(button(add,"reg-add",c,cx,Self::choose_library)
+            .track_focus(&reg.add).focus(focus));
         if !data.is_empty() {
             actions=actions.child(button(outline(c).child(label("등록 해제",12.,580.,c.ink)),"reg-delete",c,cx,Self::unregister));
             for (down,name) in [(false,"ChevronUp"),(true,"ChevronDown")] {
@@ -107,22 +120,29 @@ impl Desk {
             }
         }
         let removed=self.lib.registrations.iter().filter(|v|!data.iter().any(|r|r.path==v.path)).count();
-        col().w_full().p(px(10.)).gap(px(12.))
-            .child(row().gap(px(8.)).child(icon("LibraryBig",15.,c.accent)).child(label(format!("라이브러리 {}개",data.len()),13.,670.,c.ink))
+        let save=chip("Check",if reg.guided{"저장하고 시작"}else{"적용"},c).h(px(33.)).px(px(14.));
+        let active_save=data!=self.lib.registrations && !initial;
+        let submit=if active_save{
+            button(save,"reg-save",c,cx,Self::apply_registration).track_focus(&reg.save).focus(focus).into_any_element()
+        }else{save.opacity(0.48).into_any_element()};
+        col().w_full().flex_none().p(px(10.)).gap(px(12.))
+            .when(reg.guided,|n|n.child(guide))
+            .child(row().flex_wrap().gap(px(8.)).child(icon("LibraryBig",15.,c.accent)).child(label(interface::format("라이브러리 {}개",&[&data.len().to_string()]),13.,670.,c.ink))
                 .child(grow()).child(actions))
             .child(body.w_full().gap(px(18.))
                 .child(col().border_1().border_color(rgb(c.edge)).rounded(px(8.)).p(px(4.))
-                    .when(wide,|n|n.w(px(341.))).when(!wide,|n|n.w_full()).child(list))
-                .child(editor))
-            .child(description("왼쪽 손잡이는 폴더, 오른쪽 이름은 그룹 이동입니다. Alt + ↑↓에 Shift를 더하면 그룹을 옮깁니다.",c))
+                    .when(wide && !initial,|n|n.w(px(341.))).when(!wide || initial,|n|n.w_full()).child(list))
+                .when(!initial,|n|n.child(editor)))
+            .when(!reg.guided,|n|n.child(description("왼쪽 손잡이는 폴더, 오른쪽 이름은 그룹 이동입니다. Alt + ↑↓에 Shift를 더하면 그룹을 옮깁니다.",c)))
             .child(hairline(c.line))
-            .child(description(if removed==0 {"원본은 현재 위치에 유지됩니다. 새 폴더를 등록한 뒤 라이브러리 갱신으로 도서를 불러오세요.".into()}
-                else {format!("폴더 {removed}개의 등록을 해제합니다. 원본 파일과 독서 기록은 유지됩니다.")},c))
+            .child(description(if reg.guided {interface::tr("저장하면 대시보드로 돌아가 책을 찾기 시작합니다.").to_owned()}
+                else if removed==0 {interface::tr("원본은 현재 위치에 유지됩니다. 폴더를 추가하면 책과 표지를 자동으로 찾습니다.").into()}
+                else {interface::format("폴더 {}개의 등록을 해제합니다. 원본 파일과 독서 기록은 유지됩니다.",&[&removed.to_string()])},c))
             .when_some(reg.error.clone(),|n,text|n.child(line(text,12.,600.,c.accent)))
             .child(row().w_full().justify_end().gap(px(8.))
                 .child(button(outline(c).child(label("취소",12.,610.,c.ink)),"reg-cancel",c,cx,
-                    |s,w,cx|{s.menu=Menu::None;s.focus.focus(w,cx);}))
-                .child(button(chip("Check","적용",c),"reg-save",c,cx,Self::apply_registration)))
+                    |s,w,cx|{s.menu=Menu::None;s.focus.focus(w,cx);}).track_focus(&reg.cancel).focus(focus))
+                .child(submit))
     }
 
     fn select_registration(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {

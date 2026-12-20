@@ -2,6 +2,7 @@ use super::*;
 use chrono::{Datelike, Local, NaiveDate};
 
 mod journal;
+mod onboard;
 mod continue_reading;
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
@@ -255,6 +256,9 @@ impl Desk {
                             .child(button(chip("LibraryBig", "라이브러리 관리", c), "manage-offline", c, cx,
                                 |s, w, cx| s.pop(Menu::Libraries, w, cx))))
                 );
+            }
+            if self.lib.shared.is_some() && self.lib.registrations.is_empty() {
+                return self.welcome(w,cx);
             }
             return center().flex_1().h_full().child(
                 col().w(px((self.width - self.left() - 48.).clamp(302., 610.))).gap(px(17.))

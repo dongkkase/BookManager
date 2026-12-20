@@ -6,6 +6,7 @@ impl Desk {
             "tab":self.work.tab.id(),
             "sharing":self.sharing_probe(),
             "prefs":self.preferences_probe(),
+            "setup":self.setup_probe(),
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
             "forward":self.probe_forward(),
@@ -46,6 +47,7 @@ impl Desk {
                 }
             }
             "organize-work-shelf"=>self.return_folder(w,cx),
+            op if op.starts_with("organize-work-setup-")=>self.exercise_setup(&op["organize-work-setup-".len()..],w,cx),
             op if op.starts_with("organize-work-prefs-")=>self.exercise_preferences(&op["organize-work-prefs-".len()..],w,cx),
             "organize-work-sharing"=>self.open_services(w,cx),
             op if op.starts_with("organize-work-service-")=>self.exercise_service(&op[22..],w,cx),
