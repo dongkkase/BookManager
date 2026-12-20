@@ -112,6 +112,7 @@ impl Desk {
             Err(error)=>{
                 self.pending=true;
                 if let Some(pane)=&mut self.splash {pane.failure=Some(format!("{error:#}"));}
+                if !self.automated{cx.activate(true);w.activate_window();}
                 cx.notify();
             }
         }
@@ -119,6 +120,7 @@ impl Desk {
 
     fn clear_startup(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if let Some(pane)=self.splash.take(){cx.drop_image(pane.artwork,Some(w));}
+        self.remember_windows(cx);
         cx.notify();
     }
 

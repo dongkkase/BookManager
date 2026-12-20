@@ -1,6 +1,7 @@
 mod art;
 mod instance;
 mod startup;
+mod placement;
 mod open_files;
 mod cleaner;
 mod work;
@@ -465,6 +466,8 @@ impl Desk {
         if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
             view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
+        view.track_windows(window,cx);
+        if automated && cx.try_global::<placement::Positions>().is_some(){Self::watch_settings(cx);}
         if !automated {
             let weak=cx.weak_entity();
             window.on_window_should_close(cx,move |w,cx|weak.update(cx,|s,cx|{
@@ -1300,6 +1303,7 @@ fn main() -> anyhow::Result<()> {
     let catalog_check = shared || sync || check_volumes || check_files || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
     let fixture = runcheck::shared_fixture(&args)?;
+    let window_check=placement::test_window(&args)?;
     let frozen = use_copy || (automated && !fixture);
     let demo = args.iter().any(|a| a == "--demo");
     let handoff_check=cfg!(feature="visual-checks") && args.iter().any(|a|a=="--handoff-check");
@@ -1334,7 +1338,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let open_home = !automated && !demo && paths.is_empty() && !use_copy;
-    let (workspace, invalid_settings) = if automated || demo {
+    let (workspace, invalid_settings) = if (automated && !window_check) || demo {
         (settings::Workspace::default(), false)
     } else {
         match settings::Workspace::open(&profile::root()) {
@@ -1414,6 +1418,11 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let art = std::thread::spawn(Art::load);
+    let restore_windows=window_check || (!automated && !demo && !use_copy && !invalid_settings
+        && std::env::var_os("BM_WIDTH").is_none() && std::env::var_os("BM_HEIGHT").is_none());
+    let older=if restore_windows && open_home && !workspace.use_folders {
+        placement::previous().unwrap_or_default()
+    }else{serde_json::Value::Null};
     let app = gpui_platform::application().with_assets(Icons::load());
     if !automated {
         let reopen=requests.clone();
@@ -1479,24 +1488,31 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .detach();
+        if restore_windows {workspace.windows.install(&older,cx);}
+        let focus_main=!automated && (incoming.is_empty() || error.is_some());
+        let language=if older.is_object(){Some(preferences::Values::read(&older))}else{None};
+        drop(older);
         let win = cx.open_window(
-            WindowOptions {
+            placement::apply(placement::Role::Main,WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(790.), px(570.))),
-                focus: !automated,
+                focus: focus_main,
                 inactive_frame_interval: if automated {
                     None
                 } else {
                     WindowOptions::default().inactive_frame_interval
                 },
                 ..Default::default()
-            },
+            },cx),
             move |w, cx| {
                 w.set_window_title("BookManager");
                 cx.new(move |cx| {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
                     desk.frozen_snapshot = frozen;
                     if pending || error.is_some() {
+                        if let Some(v)=language {
+                            interface::sync(&v.language,&v.font_family,v.font_scale,cx);
+                        }
                         desk.begin_startup(startup,error,cx);
                     }
                     if invalid_settings { desk.message("저장한 설정을 읽지 못했습니다. 설정 파일을 보존합니다.", cx); }
@@ -1516,7 +1532,7 @@ fn main() -> anyhow::Result<()> {
             cx.update(|cx| {
                 if automated {
                     runcheck::start(win, &args, cx);
-                } else {
+                } else if focus_main {
                     cx.activate(true);
                 }
             });

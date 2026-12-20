@@ -96,6 +96,7 @@ windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAnd
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.24"
 libc = "0.2"
 memmap2 = "0.9"
 raw-window-handle = "0.6.2"

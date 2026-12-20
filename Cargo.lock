@@ -670,6 +670,7 @@ dependencies = [
  "base64",
  "block2 0.6.2",
  "chrono",
+ "core-graphics",
  "crossbeam-channel",
  "cssparser",
  "ego-tree",

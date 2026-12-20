@@ -334,13 +334,15 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
     bounds.origin=point(px(f32::from(bounds.origin.x).floor()),px(f32::from(bounds.origin.y).floor()));
     let id=preview::serial(proof).fetch_add(1,Ordering::Relaxed);
     if proof {preview::pending(true);}else{OPENING.set(Some(id));}
-    let win=cx.open_window(WindowOptions {
+    let options=WindowOptions {
         window_bounds:Some(WindowBounds::Windowed(bounds)),
         window_min_size:Some(size(px(720.),px(480.))),
         focus:!automated,
         inactive_frame_interval:if automated {None}else{WindowOptions::default().inactive_frame_interval},
         ..WindowOptions::default()
-    },move |w,cx|{
+    };
+    let options=if proof{options}else{crate::placement::apply(crate::placement::Role::Reader,options,cx)};
+    let win=cx.open_window(options,move |w,cx|{
         w.set_window_title(&session.name());
         cx.new(move |cx|Reader::new(id,session,bytes,automated,w,cx))
     });
@@ -449,6 +451,7 @@ struct Reader {
 
 impl Reader {
     fn new(id:u64,session:Session,bytes:BookData,automated:bool,w:&mut Window,cx:&mut Context<Self>)->Self {
+        if !session.proof {crate::placement::track(crate::placement::Role::Reader,w,cx);}
         let focus=cx.focus_handle();
         let search=cx.new(|cx|TextInput::new("책에서 검색",cx));
         let page_input=cx.new(|cx|TextInput::new("1",cx));

@@ -48,6 +48,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         return;
                     }
                     "home" => s.go(Route::Dashboard, w, cx),
+                    #[cfg(feature="visual-checks")]
+                    "resize-main" if cx.try_global::<crate::placement::Positions>().is_some()=>{
+                        w.resize(size(px(862.),px(598.)));
+                    }
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
                     op if organize && (s.lib.snapshot.is_none() || s.lib.shared.is_some()) && op.starts_with("organize-") => {
@@ -229,6 +233,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let profiles=[0;4];
             notify(json!({
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
+                "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
                 "moves":s.move_probe(),
                 "deletion":s.files.deletion.as_ref().map(|b|[b.items.len(),b.count,b.failures.len(),b.errors.len()]),
                 "rename":s.files.probe(),"visibleNotes":s.notes_count(),

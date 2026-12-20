@@ -124,6 +124,7 @@ impl Location {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
+    pub windows:crate::placement::Positions,
     display: Option<Display>,
     motion: Option<Motion>,
     pub folders: Vec<PathBuf>,

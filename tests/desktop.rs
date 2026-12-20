@@ -449,6 +449,40 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn restored_window_content_sizes_remain_constant_for_shelf_and_document(){
+    let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=tmp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let folder=home.join("books");
+    let manifest=home.join("test.json");
+    for round in 0..3 {
+        let mut app=App::launch(&home,&["--window-check","--folder",folder.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+        let main=app.operation("");
+        if round==0 {
+            app.operation("resize-main");
+            assert_eq!(app.operation("home")["viewport"],json!([862.,598.]));
+        }else{
+            assert_eq!(main["viewport"],json!([862.,598.]));
+        }
+        let viewer=app.operation("pdf");
+        if round==0 {
+            app.operation("resize-reader");
+            assert_eq!(app.operation("first")["viewport"],json!([831.,545.]));
+        }else{
+            assert_eq!(viewer["viewport"],json!([831.,545.]));
+        }
+        app.operation("close");
+        writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+        app.finished();
+        let saved:Value=serde_json::from_slice(&fs::read(home.join("app/workspace.json")).unwrap()).unwrap();
+        assert_eq!(saved["windows"][0]["normal"]["width"],862);
+        assert_eq!(saved["windows"][1]["normal"]["height"],545);
+    }
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

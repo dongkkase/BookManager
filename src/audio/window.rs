@@ -52,15 +52,17 @@ impl Desk {
         let now=audio.now.clone();
         let id=now.id;
         let bounds=Bounds::centered(None,size(px(width),px(height)),cx);
-        let task=cx.open_window(WindowOptions {
+        let options=crate::placement::apply(crate::placement::Role::Audio,WindowOptions {
             window_bounds:Some(WindowBounds::Windowed(bounds)),
             window_min_size:Some(size(px(700.),px(480.))),
             focus:!automated,
             inactive_frame_interval:if automated {None}else{WindowOptions::default().inactive_frame_interval},
             ..WindowOptions::default()
-        },move |w,cx|{
+        },cx);
+        let task=cx.open_window(options,move |w,cx|{
             w.set_window_title(&format!("{} · 오디오북",now.details.title));
             cx.new(move |cx|{
+                crate::placement::track(crate::placement::Role::Audio,w,cx);
                 let focus=cx.focus_handle();
                 focus.focus(w,cx);
                 let weak=cx.weak_entity();

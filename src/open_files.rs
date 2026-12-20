@@ -91,7 +91,7 @@ pub(super) async fn receive(win:WindowHandle<Desk>,incoming:async_channel::Recei
             paths.extend(extra);
         }
         if !automated && win.update(cx,|s,w,cx|{
-            if !s.can_open_request() {cx.activate(true);w.activate_window();}
+            if s.splash.is_none() && !s.can_open_request() {cx.activate(true);w.activate_window();}
         }).is_err() {return;}
         let batch=cx.background_executor().spawn(async move{Batch::resolve(paths)}).await;
         if !batch.folders.is_empty() || batch.books.is_empty() {

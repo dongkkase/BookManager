@@ -26,6 +26,11 @@ impl Reader {
         if !self.automated {return;}
         self.check=Some(Check::new(op));
         let action=match op {
+            #[cfg(feature="visual-checks")]
+            "resize-reader" if cx.try_global::<crate::placement::Positions>().is_some()=>{
+                w.resize(size(px(831.),px(545.)));
+                None
+            }
             "next"|"curl-next"=>Some(Action::Move(1)),
             "previous"|"curl-previous"=>Some(Action::Move(-1)),
             "first"=>Some(Action::Page(0)),
