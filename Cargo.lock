@@ -583,6 +583,7 @@ dependencies = [
  "png",
  "raw-window-handle",
  "rayon",
+ "regex",
  "resvg",
  "rodio",
  "roxmltree",

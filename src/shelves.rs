@@ -101,8 +101,13 @@ impl Desk {
         );
         if rows == 0 {
             self.visible = 0..0;
-            let text = if self.browser.filter_on() {
+            let missing = self.browser.route == Route::Missing;
+            let text = if missing && self.lib.detecting_gaps {
+                "서재의 시리즈와 권·화 번호를 확인하고 있습니다."
+            } else if self.browser.filter_on() {
                 "검색 조건에 맞는 항목이 없습니다."
+            } else if missing {
+                "파일명에서 누락된 권·화를 찾지 못했습니다."
             } else {
                 "표시할 항목이 없습니다."
             };
@@ -124,7 +129,7 @@ impl Desk {
                         s.apply_search(String::new(), w, cx);
                     },
                 ));
-            } else if self.lib.local {
+            } else if self.lib.local && !missing {
                 empty = empty.child(button(chip("FolderOpen", "폴더 열기", c), "empty-open", c, cx, Desk::pick));
             }
             list = list.child(empty);
@@ -421,17 +426,20 @@ impl Desk {
         }
         pic
     }
+    fn display_title(&self, entry: Entry) -> String {
+        self.gap(entry).map_or_else(|| entry.title(&self.lib).to_owned(), |g| g.title.clone())
+    }
     fn thumbnail(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
         let c = self.c;
         let height = (cover * 1.5).round() + 1.;
         let subtitle = match (self.browser.route, entry) {
-            (Route::Missing, Entry::Book(i)) => match i {
+            (Route::Missing, Entry::Book(i)) if !self.lib.local => match i {
                 4 => "3, 6권 누락",
                 8 => "2권 누락",
                 _ => "4, 5권 누락",
             }
             .to_owned(),
-            _ => entry.info(&self.lib),
+            _ => self.gap(entry).map_or_else(|| entry.info(&self.lib), |g| g.label()),
         };
         col()
             .w(px(cell))
@@ -441,7 +449,7 @@ impl Desk {
             .when(selected, |n| n.bg(rgb(c.tint)))
             .child(self.picture(entry, cover, height, selected, true))
             .child(
-                line(entry.title(&self.lib).to_owned(), 12., 660., if selected { c.accent } else { c.ink })
+                line(self.display_title(entry), 12., 660., if selected { c.accent } else { c.ink })
                     .line_height(px(17.))
                     .mt(px(7.)),
             )
@@ -454,10 +462,12 @@ impl Desk {
             .flex_1()
             .h(px(height))
             .pt(px(3.))
-            .child(line(entry.title(&self.lib).to_owned(), 13., 680., c.ink).mb(px(7.)));
+            .child(line(self.display_title(entry), 13., 680., c.ink).mb(px(7.)));
         if let Entry::Book(i) = entry {
             let book = &self.lib.books[i];
-            let desc = if book.author.is_empty() {
+            let desc = if let Some(gap) = self.gap(entry) {
+                gap.label()
+            } else if book.author.is_empty() {
                 book.name()
             } else {
                 format!("{} · {} · {}", book.author, book.publisher, book.genre)
@@ -615,7 +625,7 @@ impl Desk {
                         field = field.child(line(format_date(entry.date(&self.lib), false), 10.5, 510., muted));
                     }
                 }
-                7 => field = field.child(line(entry.title(&self.lib).to_owned(), 11.5, 550., muted)),
+                7 => field = field.child(line(self.display_title(entry), 11.5, 550., muted)),
                 8 => {
                     field = field.child(line(
                         book.map(|b| b.name()).unwrap_or_else(|| entry.title(&self.lib).to_owned()),
@@ -624,7 +634,7 @@ impl Desk {
                         ink,
                     ))
                 }
-                9 => field = field.child(line(entry.title(&self.lib).to_owned(), 12., 610., ink)),
+                9 => field = field.child(line(self.gap(entry).map_or_else(|| self.display_title(entry), |g| g.label()), 12., 610., ink)),
                 _ => (),
             }
             item = item.child(field);
@@ -705,7 +715,8 @@ impl Desk {
         let width = if side { size } else { self.grid.width };
         let height = if side { 194. } else { (size - 34.).clamp(70., 175.) };
         let book = if let Entry::Book(id) = entry { Some(&self.lib.books[id]) } else { None };
-        let title = entry.title(&self.lib).to_owned();
+        let title = self.display_title(entry);
+        let gap = self.gap(entry);
         let poster =
             click(self.picture(entry, height * 0.67, height, false, false), "detail-pic", cx, move |s, w, cx| {
                 s.show_entry(entry, w, cx)
@@ -722,8 +733,8 @@ impl Desk {
                     .gap(px(6.))
                     .rounded(px(5.))
                     .bg(rgb(c.accent))
-                    .child(icon(if book.is_some() { "BookOpen" } else { "FolderOpen" }, 18., c.button))
-                    .child(label("열기", 12., 670., c.button)),
+                    .child(icon(if book.is_some() && gap.is_none() { "BookOpen" } else { "FolderOpen" }, 18., c.button))
+                    .child(label(if gap.is_some() { "폴더 열기" } else { "열기" }, 12., 670., c.button)),
                 "detail-open",
                 cx,
                 move |s, w, cx| s.show_entry(entry, w, cx),
@@ -738,7 +749,7 @@ impl Desk {
                     .mt(px(4.))
                     .gap(px(6.))
                     .child(line(
-                        book.map(|b| b.author.clone()).unwrap_or_else(|| entry.info(&self.lib)),
+                        gap.map(|g| g.label()).or_else(|| book.map(|b| b.author.clone())).unwrap_or_else(|| entry.info(&self.lib)),
                         12.,
                         640.,
                         c.accent,
@@ -833,7 +844,7 @@ impl Desk {
                 if !side {
                     sections = sections.child(rule(c.line, height));
                 }
-                let desc = self.lib.summaries.get(&i).cloned().unwrap_or_else(|| "-".into());
+                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summaries.get(&i).cloned()).unwrap_or_else(|| "-".into());
                 sections = sections.child(
                     col()
                         .when(!side, |e| e.flex_1())
@@ -841,7 +852,7 @@ impl Desk {
                         .pt(px(13.))
                         .gap(px(7.))
                         .child(row().gap(px(6.)).child(icon("FileText", 13., c.gold)).child(label(
-                            "책설명",
+                            if gap.is_some() { "누락 권·화" } else { "책설명" },
                             11.,
                             650.,
                             c.gold,

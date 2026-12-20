@@ -1,5 +1,6 @@
 mod art;
 mod audio;
+mod volumes;
 mod import;
 mod profile;
 mod settings;
@@ -280,6 +281,7 @@ impl Desk {
             return;
         }
         self.browser.visit(to, &self.lib, push);
+        if to == Route::Missing { self.find_volumes(w, cx); }
         self.grid_offset = 0;
         cx.on_next_frame(w, |_, _, cx| cx.notify());
         self.grid_scroll = UniformListScrollHandle::new();
@@ -330,6 +332,9 @@ impl Desk {
             Entry::Folder(i) => self.go(Route::Folder(i), w, cx),
             Entry::Collection(i) => self.go(Route::Collection(i), w, cx),
             Entry::Author(i) => self.go(Route::Author(i), w, cx),
+            Entry::Book(i) if self.gap(item).is_some() => {
+                self.go(Route::Folder(self.lib.books[i].folder), w, cx);
+            }
             Entry::Book(i) => self.read(i, w, cx),
         }
     }
@@ -771,7 +776,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check | --version");
+        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] | --version");
         return Ok(());
     }
     for (i, flag) in args.iter().enumerate() {
@@ -795,7 +800,8 @@ fn main() -> anyhow::Result<()> {
     });
     let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     let do_import = args.iter().any(|a| a == "--import-library");
-    let catalog_check = args.iter().any(|a| a == "--catalog-check");
+    let check_volumes = args.iter().any(|a| a == "--check-volumes");
+    let catalog_check = check_volumes || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
     let demo = args.iter().any(|a| a == "--demo");
     let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
@@ -837,7 +843,7 @@ fn main() -> anyhow::Result<()> {
         let mut lib = loader.join().expect("library")?;
         workspace.apply(&mut lib);
         anyhow::ensure!(lib.snapshot.is_some(), "서재 사본이 없습니다.");
-        println!("{}", serde_json::json!({
+        let mut report = serde_json::json!({
             "elapsed_ms": started.elapsed().as_millis(),
             "roots": lib.roots.len(), "folders": lib.folders.len(), "files": lib.books.len(),
             "indexed": lib.roots.iter().map(|&id| lib.folders[id].count).sum::<usize>(),
@@ -847,7 +853,11 @@ fn main() -> anyhow::Result<()> {
             "favorites":lib.favorites.len(), "recent":lib.recent.len(), "finished":lib.finished.len(),
             "reading":lib.reading.len(), "collections":lib.collections.len(), "wanted":lib.wishes(),
             "added":lib.added.len(), "updated":lib.updated.len()
-        }));
+        });
+        if check_volumes {
+            report["missing_volumes"] = volumes::check(&lib);
+        }
+        println!("{report}");
         return Ok(());
     }
     let art = std::thread::spawn(Art::load);

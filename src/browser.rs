@@ -357,7 +357,7 @@ impl Browser {
             return;
         }
         let query = self.query.nfc().collect::<String>().to_lowercase();
-        let whole = !query.is_empty() && self.global_search;
+        let whole = !query.is_empty() && self.global_search && self.route != Route::Missing;
         let source = if whole { Route::All } else { self.route };
         let flatten = self.recursive || !query.is_empty();
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
@@ -418,6 +418,8 @@ impl Browser {
             Route::Missing => {
                 if !lib.local {
                     entries.extend([4, 8, 13].map(Entry::Book));
+                } else if let Some(gaps) = &lib.gaps {
+                    entries.extend(gaps.keys().copied().map(Entry::Book));
                 }
             }
             Route::Dashboard => unreachable!(),
@@ -428,7 +430,9 @@ impl Browser {
             }
             if let Entry::Book(id) = *item {
                 let b = &lib.books[id];
-                if !query.is_empty() && !b.matches(&query) {
+                let gap = (source == Route::Missing).then(|| lib.gaps.as_ref()?.get(&id)).flatten();
+                if !query.is_empty() && !b.matches(&query)
+                    && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query)) {
                     return false;
                 }
                 if !self.formats.is_empty() && !self.formats.contains(&*b.format) {

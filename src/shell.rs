@@ -160,7 +160,8 @@ impl Desk {
             (Route::Want, "Bookmark", lib.wishes()),
             (Route::Authors, "Users", lib.authors.len()),
             (Route::Notes, "TextQuote", lib.notes.len()),
-            (Route::Missing, "Search", if lib.local || self.browser.route == Route::Dashboard { 0 } else { 3 }),
+            (Route::Missing, "Search", if lib.local { lib.gaps.as_ref().map_or(0, |g| g.len()) }
+                else if self.browser.route == Route::Dashboard { 0 } else { 3 }),
         ]
         .into_iter()
         .enumerate()

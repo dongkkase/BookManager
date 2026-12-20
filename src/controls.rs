@@ -73,7 +73,9 @@ impl Desk {
         bar = bar
             .child(path)
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
-        if !compact {
+        if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
+            bar = bar.child(button(chip("Copy", "목록 복사", c), "copy-gaps", c, cx, Self::copy_gaps));
+        } else if !compact {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
             let star = center().size(px(30.)).rounded(px(6.)).child(icon(
                 if fav { "StarFill" } else { "Star" },
@@ -106,6 +108,10 @@ impl Desk {
                 .into_iter()
                 .enumerate()
             {
+                if i == 0 && route == Route::Missing {
+                    search = search.child(label("목록 내 검색", 12., 570., c.muted).mx(px(10.))).child(rule(c.line, 15.));
+                    continue;
+                }
                 let node = row()
                     .gap(px(5.))
                     .h(px(28.))

@@ -169,6 +169,8 @@ pub struct Library {
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
     pub unavailable: usize,
+    pub gaps: Option<std::collections::BTreeMap<usize, crate::volumes::Gap>>,
+    pub detecting_gaps: bool,
 }
 
 fn initial_char(c: char) -> Option<char> {

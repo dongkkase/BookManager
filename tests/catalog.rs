@@ -99,6 +99,25 @@ fn wal_import_is_isolated_and_excludes_credentials() {
 }
 
 #[test]
+fn volume_candidates_use_metadata_and_never_export_titles() {
+    let fx = Fixture::new();
+    let db = Connection::open(fx.source.join("library.db")).unwrap();
+    db.execute("ALTER TABLE files ADD COLUMN series TEXT", []).unwrap();
+    for name in ["첫째 01~03권", "둘째 05권", "셋째 06화", "마지막 07화"] {
+        db.execute("INSERT INTO files(path,series,ext) VALUES(?1,'분류명','.cbz')",
+            [fx.library.join(format!("{name}.cbz")).to_string_lossy()]).unwrap();
+    }
+    fx.import();
+    let result = fx.run("--check-volumes");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let report = String::from_utf8(result.stdout).unwrap();
+    assert!(!report.contains("분류명") && !report.contains("첫째"));
+    let stats: Value = serde_json::from_str(&report).unwrap();
+    assert_eq!(stats["missing_volumes"]["series"], 1);
+    assert_eq!(stats["missing_volumes"]["gaps"], 1);
+}
+
+#[test]
 fn failed_import_keeps_current_and_never_repairs_the_source() {
     let fx = Fixture::new();
     fx.import();

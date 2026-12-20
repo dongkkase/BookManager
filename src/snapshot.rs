@@ -66,6 +66,7 @@ pub struct Snapshot {
     pub completions: BTreeMap<String, usize>,
     pub goals: HashMap<String, [usize; 2]>,
     pub positions: HashMap<usize, String>,
+    pub series: HashMap<usize, Arc<str>>,
     pub daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_completed: HashMap<String, usize>,
@@ -228,11 +229,12 @@ impl Snapshot {
         lib.books.try_reserve_exact(count)?;
         snapshot.covers.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
-        let mut stmt = db.prepare(
+        let series = if db.column_exists(None, "files", "series")? { "coalesce(series,'')" } else { "''" };
+        let mut stmt = db.prepare(&format!(
             "SELECT path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
-                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,'') FROM files")?;
+                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''), {series} FROM files"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
@@ -248,6 +250,9 @@ impl Snapshot {
                 "PDF" => snapshot.counts[0] += 1,
                 "EPUB" => snapshot.counts[1] += 1,
                 _ => (),
+            }
+            if !text(12).trim().is_empty() {
+                snapshot.series.insert(lib.books.len(), pool(&mut strings, text(12).trim()));
             }
             lib.books.push(Book {
                 title,
