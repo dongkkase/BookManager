@@ -84,6 +84,8 @@ impl Desk {
             Menu::MetaSearch=>("메타데이터 검색",1180f32.min(self.width-40.),true,(self.height*0.90).max(780.)),
             Menu::MetaSources=>("검색원 선택",320.,true,580.),
             Menu::MetaFilters=>("메타데이터 검색 설정",632f32.min(self.width-30.),true,678.),
+            Menu::MetaPictures=>("내부 이미지 선택",914f32.min(self.width-28.),true,694.),
+            Menu::MetaArtwork=>("현재 표지",574f32.min(self.width-28.),true,765.),
             Menu::MetaCover=>("표지 미리보기",528f32.min(self.width-30.),true,790.),
             Menu::MetaRemove(_)=>("그룹 제외",430.,true,216.),
             Menu::MetaReset=>("시리즈 초기화",466.,true,225.),
@@ -225,7 +227,7 @@ impl Desk {
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
             Menu::Commands=>return self.command_screen(cx),
-            Menu::MetaPick|Menu::MetaSearch|Menu::MetaFilters|Menu::MetaSources|Menu::MetaCover|Menu::MetaSave(_)|Menu::MetaRemove(_)|Menu::MetaReset|Menu::MetaDone=>return self.metadata_dialog(menu,cx),
+            Menu::MetaPick|Menu::MetaPictures|Menu::MetaArtwork|Menu::MetaSearch|Menu::MetaFilters|Menu::MetaSources|Menu::MetaCover|Menu::MetaSave(_)|Menu::MetaRemove(_)|Menu::MetaReset|Menu::MetaDone=>return self.metadata_dialog(menu,cx),
             Menu::OrgPath|Menu::OrgRules|Menu::OrgConfirm|Menu::OrgDone=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),

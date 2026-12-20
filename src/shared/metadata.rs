@@ -8,6 +8,8 @@ use crate::{
 };
 use serde_json::json;
 mod text;
+mod cover;
+use crate::publication::artwork::Change;
 mod record;
 
 pub(crate) fn catalog(db:&Connection,path:&Path,media:Media)->Result<Fields> {
@@ -45,6 +47,7 @@ pub(crate) struct Draft {
     pub bulk:Fields,
     pub embedded:Fields,
     pub cover:Option<PathBuf>,
+    pub change:Change,
     hash:Option<String>,
     state:State,
     loaded:bool,
@@ -87,11 +90,16 @@ impl Draft {
         let cover=state.text.as_ref().map(|r|r.cover.as_str()).or_else(||catalog["cover_override_path"].as_str())
             .filter(|v|!v.is_empty()).map(PathBuf::from);
         check(path,stamp)?;
-        Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,loaded:db.is_some()})
+        Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,change:Change::Keep,loaded:db.is_some()})
     }
 
     pub fn dirty(&self,fields:&Fields)->bool {
-        self.media.keys().any(|k|get(&self.saved,k)!=get(fields,k))
+        self.change.changed() || self.media.keys().any(|k|get(&self.saved,k)!=get(fields,k))
+    }
+
+    pub fn allow_auto_cover(&self)->bool {
+        self.media==Media::Text && self.cover.is_none() && !self.change.changed() && self.state.text.is_none()
+            && self.state.row["has_metadata"].as_i64()!=Some(1) && self.state.row["metadata_override"].as_i64()!=Some(1)
     }
 
     pub fn path_changed(&mut self) {self.loaded=false;}
@@ -102,7 +110,7 @@ impl Draft {
         Ok(())
     }
 
-    pub fn save(&mut self,link:&Shared,path:&Path,stamp:&Identity,fields:&mut Fields,backup:bool,p:&Job)->Result<Identity> {
+    pub fn save(&mut self,link:&Shared,path:&Path,stamp:&Identity,fields:&mut Fields,(backup,root):(bool,&Path),p:&Job)->Result<Identity> {
         ensure!(!p.stopped(),"작업 중단");
         check(path,stamp)?;
         crate::files::engine::check_parent(path)?;
@@ -111,10 +119,13 @@ impl Draft {
         self.verify(&link.read()?,path)?;
         let mut data=fields.clone();
         for value in data.values_mut() {*value=value.trim().to_string();}
+        let cover=cover::Cover::prepare(link,self,path)?;
+        let image=if let Change::Set(pic)=&self.change {Some(pic)} else {None};
         let mut embedded=self.embedded.clone();
+        let mut adjustment=None;
         let mut stage=if self.media!=Media::Text {
             Some(Replacement::prepare(path,stamp,backup,|src,dest|{
-                embedded=metadata::write(src,dest,&data,&self.embedded)?;
+                (embedded,adjustment)=metadata::write(src,dest,&data,&self.embedded,image)?;
                 Ok(())
             })?)
         } else {None};
@@ -127,7 +138,7 @@ impl Draft {
                 if let Some(v)=embedded.get(k) {data.insert(k,v.clone());}
             }
         }
-        let result=link.write(|tx|{
+        let result=link.write_linked(adjustment.map(|_|root),|tx,local|{
             self.verify(tx,path)?;
             ensure!(!p.stopped(),"작업 중단");
             check(path,stamp)?;
@@ -135,10 +146,12 @@ impl Draft {
             let previous=&self.state.row;
             let rating_changed=get(&data,"rating")!=get(&self.saved,"rating");
             let mut row=record::build(self.media,&data,&next,path,rating_changed)?;
+            cover.update(&mut row);
             if let Some(hash)=&self.hash {
-                text::save(tx,self,hash,&data,&mut row,&related)?;
+                text::save(tx,self,hash,&data,&mut row,&related,cover.path.as_deref())?;
             }
             record::store(tx,&row,previous)?;
+            if let Some(mapping)=adjustment {positions::update(tx,local,path,mapping)?;}
             check(path,&next)?;
             let state=State::read(tx,path,self.hash.as_deref())?;
             Ok((next,state))
@@ -151,6 +164,8 @@ impl Draft {
             }
         };
         if let Some(stage)=stage {stage.complete();}
+        self.cover=cover.commit();
+        self.change=Change::Keep;
         self.embedded=embedded;
         self.state=state;
         self.saved.clone_from(&data);

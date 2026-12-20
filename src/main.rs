@@ -82,6 +82,8 @@ enum Menu {
     MetaSources,
     MetaFilters,
     MetaCover,
+    MetaPictures,
+    MetaArtwork,
     MetaReset,
     MetaRemove(usize),
     MetaSave(bool),

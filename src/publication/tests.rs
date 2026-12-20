@@ -130,7 +130,7 @@ fn updating_audio_credits_preserves_samples_and_custom_rating()->Result<()> {
     let fields=[("title","별".to_string()),("series","소설".into()),("writer","저자".into()),("summary","설명".into()),
         ("track_number","4".into()),("track_total","10".into()),("album","모음".into()),("publisher","출판".into()),
         ("genre","과학".into()),("tags","우주".into()),("year","2025".into())].into();
-    sound::write(&rated,&result,&fields,&fields)?;
+    sound::write(&rated,&result,&fields,&fields,None)?;
     let bytes=fs::read(&result)?;
     assert!(bytes.windows(8000).any(|s|s.iter().all(|&n|n==0)));
     assert_eq!(bytes.windows(18).filter(|&s|s==b"BOOKMANAGER_RATING").count(),1);
@@ -170,7 +170,7 @@ fn rating_migrates_comet_and_keeps_source_while_full_save_relocates_only_comicin
         assert_eq!(before["rating"],"3");
         let mut change=before.clone();
         change.insert("title","새 제목".into());
-        metadata::write(&next,&end,&change,&before)?;
+        metadata::write(&next,&end,&change,&before,None)?;
         let mut result=ZipArchive::new(File::open(&end)?)?;
         assert_eq!(result.len(),3);
         assert_eq!(packed::read_text(&mut result,"First/CoMet.xml")?,xml);
@@ -179,5 +179,32 @@ fn rating_migrates_comet_and_keeps_source_while_full_save_relocates_only_comicin
         assert!(updated.contains("새 제목"));
         assert_eq!(updated.contains("<Pages>"),nested);
     }
+    Ok(())
+}
+
+#[test]
+fn saved_audio_cover_preserves_back_art_and_remains_after_rating()->Result<()> {
+    use lofty::{config::WriteOptions,id3::v2::Id3v2Tag,picture::{Picture,PictureType},prelude::TagExt};
+    use image::{DynamicImage,ImageFormat};
+    let temp=tempfile::tempdir()?;
+    let source=temp.path().join("audio.wav");
+    let first=temp.path().join("first.wav");
+    let second=temp.path().join("second.wav");
+    fs::write(&source,wav())?;
+    let back=artwork::encode(DynamicImage::new_rgb8(53,60),ImageFormat::Png,90)?;
+    let mut image=Picture::from_reader(&mut std::io::Cursor::new(&back))?;
+    image.set_pic_type(PictureType::CoverBack);
+    let mut tag=Id3v2Tag::default();
+    tag.insert_picture(image);
+    tag.save_to_path(&source,WriteOptions::new())?;
+    let front=artwork::encode(DynamicImage::new_rgb8(32,48),ImageFormat::Jpeg,90)?;
+    let candidate=artwork::Candidate::new(&front)?;
+    let fields=info::Fields::from([("title","바다".into())]);
+    sound::write(&source,&first,&fields,&fields,Some(&candidate))?;
+    write_rating(&first,&second,7)?;
+    assert_eq!(artwork::embedded_audio(&second)?,front);
+    let bytes=fs::read(second)?;
+    assert!(bytes.windows(back.len()).any(|b|b==back));
+    assert!(bytes.windows(8000).any(|b|b.iter().all(|n|*n==0)));
     Ok(())
 }

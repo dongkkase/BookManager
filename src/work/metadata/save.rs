@@ -40,7 +40,7 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
             let opts=renamer::Options{strip:false,optimize:false,webp:false,..options.clone()};
             vec![history::Record::start("메타데이터 저장",&file.path,vec![file.path.clone()],&opts,p,&Default::default())]
         } else {vec![]};
-        let result=file.draft.save(link,&file.path,&file.stamp,&mut file.fields,options.backup,p);
+        let result=file.draft.save(link,&file.path,&file.stamp,&mut file.fields,(options.backup,&crate::profile::root()),p);
         report.log_warning|=history::finish(log,result.is_ok(),p);
         match result {
             Ok(stamp)=>{
@@ -64,6 +64,7 @@ impl Desk {
         self.flush_metadata(cx);
         let queue=&self.work.queues[2];
         if self.pending || self.work_busy() {return;}
+        if self.work.metadata.covers.choosing {self.message("표지를 확인한 뒤 저장하세요.",cx);return;}
         let paths=targets(queue,all).map(|(_,f)|f.path.clone()).collect::<Vec<_>>();
         if paths.is_empty() {
             self.message(if all {"먼저 저장할 파일을 체크하세요."} else {"파일 한 개를 선택하세요."},cx);
@@ -94,6 +95,7 @@ impl Desk {
                 }
             }
             if report.saved>0 {
+                s.refresh_artwork(w,cx);
                 s.work.queues[0]=Queue::default();
                 s.work.queues[1]=Queue::default();
                 s.work.rename.clear();

@@ -272,13 +272,37 @@ impl Desk {
         }
     }
 
+    fn can_pick_image(&self)->bool {
+        let state=&self.work.metadata;
+        !state.explorer.saving && !state.lookup.pending && self.metadata_active().is_some_and(covers::editable)
+            && state.explorer.session.as_ref().is_some_and(|v|v.image.is_some() && !v.image_pending && !v.detail_pending)
+    }
+
+    fn pick_image(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.can_pick_image() {return;}
+        let d=&mut self.work.metadata.explorer;
+        let Some((_,data))=d.session.as_ref().and_then(|v|v.image.as_ref()) else {return;};
+        let input=images::Input::Bytes(data.clone());
+        d.discard(w,cx);
+        self.import_artwork(input,w,cx);
+    }
+
     fn select_hit(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let blank=self.metadata_active().is_some_and(|f|covers::editable(f)
+            && f.meta.as_ref().is_some_and(|v|v.allow_auto_cover()));
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
         let Some(session)=d.session.as_ref() else {return;};
         if session.detail_pending || d.saving || state.lookup.pending {return;}
         let Some(data)=session.data(&d.policy) else {return;};
         let auto=session.auto;
+        let image=if blank && !auto {
+            if session.image_pending {
+                self.message("표지를 불러오는 중입니다. 잠시 후 다시 선택하세요.",cx);
+                return;
+            }
+            session.image.as_ref().map(|v|images::Input::Bytes(v.1.clone()))
+        } else {None};
         state.lookup.cancel();
         d.discard(w,cx);
         self.menu=Menu::None;
@@ -288,6 +312,7 @@ impl Desk {
             self.message(format!("같은 시리즈 {n}권에 첫 검색 결과를 적용했습니다. 저장 전에 확인하세요."),cx);
         } else {
             self.metadata_merge(&data);
+            if let Some(input)=image {self.import_artwork(input,w,cx);}
             self.message("선택한 검색 결과를 일괄 편집란에 불러왔습니다.",cx);
         }
         cx.notify();

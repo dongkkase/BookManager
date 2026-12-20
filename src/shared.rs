@@ -8,6 +8,7 @@ use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use unicode_normalization::UnicodeNormalization;
 
 mod progress;
+mod positions;
 pub(crate) mod metadata;
 mod lists;
 mod config;
@@ -158,12 +159,26 @@ impl Shared {
     }
 
     pub(crate) fn write<T>(&self, action: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        self.write_linked(None,|tx,_|action(tx))
+    }
+
+    fn write_linked<T>(&self,root:Option<&Path>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
         let mut db = self.connect(true).context("기존 서재 DB에 접근할 수 없습니다.")?;
+        let mut guard=None;
+        let mut local=false;
+        if let Some(root)=root {
+            profile::ensure_private(root)?;
+            let reader=profile::open_private(&root.join(".annotations-lock"))?;
+            reader.try_lock().context("열린 뷰어를 닫고 다시 시도하세요.")?;
+            guard=Some(reader);
+            local=paths::attach(&db,"reader",&root.join("Reader.sqlite"))? && paths::has(&db,"reader.storage","book")?;
+        }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)
             .context("기존 앱에서 저장 중입니다. 잠시 후 다시 시도하세요.")?;
-        let value = action(&tx)?;
+        let value = action(&tx,local)?;
         self.verify_paths()?;
         tx.commit()?;
+        drop(guard);
         Ok(value)
     }
 

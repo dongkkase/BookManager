@@ -7,6 +7,7 @@ impl Desk {
         serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
             "section":state.section,"results":self.visible_results(),"search":self.discovery_status(),
+            "artwork":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().change.changed()),
             "draft":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().dirty(&f.fields)),
             "batch":self.metadata_active().map(|v|v.values(true).len()),
             "result":state.result.as_ref().map(|r|[r.saved,r.failed,r.skipped,r.cancelled]),
@@ -23,6 +24,14 @@ impl Desk {
                 let paths=["Saved_1.cbz","Saved_2.cbz","First 3.txt","Fourth.epub","Fifth.pdf"].map(|v|folder.join(v));
                 self.add_work(Tab::Metadata,paths.to_vec(),true,w,cx);
             }
+            "organize-meta-art-book"|"organize-meta-art-text"=>{
+                let media=if op.ends_with("text") {Media::Text} else {Media::Book};
+                let i=self.work.queues[2].files.iter().position(|f|f.media()==media).unwrap();
+                self.metadata_select(tree::Row::File(i),false,w,cx);
+            }
+            "organize-meta-art-gallery"=>self.picture_page(0,w,cx),
+            "organize-meta-art-choose"=>self.choose_picture(0,w,cx),
+            "organize-meta-art-reset"=>self.change_artwork(Change::Keep,w,cx),
             "organize-meta-first"=>self.metadata_select(tree::Row::File(0),false,w,cx),
             "organize-meta-second"=>self.metadata_select(tree::Row::File(1),false,w,cx),
             "organize-meta-group"=>self.metadata_select(tree::Row::Group(0),true,w,cx),

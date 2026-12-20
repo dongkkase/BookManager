@@ -3,7 +3,7 @@ use tree::Row;
 
 impl Desk {
     pub(crate) fn metadata_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
-        if self.discovery_key(event,w,cx) {return true;}
+        if self.discovery_key(event,w,cx) || self.artwork_key(event,w,cx) {return true;}
         if self.work.tab!=Tab::Metadata || self.work.queues[2].files.is_empty() {return false;}
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
@@ -84,6 +84,11 @@ impl Desk {
                 }
                 _=>return true,
             }
+            cx.stop_propagation();
+            return true;
+        }
+        if cmd && !mods.alt && key=="v" && self.metadata_active().is_some_and(covers::editable) {
+            if !event.is_held {self.paste_artwork(w,cx);}
             cx.stop_propagation();
             return true;
         }

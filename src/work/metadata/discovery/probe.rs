@@ -14,6 +14,25 @@ impl Desk {
     pub(in crate::work::metadata) fn exercise_discovery(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
         match op {
+            "organize-meta-api-art"=>{
+                let media=self.metadata_active().unwrap().media();
+                let mut v=Session::new(media,Provider::Unified,"밤바다".into(),1,false);
+                let mut hit=Hit::new(Provider::Ridi,"밤바다");
+                hit.fields.insert("writer","초안".to_owned());
+                v.results.received=1;
+                v.results.items.push(hit);
+                let state=&mut self.work.metadata;
+                state.query.update(cx,|f,cx|f.set("밤바다",w,cx));
+                v.filter(&state.explorer.policy);
+                state.explorer.session=Some(v);
+                self.pop(Menu::MetaSearch,w,cx);
+                self.inspect_hit(0,w,cx);
+                let data=include_bytes!("../../../../assets/app.png").to_vec();
+                let image=Candidate::new(&data).unwrap();
+                let session=self.work.metadata.explorer.session.as_mut().unwrap();
+                session.image=Some((image.preview().unwrap(),data));
+                self.focus.focus(w,cx);
+            }
             "organize-meta-api"=>{
                 let mut v=Session::new(Media::Comic,Provider::Unified,"바다".into(),1,false);
                 v.results.next=true;

@@ -97,6 +97,12 @@ impl Desk {
         let mut footer=row().gap(px(8.)).w_full().child(icon("Keyboard",15.,c.muted))
             .child(line("↑ ↓  결과 이동     S  검색     C  일괄 편집란에 불러오기",12.,540.,c.muted).flex_1())
             .child(button(outline(c).child(label("닫기",12.,590.,c.muted)),"query-close",c,cx,|s,w,cx|{s.close_discovery(w,cx);}));
+        if self.metadata_active().is_some_and(covers::editable) {
+            let cover=outline(c).child(icon("Image",14.,c.accent)).child(label("표지 사용  X",12.,620.,c.accent));
+            if self.can_pick_image() {
+                footer=footer.child(button(cover,"query-image",c,cx,Self::pick_image));
+            } else {footer=footer.child(cover.opacity(0.42));}
+        }
         let pick=chip("Check","선택  C",c);
         if !state.lookup.pending && !d.saving && session.is_some_and(|v|v.hit().is_some()) {
             footer=footer.child(button(pick,"query-apply",c,cx,Self::select_hit));

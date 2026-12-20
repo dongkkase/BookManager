@@ -16,8 +16,8 @@ mod audit;
 
 use crate::{Chapter,Letter,Meta,Raster,Rect,Size,Source,Text};
 use anyhow::{Context,Result,ensure};
-use container::{Package,resolve};
-pub use container::declared_cover;
+use container::Package;
+pub use container::{declared_cover,resolve};
 pub use container::spine_text;
 use flow::Typesetter;
 use font::{Fonts,Glyph,Painter,UNDERLINE};

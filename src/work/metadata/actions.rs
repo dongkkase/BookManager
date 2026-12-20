@@ -29,6 +29,7 @@ pub(super) fn apply(q:&mut Queue,tree:&tree::Tree,action:Action,empty:bool)->usi
                 n+=1;
                 if action==Action::Reset {
                     target.fields.clone_from(&target.meta.as_ref().unwrap().original);
+                    target.meta.as_mut().unwrap().change=Change::Keep;
                     continue;
                 }
                 let preserve_number=action==Action::ApplySeries && other==Media::Text;
@@ -50,7 +51,10 @@ impl Desk {
         state.editing=None;
         state.lookup.cancel();
         let n=apply(&mut self.work.queues[2],&state.tree,action,state.apply_empty);
+        let covers=if action==Action::ApplySeries {self.series_artwork()} else {0};
+        if action==Action::Reset {self.refresh_artwork(w,cx);}
         self.menu=Menu::None;
+        if n==0 && covers>0 {self.message(format!("같은 그룹 TXT {covers}권의 표지를 변경했습니다. 저장 전에 확인하세요."),cx);return;}
         if n==0 {self.message("일괄 편집란에 적용할 값을 입력하세요.",cx);return;}
         let note=match action {
             Action::CopyToBatch=>"원본 값을 일괄 편집란에 복사했습니다.".into(),

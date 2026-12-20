@@ -74,6 +74,7 @@ impl Desk {
                 _ if query=>return true,
                 "s"=>self.discover(1,false,w,cx),
                 "c"=>self.select_hit(w,cx),
+                "x"=>self.pick_image(w,cx),
                 "pageup"|"pagedown"=>self.hit_page(key=="pagedown",w,cx),
                 _=>return true,
             }

@@ -13,6 +13,7 @@ pub(crate) mod renamer;
 mod panel;
 mod commands;
 mod preview;
+mod images;
 mod history;
 mod sound;
 mod transfer;

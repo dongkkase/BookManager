@@ -112,6 +112,9 @@ impl Desk {
             if j!=0 {
                 group=group.border_t_1().border_color(rgb(c.line)).child(label(name,13.,680.,c.ink).mb(px(3.)));
             }
+            if j==0 && matches!(file.media(),Media::Book|Media::Text|Media::Audio) {
+                group=group.child(self.artwork_row(file,cx));
+            }
             for (i,&k) in keys.iter().enumerate() {
                 if k=="tags" && lookup::pairs(file,k) {continue;}
                 group=group.child(self.metadata_field(file,k,j*100+i,cx));

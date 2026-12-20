@@ -97,6 +97,7 @@ impl Desk {
                 }
                 body=body.child(list).child(footer("완료"));
             }
+            Menu::MetaPictures|Menu::MetaArtwork=>return self.artwork_dialog(menu,cx),
             Menu::MetaSearch|Menu::MetaFilters|Menu::MetaSources|Menu::MetaCover=>return self.discovery_dialog(menu,cx),
             _=>(),
         }

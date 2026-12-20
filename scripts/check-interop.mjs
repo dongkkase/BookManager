@@ -437,6 +437,17 @@ async function verify() {
         assert.ok((await step('organize-key-meta-latest')).work.metadata.batch > 0);
         assert.ok((await step('organize-meta-query')).work.metadata.results > 0);
         await step('organize-key-escape');
+        await step('organize-meta-art-book');
+        await step('organize-meta-api-art');
+        const fromSearch = await step('organize-key-meta-cover');
+        assert.ok(fromSearch.work.metadata.artwork);
+        assert.equal(fromSearch.work.metadata.batch, 0);
+        assert.deepEqual(readFileSync(fourth), originalEpub);
+        await step('organize-meta-art-text');
+        await step('organize-meta-api-art');
+        const emptyText = await step('organize-key-meta-select');
+        assert.ok(emptyText.work.metadata.artwork && emptyText.work.metadata.batch > 0);
+        await step('organize-meta-second');
         await step('organize-meta-edit-books');
         assert.equal((await step('organize-key-meta-batch')).work.menu, 'MetaSave(true)');
         const batchSaved = await step('organize-enter');
@@ -446,6 +457,13 @@ async function verify() {
         assert.deepEqual(readFileSync(novel), novelBefore);
         const resolvedText = await resolveTextMetadata(novel, { libraryDb: library });
         assert.equal(resolvedText.metadata.Title, '북매니저 2권');
+        const linkedCover = db.prepare('SELECT cover_override_path FROM files WHERE path=?').get(novel).cover_override_path;
+        assert.ok(linkedCover.startsWith(join(source, 'text-thumbnails')));
+        assert.equal(readFileSync(linkedCover).subarray(8, 12).toString(), 'WEBP');
+        const edited = new Zip(fourth);
+        assert.deepEqual(edited.readFile('OPS/images/bookmanager-cover.png'), cover);
+        assert.equal(edited.readAsText('OPS/s0.xhtml'), new Zip(originalEpub).readAsText('OPS/s0.xhtml'));
+        assert.ok(edited.readAsText('OPS/package.opf').includes('properties="cover-image"'));
         for (const file of [volume2, novel, fourth, fifth]) {
             const row = await library.getFileInfo(file);
             assert.equal(row.writer, '잉크');
@@ -457,6 +475,15 @@ async function verify() {
         });
         assert.deepEqual(reopened.items.map(item => item.metadata.Title).sort(), ['북매니저 3권', '북매니저 4권']);
         await step('organize-enter');
+        await step('organize-meta-art-text');
+        await step('organize-meta-api-art');
+        assert.equal((await step('organize-key-meta-select')).work.metadata.artwork, false);
+        await step('organize-meta-art-book');
+        assert.equal((await step('organize-meta-art-gallery')).work.menu, 'MetaPictures');
+        assert.ok((await step('organize-meta-art-choose')).work.metadata.artwork);
+        assert.equal((await step('organize-meta-art-reset')).work.metadata.artwork, false);
+        await step('organize-meta-second');
+        console.log('표지 · 검색 선택, 빈 TXT만 자동 적용, 저장 전 원본 보존, EPUB 내부 그림과 초기화를 확인했습니다.');
         await step('organize-meta-retry');
         const conflicting = readFileSync(fourth);
         db.prepare("UPDATE files SET writer='외부 편집' WHERE path=?").run(fourth);

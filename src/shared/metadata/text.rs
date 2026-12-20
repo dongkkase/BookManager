@@ -73,11 +73,11 @@ pub(super) fn related(db:&Connection,path:&Path,hash:&str,p:&Job)->Result<Vec<Re
     Ok(items)
 }
 
-pub(super) fn save(tx:&Transaction,draft:&Draft,hash:&str,fields:&Fields,row:&mut Value,related:&[Related])->Result<()> {
+pub(super) fn save(tx:&Transaction,draft:&Draft,hash:&str,fields:&Fields,row:&mut Value,related:&[Related],cover:Option<&Path>)->Result<()> {
     let old=draft.state.text.as_ref();
     let mut metadata=old.map(|v|v.metadata.clone()).unwrap_or_else(||json!({}));
     for k in Media::Text.keys() {metadata[Media::Text.legacy(k)]=json!(get(fields,k));}
-    let cover=draft.cover.as_ref().and_then(|v|v.to_str()).unwrap_or_default();
+    let cover=cover.and_then(Path::to_str).unwrap_or_default();
     row["cover_override_path"]=json!(cover);
     row["thumb_path"]=json!(cover);
     let mut stored=old.map(|v|v.record.clone()).unwrap_or_else(||json!({}));

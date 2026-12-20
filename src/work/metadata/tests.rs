@@ -93,3 +93,19 @@ fn metadata_edit_time_prefers_xmp_and_keeps_bad_dates_literal() {
     assert_eq!(rules::date(Media::Book,&fields),"No Data");
     assert_eq!(rules::date(Media::Text,&Fields::new()),"No Data");
 }
+
+#[::core::prelude::v1::test]
+fn cover_series_tracks_the_current_text_draft_without_touching_pdf_or_another_group()->Result<()> {
+    let dir=tempfile::tempdir()?;
+    let (mut q,tree)=setup(dir.path())?;
+    let pic=Candidate::new(include_bytes!("../../../assets/app.png"))?;
+    assert_eq!(covers::spread(&mut q,&tree,Some(pic.clone())),1);
+    let change=|i:usize,q:&Queue|q.files[i].meta.as_ref().unwrap().change.clone();
+    let Change::Set(data)=change(1,&q) else {panic!()};
+    assert_eq!(pic.bytes()?,data.bytes()?);
+    q.files[0].meta.as_mut().unwrap().change=Change::Remove;
+    assert_eq!(covers::spread(&mut q,&tree,Some(pic)),1);
+    assert!(matches!(change(1,&q),Change::Remove));
+    assert!(matches!((change(2,&q),change(3,&q)),(Change::Keep,Change::Keep)));
+    Ok(())
+}

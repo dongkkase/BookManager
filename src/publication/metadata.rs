@@ -57,7 +57,7 @@ pub fn read(path:&Path)->Result<Fields> {
     Ok(fields)
 }
 
-pub fn write(path:&Path,dest:&Path,fields:&Fields,before:&Fields)->Result<Fields> {
+pub fn write(path:&Path,dest:&Path,fields:&Fields,before:&Fields,cover:Option<&super::artwork::Candidate>)->Result<(Fields,Option<super::artwork::Adjustment>)> {
     let media=Media::of(path);
     ensure!(path!=dest && supported(path,path.metadata()?.len()).is_none(),"이 파일은 읽기 전용입니다.");
     let mut patch=Fields::new();
@@ -72,12 +72,14 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields,before:&Fields)->Result<Fields
         }
         patch.insert(k,value.to_owned());
     }
+    let mut adjustment=None;
     match media {
         Media::Comic=>comic::write(path,dest,&patch)?,
-        Media::Book=>epub::write(path,dest,fields,&patch)?,
+        Media::Book=>adjustment=epub::write(path,dest,fields,&patch,cover)?,
         Media::Pdf=>document::write(path,dest,fields,&patch)?,
-        Media::Audio=>super::sound::write(path,dest,fields,&patch)?,
+        Media::Audio=>super::sound::write(path,dest,fields,&patch,cover)?,
         Media::Text=>anyhow::bail!("텍스트 파일은 원본에 기록하지 않습니다."),
     }
-    read(dest).context("기록한 메타데이터를 다시 열 수 없습니다.")
+    let result=read(dest).context("기록한 메타데이터를 다시 열 수 없습니다.")?;
+    Ok((result,adjustment))
 }

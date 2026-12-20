@@ -11,6 +11,8 @@ mod rules;
 mod tree;
 mod lookup;
 mod discovery;
+mod covers;
+use crate::publication::artwork::{Candidate,Change};
 use crate::providers::{self as api,Provider};
 mod actions;
 mod panel;
@@ -70,6 +72,7 @@ pub(super) struct Editor {
     picks:lookup::Options,
     lookup:lookup::Search,
     explorer:discovery::Explorer,
+    covers:covers::Covers,
     picking:Option<(Key,bool)>,
     editing:Option<Edit>,
     apply_empty:bool,
@@ -92,7 +95,7 @@ impl Editor {
                 cx.notify();
             }
         }).detach();
-        Self{tree:Default::default(),bound:None,field,query,filter,picks:Default::default(),lookup:Default::default(),explorer:Default::default(),
+        Self{tree:Default::default(),bound:None,field,query,filter,picks:Default::default(),lookup:Default::default(),explorer:Default::default(),covers:Default::default(),
             picking:None,editing:None,apply_empty:false,key_mode:true,section:0,scroll:Default::default(),result:None}
     }
 
@@ -103,7 +106,7 @@ impl Editor {
         self.lookup.cancel();
     }
 
-    pub(super) fn waiting(&self)->bool {self.lookup.pending || self.explorer.loading || self.explorer.saving}
+    pub(super) fn waiting(&self)->bool {self.lookup.pending || self.explorer.loading || self.explorer.saving || self.covers.busy()}
 }
 
 impl Source {
@@ -127,6 +130,7 @@ impl Desk {
     pub(super) fn metadata_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.work_busy() {return;}
         self.discovery_tick(w,cx);
+        self.metadata_artwork_tick(w,cx);
         let state=&mut self.work.metadata;
         if self.work.tab!=Tab::Metadata {
             state.editing=None;

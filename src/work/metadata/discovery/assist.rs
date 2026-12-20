@@ -39,6 +39,7 @@ impl Desk {
         let path=file.path.clone();
         let stamp=file.stamp.clone();
         let cover=file.meta.as_ref().and_then(|v|v.cover.clone());
+        let change=file.meta.as_ref().map(|v|v.change.clone()).unwrap_or_default();
         let state=&mut self.work.metadata;
         let d=&mut state.explorer;
         let Some(v)=d.session.as_mut() else {return;};
@@ -65,7 +66,12 @@ impl Desk {
             let guard=path.clone();
             let worker=cx.background_spawn(async move {
                 crate::publication::replace::check(&path,&stamp).ok()?;
-                let image=cover.as_deref().and_then(art::full_bitmap).or_else(||art::full_cover(&path));
+                let image=match change {
+                    Change::Set(data)=>data.preview().ok(),
+                    Change::Remove if Media::of(&path)==Media::Audio=>art::full_cover(&path),
+                    Change::Remove=>None,
+                    Change::Keep=>cover.as_deref().and_then(art::full_bitmap).or_else(||art::full_cover(&path)),
+                };
                 crate::publication::replace::check(&path,&stamp).ok()?;
                 image
             });

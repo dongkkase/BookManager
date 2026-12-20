@@ -40,7 +40,7 @@ fn version(db: &Connection, path: &str) -> Result<Option<(String, i64)>> {
         |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
 
-fn state_path(db: &Connection, path: &Path) -> Result<Option<String>> {
+pub(super) fn state_path(db: &Connection, path: &Path) -> Result<Option<String>> {
     let normalized = key(path)?;
     Ok(db.query_row("SELECT file_path FROM reading_states WHERE file_path IN (?1,?2,?3)
         ORDER BY file_path=?1 DESC, last_read_at DESC LIMIT 1",

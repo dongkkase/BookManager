@@ -207,7 +207,7 @@ fn change(xml:&str,fields:&Fields,patch:&Fields)->Result<String> {
     Ok(output)
 }
 
-pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields)->Result<()> {
+pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields,cover:Option<&crate::publication::artwork::Candidate>)->Result<Option<crate::publication::artwork::Adjustment>> {
     let mut zip=ZipArchive::new(File::open(path)?)?;
     ensure!(!zip.file_names().any(|v|v.eq_ignore_ascii_case("META-INF/signatures.xml")
         || patch.contains_key("isbn") && v.eq_ignore_ascii_case("META-INF/encryption.xml")),
@@ -215,8 +215,17 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields)->Result<()> {
     let name=markup::package(&mut zip)?;
     let old=packed::read_text(&mut zip,&name)?;
     let data=change(&old,fields,patch)?;
+    if let Some(image)=cover {
+        use crate::publication::artwork::epub;
+        let plan=epub::plan(&mut zip,&name,&data,image,false)?;
+        drop(zip);
+        packed::replace(path,dest,plan.updates)?;
+        epub::verify(dest,&plan.image)?;
+        return Ok(Some(plan.mapping));
+    }
     drop(zip);
-    packed::replace(path,dest,[(name,data.into_bytes())].into())
+    packed::replace(path,dest,[(name,data.into_bytes())].into())?;
+    Ok(None)
 }
 
 #[cfg(test)]
