@@ -72,7 +72,7 @@ impl Plan {
 
 fn tag(meta:&Value,key:&str)->Value {meta.get(key).cloned().unwrap_or_default()}
 
-pub(super) fn file_key(rev:&Value)->Value {
+pub(in crate::sharing::direct) fn file_key(rev:&Value)->Value {
     json!({"dev":tag(rev,"dev"),"ino":tag(rev,"ino"),"mtimeMs":tag(rev,"mtimeMs"),
         "ctimeMs":tag(rev,"ctimeMs"),"size":tag(rev,"size")})
 }
@@ -93,7 +93,7 @@ pub(in crate::sharing::direct) fn digest(file:&mut fs::File,expected:u64,check:&
     Ok(hex(&h.finalize()))
 }
 
-pub(super) fn open(link:&Shared,shelf:Option<&files::Shelf>,asset:&Value)->Result<fs::File> {
+pub(in crate::sharing::direct) fn open(link:&Shared,shelf:Option<&files::Shelf>,asset:&Value)->Result<fs::File> {
     let path=Path::new(string(asset,"sourcePath"));
     let (real,file)=if asset["kind"]=="cover" {
         link.readive_thumbnail(path).map_err(|_|files::CHANGED)?

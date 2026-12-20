@@ -179,6 +179,33 @@ impl Desk {
         }).detach();
     }
 
+    fn direct_updates(&mut self,cx:&mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.lib.shared.is_none() ||
+            matches!(self.menu,Menu::Rating(_)|Menu::EditBook(_)) {return;}
+        let Some(changes)=self.work.share.direct.server.as_ref().and_then(|s|s.changes()) else{return;};
+        let mut updated=HashSet::new();
+        for (path,score) in changes.ratings {
+            if let Some(id)=self.lib.lookup(&path) && self.lib.books[id].rating!=score {
+                self.lib.books[id].rating=score;
+                self.lib.activity.dates[2].insert(id,chrono::Utc::now().timestamp_millis());
+                updated.insert(id);
+            }
+        }
+        if !updated.is_empty(){
+            self.lib.catalog_revision+=1;
+            self.lib.updated.retain(|id|!updated.contains(id));
+            let mut ids=updated.into_iter().collect::<Vec<_>>();
+            ids.sort_unstable();
+            self.lib.updated.splice(..0,ids);
+            self.lib.updated.truncate(1000);
+        }
+        if changes.progress && snapshot::Snapshot::reload_progress(&mut self.lib).is_err(){
+            self.work.share.direct.fail("독서 기록을 저장했습니다. F5로 서재를 새로 고치세요.");
+        }
+        self.browser.update_stats(&self.lib);
+        cx.notify();
+    }
+
     fn watch_direct(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.work.share.direct.watcher+=1;
         let token=self.work.share.direct.watcher;
@@ -188,9 +215,10 @@ impl Desk {
                 cx.background_executor().timer(Duration::from_millis(300)).await;
                 tick+=1;
                 let result=s.update_in(cx,|s,w,cx|{
+                    if s.work.share.direct.watcher!=token {return None;}
+                    s.direct_updates(cx);
                     let m=&mut s.work.share;
                     let d=&mut m.direct;
-                    if d.watcher!=token {return None;}
                     let server=d.server.as_ref()?;
                     if !server.running() {
                         d.clear();

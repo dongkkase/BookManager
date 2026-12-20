@@ -105,6 +105,7 @@ impl Store {
         ensure!(identity(&path)?.as_ref()==Some(&guard.0),CHANGED);
         let mut next=guard.1.as_ref().clone();
         let result=change(&mut next)?;
+        if next==*guard.1 {return Ok(result);}
         ensure!(valid(&next)?==self.server_id,INVALID);
         let bytes=serde_json::to_vec(&next)?;
         ensure!((bytes.len() as u64)<=MAX,"Readive 연결 파일이 너무 큽니다.");

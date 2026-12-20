@@ -2,9 +2,9 @@ use super::*;
 use std::collections::HashMap;
 use tokio::sync::Semaphore;
 
-mod plan;
+pub(super) mod plan;
 mod desktop;
-mod manifest;
+pub(super) mod manifest;
 mod preparation;
 mod jobs;
 

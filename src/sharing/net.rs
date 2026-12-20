@@ -11,6 +11,18 @@ use tokio_rustls::TlsAcceptor;
 
 type Handler=Arc<dyn Fn(Query,SocketAddr)->Reply+Send+Sync>;
 
+#[derive(Clone)]
+struct Client(Arc<std::sync::atomic::AtomicBool>);
+
+struct OnDisconnect(Client);
+impl Drop for OnDisconnect {
+    fn drop(&mut self){self.0.0.store(true,std::sync::atomic::Ordering::Release);}
+}
+
+pub(super) fn disconnected(req:&Query)->bool {
+    req.extensions().get::<Client>().is_some_and(|flag|flag.0.load(std::sync::atomic::Ordering::Acquire))
+}
+
 pub(super) struct Listener {
     cancel:Option<oneshot::Sender<()>>,
     worker:Option<thread::JoinHandle<()>>,
@@ -19,6 +31,14 @@ pub(super) struct Listener {
 
 impl Listener {
     pub fn start(ip:Ipv4Addr,port:u16,tls:Option<TlsAcceptor>,handler:Handler)->Result<Self> {
+        Self::listen(ip,port,tls,handler,false)
+    }
+
+    pub fn start_direct(ip:Ipv4Addr,port:u16,tls:TlsAcceptor,handler:Handler)->Result<Self> {
+        Self::listen(ip,port,Some(tls),handler,true)
+    }
+
+    fn listen(ip:Ipv4Addr,port:u16,tls:Option<TlsAcceptor>,handler:Handler,direct:bool)->Result<Self> {
         ensure!(!ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast(),"네트워크 주소를 선택하세요.");
         let listener=TcpListener::bind((ip,port)).map_err(|err|match err.kind() {
             std::io::ErrorKind::AddrInUse=>anyhow::anyhow!("{port} 포트를 이미 사용 중입니다."),
@@ -34,7 +54,7 @@ impl Listener {
             runtime.block_on(async move {
                 let Ok(listener)=tokio::net::TcpListener::from_std(listener) else {return;};
                 if ready.send(true).is_err() {return;}
-                serve(listener,handler,tls,rx).await;
+                serve(listener,handler,tls,rx,direct).await;
             });
             runtime.shutdown_timeout(Duration::from_secs(1));
         })?;
@@ -59,7 +79,7 @@ impl Drop for Listener {
     }
 }
 
-async fn serve(listener:tokio::net::TcpListener,handler:Handler,tls:Option<TlsAcceptor>,mut cancel:oneshot::Receiver<()>) {
+async fn serve(listener:tokio::net::TcpListener,handler:Handler,tls:Option<TlsAcceptor>,mut cancel:oneshot::Receiver<()>,direct:bool) {
     let mut clients=JoinSet::new();
     loop {
         tokio::select! {
@@ -77,9 +97,9 @@ async fn serve(listener:tokio::net::TcpListener,handler:Handler,tls:Option<TlsAc
                 clients.spawn(async move {
                     if let Some(acceptor)=tls {
                         if let Ok(Ok(tls))=timeout(Duration::from_secs(10),acceptor.accept(io)).await {
-                            connection(tls,peer,service).await;
+                            connection(tls,peer,service,direct).await;
                         }
-                    } else {connection(io,peer,service).await;}
+                    } else {connection(io,peer,service,direct).await;}
                 });
             }
         }
@@ -87,23 +107,35 @@ async fn serve(listener:tokio::net::TcpListener,handler:Handler,tls:Option<TlsAc
     clients.shutdown().await;
 }
 
-async fn connection<T:AsyncRead+AsyncWrite+Unpin+'static>(socket:T,peer:SocketAddr,service:Handler) {
-    let answer=service_fn(move|request|exchange(request,peer,service.clone()));
+async fn connection<T:AsyncRead+AsyncWrite+Unpin+'static>(socket:T,peer:SocketAddr,service:Handler,direct:bool) {
+    let answer=service_fn(move|request|exchange(request,peer,service.clone(),direct));
     let mut builder=http1::Builder::new();
     builder.timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).max_buf_size(32*1024);
     let connection=builder.serve_connection(TokioIo::new(socket),answer);
     let _=timeout(Duration::from_secs(60*60),connection).await;
 }
 
-async fn exchange(req:Request<Incoming>,peer:SocketAddr,handler:Handler)->Result<Reply,Infallible> {
+async fn exchange(req:Request<Incoming>,peer:SocketAddr,handler:Handler,direct:bool)->Result<Reply,Infallible> {
     if req.uri().path().len()>8192 {return Ok(wire::text(414,"URI too long"));}
     let (parts,body)=req.into_parts();
-    let body=match timeout(Duration::from_secs(20),Limited::new(body,512*1024).collect()).await {
+    let limit=if direct {4*1024*1024}else{512*1024};
+    let body=match timeout(Duration::from_secs(20),Limited::new(body,limit).collect()).await {
         Ok(Ok(data))=>data.to_bytes(),
+        Ok(Err(_)) if direct=>{
+            let mut reply=wire::json(413,serde_json::json!({"error":"body_too_large"}));
+            wire::set(&mut reply,"cache-control","no-store");
+            return Ok(reply);
+        }
         Ok(Err(_))=>return Ok(wire::text(413,"Payload too large")),
         Err(_)=>return Ok(wire::text(408,"Request timed out")),
     };
-    let req=Request::from_parts(parts,body);
+    let mut req=Request::from_parts(parts,body);
+    // Dropping an HTTP future does not abort a spawn_blocking worker.
+    let _client=direct.then(||{
+        let flag=Client(Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        req.extensions_mut().insert(flag.clone());
+        OnDisconnect(flag)
+    });
     let result=tokio::task::spawn_blocking(move ||handler(req,peer)).await;
     let mut reply=result.unwrap_or_else(|_|wire::text(500,"Request failed"));
     wire::set(&mut reply,"x-content-type-options","nosniff");

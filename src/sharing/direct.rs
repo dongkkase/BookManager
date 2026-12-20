@@ -9,7 +9,7 @@ use sha2::{Digest,Sha256};
 use std::{net::{Ipv4Addr,SocketAddr},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}}};
 use subtle::ConstantTimeEq;
 
-#[derive(Debug)]
+#[derive(Clone,Copy,Debug)]
 struct Fault(u16,&'static str);
 impl std::fmt::Display for Fault {
     fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {f.write_str(self.1)}
@@ -32,6 +32,7 @@ mod readers;
 mod stream;
 mod transfer;
 mod destination;
+mod exchange;
 pub(crate) use destination::{FolderItem,Pending,Page};
 pub(crate) use transfer::{inspect,Plan,Progress,Summary};
 
@@ -75,6 +76,7 @@ struct Session {
     catalog:browse::Catalog,
     transfers:transfer::Transfers,
     destinations:Mutex<destination::Browser>,
+    exchange:exchange::Exchange,
     name:String,
     net:Network,
     port:u16,
@@ -107,10 +109,10 @@ impl Server {
         let (tx,events)=crossbeam_channel::bounded(128);
         let inner=Arc::new(Session{active:AtomicBool::new(false),db,name,net:network,port,
             link:link.clone(),catalog:browse::Catalog::new()?,transfers:transfer::Transfers::default(),
-            destinations:Mutex::new(destination::Browser::default()),
+            destinations:Mutex::new(destination::Browser::default()),exchange:exchange::Exchange::default(),
             pairing:Mutex::new(Pairing::new(context,&secret)),events:tx});
         let service=inner.clone();
-        let listener=net::Listener::start(inner.net.ip,port,Some(tls),Arc::new(move|req,addr|service.serve(req,addr)))?;
+        let listener=net::Listener::start_direct(inner.net.ip,port,tls,Arc::new(move|req,addr|service.serve(req,addr)))?;
         let url=format!("https://{}",listener.address);
         link.save_readive(previous,inner.net.ip,port)?;
         inner.active.store(true,Ordering::Release);
@@ -186,6 +188,8 @@ impl Session {
         if let Some(suffix)=path.strip_prefix("jobs/") {return self.job(req,&device,suffix,&body);}
         match (method,path) {
             ("GET","jobs")=>respond(self.jobs(&device)?),
+            ("POST","opds-bind")=>respond(self.bind_download(req,&device,&body)?),
+            ("POST","ratings")=>respond(self.ratings(req,&device,&body)?),
             ("GET","destination-requests")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?.list(&device)),
             ("POST",p) if p.starts_with("destinations/")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?
                 .answer(&device,p.trim_start_matches("destinations/"),&body)?),
