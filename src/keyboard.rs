@@ -37,7 +37,7 @@ impl Edge {
 impl Menu {
     pub(crate) fn dropdown(self) -> bool {
         matches!(self,Self::Scope|Self::Target|Self::Filter|Self::Group|Self::Sort|Self::More|
-            Self::Context(_)|Self::SendTo(_)|Self::Format|Self::Folders|Self::Settings|Self::Root(_))
+            Self::Context(_)|Self::SendTo(_)|Self::Format|Self::Folders|Self::Settings|Self::LibraryDisplay|Self::Root(_))
     }
 }
 

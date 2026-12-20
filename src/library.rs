@@ -207,6 +207,8 @@ pub struct Library {
     pub favorites: Vec<usize>,
     pub favorite_names: HashMap<usize,String>,
     pub sidebar_links: crate::sidebar::Arrangement,
+    pub library_display: crate::sidebar::libraries::Libraries,
+    pub legacy_sections: Option<[bool;3]>,
     pub recent: Vec<usize>,
     pub added: Vec<usize>,
     pub updated: Vec<usize>,

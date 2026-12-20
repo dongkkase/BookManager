@@ -141,6 +141,7 @@ pub struct Workspace {
     pub path_history: Option<Vec<PathBuf>>,
     pub layouts: Option<columns::Layouts>,
     pub sidebar_links: Option<sidebar::Arrangement>,
+    pub library_display: Option<sidebar::libraries::Libraries>,
     pub daily: [Option<daily::Saved>;2],
     // Keep separate locations for local folders and the imported catalog.
     locations: [Option<Location>; 2],
@@ -350,6 +351,7 @@ impl Desk {
             self.browser.target = ui.target;
             self.browser.recursive = ui.recursive;
         } else if let Some(snapshot) = &self.lib.snapshot {
+            if let Some(sections)=self.lib.legacy_sections {self.sections=sections;}
             let saved = &snapshot.display.browse;
             self.sidebar = saved.folder_left_panel_width.unwrap_or(224.).clamp(220., 520.);
             self.right_detail = saved.folder_detail_panel_position == "right";

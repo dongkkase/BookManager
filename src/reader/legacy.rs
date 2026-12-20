@@ -161,6 +161,8 @@ pub struct Records {
     positions:Vec<(PathBuf,Value)>,
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
     links: crate::sidebar::Arrangement,
+    library_display:crate::sidebar::libraries::Libraries,
+    sections:Option<[bool;3]>,
     daily: crate::daily::Saved,
     profiles: crate::authors::store::Profiles,
 }
@@ -173,7 +175,11 @@ fn collect(db: &mut DB) -> Result<Records> {
         preference(db,crate::authors::store::AUTO));
     let preferences=preference(db,"bookmanager-audiobook-preferences");
     let sound=preferences.is_object().then(||crate::audio::state::Preferences::read(&preferences));
-    let mut data = Records { links, daily, profiles, sound, ..Default::default() };
+    use crate::sidebar::libraries as bar;
+    let library_display=bar::Libraries::imported(preference(db,bar::COUNT),preference(db,bar::FIELDS));
+    let collapsed=preference(db,bar::COLLAPSED);
+    let sections=collapsed.is_object().then(||bar::sections(collapsed));
+    let mut data = Records { links, daily, profiles, sound, library_display, sections, ..Default::default() };
     for kind in ["epub","text","pdf","comic"] {
         let value=preference(db,&format!("bookmanager-viewer-prefs:{kind}"));
         if value.is_object() {data.formats.push((kind,super::Preferences::imported(kind,&value)));}
@@ -277,6 +283,8 @@ pub fn sync(lib: &mut Library) {
     if profile::annotation_source().is_none() || !lib.local { return; }
     if scan().and_then(|mut records| {
         lib.sidebar_links = std::mem::take(&mut records.links);
+        lib.library_display=records.library_display;
+        lib.legacy_sections=records.sections;
         lib.initial_daily = std::mem::take(&mut records.daily);
         lib.profiles = std::mem::take(&mut records.profiles);
         let batch = records.for_library(lib);
@@ -495,6 +503,10 @@ mod tests {
             source.put(&storage_key("file://",&format!("bookmanager-viewer-prefs:{kind}"),true),
                 &strings(r#"{"flowMode":"auto","zoom":135,"extra":"omit"}"#,true)).unwrap();
         }
+        use crate::sidebar::libraries as bar;
+        source.put(&storage_key("file://",bar::COUNT,true),&strings("12",true)).unwrap();
+        source.put(&storage_key("file://",bar::FIELDS,false),&strings(r#"{"folders":false,"files":true}"#,false)).unwrap();
+        source.put(&storage_key("file://",bar::COLLAPSED,true),&strings(r#"{"reading":true,"folders":false}"#,true)).unwrap();
         source.put(&storage_key("file://",crate::sidebar::ORDER,true),&strings(r#"["authors","collections"]"#,true)).unwrap();
         source.put(&storage_key("file://",crate::sidebar::VISIBLE,false),&strings(r#"{"collections":false}"#,false)).unwrap();
         source.flush().unwrap();
@@ -509,6 +521,9 @@ mod tests {
         let mut copy = copy_in_memory(&store).unwrap();
         let records = collect(&mut copy).unwrap();
         assert_eq!(records.links.visible().count(),8);
+        assert_eq!(records.library_display.info,[false,true,true]);
+        assert_eq!(records.library_display.count,12);
+        assert_eq!(records.sections,Some([false,true,true]));
         assert_eq!(records.links.visible().next().unwrap().1,crate::Route::Authors);
         let batch = records.for_library(&lib);
         assert_eq!(batch.counts.books, 1);

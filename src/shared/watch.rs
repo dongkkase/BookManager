@@ -67,6 +67,8 @@ impl Desk {
                 match result {
                     Ok(Some(mut lib)) => {
                         lib.sidebar_links = s.lib.sidebar_links.clone();
+                        lib.library_display=s.lib.library_display;
+                        lib.legacy_sections=s.lib.legacy_sections;
                         lib.initial_daily = s.lib.initial_daily.clone();
                         lib.profiles = std::mem::take(&mut s.lib.profiles);
                         lib.annotations_deferred = s.lib.annotations_deferred;

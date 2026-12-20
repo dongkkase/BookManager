@@ -100,7 +100,7 @@ impl Desk {
                 c,
                 cx,
                 move |s, w, cx| {
-                    s.pop(if i == 0 { Menu::Section } else { Menu::Libraries }, w, cx);
+                    s.pop(if i == 0 { Menu::Section } else { Menu::LibraryDisplay }, w, cx);
                 },
             ));
         }
@@ -183,13 +183,8 @@ impl Desk {
         if !self.sections[1] {
             return block;
         }
-        let max_h = if self.height < 650. {
-            100.
-        } else if self.height < 740. {
-            161.
-        } else {
-            200.
-        };
+        let settings=self.library_display();
+        let max_h=settings.max_height(&self.lib);
         let mut list = col().id("libraries").max_h(px(max_h)).overflow_y_scroll().track_scroll(&self.libs_scroll);
         let mut prev = "";
         for (idx, &id) in self.lib.roots.iter().enumerate() {
@@ -204,26 +199,32 @@ impl Desk {
                     c.muted,
                 )));
             }
-            let mut desc = row()
-                .gap(px(2.))
-                .h(px(interface::row_height(16.)))
-                .child(icon("Folder", 10., c.muted))
-                .child(label(number(dir.children.len()), 10., 540., c.muted))
-                .child(icon("File", 10., c.muted).ml(px(5.)))
-                .child(label(number(dir.count), 10., 540., c.muted));
-            if !self.lib.local {
-                desc = desc.child(label(["2시간 전", "12.16", "12.15", "12.14"][idx], 10., 530., c.muted).ml(px(6.)));
-            }
+            let [folders,files,updated]=settings.info;
             let state=self.lib.scan_states.get(idx);
-            if let Some(st)=state {
+            let mut desc = row().gap(px(2.)).h(px(interface::row_height(16.)));
+            if folders {
+                desc=desc.child(icon("Folder",10.,c.muted))
+                    .child(label(number(dir.children.len()),10.,540.,c.muted));
+            }
+            if files {
+                let count=state.map_or(dir.count,|s|s.indexed);
+                desc=desc.child(icon("File",10.,c.muted).when(folders,|n|n.ml(px(5.))))
+                    .child(label(number(count),10.,540.,c.muted));
+            }
+            if updated && !self.lib.local {
+                if let Some(text)=["2시간 전","12.16","12.15","12.14"].get(idx) {
+                    desc=desc.child(label(*text,10.,530.,c.muted).ml(px(6.)));
+                }
+            } else if updated && let Some(st)=state {
                 desc=desc.child(line(st.text(),10.,530.,if st.retry {c.accent} else {c.muted}).ml(px(5.)));
             }
+            let show=folders || files || updated;
             let node = row()
                 .on_mouse_down(MouseButton::Right,cx.listener(move|s,_,w,cx|{
                     s.root_actions(id,w,cx);
                     cx.stop_propagation();
                 }))
-                .h(px(interface::row_height(interface::row_height(39.))))
+                .h(px(settings.height()))
                 .flex_none()
                 .rounded(c.round(6.))
                 .w_full()
@@ -234,12 +235,12 @@ impl Desk {
                         .rounded(c.round(6.))
                         .pl(px(14.))
                         .gap(px(6.))
-                        .child(dot(5., if active { c.accent } else { mix(c.panel, c.accent, 0.44) }).mb(px(15.)))
+                        .child(dot(5., if active { c.accent } else { mix(c.panel, c.accent, 0.44) }).when(show,|n|n.mb(px(15.))))
                         .child(
                             col()
                                 .flex_1()
                                 .child(line(dir.name.clone(), 11.5, 630., if active { c.accent } else { c.ink }))
-                                .child(desc),
+                                .when(show,|n|n.child(desc)),
                         ),
                     ("root", id),
                     c,
@@ -439,8 +440,9 @@ impl Desk {
             .px(px(10.))
             .border_r_1()
             .border_color(rgb(c.line))
-            .child(sections)
-            .child(self.tree(cx))
+            .child(col().id("sidebar-contents").w_full().min_h_0().flex_1().overflow_y_scroll()
+                .child(sections)
+                .child(self.tree(cx).min_h(px(if self.sections[2] {120.} else {36.}))))
             .child(manage)
             .child(
                 div()

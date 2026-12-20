@@ -166,6 +166,7 @@ enum Menu {
     Folders,
     GoTo,
     Section,
+    LibraryDisplay,
     Columns,
     Recommendations,
     Redraw,

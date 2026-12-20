@@ -41,6 +41,15 @@ impl Desk {
             self.go(route,w,cx);
             return None;
         }
+        if op=="library-panel" {
+            self.pop(Menu::LibraryDisplay,w,cx);
+            return None;
+        }
+        if op=="library-end" {
+            self.libs_scroll.scroll_to_bottom();
+            cx.notify();
+            return None;
+        }
         if op=="group-files" {
             self.browser.group=crate::browser::Group::Format;
             self.refresh(w,cx);
@@ -89,8 +98,15 @@ impl Desk {
             Menu::Format=>"format",Menu::None=>"none",Menu::Group=>"group",Menu::Filter=>"filter",Menu::Sort=>"sort",
             Menu::More=>"more",Menu::Context(_)=>"context",Menu::Book(_)=>"book",Menu::Target=>"target",
             Menu::SendTo(_)=>"send",Menu::Columns=>"columns",Menu::Genres=>"genres",Menu::GoTo=>"path",
-            Menu::Search=>"queries",Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
+            Menu::LibraryDisplay=>"library-panel",Menu::Search=>"queries",Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
         };
+        let sidebar=serde_json::json!({
+            "libraryRows":self.lib.roots.len(),
+            "settings":self.library_display(),
+            "listViewport":f32::from(self.libs_scroll.bounds().size.height),
+            "listExtent":f32::from(self.libs_scroll.max_offset().y),
+            "listY":-f32::from(self.libs_scroll.offset().y),
+        });
         serde_json::json!({
             "noteApplied":self.notebook.applied_query()=="한",
             "noteEmpty":self.notebook.applied_query().is_empty(),
@@ -106,8 +122,8 @@ impl Desk {
             "columns":self.grid.cols,"groups":self.browser.groups.len(),"folded":self.browser.folded.len(),
             "anchor":self.browser.selection.anchor,"active":self.browser.selection.active,
             "range":[self.visible.start,self.visible.end],
+            "sidebar":sidebar,
             "bottom":f32::from(handle.max_offset().y+handle.offset().y),
-            "offset":-f32::from(handle.offset().y),
             "inFolder":matches!(self.browser.route,Route::Folder(_)),
             "view":format!("{:?}",self.browser.view),
             "dialog":self.keys.dialog.as_ref().is_some_and(|dialog|dialog.contains(w,cx)),

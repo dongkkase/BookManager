@@ -758,6 +758,66 @@ fn grouped_rows_resolve_arrows_fold_buttons_and_drag_selection() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn library_limits_keep_all_roots_reachable_and_display_options_survive_reopen() {
+    let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=tmp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let mut flags=vec!["--window-check".to_owned(),"--reader-check".to_owned(),home.join("test.json").to_string_lossy().into_owned()];
+    for i in 0..21 {
+        let path=if i==0 {home.join("books")} else {home.join(format!("library-{i:02}"))};
+        if i!=0 {
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("page.txt"),"서재").unwrap();
+        }
+        flags.extend(["--folder".to_owned(),path.to_string_lossy().into_owned()]);
+    }
+    let launch=||App::launch(&home,&flags.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut app=launch();
+    app.operation("");
+    let key=|app:&mut App,op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    let panel=key(&mut app,"library-panel");
+    assert_eq!(panel["menu"],"library-panel");
+    assert_eq!(panel["sidebar"]["libraryRows"],21);
+    assert_eq!(panel["sidebar"]["settings"],json!({"count":5,"info":[true,true,true]}));
+    assert_eq!(panel["cursor"],0);
+    let mut previous=panel["sidebar"]["listViewport"].as_f64().unwrap();
+    assert!((195.0..234.0).contains(&previous));
+    for n in [8,12,20,0] {
+        key(&mut app,"down");
+        let changed=key(&mut app,"enter");
+        assert_eq!(changed["sidebar"]["settings"]["count"],n);
+        let height=changed["sidebar"]["listViewport"].as_f64().unwrap();
+        assert!(height>previous,"{changed}");
+        previous=height;
+    }
+    for _ in 0..3 {
+        key(&mut app,"down");
+        key(&mut app,"space");
+    }
+    let all=key(&mut app,"escape");
+    assert_eq!(all["sidebar"]["listExtent"],0.);
+    assert_eq!(all["sidebar"]["settings"],json!({"count":0,"info":[false,false,false]}));
+    key(&mut app,"library-panel");
+    key(&mut app,"home");
+    key(&mut app,"enter");
+    key(&mut app,"escape");
+    let last=key(&mut app,"library-end")["sidebar"].clone();
+    assert!(last["listViewport"].as_f64().unwrap()<195.);
+    assert!(last["listY"].as_f64().unwrap()>0.);
+    assert_eq!(last["listY"],last["listExtent"]);
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+    let mut app=launch();
+    app.operation("");
+    let restored=key(&mut app,"library-panel");
+    assert_eq!(restored["sidebar"]["settings"],json!({"count":5,"info":[false,false,false]}));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());
