@@ -41,6 +41,12 @@ plutil -replace CFBundleIdentifier -string "$id" "$app/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
 cp assets/BookManager.icns LICENSE THIRD_PARTY_NOTICES.md "$res/"
 cp assets/*.txt "$res/assets/"
+if command -v node >/dev/null; then
+    node scripts/build-web-client.mjs --if-available
+fi
+if [ -f dist/bookmanager-web-client.zip ]; then
+    cp dist/bookmanager-web-client.zip "$res/"
+fi
 printf '%s\n' "$id" > "$res/bookmanager-build"
 cp "$target/release/bookmanager-native" "$exe"
 plutil -lint "$app/Contents/Info.plist"

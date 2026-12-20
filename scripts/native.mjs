@@ -17,6 +17,11 @@ const actions = {
 if (!Object.hasOwn(actions, action)) throw new Error('지원하지 않는 작업입니다.');
 if (action === 'mac' && process.platform !== 'darwin') throw new Error('macOS에서 앱 번들을 빌드하세요.');
 
+if (['run','build'].includes(action) && !extra.length) {
+    const { buildBrowser } = await import('./build-web-client.mjs');
+    await buildBrowser({optional:true});
+}
+
 const env = { ...process.env };
 const local = join(root, '.cache', 'native-dev');
 const bin = join(local, 'cargo', 'bin');

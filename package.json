@@ -13,6 +13,7 @@
         "test": "node scripts/native.mjs test",
         "test:desktop": "node scripts/native.mjs desktop",
         "test:interop": "node scripts/check-interop.mjs",
+        "web:build": "node scripts/build-web-client.mjs --force",
         "lint": "node scripts/native.mjs lint",
         "demo": "node scripts/native.mjs run --demo",
         "library:check": "node scripts/native.mjs run --catalog-check",

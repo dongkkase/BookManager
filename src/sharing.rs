@@ -10,6 +10,7 @@ mod net;
 pub(crate) mod scope;
 mod tls;
 mod wire;
+mod web;
 
 pub(crate) use config::{Options,Protocol,Interface,interfaces};
 use crate::{import::Identity,profile,shared::Shared};
@@ -30,6 +31,7 @@ struct Session {
     link:Shared,
     version:Mutex<Identity>,
     auth:dav::Auth,
+    client:Option<web::Client>,
     searches:tokio::sync::Semaphore,
     log:crossbeam_channel::Sender<Log>,
 }
@@ -66,7 +68,7 @@ impl Session {
             match self.protocol {
                 Protocol::Dav=>dav::serve(req,&self.scope,&self.options,&self.auth),
                 Protocol::Opds=>opds::serve(self,req),
-                Protocol::Web=>text(404,"Not found"),
+                Protocol::Web=>web::serve(self,req),
             }
         };
         let method=match req.method().as_str() {
@@ -95,7 +97,8 @@ impl Server {
         let secure=options.tls;
         let tls=secure.then(||tls::acceptor(&profile::root().join("sharing"),ip)).transpose()
             .map_err(|_|anyhow::anyhow!("공유 인증서를 확인할 수 없습니다."))?;
-        let session=Session{protocol,scope,options,link,version:Mutex::new(version),auth:Default::default(),searches:tokio::sync::Semaphore::new(4),log};
+        let client=(protocol==Protocol::Web).then(web::Client::load).transpose()?;
+        let session=Session{protocol,scope,options,link,client,version:Mutex::new(version),auth:Default::default(),searches:tokio::sync::Semaphore::new(4),log};
         let listener=net::Listener::start(ip,port,tls,Arc::new(move|req,_|session.serve(&req)))?;
         let url=protocol.url(ip,listener.address.port(),secure);
         Ok(Self{listener,url})

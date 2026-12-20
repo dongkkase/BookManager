@@ -1724,12 +1724,17 @@ async function verify() {
             opds.listen(0,'127.0.0.1');
             await once(opds,'listening');
             const opdsPort = opds.address().port;
+            const browser = createServer();
+            browser.listen(0,'127.0.0.1');
+            await once(browser,'listening');
+            const webPort = browser.address().port;
+            await new Promise(resolve => browser.close(resolve));
             await new Promise(resolve => opds.close(resolve));
             await new Promise(resolve => probe.close(resolve));
             const path = join(source,'config.json');
             const config = () => JSON.parse(readFileSync(path,'utf8'));
             writeFileSync(path,JSON.stringify({ ...config(), sharing_server_address:'127.0.0.1', sharing_https_enabled:false,
-                opds_port:opdsPort, webdav_port:port, webdav_username:'qa',webdav_password:'temporary' }));
+                opds_port:opdsPort, web_port:webPort, webdav_port:port, webdav_username:'qa',webdav_password:'temporary' }));
             const run = async op => (await step('organize-work-' + op)).work.sharing;
             const initial = await run('sharing');
             assert.ok(initial.ready && initial.masked && !initial.waiting && !initial.error);
@@ -1797,6 +1802,10 @@ async function verify() {
                 previous.closeAllConnections?.();
                 await new Promise(resolve => previous.close(resolve));
             }
+            const { checkWebLibrary } = await import('../scripts/check-web-library.mjs');
+            assert.equal((await run('service-web')).started,3);
+            await checkWebLibrary({webPort,source,folder,root,library,archived,config:config()});
+            assert.equal((await run('service-web-off')).started,2);
             assert.equal((await run('service-opds-off')).started,1);
             console.log('OPDS · 동일 서재에서 기존 서버와 루트·폴더·필터 결과 및 수록 정보를 비교했습니다.');
             const stopped = await run('service-stop');

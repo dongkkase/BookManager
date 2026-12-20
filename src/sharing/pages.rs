@@ -97,3 +97,26 @@ impl Pages {
         self.image(pick)
     }
 }
+
+impl Pages {
+    pub fn size(&self,slot:usize)->u64 {
+        match &self.source {
+            Source::Compressed(a)=>a.entries.get(slot).map_or(0,|e|e.size),
+            Source::Tar(..)=>0,
+        }
+    }
+
+    pub fn info(&mut self)->(&'static str,String) {
+        let defaults=("ltr",String::new());
+        let Source::Compressed(a)=&mut self.source else{return defaults;};
+        let Some(i)=a.entries.iter().position(|e|e.name.eq_ignore_ascii_case("ComicInfo.xml")) else{return defaults;};
+        let Ok(data)=a.read(i,2<<20) else{return defaults;};
+        let Ok(text)=std::str::from_utf8(&data) else{return defaults;};
+        let Ok(doc)=roxmltree::Document::parse(text) else{return defaults;};
+        let get=|name:&str|doc.descendants().find(|n|n.tag_name().name().eq_ignore_ascii_case(name))
+            .and_then(|node|node.text()).unwrap_or_default().trim();
+        let reading=format!("{} {}",get("Manga"),get("ReadingDirection")).to_ascii_lowercase();
+        let rtl=["righttoleft","right-to-left","rtl"].iter().any(|s|reading.contains(s));
+        (if rtl {"rtl"}else{"ltr"},get("Format").chars().take(128).collect())
+    }
+}

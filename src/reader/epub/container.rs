@@ -85,6 +85,8 @@ impl Archive {
     }
 
     // Prefer an exact ZIP entry. Only repair a case mismatch when unambiguous.
+    pub fn names(&self)->impl Iterator<Item=&str> {self.entries.keys().map(String::as_str)}
+
     pub fn canonical(&self, path:&str) -> Option<&str> {
         // An encoded %23 in a ZIP name is data. Check that exact name first.
         if let Some((key,_)) = self.entries.get_key_value(path) { return Some(key); }
@@ -181,7 +183,7 @@ pub fn spine_text(bytes: crate::BookBytes, mut receive: impl FnMut(&str) -> bool
 }
 
 pub struct Package {
-    pub overlays:super::sound::Overlays,
+    pub(super) overlays:super::sound::Overlays,
     pub added_cover:bool,
     pub toc:Vec<(String,String,u8)>,
     pub spine:Vec<Section>,

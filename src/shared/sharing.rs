@@ -26,7 +26,10 @@ impl Shared {
         let options=Options::read(&settings);
         settings.as_object_mut().context("서재 설정이 올바르지 않습니다.")?
             .retain(|key,_|matches!(key.as_str(),"libraries"|"dup_check_folders"|"library_entries"));
-        let scope=Scope::new(&settings,&[self.0.source.clone(),profile::root()]);
+        let mut private=vec![self.0.source.clone(),profile::root()];
+        private.extend(profile::legacy_user_data());
+        private.extend(profile::previous());
+        let scope=Scope::new(&settings,&private);
         Ok((scope,options,version))
     }
 }

@@ -51,6 +51,10 @@ pub fn annotation_source() -> Option<PathBuf> {
     if std::env::var_os("BM_NATIVE_PROFILE").is_some() || std::env::var_os("BM_LEGACY_DATA").is_some() {
         return None;
     }
+    Some(legacy_user_data()?.join("Local Storage/leveldb"))
+}
+
+pub(crate) fn legacy_user_data() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let base = support();
     #[cfg(windows)]
@@ -58,7 +62,7 @@ pub fn annotation_source() -> Option<PathBuf> {
     #[cfg(not(any(target_os = "macos", windows)))]
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|p| p.join(".config")))?;
-    Some(base.join("BookManager/Local Storage/leveldb"))
+    Some(base.join("BookManager"))
 }
 
 pub fn ensure_private(path: &Path) -> Result<()> {

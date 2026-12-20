@@ -8,6 +8,8 @@
 - 뷰어의 [Nanum Gothic](https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/OFL.txt), [Nanum Gothic Coding](https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothiccoding/OFL.txt), [Jua](https://raw.githubusercontent.com/google/fonts/main/ofl/jua/OFL.txt)는 기존 BookManager와 같은 글꼴 파일입니다. [글꼴별 저작권과 SIL Open Font License 원문](assets/ViewerFonts-OFL.txt)을 포함했습니다.
 - [방파제의 작은 기록](examples/typography/방파제의%20작은%20기록.epub)의 글과 그림은 비교용으로 직접 제작했습니다. 예제의 두 글꼴은 BM Reader를 사용하며 EPUB 안에도 OFL 원문을 포함합니다. 실제 서재 도서의 본문과 화면은 예제와 보고서에 포함하지 않았습니다.
 
+- 선택 사항인 웹 클라이언트는 기존 Web Library의 Font Awesome Free 아이콘, React와 PDF.js 등 브라우저 구성 요소를 사용합니다. 버전과 라이선스는 웹 클라이언트 묶음의 `licenses.txt` 및 실행 중인 웹 서버의 `/licenses.txt`에서 확인할 수 있습니다. PDF.js의 CMap과 표준 글꼴은 `assets/pdfjs`에 라이선스 파일과 함께 포함합니다.
+
 ## Supertonic inference reference implementation
 
 The local Supertonic TTS inference code is adapted from the Supertonic Node.js reference implementation.
