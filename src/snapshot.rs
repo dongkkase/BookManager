@@ -536,13 +536,15 @@ impl Snapshot {
             "COALESCE(NULLIF(updated_at,''),last_read_at)"
         } else {"last_read_at"};
         Ok(db.query_row(
-            &format!("SELECT page_index,page_count,scroll_percent,locator_json,{stamp},position_seconds,duration_seconds,status FROM reading_states
+            &format!("SELECT page_index,page_count,scroll_percent,locator_json,{stamp},position_seconds,duration_seconds,status,last_read_at FROM reading_states
              WHERE file_path IN (?1,?2,?3) AND deleted_at='' AND status!='unread'
              ORDER BY (file_path=?1) DESC, {stamp} DESC LIMIT 1"),
             rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>()],
             |r| {
                 let locator: serde_json::Value = serde_json::from_str(r.get_ref(3)?.as_str().unwrap_or("")).unwrap_or_default();
                 let timestamp = chrono::DateTime::parse_from_rfc3339(r.get_ref(4)?.as_str().unwrap_or("")).ok();
+                // A cover insertion moves the locator without reading the book.
+                let last_read = chrono::DateTime::parse_from_rfc3339(r.get_ref(8)?.as_str().unwrap_or("")).ok();
                 Ok(serde_json::json!({
                     "pageIndex": r.get::<_, i64>(0).unwrap_or_default(),
                     "pageCount": r.get::<_, i64>(1).unwrap_or_default(),
@@ -554,6 +556,7 @@ impl Snapshot {
                     "nativeAddedCover": locator["nativeAddedCover"],
                     "nativeScrollFraction": locator["nativeScrollFraction"],
                     "locator": locator,
+                    "lastReadAt": last_read.map(|t| t.timestamp_millis()).unwrap_or(0),
                     "updatedAt": timestamp.map(|t| t.timestamp_millis()).unwrap_or(0)
                 }))
             }

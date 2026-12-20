@@ -93,7 +93,14 @@ fn verify(snapshot:Option<&Path>)->Result<()> {
     let state=json!({"pageIndex":4,"pageCount":11,"nativeAddedCover":false,"nativeAnchor":[2,456]});
     let mut progress=Progress::begin(link,&book)?.unwrap().0;
     progress.save("epub",&state,0.)?;
+    link.write(|tx| {
+        assert_eq!(tx.execute("UPDATE reading_states SET last_read_at='2024-01-01T00:00:00.000Z',
+            updated_at='2024-02-01T00:00:00.000Z' WHERE file_path=?1",[key(&book)?])?,1);
+        Ok(())
+    })?;
     let before_read=Progress::begin(link,&book)?.unwrap().1;
+    assert_eq!(before_read["lastReadAt"],1704067200000_i64);
+    assert_eq!(before_read["updatedAt"],1706745600000_i64);
     crate::profile::ensure_private(profile)?;
     let local=Connection::open(profile.join("Reader.sqlite"))?;
     local.execute_batch("PRAGMA journal_mode=WAL;
@@ -117,7 +124,8 @@ fn verify(snapshot:Option<&Path>)->Result<()> {
     assert_eq!(after["pageIndex"],5);
     assert_eq!(after["pageCount"],12);
     assert_eq!(after["nativeAnchor"],json!([3,456]));
-    assert_eq!(after["updatedAt"],before_read["updatedAt"]);
+    assert_eq!(after["lastReadAt"],before_read["lastReadAt"]);
+    assert!(after["updatedAt"].as_i64().unwrap()>before_read["updatedAt"].as_i64().unwrap());
     assert!((after["locator"]["normalizedPosition"].as_f64().unwrap()-5./11.).abs()<1e-12);
     assert_eq!(notes("state")?["nativeAnchor"],after["nativeAnchor"]);
     assert_eq!(notes("bookmarks")?,json!([{"pageIndex":4,"loc":[2,108],"text":"기록"}]));
