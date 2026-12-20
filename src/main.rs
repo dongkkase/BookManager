@@ -1,4 +1,6 @@
 mod art;
+mod instance;
+mod open_files;
 mod cleaner;
 mod work;
 mod files;
@@ -215,6 +217,7 @@ struct Desk {
     checking_changes: bool,
     change_warning: bool,
     open_request: u64,
+    preparing_book: bool,
     opening_book: bool,
     notebook: notes::Notebook,
     annotation_batch: Option<reader::legacy::Batch>,
@@ -354,6 +357,7 @@ impl Desk {
             checking_changes: false,
             change_warning: false,
             open_request: 0,
+            preparing_book: false,
             opening_book: false,
             notebook: notes::Notebook::new(cx),
             annotation_batch: None,
@@ -767,6 +771,7 @@ impl Desk {
         self.annotation_batch = None;
         self.importing_notes = false;
         self.open_request += 1;
+        self.preparing_book = false;
         self.opening_book = false;
         self.loads.clear();
         for image in self.pictures.drain().filter_map(|(_, v)| v) {
@@ -978,6 +983,7 @@ impl Desk {
         }
         if key == "escape" && self.opening_book {
             self.open_request += 1;
+            self.preparing_book = false;
             self.opening_book = false;
             cx.notify();
             return;
@@ -1273,7 +1279,7 @@ fn main() -> anyhow::Result<()> {
             || a == "--reader-check"
             || a == "--real-benchmark"
     });
-    let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
+    let folders = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     let do_import = args.iter().any(|a| a == "--import-library");
     let sync = args.iter().any(|a| a == "--sync-library");
     let shared = args.iter().any(|a| a == "--shared-check");
@@ -1290,11 +1296,30 @@ fn main() -> anyhow::Result<()> {
     let fixture = runcheck::shared_fixture(&args)?;
     let frozen = use_copy || (automated && !fixture);
     let demo = args.iter().any(|a| a == "--demo");
-    let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
-    if !automated {
-        files.extend(args.iter().take_while(|s| !s.starts_with('-')).map(PathBuf::from));
-        for file in &mut files {
-            if file.is_relative() { *file = std::env::current_dir()?.join(&*file); }
+    let handoff_check=cfg!(feature="visual-checks") && args.iter().any(|a|a=="--handoff-check");
+    if handoff_check {
+        anyhow::ensure!(automated && !fixture && std::env::var_os("BM_NATIVE_PROFILE").is_some()
+            && profile::source().is_none() && args.iter().any(|s|s=="--reader-check") && !folders.is_empty(),
+            "임시 프로필의 실행 검사 전용입니다.");
+    }
+    let (files,paths)=if automated {
+        let files=args.windows(2).filter(|p|p[0]=="--open").map(|p|PathBuf::from(&p[1])).collect::<Vec<_>>();
+        (files,folders)
+    }else{
+        open_files::arguments(&args,&std::env::current_dir()?)
+    };
+    let (requests,incoming)=async_channel::unbounded();
+    let all=paths.iter().chain(&files).cloned().collect::<Vec<_>>();
+    if !files.is_empty(){requests.try_send(files).ok();}
+    let mut session=None;
+    if handoff_check || !(automated || demo || do_import || use_copy) {
+        session=instance::register(&profile::root(),requests.clone(),&all)?;
+        if session.is_none(){return Ok(());}
+        if handoff_check {
+            println!("BM_HANDOFF listening");
+            let mut command=String::new();
+            std::io::stdin().read_line(&mut command)?;
+            anyhow::ensure!(command.trim()=="begin","실행 검사를 중단했습니다.");
         }
     }
     let open_home = !automated && !demo && paths.is_empty() && !use_copy;
@@ -1372,15 +1397,16 @@ fn main() -> anyhow::Result<()> {
     }
     let art = std::thread::spawn(Art::load);
     let app = gpui_platform::application().with_assets(Icons::load());
-    let (requests, incoming) = async_channel::bounded(16);
-    if !files.is_empty() {
-        requests.try_send(files).ok();
+    if !automated {
+        let reopen=requests.clone();
+        app.on_reopen(move |_|{let _=reopen.try_send(Vec::new());});
     }
     app.on_open_urls(move |urls| {
         let paths: Vec<_> = urls.iter().filter_map(|s| file_url(s)).collect();
         if !paths.is_empty() { requests.try_send(paths).ok(); }
     });
     app.run(move |cx: &mut App| {
+        cx.on_app_quit(move |_|{drop(session.take());async {}}).detach();
         cx.set_global(settings::Motion::default());
         TextInput::bind(cx);
         cx.text_system()
@@ -1463,25 +1489,20 @@ fn main() -> anyhow::Result<()> {
                     cx.activate(true);
                 }
             });
-            if !automated {
-                if let Some(worker) = loading {
-                    let result = cx.background_executor().spawn(async move {
-                        worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("서재를 불러오지 못했습니다.")))
-                    }).await;
-                    let _ = win.update(cx, |desk, w, cx| {
-                        desk.pending = false;
-                        match result {
-                            Ok(lib) => desk.install_library(lib, false, true, w, cx),
-                            Err(e) => desk.message(format!("서재 열기 실패 · {e}"), cx),
-                        }
-                    });
-                }
-                while let Ok(paths) = incoming.recv().await {
-                    if win.update(cx, |desk, w, cx| {
-                        w.activate_window();
-                        desk.open_paths(&paths, w, cx);
-                    }).is_err() { break; }
-                }
+            if !automated && let Some(worker)=loading {
+                let result = cx.background_executor().spawn(async move {
+                    worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("서재를 불러오지 못했습니다.")))
+                }).await;
+                let _ = win.update(cx, |desk, w, cx| {
+                    desk.pending = false;
+                    match result {
+                        Ok(lib) => desk.install_library(lib, false, true, w, cx),
+                        Err(e) => desk.message(format!("서재 열기 실패 · {e}"), cx),
+                    }
+                });
+            }
+            if !automated || handoff_check {
+                open_files::receive(win,incoming,automated,cx).await;
             }
         })
         .detach();

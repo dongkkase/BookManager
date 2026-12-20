@@ -6,11 +6,11 @@
 
 ## <a id="sys"></a>SYS · 실행·창·데이터
 
-[main](../../src/main.rs) · [profile](../../src/profile.rs) · [import](../../src/import.rs) · [shared](../../src/shared.rs) · [work/jobs](../../src/work/jobs.rs)
+[main](../../src/main.rs) · [profile](../../src/profile.rs) · [import](../../src/import.rs) · [shared](../../src/shared.rs) · [work/jobs](../../src/work/jobs.rs) · [instance](../../src/instance.rs) · [open_files](../../src/open_files.rs) · [reading](../../src/reading.rs) · [reader/mod](../../src/reader/mod.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="sys-01"></a>[SYS-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L17) | P0 | 단일 인스턴스와 파일 연결 | [048](README.screens.md#s048) [001](README.screens.md#s001) [133](README.screens.md#s133) | 부분 | 부분 | 파일 인수·URL 지원, 두 번째 프로세스 인계 없음 |
+| <a id="sys-01"></a>[SYS-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L17) | P0 | 단일 인스턴스와 파일 연결 | [048](README.screens.md#s048) [001](README.screens.md#s001) [133](README.screens.md#s133) | 부분 | 지원 | 프로필별 실행 잠금과 준비 전 대기열. 상대 경로와 Finder URL, 중복 제거, 여러 도서 순차 열기와 뷰어 재사용. 실제 GPUI 재실행 및 동시 요청 검사. |
 | <a id="sys-02"></a>[SYS-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L18) | P0 | 데이터 위치와 이전 실패 | [048](README.screens.md#s048) [129](README.screens.md#s129) | 부분 | 부분 | 원본·WAL 검증과 복구 사본, 원본 연결 실패 안내. 이전 설치 경로 일부만 자동 확인 |
 | <a id="sys-03"></a>[SYS-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L19) | P1 | 앱 부팅과 첫 라이브러리 등록 | [048](README.screens.md#s048) [049](README.screens.md#s049) [129](README.screens.md#s129) | 부분 | 부분 | 기본 실행에서 기존 DB 연결과 새 주석 확인, 신규 등록은 로컬 중심 |
 | <a id="sys-04"></a>[SYS-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L20) | P0 | 메인과 독립 뷰어 경계 | [001](README.screens.md#s001) [109](README.screens.md#s109) [133](README.screens.md#s133) | 지원 | 지원 | 독립 창 열기와 읽기 상태 반영 |

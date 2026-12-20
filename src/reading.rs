@@ -266,6 +266,7 @@ impl Desk {
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
         let shared = self.lib.shared.clone();
         self.open_request += 1;
+        self.preparing_book=true;
         let request = self.open_request;
         let candidate = self.lib.checked.as_ref().and_then(|r| r.candidate(self.lib.lookup(&path)?));
         let file = cx.background_spawn(async move {
@@ -300,6 +301,7 @@ impl Desk {
                     return;
                 }
                 s.open_request += 1;
+                s.preparing_book=false;
                 s.opening_book = false;
                 match result.and_then(|session| match session {
                     Prepared::Reader(book) => reader::show(*book, s.automated, cx).map(|()| s.track_reader(w, cx)),

@@ -969,3 +969,56 @@ fn audiobook_extended_formats_list_seek_and_resume_without_device() {
         app.finished();
     }
 }
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session and a local socket"]
+fn simultaneous_launch_holds_files_until_ready_and_reuses_the_reader() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("one #1.PDF");
+    let epub=books.join("2 바다.epub");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    fs::write(books.join("three.txt"),"독서 기록\n".repeat(30)).unwrap();
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub}).to_string()).unwrap();
+    let launch=||App::launch(home.path(),&["--folder",books.to_str().unwrap(),
+        "--reader-check",manifest.to_str().unwrap(),"--handoff-check","--open",pdf.to_str().unwrap()]);
+    let wait=|app:&App,wanted:&str|{
+        loop {
+            let line=app.line();
+            if let Some(tag)=line.strip_prefix("BM_HANDOFF ") {assert_eq!(tag,wanted);return;}
+        }
+    };
+    let forward=|items:&[&str]|{
+        let child=Command::new(env!("CARGO_BIN_EXE_bookmanager-native"))
+            .current_dir(&books).args(items).env("BM_NATIVE_PROFILE",home.path().join("app"))
+            .env("HOME",home.path()).env("CFFIXED_USER_HOME",home.path()).env("USERPROFILE",home.path())
+            .env_remove("BM_LEGACY_DATA").env_remove("BM_LEGACY_ANNOTATIONS")
+            .stdin(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        let (_,rx)=mpsc::channel();
+        App(child,rx).finished();
+    };
+    let mut app=launch();
+    wait(&app,"listening");
+    forward(&["--open","./2 바다.epub","three.txt"]);
+    forward(&["--open","../books/2 바다.epub","one #1.PDF"]);
+    writeln!(app.0.stdin.as_mut().unwrap(),"begin").unwrap();
+    for event in ["pdf opened","epub opened","text opened"] {wait(&app,event);}
+    forward(&["three.txt"]);
+    wait(&app,"text reused");
+    forward(&[]);
+    wait(&app,"focus");
+    forward(&["--open","./one #1.PDF"]);
+    wait(&app,"pdf opened");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+    let mut again=launch();
+    wait(&again,"listening");
+    writeln!(again.0.stdin.as_mut().unwrap(),"begin").unwrap();
+    wait(&again,"pdf opened");
+    writeln!(again.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    again.finished();
+}

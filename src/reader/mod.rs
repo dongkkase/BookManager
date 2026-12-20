@@ -61,10 +61,17 @@ static VERSION:AtomicU64=AtomicU64::new(0);
 static NEXT_ID:AtomicU64=AtomicU64::new(1);
 thread_local! {
     static ACTIVE:Cell<Option<(u64,WindowHandle<Reader>)>>=const {Cell::new(None)};
+    static OPENING:Cell<Option<u64>>=const {Cell::new(None)};
 }
 
 pub fn version()->u64 {VERSION.load(Ordering::Acquire)}
 pub fn active()->bool {ACTIVE.get().is_some()}
+pub(crate) fn opening()->bool {OPENING.get().is_some()}
+pub(crate) fn raise(cx:&mut App,automated:bool)->bool{
+    ACTIVE.get().is_some_and(|(_,handle)|handle.update(cx,|_,w,cx|{
+        if !automated {cx.activate(true);w.activate_window();}
+    }).is_ok())
+}
 
 pub fn open_path(cx: &App) -> Option<PathBuf> {
     Some(ACTIVE.get()?.1.read(cx).ok()?.session.path().to_owned())
@@ -326,7 +333,7 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
     let mut bounds=Bounds::centered(None,size(px(width),px(height)),cx);
     bounds.origin=point(px(f32::from(bounds.origin.x).floor()),px(f32::from(bounds.origin.y).floor()));
     let id=preview::serial(proof).fetch_add(1,Ordering::Relaxed);
-    if proof {preview::pending(true);}
+    if proof {preview::pending(true);}else{OPENING.set(Some(id));}
     let win=cx.open_window(WindowOptions {
         window_bounds:Some(WindowBounds::Windowed(bounds)),
         window_min_size:Some(size(px(720.),px(480.))),
@@ -342,6 +349,7 @@ pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()>
         cx.update(|cx|{
             let current=preview::serial(proof).load(Ordering::Relaxed)==id+1;
             if proof && current {preview::pending(false);}
+            if !proof && OPENING.get()==Some(id) {OPENING.set(None);}
             if let Ok(window)=handle {
                 if !current {
                     let _=window.update(cx,|_,w,_|w.remove_window());

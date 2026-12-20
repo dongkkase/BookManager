@@ -117,6 +117,7 @@ pub struct Audio {
 
 impl Audio {
     pub fn path(&self)->&Path {self.now.playlist.path()}
+    pub(crate) fn loading(&self)->bool {self.now.busy || self.window.is_none()}
 
     fn stop(&mut self)->Result<()> {
         if let Some(worker)=self.worker.take() {
