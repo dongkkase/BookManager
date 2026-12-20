@@ -25,7 +25,7 @@ impl Desk {
         match menu {
             Menu::MetaRemove(g)=>{
                 let Some(group)=state.tree.groups.get(g) else {return body.child(footer("닫기"));};
-                body=body.child(line(format!("{} · {}개",group.name,number(group.files.len())),14.,650.,c.ink))
+                body=body.child(line(crate::interface::translated!("{} · {}개",group.name,number(group.files.len())),14.,650.,c.ink))
                     .child(line("목록에서 제외하면 저장하지 않은 편집 내용이 사라집니다.",12.,530.,c.muted))
                     .child(line("디스크에 있는 원본 파일은 유지합니다.",12.,530.,c.muted))
                     .child(footer("취소").child(button(chip("X","목록에서 제외",c),"meta-remove-ok",c,cx,move |s,w,cx|{
@@ -35,7 +35,7 @@ impl Desk {
             }
             Menu::MetaReset=>{
                 let n=q.active.map(|i|state.tree.group(i).iter().filter(|&&j|q.files[j].media().kind()==q.files[i].media().kind()).count()).unwrap_or_default();
-                body=body.child(line(format!("같은 그룹에서 같은 유형인 {}권을 초기화할까요?",number(n)),14.,650.,c.ink))
+                body=body.child(line(crate::interface::translated!("같은 그룹에서 같은 유형인 {}권을 초기화할까요?",number(n)),14.,650.,c.ink))
                     .child(line("체크와 관계없이 처음 불러온 값으로 되돌립니다.",12.5,520.,c.muted))
                     .child(line("기존 파일과 서재 데이터는 저장을 누를 때만 변경됩니다.",12.5,520.,c.muted))
                     .child(footer("취소").child(button(chip("RotateCcw","초기화",c),"meta-reset-ok",c,cx,
@@ -50,8 +50,8 @@ impl Desk {
                     if tags::supported(&v.path,v.stamp.size).is_some() {skipped+=1;}
                     else if v.media()==Media::Text {text+=1;} else {supported+=1;}
                 }
-                body=body.child(line(if all {format!("체크한 {}권을 저장할까요?",number(q.checked))} else {"현재 책을 저장할까요?".into()},15.,680.,c.ink))
-                    .child(line(format!("원본 파일과 서재 {}권 · TXT 서재 전용 {}권 · 건너뜀 {}권",number(supported),number(text),number(skipped)),
+                body=body.child(line(if all {crate::interface::translated!("체크한 {}권을 저장할까요?",number(q.checked))} else {crate::interface::tr("현재 책을 저장할까요?").into()},15.,680.,c.ink))
+                    .child(line(crate::interface::translated!("원본 파일과 서재 {}권 · TXT 서재 전용 {}권 · 건너뜀 {}권",number(supported),number(text),number(skipped)),
                         12.5,550.,c.muted))
                     .child(line("저장하면 압축 평탄화와 내부 파일명 변경 목록이 비워집니다.",12.,520.,c.muted))
                     .child(line("기존 앱에서도 변경한 정보를 볼 수 있습니다.",12.,520.,c.ink));

@@ -83,7 +83,7 @@ impl Desk {
         let c=self.c;
         let p=s.project();
         let mut pane=col().w_full().gap(px(10.)).p(px(11.)).child(label("책 정보",14.,660.,c.ink));
-        if !f.valid() {pane=pane.child(muted(&f.error,c));}
+        if !f.valid() {pane=pane.child(muted(crate::interface::tr(&f.error).to_owned(),c));}
         if p.meta("title").trim().is_empty() {pane=pane.child(muted("EPUB을 만들려면 제목을 입력하세요.",c));}
         for i in (0..8).chain([19]) {pane=pane.child(self.inspector_field(p,i,cx));}
         let mut modes=row().w_full().gap(px(5.)).flex_wrap();
@@ -104,7 +104,7 @@ impl Desk {
         let mut pane=col().w_full().gap(px(10.)).p(px(11.)).child(label("책 기본 서식",14.,655.,c.ink))
             .child(muted("직접 지정한 서식을 제외하고 모든 장에 적용합니다.",c));
         let f=&self.studio().inspector;
-        if !f.valid() {pane=pane.child(muted(&f.error,c));}
+        if !f.valid() {pane=pane.child(muted(crate::interface::tr(&f.error).to_owned(),c));}
         let mut strip=row().w_full().gap(px(6.));
         for (i,(key,title)) in [("literary","문학"),("modern","현대"),("quiet","차분")].into_iter().enumerate() {
             let v=crate::writer::preset(key);
@@ -123,15 +123,16 @@ impl Desk {
     pub(in crate::work::tools::writer) fn writer_inspector(&self,s:&Session,cx:&Context<Self>)->Div {
         let c=self.c;
         let active=self.studio().right.unwrap_or(Panel::Properties);
-        let mut tabs=row().w_full().gap(px(4.)).p(px(7.)).flex_none();
+        let mut tabs=row().w_full().gap(px(4.)).p(px(7.)).flex_none().flex_wrap();
         for (i,(panel,title)) in [(Panel::Properties,"속성"),(Panel::Styles,"스타일"),(Panel::Book,"책 정보")].into_iter().enumerate() {
-            tabs=tabs.child(button(toggle(panel==active,title,c).flex_1(),("book-tab",i),c,cx,move|d,w,cx|{
+            tabs=tabs.child(button(toggle(panel==active,title,c).flex_grow(1.),("book-tab",i),c,cx,move|d,w,cx|{
                 d.studio_mut().right=Some(panel);
                 d.studio().body.focus_handle(cx).focus(w,cx);
             }));
         }
         let detail=match active {Panel::Styles=>self.style_options(s,cx),Panel::Book=>self.book_options(s,cx),_=>self.chapter_details(s,cx)};
-        col().h_full().w(px(246.)).flex_none().bg(rgb(c.card)).border_l_1().border_color(rgb(c.line)).child(tabs)
+        let width=246.+(crate::interface::scale()-1.).max(0.)*134.;
+        col().h_full().w(px(width)).flex_none().bg(rgb(c.card)).border_l_1().border_color(rgb(c.line)).child(tabs)
             .child(hairline(c.line)).child(div().id(("write-right",active as usize)).flex_1().min_h_0().w_full().overflow_y_scroll().child(detail))
     }
 }

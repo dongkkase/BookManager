@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { basename,dirname,join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { statSync,writeFileSync } from 'node:fs';
 
 export async function checkLanguage({run,config,source}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
@@ -15,6 +15,7 @@ export async function checkLanguage({run,config,source}) {
     await run('down');
     const english=await run('enter');
     assert.equal(english.lang,'en');
+    assert.deepEqual(english.captions,['Apply','Added 12 items to the queue.']);
     assert.equal(config().language,'ko');
     await run('fonts');
     await run('home');
@@ -34,6 +35,7 @@ export async function checkLanguage({run,config,source}) {
     set({language:'en',lang:'en'});
     const conflict=await run('apply');
     assert.ok(conflict.error && conflict.draftLang==='ja' && conflict.lang==='ko');
+    assert.deepEqual(conflict.captions,['적용','작업 목록에 12개를 추가했습니다.']);
     assert.equal(config().language,'en');
     const loaded=await run('read');
     assert.ok(!loaded.dirty && loaded.lang==='en');
@@ -51,11 +53,17 @@ export async function checkLanguage({run,config,source}) {
     assert.ok(home.lang==='en' && home.scale===155);
     assert.ok((await run('quick')).langMenu);
     assert.equal((await run('down')).chosen,2);
-    const jp=await run('enter');
+    const jp=await run('rapid');
     assert.ok(!jp.langMenu && jp.lang==='ja');
+    assert.deepEqual(jp.captions,['適用','作業リストに12件追加しました。']);
     assert.equal(config().language,'ja');
     assert.equal(config().lang,'ja');
     await run('japanese-saved');
+    const stamp=()=>statSync(join(source,'config.json'),{bigint:true}).mtimeNs;
+    const before=stamp();
+    assert.equal((await run('quick')).chosen,2);
+    assert.equal((await run('enter')).lang,'ja');
+    assert.equal(stamp(),before);
     await run('quick');
     await run('home');
     assert.equal((await run('escape')).lang,'ja');

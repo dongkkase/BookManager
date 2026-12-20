@@ -378,7 +378,7 @@ impl Desk {
                     for (ix, format) in ["PDF", "EPUB"].into_iter().enumerate() {
                         body = body.child(item(
                             lib.roots.len() + 10 + ix, "BookOpen",
-                            format!("{format}만 보기    {}권", number(snap.counts[ix])),
+                            crate::interface::translated!("{}만 보기    {}권", format, number(snap.counts[ix])),
                             b.route == Route::All && b.formats.contains(format), c, cx, move |s, w, cx| {
                                 s.go(Route::All, w, cx);
                                 s.browser.formats.insert(format.to_owned());
@@ -390,11 +390,11 @@ impl Desk {
                 }
                 if !lib.offline.is_empty() {
                     body = body.child(item(lib.roots.len() + 9, "RefreshCw",
-                        format!("연결되지 않은 폴더 {}개 다시 확인", lib.offline.len()), false, c, cx, Self::rescan));
+                        crate::interface::translated!("연결되지 않은 폴더 {}개 다시 확인", lib.offline.len()), false, c, cx, Self::rescan));
                     for (i, path) in lib.offline.iter().enumerate() {
                         let path = path.clone();
                         body = body.child(item(lib.roots.len() + 20 + i, "FolderX",
-                            format!("연결 해제 · {}", path.display()), false, c, cx,
+                            crate::interface::translated!("연결 해제 · {}", path.display()), false, c, cx,
                             move |s, w, cx| s.detach_path(path.clone(), w, cx)));
                     }
                     body = body.child(sep());
@@ -404,7 +404,7 @@ impl Desk {
                     body = body.child(item(
                         i,
                         "Folder",
-                        format!("{}    {}권", d.name, number(d.count)),
+                        crate::interface::translated!("{}    {}권", d.name, number(d.count)),
                         b.route == Route::Folder(id),
                         c,
                         cx,
@@ -815,7 +815,7 @@ impl Desk {
                     let (symbol, action) = if matched == count {
                         ("Minus", "제외".to_owned())
                     } else if matched > 0 {
-                        ("Plus", format!("{}개 추가", number(count - matched)))
+                        ("Plus", crate::interface::translated!("{}개 추가", number(count - matched)))
                     } else {
                         ("Plus", "추가".to_owned())
                     };
@@ -839,7 +839,7 @@ impl Desk {
                 if let Some(error) = &self.form_error {
                     body = body.child(label(error.clone(), 12., 580., c.accent));
                 } else if create && !self.picker.entries.is_empty() {
-                    body = body.child(label(format!("선택한 항목 {}개도 함께 추가합니다.",
+                    body = body.child(label(crate::interface::translated!("선택한 항목 {}개도 함께 추가합니다.",
                         number(self.picker.entries.len())), 12., 530., c.muted));
                 }
                 body = body.child(row().w_full().gap(px(8.)).child(grow())
@@ -890,10 +890,10 @@ impl Desk {
                     return body.child(hint("현재 서재의 책과 일치하는 기존 책갈피와 강조를 찾지 못했습니다.", c));
                 }
                 body = body
-                    .child(label(format!("도서 {}권 · 책갈피 {}개 · 강조 {}개", counts.books, counts.bookmarks,
+                    .child(label(crate::interface::translated!("도서 {}권 · 책갈피 {}개 · 강조 {}개", counts.books, counts.bookmarks,
                         counts.highlights), 16., 720., c.ink).p(px(12.)))
                     .child(hint("현재 서재의 기록에 새 항목만 추가합니다. 원본은 유지됩니다. 쪽 구성이 다른 책은 본문을 찾아 위치를 맞춥니다.", c))
-                    .when(counts.skipped > 0, |n| n.child(label(format!("읽을 수 없는 기록 {}개 제외", counts.skipped),
+                    .when(counts.skipped > 0, |n| n.child(label(crate::interface::translated!("읽을 수 없는 기록 {}개 제외", counts.skipped),
                         12., 570., c.muted).px(px(9.))))
                     .child(item(0, "TextQuote", "새 주석만 가져오기", false, c, cx, Self::import_annotations));
             }
@@ -1086,7 +1086,7 @@ impl Desk {
             }
             Menu::Update => body=body.child(self.update_view(cx)),
             Menu::ReadingStatus => {
-                body = body.child(label(format!("선택한 도서 {}권 · 하위 폴더 포함",
+                body = body.child(label(crate::interface::translated!("선택한 도서 {}권 · 하위 폴더 포함",
                     number(self.progress_targets.len())), 13., 650., c.ink).p(px(10.)))
                     .child(hint("두 앱의 읽기 위치에 적용합니다. 책 파일과 책갈피, 강조, 누적 독서 시간은 남습니다.", c))
                     .child(hairline(c.line));
@@ -1103,7 +1103,7 @@ impl Desk {
             Menu::ForgetReading | Menu::ClearHistory => {
                 let all = menu == Menu::ClearHistory;
                 let count = self.history_reset.as_ref().map_or(self.progress_targets.len(), shared::History::count);
-                body = body.child(label(format!("{} {}건", if all { "전체 기록" } else { "선택한 도서" }, number(count)),
+                body = body.child(label(crate::interface::translated!("{} {}건", interface::tr(if all { "전체 기록" } else { "선택한 도서" }), number(count)),
                     14., 680., c.ink).p(px(10.)))
                     .when(all, |v| v.child(hint("화면에 보이는 최근 50건 외에도 기존 DB의 모든 책과 오디오북 기록에 적용합니다.", c)))
                     .child(hint("두 앱의 최근 읽음과 이어 읽기 위치가 사라집니다. 실제 파일, 책갈피, 강조, 누적 독서 시간과 월별 완독 통계는 남습니다.", c))

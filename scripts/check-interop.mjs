@@ -1486,8 +1486,12 @@ async function verify() {
             assert.equal((await run('key-ctrl-alt-0')).block,'paragraph');
             assert.equal((await run('key-alt-f10')).toolbar[0],0);
             assert.equal((await run('key-right')).toolbar[0],1);
-            assert.ok((await run('key-end')).toolbar[0] > 34);
-            assert.equal((await run('key-home')).toolbar[0],0);
+            const lastTool=await run('key-end');
+            assert.ok(lastTool.toolbar[0] > 34);
+            assert.ok(lastTool.rack[0]>0 && lastTool.rack[1]>=lastTool.rack[2]-6);
+            const firstTool=await run('key-home');
+            assert.equal(firstTool.toolbar[0],0);
+            assert.ok(firstTool.rack[1]<=6);
             assert.equal((await run('key-alt-0')).dialog,'Shortcuts');
             assert.ok((await run('key-end')).help < -500);
             assert.equal((await run('key-escape')).toolbar[0],0);

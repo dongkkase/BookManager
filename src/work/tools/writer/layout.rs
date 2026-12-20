@@ -1,5 +1,9 @@
 use super::*;
 
+fn rack_height(height:f32,search:bool)->f32 {
+    height*if search {0.36} else if height<=790. {0.20} else {0.26}
+}
+
 impl Desk {
     fn writer_top(&self,s:&Session,cx:&Context<Self>)->Div {
         let t=self.studio();
@@ -11,10 +15,10 @@ impl Desk {
             else if s.work.pending() {"편집 중"}
             else if dirty {"자동 복구 기록됨"}
             else {"저장 완료"};
-        row().w_full().h(px(46.)).flex_none().px(px(9.)).gap(px(7.)).bg(rgb(c.card))
+        row().w_full().min_h(px(46.)).py(px(6.)).flex_wrap().flex_none().px(px(9.)).gap(px(7.)).bg(rgb(c.card))
             .child(button(square("ArrowLeft",c),"write-home",c,cx,|s,w,cx|s.writer_leave(Exit::Home,w,cx)))
-            .when(self.width>1010.,|d|d.child(label("EPUB 제작",13.,670.,c.muted)).child(rule(c.line,18.)))
-            .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {"제목 없는 책"} else {title}),14.,680.,c.ink).min_w_0().flex_1())
+            .when(self.width>1010.*crate::interface::scale().max(1.),|d|d.child(label("EPUB 제작",13.,670.,c.muted)).child(rule(c.line,18.)))
+            .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {crate::interface::tr("제목 없는 책")} else {title}),14.,680.,c.ink).min_w(px(100.)).flex_1())
             .when(t.report.is_some() && self.width>1050.,|d|d.child(button(toggle(false,"가져오기 결과",c),"write-report",c,cx,|s,w,cx|s.writer_prompt(Dialog::Imported,w,cx))))
             .child(label(state,11.5,570.,if t.error.is_empty() {c.muted} else {0xde6838}))
             .child(button(toggle(false,"뷰어로 열기",c),"writer-viewer",c,cx,Self::proof_reader))
@@ -74,7 +78,7 @@ impl Desk {
         for (j,(page,label)) in [(typography::Page::Paragraph,"문단 ▾"),(typography::Page::Font,"글꼴 ▾"),
             (typography::Page::Style,"스타일 ▾"),(typography::Page::Text,"글자색"),(typography::Page::Background,"배경색"),(typography::Page::Marker,"하이라이트")].into_iter().enumerate() {
             let name=s.flow.row(at).node.attrs["paragraphFormat"]["name"].as_str();
-            let title=if j==0 && let Some(name)=name {format!("{} ▾",name.chars().take(12).collect::<String>())} else {label.into()};
+            let title=if j==0 && let Some(name)=name {format!("{} ▾",name.chars().take(12).collect::<String>())} else {crate::interface::tr(label).to_owned()};
             tools=tools.child(t.toolbar.button(toggle(j==0 && name.is_some(),title,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
         }
         for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
@@ -95,7 +99,7 @@ impl Desk {
         let range=t.body.read(cx).range();
         let len=s.flow.text.len_bytes();
         let selected=if range.is_empty() || range.end>len {String::new()} else {
-            format!("  ·  {}자 선택",number(s.flow.text.byte_slice(range.clone()).len_chars()))
+            crate::interface::translated!("  ·  {}자 선택",number(s.flow.text.byte_slice(range.clone()).len_chars()))
         };
         let info=row().h(px(35.)).w_full().gap(px(6.)).px(px(10.)).flex_none()
             .child(button(square("ChevronLeft",c).when(i==0,|v|v.opacity(0.4)),"write-prev",c,cx,
@@ -104,7 +108,7 @@ impl Desk {
             .child(button(square("ChevronRight",c).when(i+1>=n,|v|v.opacity(0.4)),"write-next",c,cx,
                 move|s,w,cx|s.writer_choose(i+1,w,cx)))
             .child(line(s.current().name().to_owned(),13.,620.,c.ink).flex_1().min_w_0())
-            .child(label(format!("{}자{selected}",number(s.flow.text.len_chars())),12.,530.,c.muted))
+            .child(label(crate::interface::translated!("{}자{}",number(s.flow.text.len_chars()),selected),12.,530.,c.muted))
             .child(self.chapter_zoom_bar(cx));
         col().flex_1().h_full().min_w_0().items_center().px(px(12.)).pb(px(12.))
             .child(info)
@@ -112,6 +116,28 @@ impl Desk {
             .children(self.element_bar(s,&range,cx))
             .child(card(c).w_full().max_w(px(980.)).flex_1().min_h_0().p(px(13.)).overflow_hidden().child(self.writer_drop(cx)))
             .children(self.edge_buttons(s,cx))
+    }
+
+    pub(crate) fn writer_toolbar_scroll(&self)->ScrollHandle {self.studio().toolbar.rack.clone()}
+
+    fn writer_rack(&self,s:&Session,cx:&Context<Self>)->Div {
+        let t=self.studio();
+        let scroll=&t.toolbar.rack;
+        let geometry=|s:&ScrollHandle|(s.bounds().size.height,s.max_offset().y,s.offset().y);
+        let measured=geometry(scroll);
+        let check=scroll.clone();
+        let entity=cx.entity_id();
+        let rack=col().w_full().max_h(px(rack_height(self.height,t.find.open)))
+            .when(!t.focus,|r|r.child(self.writer_tools(s,cx)))
+            .when(t.find.open,|r|r.child(self.writer_find_bar(cx)))
+            .id("writer-tool-rack").track_scroll(scroll).overflow_y_scroll()
+            .on_scroll(cx.listener(|_,_,_,cx|cx.notify()));
+        col().w_full().relative().flex_none().bg(rgb(self.c.card))
+            .on_children_prepainted(move|_,w,_|{
+                if geometry(&check)!=measured{w.on_next_frame(move|_,cx|cx.notify(entity));}
+            })
+            .child(rack)
+            .child(self.scroll_thumb(scroll,f32::from(measured.0),7,cx))
     }
 
     pub(in crate::work::tools) fn writer_workspace(&self,cx:&Context<Self>)->Div {
@@ -139,10 +165,20 @@ impl Desk {
             main=main.child(self.writer_inspector(s,cx));
         }
         let mut layout=col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line));
-        if !t.focus {layout=layout.child(self.writer_tools(s,cx)).child(hairline(c.line));}
-        if t.find.open {layout=layout.child(self.writer_find_bar(cx));}
-        if !t.error.is_empty() {layout=layout.child(muted(&t.error,c).px(px(12.)));}
-        else if !t.status.is_empty() {layout=layout.child(muted(&t.status,c).px(px(12.)));}
+        if !t.focus || t.find.open {layout=layout.child(self.writer_rack(s,cx)).child(hairline(c.line));}
+        if !t.error.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.error).to_owned(),c).px(px(12.)));}
+        else if !t.status.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.status).to_owned(),c).px(px(12.)));}
         layout.child(main)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rack_reserves_space_for_the_manuscript_at_both_breakpoints() {
+        for (height,normal,search) in [(600.,120.,216.),(790.,158.,284.4),(800.,208.,288.)] {
+            assert!((super::rack_height(height,false)-normal).abs()<0.01);
+            assert!((super::rack_height(height,true)-search).abs()<0.01);
+        }
     }
 }

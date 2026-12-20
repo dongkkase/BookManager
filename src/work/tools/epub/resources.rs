@@ -15,7 +15,7 @@ impl Desk {
         let usage=if r.removable() {if a.remove {"삭제 예정"} else {"삭제 가능"}}
             else if r.protection=="참조됨" {"참조됨"} else {"삭제 제외"};
         let meta=match r.dimensions {
-            Some((width,height))=>format!("{} · {width}×{height}{}",r.kind.title(),if r.cover {" · 표지"}else{""}),
+            Some((width,height))=>format!("{} · {width}×{height}{}",crate::interface::tr(r.kind.title()),if r.cover {format!(" {}",crate::interface::tr("· 표지"))}else{String::new()}),
             None=>r.kind.title().to_owned(),
         };
         let name=r.name.rsplit('/').next().unwrap_or_default().to_owned();
@@ -53,7 +53,7 @@ impl Desk {
             }
             options=options.child(buttons);
             if r.kind==Kind::Image && possible {
-                let dim=if a.dimension==0 {"원본".into()}else{format!("{} px",a.dimension)};
+                let dim=if a.dimension==0 {crate::interface::tr("원본").into()}else{format!("{} px",a.dimension)};
                 let title=if r.media=="image/jpeg" {format!("{} · {dim}",a.quality)}else{dim};
                 options=options.child(button(toggle(false,&title,c).h(px(24.)),("compact-image",i),c,cx,
                     move|s,w,cx|s.edit_epub_size(i,w,cx)));
@@ -75,7 +75,7 @@ impl Desk {
         let begin=t.page*PAGE;
         let end=count.min(begin+PAGE);
         let mut bar=row().w_full().flex_none().min_h(px(28.)).gap(px(7.)).child(label("내부 자료",13.5,660.,c.ink))
-            .child(line(format!("{} / {}개",number(count),number(book.resources.len())),12.,580.,c.accent)).child(grow());
+            .child(line(crate::interface::translated!("{} / {}개",number(count),number(book.resources.len())),12.,580.,c.accent)).child(grow());
         if manual {
             bar=bar.child(button(toggle(false,"예외 초기화",c),"compact-reset-one",c,cx,|s,_,cx|{
                 let t=&mut s.work.tools.epub;
@@ -101,7 +101,7 @@ impl Desk {
         for &i in &t.resources[begin..end] {cells=cells.child(self.epub_asset(item,book,i,&book.resources[i],cx));}
         if count==0 {cells=cells.child(center().h(px(80.)).child(label("검색 조건에 맞는 자료가 없습니다.",12.,540.,c.muted)));}
         let mut foot=row().w_full().h(px(30.)).flex_none().gap(px(5.)).child(line(
-            if count==0 {"표시할 자료 없음".into()}else{format!("{}–{} / {}개",number(begin+1),number(end),number(count))},
+            if count==0 {crate::interface::tr("표시할 자료 없음").into()}else{crate::interface::translated!("{}–{} / {}개",number(begin+1),number(end),number(count))},
             11.5,550.,c.muted)).child(grow());
         if count>PAGE {
             foot=foot.child(button(square("ChevronLeft",c),"compact-prev",c,cx,|s,_,_|step(&mut s.work.tools.epub,-1)))

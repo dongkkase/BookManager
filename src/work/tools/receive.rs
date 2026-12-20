@@ -146,7 +146,7 @@ impl Desk {
         if valid && let Some(path)=image {self.import_tool_image(images::Input::Path(path),w,cx);}
         if rejected>0 || duplicates>0 {self.pop(Menu::WorkReport,w,cx);}
         else if !valid {self.message("지원하는 파일이 없어 기존 작업 목록을 유지합니다.",cx);}
-        else {self.message(format!("작업 목록에 {}개를 추가했습니다.",number(n)),cx);}
+        else {self.message(crate::interface::translated!("작업 목록에 {}개를 추가했습니다.",number(n)),cx);}
         cx.notify();
     }
 }

@@ -73,7 +73,7 @@ impl Engine {
                     url.query_pairs().find(|(name,_)|matches!(name.as_ref(),"imgurl"|"mediaurl")).and_then(|(_,value)|parse(&value))
                 });
             let mut title=data["t"].as_str().or_else(||img.attr("alt")).unwrap_or("").trim().chars().take(126).collect::<String>();
-            if title.is_empty() {title=format!("{} 이미지 {}",self.name(),items.len()+1);}
+            if title.is_empty() {title=crate::interface::translated!("{} 이미지 {}",self.name(),items.len()+1);}
             items.push(Hit{original:original.unwrap_or_else(||thumb.clone()).into(),preview:thumb.into(),title});
             if items.len()==60 {break;}
         }

@@ -4,7 +4,7 @@ use super::{COLORS,NAMES,day,index::{Filter,PAGE}};
 fn flag(title: &str, active: bool, c: Colors) -> Div {
     center().flex_none().rounded(px(7.)).h(px(30.)).px(px(9.)).gap(px(5.))
         .when(active,|v| v.bg(rgb(c.tint)))
-        .child(label(title.to_owned(),12.,if active {650.} else {550.},if active {c.accent} else {c.muted}))
+        .child(label(interface::tr(title).to_owned(),12.,if active {650.} else {550.},if active {c.accent} else {c.muted}))
 }
 
 fn field(input: &Entity<TextInput>, c: Colors) -> Div {
@@ -80,12 +80,12 @@ impl Desk {
             } else {
                 heading = heading.child(label(day(note.time()).replace('-',". "),15.,680.,c.ink));
             }
-            cards = cards.child(heading.child(label(format!("{}개",number(indices.len())),12.,580.,c.muted)));
+            cards = cards.child(heading.child(label(crate::interface::translated!("{}개",number(indices.len())),12.,580.,c.muted)));
             for ix in indices { cards=cards.child(self.passage_card(ix,cx)); }
         }
         if results.len()>end {
             cards=cards.child(button(outline(c).w_full().h(px(39.)).child(label(
-                format!("주석 더 보기   {} / {}",number(end),number(results.len())),13.,630.,c.accent)),
+                crate::interface::translated!("주석 더 보기   {} / {}",number(end),number(results.len())),13.,630.,c.accent)),
                 "more-notes",c,cx,|s,_,_|s.notebook.limit+=PAGE));
         }
         let feed = col().id("passage-cards").flex_1().min_w_0().h_full().overflow_y_scroll().px(px(pad)).pt(px(12.))
@@ -121,7 +121,7 @@ impl Desk {
                 if s.browser.back.is_empty() {s.go(Route::Dashboard,w,cx)} else {s.history(false,w,cx)}
             }))
             .child(label("주석",20.,740.,c.ink))
-            .child(label(format!("{}개",number(n.catalog.indices.len())),13.,620.,c.accent))
+            .child(label(crate::interface::translated!("{}개",number(n.catalog.indices.len())),13.,620.,c.accent))
             .child(field(&n.search,c));
         if self.lib.local && profile::annotation_source().is_some() {
             first=first.child(button(flag("가져오기",false,c),"import-notes",c,cx,Self::preview_annotations));
@@ -191,7 +191,7 @@ impl Desk {
                 })));
         }
         let mut actions=row().h(px(28.)).w_full().gap(px(4.))
-            .child(line(format!("{} · {}쪽",day(note.time()),note.page),12.,530.,c.muted))
+            .child(line(crate::interface::translated!("{} · {}쪽",day(note.time()),note.page),12.,530.,c.muted))
             .child(grow()).child(button(flag("문장 복사",false,c),("note-copy",ix),c,cx,move |s,w,cx|s.copy_note(ix,w,cx)))
             .child(button(flag("도서 열기",true,c),("note-read",ix),c,cx,move |s,w,cx|s.read_note(ix,w,cx)));
         if self.lib.local {
@@ -218,7 +218,7 @@ impl Desk {
             .when(n.chart_offset>0,|v|v.child(button(square("ChevronRight",c),"next-notes-year",c,cx,|s,_,_| {
                 s.notebook.chart_offset=s.notebook.chart_offset.saturating_sub(12);
                 s.notebook.filter.month=None; s.notebook.change();
-            }))).child(grow()).child(label(format!("{}개",number(catalog.before_month)),12.,620.,c.accent));
+            }))).child(grow()).child(label(crate::interface::translated!("{}개",number(catalog.before_month)),12.,620.,c.accent));
         let mut bars=row().w_full().items_end().gap(px(3.));
         for (i,(month,count)) in catalog.months.iter().enumerate() {
             let key=month.clone();
@@ -263,7 +263,7 @@ impl Desk {
             }));
         }
         let selected=n.filter.book.and_then(|id|self.lib.books.get(id));
-        let caption=selected.map_or_else(||format!("모든 도서 · {}권",number(catalog.books.len())),|b|b.title.clone());
+        let caption=selected.map_or_else(||crate::interface::translated!("모든 도서 · {}권",number(catalog.books.len())),|b|b.title.clone());
         panel.child(styles).child(colors).child(hairline(c.line))
             .child(button(outline(c).w_full().h(px(36.)).child(line(caption,13.,610.,if selected.is_some() {c.accent} else {c.ink}))
                 .child(grow()).child(icon("ChevronDown",13.,c.muted)),"book-filter",c,cx,Self::show_note_books))
@@ -282,7 +282,7 @@ impl Desk {
                 .when(n.filter.book==Some(id),|v|v.bg(rgb(c.tint))).child(self.book_cover(id,28.,42.,3.))
                 .child(col().flex_1().min_w_0().child(line(book.title.clone(),13.,660.,c.ink))
                     .child(line(book.credit(),12.,530.,c.muted)))
-                .child(label(format!("{}개",number(count)),12.,610.,c.accent));
+                .child(label(crate::interface::translated!("{}개",number(count)),12.,610.,c.accent));
             body=body.child(button(node,("note-book",id),c,cx,move |s,w,cx|s.choose_note_book(Some(id),w,cx)));
         }
         if list.is_empty() { body=body.child(label("검색한 도서가 없습니다.",12.,530.,c.muted)); }

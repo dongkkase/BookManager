@@ -70,7 +70,7 @@ impl Desk {
         let size=b.size();
         let mut title=col().flex_1().min_w_0().overflow_hidden().gap(px(3.))
             .child(line(b.name.clone(),12.5,620.,ink).w_full());
-        let sub=if compare {path.clone()} else if !b.error.is_empty() {"확인 필요".into()}
+        let sub=if compare {path.clone()} else if !b.error.is_empty() {crate::interface::tr("확인 필요").into()}
             else {format!("{} → {}",bytes(size),bytes(size-saved))};
         title=title.child(line(sub,11.5,530.,if b.review() {c.gold} else {c.muted}).w_full());
         node=node.child(title);
@@ -109,7 +109,7 @@ impl Desk {
             for i in 0..t.count() {books=books.child(self.epub_book_row(i,true,cx));}
             return card(c).w_full().gap(px(5.)).px(px(12.)).py(px(7.))
                 .child(title.child(line("책을 선택하면 설정을 확인할 수 있습니다.",12.,510.,c.muted).flex_1())
-                    .child(self.epub_backup(cx)).child(label(format!("{}권 체크",number(t.checked)),12.,600.,c.accent)))
+                    .child(self.epub_backup(cx)).child(label(crate::interface::translated!("{}권 체크",number(t.checked)),12.,600.,c.accent)))
                 .child(books);
         }
         let mut pane=card(c).h_full().min_h_0().p(px(10.)).gap(px(7.)).overflow_hidden()
@@ -132,7 +132,7 @@ impl Desk {
         let checked=t.visible.iter().filter(|&&i|t.books[i].checked).count();
         let mut all=row().w_full().flex_none().min_h(px(30.)).gap(px(5.))
             .child(button(check(checked,t.visible.len(),c),"compact-visible",c,cx,|s,_,cx|s.work.tools.epub.check_all(true,false,cx)))
-            .child(label(format!("{} / {}권",number(checked),number(t.visible.len())),11.5,600.,c.muted)).child(grow())
+            .child(label(crate::interface::translated!("{} / {}권",number(checked),number(t.visible.len())),11.5,600.,c.muted)).child(grow())
             .child(button(toggle(false,"결과만 체크",c),"compact-match",c,cx,|s,_,cx|s.work.tools.epub.check_all(true,true,cx)));
         if t.compare {
             for title in ["원본 용량","예상 용량","예상 절감","절감률"] {
@@ -148,8 +148,8 @@ impl Desk {
         })).track_scroll(&t.scroll).size_full();
         pane=pane.child(div().flex_1().min_h_0().child(rows));
         if t.checked>checked || t.active.is_some_and(|i|!t.visible.contains(&i)) {
-            pane=pane.child(text(format!("목록 밖에 체크한 책 {}권{}",number(t.checked-checked),
-                if t.active.is_some_and(|i|!t.visible.contains(&i)) {" · 선택한 책 숨김"} else {""}),c));
+            pane=pane.child(text(crate::interface::translated!("목록 밖에 체크한 책 {}권{}",number(t.checked-checked),
+                if t.active.is_some_and(|i|!t.visible.contains(&i)) {format!(" {}",crate::interface::tr("· 선택한 책 숨김"))} else {String::new()}),c));
         }
         pane
     }

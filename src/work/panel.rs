@@ -44,10 +44,10 @@ impl Desk {
         }
         bar=bar.child(grow());
         if !q.omitted.is_empty() || q.duplicates>0 {
-            bar=bar.child(button(chip("AlertCircle",&format!("제외 {}",number(q.omitted.len()+q.duplicates)),c),"work-excluded",c,cx,
+            bar=bar.child(button(chip("AlertCircle",&crate::interface::translated!("제외 {}",number(q.omitted.len()+q.duplicates)),c),"work-excluded",c,cx,
                 |s,w,cx|s.pop(Menu::WorkReport,w,cx)));
         }
-        bar.when(self.width>=960.,|e|e.child(label(format!("선택 {} / 전체 {}",number(q.checked),number(q.files.len())),
+        bar.when(self.width>=960.,|e|e.child(label(crate::interface::translated!("선택 {} / 전체 {}",number(q.checked),number(q.files.len())),
             12.,620.,c.accent)))
     }
 
@@ -115,7 +115,7 @@ impl Desk {
             }).collect::<Vec<_>>()
         })).size_full().track_scroll(&q.detail);
         pane.child(row().h(px(34.)).bg(rgb(c.soft)).flex_none().px(px(15.))
-            .child(label(format!("내부 항목 {}개",number(count)),12.,610.,c.muted)))
+            .child(label(crate::interface::translated!("내부 항목 {}개",number(count)),12.,610.,c.muted)))
             .child(div().flex_1().min_h_0().child(details))
     }
 
@@ -155,7 +155,7 @@ impl Desk {
         })).size_full().track_scroll(&q.scroll);
         let list=col().h_full().w(px((self.width*0.39).clamp(300.,610.))).bg(c.surface(c.card)).border_r_1().border_color(rgb(c.line))
             .child(row().w_full().h(px(40.)).flex_none().bg(c.surface(c.panel)).px(px(15.)).child(label("작업 목록",13.,670.,c.ink))
-                .child(grow()).child(label(format!("{}개 선택 · {}개",number(q.checked),number(q.files.len())),12.,550.,c.muted)))
+                .child(grow()).child(label(crate::interface::translated!("{}개 선택 · {}개",number(q.checked),number(q.files.len())),12.,550.,c.muted)))
             .child(div().flex_1().min_h_0().child(files));
         body=body.child(row().w_full().flex_1().min_h_0().items_stretch().child(list).child(self.file_detail(slot,cx)));
         body.child(row().w_full().px(px(16.)).h(px(42.)).flex_none().bg(c.surface(c.panel)).border_t_1().border_color(rgb(c.line))
@@ -172,7 +172,7 @@ impl Desk {
         });
         if menu==Menu::MetadataScope {
             let Some(request)=&self.work.incoming else {return body;};
-            return body.child(label(format!("선택한 파일 {}개가 있는 폴더도 분석할까요?",number(request.files.len())),14.,620.,c.ink))
+            return body.child(label(crate::interface::translated!("선택한 파일 {}개가 있는 폴더도 분석할까요?",number(request.files.len())),14.,620.,c.ink))
                 .child(line("선택한 폴더는 하위 파일까지 확인합니다.",12.,530.,c.muted))
                 .child(row().w_full().gap(px(7.)).mt(px(9.)).child(grow()).child(cancel)
                     .child(button(outline(c).child(label("파일만",13.,600.,c.ink)),"meta-files",c,cx,|s,w,cx|s.apply_scope(false,w,cx)))
@@ -181,17 +181,17 @@ impl Desk {
         let Some(slot)=self.work.tab.slot() else {return body;};
         let queue=&self.work.queues[slot];
         if menu==Menu::ClearWork {
-            return body.child(line(format!("{}개 항목을 작업 목록에서만 제외합니다.",number(queue.files.len())),13.,570.,c.ink))
+            return body.child(line(crate::interface::translated!("{}개 항목을 작업 목록에서만 제외합니다.",number(queue.files.len())),13.,570.,c.ink))
                 .child(row().gap(px(8.)).child(grow()).child(cancel)
                     .child(button(chip("Check","비우기",c),"work-remove",c,cx,move |s,_,_|{
                         s.work.queues[slot]=Queue::default();
                         s.menu=Menu::None;
                     })));
         }
-        body=body.child(line(format!("중복 {}개 · 제외 {}개",number(queue.duplicates),number(queue.omitted.len())),13.,640.,c.ink));
+        body=body.child(line(crate::interface::translated!("중복 {}개 · 제외 {}개",number(queue.duplicates),number(queue.omitted.len())),13.,640.,c.ink));
         if !queue.omitted.is_empty() {
             let nested=queue.omitted.iter().filter(|(_,why)|why.contains("내부 압축") || why.contains("중첩") || why.contains("다른 압축")).count();
-            if nested>0 {body=body.child(line(format!("중첩 압축 {}개  ·  그 외 {}개",number(nested),number(queue.omitted.len()-nested)),12.,580.,c.muted));}
+            if nested>0 {body=body.child(line(crate::interface::translated!("중첩 압축 {}개  ·  그 외 {}개",number(nested),number(queue.omitted.len()-nested)),12.,580.,c.muted));}
             let rows=uniform_list("work-report",queue.omitted.len(),cx.processor(move |s,range:std::ops::Range<usize>,_,_|{
                 let c=s.c;
                 range.map(|i|{

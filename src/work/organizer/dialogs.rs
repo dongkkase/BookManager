@@ -42,7 +42,7 @@ impl Desk {
                 }
             }
             Menu::OrgPath=>{
-                body=body.child(line(format!("원본 {}개의 저장 폴더를 지정합니다.",number(state.files.len())),13.,610.,c.ink))
+                body=body.child(line(crate::interface::translated!("원본 {}개의 저장 폴더를 지정합니다.",number(state.files.len())),13.,610.,c.ink))
                     .child(row().gap(px(7.)).w_full().child(outline(c).flex_1().min_w_0().overflow_hidden().child(state.input.clone()))
                         .child(button(outline(c).child(icon("FolderOpen",16.,c.muted)).child(label("찾기",12.,570.,c.ink)),
                             "org-browse",c,cx,Self::organizer_browse)))
@@ -50,15 +50,15 @@ impl Desk {
             }
             Menu::OrgConfirm=>{
                 let extra=q.files.iter().filter(|f|f.checked && f.org.extra).count();
-                body=body.child(label(format!("원본 {}개를 {}개 파일로 정리할까요?",number(q.checked),number(state.outputs.len())),15.,700.,c.ink))
-                    .child(line(format!("{}  ·  이름 중복 {}개  ·  {}",
-                        if opts.format=="none" {"기존 압축 형식".into()} else {opts.format.to_uppercase()},number(state.conflicts),
-                        if opts.flatten {"하위 폴더 제거"} else {"하위 폴더 유지"}),13.,560.,c.muted))
+                body=body.child(label(crate::interface::translated!("원본 {}개를 {}개 파일로 정리할까요?",number(q.checked),number(state.outputs.len())),15.,700.,c.ink))
+                    .child(line(crate::interface::translated!("{}  ·  이름 중복 {}개  ·  {}",
+                        if opts.format=="none" {crate::interface::tr("기존 압축 형식").into()} else {opts.format.to_uppercase()},number(state.conflicts),
+                        crate::interface::tr(if opts.flatten {"하위 폴더 제거"} else {"하위 폴더 유지"})),13.,560.,c.muted))
                     .child(line("완료하면 내부 파일명 변경과 메타데이터 작업 목록이 비워집니다.",12.,540.,c.muted))
                     .child(button(outline(c).child(check(usize::from(opts.backup),1,c)).child(label("원본을 bak 폴더에 보관",13.,600.,c.ink)),
                         "org-backup",c,cx,|s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))
                     .when(!opts.backup,|n|n.child(line("출력 파일을 저장하면 기존 원본은 남지 않습니다.",13.,620.,c.gold)))
-                    .when(extra>0,|n|n.child(line(format!("권을 구분할 수 없는 부록이 든 원본 {}개는 항상 백업합니다.",number(extra)),12.,610.,c.gold)))
+                    .when(extra>0,|n|n.child(line(crate::interface::translated!("권을 구분할 수 없는 부록이 든 원본 {}개는 항상 백업합니다.",number(extra)),12.,610.,c.gold)))
                     .child(footer("취소").child(button(chip("Play","시작",c),"org-save",c,cx,Self::run_organizer)));
             }
             _=>{}

@@ -149,7 +149,7 @@ impl Desk {
         } else {bar=bar.child(grow());}
         for all in [false,true] {
             let enabled=if all {q.checked>0} else {file.is_some_and(|v|tags::supported(&v.path,v.stamp.size).is_none())};
-            let title=if all {format!("모두 저장 ({})",number(q.checked))} else {"한 권 저장".into()};
+            let title=if all {crate::interface::translated!("모두 저장 ({})",number(q.checked))} else {crate::interface::tr("한 권 저장").into()};
             let node=if all {chip("Save",&title,c)} else {outline(c).child(icon("Save",14.,c.muted)).child(label(title,12.,610.,c.ink))};
             if enabled {
                 bar=bar.child(button(node.h(px(34.)),("meta-save",usize::from(all)),c,cx,move |s,w,cx|s.metadata_confirm(all,w,cx)));

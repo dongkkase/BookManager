@@ -56,7 +56,7 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
         let name=filename(&path);
         if p.stopped() {
             report.skipped+=1;
-            report.logs.push((path,"작업 중단 · 원본 유지".into(),false));
+            report.logs.push((path,crate::interface::tr("작업 중단 · 원본 유지").into(),false));
             continue;
         }
         p.mark("표지 저장",&name,n,total);
@@ -73,13 +73,16 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
         match result {
             Ok(saved)=>{
                 if let Some(hash)=hash {written.insert(hash);}
-                let mut note=if saved.path!=path {format!("원본 유지 · CBZ 변환  {}",saved.path.display())}
-                    else if let Some(file)=saved.linked {format!("DB 표지  {}",file.display())}
-                    else if let Some(file)=saved.backup {format!("원본 백업  {}",file.display())}
-                    else {"저장 완료 · 백업 해제".to_string()};
+                let mut note=if saved.path!=path {crate::interface::translated!("원본 유지 · CBZ 변환  {}",saved.path.display())}
+                    else if let Some(file)=saved.linked {crate::interface::translated!("DB 표지  {}",file.display())}
+                    else if let Some(file)=saved.backup {crate::interface::translated!("원본 백업  {}",file.display())}
+                    else {crate::interface::tr("저장 완료 · 백업 해제").to_string()};
                 match reload(link,saved.path.clone()) {
                     Ok(file)=>done.push((i,file)),
-                    Err(_)=>note.push_str("  ·  저장했지만 다시 읽을 수 없습니다. 목록을 새로 고치세요."),
+                    Err(_)=>{
+                        note.push_str("  ");
+                        note.push_str(crate::interface::tr("·  저장했지만 다시 읽을 수 없습니다. 목록을 새로 고치세요."));
+                    }
                 }
                 report.saved+=1;
                 report.logs.push((saved.path,note,true));

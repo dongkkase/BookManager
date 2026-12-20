@@ -16,7 +16,7 @@ impl Desk {
         let q=&mut self.work.queues[0];
         let count=if i<3 {state.layout.path_rule(q,state.group,i)} else {state.layout.action(q,state.group,i-3)};
         state.invalidate();
-        self.message(format!("원본 {}개에 적용했습니다.",number(count)),cx);
+        self.message(crate::interface::translated!("원본 {}개에 적용했습니다.",number(count)),cx);
     }
 
     pub(super) fn organizer_dir(&mut self,group:Option<usize>,file:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
@@ -112,7 +112,7 @@ impl Desk {
         self.work.organizer.invalidate();
         self.menu=Menu::None;
         self.focus.focus(w,cx);
-        self.message(format!("{}개 출력 예정 이름을 변경했습니다.",number(count)),cx);
+        self.message(crate::interface::translated!("{}개 출력 예정 이름을 변경했습니다.",number(count)),cx);
     }
 
     pub(super) fn confirm_organizer(&mut self,w:&mut Window,cx:&mut Context<Self>) {

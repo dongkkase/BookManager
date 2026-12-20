@@ -140,7 +140,7 @@ impl Desk {
         for day in [0u8,1,3,7,14] {
             if day == 0 && b.route != Route::Recent { continue; }
             let selected = day == b.period;
-            let text = if day == 0 { "전체".to_owned() } else { format!("{day}일") };
+            let text = if day == 0 { interface::tr("전체").to_owned() } else { crate::interface::translated!("{}일", day) };
             let node = center().h(px(24.)).px(px(8.)).rounded(px(6.))
                 .when(selected,|n| n.bg(rgb(c.tint)))
                 .child(label(text,11.5,if selected {680.} else {540.},if selected {c.accent} else {c.ink}));
@@ -151,9 +151,9 @@ impl Desk {
         }
         let n = b.route.size(&self.lib);
         let count = b.export_rows().len();
-        let total = if n == 1000 || n == 50 && b.route == Route::Recent { format!("최근 {}개",number(n)) } else { format!("{}개",number(n)) };
+        let total = if n == 1000 || n == 50 && b.route == Route::Recent { crate::interface::translated!("최근 {}개",number(n)) } else { crate::interface::translated!("{}개",number(n)) };
         bar.child(button(chip("RotateCcw","초기화",c).ml(px(5.)).h(px(24.)),"clear-list",c,cx,Self::reset_list))
-            .child(label(format!("{total} 중 {}개 표시",number(count)),11.,530.,c.muted).ml(px(8.)))
+            .child(label(crate::interface::translated!("{} 중 {}개 표시", total,number(count)),11.,530.,c.muted).ml(px(8.)))
     }
 }
 

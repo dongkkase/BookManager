@@ -12,7 +12,7 @@ impl Desk {
         let mut body=col().gap(px(2.)).w_full()
             .child(line(self.lib.folders[id].name.clone(),13.,650.,c.ink).mx(px(9.)).my(px(5.)));
         if let Some(state)=self.lib.roots.iter().position(|&r|r==id).and_then(|i|self.lib.scan_states.get(i)) {
-            body=body.child(line(format!("{}   ·   파일 {}   ·   색인 {}",state.text(),number(state.total),number(state.indexed)),
+            body=body.child(line(crate::interface::translated!("{}   ·   파일 {}   ·   색인 {}",state.text(),number(state.total),number(state.indexed)),
                 11.5,520.,c.muted).mx(px(9.)).mb(px(6.)));
         }
         body.child(item(0,"FolderOpen","이 폴더 열기",false,c,cx,move|s,w,cx|s.go(Route::Folder(id),w,cx)))

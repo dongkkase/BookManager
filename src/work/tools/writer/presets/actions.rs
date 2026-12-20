@@ -124,7 +124,7 @@ impl Desk {
                         Ok((item,data,dropped))=>{
                             m.set_body(Choice::Fresh,item,data,w,cx);
                             m.unsaved=true;
-                            if dropped>0 {m.info=format!("함께 보관하지 않는 위치의 링크 {dropped}개를 일반 글자로 바꿨습니다.");}
+                            if dropped>0 {m.info=crate::interface::translated!("함께 보관하지 않는 위치의 링크 {}개를 일반 글자로 바꿨습니다.", dropped);}
                         }
                         Err(e)=>{m.error=e.to_string();return;}
                     }
@@ -167,7 +167,7 @@ impl Desk {
                     Ok(((lib,saved),removed))=>{
                         if let Some((i,data))=saved {
                             m.set_body(Choice::User(i),lib.records[i].clone(),data,w,cx);
-                            m.info=if removed==0 {"본문 템플릿을 저장했습니다.".into()} else {format!("링크 {removed}개를 일반 글자로 바꿔 저장했습니다.")};
+                            m.info=if removed==0 {"본문 템플릿을 저장했습니다.".into()} else {crate::interface::translated!("링크 {}개를 일반 글자로 바꿔 저장했습니다.", removed)};
                         } else {
                             m.set_body(Choice::BuiltIn(0),m.builtins[0].clone(),Resources::new(),w,cx);
                             m.info="템플릿을 삭제했습니다.".into();

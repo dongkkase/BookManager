@@ -62,6 +62,7 @@ impl Desk {
         let text=find.term.read(cx).content.clone();
         find.open=true;
         find.replace=replace;
+        t.toolbar.rack.scroll_to_bottom();
         find.term.update(cx,|v,cx|v.replace_selection(&text,w,cx));
         find.term.focus_handle(cx).focus(w,cx);
         cx.notify();
@@ -168,7 +169,7 @@ impl Desk {
             match doc.apply_rows(out.revision,out.chapters,book,range,after) {
                 Ok(())=>{
                     t.changed();
-                    t.status=format!("{}개 바꿈",number(out.changed));
+                    t.status=crate::interface::translated!("{}개 바꿈",number(out.changed));
                     t.find.select = !all;
                     t.find.fill.focus_handle(cx).focus(w,cx);
                     s.writer_sync(w,cx);

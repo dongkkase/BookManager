@@ -102,8 +102,8 @@ impl Desk {
             let _=desk.update(cx,|s,cx|{
                 s.table.exporting=false;
                 match result {
-                    Ok(Some(count))=>s.message(format!("주석 {count}개를 저장했습니다."),cx),
-                    Err(e)=>s.message(format!("주석 저장 실패 · {e}"),cx),
+                    Ok(Some(count))=>s.message(crate::interface::translated!("주석 {}개를 저장했습니다.", count),cx),
+                    Err(e)=>s.message(crate::interface::translated!("주석 저장 실패 · {}", crate::interface::tr(&e.to_string())),cx),
                     Ok(None)=>{}
                 }
                 cx.notify();

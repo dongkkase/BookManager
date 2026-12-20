@@ -17,10 +17,10 @@ impl Desk {
         let mut status=row().gap(px(7.)).w_full().flex_wrap().child(icon("Tags",18.,c.accent))
             .child(label(if t.add {"장르/태그 일괄 추가"} else {"장르/태그 일괄 제거"},15.,660.,c.ink));
         if let Some(scan)=&t.scan {
-            status=status.child(label(format!("CBZ {}개  ·  대상 {}개",number(scan.found),number(scan.count())),12.,580.,c.muted));
-            if scan.missing>0 {status=status.child(label(format!("XML 없음 {}개",number(scan.missing)),12.,540.,c.muted));}
+            status=status.child(label(crate::interface::translated!("CBZ {}개  ·  대상 {}개",number(scan.found),number(scan.count())),12.,580.,c.muted));
+            if scan.missing>0 {status=status.child(label(crate::interface::translated!("XML 없음 {}개",number(scan.missing)),12.,540.,c.muted));}
             if !scan.errors.is_empty() {
-                status=status.child(button(toggle(false,&format!("제외 {}개",number(scan.errors.len())),c),"cbz-errors",c,cx,
+                status=status.child(button(toggle(false,&crate::interface::translated!("제외 {}개",number(scan.errors.len())),c),"cbz-errors",c,cx,
                     |s,w,cx|s.pop(Menu::CbzLog(true),w,cx)));
             }
         }
@@ -35,7 +35,7 @@ impl Desk {
                 actions=actions.child(button(toggle(t.filter==i,name,c),("cbz-scope",i),c,cx,move |s,_,_|s.work.tools.tags.filter=i));
             }
             if !t.add {
-                actions=actions.child(grow()).child(label(format!("{}개 선택",number(t.selected())),12.,620.,c.accent))
+                actions=actions.child(grow()).child(label(crate::interface::translated!("{}개 선택",number(t.selected())),12.,620.,c.accent))
                     .child(button(toggle(false,"선택 해제",c),"cbz-uncheck",c,cx,|s,_,_|{
                         let t=&mut s.work.tools.tags;t.selection=Default::default();t.plan=None;
                     }));
@@ -97,11 +97,11 @@ impl Desk {
     fn cbz_preview(&self,plan:&batch::Plan)->Div {
         let c=self.c;
         let mut panel=col().flex_none().w_full().rounded(px(10.)).border_1().border_color(rgb(c.accent)).p(px(13.)).gap(px(8.))
-            .child(label(format!("변경 미리보기  ·  {}개 파일",number(plan.len())),15.,660.,c.accent))
-            .child(text(format!("원본 백업 {}   ·   파일 증가량 {}   ·   임시 공간 최대 {}",
+            .child(label(crate::interface::translated!("변경 미리보기  ·  {}개 파일",number(plan.len())),15.,660.,c.accent))
+            .child(text(crate::interface::translated!("원본 백업 {}   ·   파일 증가량 {}   ·   임시 공간 최대 {}",
                 library::bytes(plan.copies),library::bytes(plan.growth),library::bytes(plan.temporary)),c));
         if plan.skipped>0 {
-            panel=panel.child(text(format!("범위·번호·단위를 확정할 수 없는 {}개는 전체 권수를 유지합니다.",number(plan.skipped)),c));
+            panel=panel.child(text(crate::interface::translated!("범위·번호·단위를 확정할 수 없는 {}개는 전체 권수를 유지합니다.",number(plan.skipped)),c));
         }
         if plan.len()==0 {panel=panel.child(text("바뀌는 값이 없습니다.",c));}
         if plan.len()>20 {panel=panel.child(text("앞의 20개 파일을 예시로 표시합니다.",c));}
@@ -110,7 +110,7 @@ impl Desk {
                 .child(line(engine::label(path),13.,640.,c.ink));
             for (&field,after) in edits {
                 let old=get(before,field);
-                let show=|value:&str|if value.is_empty() {"없음".to_string()} else {value.replace(['\n','\r'],", ")};
+                let show=|value:&str|if value.is_empty() {crate::interface::tr("없음").to_string()} else {value.replace(['\n','\r'],", ")};
                 let name=match field {"genre"=>"장르","tags"=>"태그","volume"=>"권","number"=>"화",_=>"전체 권수"};
                 file=file.child(text(format!("{name}    {}   →   {}",show(old),show(after)),c));
             }
@@ -142,7 +142,7 @@ impl Desk {
                     n+=1;
                     let on=if t.add {selected.contains(&key(&v.text))} else {t.selection[i].contains(&v.text)};
                     let name=v.text.clone();
-                    let caption=format!("{} · {}개 파일",v.text,number(v.count));
+                    let caption=crate::interface::translated!("{} · {}개 파일",v.text,number(v.count));
                     let chip=reference(&v.text,c,on).child(label(number(v.count),11.5,530.,c.muted));
                     chips=chips.child(button(chip,("cbz-label",j*2+i),c,cx,move|s,w,cx|s.choose_label(i,&name,w,cx))
                         .tooltip(move|_,cx|cx.new(|_|PathTip(caption.clone(),c)).into()));

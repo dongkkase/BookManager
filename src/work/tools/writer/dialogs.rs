@@ -158,10 +158,10 @@ impl Desk {
         let min=s.i+1;
         let to=&s.project().chapters[last];
         col().w_full().gap(px(10.))
-            .child(line(format!("{}장 {}부터 {}개 장을 합칩니다.",s.i+1,s.current().name(),last-s.i+1),13.,630.,c.ink).w_full())
+            .child(line(crate::interface::translated!("{}장 {}부터 {}개 장을 합칩니다.",s.i+1,s.current().name(),last-s.i+1),13.,630.,c.ink).w_full())
             .child(row().w_full().gap(px(6.)).child(muted("마지막 장",c))
                 .child(button(toggle(false,"−",c),"merge-prev",c,cx,move|s,_,_|s.studio_mut().merge_end=last.saturating_sub(1).max(min)))
-                .child(line(format!("{}장  {}",last+1,to.name()),13.,570.,c.ink).flex_1().min_w_0())
+                .child(line(crate::interface::translated!("{}장  {}",last+1,to.name()),13.,570.,c.ink).flex_1().min_w_0())
                 .child(button(toggle(false,"+",c),"merge-next",c,cx,move|s,_,_|s.studio_mut().merge_end=(last+1).min(max)))
                 .child(button(toggle(false,"끝까지",c),"merge-end",c,cx,move|s,_,_|s.studio_mut().merge_end=max)))
             .child(muted("합친 장의 제목",c)).child(outline(c).w_full().child(t.input.clone()))
@@ -188,7 +188,7 @@ impl Desk {
                 if let (Some(s),Some(report))=(&t.session,&t.report) {
                     let p=s.project();
                     form=form.child(line(p.meta("title").to_owned(),17.,660.,c.ink).w_full())
-                        .child(label(format!("{}장   ·   자료 {}개",number(p.chapters.len()),number(p.assets.len())),13.5,590.,c.good))
+                        .child(label(crate::interface::translated!("{}장   ·   자료 {}개",number(p.chapters.len()),number(p.assets.len())),13.5,590.,c.good))
                         .child(muted("원본은 유지하고 새 프로젝트로 가져왔습니다. 원본 CSS와 고정 배치는 달라질 수 있습니다.",c));
                     if report.issues.is_empty() {form=form.child(muted("누락된 자료나 연결이 없습니다.",c));}
                     let mut list=col().id("write-epub-warnings").w_full().gap(px(9.)).overflow_y_scroll().max_h(px((self.height-368.).clamp(120.,360.)));
@@ -196,7 +196,7 @@ impl Desk {
                         let names=items.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
                         let count=number(items.len());
                         let detail=card(c).w_full().p(px(11.)).gap(px(4.))
-                            .child(label(format!("{} · {count}건",issue.label()),13.,610.,c.ink)).child(muted(names,c));
+                            .child(label(crate::interface::translated!("{} · {}건",crate::interface::tr(issue.label()),count),13.,610.,c.ink)).child(muted(names,c));
                         list=list.child(detail);
                     }
                     form=form.child(list);

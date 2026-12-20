@@ -196,6 +196,7 @@ enum Drag {
     GuideThumb(f32),
     ResultThumb(f32),
     AppearanceThumb(f32),
+    WriterToolbarThumb(f32),
     AppearanceSlider(appearance::Slider, f32, f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
@@ -466,7 +467,7 @@ impl Desk {
         if let Some(text) = view.lib.sync.message() { view.message(text, cx); }
         cx.on_release(|s,cx|s.close_audio_window(cx)).detach();
         if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
-            view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
+            view.message(crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
         view.track_windows(window,cx);
         if automated && cx.try_global::<placement::Positions>().is_some(){Self::watch_settings(cx);}
@@ -847,11 +848,11 @@ impl Desk {
         } else if let Some(text) = self.lib.sync.message() {
             self.message(text, cx);
         } else if imported {
-            self.message(format!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.registered().len())), cx);
+            self.message(crate::interface::translated!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.registered().len())), cx);
         } else if !self.lib.offline.is_empty() {
-            self.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
+            self.message(crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
-            self.message(format!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
+            self.message(crate::interface::translated!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
         }
         self.after_file_deletion(w,cx);
     }

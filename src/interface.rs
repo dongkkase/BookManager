@@ -19,6 +19,17 @@ pub fn language(key:&str)->usize {
 
 pub fn current()->usize {LANGUAGE.get()}
 
+/// Only wrap synchronous work. A pooled GPUI worker can run another task
+/// immediately afterwards, including when a job unwinds.
+pub fn with_language<T>(id:usize, task:impl FnOnce()->T)->T {
+    struct Previous(usize);
+    impl Drop for Previous {
+        fn drop(&mut self){LANGUAGE.set(self.0);}
+    }
+    let _previous=Previous(LANGUAGE.replace(id));
+    task()
+}
+
 fn lookup(key:&str,id:usize)->&str {
     if id==0 || key.is_ascii(){return key;}
     static TABLE:OnceLock<HashMap<&str,[&str;2]>>=OnceLock::new();
@@ -37,20 +48,46 @@ pub fn weekday(day:usize)->&'static str {
 }
 
 pub fn format(key:&str,values:&[&str])->String {
+    let trimmed = key.trim_start();
+    let prefix = &key[..key.len() - trimmed.len()];
+    let key = trimmed;
     let template=if current()==1 && values.first()==Some(&"1") {
         match key {
+            "{}개"=>"{} item","{}건"=>"{} entry","{}대"=>"{} device","{}쪽 삭제 예정"=>"{} page to delete","{}행"=>"{} line",
             "{}권"=>"{} book","{}일"=>"{} day","저자 {}명"=>"{} author","파일 {}개"=>"{} file",
             "폴더 {}개"=>"{} folder","그룹 {}개"=>"{} group","저자 · {}권"=>"Author · {} book",
-            "서버 {}개 실행 중"=>"{} server running",_=>tr(key),
+            "서버 {}개 실행 중"=>"{} server running","소장 {}권"=>"{} book","소장 {}권 · {}"=>"{} book · {}",
+            "검색 결과 {}건"=>"{} result","주석 {}개"=>"{} annotation","{}자리"=>"{} digit","{}장"=>"{} page",
+            "읽기 상태 변경 {}권"=>"Updated reading status for {} book",
+            "읽기 기록 {}건을 비웠습니다."=>"Cleared {} reading record.",
+            "새 주석 {}개를 추가했습니다."=>"Added {} new annotation.",
+            "주석 {}개를 저장했습니다."=>"Saved {} annotation.",
+            "컬렉션에 항목 {}개를 추가했습니다."=>"Added {} item to the collection.",
+            "컬렉션에서 항목 {}개를 제외했습니다."=>"Removed {} item from the collection.",
+            "새 컬렉션에 항목 {}개를 추가했습니다."=>"Added {} item to the new collection.",
+            "읽고 싶은 책에 항목 {}개를 추가했습니다."=>"Added {} item to Want to Read.",
+            "읽고 싶은 책에서 항목 {}개를 제외했습니다."=>"Removed {} item from Want to Read.",
+            _=>tr(key),
         }
     }else{tr(key)};
     let mut fragments=template.split("{}");
-    let mut result=fragments.next().unwrap_or_default().to_owned();
+    let mut result = prefix.to_owned();
+    result.push_str(fragments.next().unwrap_or_default());
     for (rest,value) in fragments.zip(values) {
         result.push_str(value);
         result.push_str(rest);
     }
     result
+}
+
+/// A page count has a different English word order from a page number.
+pub fn page_count(n:usize)->String {
+    format(if current()==1{"{}장"}else{"{}쪽"},&[&crate::library::number(n)])
+}
+
+pub fn line_number(n:usize)->String {
+    if current()==1{return format!("Line {}",crate::library::number(n));}
+    format("{}행",&[&crate::library::number(n)])
 }
 
 pub fn library_summary(books:usize,libraries:usize)->String {
@@ -188,6 +225,43 @@ mod tests {
             assert_eq!("설정".to_owned().caption().as_str(),"설정");
         }
         LANGUAGE.set(0);
+    }
+
+    #[test]
+    fn formatting_preserves_values_order_and_whitespace_across_preview_changes() {
+        let path="설정/{} 저장.txt";
+        let values=["123","238"];
+        LANGUAGE.set(1);
+        assert_eq!(super::page_count(1),"1 page");
+        assert_eq!(super::page_count(12),"12 pages");
+        assert_eq!(super::translated!("{}쪽",12),"Page 12");
+        assert_eq!(super::translated!("파일 {}개",1),"1 file");
+        assert_eq!(super::translated!("파일 {}개",2),"2 files");
+        assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   23 failed");
+        assert_eq!(super::format("선택 {} / 전체 {}",&values),"123 selected / 238 total");
+        assert_eq!(super::translated!("저장 완료 · 원본 백업 {}",path),"Saved · Original backed up to 설정/{} 저장.txt");
+        LANGUAGE.set(2);
+        assert_eq!(super::format("선택 {} / 전체 {}",&values),"選択 123 / 全 238");
+        assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   失敗23件");
+        assert_eq!(super::translated!("저장 완료 · 원본 백업 {}",path),"保存済み · 元ファイルを설정/{} 저장.txtにバックアップ");
+        LANGUAGE.set(0);
+        assert_eq!(super::translated!("   ·   실패 {}개",23),"   ·   실패 23개");
+        assert_eq!(super::page_count(12),"12쪽");
+        assert_eq!(super::format("선택 {} / 전체 {}",&values),"선택 123 / 전체 238");
+    }
+
+    #[test]
+    fn worker_language_is_restored_on_return_and_panic() {
+        let id=language("ja");
+        std::thread::spawn(move||{
+            let result=super::with_language(id,||{
+                let crashed=std::panic::catch_unwind(||super::with_language(1,||panic!("test job")));
+                assert!(crashed.is_err());
+                super::tr("설정")
+            });
+            assert_eq!(result,"設定");
+            assert_eq!(super::tr("설정"),"설정");
+        }).join().unwrap();
     }
 
     #[test]

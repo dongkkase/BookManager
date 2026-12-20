@@ -25,6 +25,7 @@ impl Desk {
             "picture":self.figure_report(),
             "media":self.media_report(),
             "device":t.device.report(),"toolbar":t.toolbar.state,"help":f32::from(t.toolbar.scroll.offset().y),
+            "rack":[f32::from(t.toolbar.rack.bounds().size.height),f32::from(-t.toolbar.rack.offset().y),f32::from(t.toolbar.rack.max_offset().y)],
             "strike":doc.is_some_and(|s|s.on(format::Style::Mark("strike"),t.body.read(cx).range().start)),
             "press":self.press_report(cx),
             "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),

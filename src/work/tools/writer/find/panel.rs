@@ -12,10 +12,10 @@ impl Desk {
         for (j,name) in ["현재 장","책 전체"].into_iter().enumerate() {
             bar=bar.child(button(toggle(f.whole==(j==1),name,c),("writer-scope",j),c,cx,move|s,_,_|s.studio_mut().find.whole=j==1));
         }
-        let summary=if f.pending {"검색 중…".into()} else if let Some(hits)=f.live() {
+        let summary=if f.pending {crate::interface::tr("검색 중…").into()} else if let Some(hits)=f.live() {
             let range=t.body.read(cx).range();
             let current=hits.at(&range).map(|n|hits.counts[..hits.index].iter().map(|v|v.count).sum::<usize>()+n+1);
-            let suffix=if f.whole {format!(" · {}개 장",number(hits.counts.iter().filter(|v|v.count>0).count()))} else {String::new()};
+            let suffix=if f.whole {crate::interface::translated!(" · {}개 장",number(hits.counts.iter().filter(|v|v.count>0).count()))} else {String::new()};
             format!("{} / {}{suffix}",current.map_or_else(||"–".into(),number),number(hits.total))
         } else {"".into()};
         let enable=f.live().is_some_and(|v|v.total!=0);
@@ -36,7 +36,7 @@ impl Desk {
                     .when(!enable,|d|d.opacity(0.45)),"write-replace-all",c,cx,|s,w,cx|s.writer_replace(true,w,cx)));
             content=content.child(inputs);
         }
-        if !f.error.is_empty() {content=content.child(muted(&f.error,c).text_color(rgb(0xce5e3e)));}
+        if !f.error.is_empty() {content=content.child(muted(crate::interface::tr(&f.error).to_owned(),c).text_color(rgb(0xce5e3e)));}
         else if f.regex && f.replace {content=content.child(muted(r"원래 서식 유지   $1 · $<이름> · $&    /    줄바꿈 \n    탭 \t",c));}
         content
     }

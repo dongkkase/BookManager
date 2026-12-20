@@ -95,7 +95,7 @@ impl Desk {
             .child(button(toggle(false,"삭제",c).when(count<=1,|d|d.opacity(0.45)),"write-del",c,cx,move|s,w,cx|
                 if count>1 {s.writer_prompt(Dialog::Delete,w,cx);}));
         let count_bar=row().w_full().h(px(29.)).gap(px(6.))
-            .child(label(format!("장 {} / {}",number(t.visible.len()),number(count)),12.,630.,c.muted)).child(grow())
+            .child(label(crate::interface::translated!("장 {} / {}",number(t.visible.len()),number(count)),12.,630.,c.muted)).child(grow())
             .child(button(toggle(false,"↶",c),"write-undo-list",c,cx,|s,w,cx|s.writer_history(false,true,w,cx)))
             .child(button(toggle(false,"↷",c),"write-redo-list",c,cx,|s,w,cx|s.writer_history(true,true,w,cx)));
         let mut panel=col().w_full().flex_1().gap(px(7.)).p(px(10.)).child(controls)
@@ -166,7 +166,7 @@ impl Desk {
             .child(button(toggle(false,"커서에서 장 나누기",c).w_full(),"write-split",c,cx,|s,w,cx|s.writer_chapter(Change::Split,w,cx)))
             .child(button(toggle(false,"장 합치기",c).w_full().when(i+1==n,|d|d.opacity(0.4)),"write-merge",c,cx,
                 move|s,w,cx|if i+1<n {s.writer_prompt(Dialog::Merge,w,cx);}))
-            .child(muted(format!("{}개 요소 · {}자",number(s.flow.rows.len()),number(s.flow.text.len_chars())),c))
+            .child(muted(crate::interface::translated!("{}개 요소 · {}자",number(s.flow.rows.len()),number(s.flow.text.len_chars())),c))
     }
 
     pub(super) fn element_list(&self,s:&Session,cx:&Context<Self>)->Div {

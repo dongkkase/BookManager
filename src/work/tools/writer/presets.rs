@@ -90,9 +90,9 @@ impl Manager {
                 ensure!(hex.len()==6 && hex.bytes().all(|c|c.is_ascii_hexdigit()),"{label}은 여섯 자리 HEX 값으로 입력하세요.");
                 json!(format!("#{}",hex.to_ascii_lowercase()))
             } else if matches!(key,"fontSize"|"indentLevel") {
-                json!(raw.parse::<u32>().with_context(||format!("{label}에는 정수를 입력하세요."))?)
+                json!(raw.parse::<u32>().with_context(||crate::interface::translated!("{}에는 정수를 입력하세요.",crate::interface::tr(label)))?)
             } else {
-                let f=raw.parse::<f64>().with_context(||format!("{label}에는 숫자를 입력하세요."))?;
+                let f=raw.parse::<f64>().with_context(||crate::interface::translated!("{}에는 숫자를 입력하세요.",crate::interface::tr(label)))?;
                 ensure!(f.is_finite(),"{label}을 확인하세요.");
                 if f.fract()==0. {json!(f as i64)} else {json!(f)}
             };

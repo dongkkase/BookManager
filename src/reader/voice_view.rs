@@ -147,7 +147,7 @@ impl Reader {
                     if bar.preview==Some(Some(i)) {"정지"}else{"미리 듣기"},true)));
         if advanced {
             card=card.child(adjust(cx,id+2,"합성 속도",format!("{:.2}×",p.speed),Cmd::Speed(i,-1),Cmd::Speed(i,1)))
-                .child(adjust(cx,id+3,"구간 쉼",format!("{:.2}초",p.pause),Cmd::Pause(i,-1),Cmd::Pause(i,1)))
+                .child(adjust(cx,id+3,"구간 쉼",crate::interface::translated!("{}초",format_args!("{:.2}",p.pause)),Cmd::Pause(i,-1),Cmd::Pause(i,1)))
                 .child(row().gap(px(5.)).child(button(cx,("role-import",i),Cmd::Import(i),"스타일 JSON 가져오기",false))
                     .when(p.custom_style.is_some(),|n|n.child(button(cx,("role-clear",i),Cmd::Clear(i),"해제",false))));
         }
@@ -166,7 +166,7 @@ impl Reader {
                     button(cx,("effects",i),Cmd::Effects(i),text,s.effects_mode==["original","shorten","skip"][i]))));
         if s.effects_mode=="shorten" {
             effects=effects.child(adjust(cx,41,"음량",format!("{:.0}%",s.effects_volume*100.),Cmd::Volume(-1),Cmd::Volume(1)))
-                .child(adjust(cx,42,"최대 길이",format!("{:.1}초",s.effects_max_seconds),Cmd::Maximum(-1),Cmd::Maximum(1)))
+                .child(adjust(cx,42,"최대 길이",crate::interface::translated!("{}초",format_args!("{:.1}",s.effects_max_seconds)),Cmd::Maximum(-1),Cmd::Maximum(1)))
                 .child(row().child(subtitle("고음 완화")).child(grow())
                     .child(button(cx,"fx-soften",Cmd::Soften,if s.effects_soften {"켬"}else{"끔"},s.effects_soften)));
         }

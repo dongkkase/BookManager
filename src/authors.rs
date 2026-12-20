@@ -217,7 +217,7 @@ impl Desk {
         let avatar=click(center().child(self.author_avatar(id,size)),"author-avatar",cx,
             move |s,w,cx|s.edit_author(id,Tab::Pictures,w,cx));
         let mut labels=col().gap(px(4.)).min_w_0().child(row().gap(px(9.)).child(line(display.clone(),19.,710.,c.ink))
-            .child(label(format!("소장 {}권",crate::number(*count)),11.5,660.,c.accent)
+            .child(label(crate::interface::translated!("소장 {}권",crate::number(*count)),11.5,660.,c.accent)
                 .px(px(7.)).py(px(2.)).rounded(px(5.)).bg(rgb(c.tint))));
         let mut extra=vec![];
         if let Some(p)=record {
@@ -225,7 +225,7 @@ impl Desk {
             if !p.birth_date.is_empty() || !p.death_date.is_empty() {
                 extra.push([p.birth_date.as_str(),p.death_date.as_str()].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" – "));
             }
-            if !p.top_work.is_empty() {extra.push(format!("대표작  {}",p.top_work));}
+            if !p.top_work.is_empty() {extra.push(crate::interface::translated!("대표작  {}",p.top_work));}
             extra.push(format!("{} · {}",if manual {"직접 저장"} else {"자동 정보"},search::label(&p.provider)));
         } else if !manual {
             extra.push("저자 소개와 대표작을 추가해 보세요.".into());

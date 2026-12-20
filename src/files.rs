@@ -250,8 +250,8 @@ impl Desk {
             let warning=map.cleanup_warning;
             if count>0 {s.reconnect_paths(map,&versions,w,cx);}
             let mut message=if failed+skipped>0 {
-                format!("복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.",number(count),number(failed),number(skipped))
-            } else {format!("{}개 항목의 경로를 변경했습니다.",number(count))};
+                crate::interface::translated!("복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.",number(count),number(failed),number(skipped))
+            } else {crate::interface::translated!("{}개 항목의 경로를 변경했습니다.",number(count))};
             if warning {message.push_str(" 남은 임시 파일과 빈 폴더 정리를 확인하세요.");}
             s.message(message,cx);
         });

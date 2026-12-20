@@ -82,7 +82,7 @@ impl Results {
             .map(|hit|Entry::Catalog(Box::new(hit))).collect();
         let warning=if batch.errors.is_empty() {String::new()} else {
             let name=batch.errors[0].0.name();
-            if batch.errors.len()>1 {format!("{name} 외 {}곳 응답 실패",batch.errors.len()-1)} else {format!("{name} 응답 실패")}
+            if batch.errors.len()>1 {crate::interface::translated!("{} 외 {}곳 응답 실패", name,batch.errors.len()-1)} else {crate::interface::translated!("{} 응답 실패", name)}
         };
         Self{entries,warning,next:batch.next}
     }
@@ -152,6 +152,7 @@ impl Desk {
         let guard=state.stop.clone();
         let stop=guard.clone();
         self.focus.focus(w,cx);
+        let language=crate::interface::current();
         let worker=cx.background_spawn(async move {
             let lookup=||->Result<Results>{
                 if catalog {
@@ -162,9 +163,9 @@ impl Desk {
                     Ok(Results{next:entries.len()>=10,entries,warning:String::new()})
                 }
             };
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(lookup)) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,lookup))) {
                 Ok(Ok(items))=>items,
-                _=>Results{warning:if catalog {"검색원 설정과 연결 상태를 확인하세요."} else {"이미지를 불러올 수 없습니다. 브라우저에서 확인하세요."}.into(),..Default::default()},
+                _=>Results{warning:crate::interface::with_language(language,||crate::interface::tr(if catalog {"검색원 설정과 연결 상태를 확인하세요."} else {"이미지를 불러올 수 없습니다. 브라우저에서 확인하세요."})).into(),..Default::default()},
             }
         });
         cx.spawn(async move |view,cx|{

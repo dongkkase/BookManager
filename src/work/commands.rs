@@ -190,6 +190,6 @@ impl Desk {
             body=body.child(items);
         }
         body.child(hairline(c.line)).child(row().w_full().child(label("↑ ↓   이동       Enter   열기       Esc   닫기",11.,540.,c.muted))
-            .child(grow()).child(label(format!("{}개",number(self.command_list(cx).len())),11.,550.,c.muted)))
+            .child(grow()).child(label(crate::interface::translated!("{}개",number(self.command_list(cx).len())),11.,550.,c.muted)))
     }
 }

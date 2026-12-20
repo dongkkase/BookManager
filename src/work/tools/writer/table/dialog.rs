@@ -33,7 +33,7 @@ impl Desk {
     pub(in crate::work::tools::writer) fn table_dialog(&self,edit:bool,cx:&Context<Self>)->Div {
         let m=&self.studio().matrix;
         let c=self.c;
-        let field=|i:usize,label:&str,width:f32|{
+        let field=|i:usize,label:&'static str,width:f32|{
             col().gap(px(6.)).w(px(width)).child(muted(label,c)).child(outline(c).w_full().child(m.fields[i].clone()))
         };
         let mut form=col().w_full().p(px(12.)).gap(px(13.));
@@ -60,7 +60,7 @@ impl Desk {
             }
             let valid=m.num(0,cx).is_ok_and(|n|n<=30) && m.num(1,cx).is_ok_and(|n|n<=20);
             let size=col().w(px(190.)).gap(px(14.))
-                .child(title(&format!("{}행 × {}열",highlight.0,highlight.1)))
+                .child(title(&crate::interface::translated!("{}행 × {}열",highlight.0,highlight.1)))
                 .child(row().gap(px(8.)).child(field(0,"행 1~30",83.)).child(field(1,"열 1~20",83.)))
                 .child(button(toggle(m.header,if m.header {"✓ 첫 행을 머리글로"} else {"첫 행을 머리글로"},c),
                     "table-header",c,cx,|s,_,_|s.studio_mut().matrix.header= !s.studio().matrix.header))
@@ -85,7 +85,7 @@ impl Desk {
             for (i,(id,name)) in [("top","위"),("middle","가운데"),("bottom","아래")].into_iter().enumerate() {
                 style=style.child(button(toggle(m.align==id,name,c),("vertical-cell",i),c,cx,move|s,_,_|s.studio_mut().matrix.align=id));
             }
-            form=form.child(title(&format!("셀 범위   ·   {}행 × {}열",active.grid.rows,active.grid.columns)))
+            form=form.child(title(&crate::interface::translated!("셀 범위   ·   {}행 × {}열",active.grid.rows,active.grid.columns)))
                 .child(row().gap(px(11.)).child(field(0,"시작 행",85.)).child(field(1,"시작 열",85.))
                     .child(label("→",14.,610.,c.muted)).child(field(2,"끝 행",85.)).child(field(3,"끝 열",85.)))
                 .child(tools)

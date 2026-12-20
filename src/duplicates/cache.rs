@@ -102,7 +102,7 @@ impl Desk {
         let Some(link)=self.cache_target() else {return;};
         let Some(report)=self.duplicates.as_ref().and_then(|d|d.result.clone()) else {return;};
         self.run_job("중복 검사 결과 저장",w,cx,move|progress|save(&link,&report,&progress),|s,count,_,cx|{
-            s.message(format!("등록한 도서 {}권의 중복 검사 결과를 저장했습니다.",number(count)),cx);
+            s.message(crate::interface::translated!("등록한 도서 {}권의 중복 검사 결과를 저장했습니다.",number(count)),cx);
         });
     }
 
@@ -148,7 +148,7 @@ impl Desk {
             link.write(|db|Ok(db.execute("DELETE FROM dup_cache",[])?))
         },|s,count,w,cx|{
             s.stop_matching(w,cx);
-            s.message(format!("저장한 중복 검사 결과 {}건을 비웠습니다.",number(count)),cx);
+            s.message(crate::interface::translated!("저장한 중복 검사 결과 {}건을 비웠습니다.",number(count)),cx);
         });
     }
 }

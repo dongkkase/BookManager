@@ -45,7 +45,7 @@ impl Panel {
                 range.filter_map(|i|{
                     let time=*s.now.status.marks.get(i)?;
                     let select=row().flex_1().h(px(38.)).px(px(9.)).gap(px(8.)).rounded(px(7.))
-                        .child(icon("Bookmark",14.,c.accent)).child(label(format!("북마크 {}",i+1),13.,620.,c.ink))
+                        .child(icon("Bookmark",14.,c.accent)).child(label(crate::interface::translated!("북마크 {}",i+1),13.,620.,c.ink))
                         .child(grow()).child(label(clock(time),12.,620.,c.accent));
                     Some(row().h(px(44.)).w_full().gap(px(8.)).border_b_1().border_color(rgb(c.line))
                         .child(tap(cx,("goto-mark",i),Action::Send(Command::Seek(time)),select))
@@ -119,7 +119,7 @@ impl Panel {
         }
         body=body.child(rates);
         if self.sheet==Sheet::Rates {return body;}
-        body=body.child(row().gap(px(8.)).w_full().child(label(format!("음량 · {:.0}%",self.value(true)*100.),13.,590.,c.ink)
+        body=body.child(row().gap(px(8.)).w_full().child(label(crate::interface::translated!("음량 · {}%",format_args!("{:.0}",self.value(true)*100.)),13.,590.,c.ink)
             .w(px(114.)).flex_none()).child(self.slider("settings-volume",true,cx)))
             .child(hairline(c.line)).child(label("취침 타이머",13.,640.,c.ink));
         for part in 0..3 {
@@ -130,7 +130,7 @@ impl Panel {
                     1=>("현재 트랙 끝".into(),s.sleep==Sleep::End,Action::Send(Command::Sleep(Sleep::End))),
                     _=>{
                         let t=state::MINUTES[i-2];
-                        (format!("{t}분"),matches!(s.sleep,Sleep::Timer(n,_) if t==n),Action::Timer(t))
+                        (crate::interface::translated!("{}분", t),matches!(s.sleep,Sleep::Timer(n,_) if t==n),Action::Timer(t))
                     }
                 };
                 line=line.child(button("timer",i,name,picked,action));

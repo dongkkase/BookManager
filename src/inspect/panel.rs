@@ -13,7 +13,7 @@ fn external_link(text:&str) -> Option<String> {
 
 fn detail(name:&str,value:&str,c:Colors)->Div {
     row().items_start().w_full().flex_none().gap(px(8.)).py(px(7.)).border_b_1().border_color(rgb(c.line))
-        .child(label(name.to_owned(),11.,550.,c.muted).w(px(86.)).flex_none())
+        .child(label(crate::interface::tr(name).to_owned(),11.,550.,c.muted).w(px(86.)).flex_none())
         .child(div().min_w_0().flex_1().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.ink))
             .child(value.to_owned()))
 }
@@ -87,8 +87,8 @@ impl Desk {
                 "page_count" if book.pages>0=>number(book.pages as usize),
                 _ if text.is_empty()=>continue,
                 "manga"=>match text.to_ascii_lowercase().as_str() {
-                    "yesandrighttoleft"|"righttoleft"=>"만화 · 오른쪽에서 왼쪽".to_owned(),
-                    "yes"=>"만화 · 왼쪽에서 오른쪽".to_owned(), "no"=>"왼쪽에서 오른쪽".to_owned(),
+                    "yesandrighttoleft"|"righttoleft"=>crate::interface::tr("만화 · 오른쪽에서 왼쪽").to_owned(),
+                    "yes"=>crate::interface::tr("만화 · 왼쪽에서 오른쪽").to_owned(), "no"=>crate::interface::tr("왼쪽에서 오른쪽").to_owned(),
                     _=>text.to_owned(),
                 },
                 "track_number" if !value("track_total").is_empty()=>format!("{text} / {}",value("track_total")),
@@ -103,11 +103,11 @@ impl Desk {
             } else {body=body.child(field);}
         }
         if let Some(link)=external_link(value("web")) {
-            let button_text=format!("관련 링크 열기 · {}",Url::parse(&link).ok().and_then(|v|v.host_str().map(str::to_owned)).unwrap_or_default());
+            let button_text=crate::interface::translated!("관련 링크 열기 · {}",Url::parse(&link).ok().and_then(|v|v.host_str().map(str::to_owned)).unwrap_or_default());
             body=body.child(button(row().w_full().h(px(30.)).rounded(px(6.)).child(line(button_text,12.,640.,c.accent)),
                 ("open-book-link",usize::from(dialog)),c,cx,move |_,_,cx|cx.open_url(&link)));
         }
-        let duplicates=self.lib.duplicate_counts.get(&id).map(|v|format!("중복 후보 {}건",number(*v))).unwrap_or_else(||"중복 검사".to_owned());
+        let duplicates=self.lib.duplicate_counts.get(&id).map(|v|crate::interface::translated!("중복 후보 {}건",number(*v))).unwrap_or_else(||crate::interface::tr("중복 검사").to_owned());
         body.child(button(row().w_full().gap(px(6.)).h(px(32.)).rounded(px(6.)).child(icon("FolderSearch",14.,c.accent))
             .child(label(duplicates,12.,610.,c.accent)),("inspect-duplicates",usize::from(dialog)),c,cx,
             move |s,w,cx|s.duplicate_dialog(Some(id),w,cx)))
@@ -131,19 +131,19 @@ impl Desk {
         if !side {body=body.flex_1();}
         body=body.child(lines(dir.path.to_string_lossy().into_owned(),c));
         if !self.lib.local {
-            return body.child(lines(format!("하위 폴더 {}개 · 도서 {}권",number(dir.children.len()),number(dir.count)),c));
+            return body.child(lines(crate::interface::translated!("하위 폴더 {}개 · 도서 {}권",number(dir.children.len()),number(dir.count)),c));
         }
         if self.inspector.loading {return body.child(lines("하위 폴더와 도서 정보를 확인하고 있습니다…".into(),c));}
         if let Some(text)=self.inspector.data.notice {body=body.child(lines(text.into(),c));}
         let Some(s)=self.inspector.data.folder.as_ref() else {return body;};
         let mins=(s.seconds/60.).ceil() as usize;
-        let duration=if mins<60 {format!("{mins}분")} else {format!("{}시간 {}분",number(mins/60),mins%60)};
-        let partial=|text:String,missing:usize|if missing==0 {text} else {format!("{text} · 미확인 {}개",number(missing))};
-        body=body.child(detail("폴더 내용",&format!("파일 {}개 · 하위 폴더 {}개",number(s.files),number(s.folders)),c))
-            .child(detail("전체 페이지",&partial(format!("{}쪽",number(s.pages)),s.missing_pages),c))
+        let duration=if mins<60 {crate::interface::translated!("{}분", mins)} else {crate::interface::translated!("{}시간 {}분",number(mins/60),mins%60)};
+        let partial=|text:String,missing:usize|if missing==0 {text} else {crate::interface::translated!("{} · 미확인 {}개", text,number(missing))};
+        body=body.child(detail("폴더 내용",&crate::interface::translated!("파일 {}개 · 하위 폴더 {}개",number(s.files),number(s.folders)),c))
+            .child(detail("전체 페이지",&partial(crate::interface::page_count(s.pages),s.missing_pages),c))
             .child(detail("예상 독서 시간",&partial(duration,s.missing_time),c))
             .child(lines("페이지당 20초와 오디오 재생 시간 기준".into(),c));
-        if s.unreadable>0 {body=body.child(lines(format!("읽지 못한 하위 경로 {}개는 합계에서 제외했습니다.",number(s.unreadable)),c));}
+        if s.unreadable>0 {body=body.child(lines(crate::interface::translated!("읽지 못한 하위 경로 {}개는 합계에서 제외했습니다.",number(s.unreadable)),c));}
         if s.created>0 {body=body.child(detail("생성일",&format_date(s.created,true),c));}
         if s.modified>0 {body=body.child(detail("수정일",&format_date(s.modified,true),c));}
         body

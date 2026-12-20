@@ -54,13 +54,13 @@ impl Desk {
         let covers=if action==Action::ApplySeries {self.series_artwork()} else {0};
         if action==Action::Reset {self.refresh_artwork(w,cx);}
         self.menu=Menu::None;
-        if n==0 && covers>0 {self.message(format!("같은 그룹 TXT {covers}권의 표지를 변경했습니다. 저장 전에 확인하세요."),cx);return;}
+        if n==0 && covers>0 {self.message(crate::interface::translated!("같은 그룹 TXT {}권의 표지를 변경했습니다. 저장 전에 확인하세요.", covers),cx);return;}
         if n==0 {self.message("일괄 편집란에 적용할 값을 입력하세요.",cx);return;}
         let note=match action {
             Action::CopyToBatch=>"원본 값을 일괄 편집란에 복사했습니다.".into(),
             Action::ApplyCurrent=>"현재 책에 적용했습니다.".into(),
-            Action::Reset=>format!("시리즈 {}권을 처음 읽은 값으로 되돌렸습니다.",number(n)),
-            Action::Field(_)|Action::ApplySeries=>format!("시리즈 {}권에 적용했습니다. 변경 사항을 저장하세요.",number(n)),
+            Action::Reset=>crate::interface::translated!("시리즈 {}권을 처음 읽은 값으로 되돌렸습니다.",number(n)),
+            Action::Field(_)|Action::ApplySeries=>crate::interface::translated!("시리즈 {}권에 적용했습니다. 변경 사항을 저장하세요.",number(n)),
             Action::Infer(_)=>"파일명과 파일 정보에서 자동으로 입력했습니다.".into(),
         };
         self.message(note,cx);

@@ -243,7 +243,7 @@ impl Desk {
             let _ = view.update_in(cx, |s, w, cx| {
                 s.saving_catalog = false;
                 match result {
-                    Err(e) => s.message(format!("도서 정보 저장 실패 · {e}"), cx),
+                    Err(e) => s.message(crate::interface::translated!("도서 정보 저장 실패 · {}", crate::interface::tr(&e.to_string())), cx),
                     Ok(edited) => {
                         s.catalog_updated(id,edited,w,cx);
                         s.message("이 서재에 도서 정보를 저장했습니다.", cx);

@@ -60,7 +60,7 @@ impl Desk {
             ..WindowOptions::default()
         },cx);
         let task=cx.open_window(options,move |w,cx|{
-            w.set_window_title(&format!("{} · 오디오북",now.details.title));
+            w.set_window_title(&crate::interface::translated!("{} · 오디오북",now.details.title));
             cx.new(move |cx|{
                 crate::placement::track(crate::placement::Role::Audio,w,cx);
                 let focus=cx.focus_handle();
@@ -119,7 +119,7 @@ impl Panel {
             self.list.scroll_to_item(now.playlist.index,ScrollStrategy::Center);
         }
         if self.now.id!=now.id || self.now.details.title!=now.details.title {
-            w.set_window_title(&format!("{} · 오디오북",now.details.title));
+            w.set_window_title(&crate::interface::translated!("{} · 오디오북",now.details.title));
         }
         self.c=c;
         self.now=now;

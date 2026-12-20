@@ -148,8 +148,8 @@ impl Desk {
                 edit.busy=false;
                 if edit.query.read(cx).content.trim()!=query {cx.notify();return;}
                 let total=report.items.len();
-                edit.notice=Some(if !report.failures.is_empty() {format!("검색 결과 {total}건 · 연결 실패  {}",report.failures.join(", "))}
-                    else if total==0 {"검색 결과가 없습니다.".into()} else {format!("검색 결과 {total}건")});
+                edit.notice=Some(if !report.failures.is_empty() {crate::interface::translated!("검색 결과 {}건 · 연결 실패  {}", total,report.failures.join(", "))}
+                    else if total==0 {"검색 결과가 없습니다.".into()} else {crate::interface::translated!("검색 결과 {}건", total)});
                 edit.report=Some(report);
                 cx.notify();
             });
@@ -241,7 +241,7 @@ impl Desk {
                             else {"저자 정보를 저장했습니다."},cx);
                     }
                     Err(e)=>if let Some(edit)=s.portraits.editor.as_mut() {
-                        edit.notice=Some(format!("저자 정보 저장 실패 · {e}"));
+                        edit.notice=Some(crate::interface::translated!("저자 정보 저장 실패 · {}", crate::interface::tr(&e.to_string())));
                     }
                 }
                 cx.notify();
@@ -318,7 +318,7 @@ impl Desk {
                 let Some(edit)=s.portraits.editor.as_mut().filter(|edit|Arc::ptr_eq(&token,&edit.task)) else {return;};
                 edit.busy=false;
                 match result {
-                    Err(e)=>edit.notice=Some(format!("사진을 열지 못했습니다 · {e}")),
+                    Err(e)=>edit.notice=Some(crate::interface::translated!("사진을 열지 못했습니다 · {}", crate::interface::tr(&e.to_string()))),
                     Ok(photo)=>{
                         edit.photo_edit=Some(photo);
                         edit.photo_source=origin;

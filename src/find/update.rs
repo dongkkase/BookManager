@@ -30,11 +30,11 @@ pub struct Progress {
 
 impl Progress {
     pub fn report(&self, action: Action) -> String {
-        if action == Action::Clear { return format!("내용 색인 {}건 삭제",number(self.removed.load(Relaxed))); }
-        let mut text = format!("갱신 {} · 유지 {} · 실패 {} · 연결 해제 {}개",
+        if action == Action::Clear { return crate::interface::translated!("내용 색인 {}건 삭제",number(self.removed.load(Relaxed))); }
+        let mut text = crate::interface::translated!("갱신 {} · 유지 {} · 실패 {} · 연결 해제 {}개",
             number(self.changed.load(Relaxed)), number(self.unchanged.load(Relaxed)),
             number(self.failed.load(Relaxed)), number(self.skipped.load(Relaxed)));
-        if self.removed.load(Relaxed) > 0 { text.push_str(&format!(" · 정리 {}",number(self.removed.load(Relaxed)))); }
+        if self.removed.load(Relaxed) > 0 { text.push_str(&crate::interface::translated!(" · 정리 {}",number(self.removed.load(Relaxed)))); }
         text
     }
 }

@@ -91,9 +91,9 @@ impl Desk {
         change.include = include;
         let count = number(change.entries.len());
         let message = if include {
-            format!("읽고 싶은 책에 항목 {count}개를 추가했습니다.")
+            crate::interface::translated!("읽고 싶은 책에 항목 {}개를 추가했습니다.", count)
         } else {
-            format!("읽고 싶은 책에서 항목 {count}개를 제외했습니다.")
+            crate::interface::translated!("읽고 싶은 책에서 항목 {}개를 제외했습니다.", count)
         };
         self.save_list(change, message, w, cx);
     }
@@ -143,7 +143,7 @@ impl Desk {
             if change.entries.is_empty() {
                 "새 컬렉션을 만들었습니다.".to_owned()
             } else {
-                format!("새 컬렉션에 항목 {}개를 추가했습니다.", number(change.entries.len()))
+                crate::interface::translated!("새 컬렉션에 항목 {}개를 추가했습니다.", number(change.entries.len()))
             }
         };
         self.save_list(change, message, w, cx);
@@ -175,7 +175,7 @@ impl Desk {
             return;
         }
         change.include=false;
-        let message=format!("컬렉션에서 항목 {}개를 제외했습니다.",number(change.entries.len()));
+        let message=crate::interface::translated!("컬렉션에서 항목 {}개를 제외했습니다.",number(change.entries.len()));
         self.save_list(change,message,w,cx);
     }
 
@@ -193,9 +193,9 @@ impl Desk {
             change.entries.retain(|entry| !current.contains(entry));
         }
         let message = if change.include {
-            format!("컬렉션에 항목 {}개를 추가했습니다.", number(total - matched))
+            crate::interface::translated!("컬렉션에 항목 {}개를 추가했습니다.", number(total - matched))
         } else {
-            format!("컬렉션에서 항목 {}개를 제외했습니다.", number(total))
+            crate::interface::translated!("컬렉션에서 항목 {}개를 제외했습니다.", number(total))
         };
         self.save_list(change, message, w, cx);
     }
@@ -233,7 +233,7 @@ impl Desk {
             let _ = view.update_in(cx, |s, w, cx| {
                 s.saving_catalog = false;
                 match result {
-                    Err(e) => s.message(format!("서재 변경 저장 실패 · {e}"), cx),
+                    Err(e) => s.message(crate::interface::translated!("서재 변경 저장 실패 · {}", crate::interface::tr(&e.to_string())), cx),
                     Ok(change) => {
                         let wishes = change.key == "wishlist";
                         if let Some(i) = change.install(&mut s.lib) { forget(&mut s.browser, i); }

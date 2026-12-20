@@ -161,7 +161,7 @@ impl Panel {
                 .child(label(clock(s.duration),12.,550.,c.muted)))
             .child(self.controls(small,wide,cx)));
         if s.sleep!=Sleep::Off {
-            let text=s.sleep.remaining(Instant::now()).map_or_else(||"현재 트랙 끝".to_owned(),|n|format!("{} 후 정지",clock(n as f64)));
+            let text=s.sleep.remaining(Instant::now()).map_or_else(||"현재 트랙 끝".to_owned(),|n|crate::interface::translated!("{} 후 정지",clock(n as f64)));
             identity=identity.child(center().mt(px(4.)).gap(px(5.)).child(icon("Clock3",13.,c.accent))
                 .child(label(text,12.,600.,c.accent)));
         }
@@ -186,7 +186,7 @@ impl Panel {
             .bg(rgb(c.card)).overflow_hidden().px(px(14.)).pb(px(10.)).shadow(shadow(0x1b25370c,1.,5.))
             .child(row().w_full().flex_none().h(px(if height<565. {36.}else{51.})).justify_between()
                 .child(label("재생목록",16.,690.,c.ink))
-                .child(label(format!("트랙 {}/{}",list.index+1,list.queue.len()),12.,560.,c.muted)))
+                .child(label(crate::interface::translated!("트랙 {}/{}",list.index+1,list.queue.len()),12.,560.,c.muted)))
             .child(self.playlist(false,cx));
         col().relative().size_full().bg(rgb(c.bg)).text_color(rgb(c.ink))
             .child(self.toolbar(cx))

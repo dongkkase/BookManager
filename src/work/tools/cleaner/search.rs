@@ -44,9 +44,9 @@ impl Search {
     pub fn busy(&self)->bool {self.running.is_some()}
     pub fn count(&self)->String {
         if self.busy() {return if self.replacing {"바꾸는 중"} else {"찾는 중"}.into();}
-        if !self.error.is_empty() {return "오류".into();}
+        if !self.error.is_empty() {return crate::interface::tr("오류").into();}
         if self.total==0 {return "0".into();}
-        format!("{}/{}{}",self.current.map_or(0,|i|i+1),number(self.total),if self.total>self.hits.len() {" · 10만 건 표시"} else {""})
+        format!("{}/{}{}",self.current.map_or(0,|i|i+1),number(self.total),if self.total>self.hits.len() {format!(" {}",crate::interface::tr("· 10만 건 표시"))} else {String::new()})
     }
     pub fn toggle(&mut self,n:usize) {
         let q=&mut self.options;
@@ -151,7 +151,7 @@ impl Desk {
             Some(if direction==Some(false) {(found+n-1)%n} else {found%n})
         } else {None};
         if let Some(k)=f.current {doc.update(cx,|m,cx|m.show(f.hits[k].clone(),true,w,cx));}
-        if replacing {self.message(format!("{}건을 바꿨습니다.",number(reply.count)),cx);}
+        if replacing {self.message(crate::interface::translated!("{}건을 바꿨습니다.",number(reply.count)),cx);}
     }
 
     pub(super) fn txt_find_move(&mut self,i:usize,forward:bool,w:&mut Window,cx:&mut Context<Self>) {

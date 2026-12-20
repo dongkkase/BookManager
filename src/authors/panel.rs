@@ -60,7 +60,7 @@ impl Desk {
         } else {avatar.child(icon("User",38.,c.muted))};
         let mut details=col().gap(px(6.)).flex_1().min_w_0()
             .child(line(self.lib.authors[id].0.clone(),19.,730.,c.ink))
-            .child(line(format!("소장 {}권 · {}",self.lib.authors[id].1,search::label(&edit.draft.provider)),12.,520.,c.muted));
+            .child(line(crate::interface::translated!("소장 {}권 · {}",self.lib.authors[id].1,search::label(&edit.draft.provider)),12.,520.,c.muted));
         let mut actions=row().flex_wrap().w_full().gap(px(6.)).child(button(chip("FolderOpen","사진 선택",c),"select-author-image",c,cx,
             |s,w,cx|s.author_tab(Tab::Upload,w,cx)));
         if !edit.draft.photo.is_empty() || !edit.draft.photo_url.is_empty() {
@@ -78,7 +78,7 @@ impl Desk {
         let mut body=col().gap(px(9.)).w_full().child(row().w_full().gap(px(16.))
             .child(click(center().child(avatar),"editor-photo",cx,|s,w,cx|s.author_tab(Tab::Pictures,w,cx))).child(details));
         if !edit.draft.image_artist.is_empty() || !edit.draft.image_license.is_empty() {
-            body=body.child(hint(format!("사진  {}  {}",edit.draft.image_artist,edit.draft.image_license),c));
+            body=body.child(hint(crate::interface::translated!("사진  {}  {}",edit.draft.image_artist,edit.draft.image_license),c));
         }
         for (i,field) in edit.inputs.iter().enumerate() {
             body=body.child(row().w_full().gap(px(8.))

@@ -12,11 +12,11 @@ impl Desk {
                 cx.notify();
             })
         };
-        let zoom=if let Some(z)=d.zoom {format!("{z:.0}% ▾")} else {format!("창에 맞춤 {:.0}% ▾",d.camera().scale*100.)};
+        let zoom=if let Some(z)=d.zoom {format!("{z:.0}% ▾")} else {crate::interface::translated!("창에 맞춤 {}% ▾",format!("{:.0}",d.camera().scale*100.))};
         let field=|i:usize|outline(c).w(px(62.)).child(d.fields[i].clone());
         let bar=row().w_full().px(px(9.)).gap(px(6.)).flex_wrap().py(px(5.)).flex_none().bg(rgb(c.card))
             .child(button(toggle(false,"편집",c),"proof-edit",c,cx,Self::writer_device))
-            .child(chooser(Popup::Chapters,"장 목록 ▾".into(),"proof-contents"))
+            .child(chooser(Popup::Chapters,crate::interface::tr("장 목록 ▾").into(),"proof-contents"))
             .child(rule(c.line,18.))
             .child(chooser(Popup::Device,format!("{} ▾",SIZES[d.preset].0),"proof-sizes"))
             .child(field(0)).child(muted("×",c)).child(field(1))
@@ -47,7 +47,7 @@ impl Desk {
             Some(Popup::Zoom)=>{
                 for z in [0usize,25,50,75,100,125,150,200] {
                     let zoom=(z!=0).then_some(z as f32);
-                    let title=if z==0 {"창에 맞춤".into()} else {format!("{z}%")};
+                    let title=if z==0 {crate::interface::tr("창에 맞춤").into()} else {format!("{z}%")};
                     choices=choices.child(button(toggle(d.zoom==zoom,title,c),("proof-percent",z),c,cx,move|s,_,cx|{
                         s.studio_mut().device.scale(zoom,None);
                         cx.notify();

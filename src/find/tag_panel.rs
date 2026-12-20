@@ -69,7 +69,7 @@ impl Desk {
                 }));
         }
         body = body.child(row().w_full().gap(px(8.))
-            .child(label(format!("선택 {}개",p.draft.selected.len()),12.,650.,c.ink))
+            .child(label(crate::interface::translated!("선택 {}개",p.draft.selected.len()),12.,650.,c.ink))
             .child(selected)
             .child(button(chip("RotateCcw","선택 해제",c),"clear-picks",c,cx,|s,_,_| s.find.tags.draft.selected.clear())));
         let height = (self.height - 290.).clamp(146.,404.);
@@ -92,7 +92,7 @@ impl Desk {
         let mut values = col().h_full().flex_1().min_w_0().gap(px(6.));
         let mut sort = row().w_full().h(px(32.)).gap(px(5.)).flex_none()
             .child(label(LABELS[active],13.,670.,c.ink))
-            .child(label(format!("{}개",number(hits.len())),11.,550.,c.muted)).child(grow());
+            .child(label(crate::interface::translated!("{}개",number(hits.len())),11.,550.,c.muted)).child(grow());
         for (i,text) in ["빈도순","이름순"].into_iter().enumerate() {
             let on = i == p.order;
             let ink = if on { c.accent } else { c.muted };
@@ -136,11 +136,11 @@ impl Desk {
         } else {
             values = values.child(sort).child(scroll);
             if visible<hits.len() {
-                values = values.child(button(chip("ChevronDown",&format!("더 보기 · {}개 남음",number(hits.len()-visible)),c),
+                values = values.child(button(chip("ChevronDown",&crate::interface::translated!("더 보기 · {}개 남음",number(hits.len()-visible)),c),
                     "tag-more",c,cx,|s,_,_| s.find.tags.shown+=120));
             }
         }
-        let note = format!("{}권에서 찾기",number(p.catalog.total));
+        let note = crate::interface::translated!("{}권에서 찾기",number(p.catalog.total));
         body.child(hairline(c.line))
             .child(row().w_full().h(px(height)).flex_none().gap(px(10.)).child(cats).child(rule(c.line,height)).child(values))
             .child(hairline(c.line)).child(row().w_full().gap(px(9.)).child(label(note,12.,560.,c.muted)).child(grow())

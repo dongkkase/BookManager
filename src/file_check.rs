@@ -116,7 +116,7 @@ impl Desk {
         let mut body = col().w_full().p(px(8.)).gap(px(10.)).flex_none();
         let d = &self.file_check;
         if !d.checking() && self.lib.checked.is_none() {
-            return body.child(label(format!("현재 서재에 등록된 {}권의 경로와 크기를 확인합니다.", number(total)), 14., 650., c.ink))
+            return body.child(label(crate::interface::translated!("현재 서재에 등록된 {}권의 경로와 크기를 확인합니다.", number(total)), 14., 650., c.ink))
                 .child(line("내용을 읽거나 원본과 서재를 수정하지 않습니다. 같은 크기라도 내용은 다를 수 있습니다.", 12., 520., c.muted))
                 .child(line("외장 드라이브나 NAS를 연결하세요. 서재가 크면 몇 분 정도 걸릴 수 있습니다.", 12., 520., c.muted))
                 .child(row().child(grow()).child(button(chip("FolderSearch", "검사 시작", c), "check-files", c, cx, Self::check_files)));
@@ -127,13 +127,13 @@ impl Desk {
             let status = if done == total { "다른 서재에서 후보 확인 중" } else { "등록 경로 확인 중" };
             return body.child(row().w_full()
                 .child(label(status, 14., 650., c.ink)).child(grow())
-                .child(label(format!("{} / {}권", number(done), number(total)), 13., 600., c.muted)))
+                .child(label(crate::interface::translated!("{} / {}권", number(done), number(total)), 13., 600., c.muted)))
                 .child(percentage(percent, 595., 5., c.accent, (c.line << 8) | 255))
                 .child(row().child(grow()).child(button(chip("X", "검사 취소", c), "cancel-files", c, cx,
                     |s, _, _| s.file_check.cancel())));
         }
         let Some(results) = &self.lib.checked else { return body };
-        let stats = format!("최근 검사 {}권  ·  크기 일치 {}권  ·  등록 경로에 없음 {}권",
+        let stats = crate::interface::translated!("최근 검사 {}권  ·  크기 일치 {}권  ·  등록 경로에 없음 {}권",
             number(results.counts.total), number(results.counts.matched), number(results.counts.missing));
         body = body.child(row().w_full().gap(px(7.)).child(line(stats, 13., 660., c.ink)).child(grow())
             .child(button(chip("FolderSearch", "다시 검사", c), "recheck-files", c, cx, Self::check_files)));
@@ -165,7 +165,7 @@ impl Desk {
             body = body.child(self.file_finding(item, cx));
         }
         let mut nav = row().w_full().gap(px(8.)).child(label(
-            format!("{}–{} / {}권", number(d.offset + 1), number(end), number(items.len())), 12., 600., c.muted
+            crate::interface::translated!("{}–{} / {}권", number(d.offset + 1), number(end), number(items.len())), 12., 600., c.muted
         )).child(grow()).child(button(chip("LibraryBig", "목록에서 검색", c), "files-browse", c, cx, Self::browse_check));
         if d.offset > 0 {
             nav = nav.child(button(chip("ChevronLeft", "이전", c), "files-prev", c, cx, |s, _, _| {
@@ -195,7 +195,7 @@ impl Desk {
         let status = match item.state {
             State::MissingFolder => "폴더 없음".into(),
             State::Missing => "파일 없음".into(),
-            State::Changed => format!("{} → {} 바이트", book.size, item.size),
+            State::Changed => crate::interface::translated!("{} → {} 바이트", book.size, item.size),
             State::Unrecorded => "등록 크기 없음".into(),
             State::Unavailable => "접근 불가".into(),
             State::Matched => "표기 차이".into(),

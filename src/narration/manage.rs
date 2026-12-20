@@ -30,7 +30,7 @@ pub(crate) fn open(link:Option<Shared>,colors:Colors,automatic:bool,cx:&mut App)
         window_bounds:Some(WindowBounds::Windowed(bounds)),window_min_size:Some(size(px(576.),px(442.))),
         focus:!automatic,..Default::default()
     },move|w,cx|{
-        w.set_window_title("BookManager · 음성 읽기");
+        w.set_window_title(crate::interface::tr("BookManager · 음성 읽기"));
         cx.new(|cx|{
             let focus=cx.focus_handle();
             w.focus(&focus,cx);
@@ -223,7 +223,7 @@ impl Manager {
 }
 
 fn hint(text:&str,c:Colors)->Div {
-    gpui::div().w_full().text_size(px(12.)).line_height(px(19.)).text_color(rgb(c.muted)).child(text.to_owned())
+    gpui::div().w_full().text_size(px(12.)).line_height(px(19.)).text_color(rgb(c.muted)).child(crate::interface::tr(text).to_owned())
 }
 
 impl Render for Manager {
@@ -237,7 +237,7 @@ impl Render for Manager {
             .child(col().id("tts-settings-list").overflow_y_scroll().min_h_0().flex_1().w_full().gap(px(14.)).p(px(2.))
                 .child(self.model(cx)).child(self.cloud(cx)))
             .child(row().gap(px(8.)).flex_none().w_full()
-                .child(line(if self.pending {"설정 확인 중".to_string()}else{self.info.clone()},12.,550.,c.ink).flex_1())
+                .child(line(crate::interface::tr(if self.pending {"설정 확인 중"}else{&self.info}).to_owned(),12.,550.,c.ink).flex_1())
                 .when(self.link.is_some() && !self.pending,|n|n.child(self.button("tts-refresh","다시 불러오기",Command::Reload,false,cx)))
                 .child(self.button("tts-close","닫기",Command::Close,false,cx))
                 .when(self.edit.iter().any(Option::is_some) && !self.pending,|n|n.child(self.button("tts-save","적용",Command::Save,true,cx))))

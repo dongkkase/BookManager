@@ -127,7 +127,7 @@ impl Desk {
             self.reveal(index.min(last),ScrollStrategy::Nearest);
         }
         if batch.action==Action::Report && batch.errors.is_empty() && batch.skipped==0 {
-            self.message(format!("삭제한 항목 {}개를 서재에서 정리했습니다.",number(batch.count)),cx);
+            self.message(crate::interface::translated!("삭제한 항목 {}개를 서재에서 정리했습니다.",number(batch.count)),cx);
         } else {self.present_delete(batch,w,cx);}
     }
 
@@ -148,9 +148,9 @@ impl Desk {
         let folders=batch.items.iter().filter(|item|item.version.folder).count();
         let permanent=batch.action==Action::Permanent;
         let report=batch.action==Action::Report;
-        let summary=if report {format!("삭제 {}개  ·  실패 {}개  ·  건너뜀 {}개",
+        let summary=if report {crate::interface::translated!("삭제 {}개  ·  실패 {}개  ·  건너뜀 {}개",
             number(batch.count),number(batch.errors.len()),number(batch.skipped))}
-            else {format!("파일 {}개 · 폴더 {}개{}",number(n-folders),number(folders),
+            else {crate::interface::translated!("파일 {}개 · 폴더 {}개{}",number(n-folders),number(folders),
                 if folders>0 {"  ·  폴더 안의 모든 항목 포함"} else {""})};
         let (body,action)=match batch.action {
             Action::Trash=>("실제 파일을 휴지통으로 이동합니다. 두 앱의 서재와 목록, 최근 읽음에서 제거합니다.","휴지통으로 이동"),
@@ -163,7 +163,7 @@ impl Desk {
                 .child(label(summary,14.,660.,if permanent {warning} else {c.ink})))
             .child(label(body,12.5,550.,if permanent {warning} else {c.muted}).whitespace_normal());
         if permanent {
-            panel=panel.child(label(format!("이미 이동한 항목 {}개는 서재에 반영했습니다.",number(batch.count)),12.,560.,c.muted));
+            panel=panel.child(label(crate::interface::translated!("이미 이동한 항목 {}개는 서재에 반영했습니다.",number(batch.count)),12.,560.,c.muted));
         }
         let rows=n+batch.errors.len();
         let list=uniform_list("deletion-items",rows,cx.processor(move|s,range:std::ops::Range<usize>,_,_|{

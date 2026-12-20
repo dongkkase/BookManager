@@ -79,7 +79,7 @@ impl Desk {
             if i==4 {
                 let mut size=row().gap(px(6.)).pl(px(10.)).when(!on,|d|d.opacity(0.45));
                 for (j,delta) in [-1,1].into_iter().enumerate() {
-                    if j==1 {size=size.child(label(format!("공백 {}칸",o.paragraph_indent_size),12.,550.,c.ink));}
+                    if j==1 {size=size.child(label(crate::interface::translated!("공백 {}칸",o.paragraph_indent_size),12.,550.,c.ink));}
                     size=size.child(button(toggle(false,if j==0 {"−"} else {"＋"},c),("txt-size",j),c,cx,move|s,w,cx|{
                         let n=(i16::from(o.paragraph_indent_size)+delta).clamp(1,8) as u8;
                         if on {s.txt_options(txt::Options{paragraph_indent_size:n,..o},w,cx);}
@@ -155,7 +155,7 @@ impl Desk {
         let d=doc.read(cx);
         let mut header=row().w_full().h(px(32.)).gap(px(5.))
             .child(label(if result {"정리 결과"} else {"원본"},13.5,665.,c.ink))
-            .child(line(format!("{}행",number(d.text().len_lines())),11.5,520.,c.muted).flex_1());
+            .child(line(crate::interface::translated!("{}행",number(d.text().len_lines())),11.5,520.,c.muted).flex_1());
         if result {
             for (j,v) in ["↶","↷"].into_iter().enumerate() {
                 header=header.child(button(toggle(false,v,c).h(px(24.)),("txt-history",j),c,cx,move|s,w,cx|s.txt_history(j==1,w,cx)));
@@ -209,7 +209,7 @@ impl Desk {
                 .child(icon("Save",14.,if dirty {0xffffff} else {c.muted})).child(label("저장",12.,620.,if dirty {0xffffff} else {c.muted})),
                 "txt-save",cx,Self::save_txt));
         let status=if t.status.is_empty() {
-            format!("{}   ·   보호 {}행   ·   원본 {}자   ·   결과 {}자",if dirty {"저장 대기"} else {"저장됨"},number(session.protected),
+            crate::interface::translated!("{}   ·   보호 {}행   ·   원본 {}자   ·   결과 {}자",crate::interface::tr(if dirty {"저장 대기"} else {"저장됨"}),number(session.protected),
                 number(session.docs[0].read(cx).text().len_chars()),number(session.docs[1].read(cx).text().len_chars()))
         } else {t.status.clone()};
         let pages=row().flex_1().min_h_0().w_full().gap(px(9.)).items_stretch()

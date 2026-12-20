@@ -343,13 +343,13 @@ impl Desk {
                 .bg(rgb(if active {c.accent} else {c.card})).shadow(shadow(0x0a193543,7.,20.)).p(px(14.)).gap(px(9.))
                 .child(row().gap(px(8.)).child(icon(tab.icon(),18.,ink)).child(label(tab.name(),14.,650.,ink))
                     .child(grow()).child(label(format!("F{}",i+1),11.,600.,ink)))
-                .child(label(format!("선택 항목 {}개 보내기",number(len)),12.,540.,if active {c.button} else {c.muted})));
+                .child(label(crate::interface::translated!("선택 항목 {}개 보내기",number(len)),12.,540.,if active {c.button} else {c.muted})));
         }
         if hot.is_none() {
             overlay=overlay.child(row().absolute().left(px((f32::from(point.x)+16.).min(self.width-116.)))
                 .top(px((f32::from(point.y)+14.).min(self.height-52.))).bg(rgb(c.accent)).px(px(12.)).h(px(33.))
                 .shadow(shadow(0x16244836,3.,9.)).rounded(px(8.)).gap(px(8.)).child(icon("Files",15.,c.button))
-                .child(label(format!("{}개",number(len)),13.,640.,c.button)));
+                .child(label(crate::interface::translated!("{}개",number(len)),13.,640.,c.button)));
         }
         Some(overlay)
     }

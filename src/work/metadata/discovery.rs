@@ -309,7 +309,7 @@ impl Desk {
         self.focus.focus(w,cx);
         if auto {
             let n=apply_series(&mut self.work.queues[2],&state.tree,&data);
-            self.message(format!("같은 시리즈 {n}권에 첫 검색 결과를 적용했습니다. 저장 전에 확인하세요."),cx);
+            self.message(crate::interface::translated!("같은 시리즈 {}권에 첫 검색 결과를 적용했습니다. 저장 전에 확인하세요.", n),cx);
         } else {
             self.metadata_merge(&data);
             if let Some(input)=image {self.import_artwork(input,w,cx);}

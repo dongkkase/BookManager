@@ -13,6 +13,7 @@ impl Desk {
         let a=&p.draft.archive;
         json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
             "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
+            "captions":[interface::tr("적용"),interface::translated!("작업 목록에 {}개를 추가했습니다.",12)],
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
             "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
@@ -31,6 +32,13 @@ impl Desk {
         match op {
             op if op.starts_with("boot-")=>self.exercise_startup(op,w,cx),
             "quick"=>self.open_language(w,cx),
+            "rapid"=>{
+                assert!(self.menu==Menu::Language);
+                self.language_key("enter",w,cx);
+                assert!(self.prefs.saving);
+                self.open_language(w,cx);
+                assert!(self.menu==Menu::None);
+            }
             "langs"=>self.preference_action(PrefAction::Show(List::Language),1,w,cx),
             "fonts"=>self.preference_action(PrefAction::Show(List::Font),1,w,cx),
             "scales"=>self.preference_action(PrefAction::Show(List::Scale),1,w,cx),

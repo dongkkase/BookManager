@@ -687,6 +687,18 @@ fn appearance_controls_navigate_switch_patterns_and_reopen_in_the_same_profile()
         assert_eq!(light["chrome"]["paper"], dark["chrome"]["paper"]);
         assert_eq!(light["textStyle"], dark["textStyle"]);
         assert_eq!(light["fonts"]["bundled"], dark["fonts"]["bundled"]);
+        for (op, id, smooth, duration) in [
+            ("english", 1, "Smooth", "20s per screen"),
+            ("japanese", 2, "滑らかな移動", "1画面20秒"),
+            ("korean", 0, "부드러운 이동", "화면당 20초"),
+        ] {
+            app.operation(&format!("appearance-{op}"));
+            let localized = app.operation("first");
+            assert_eq!(localized["chrome"]["language"], id);
+            assert_eq!(localized["chrome"]["scrollOptions"], json!([smooth, duration]));
+            assert_eq!(localized["textStyle"], light["textStyle"]);
+            assert_eq!(localized["chrome"]["paper"], light["chrome"]["paper"]);
+        }
         app.operation("appearance-toggle");
         app.operation("close");
     }

@@ -51,7 +51,7 @@ impl Desk {
                 s.dismiss_tool_menu(w,cx);
             }));
         }
-        col().w_full().gap(px(10.)).p(px(8.)).child(label(format!("{} 표지 · 검색원 설정을 따릅니다.",api::type_name(media)),12.,540.,c.muted)).child(list)
+        col().w_full().gap(px(10.)).p(px(8.)).child(label(crate::interface::translated!("{} 표지 · 검색원 설정을 따릅니다.",api::type_name(media)),12.,540.,c.muted)).child(list)
     }
 
     fn split_web(&self)->bool {
@@ -174,10 +174,10 @@ impl Desk {
         if state.page>0 && !state.busy {
             let n=state.page;
             if self.width-self.tool_width()>730. && !state.results.entries.is_empty() {
-                tabs=tabs.child(line(format!("{}개  {}",state.results.entries.len(),state.results.warning),11.5,520.,c.muted));
+                tabs=tabs.child(line(crate::interface::translated!("{}개  {}",state.results.entries.len(),state.results.warning),11.5,520.,c.muted));
             }
             if n>1 {tabs=tabs.child(button(square("ChevronLeft",c),"art-prev",c,cx,move |s,w,cx|s.begin_art_search(n-1,w,cx)));}
-            tabs=tabs.child(label(format!("{n}쪽"),11.5,570.,c.muted));
+            tabs=tabs.child(label(crate::interface::translated!("{}쪽", n),11.5,570.,c.muted));
             if state.results.next {tabs=tabs.child(button(square("ChevronRight",c),"art-next",c,cx,move |s,w,cx|s.begin_art_search(n+1,w,cx)));}
         }
         if state.page>0 {

@@ -213,7 +213,7 @@ impl Desk {
             let _ = view.update_in(cx,|s,w,cx|{
                 s.saving_catalog = false;
                 match result {
-                    Err(e) => s.rating.error = Some(format!("평점 저장 실패 · {e}")),
+                    Err(e) => s.rating.error = Some(crate::interface::translated!("평점 저장 실패 · {}", crate::interface::tr(&e.to_string()))),
                     Ok((edited,(changed,reason))) => {
                         s.menu = Menu::None;
                         s.focus.focus(w,cx);
@@ -222,7 +222,7 @@ impl Desk {
                             if backup { "파일과 DB에 평점을 저장하고 bak에 원본을 보관했습니다.".into() }
                             else { "파일과 DB에 평점을 저장했습니다.".into() }
                         } else if let Some(reason) = reason {
-                            format!("DB에만 저장했습니다 · {reason}")
+                            crate::interface::translated!("DB에만 저장했습니다 · {}", crate::interface::tr(&reason.to_string()))
                         } else { "서재 DB에 평점을 저장했습니다.".into() };
                         s.catalog_updated(id,edited,w,cx);
                         s.message(status,cx);

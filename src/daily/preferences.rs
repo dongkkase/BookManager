@@ -87,7 +87,7 @@ impl Desk {
                 move|s,_,_| if !pending {Group::Libraries.toggle(&mut s.daily.draft,&path)}));
         }
         for (i,path) in draft.libraries.iter().filter(|p|!labels.contains(&state::path_key(p))).cloned().enumerate() {
-            roots=roots.child(button(chip_option(&format!("연결 해제 · {path}"),true,c),("daily-offline",i),c,cx,
+            roots=roots.child(button(chip_option(&crate::interface::translated!("연결 해제 · {}", path),true,c),("daily-offline",i),c,cx,
                 move|s,_,_|if !pending {Group::Libraries.toggle(&mut s.daily.draft,&path)}));
         }
         body=body.child(roots).child(hairline(c.line))

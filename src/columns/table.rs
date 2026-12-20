@@ -72,7 +72,7 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
         0 => return b.map(|b| match b.percent {
             100 => "완독".into(), 0 => "읽지 않음".into(), p => format!("{p}%"),
         }).unwrap_or_default(),
-        1 => return b.filter(|b| b.marks > 0).map(|b| format!("주석 {}개", b.marks)).unwrap_or_default(),
+        1 => return b.filter(|b| b.marks > 0).map(|b| crate::interface::translated!("주석 {}개", b.marks)).unwrap_or_default(),
         2 => return if entry.sample(lib).is_some_and(|id| lib.books[id].cover.is_some()
             || lib.snapshot.as_ref().is_some_and(|s| s.cover(id).is_some())) { "이미지".into() } else { String::new() },
         3 => return id.and_then(|j| lib.duplicate_counts.get(&j)).map(|&n| number(n)).unwrap_or_default(),

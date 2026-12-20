@@ -51,7 +51,7 @@ impl Desk {
         match s.apply_rows(p.revision,p.chapters,p.all,range.clone(),range) {
             Ok(())=>{
                 t.changed();
-                t.status=format!("빈 줄 {}개를 삭제했습니다.",number(count));
+                t.status=crate::interface::translated!("빈 줄 {}개를 삭제했습니다.",number(count));
                 self.writer_sync(w,cx);
             }
             Err(e)=>self.message(e.to_string(),cx),
@@ -63,8 +63,8 @@ impl Desk {
         let c=self.c;
         let t=self.studio();
         let Some(p)=&t.blank else {return div();};
-        let summary=if p.removed==0 {"삭제할 빈 줄이 없습니다.".into()} else {
-            format!("{}개 장에서 빈 줄 {}개를 삭제합니다.",number(p.chapters.len()),number(p.removed))
+        let summary=if p.removed==0 {crate::interface::tr("삭제할 빈 줄이 없습니다.").into()} else {
+            crate::interface::translated!("{}개 장에서 빈 줄 {}개를 삭제합니다.",number(p.chapters.len()),number(p.removed))
         };
         col().w_full().gap(px(13.)).child(row().gap(px(7.))
             .child(button(toggle(!p.all,"현재 장",c),"writer-blank-one",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)))

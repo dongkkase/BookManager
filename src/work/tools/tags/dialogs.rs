@@ -14,10 +14,10 @@ impl Desk {
             Menu::CbzLog(scan_errors)=>{
                 let count=if scan_errors {
                     let count=t.scan.as_ref().map_or(0,|s|s.errors.len());
-                    body=body.child(label(format!("제외한 경로 {}개",number(count)),14.,650.,c.ink));
+                    body=body.child(label(crate::interface::translated!("제외한 경로 {}개",number(count)),14.,650.,c.ink));
                     count
                 } else if let Some(result)=&t.result {
-                    body=body.child(label(format!("완료 {}개   ·   오류 {}개   ·   확인 필요 {}건   ·   중단 {}개",
+                    body=body.child(label(crate::interface::translated!("완료 {}개   ·   오류 {}개   ·   확인 필요 {}건   ·   중단 {}개",
                         number(result.saved),number(result.errors),number(result.warnings),number(result.skipped)),13.,640.,c.ink));
                     if result.blocked {body=body.child(text("완료 여부가 확인되지 않은 저장이 있습니다. 중단된 작업을 먼저 확인하세요.",c));}
                     result.lines.len()

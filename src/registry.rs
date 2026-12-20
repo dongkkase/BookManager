@@ -323,10 +323,10 @@ impl Desk {
             let result=link.scan(scope,&progress);
             let message=match result {
                 Ok(r)=>{
-                    let mut text=format!("총 {}권 · 정보 {}권 · 표지 {}개",number(r.total),number(r.processed),number(r.covers));
-                    if r.added+r.updated+r.removed>0 {text.push_str(&format!(" · 추가 {} · 변경 {} · 색인 제외 {}",r.added,r.updated,r.removed));}
-                    if r.hidden>0 {text.push_str(&format!(" · 미연결 {}권 보존",r.hidden));}
-                    if r.failed>0 {text.push_str(&format!(" · 읽기 실패 {}권",r.failed));}
+                    let mut text=crate::interface::translated!("총 {}권 · 정보 {}권 · 표지 {}개",number(r.total),number(r.processed),number(r.covers));
+                    if r.added+r.updated+r.removed>0 {text.push_str(&crate::interface::translated!(" · 추가 {} · 변경 {} · 색인 제외 {}",r.added,r.updated,r.removed));}
+                    if r.hidden>0 {text.push_str(&crate::interface::translated!(" · 미연결 {}권 보존",r.hidden));}
+                    if r.failed>0 {text.push_str(&crate::interface::translated!(" · 읽기 실패 {}권",r.failed));}
                     text
                 }
                 Err(_) if progress.stopped()=>"중단했습니다. 이전 서재 목록을 유지합니다.".into(),

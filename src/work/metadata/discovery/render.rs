@@ -49,9 +49,9 @@ impl Desk {
         if let Some(v)=session {
             let total=v.results.items.len();
             let excluded=total-v.visible.len();
-            let mut summary=format!("검색 결과  {}",v.visible.len());
-            if excluded>0 {summary+=&format!("   ·   제외 {excluded}");}
-            if v.source==Provider::Unified {summary+=&format!("   ·   {}곳 응답",v.results.received);}
+            let mut summary=crate::interface::translated!("검색 결과  {}",v.visible.len());
+            if excluded>0 {summary+=&crate::interface::translated!("   ·   제외 {}", excluded);}
+            if v.source==Provider::Unified {summary+=&crate::interface::translated!("   ·   {}곳 응답",v.results.received);}
             left=left.child(row().h(px(36.)).w_full().flex_none().bg(rgb(c.soft)).px(px(10.)).child(line(summary,12.,630.,c.muted)));
             list=list.track_scroll(&v.scroll).p(px(9.)).gap(px(8.)).bg(rgb(c.panel))
                 .on_scroll(cx.listener(|s,_,w,cx|s.discover_images(w,cx)));
@@ -87,7 +87,7 @@ impl Desk {
         let mut pages=center().w_full().h(px(42.)).flex_none().gap(px(10.)).border_t_1().border_color(rgb(c.line));
         let page=session.map_or(1,|s|s.page);
         for j in 0usize..2 {
-            if j==1 {pages=pages.child(label(format!("{page} 쪽"),12.,590.,c.ink));}
+            if j==1 {pages=pages.child(label(crate::interface::translated!("{} 쪽", page),12.,590.,c.ink));}
             let node=square(if j==0 {"ChevronLeft"} else {"ChevronRight"},c);
             if !pending && (j==0 && page>1 || j==1 && session.is_some_and(|s|s.results.next)) {
                 pages=pages.child(button(node,("api-page",j),c,cx,move |s,w,cx|s.hit_page(j==1,w,cx)));

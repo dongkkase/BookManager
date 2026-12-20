@@ -6,9 +6,9 @@ impl Desk {
         let m=pane.read(cx);
         let count=m.text().len_utf16_cu();
         let Some(problem)=m.css_error() else {
-            return row().w_full().child(muted(format!("CSS 검사 통과  ·  {count} / 100,000"),c));
+            return row().w_full().child(muted(crate::interface::translated!("CSS 검사 통과  ·  {} / 100,000", count),c));
         };
-        let message=if count>100000 {"100,000자까지 입력하세요.".into()} else {problem.message(&m.text().to_string())};
+        let message=if count>100000 {crate::interface::tr("100,000자까지 입력하세요.").into()} else {problem.message(&m.text().to_string())};
         let pane=pane.clone();
         row().gap(px(6.)).w_full()
             .child(line(message,12.,570.,0xb34736).flex_1().min_w_0())
@@ -25,7 +25,7 @@ impl Desk {
         let c=self.c;
         let t=self.studio();
         let v=&t.sheets;
-        let target=if local {"현재 장 CSS"} else {"책 공통 CSS"};
+        let target=crate::interface::tr(if local {"현재 장 CSS"} else {"책 공통 CSS"});
         let mut pane=col().w_full().p(px(14.)).gap(px(10.));
         if let Some(library)=v.library.as_ref() {
             let mut choices=row().w_full().gap(px(4.));
@@ -82,7 +82,7 @@ impl Desk {
         let mut footer=row().w_full().gap(px(6.));
         if let Some(action)=v.confirm {
             let (question,verb)=match action {
-                Action::Replace=>(format!("{target} 전체를 프리셋으로 교체할까요?"),"교체"),
+                Action::Replace=>(crate::interface::translated!("{} 전체를 프리셋으로 교체할까요?", target),"교체"),
                 Action::Delete=>("저장한 프리셋을 삭제할까요?".into(),"삭제"),
                 _=>("저장하지 않은 변경을 버릴까요?".into(),"버리기"),
             };
@@ -90,7 +90,7 @@ impl Desk {
                 .child(button(toggle(true,"취소",c),"css-no",c,cx,Self::exit_sheet))
                 .child(button(toggle(false,verb,c),"css-confirm",c,cx,move|d,w,cx|d.sheet_action(action,w,cx)));
         } else if v.open() {
-            footer=footer.child(muted(format!("{target}에 적용"),c)).child(grow())
+            footer=footer.child(muted(crate::interface::translated!("{}에 적용", target),c)).child(grow())
                 .child(button(toggle(false,"닫기",c),"css-close",c,cx,Self::exit_sheet))
                 .child(button(toggle(false,"전체 교체",c),"css-reset",c,cx,|d,w,cx|d.request_sheet(Action::Replace,w,cx)))
                 .child(button(toggle(true,"뒤에 추가",c),"css-append",c,cx,|d,w,cx|d.use_sheet(false,w,cx)));

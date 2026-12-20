@@ -343,7 +343,7 @@ impl Desk {
                 let rejected=queue.omitted.len();
                 let duplicates=queue.duplicates;
                 let notice=if added==0 {"추가할 파일이 없어 기존 목록을 유지합니다.".to_string()}
-                    else {format!("{}개 분석 완료",number(added))};
+                    else {crate::interface::translated!("{}개 분석 완료",number(added))};
                 if rejected>0 || duplicates>0 {
                     s.pop(Menu::WorkReport,w,cx);
                 } else {s.message(notice,cx);}

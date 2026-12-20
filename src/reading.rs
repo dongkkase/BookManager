@@ -54,7 +54,7 @@ impl Desk {
                 s.saving_catalog = false;
                 match result {
                     Err(e) => s.message(e.to_string(), cx),
-                    Ok(count) => s.progress_changed(format!("읽기 기록 {}건을 비웠습니다.", number(count)), w, cx),
+                    Ok(count) => s.progress_changed(crate::interface::translated!("읽기 기록 {}건을 비웠습니다.", number(count)), w, cx),
                 }
                 cx.notify();
             });
@@ -127,10 +127,10 @@ impl Desk {
                     Err(e) => { issue = Some(e); break; }
                 }
             }
-            let mut notice = format!("읽기 상태 변경 {}권", number(completed));
-            if busy > 0 { notice.push_str(&format!(" · 열린 책 {busy}권 제외")); }
-            if ready.len() != total { notice.push_str(&format!(" · 파일 확인 불가 {}권", total - ready.len())); }
-            if let Some(e) = issue { notice.push_str(&format!(" · 중단됨 · {e}")); }
+            let mut notice = crate::interface::translated!("읽기 상태 변경 {}권", number(completed));
+            if busy > 0 { notice.push_str(&crate::interface::translated!(" · 열린 책 {}권 제외", busy)); }
+            if ready.len() != total { notice.push_str(&crate::interface::translated!(" · 파일 확인 불가 {}권", total - ready.len())); }
+            if let Some(e) = issue { notice.push_str(&crate::interface::translated!(" · 중단됨 · {}", crate::interface::tr(&e.to_string()))); }
             notice
         });
         cx.spawn_in(w, async move |desk, cx| {
@@ -190,7 +190,7 @@ impl Desk {
                         }
                         s.notebook.invalidate();
                         s.go(Route::Notes, w, cx);
-                        s.message(format!("새 주석 {}개를 추가했습니다.", stats.inserted), cx);
+                        s.message(crate::interface::translated!("새 주석 {}개를 추가했습니다.", stats.inserted), cx);
                     }
                     Err(error) => s.message(error.to_string(), cx),
                 }

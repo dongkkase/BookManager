@@ -16,16 +16,16 @@ impl Face {
         let image=if version.folder {None} else {art::local_cover(path)};
         let dimensions=fields.remove("resolution").unwrap_or_else(||image.as_ref().map_or("해상도 정보 없음".into(),|p|{
             let size=p.size(0);
-            format!("미리보기 {} × {}",u32::from(size.width),u32::from(size.height))
+            crate::interface::translated!("미리보기 {} × {}",u32::from(size.width),u32::from(size.height))
         }));
         Self {name:engine::label(path),image,dimensions,size:if version.folder {"폴더".into()} else {bytes(version.size())}}
     }
 
-    fn show(&self,heading:&str,c:Colors)->Div {
+    fn show(&self,heading:&'static str,c:Colors)->Div {
         let picture=if let Some(img)=&self.image {cover_photo(img.clone(),44.,62.,4.)}
             else {center().w(px(44.)).h(px(62.)).rounded(px(5.)).bg(rgb(c.soft)).child(icon("FileImage",18.,c.muted))};
         row().min_w_0().flex_1().gap(px(10.)).child(picture)
-            .child(col().min_w_0().flex_1().gap(px(3.)).child(label(heading.to_owned(),11.,620.,c.accent))
+            .child(col().min_w_0().flex_1().gap(px(3.)).child(label(heading,11.,620.,c.accent))
                 .child(line(self.name.clone(),12.,620.,c.ink))
                 .child(line(format!("{}  ·  {}",self.size,self.dimensions),11.,540.,c.muted)))
     }
@@ -180,7 +180,7 @@ impl Desk {
         let c=self.c;
         let mut body=col().w_full().flex_none().bg(rgb(c.soft)).rounded(px(9.)).p(px(10.)).gap(px(7.));
         let mut heading=row().w_full().gap(px(7.)).child(icon("AlertTriangle",14.,0xd18a21))
-            .child(label(format!("이름 중복  {} / {}",d.draft.cursor+1,d.draft.conflicts.len()),12.,630.,c.ink))
+            .child(label(crate::interface::translated!("이름 중복  {} / {}",d.draft.cursor+1,d.draft.conflicts.len()),12.,630.,c.ink))
             .child(line(if current.planned {"이번 선택에서 중복"} else {"이미 대상 폴더에 있음"},11.,540.,c.muted))
             .child(grow());
         for (i,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
@@ -208,7 +208,7 @@ impl Desk {
             actions=actions.child(button(outline(c).when(current.choice==action,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
                 .child(label(name,11.5,620.,c.ink)),("move-choice",i),c,cx,move|s,_,cx|s.choose_move(action,cx)));
         }
-        body.child(actions).child(line(format!("‘새 이름’은 옮길 파일에, ‘대상 교체’는 기존 파일에 {} 이름을 붙입니다.",
+        body.child(actions).child(line(crate::interface::translated!("‘새 이름’은 옮길 파일에, ‘대상 교체’는 기존 파일에 {} 이름을 붙입니다.",
             engine::label(&current.alternative)),11.5,520.,c.muted))
     }
 
@@ -248,7 +248,7 @@ impl Desk {
         let (count,waiting)=d.draft.counts();
         if d.loading || total==0 {
             let detail=if d.loading {"이동 경로를 확인하고 있습니다…"} else {d.error.as_deref().unwrap_or("이동할 항목이 없습니다.")};
-            body=body.child(center().w_full().h(px(88.)).child(line(detail.to_owned(),12.,600.,c.muted)));
+            body=body.child(center().w_full().h(px(88.)).child(line(crate::interface::tr(detail).to_owned(),12.,600.,c.muted)));
         } else {
             let height=(total*62).clamp(62,if review {164} else {310}) as f32;
             let list=uniform_list("move-list",total,cx.processor(|s,range:std::ops::Range<usize>,_,_|{
@@ -280,7 +280,7 @@ impl Desk {
             body=body.child(div().w_full().rounded(px(7.)).border_1().border_color(rgb(c.line)).overflow_hidden().child(list));
         }
         let status=if self.lib.shared.is_none() {"읽기 전용 서재에서는 이동할 수 없습니다.".into()}
-            else {format!("이동 {}개 · 제외 {}개 · 중복 미결정 {}개",number(count),number(total-count),number(waiting))};
+            else {crate::interface::translated!("이동 {}개 · 제외 {}개 · 중복 미결정 {}개",number(count),number(total-count),number(waiting))};
         let mut actions=row().w_full().gap(px(8.)).child(line(status,12.,570.,c.muted)).child(grow())
             .child(button(outline(c).child(label("취소",12.,630.,c.muted)),"move-cancel",c,cx,|s,w,cx|{
                 s.menu=Menu::None;s.focus.focus(w,cx);

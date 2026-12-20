@@ -25,10 +25,10 @@ impl Desk {
         let issues=check.issues.len();
         body=body.child(row().w_full().gap(px(7.))
                 .child(line(format!("{filename}.epub"),15.,640.,c.ink).min_w_0().flex_1())
-                .child(muted(format!("{count}장  ·  자료 {assets}개"),c)))
+                .child(muted(crate::interface::translated!("{}장  ·  자료 {}개", count, assets),c)))
             .child(row().w_full().gap(px(15.))
-                .child(label(format!("오류 {}",check.errors),13.,630.,if check.errors==0 {c.good} else {0xc45641}))
-                .child(label(format!("경고 {}",check.warnings),13.,630.,if check.warnings==0 {c.good} else {0xb77a24}))
+                .child(label(crate::interface::translated!("오류 {}",check.errors),13.,630.,if check.errors==0 {c.good} else {0xc45641}))
+                .child(label(crate::interface::translated!("경고 {}",check.warnings),13.,630.,if check.warnings==0 {c.good} else {0xb77a24}))
                 .child(grow()).child(muted("기본 검사  ·  EPUBCheck 미실행",c)));
         if issues==0 {
             body=body.child(card(c).w_full().h(px(135.)).items_center().justify_center()
@@ -39,7 +39,7 @@ impl Desk {
                 let t=s.studio();
                 let Some(session)=&t.session else {return vec![];};
                 range.filter_map(|i|t.press.report.issues.get(i).map(|item|{
-                    let chapter=item.spot.chapter().and_then(|k|session.project().chapters.get(k).map(|ch|format!("{}장  ·  {}",k+1,ch.name())))
+                    let chapter=item.spot.chapter().and_then(|k|session.project().chapters.get(k).map(|ch|crate::interface::translated!("{}장  ·  {}",k+1,ch.name())))
                         .unwrap_or_else(||match item.spot {Spot::Css(..)=>"공통 CSS",Spot::Style=>"책 스타일",Spot::Assets=>"자료",Spot::Cover=>"표지",_=>"책 정보"}.into());
                     let entry=row().w_full().h(px(54.)).px(px(8.)).gap(px(9.)).rounded(px(6.))
                         .child(label(if item.error {"오류"} else {"경고"},12.,650.,if item.error {0xc45641} else {0xb77a24}))

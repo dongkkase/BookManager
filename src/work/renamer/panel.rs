@@ -30,7 +30,7 @@ fn header<const N:usize>(items:[(&'static str,f32);N],c:Colors)->Div {
 pub(super) fn flag(text:&str,on:bool,c:Colors)->Div {
     row().h(px(28.)).gap(px(3.)).px(px(4.)).rounded(px(6.)).flex_none()
         .when(on,|v|v.bg(rgb(c.tint)))
-        .child(check(usize::from(on),1,c)).child(label(text.to_owned(),12.,600.,if on {c.accent} else {c.ink}))
+        .child(check(usize::from(on),1,c)).child(label(crate::interface::tr(text).to_owned(),12.,600.,if on {c.accent} else {c.ink}))
 }
 
 fn shell(c:Colors)->Div {
@@ -237,8 +237,8 @@ impl Desk {
         let pages=&f.pages;
         let title=row().w_full().flex_none().h(px(36.)).gap(px(7.)).px(px(7.))
             .child(label("내부 파일",13.,700.,c.ink))
-            .child(label(format!("{}쪽",number(pages.count())),12.,630.,c.accent))
-            .when(pages.deleted!=0,|n|n.child(label(format!("{}쪽 삭제 예정",number(pages.deleted)),12.,660.,c.gold)))
+            .child(label(crate::interface::page_count(pages.count()),12.,630.,c.accent))
+            .when(pages.deleted!=0,|n|n.child(label(crate::interface::translated!("{}쪽 삭제 예정",number(pages.deleted)),12.,660.,c.gold)))
             .child(line(filename(&f.path),12.,530.,c.muted)).child(grow())
             .when(self.width>970.,|n|n.child(icon("GripVertical",14.,c.muted)).child(label("끌어서 순서 변경",11.,520.,c.muted)));
         let head=header([("삭제",0.09),("기존 파일명",0.31),("새 파일명",0.31),("용량",0.13),("순서",0.16)],c);
@@ -269,10 +269,11 @@ impl Desk {
         } else {
             right=right.child(self.archive_table(cx)).child(self.page_table(cx));
         }
-        let summary=format!("{} · {}{}{}",if opts.backup {"원본 백업"} else {"백업 안 함"},
-            if opts.format=="none" {"형식 유지".into()} else {opts.format.to_ascii_uppercase()},
-            if opts.flatten {" · 하위 경로 제거"} else {""},if opts.webp {" · WebP"} else {""});
-        let start=chip("Play",&format!("변경 시작  {}",number(q.checked)),c);
+        let mut summary=format!("{} · {}",crate::interface::tr(if opts.backup {"원본 백업"} else {"백업 안 함"}),
+            if opts.format=="none" {crate::interface::tr("형식 유지").to_owned()} else {opts.format.to_ascii_uppercase()});
+        if opts.flatten {summary.push(' ');summary.push_str(crate::interface::tr("· 하위 경로 제거"));}
+        if opts.webp {summary.push_str(" · WebP");}
+        let start=chip("Play",&crate::interface::translated!("변경 시작  {}",number(q.checked)),c);
         right=right.child(row().h(px(35.)).flex_none().w_full().px(px(2.)).gap(px(7.))
             .child(button(row().gap(px(6.)).h(px(29.)).rounded(px(6.)).px(px(6.))
                 .child(icon("Settings",14.,c.muted)).child(line(summary,12.,560.,c.muted)),"renamer-format",c,cx,

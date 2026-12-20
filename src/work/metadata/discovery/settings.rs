@@ -162,7 +162,7 @@ impl Desk {
                         if invalidate {api::clear();}
                         if close {s.discovery_back(true,w,cx);}
                     }
-                    Err(e)=>s.message(format!("검색 설정을 저장하지 못했습니다. {e}"),cx),
+                    Err(e)=>s.message(crate::interface::translated!("검색 설정을 저장하지 못했습니다. {}", crate::interface::tr(&e.to_string())),cx),
                 }
                 cx.notify();
             });

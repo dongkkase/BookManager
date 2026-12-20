@@ -250,7 +250,8 @@ impl Reader {
             .any(|mark| mark.page_index == place.index));
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
-            "chrome":{"dark":chrome().dark,"accent":chrome().accent,"paper":self.prefs.backdrop(),"language":crate::interface::current()},
+            "chrome":{"dark":chrome().dark,"accent":chrome().accent,"paper":self.prefs.backdrop(),"language":crate::interface::current(),
+                "scrollOptions":[scroll::Field::Behavior.choices()[1],scroll::Field::Seconds.choices()[2]]},
             "help":(self.panel==Panel::Help).then_some(self.help_topic),
             "lookupLevel":match self.panel {Panel::Selection(Lookup::Menu)=>1,Panel::Selection(Lookup::Preview(_))=>3,
                 Panel::Selection(_)=>2,_=>0},

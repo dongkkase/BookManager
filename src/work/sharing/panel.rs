@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn hint(s:&str,c:Colors)->Div {
-    label(s.to_owned(),12.5,520.,c.muted).whitespace_normal().min_w_0()
+    label(crate::interface::tr(s).to_owned(),12.5,520.,c.muted).whitespace_normal().min_w_0()
 }
 
 impl Desk {
@@ -52,7 +52,7 @@ impl Desk {
                         cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
                         let ok=cx.read_from_clipboard().and_then(|v|v.text()).as_deref()==Some(url.as_str());
                         if ok {
-                            d.work.share.note(format!("{title} 주소를 복사했습니다."),false);
+                            d.work.share.note(crate::interface::translated!("{} 주소를 복사했습니다.", title),false);
                             d.message("주소를 복사했습니다.",cx);
                         } else {d.work.share.fail("클립보드에 주소를 복사하지 못했습니다.");}
                     })));
@@ -63,11 +63,11 @@ impl Desk {
                 .child(col().flex_1().gap(px(6.)).child(label("비밀번호",12.,620.,c.muted))
                     .child(row().w_full().child(self.service_field(4,cx)))));
         }
-        let start=if active {"중지"}else{"시작"};
+        let start=crate::interface::tr(if active {"중지"}else{"시작"});
         let fg=if active {c.ink}else{c.button};
         let control=outline(c).h(px(36.)).min_w(px(112.)).when(!active,|n|n.bg(rgb(c.accent)).border_color(rgb(c.accent)))
             .child(icon(if active {"Square"}else{"Play"},13.,fg))
-            .child(label(if waiting {"처리 중".to_owned()}else{format!("{title} {start}")},12.,660.,fg));
+            .child(label(if waiting {crate::interface::tr("처리 중").to_owned()}else{format!("{title} {start}")},12.,660.,fg));
         let action=if m.enabled() {
             click(control,("toggle-service",index),cx,move |s,w,cx|s.toggle_service(kind,w,cx))
                 .hover(move|n|n.bg(rgb(if active {c.hover}else{mix(c.accent,c.ink,0.12)}))).into_any_element()
@@ -139,7 +139,7 @@ impl Desk {
         }
         card(c).w_full().p(px(18.)).h(px(278.)).gap(px(11.))
             .child(row().w_full().gap(px(8.)).child(label("서버 로그",15.,680.,c.ink))
-                .child(label(format!("{}건",m.logs.len()),12.,570.,c.muted)).child(grow())
+                .child(label(crate::interface::translated!("{}건",m.logs.len()),12.,570.,c.muted)).child(grow())
                 .child(button(square("Trash2",c),"clear-logs",c,cx,|s,_,_|s.work.share.logs.clear())))
             .child(hairline(c.line)).child(body)
     }
@@ -179,9 +179,9 @@ impl Desk {
                 else {"이 주소에 연결할 수 있는 기기에서 로그인 없이 도서를 읽고 다운로드할 수 있습니다."};
             let note=if m.draft.tls {"자체 서명 인증서를 사용합니다."}else{"HTTP로 전송되며 연결이 암호화되지 않습니다."};
             let dialog=card(c).p(px(23.)).gap(px(15.)).w(px(462.))
-                .child(label(format!("{} 서버를 시작할까요?",kind.title()),18.,680.,c.ink))
+                .child(label(crate::interface::translated!("{} 서버를 시작할까요?",kind.title()),18.,680.,c.ink))
                 .child(label(kind.url(m.draft.address,m.draft.ports[kind as usize],m.draft.tls),14.,620.,c.accent))
-                .child(hint(&format!("{help} {note}"),c)).child(row().justify_end().gap(px(9.))
+                .child(hint(&format!("{} {}",crate::interface::tr(help),crate::interface::tr(note)),c)).child(row().justify_end().gap(px(9.))
                     .child(button(outline(c).child(label("취소",13.,630.,c.ink)),"cancel-service",c,cx,|s,_,_|s.work.share.confirm=None))
                     .child(button(outline(c).child(label("시작",13.,650.,c.accent)),"start-service",c,cx,
                         move |s,w,cx|s.toggle_service(kind,w,cx))));

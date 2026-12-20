@@ -75,7 +75,7 @@ impl Desk {
         for (i,(title,hint)) in PRESETS.into_iter().enumerate() {
             presets=presets.child(button(toggle(false,title,c),("compact-preset",i),c,cx,
                 move|s,w,cx|s.work.tools.epub.preset(i,w,cx))
-                .tooltip(move|_,cx|cx.new(|_|Tip(format!("{hint}\n자료별 예외와 삭제 선택을 초기화합니다."),c)).into()));
+                .tooltip(move|_,cx|cx.new(|_|Tip(format!("{}\n{}",crate::interface::tr(hint),crate::interface::tr("자료별 예외와 삭제 선택을 초기화합니다.")),c)).into()));
         }
         body=body.child(presets);
         for (i,(title,hint,on)) in [
@@ -102,8 +102,8 @@ impl Desk {
         for kind in [Kind::Font,Kind::Image,Kind::Audio] {
             let i=kind as usize;
             let possible=e.candidates[i]>0;
-            let info=if possible {format!("{} / {}개  ·  {}",number(e.remove[i]),number(e.candidates[i]),bytes(e.bytes[i]))}
-                else {"삭제 후보 없음".to_owned()};
+            let info=if possible {crate::interface::translated!("{} / {}개  ·  {}",number(e.remove[i]),number(e.candidates[i]),bytes(e.bytes[i]))}
+                else {crate::interface::tr("삭제 후보 없음").to_owned()};
             let node=row().w_full().gap(px(4.)).h(px(23.)).rounded(px(5.)).when(!possible,|v|v.opacity(0.5))
                 .child(check(usize::from(g.remove[i] && possible),1,c)).child(label(kind.title(),12.,600.,c.ink)).child(grow())
                 .child(line(info,11.5,550.,if e.remove[i]>0 {c.gold} else {c.muted}));

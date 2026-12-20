@@ -13,10 +13,10 @@ pub(super) enum Field {
 impl Field {
     pub(super) fn choices(self) -> Vec<String> {
         match self {
-            Self::Behavior => ["기본", "부드러운 이동"].map(str::to_owned).into(),
-            Self::Wheel => ["시스템", "0.5×", "1.5×", "2×"].map(str::to_owned).into(),
+            Self::Behavior => ["기본", "부드러운 이동"].map(|s|crate::interface::tr(s).to_owned()).into(),
+            Self::Wheel => ["시스템", "0.5×", "1.5×", "2×"].map(|s|crate::interface::tr(s).to_owned()).into(),
             Self::Keyboard => (10..=100).step_by(5).map(|n| n.to_string()).collect(),
-            Self::Seconds => SPEEDS.map(|n| format!("화면당 {n}초")).into(),
+            Self::Seconds => SPEEDS.map(|n| crate::interface::translated!("화면당 {}초", n)).into(),
         }
     }
 

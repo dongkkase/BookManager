@@ -42,7 +42,7 @@ impl Desk {
         let collapsed=tree.collapsed.contains(&group.id);
         let i=group.start;
         let id=g*2+usize::from(pinned);
-        let dest=if mixed {"여러 경로".to_string()} else {tail(&first.org.target,(self.width-208.)/2.-if self.width>=865. {158.} else {110.})};
+        let dest=if mixed {crate::interface::tr("여러 경로").to_string()} else {tail(&first.org.target,(self.width-208.)/2.-if self.width>=865. {158.} else {110.})};
         let title=if group.title.is_empty() {filename(&first.path)} else {group.title.clone()};
         let mut path=cell(c,1).gap(px(3.))
             .child(button(control(c).flex_1().min_w_0().overflow_hidden().justify_start().child(icon("Folder",14.,c.muted))
@@ -70,7 +70,7 @@ impl Desk {
                     move|s,_,_|s.work.organizer.layout.expand(Some(g),collapsed)))
                 .child(icon("Archive",16.,c.accent))
                 .child(line(title,13.,680.,if tree.active==i {c.accent} else {c.ink}))
-                .when(group.files.len()>1,|n|n.child(label(format!("{}개",number(group.files.len())),11.,620.,c.muted))))
+                .when(group.files.len()>1,|n|n.child(label(crate::interface::translated!("{}개",number(group.files.len())),11.,620.,c.muted))))
             .child(path)
             .child(cell(c,2).child(label(number(group.count),12.,640.,c.ink)))
             .child(cell(c,3).child(line(format!("{size:.1} MB"),11.5,590.,c.ink)))
@@ -106,7 +106,7 @@ impl Desk {
             .child(cell(c,1).when(conflict,|n|n.child(icon("AlertCircle",15.,c.gold)))
                 .child(line(proposed,12.5,600.,if conflict {c.gold} else if file.checked {c.accent} else {c.muted}).flex_1())
                 .child(button(box_button(c,"Folder"),("org-subdir",index),c,cx,move|s,w,cx|s.organizer_dir(None,Some(i),w,cx))))
-            .child(cell(c,2).child(line(if volume.pages>0 {format!("{}쪽",number(volume.pages))} else {"압축".into()},11.5,510.,c.muted)))
+            .child(cell(c,2).child(line(if volume.pages>0 {crate::interface::page_count(volume.pages)} else {crate::interface::tr("압축").into()},11.5,510.,c.muted)))
             .child(cell(c,3).child(line(if conflict {"중복 조정"} else if !file.checked {"제외"} else {""},11.5,600.,if conflict {c.gold} else {c.muted})))
             .child(cell(c,4).child(button(box_button(c,"FilePenLine"),("org-edit",index),c,cx,move|s,w,cx|{
                 if !s.work.organizer.layout.selected.contains(&index) {s.organizer_highlight(index,false,false,w,cx);}
@@ -130,7 +130,7 @@ impl Desk {
                 .child(icon("ChevronDown",13.,c.muted)),"org-rules",c,cx,|s,w,cx|s.organizer_rule_menu(None,w,cx)))
             .when(self.width>965.,|n|n.child(button(outline(c).child(label("이름 변경  ⇧R",12.,610.,c.ink)),
                 "org-names",c,cx,Self::organizer_names)))
-            .child(grow()).child(line(format!("{}개 그룹  ·  원본 {}개",number(tree.groups.len()),number(q.files.len())),12.,590.,c.muted));
+            .child(grow()).child(line(crate::interface::translated!("{}개 그룹  ·  원본 {}개",number(tree.groups.len()),number(q.files.len())),12.,590.,c.muted));
         let mut head=row().w_full().h(px(33.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.line));
         for (i,name) in ["파일 및 폴더명","저장 경로 / 출력 파일명","수량","용량","제외"].into_iter().enumerate() {
             head=head.child(cell(c,i).child(line(name,12.,660.,c.ink)));
@@ -150,14 +150,14 @@ impl Desk {
         }
         view=view.when_some(self.organizer_area(),|v,area|v.child(area));
         let opts=&self.work.rename.opts;
-        let txt=if let Some(e)=&state.error {e.clone()} else if state.waiting() {"저장 경로 확인 중…".into()}
-            else if q.checked==0 {"작업할 파일을 체크하세요.".into()}
-            else {format!("출력 {}개  ·  이름 중복 {}개  ·  {}",number(state.outputs.len()),number(state.conflicts),
-                if opts.backup {"원본 백업"} else {"원본 교체"})};
+        let txt=if let Some(e)=&state.error {crate::interface::tr(e).to_owned()} else if state.waiting() {crate::interface::tr("저장 경로 확인 중…").into()}
+            else if q.checked==0 {crate::interface::tr("작업할 파일을 체크하세요.").into()}
+            else {crate::interface::translated!("출력 {}개  ·  이름 중복 {}개  ·  {}",number(state.outputs.len()),number(state.conflicts),
+                crate::interface::tr(if opts.backup {"원본 백업"} else {"원본 교체"}))};
         let foot=row().w_full().h(px(51.)).flex_none().gap(px(9.)).px(px(16.)).bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line))
             .child(line(txt,12.5,620.,if state.conflicts>0 || state.error.is_some() {c.gold} else {c.muted}).flex_1())
             .child(button(outline(c).child(icon("Settings",15.,c.muted)).child(label(
-                if opts.format=="none" {"기존 형식".into()} else {opts.format.to_uppercase()},12.,630.,c.ink)),
+                if opts.format=="none" {crate::interface::tr("기존 형식").into()} else {opts.format.to_uppercase()},12.,630.,c.ink)),
                 "org-settings",c,cx,|s,w,cx|s.pop(Menu::ArchiveSettings,w,cx)))
             .child(button(chip("Play","압축 평탄화 실행",c).when(!state.ready(),|n|n.opacity(0.55)),
                 "org-run",c,cx,Self::confirm_organizer));

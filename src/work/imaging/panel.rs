@@ -39,7 +39,7 @@ impl Editor {
         match self.page {
             Page::Size=>{
                 body=body.child(heading("크기 조절",c))
-                    .child(label(format!("원본 크기  {width} × {height} px"),12.,540.,c.muted));
+                    .child(label(crate::interface::translated!("원본 크기  {} × {} px", width, height),12.,540.,c.muted));
                 for (i,name) in ["가로","세로"].into_iter().enumerate() {
                     body=body.child(row().w_full().gap(px(10.)).child(label(name,12.,570.,c.ink).w(px(40.)))
                         .child(outline(c).h(px(34.)).flex_1().min_w_0().child(self.fields[i].clone())).child(label("px",12.,560.,c.muted)));
@@ -61,7 +61,7 @@ impl Editor {
                     .child(label("그림 위를 드래그해 영역을 지정하세요. 모서리로 크기를 조절하고 안쪽을 끌어 이동합니다.",12.,530.,c.muted))
                     .child(choice(28,"전체 선택",false,Action::Full,c,cx));
                 let (_,_,a,b)=r.crop.pixels(r.transformed());
-                body=body.child(label(format!("선택 영역  {a} × {b} px"),12.,570.,c.muted))
+                body=body.child(label(crate::interface::translated!("선택 영역  {} × {} px", a, b),12.,570.,c.muted))
                     .child(row().gap(px(6.)).flex_wrap()
                         .child(choice(29,"90° 회전",false,Action::Transform(Transform::Turn),c,cx))
                         .child(choice(30,"좌우 반전",r.flip_x,Action::Transform(Transform::Horizontal),c,cx))
@@ -92,7 +92,7 @@ impl Editor {
                     .child(label("그림 위를 드래그해 가릴 영역을 추가하세요.",12.,520.,c.muted))
                     .child(row().gap(px(6.)).child(choice(84,"영역 추가",false,Action::Add,c,cx))
                         .child(choice(85,"선택 삭제",false,Action::Remove,c,cx)))
-                    .child(heading(format!("영역 {} / 100",r.masks.len()),c));
+                    .child(heading(crate::interface::translated!("영역 {} / 100",r.masks.len()),c));
                 let mut entries=row().gap(px(5.)).flex_wrap().w_full();
                 for (i,mask) in r.masks.iter().enumerate() {
                     let title=format!("{} · {}",i+1,if mask.blur {"흐림"} else {"모자이크"});
@@ -214,7 +214,7 @@ impl Desk {
         let image=col().h_full().flex_1().min_w_0()
             .child(self.picture_stage(v,(w-controls-44.,(h-246.).max(64.)),cx))
             .child(row().px(px(15.)).h(px(38.)).flex_none().w_full().border_t_1().border_color(rgb(c.line))
-                .child(label(hint,12.,560.,c.muted)).child(grow()).child(label(format!("결과 크기   {a} × {b} px"),12.,610.,c.ink)));
+                .child(label(hint,12.,560.,c.muted)).child(grow()).child(label(crate::interface::translated!("결과 크기   {} × {} px", a, b),12.,610.,c.ink)));
         let message=if v.invalid {"1~8,192 사이 값과 #RRGGBB 색상을 확인하세요."}
             else if !v.message.is_empty() {&v.message}
             else if v.output.png_only {"선택한 그림에만 새 PNG를 연결합니다.   최대 8,192px · 20 MiB"}

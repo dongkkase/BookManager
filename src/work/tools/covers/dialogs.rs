@@ -33,7 +33,7 @@ impl Desk {
             }
             Menu::ArtGroup(g)=>{
                 if let Some(group)=state.groups.items.get(g) {
-                    body=body.child(line(format!("{} · {}권을 목록에서 제외할까요?",filename(&group.path),group.indexes.len()),14.,640.,c.ink))
+                    body=body.child(line(crate::interface::translated!("{} · {}권을 목록에서 제외할까요?",filename(&group.path),group.indexes.len()),14.,640.,c.ink))
                         .child(line("하위 폴더와 원본 파일은 유지됩니다.",12.,530.,c.muted))
                         .child(row().gap(px(8.)).child(grow()).child(cancel)
                             .child(button(chip("Check","제외",c),"art-group-ok",c,cx,move |s,w,cx|s.remove_tool_group(g,w,cx))));
@@ -46,11 +46,11 @@ impl Desk {
                     let method=state.options.method(&file.path);
                     if let Some(i)=methods.iter().position(|&m|m==method) {counts[i]+=1;}
                 }
-                body=body.child(label(format!("체크한 {}권의 표지를 저장할까요?",q.checked),15.,680.,c.ink));
+                body=body.child(label(crate::interface::translated!("체크한 {}권의 표지를 저장할까요?",q.checked),15.,680.,c.ink));
                 for (method,count) in methods.into_iter().zip(counts) {
                     if count==0 {continue;}
                     body=body.child(row().w_full().child(label(description(method),12.5,620.,c.muted))
-                        .child(grow()).child(label(format!("{count}권"),13.,640.,c.ink)));
+                        .child(grow()).child(label(crate::interface::translated!("{}권", count),13.,640.,c.ink)));
                 }
                 if counts[0]+counts[1]>0 {
                     body=body.child(line(if state.options.backup {"원본을 bak 폴더에 백업한 뒤 파일을 변경합니다."}

@@ -28,7 +28,7 @@ impl Desk {
     pub(crate) fn drop_writer_text(&mut self,paths:&[PathBuf],w:&mut Window,cx:&mut Context<Self>)->bool {
         if self.menu!=Menu::Writer || self.studio().dialog!=Dialog::Plain {return false;}
         if paths.len()!=1 || intake::ext(&paths[0])!="txt" {
-            self.studio_mut().import.problem="TXT 파일 한 개만 놓아 주세요.".into();
+            self.studio_mut().import.problem=crate::interface::tr("TXT 파일 한 개만 놓아 주세요.").into();
             cx.notify();
         } else if !self.work_busy() {self.writer_text_read(Some(paths[0].clone()),0,w,cx);}
         true
@@ -140,11 +140,11 @@ impl Desk {
         let c=self.c;
         let t=self.studio();
         let data=&t.import;
-        let label_text=data.file.as_ref().map_or_else(||"TXT 파일 한 개를 여기에 놓으세요".into(),|v|crate::files::engine::label(&v.path));
+        let label_text=data.file.as_ref().map_or_else(||crate::interface::tr("TXT 파일 한 개를 여기에 놓으세요").into(),|v|crate::files::engine::label(&v.path));
         let mut form=col().w_full().gap(px(10.)).child(row().w_full().gap(px(9.)).rounded(px(9.)).p(px(11.)).bg(rgb(c.soft))
             .child(icon("FileText",18.,c.accent)).child(line(label_text,13.,640.,c.ink).flex_1().min_w_0())
             .child(button(toggle(false,"파일 선택",c),"writer-import-pick",c,cx,Self::pick_writer_text)));
-        if !data.problem.is_empty() {form=form.child(muted(&data.problem,c).text_color(rgb(0xcf6651)));}
+        if !data.problem.is_empty() {form=form.child(muted(crate::interface::tr(&data.problem).to_owned(),c).text_color(rgb(0xcf6651)));}
         let Some(file)=&data.file else {return form.child(muted("최대 50 MiB · 5천만 자 · 100만 문단 · 한 문단 200만 자",c));};
         let mut modes=row().gap(px(5.)).w_full().flex_wrap().child(muted("인코딩",c));
         for (n,name) in ENCODINGS.iter().copied().enumerate() {
@@ -154,10 +154,10 @@ impl Desk {
         form=form.child(modes);
         let preview=match &file.preview {
             Ok(preview)=>preview,
-            Err(e)=>return form.child(muted(e,c).text_color(rgb(0xcd684d))),
+            Err(e)=>return form.child(muted(crate::interface::tr(e).to_owned(),c).text_color(rgb(0xcd684d))),
         };
         let n=preview.count();
-        let summary=format!("{}  ·  {}자  ·  {}문단  ·  {}장",preview.charset,number(preview.characters),number(preview.paragraphs),number(n));
+        let summary=crate::interface::translated!("{}  ·  {}자  ·  {}문단  ·  {}장",preview.charset,number(preview.characters),number(preview.paragraphs),number(n));
         form=form.child(row().w_full().child(label(summary,13.,630.,c.ink)).child(grow()).child(muted("처음 4,000자",c)));
         if let Some(sample)=&data.sample {
             form=form.child(card(c).w_full().h(px((self.height-492.).clamp(90.,238.))).overflow_hidden().child(sample.clone()));

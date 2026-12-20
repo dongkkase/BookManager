@@ -189,10 +189,10 @@ impl Desk {
                 }
                 if skipped>0 {
                     s.volumes.warning=Some("일부 폴더에 접근하지 못했습니다. 다시 검사하세요.");
-                    s.message(format!("누락 {count}개 시리즈 · 연결되지 않은 항목 {skipped}개"),cx);
+                    s.message(crate::interface::translated!("누락 {}개 시리즈 · 연결되지 않은 항목 {}개", count, skipped),cx);
                 } else if manual || (count>0 && !s.volumes.announced && s.menu==crate::Menu::None && !s.work_busy()) {
                     s.volumes.announced=true;
-                    s.message(if count==0 {"누락된 권·화가 없습니다.".into()} else {format!("누락된 권·화가 있는 시리즈 {count}개를 찾았습니다.")},cx);
+                    s.message(if count==0 {"누락된 권·화가 없습니다.".into()} else {crate::interface::translated!("누락된 권·화가 있는 시리즈 {}개를 찾았습니다.", count)},cx);
                 }
                 cx.notify();
             });

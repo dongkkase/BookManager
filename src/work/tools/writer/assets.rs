@@ -61,9 +61,9 @@ impl Desk {
             let count=book.project.assets.len().saturating_sub(s.project().assets.len());
             s.work.book=book;
             if count>0 {s.bump();}
-            let mut status=format!("자료 {}개 추가 · {}개 재사용",count,ids.len()-count);
+            let mut status=crate::interface::translated!("자료 {}개 추가 · {}개 재사용",count,ids.len()-count);
             if let Some(at)=at && let Err(e)=s.insert_assets(at,&ids) {status.push_str(&format!("  ·  {e}"));}
-            if let Some(first)=errors.first() {status.push_str(&format!("  ·  {}개 제외 ({first})",errors.len()));}
+            if let Some(first)=errors.first() {status.push_str(&crate::interface::translated!("  ·  {}개 제외 ({})",errors.len(),crate::interface::tr(first)));}
             t.changed();
             t.status=status;
             t.focus=false;
@@ -131,7 +131,7 @@ impl Desk {
         let size=files.iter().map(|f|f.size as u64).sum();
         let top=col().w_full().gap(px(7.)).child(row().w_full().child(label("자료",13.5,650.,c.ink)).child(grow())
             .child(button(toggle(false,"등록",c),"writer-import-assets",c,cx,Self::choose_writer_assets)))
-            .child(muted(format!("{}개   ·   {} / 128 MiB",files.len(),bytes(size)),c))
+            .child(muted(crate::interface::translated!("{}개   ·   {} / 128 MiB",files.len(),bytes(size)),c))
             .child(muted("이미지나 오디오를 본문에 끌어 놓으세요. 파일 한 개당 최대 20 MiB",c));
         let list=uniform_list("writer-assets",files.len(),cx.processor(|s,range:Range<usize>,_,cx|{
             let Some(session)=&s.studio().session else {return vec![];};

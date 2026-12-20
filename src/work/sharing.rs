@@ -229,7 +229,7 @@ impl Desk {
                 let _=s.update(cx,|s,cx|{
                     let m=&mut s.work.share;
                     m.busy=None;
-                    if result.is_ok() {m.note(format!("{} 서버를 중지했습니다.",kind.title()),false);}
+                    if result.is_ok() {m.note(crate::interface::translated!("{} 서버를 중지했습니다.",kind.title()),false);}
                     else {m.fail("서버 종료를 확인하지 못했습니다.");}
                     cx.notify();
                 });
@@ -269,7 +269,7 @@ impl Desk {
                         Ok(server)=>{
                             m.started[kind as usize]=Some(server);
                             m.error=None;
-                            m.note(format!("{} 서버를 시작했습니다.",kind.title()),false);
+                            m.note(crate::interface::translated!("{} 서버를 시작했습니다.",kind.title()),false);
                             s.watch_services(cx);
                         }
                         Err(e)=>m.fail(e.to_string()),
@@ -294,7 +294,7 @@ impl Desk {
                         let slot=&mut m.started[kind as usize];
                         if slot.as_ref().is_some_and(|v|!v.running()) {
                             *slot=None;
-                            m.fail(format!("{} 서버가 종료되었습니다.",kind.title()));
+                            m.fail(crate::interface::translated!("{} 서버가 종료되었습니다.",kind.title()));
                             changed=true;
                         }
                     }

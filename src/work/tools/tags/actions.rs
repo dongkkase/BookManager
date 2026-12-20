@@ -41,7 +41,7 @@ impl Desk {
             t.update_targets(paths,replace);
             t.search.update(cx,|v,cx|v.set("",w,cx));
             s.scan_cbz(w,cx);
-            if skipped!=0 {s.message(format!("지원하지 않는 경로 {}개를 제외했습니다.",number(skipped)),cx);}
+            if skipped!=0 {s.message(crate::interface::translated!("지원하지 않는 경로 {}개를 제외했습니다.",number(skipped)),cx);}
         });
     }
 
@@ -109,9 +109,9 @@ impl Desk {
         let q=&mut self.work.queues[2];
         let positions=q.files.iter().enumerate().map(|(i,v)|(snapshot::key(&v.path),i)).collect::<HashMap<_,_>>();
         for update in report.saved {
-            let mut note=if update.appended {"저장 완료".to_string()} else {"원본 상태 확인".to_string()};
+            let mut note=if update.appended {crate::interface::tr("저장 완료").to_string()} else {crate::interface::tr("원본 상태 확인").to_string()};
             if let Some(e)=&update.db_error {
-                note.push_str(&format!(" · 서재 갱신 실패  {e}"));
+                note.push_str(&crate::interface::translated!(" · 서재 갱신 실패  {}", crate::interface::tr(&e.to_string())));
                 summary.warnings+=1;
             }
             if let Some(&i)=positions.get(&snapshot::key(&update.path)) {

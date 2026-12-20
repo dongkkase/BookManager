@@ -198,7 +198,7 @@ impl Desk {
             if prev != dir.group {
                 prev = &dir.group;
                 list = list.child(row().flex_none().pl(px(14.)).h(px(22.)).child(line(
-                    dir.group.clone(),
+                    if self.lib.snapshot.is_none() && dir.group == "로컬 폴더" { interface::tr("로컬 폴더").to_owned() } else { dir.group.clone() },
                     11.,
                     700.,
                     c.muted,
@@ -583,6 +583,7 @@ impl Desk {
                                 4 => Drag::GuideThumb(grab),
                                 5 => Drag::ResultThumb(grab),
                                 6 => Drag::AppearanceThumb(grab),
+                                7 => Drag::WriterToolbarThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -640,7 +641,7 @@ impl Desk {
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
@@ -648,6 +649,7 @@ impl Desk {
                     Drag::GuideThumb(_)=>self.guide_scroll(),
                     Drag::ResultThumb(_)=>self.result_scroll(),
                     Drag::AppearanceThumb(_) => self.appearance.scroll.clone(),
+                    Drag::WriterToolbarThumb(_) => self.writer_toolbar_scroll(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);

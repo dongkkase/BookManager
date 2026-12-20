@@ -196,8 +196,8 @@ impl Desk {
         }
         if menu==Menu::ToolReceive {
             let next=if epub {self.work.tools.epub.offer.as_ref().map_or(0,Vec::len)} else if names {self.work.tools.optimizer.offer.as_ref().map_or(0,Vec::len)} else {self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len())};
-            return body.child(label(format!("대상 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
-                .child(line(format!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
+            return body.child(label(crate::interface::translated!("대상 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
+                .child(line(crate::interface::translated!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
                 .child(row().w_full().gap(px(8.)).mt(px(10.)).child(grow()).child(cancel)
                     .child(button(outline(c).child(label("전체 비우고 추가",12.5,600.,c.ink)),"tool-replace",c,cx,|s,w,cx|s.receive_choice(true,w,cx)))
                     .child(button(chip("Plus","추가",c),"tool-append",c,cx,|s,w,cx|s.receive_choice(false,w,cx))));

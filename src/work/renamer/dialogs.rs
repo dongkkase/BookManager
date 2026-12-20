@@ -42,7 +42,7 @@ impl Desk {
                 for (i,name) in options::FORMATS.into_iter().enumerate() {
                     let on=name==opts.format;
                     formats=formats.child(button(outline(c).when(on,|n|n.border_color(rgb(c.accent)).bg(rgb(c.tint)))
-                        .child(label(if i==0 {"기존 형식".into()} else {name.to_ascii_uppercase()},12.,650.,if on {c.accent} else {c.ink})),
+                        .child(label(if i==0 {crate::interface::tr("기존 형식").into()} else {name.to_ascii_uppercase()},12.,650.,if on {c.accent} else {c.ink})),
                         ("archive-format",i),c,cx,move|s,_,_|s.work.rename.opts.format=name.into()));
                 }
                 body=body.child(label("저장할 압축 형식",13.,670.,c.ink)).child(formats);
@@ -104,8 +104,8 @@ impl Desk {
                     selected.clone().find_map(|f|engine::names(f,opts).err().map(|v|format!("{} · {v}",filename(&f.path))))
                 } else {None};
                 let size=selected.map(|f|f.pages.size).sum::<u64>();
-                body=body.child(label(format!("압축 파일 {}개를 변경할까요?",number(q.checked)),15.,700.,c.ink))
-                    .child(line(format!("내부 이미지 {} · 삭제 예정 {}쪽",bytes(size),number(removed)),13.,590.,c.muted))
+                body=body.child(label(crate::interface::translated!("압축 파일 {}개를 변경할까요?",number(q.checked)),15.,700.,c.ink))
+                    .child(line(crate::interface::translated!("내부 이미지 {} · 삭제 예정 {}쪽",bytes(size),number(removed)),13.,590.,c.muted))
                     .child(line("완료하면 평탄화와 메타데이터 작업 목록이 비워집니다.",12.,540.,c.muted))
                     .child(button(flag("원본을 bak 폴더에 보관",opts.backup,c),"archive-confirm-bak",c,cx,
                         |s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))

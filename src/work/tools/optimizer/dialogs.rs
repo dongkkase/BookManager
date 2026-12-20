@@ -29,7 +29,7 @@ impl Desk {
                 let valid=names::valid(&item.name,name);
                 let hint=if valid {"확장자를 그대로 유지하고 같은 폴더에서 사용 가능한 이름인지 검사합니다."}
                     else {"사용할 수 없는 이름입니다. 확장자, 금지 문자와 길이를 확인하세요."};
-                body=body.child(line(format!("기존 이름   {}",item.name),13.,610.,c.ink))
+                body=body.child(line(crate::interface::translated!("기존 이름   {}",item.name),13.,610.,c.ink))
                     .child(outline(c).w_full().h(px(38.)).child(t.edit.clone()))
                     .child(label(hint,12.,530.,if valid {c.muted} else {c.gold}))
                     .child(row().gap(px(8.)).child(grow()).child(cancel)
@@ -37,8 +37,8 @@ impl Desk {
                             .opacity(if valid {1.} else {0.45})));
             }
             Menu::OptimizeConfirm(undo)=>{
-                let title=if undo {"가장 최근에 적용한 파일명을 되돌릴까요?".into()}
-                    else {format!("체크한 파일 {}개의 이름을 변경할까요?",number(t.checked))};
+                let title=if undo {crate::interface::tr("가장 최근에 적용한 파일명을 되돌릴까요?").into()}
+                    else {crate::interface::translated!("체크한 파일 {}개의 이름을 변경할까요?",number(t.checked))};
                 let note=if undo {"원래 이름이 이미 사용 중이거나 파일이 바뀌면 해당 항목은 건너뜁니다."}
                     else {"실제 파일명과 연결된 서재 경로가 함께 변경됩니다. 중단하기 전까지 완료한 변경은 유지됩니다."};
                 body=body.child(label(title,14.,660.,c.ink)).child(label(note,12.5,550.,c.muted));

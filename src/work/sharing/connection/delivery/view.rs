@@ -28,8 +28,8 @@ impl Desk {
         }
         let mut detail=format!("{origin}   ·   {name}");
         if !job.destination.is_empty(){detail.push_str(&format!("   /   {}",job.destination));}
-        let mut count=format!("{} / {}개   ·   {}",number(job.saved),number(job.total),bytes(job.size));
-        if job.failed>0 {count.push_str(&format!("   ·   실패 {}개",job.failed));}
+        let mut count=crate::interface::translated!("{} / {}개   ·   {}",number(job.saved),number(job.total),bytes(job.size));
+        if job.failed>0 {count.push_str(&crate::interface::translated!("   ·   실패 {}개",job.failed));}
         let fraction=job.saved.min(job.total) as f32/job.total.max(1) as f32;
         col().gap(px(7.)).w_full().flex_none().child(head)
             .child(row().w_full().gap(px(12.)).child(line(detail,12.,550.,c.muted).flex_1()).child(label(count,12.,590.,color)))
@@ -92,7 +92,7 @@ impl Desk {
         let node=row().w_full().gap(px(8.)).h(px(35.)).px(px(7.)).rounded(px(6.))
             .child(icon(if folder {"Folder"}else{"File"},15.,if folder {c.accent}else{c.muted}))
             .child(line(v.name.clone(),13.,560.,if folder {c.ink}else{c.muted}).flex_1());
-        if !folder{return node.child(label(v.size.map_or_else(||"파일".into(),bytes),11.,500.,c.muted));}
+        if !folder{return node.child(label(v.size.map_or_else(||crate::interface::tr("파일").into(),bytes),11.,500.,c.muted));}
         let node=node.child(icon("ChevronRight",14.,c.muted));
         if dest.request.is_some() || dest.failed{return node.opacity(0.6);}
         div().child(button(node,("dest-open",index),c,cx,move|s,_,_|s.browse_device("open",Some(index))))
@@ -145,7 +145,7 @@ impl Desk {
         let Some(v)=dialog.plan.as_ref().and_then(|p|p.items.get(index)) else{return div();};
         let checked=dialog.selected[index];
         let locked=v.skip.is_some() || v.parent.is_some_and(|p|!dialog.selected[p]);
-        let size=v.skip.map_or_else(||if v.folder {"폴더".into()}else{bytes(v.total())},str::to_string);
+        let size=v.skip.map_or_else(||if v.folder {crate::interface::tr("폴더").into()}else{bytes(v.total())},str::to_string);
         let path=if v.folder {format!("{}/",v.relative)}else{v.relative.clone()};
         let item=item.child(check(checked as usize,1,c)).child(line(path,12.5,550.,if checked {c.ink}else{c.muted}).flex_1())
             .child(label(size,11.,520.,if v.skip.is_some(){0xd67c31}else{c.muted}));
@@ -173,8 +173,8 @@ impl Desk {
         }
         area=area.child(stats);
         let extra=sum.metadata_bytes+sum.cover_bytes;
-        if extra>0{area=area.child(line(format!("메타데이터와 표지 {} 포함",bytes(extra)),12.,550.,c.muted));}
-        let toggle=if dialog.sources {"전송 목록".to_string()}else{format!("원본 {}개",number(dialog.paths.len()))};
+        if extra>0{area=area.child(line(crate::interface::translated!("메타데이터와 표지 {} 포함",bytes(extra)),12.,550.,c.muted));}
+        let toggle=if dialog.sources {crate::interface::tr("전송 목록").to_string()}else{crate::interface::translated!("원본 {}개",number(dialog.paths.len()))};
         let mut tools=row().gap(px(6.)).flex_none().child(button(outline(c).child(label(toggle,12.,580.,c.muted)),"send-roots",c,cx,|s,_,_|{
             if let Some(d)=&mut s.work.share.direct.shipment {
                 d.sources= !d.sources;
@@ -194,7 +194,7 @@ impl Desk {
         })).size_full().track_scroll(&dialog.list);
         area=area.child(tools).child(div().flex_1().min_h_0().child(list));
         let skipped=plan.items.iter().filter(|v|v.skip.is_some()).count();
-        if skipped!=0{area=area.child(line(format!("보낼 수 없는 항목 {}개 제외",number(skipped)),12.,590.,0xd67c31));}
+        if skipped!=0{area=area.child(line(crate::interface::translated!("보낼 수 없는 항목 {}개 제외",number(skipped)),12.,590.,0xd67c31));}
         area
     }
 
@@ -231,7 +231,7 @@ impl Desk {
                     }));
             }
             if let (Some(device),Some(dest))=(&dialog.device,dialog.destination.selection()){
-                main=main.child(line(format!("{}   ·   저장 위치   {}",device.name,dest["name"].as_str().unwrap_or("")),13.,630.,c.accent).flex_none());
+                main=main.child(line(crate::interface::translated!("{}   ·   저장 위치   {}",device.name,dest["name"].as_str().unwrap_or("")),13.,630.,c.accent).flex_none());
             }
             main=main.child(hint("PC의 원본은 그대로 유지됩니다. 받을 기기의 남은 저장 공간을 확인하세요.",c));
             if let Some(error)=&dialog.error{main=main.child(hint(error,c).text_color(rgb(0xd05045)));}

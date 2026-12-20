@@ -31,8 +31,8 @@ impl Desk {
         let after=excerpt(b..(b+88).min(text.len_chars()));
         let mut matched=excerpt(a..b.min(a+120));
         if b>a+120 {matched.push('…');}
-        if hit.is_some() && a==b {matched="빈 일치".into();}
-        body.child(label(format!("{}행  ·  {}",number(text.char_to_line(a)+1),if hit.is_some() {"현재 일치"} else {"커서 주변"}),12.,580.,c.muted))
+        if hit.is_some() && a==b {matched=crate::interface::tr("빈 일치").into();}
+        body.child(label(crate::interface::translated!("{}행  ·  {}",number(text.char_to_line(a)+1),if hit.is_some() {"현재 일치"} else {"커서 주변"}),12.,580.,c.muted))
             .child(line(before,12.5,500.,c.muted).w_full().text_right())
             .child(line(matched,14.,630.,c.good).w_full().bg(rgb(mix(c.good,c.card,0.9))).px(px(6.)).py(px(3.)))
             .child(line(after,12.5,500.,c.muted).w_full())

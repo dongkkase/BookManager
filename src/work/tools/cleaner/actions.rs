@@ -35,7 +35,7 @@ impl Desk {
 
     pub(super) fn store_txt_prefs(&mut self,cx:&mut Context<Self>) {
         if let Err(error)=self.txt_mut().prefs.persist(&profile::root()) {
-            self.message(format!("설정을 저장하지 못했습니다. {error}"),cx);
+            self.message(crate::interface::translated!("설정을 저장하지 못했습니다. {}", error),cx);
         }
     }
 
@@ -160,9 +160,9 @@ impl Desk {
             let Some(session)=&mut t.session else {return;};
             t.prefs.remember(&saved.source.path);
             t.status=match (saved.backup,saved.rotated) {
-                (Some(_),Some(_))=>"저장 완료 · 기존 백업을 날짜별로 보관했습니다.".into(),
-                (Some(path),None)=>format!("저장 완료 · 원본 백업 {}",filename(&path)),
-                _=>"저장 완료 · 원본 백업 안 함".into(),
+                (Some(_),Some(_))=>crate::interface::tr("저장 완료 · 기존 백업을 날짜별로 보관했습니다.").into(),
+                (Some(path),None)=>crate::interface::translated!("저장 완료 · 원본 백업 {}",filename(&path)),
+                _=>crate::interface::tr("저장 완료 · 원본 백업 안 함").into(),
             };
             session.file=saved.source;
             if doc.read(cx).revision()==revision {doc.update(cx,|m,_|m.mark_saved());}

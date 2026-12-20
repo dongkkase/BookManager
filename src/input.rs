@@ -544,7 +544,8 @@ impl Element for TextElement {
         let cursor=input.display_offset(input.cursor_offset());
         let style = window.text_style();
 
-        let (display_text, text_color) = if content.is_empty() {
+        let placeholder=content.is_empty();
+        let (display_text, text_color) = if placeholder {
             (crate::interface::tr(&input.placeholder).to_owned().into(), style.color.opacity(0.72))
         } else {
             (content, style.color)
@@ -586,12 +587,15 @@ impl Element for TextElement {
         };
 
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window
-            .text_system()
-            .shape_line(display_text, font_size, &runs, None);
+        let width = (bounds.size.width - px(2.)).max(px(1.));
+        let mut line = window.text_system().shape_line(display_text, font_size, &runs, None);
+        if placeholder && line.width > width && !runs.is_empty() {
+            let mut wrapper = cx.text_system().line_wrapper(style.font(),font_size);
+            let (text,runs) = wrapper.truncate_line(line.text.clone(),width,"…",&runs,gpui::TruncateFrom::End);
+            line = window.text_system().shape_line(text,font_size,&runs,None);
+        }
 
         let cursor_pos = line.x_for_index(cursor);
-        let width = (bounds.size.width - px(2.)).max(px(1.));
         let scroll_x = if input.focus_handle.is_focused(window) {
             input.scroll_x.min(cursor_pos).min((line.width - width).max(px(0.)))
                 .max(cursor_pos - width).max(px(0.))

@@ -47,7 +47,7 @@ impl Desk {
                     let title=r.node.attr("title");
                     let tile=row().h(px(28.)).w_full().flex_none().px(px(7.)).rounded(px(6.))
                         .when(m.source==Some(i),|d|d.bg(rgb(c.tint)))
-                        .child(line(format!("본문에서 이동  ·  {}번째  {title}",i+1),12.,610.,c.ink).w_full());
+                        .child(line(crate::interface::translated!("본문에서 이동  ·  {}번째  {}",i+1,title),12.,610.,c.ink).w_full());
                     list=list.child(button(tile,("writer-move-audio",i),c,cx,move|d,w,cx|d.pick_track(Some(i),"",w,cx)));
                 }
             }

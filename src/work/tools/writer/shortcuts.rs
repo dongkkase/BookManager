@@ -139,7 +139,7 @@ impl Desk {
         let mut form=col().w_full().flex_none().gap(px(10.)).pr(px(12.));
         let c=self.c;
         let modifier=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};
-        form=form.child(label(format!("{modifier} + 스크롤   편집 50~200% · 미리보기 5~200%"),12.5,610.,c.good))
+        form=form.child(label(crate::interface::translated!("{} + 스크롤   편집 50~200% · 미리보기 5~200%", modifier),12.5,610.,c.good))
             .child(muted("도구 모음에서 방향키로 이동 · Enter 또는 Space로 실행 · Esc로 본문 복귀",c));
         for &(command,label_text,flags,key) in map::LIST {
             let category=match command {

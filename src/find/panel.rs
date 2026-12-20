@@ -78,7 +78,7 @@ impl Desk {
                         panel.path = path.display().to_string();
                         panel.offline = offline;
                     }
-                    Err(e) => panel.error = Some(format!("색인 상태를 확인할 수 없습니다. {e}")),
+                    Err(e) => panel.error = Some(crate::interface::translated!("색인 상태를 확인할 수 없습니다. {}", crate::interface::tr(&e.to_string()))),
                 }
                 cx.notify();
             });
@@ -124,7 +124,7 @@ impl Desk {
                 s.find.index.progress = None;
                 let value = match result {
                     Ok(()) => format!("{} · {}",if progress.stop.load(Relaxed) { "중지됨" } else { "완료" }, progress.report(action)),
-                    Err(e) => format!("색인 작업 실패 · {e}"),
+                    Err(e) => crate::interface::translated!("색인 작업 실패 · {}", crate::interface::tr(&e.to_string())),
                 };
                 s.find.index.result = Some(value);
                 if s.browser.target != Target::Metadata && s.browser.full_search() {
@@ -149,7 +149,7 @@ impl Desk {
         let location = if self.lib.shared.is_some() { "기존 앱과 공유" } else { "Rust 전용" };
         let total = panel.by_kind.iter().sum::<usize>();
         body = body.child(row().w_full().gap(px(7.)).child(icon("Database",16.,c.accent))
-            .child(label(format!("검색 가능 {}건  /  대상 {}건",number(status.searchable),number(total)),14.,670.,c.ink))
+            .child(label(crate::interface::translated!("검색 가능 {}건  /  대상 {}건",number(status.searchable),number(total)),14.,670.,c.ink))
             .child(grow()).child(label(location,11.,600.,c.accent))
             .when(!panel.busy(), |n| n.child(button(square("RefreshCw",c),"index-refresh",c,cx,Self::check_index))));
         let mut formats = row().w_full().gap(px(9.));
@@ -160,18 +160,18 @@ impl Desk {
                 .child(label(format!("{} / {}",number(n),number(panel.by_kind[i])),15.,680.,c.ink)));
         }
         body = body.child(formats);
-        let stat = |name:&str, text:String| row().flex_1().gap(px(8.)).child(label(name.to_owned(),12.,530.,c.muted))
+        let stat = |name:&'static str, text:String| row().flex_1().gap(px(8.)).child(label(name,12.,530.,c.muted))
             .child(grow()).child(label(text,12.,640.,c.ink));
-        let value = |name:&str, keys:&[&str]| stat(name,number(status.count(keys)));
+        let value = |name:&'static str, keys:&[&str]| stat(name,number(status.count(keys)));
         for (a,b) in [
             (stat("색인 문서",number(status.total)),stat("저장 용량",bytes(status.bytes))),
             (stat("수록 단어", number(status.tokens as usize)), value("일부만 추출",&["truncated"])),
             (value("OCR 필요",&["ocr_required"]),value("암호화",&["encrypted"])),
             (value("빈 문서·지원 제외",&["empty","unsupported"]),value("추출 실패",&["failed","error"])),
-            (value("대기 중",&["pending","indexing","queued"]),stat("연결 해제",format!("{}곳",panel.offline))),
+            (value("대기 중",&["pending","indexing","queued"]),stat("연결 해제",crate::interface::translated!("{}곳",panel.offline))),
         ] { body = body.child(row().w_full().gap(px(30.)).child(a).child(b)); }
         body = body.child(hairline(c.line)).child(row().w_full().gap(px(6.))
-            .child(line(format!("저장 위치   {}",panel.path),11.5,540.,c.muted)).child(grow())
+            .child(line(crate::interface::translated!("저장 위치   {}",panel.path),11.5,540.,c.muted)).child(grow())
             .child(button(square("Copy",c),"copy-index-path",c,cx,|s,_,cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(s.find.index.path.clone()));
                 s.message("색인 경로를 복사했습니다.",cx);
@@ -184,12 +184,12 @@ impl Desk {
             let stopping = p.stop.load(Relaxed);
             let action = if stopping { "중지 대기 중" } else { "중지" };
             return body.child(percentage((n*100/total.max(1)).min(100) as u8, 528., 5., c.accent, (c.line<<8)|255))
-                .child(row().w_full().child(label(format!("{} / {}건",number(n),number(total)),13.,640.,c.ink))
+                .child(row().w_full().child(label(crate::interface::translated!("{} / {}건",number(n),number(total)),13.,640.,c.ink))
                     .child(grow()).child(button(chip("Square",action,c),"stop-index",c,cx,|s,_,_|s.find.index.cancel())));
         }
         if let Some(choice) = panel.confirmation {
             let (info,yes) = match choice {
-                Action::Clear => (format!("현재 등록한 서재의 내용 색인 {}건을 삭제합니다. 책과 독서 기록은 그대로 남습니다.",number(status.total)),"색인 삭제"),
+                Action::Clear => (crate::interface::translated!("현재 등록한 서재의 내용 색인 {}건을 삭제합니다. 책과 독서 기록은 그대로 남습니다.",number(status.total)),"색인 삭제"),
                 _ => ("연결된 서재의 모든 대상 파일을 다시 읽습니다. 완료 후 목록에서 빠진 문서의 색인을 정리합니다.".into(),"다시 만들기"),
             };
             return body.child(paragraph(info)).child(row().w_full().gap(px(8.)).child(grow())

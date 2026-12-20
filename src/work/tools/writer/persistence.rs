@@ -69,7 +69,7 @@ impl Desk {
                             if session.work.pending() && t.due.is_none() {t.due=Some(Instant::now());}
                         }
                         Err(e)=>{
-                            t.error=format!("자동 복구 기록 실패 · {e}");
+                            t.error=crate::interface::translated!("자동 복구 기록 실패 · {}", crate::interface::tr(&e.to_string()));
                             t.leaving=false;
                             t.due=None;
                             s.message("복구 기록을 남기지 못했습니다. 작업을 유지합니다. 프로젝트를 다른 이름으로 저장해 주세요.",cx);

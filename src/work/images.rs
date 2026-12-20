@@ -175,7 +175,7 @@ impl Desk {
             }).await;
             let _=view.update(cx,|s,cx|match result {
                 Ok(())=>s.message("표지 이미지를 저장했습니다.",cx),
-                Err(e)=>s.message(format!("표지 내보내기 실패 · {e}"),cx),
+                Err(e)=>s.message(crate::interface::translated!("표지 내보내기 실패 · {}", crate::interface::tr(&e.to_string())),cx),
             });
         }).detach();
     }
@@ -188,7 +188,7 @@ impl Desk {
         let c=self.c;
         let mut body=col().w_full().gap(px(9.)).p(px(9.));
         let cell=((self.height-286.)/3.).clamp(94.,154.);
-        let mut title=row().gap(px(6.)).child(label(format!("내부 이미지 {}개",number(grid.total)),13.,650.,c.ink)).child(grow());
+        let mut title=row().gap(px(6.)).child(label(crate::interface::translated!("내부 이미지 {}개",number(grid.total)),13.,650.,c.ink)).child(grow());
         for i in 0..2usize {
             if i==1 {title=title.child(label(format!("{} / {}",grid.page+1,grid.pages()),12.5,590.,c.muted));}
             let button_node=square(if i==0 {"ChevronLeft"} else {"ChevronRight"},c);

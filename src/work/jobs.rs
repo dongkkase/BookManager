@@ -176,8 +176,9 @@ impl Desk {
         let panel=cx.new(|cx|view::Panel::new(title,signal.clone(),w,cx));
         self.work.job=Some(Job {panel,accepts_more:false,signal:signal.clone(),previous,tab:self.work.tab});
         let marker=signal.cancelled.clone();
+        let language=crate::interface::current();
         let worker=cx.background_spawn(async move {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||operation(signal)))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(||crate::interface::with_language(language,||operation(signal))))
                 .unwrap_or_else(|_|{
                     crate::telemetry::fault(crate::telemetry::Area::Main,crate::telemetry::Fault::Worker,None);
                     Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요."))

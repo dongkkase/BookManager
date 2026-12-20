@@ -6,10 +6,10 @@ fn field(input:&Entity<TextInput>,c:Colors)->Div {
         .border_1().border_color(rgb(c.edge)).bg(rgb(c.card)).child(input.clone())
 }
 
-fn flag(name:&str,on:bool,c:Colors)->Div {
+fn flag(name:&'static str,on:bool,c:Colors)->Div {
     outline(c).when(on,|n|n.bg(rgb(c.tint)).border_color(rgb(c.accent)))
         .child(icon(if on {"Check"} else {"Square"},13.,if on {c.accent} else {c.muted}))
-        .child(label(name.to_owned(),12.,610.,if on {c.accent} else {c.ink}))
+        .child(label(name,12.,610.,if on {c.accent} else {c.ink}))
 }
 
 impl Desk {
@@ -79,7 +79,7 @@ impl Desk {
             .child(button(flag("숫자 채우기",mode.pad,c),"name-pad",c,cx,|s,_,cx|{
                 s.files.mode.pad = !s.files.mode.pad;s.preview_names(cx);
             }))
-            .child(button(outline(c).child(label(format!("{}자리",mode.digits),12.,600.,c.ink)),
+            .child(button(outline(c).child(label(crate::interface::translated!("{}자리",mode.digits),12.,600.,c.ink)),
                 "name-digits",c,cx,|s,_,cx|{
                     s.files.mode.digits=s.files.mode.digits%4+1;s.files.mode.pad=true;s.preview_names(cx);
                 }))
@@ -90,7 +90,7 @@ impl Desk {
         if mode.sequence {
             seq=seq.child(label("시작",12.,550.,c.muted).ml(px(5.)))
                 .child(row().w(px(76.)).child(field(&self.files.inputs[2],c)))
-                .child(button(outline(c).child(label(format!("{}자리",mode.width),12.,600.,c.ink)),
+                .child(button(outline(c).child(label(crate::interface::translated!("{}자리",mode.width),12.,600.,c.ink)),
                     "name-width",c,cx,|s,_,cx|{
                         s.files.mode.width=s.files.mode.width%4+1;s.preview_names(cx);
                     }))
@@ -173,11 +173,11 @@ impl Desk {
         let summary=if d.pending {"미리보기를 갱신하고 있습니다…".into()}
             else if let Some(error)=&d.error {error.clone()}
             else if !d.multi() && !undo && problem>0 {
-                format!("{} · 경로와 파일명을 확인하세요.",d.preview.rows[0].state.text())
-            } else if !d.drafts.is_empty() {format!("출력 예정 이름만 변경  ·  변경 {}개  ·  제외 {}개",number(count),number(problem))}
+                crate::interface::translated!("{} · 경로와 파일명을 확인하세요.",d.preview.rows[0].state.text())
+            } else if !d.drafts.is_empty() {crate::interface::translated!("출력 예정 이름만 변경  ·  변경 {}개  ·  제외 {}개",number(count),number(problem))}
             else if self.lib.shared.is_none() {"읽기 전용 서재에서는 미리보기만 할 수 있습니다.".into()}
             else if d.multi() {
-                format!("총 {}개  ·  변경 {}개  ·  변경 없음 {}개  ·  제외 {}개",number(d.sources.len()),number(count),
+                crate::interface::translated!("총 {}개  ·  변경 {}개  ·  변경 없음 {}개  ·  제외 {}개",number(d.sources.len()),number(count),
                     number(d.sources.len().saturating_sub(count+problem)),number(problem))
             } else if count==0 {"변경된 이름이 없습니다.".into()}
             else {"실제 파일과 공유 서재의 경로가 함께 바뀝니다.".into()};
@@ -187,7 +187,7 @@ impl Desk {
                 s.menu=Menu::None;s.focus.focus(w,cx);
             }));
         let apply=chip(if undo {"RotateCcw"} else {"Check"},
-            &if undo {format!("{}개 되돌리기",number(count))} else if d.multi() {format!("{}개 변경",number(count))}
+            &if undo {crate::interface::translated!("{}개 되돌리기",number(count))} else if d.multi() {crate::interface::translated!("{}개 변경",number(count))}
             else {"변경".into()},c);
         if !d.pending && count>0 && (self.lib.shared.is_some() || !d.drafts.is_empty()) {
             actions=actions.child(button(apply,"name-apply",c,cx,Self::change_names));

@@ -20,8 +20,8 @@ const ROW:f32=66.;
 
 fn normalized(text:&str)->String {text.trim().nfkc().collect::<String>().to_lowercase()}
 fn percent(size:u64,saved:u64)->String {format!("{:.1}%",100.*saved as f64/size.max(1) as f64)}
-fn text(value:impl Into<String>,c:Colors)->Div {
-    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.into())
+fn text(value:impl crate::interface::Caption,c:Colors)->Div {
+    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.caption())
 }
 
 struct Tip(String,Colors);
@@ -33,7 +33,7 @@ impl Render for Tip {
 
 fn toggle(on:bool,title:&str,c:Colors)->Div {
     outline(c).px(px(7.)).h(px(28.)).when(on,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-        .child(label(title.to_string(),12.,590.,if on {c.accent} else {c.ink}))
+        .child(label(crate::interface::tr(title).to_string(),12.,590.,if on {c.accent} else {c.ink}))
 }
 
 struct Book {

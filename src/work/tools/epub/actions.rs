@@ -90,13 +90,13 @@ impl Editor {
                     if diff==0 {
                         log.unchanged=true;
                         skipped+=1;
-                        log.summary=format!("원본 유지  ·  {}  ·  줄어든 용량 없음",bytes(out.size));
+                        log.summary=crate::interface::translated!("원본 유지  ·  {}  ·  줄어든 용량 없음",bytes(out.size));
                     } else {
                         saved+=1;
-                        log.summary=format!("{} → {}  ·  {} 절감 ({})",bytes(bytes_before),bytes(out.size),bytes(diff),percent(bytes_before,diff));
-                        log.detail.push(format!("다시 저장 {}개  ·  삭제 {}개",number(out.changed),number(out.removed.len())));
-                        log.detail.push(out.backup.map_or_else(||"원본 백업 없음".into(),|v|format!("백업  {}",v.display())));
-                        log.detail.extend(out.removed.into_iter().map(|name|format!("삭제  {name}")));
+                        log.summary=crate::interface::translated!("{} → {}  ·  {} 절감 ({})",bytes(bytes_before),bytes(out.size),bytes(diff),percent(bytes_before,diff));
+                        log.detail.push(crate::interface::translated!("다시 저장 {}개  ·  삭제 {}개",number(out.changed),number(out.removed.len())));
+                        log.detail.push(out.backup.map_or_else(||crate::interface::tr("원본 백업 없음").into(),|v|crate::interface::translated!("백업  {}",v.display())));
+                        log.detail.extend(out.removed.into_iter().map(|name|crate::interface::translated!("삭제  {}", name)));
                         if let Some(next)=out.updated {b.load(Ok(next));}
                         else {b.invalidate("저장 완료 · 다음 실행 전 다시 검사하세요.".into());}
                     }
@@ -106,8 +106,8 @@ impl Editor {
             }
             self.logs.push(log);
         }
-        self.message=format!("{}저장 {saved}권  ·  유지 {skipped}권  ·  실패 {failed}권  ·  {} 절감 ({})",
-            if stopped {"중단됨  ·  "}else{""},bytes(reduction),percent(total,reduction));
+        self.message=crate::interface::translated!("{}저장 {}권  ·  유지 {}권  ·  실패 {}권  ·  {} 절감 ({})",
+            if stopped {format!("{}  ",crate::interface::tr("중단됨  ·"))}else{String::new()},saved,skipped,failed,bytes(reduction),percent(total,reduction));
         saved>0
     }
 }

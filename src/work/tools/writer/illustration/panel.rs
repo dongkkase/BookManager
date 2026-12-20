@@ -29,7 +29,7 @@ impl Desk {
             .child(button(row().gap(px(6.)).w_full().h(px(26.)).child(check(usize::from(decorative),1,c))
                 .child(label("장식용 그림",12.5,570.,c.ink)),"image-decor",c,cx,move|s,w,cx|s.image_setting(Change::Decorative(!decorative),w,cx)));
         if !decorative {out=out.child(label("대체 텍스트",12.,610.,c.muted)).child(outline(c).w_full().child(f.fields[1].clone()));}
-        if !f.error.is_empty() {out=out.child(muted(&f.error,c));}
+        if !f.error.is_empty() {out=out.child(muted(crate::interface::tr(&f.error).to_owned(),c));}
         out.child(hairline(c.line))
     }
 

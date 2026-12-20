@@ -74,7 +74,7 @@ impl Desk {
         let c=self.c;
         let multi=lookup::multi(k);
         let pair=lookup::pairs(file,k);
-        let name=if pair {"장르 / 태그"} else {file.media().label(k)};
+        let name=crate::interface::tr(if pair {"장르 / 태그"} else {file.media().label(k)});
         let dirty=get(&file.fields,k)!=get(&file.meta.as_ref().unwrap().saved,k);
         let auto=matches!(k,"title"|"volume"|"number"|"page_count");
         let label_box=row().w(px(label_width(self.width))).flex_none().gap(px(3.)).justify_end()
@@ -97,7 +97,7 @@ impl Desk {
         if multi {
             field=col().w_full().gap(px(5.)).flex_none().child(field)
                 .child(row().w_full().justify_end().child(button(outline(c).h(px(25.)).child(icon("Files",12.,c.muted))
-                    .child(label(format!("{name}만 시리즈에 적용"),11.5,600.,c.muted)),("meta-all",i),c,cx,
+                    .child(label(crate::interface::translated!("{}만 시리즈에 적용", name),11.5,600.,c.muted)),("meta-all",i),c,cx,
                     move |s,w,cx|s.metadata_action(Action::Field(k),w,cx))));
         }
         field

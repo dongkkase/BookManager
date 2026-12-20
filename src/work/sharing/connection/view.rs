@@ -52,9 +52,9 @@ impl Desk {
         let locked=active || d.busy || d.base.is_none() || d.choices.is_empty();
         let ip=d.fields[0].read(cx).content.to_string();
         let edit=|i:usize|muted_box(c).child(div().min_w_0().flex_1().child(d.fields[i].clone()));
-        let selected=if active {ip.clone()}else if d.choices.is_empty() {"사용 가능한 네트워크 없음".into()}
-            else if d.manual {"IP 직접 입력".into()}
-            else {d.address(cx).map_or_else(||"네트워크 선택".into(),|n|format!("{}   ·   {}",n.ip,n.name))};
+        let selected=if active {ip.clone()}else if d.choices.is_empty() {crate::interface::tr("사용 가능한 네트워크 없음").into()}
+            else if d.manual {crate::interface::tr("IP 직접 입력").into()}
+            else {d.address(cx).map_or_else(||crate::interface::tr("네트워크 선택").into(),|n|format!("{}   ·   {}",n.ip,n.name))};
         let control=muted_box(c).w_full().child(line(selected,13.,560.,if locked {c.muted}else{c.ink}).flex_1())
             .child(icon(if d.list {"ChevronUp"}else{"ChevronDown"},14.,c.muted));
         let mut ips=col().flex_1().min_w_0().gap(px(7.)).child(label("IP 주소",12.,640.,c.muted));
@@ -98,8 +98,8 @@ impl Desk {
             .child(label("IP와 포트로 기기 등록",13.,630.,c.ink)).child(icon(if d.help {"ChevronUp"}else{"ChevronDown"},14.,c.muted)),
             "direct-tip",c,cx,|s,_,_|{let d=&mut s.work.share.direct;d.help= !d.help;}));
         if d.help {
-            let body=if active {format!("리디브에 IP {ip}와 포트 {}를 입력하세요. 두 화면의 확인 코드가 같을 때 PC에서 승인하세요.",d.fields[1].read(cx).content)}
-                else{"연동을 켠 다음 리디브에 이 PC의 IP와 포트를 입력하세요. 등록 요청이 오면 확인 코드가 표시됩니다.".into()};
+            let body=if active {crate::interface::translated!("리디브에 IP {}와 포트 {}를 입력하세요. 두 화면의 확인 코드가 같을 때 PC에서 승인하세요.", ip,d.fields[1].read(cx).content)}
+                else{crate::interface::tr("연동을 켠 다음 리디브에 이 PC의 IP와 포트를 입력하세요. 등록 요청이 오면 확인 코드가 표시됩니다.").into()};
             panel=panel.child(hint(&body,c));
         }
         panel
@@ -110,7 +110,7 @@ impl Desk {
         let d=&self.work.share.direct;
         let mut group=card(c).p(px(18.)).gap(px(12.)).flex_none()
             .child(row().w_full().gap(px(8.)).child(icon("Smartphone",17.,c.accent)).child(label("등록된 기기",15.,680.,c.ink))
-                .child(label(format!("{}대",d.devices.len()),12.,580.,c.muted))).child(hairline(c.line));
+                .child(label(crate::interface::translated!("{}대",d.devices.len()),12.,580.,c.muted))).child(hairline(c.line));
         if d.devices.is_empty() && d.base.is_some() {
             group=group.child(hint("아직 등록된 기기가 없습니다. QR로 연결할 기기를 등록해 주세요.",c));
         }
@@ -122,7 +122,7 @@ impl Desk {
             let tablet=["ipad","tablet","태블릿"].iter().any(|key|name.contains(key));
             group=group.child(row().w_full().gap(px(10.)).child(icon(if tablet {"Tablet"}else{"Smartphone"},18.,c.muted))
                 .child(col().flex_1().min_w_0().gap(px(4.)).child(line(entry.name.clone(),13.,650.,c.ink))
-                    .child(line(format!("마지막 연결 {date}"),11.5,530.,c.muted)))
+                    .child(line(crate::interface::translated!("마지막 연결 {}", date),11.5,530.,c.muted)))
                 .child(button(outline(c).child(label("등록 해제",12.,610.,0xd05045)),("unpair",i),c,cx,move|s,_,_|{
                     let d=&mut s.work.share.direct;
                     if !d.busy {d.confirm=Some(device.clone());}
@@ -176,7 +176,7 @@ impl Desk {
         let dialog=card(c).w(px(470.)).max_w_full().p(px(24.)).gap(px(16.)).shadow(shadow(0x00000024,9.,32.))
             .child(row().gap(px(7.)).child(icon("ShieldCheck",18.,c.accent)).child(label("리디브 기기 등록",14.,660.,c.accent)))
             .child(label("리디브 화면과 확인 코드가 같습니까?",18.,700.,c.ink).whitespace_normal())
-            .child(line(format!("요청 기기   {}",p.name),14.,560.,c.ink))
+            .child(line(crate::interface::translated!("요청 기기   {}",p.name),14.,560.,c.ink))
             .child(center().h(px(62.)).rounded(px(8.)).bg(rgb(c.tint)).child(label(p.code.clone(),23.,710.,c.accent)))
             .child(hint("리디브에 표시된 코드 16자리가 모두 같은 경우에만 승인하세요. 요청하지 않았거나 코드가 다르면 거절하세요.",c))
             .child(row().justify_end().gap(px(9.))

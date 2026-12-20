@@ -235,8 +235,8 @@ impl Desk {
     fn writer_store(&self)->Store {Store::new(self.lib.local && !self.automated)}
 }
 
-fn muted(value:impl Into<String>,c:Colors)->Div {
-    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.into())
+fn muted(value:impl crate::interface::Caption,c:Colors)->Div {
+    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.caption())
 }
 
 fn toggle(on:bool,title:impl crate::interface::Caption,c:Colors)->Div {

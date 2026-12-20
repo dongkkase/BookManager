@@ -116,8 +116,8 @@ impl Desk {
             let _ = desk.update(cx, |s,cx| {
                 s.table.exporting = false;
                 match run {
-                    Err(e) => s.message(format!("CSV 저장 실패 · {e}"),cx),
-                    Ok(true) => s.message(format!("목록 {}건을 CSV로 저장했습니다.", number(count)),cx),
+                    Err(e) => s.message(crate::interface::translated!("CSV 저장 실패 · {}", crate::interface::tr(&e.to_string())),cx),
+                    Ok(true) => s.message(crate::interface::translated!("목록 {}건을 CSV로 저장했습니다.", number(count)),cx),
                     Ok(false) => {}
                 }
                 cx.notify();

@@ -14,7 +14,7 @@ impl Desk {
         let c=self.c;
         let t=&self.work.tools.epub;
         let mut title=row().w_full().gap(px(8.)).flex_none().h(px(26.)).child(line(item.name.clone(),14.,660.,c.ink).flex_1())
-            .child(label(format!("EPUB {}{}",book.version,if book.fixed {" · 고정"}else{""}),11.5,550.,c.muted));
+            .child(label(format!("EPUB {}{}",book.version,if book.fixed {format!(" {}",crate::interface::tr("· 고정"))}else{String::new()}),11.5,550.,c.muted));
         if item.review() {
             title=title.child(button(toggle(false,"확인 필요",c).child(icon("CircleHelp",13.,c.gold)),
                 "compact-warnings",c,cx,|s,w,cx|s.pop(Menu::EpubReview,w,cx)));
@@ -22,7 +22,7 @@ impl Desk {
         title=title.child(button(square("RefreshCw",c),"compact-again",c,cx,Self::inspect_epub));
         let e=item.estimate;
         let size=item.size();
-        let hint=format!("원본 {}    →    예상 {} ~ {}    ·    최대 {} 절감",
+        let hint=crate::interface::translated!("원본 {}    →    예상 {} ~ {}    ·    최대 {} 절감",
             bytes(size),bytes(size-e.maximum),bytes(size),percent(size,e.maximum));
         let mut summary=card(c).w_full().px(px(14.)).py(px(10.)).gap(px(6.)).child(title)
             .child(line(hint,12.5,610.,c.good).w_full());
@@ -112,8 +112,8 @@ impl Desk {
         if !t.logs.is_empty() {foot=foot.child(button(toggle(false,"최근 결과",c),"compact-report",c,cx,|s,w,cx|s.pop(Menu::EpubLog,w,cx)));}
         let (size,maximum,ready)=t.estimates;
         let eligible=ready>0 && t.valid(cx);
-        let note=if !t.valid(cx) {"품질·크기 입력을 확인하세요.".into()}
-            else {format!("체크 {}권  ·  실행 {}권  ·  {}  ·  최대 {} 절감",number(t.checked),number(ready),bytes(size),bytes(maximum))};
+        let note=if !t.valid(cx) {crate::interface::tr("품질·크기 입력을 확인하세요.").into()}
+            else {crate::interface::translated!("체크 {}권  ·  실행 {}권  ·  {}  ·  최대 {} 절감",number(t.checked),number(ready),bytes(size),bytes(maximum))};
         foot=foot.child(grow()).child(line(note,12.,570.,c.muted))
             .child(button(chip("Check","최적화 실행",c),"compact-save",c,cx,Self::save_epubs).opacity(if eligible {1.} else {0.48}));
         full.child(bar).child(body).child(foot)

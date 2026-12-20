@@ -379,7 +379,7 @@ impl Desk {
         let adding = !self.lib.favorites.contains(&id);
         if let Some(link) = &self.lib.shared
             && let Err(error) = link.favorite(&self.lib.folders[id].path, adding) {
-            self.message(format!("즐겨찾기 저장 실패 · {error}"), cx);
+            self.message(crate::interface::translated!("즐겨찾기 저장 실패 · {}", error), cx);
             return;
         }
         if adding {
@@ -408,7 +408,7 @@ impl Desk {
         let paths: Vec<_> = ids.iter().map(|&id| self.lib.folders[id].path.as_path()).collect();
         if let Some(link) = &self.lib.shared {
             if let Err(error) = link.favorites(&paths,false) {
-                self.message(format!("즐겨찾기 저장 실패 · {error}"),cx);
+                self.message(crate::interface::translated!("즐겨찾기 저장 실패 · {}", error),cx);
                 return;
             }
         } else if self.lib.local {
@@ -418,7 +418,7 @@ impl Desk {
         self.lib.favorites.retain(|id| !ids.contains(id));
         self.lib.favorite_names.retain(|id,_| !ids.contains(id));
         self.browser.rebuild(&self.lib);
-        self.message(format!("즐겨찾기에서 폴더 {}개를 제외했습니다.",ids.len()),cx);
+        self.message(crate::interface::translated!("즐겨찾기에서 폴더 {}개를 제외했습니다.",ids.len()),cx);
     }
 
     fn capture_settings(&mut self) {

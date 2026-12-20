@@ -420,7 +420,7 @@ impl Desk {
                     if let Err(error)=task.await {
                         let _=s.update(cx,|s,cx|{
                             if s.prefs.opened && s.prefs.revision==revision {
-                                s.prefs.error=Some(format!("폴더를 열 수 없습니다. {error}"));
+                                s.prefs.error=Some(crate::interface::translated!("폴더를 열 수 없습니다. {}", error));
                                 cx.notify();
                             }
                         });

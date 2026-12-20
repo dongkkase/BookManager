@@ -35,7 +35,7 @@ impl Desk {
             }));
         }
         let message=r.validate().err().map(|e|e.to_string()).unwrap_or_else(||
-            "파일명만 검사합니다. 폴더명과 확장자는 유지합니다. 조합이 모호한 이름은 직접 확인하세요.".into());
+            crate::interface::tr("파일명만 검사합니다. 폴더명과 확장자는 유지합니다. 조합이 모호한 이름은 직접 확인하세요.").into());
         opts=opts.child(div().text_size(px(12.)).line_height(px(19.)).text_color(rgb(if r.validate().is_ok(){c.muted}else{c.gold}))
             .bg(rgb(c.soft)).rounded(px(8.)).p(px(11.)).child(message));
         card(c).w(px(self.tool_width())).h_full().overflow_hidden().child(div().id("name-options-pane").size_full().overflow_y_scroll().child(opts))
@@ -65,7 +65,7 @@ impl Desk {
                 node=node.bg(rgb(c.panel)).child(icon(if folded {"ChevronRight"} else {"ChevronDown"},14.,c.muted))
                     .child(icon("Folder",16.,c.accent))
                     .child(crate::style::line(filename(&group.folder),13.,640.,c.ink))
-                    .child(label(format!("{}개",number(group.files.len())),11.,600.,c.muted))
+                    .child(label(crate::interface::translated!("{}개",number(group.files.len())),11.,600.,c.muted))
                     .child(crate::style::line(group.folder.to_string_lossy().into_owned(),11.5,530.,c.muted).flex_1()).child(remove);
                 div().child(button(node,("opt-folder",i),c,cx,move |s,_,_|{
                     let t=&mut s.work.tools.optimizer;
@@ -102,10 +102,10 @@ impl Desk {
         let mut bar=row().w_full().gap(px(8.)).h(px(51.)).flex_none().px(px(12.)).border_b_1().border_color(rgb(c.line))
             .child(label("파일명 변경 제안",14.,670.,c.ink));
         if !t.paths.is_empty() {
-            let title=if t.paths.len()==1 {t.paths[0].to_string_lossy().into_owned()} else {format!("경로 {}개",number(t.paths.len()))};
+            let title=if t.paths.len()==1 {t.paths[0].to_string_lossy().into_owned()} else {crate::interface::translated!("경로 {}개",number(t.paths.len()))};
             bar=bar.child(line(title,11.5,550.,c.muted).flex_1());
             if !t.list.errors.is_empty() {
-                bar=bar.child(button(label(format!("오류 {}개",t.list.errors.len()),12.,590.,c.gold).p(px(6.)),"name-errors",c,cx,
+                bar=bar.child(button(label(crate::interface::translated!("오류 {}개",t.list.errors.len()),12.,590.,c.gold).p(px(6.)),"name-errors",c,cx,
                     |s,w,cx|s.pop(Menu::OptimizeLog(true),w,cx)));
             }
             bar=bar.child(button(chip("RefreshCw","다시 검사",c),"name-rescan",c,cx,|s,w,cx|s.start_name_scan(vec![],false,w,cx)));
@@ -131,7 +131,7 @@ impl Desk {
             range.filter_map(|i|t.lines.get(PAGE*t.page+i).map(|&entry|s.optimizer_line(entry,cx))).collect::<Vec<_>>()
         })).track_scroll(&t.scroll).size_full();
         let mut foot=row().w_full().flex_none().h(px(40.)).gap(px(7.)).px(px(11.)).border_t_1().border_color(rgb(c.line))
-            .child(label(format!("{}개 폴더   ·   변경 가능 {}개",number(t.groups.len()),number(t.ready)),11.5,550.,c.muted)).child(grow());
+            .child(label(crate::interface::translated!("{}개 폴더   ·   변경 가능 {}개",number(t.groups.len()),number(t.ready)),11.5,550.,c.muted)).child(grow());
         if t.pages()>1 {
             let n=t.page;
             foot=foot.child(button(square("ChevronLeft",c),"opt-prev",c,cx,move |s,_,_|s.work.tools.optimizer.show(n.saturating_sub(1))))
@@ -165,8 +165,8 @@ impl Desk {
         if t.report.is_some() {
             foot=foot.child(button(chip("History","최근 결과",c),"opt-report",c,cx,|s,w,cx|s.pop(Menu::OptimizeLog(false),w,cx)));
         }
-        let hint=if t.modified() {"설정 또는 경로가 변경되었습니다. 다시 검사하세요.".into()}
-            else {format!("검사 {}개    ·    제안 {}개    ·    체크 {}개",number(t.list.scanned),number(t.list.rows.len()),number(t.checked))};
+        let hint=if t.modified() {crate::interface::tr("설정 또는 경로가 변경되었습니다. 다시 검사하세요.").into()}
+            else {crate::interface::translated!("검사 {}개    ·    제안 {}개    ·    체크 {}개",number(t.list.scanned),number(t.list.rows.len()),number(t.checked))};
         foot=foot.child(grow()).child(line(hint,12.,580.,c.muted))
             .child(button(chip("Check","파일명 변경",c),"opt-save",c,cx,|s,w,cx|s.confirm_optimize(false,w,cx))
                 .opacity(if enabled {1.} else {0.45}));

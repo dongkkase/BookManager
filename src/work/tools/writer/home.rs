@@ -30,7 +30,7 @@ impl Desk {
         let text=col().gap(px(10.)).flex_1()
             .child(label("최근 원고",12.,650.,0xc5dbf6))
             .child(line(record.title.clone(),25.,720.,0xfcfbf5).w_full())
-            .child(line(format!("{}   ·   {}장   ·   {}",if record.author.is_empty() {"저자 미지정"} else {&record.author},
+            .child(line(crate::interface::translated!("{}   ·   {}장   ·   {}",if record.author.is_empty() {crate::interface::tr("저자 미지정")} else {&record.author},
                 record.count,when(&record.updated_at)),13.,520.,0xc7d9eb).w_full())
             .child(row().mt(px(9.)).child(click(center().rounded(px(8.)).px(px(17.)).h(px(36.)).gap(px(8.)).bg(rgb(0xfcfbf5))
                 .child(icon("BookOpen",16.,0x122d51)).child(label("이어서 편집",13.5,660.,0x122d51)),"writer-continue",cx,
@@ -85,12 +85,12 @@ impl Desk {
             .child(row().w_full().gap(px(8.)).child(label("작업 이어하기",16.,680.,c.ink))
                 .child(label(number(t.records.len()),13.,630.,c.accent)).child(grow())
                 .child(button(square("RefreshCw",c),"writer-update",c,cx,Self::refresh_manuscripts)));
-        if t.missing>0 {recent=recent.child(muted(format!("읽을 수 없는 복구 기록 {}개를 제외했습니다.",t.missing),c));}
+        if t.missing>0 {recent=recent.child(muted(crate::interface::translated!("읽을 수 없는 복구 기록 {}개를 제외했습니다.",t.missing),c));}
         if t.records.is_empty() {recent=recent.child(center().h(px(66.)).child(muted("이어서 편집할 작업이 없습니다.",c)));}
         for (i,record) in t.records.iter().enumerate() {
             let status=if record.origin==Origin::Legacy {"기존 작업"} else if record.saved_path.is_some() {"프로젝트"} else {"자동 복구"};
-            let info=format!("{}   ·   {}장   ·   {}   ·   {status}",if record.author.is_empty() {"저자 미지정"} else {&record.author},
-                number(record.count),when(&record.updated_at));
+            let info=crate::interface::translated!("{}   ·   {}장   ·   {}   ·   {}",if record.author.is_empty() {crate::interface::tr("저자 미지정")} else {&record.author},
+                number(record.count),when(&record.updated_at),crate::interface::tr(status));
             let entry=row().flex_1().h(px(57.)).rounded(px(8.)).px(px(10.)).gap(px(11.))
                 .track_focus(&t.recent_focus[i]).child(icon("BookOpen",17.,c.accent))
                 .child(col().flex_1().gap(px(4.)).child(line(record.title.clone(),13.5,630.,c.ink).w_full())

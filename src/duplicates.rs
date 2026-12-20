@@ -131,15 +131,15 @@ impl Desk {
         let Some(d) = &self.duplicates else { return body };
         let count = number(d.targets.len());
         if let Some(progress) = &d.progress {
-            return body.child(label(format!("{count}권과 파일명을 비교하고 있습니다."), 14., 650., c.ink))
-                .child(line(format!("확인한 파일 {}개", number(progress.checked.load(Relaxed))), 13., 550., c.muted))
+            return body.child(label(crate::interface::translated!("{}권과 파일명을 비교하고 있습니다.", count), 14., 650., c.ink))
+                .child(line(crate::interface::translated!("확인한 파일 {}개", number(progress.checked.load(Relaxed))), 13., 550., c.muted))
                 .child(button(chip("X", "검사 취소", c), "cancel-duplicates", c, cx, |s, _, _| {
                     if let Some(d) = &mut s.duplicates { d.reset(); }
                 }));
         }
         let selected = d.roots.iter().filter(|(_, on)| *on).count();
         let mut top = row().w_full().gap(px(8.)).child(line(
-            format!("대상 {count}권  ·  비교할 폴더 {}개", number(selected)), 13., 660., c.ink
+            crate::interface::translated!("대상 {}권  ·  비교할 폴더 {}개", count, number(selected)), 13., 660., c.ink
         )).child(grow());
         if d.result.is_some() {
             top = top.child(button(chip("Folders", "폴더 선택", c), "dup-settings", c, cx, |s, _, _| {
@@ -182,10 +182,10 @@ impl Desk {
             }
             body=body.child(actions.child(grow()).child(button(chip("X","검사 해제",c),"dup-off",c,cx,Self::stop_matching)));
         }
-        body = body.child(line(format!("파일 {}개 확인  ·  후보가 있는 도서 {}권  ·  파일명 기준 추정치",
+        body = body.child(line(crate::interface::translated!("파일 {}개 확인  ·  후보가 있는 도서 {}권  ·  파일명 기준 추정치",
             number(report.checked), number(n)), 12., 550., c.muted));
         if report.unavailable > 0 || report.skipped > 0 {
-            body = body.child(line(format!("접근하지 못한 항목 {}개  ·  비교에서 제외된 도서 {}권",
+            body = body.child(line(crate::interface::translated!("접근하지 못한 항목 {}개  ·  비교에서 제외된 도서 {}권",
                 number(report.unavailable), number(report.skipped)), 12., 570., c.gold));
         }
         let Some(item) = report.subjects.get(d.subject) else {
@@ -198,7 +198,7 @@ impl Desk {
             }
         };
         let mut header = row().w_full().gap(px(7.))
-            .child(label(format!("기준 도서  {} / {}", number(d.subject + 1), number(n)), 13., 640., c.ink))
+            .child(label(crate::interface::translated!("기준 도서  {} / {}", number(d.subject + 1), number(n)), 13., 640., c.ink))
             .child(grow());
         if n > 1 {
             header = header.child(button(chip("ChevronLeft", "이전 도서", c), "dup-prev", c, cx, step(false)))
@@ -211,7 +211,7 @@ impl Desk {
         let total = report.matches(item).count();
         let end = (d.offset + PAGE).min(total);
         let mut nav = row().w_full().gap(px(7.))
-            .child(label(format!("중복 후보  {}–{} / {}", number(d.offset + 1), number(end), number(total)), 13., 650., c.ink))
+            .child(label(crate::interface::translated!("중복 후보  {}–{} / {}", number(d.offset + 1), number(end), number(total)), 13., 650., c.ink))
             .child(grow());
         if d.offset > 0 {
             nav = nav.child(button(chip("ChevronLeft", "이전 후보", c), "dup-before", c, cx, |s, _, _| {

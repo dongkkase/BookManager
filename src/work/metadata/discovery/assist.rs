@@ -54,7 +54,7 @@ impl Desk {
             return;
         }
         if request==Request::Identify && !d.policy.ai_ready {
-            a.status=format!("검색 설정에서 {} 키를 등록하세요.",d.policy.ai);
+            a.status=crate::interface::translated!("검색 설정에서 {} 키를 등록하세요.",d.policy.ai);
             cx.notify();
             return;
         }
@@ -108,7 +108,7 @@ impl Desk {
         let recipient=d.policy.recipient(task);
         let picture=v.assist.preview.clone();
         v.assist.busy=true;
-        v.assist.status=format!("{} 응답을 기다리고 있습니다…",recipient);
+        v.assist.status=crate::interface::translated!("{} 응답을 기다리고 있습니다…",recipient);
         let (id,cancel)=state.lookup.begin();
         let worker=cx.background_spawn(async move {
             let access=link.provider_access()?;
@@ -128,7 +128,7 @@ impl Desk {
                 if let Some(pic)=a.preview.take() {cx.drop_image(pic,Some(w));}
                 match result {
                     Ok(answer) if task==Request::Identify=>{
-                        a.status=format!("웹 검색 대조 · 자료 {}건",answer.references);
+                        a.status=crate::interface::translated!("웹 검색 대조 · 자료 {}건",answer.references);
                         a.candidates=answer.candidates;
                         a.selected=0;
                     }
@@ -197,7 +197,7 @@ impl Desk {
                 controls=controls.child(img(pic.clone()).w(px(55.)).h(px(72.)).object_fit(ObjectFit::Contain));
             }
             let node=controls.child(col().gap(px(3.)).flex_1().min_w_0()
-                .child(label(format!("{}에 전송 · 요금이 발생할 수 있습니다",d.policy.recipient(task)),12.5,650.,c.ink))
+                .child(label(crate::interface::translated!("{}에 전송 · 요금이 발생할 수 있습니다",d.policy.recipient(task)),12.5,650.,c.ink))
                 .child(label(title,12.,530.,c.muted).whitespace_normal())).child(cancel)
                 .child(button(chip("Check","전송",c),"send-meta",c,cx,Self::request_assist));
             return (node,if a.preview.is_some() {82.} else {54.});

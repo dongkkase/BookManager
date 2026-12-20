@@ -81,8 +81,8 @@ impl Desk {
             let saved=result.saved.len();
             let failures=result.errors.len();
             logs.extend(result.errors.into_iter().map(|(path,message)|(path,message,false)));
-            if result.map.cleanup_warning {logs.push((root.clone(),"남은 복구 기록을 확인하세요.".into(),false));}
-            let report=Report{title:format!("{title}  ·  완료 {}개  ·  실패 {}개",number(saved),number(failures)),
+            if result.map.cleanup_warning {logs.push((root.clone(),crate::interface::tr("남은 복구 기록을 확인하세요.").into(),false));}
+            let report=Report{title:crate::interface::translated!("{}  ·  완료 {}개  ·  실패 {}개",crate::interface::tr(title),number(saved),number(failures)),
                 logs,stopped:result.stopped};
             let next_id=if saved==0 {expected} else {result.id};
             p.mark("검사 목록 갱신","",0,0);

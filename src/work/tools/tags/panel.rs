@@ -1,8 +1,8 @@
 use super::*;
 use crate::work::panel::check;
 
-pub(super) fn text(s:impl Into<String>,c:Colors)->Div {
-    div().text_color(rgb(c.muted)).text_size(px(12.)).line_height(px(18.)).child(s.into())
+pub(super) fn text(s:impl crate::interface::Caption,c:Colors)->Div {
+    div().text_color(rgb(c.muted)).text_size(px(12.)).line_height(px(18.)).child(s.caption())
 }
 
 pub(super) struct PathTip(pub String,pub Colors);
@@ -14,7 +14,7 @@ impl Render for PathTip {
 
 pub(super) fn toggle(on:bool,title:&str,c:Colors)->Div {
     outline(c).h(px(29.)).px(px(9.)).when(on,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-        .child(label(title.to_owned(),12.5,590.,if on {c.accent} else {c.muted}))
+        .child(label(crate::interface::tr(title).to_owned(),12.5,590.,if on {c.accent} else {c.muted}))
 }
 
 impl Desk {
@@ -74,7 +74,7 @@ impl Desk {
         let fold=row().gap(px(6.)).w_full().h(px(27.)).flex_none()
             .child(icon(if t.folded {"ChevronRight"} else {"ChevronDown"},14.,c.muted))
             .child(label("검사 대상",13.,660.,c.ink)).child(grow())
-            .child(label(format!("{} / {}개",number(checked),number(count)),12.,570.,c.muted));
+            .child(label(crate::interface::translated!("{} / {}개",number(checked),number(count)),12.,570.,c.muted));
         let mut panel=card(c).overflow_hidden().flex_none().p(px(11.)).gap(px(7.))
             .when(!narrow,|r|r.h_full().w(px(self.tool_width().max(238.))))
             .when(narrow,|r|r.w_full().h(px(180.)))
@@ -134,7 +134,7 @@ impl Desk {
         }
         body=body.child(grow());
         if let Some(plan)=&t.plan {
-            let title=format!("백업 {} 일괄 {}",if plan.backup {"후"} else {"없이"},if t.add {"추가"} else {"제거"});
+            let title=crate::interface::translated!("백업 {} 일괄 {}",crate::interface::tr(if plan.backup {"후"} else {"없이"}),crate::interface::tr(if t.add {"추가"} else {"제거"}));
             body=body.child(button(toggle(false,"미리보기 닫기",c),"cbz-preview-close",c,cx,|s,_,_|s.work.tools.tags.plan=None))
                 .child(button(chip("Check",&title,c),"cbz-save",c,cx,Self::apply_cbz).opacity(if plan.len()>0 {1.} else {0.45}));
         } else {

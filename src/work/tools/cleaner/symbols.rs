@@ -175,15 +175,15 @@ impl Desk {
         if p.results.is_empty() {grid=grid.child(hint("찾은 문자가 없습니다.",c));}
         let foot=row().w_full().gap(px(6.))
             .child(line(p.results.get(p.selected).map_or("",|&i|entries[i].name),12.,560.,c.muted).flex_1())
-            .child(label(format!("{}개",number(p.results.len())),12.,550.,c.muted))
+            .child(label(crate::interface::translated!("{}개",number(p.results.len())),12.,550.,c.muted))
             .child(button(square("ChevronLeft",c),"symbol-prev",c,cx,move|s,_,_|s.txt_mut().symbols.selected=current.saturating_sub(1)*PAGE))
             .child(label(format!("{} / {total}",current+1),12.,550.,c.muted))
             .child(button(square("ChevronRight",c),"symbol-next",c,cx,move|s,_,_|s.txt_mut().symbols.selected=(current+1).min(total-1)*PAGE));
         col().w_full().gap(px(12.)).p(px(8.))
             .child(outline(c).w_full().child(icon("Search",14.,c.muted)).child(p.field.clone()))
             .child(head).child(grid).child(foot).child(hairline(c.line))
-            .child(row().w_full().gap(px(8.)).child(line(if p.last.is_empty() {"Tab 문자 선택  ·  Enter 삽입".to_string()}
-                else {format!("{} 삽입됨",p.last)},12.,570.,c.good).flex_1())
+            .child(row().w_full().gap(px(8.)).child(line(if p.last.is_empty() {crate::interface::tr("Tab 문자 선택  ·  Enter 삽입").to_string()}
+                else {crate::interface::translated!("{} 삽입됨",p.last)},12.,570.,c.good).flex_1())
                 .child(button(toggle(false,"닫기",c),"symbol-done",c,cx,Self::close_txt_dialog)))
     }
 }

@@ -77,7 +77,7 @@ impl Desk {
                     .child(icon(if collapsed {"ChevronRight"} else {"ChevronDown"},15.,c.muted))
                     .child(icon(if collapsed {"Folder"} else {"FolderOpen"},15.,c.accent))
                     .child(line(filename(&group.path),12.5,650.,c.ink).max_w(px(235.)))
-                    .child(label(format!("{}개",group.indexes.len()),11.5,550.,c.muted))
+                    .child(label(crate::interface::translated!("{}개",group.indexes.len()),11.5,550.,c.muted))
                     .child(line(group.path.to_string_lossy().into_owned(),11.,500.,c.muted).flex_1());
                 if editor.by_group && editor.candidates.contains_key(&Scope::Group(group.path.clone())) {
                     content=content.child(label("표지 선택됨",11.,600.,c.good));
@@ -154,7 +154,7 @@ impl Desk {
         box_panel(c).w_full().child(self.art_options(cx)).child(header)
             .child(div().min_h_0().flex_1().child(table))
             .child(row().h(px(29.)).px(px(12.)).flex_none().border_t_1().border_color(rgb(c.line)).child(grow())
-                .child(label(format!("{}개 그룹   ·   전체 {}개",number(editor.groups.items.len()),number(q.files.len())),11.5,550.,c.muted)))
+                .child(label(crate::interface::translated!("{}개 그룹   ·   전체 {}개",number(editor.groups.items.len()),number(q.files.len())),11.5,550.,c.muted)))
     }
 
     pub(in crate::work::tools) fn cover_workspace(&self,cx:&Context<Self>)->Div {
@@ -175,9 +175,9 @@ impl Desk {
             return body.child(div().flex_1().min_h_0().p(px(16.)).child(box_panel(c).size_full().child(empty))).child(footer);
         }
         let ready=q.checked>0 && editor.missing==0 && !editor.new.busy;
-        let status=if editor.new.busy {"새 표지를 확인하고 있습니다…".into()} else if q.checked==0 {"저장할 파일을 체크하세요.".into()}
-            else if editor.missing>0 {format!("선택 {}권 중 표지 미지정 {}권",number(q.checked),number(editor.missing))}
-            else {format!("선택한 {}권에 표지를 지정했습니다.",number(q.checked))};
+        let status=if editor.new.busy {crate::interface::tr("새 표지를 확인하고 있습니다…").into()} else if q.checked==0 {crate::interface::tr("저장할 파일을 체크하세요.").into()}
+            else if editor.missing>0 {crate::interface::translated!("선택 {}권 중 표지 미지정 {}권",number(q.checked),number(editor.missing))}
+            else {crate::interface::translated!("선택한 {}권에 표지를 지정했습니다.",number(q.checked))};
         footer=footer.child(grow()).child(label(status,12.5,610.,if ready {c.good} else {c.muted}));
         let save=chip("Save","표지 저장",c);
         if ready {footer=footer.child(button(save,"art-save",c,cx,Self::art_confirm));}

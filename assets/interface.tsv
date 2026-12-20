@@ -1541,3 +1541,2132 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 라이트	Light	ライト
 다크	Dark	ダーク
 화면 꾸미기를 저장하지 못했습니다. F5로 다시 확인하세요.	Could not save appearance. Press F5 to reload.	外観を保存できませんでした。F5 で再読み込みしてください。
+압축 파일 구조 정리(평탄화)	Archive Organizer	アーカイブ構成整理 (フラット化)
+메타데이터 관리	Metadata Management	メタデータ管理
+액션	Action	アクション
+모험	Adventure	アドベンチャー
+코미디	Comedy	コメディ
+드라마	Drama	ドラマ
+판타지	Fantasy	ファンタジー
+공포	Horror	ホラー
+로맨스	Romance	ロマンス
+일상	Slice of Life	日常
+역사	Historical	歴史
+추리	Detective	推理
+무협	Martial Arts	武侠
+여행	Journey	旅
+대체 시리즈	Alternate series	別シリーズ
+번역가	Translator	翻訳者
+팀	Teams	チーム
+장소	Locations	場所
+스캔 정보	Scan information	スキャン情報
+리뷰	Review	レビュー
+전체 이용가	Everyone	全年齢
+같은 네트워크에서 공유할 서버의 주소와 실행 상태를 확인하세요.	Manage server addresses and availability on your local network.	ローカルネットワークのサーバーアドレスと稼働状況を管理します。
+실행 중	Running	稼働中
+중지됨	Stopped	停止中
+네트워크 및 보안	Network and security	ネットワークとセキュリティ
+다시 확인	Check again	再確認
+서버를 모두 끈 뒤 변경할 수 있습니다.	Stop all servers to change this setting.	すべてのサーバーを停止すると変更できます。
+포트	Port	ポート
+IP 주소	IP address	IPアドレス
+바꿀 내용	Replace with	置換後の文字列
+텍스트와 편집	Text & editing	テキストと編集
+압축과 이미지	Archives & images	圧縮ファイルと画像
+문서 및 메타데이터	Documents & metadata	文書とメタデータ
+검색 결과	Results	検索結果
+현재 책 적용	Apply to book	この本に適用
+전체 체크	Check all	全てチェック
+변경 없음	Unchanged	変更なし
+파일 정보 검색에 실패했습니다.	File information search failed.	ファイル情報の検索に失敗しました。
+일괄 이름 변경	Batch rename	名前を一括変更
+선택 해제	Clear selection	選択を解除
+원문 보기	Plain text	原文表示
+목록 교체	Replace list	リストを入れ替え
+목록에 추가	Add to list	リストに追加
+기존 형식	Old format	元の形式
+시작	Start	開始
+위치	Position	位置
+날짜 정보 없음	Date unavailable	日時情報なし
+끌어서 순서 변경	Drag to reorder	ドラッグして並べ替え
+읽은 날짜	Last read	読んだ日時
+같은 이름의 컬렉션이 있습니다.	A collection with this name already exists.	同じ名前のコレクションがあります。
+읽지 않은 첫 권과 단독권 중에서 원하는 책을 찾아보세요. 변경한 조건은 적용한 뒤부터 사용합니다.	Find unread first volumes and standalone books that suit you. Changes take effect when you apply them.	未読の第1巻と単巻作品から、好みに合う本を探します。変更した条件は適用後に反映されます。
+도서 형식	Book formats	本の形式
+여러 항목을 고를 수 있습니다. 선택하지 않으면 전체에서 추천합니다.	Choose more than one, or leave all unchecked to include everything.	複数選択できます。未選択の場合はすべてが対象です。
+장르 검색	Search genres	ジャンルを検索
+등록된 라이브러리가 없습니다.	No libraries have been added.	登録されたライブラリがありません。
+일치하는 장르가 없습니다.	No matching genres.	一致するジャンルがありません。
+추천에서 제외	Excluded from recommendations	おすすめから除外
+이 책 제외	Exclude this book	この本を除外
+이 시리즈 제외	Exclude this series	このシリーズを除外
+책 제외됨	Book excluded	本を除外済み
+시리즈 제외됨	Series excluded	シリーズを除外済み
+로그 파일 남기기	Save operation logs	ログファイルを保存
+디테일한 기록	Detailed logging	詳細な記録
+텍본 정리기	Text Cleaner	テキスト整理
+파일명 최적화	Filename Optimizer	ファイル名の最適化
+EPUB 용량 최적화	EPUB Size Optimizer	EPUB容量最適化
+텍스트 인코딩 변환	Text Encoding Converter	文字コード変換
+텍스트 분할·병합	Split & Merge Text	テキスト分割・結合
+이미지 → PDF	Images → PDF	画像 → PDF
+장르/태그 일괄 제거	Batch Remove Genres/Tags	ジャンル・タグの一括削除
+장르/태그 일괄 추가	Batch Add Genres/Tags	ジャンル・タグの一括追加
+PDF 분할·병합	Split & Merge PDF	PDF分割・結合
+TXT 파일 열기	Open TXT File	TXTファイルを開く
+다시 분석	Analyze Again	再解析
+자동 정리	Automatic cleanup	自動整理
+연속 공백 정리	Collapse repeated spaces	連続する空白を整理
+문장 중간 개행 연결	Join broken sentence lines	文中の改行を結合
+빈 줄 삭제	Removed blank line	空行の削除
+문단 첫 줄 들여쓰기	Indent paragraph first lines	段落の最初の行を字下げ
+현재 설정 저장	Save current settings	現在の設定を保存
+불러오기	Load	読み込み
+결과에 삽입	Insert into result	結果に挿入
+특수문자	Special characters	特殊文字
+이모지	Emoji	絵文字
+따옴표	Quotation marks	引用符
+정리 결과	Cleaned result	整理結果
+읽기 전용	Read only	読み取り専用
+대소문자 보존	Preserve case	大文字と小文字を保持
+바꾸기	Replace	置換
+모두 바꾸기	Replace All	すべて置換
+개행 연결	Joined line break	改行の結合
+공백 정리	Whitespace cleanup	空白の整理
+저장하지 않은 정리 결과를 버릴까요?	Discard the unsaved cleaned result?	未保存の整理結果を破棄しますか？
+리디브 연동	Readive connection	Readive連携
+이 PC에서 리디브 연결을 받을 네트워크와 포트를 선택하세요.	Choose the network and port on which this computer will receive Readive connections.	このPCでReadiveからの接続を受け付けるネットワークとポートを選んでください。
+IP 직접 입력	Enter IP manually	IPを直接入力
+이 PC에 할당된 LAN 또는 Tailscale IPv4 주소를 입력하세요.	Enter a LAN or Tailscale IPv4 address assigned to this computer.	このPCに割り当てられたLANまたはTailscaleのIPv4アドレスを入力してください。
+연동 켜기	Enable connection	連携を有効にする
+연동 끄기	Disable connection	連携を無効にする
+리디브 앱의 북매니저 연결 화면에서 QR을 스캔하세요.	Scan the QR code from BookManager connections in the Readive app.	ReadiveアプリのBookManager接続画面でQRコードを読み取ってください。
+리디브 기기 등록	Register a Readive device	Readiveデバイスの登録
+리디브 화면과 확인 코드가 같습니까?	Does the verification code match the one in Readive?	Readiveに表示された確認コードと一致しますか？
+코드가 같습니다 · 승인	Codes match · Approve	コードが一致 · 承認
+거절	Deny	拒否
+등록된 기기	Registered devices	登録済みデバイス
+받을 기기	Receiving device	受信デバイス
+아직 등록된 기기가 없습니다. QR로 연결할 기기를 등록해 주세요.	No devices registered yet. Scan the QR code to connect a device.	登録済みのデバイスがありません。QRコードでデバイスを登録してください。
+전송 작업	Transfers	転送
+수신 확인 대기	Awaiting receiver approval	受信確認待ち
+수신 중	Receiving	受信中
+취소됨	Cancelled	キャンセル済み
+빈 폴더입니다. 이 위치에 저장할 수 있습니다.	This folder is empty. You can save your files here.	空のフォルダーです。ここに保存できます。
+더 보기	Load more	さらに表示
+전송 목록	Transfer list	転送一覧
+전송 시작	Start transfer	転送開始
+QR로 기기 등록	Register a device with QR	QRコードでデバイス登録
+연동을 켜면 기기 등록용 QR이 표시됩니다.	Enable the connection to show a device registration QR code.	連携を有効にすると、デバイス登録用QRコードが表示されます。
+기기마다 처음 한 번만 등록하면 됩니다. QR은 연동을 켤 때 새로 만들어집니다.	Register each device only once. A new QR code is created when you enable the connection.	登録はデバイスごとに初回のみ必要です。連携を有効にすると新しいQRコードが作成されます。
+IP와 포트로 기기 등록	Pair using the IP address and port	IPアドレスとポートで端末を登録
+전송 실패	Transfer failed	転送失敗
+연동 꺼짐	Connection disabled	連携無効
+미분류	Uncategorized	未分類
+지원하지 않는 형식입니다.	Unsupported format.	未対応の形式です。
+불러오는 중	Loading	読み込み中
+재생 중	Playing	再生中
+자동 재생	Auto-play	自動再生
+음소거	Mute	ミュート
+음량	Volume	音量
+휠	Wheel	ホイール
+키보드	Keys	キー
+자동	Auto	自動
+부드러운 이동	Smooth	滑らかな移動
+여유로운 낭독	Relaxed reading	ゆったり朗読
+빠른 낭독	Brisk reading	速めの朗読
+일상 대화	Conversation	日常会話
+차분한 대화	Calm dialogue	落ち着いた会話
+빠른 대화	Quick dialogue	速めの会話
+차분한 독백	Reflective thoughts	落ち着いた独白
+파일 없음	No file	ファイルなし
+차콜	Charcoal	チャコール
+블랙	Black	ブラック
+화이트	White	ホワイト
+그레이	Gray	グレー
+네이비	Navy	ネイビー
+와인	Wine	ワイン
+종이	Paper	紙
+노랑	Yellow	黄
+초록	Green	緑
+파랑	Blue	青
+분홍	Pink	ピンク
+보라	Purple	紫
+주황	Orange	オレンジ
+빨강	Red	赤
+올리브	Olive	オリーブ
+청록	Cyan	シアン
+회색	Gray	灰色
+신국판 (152 × 225 mm)	Shinguk (152 × 225 mm)	新菊判 (152 × 225 mm)
+사륙판 (128 × 188 mm)	46 format (128 × 188 mm)	四六判 (128 × 188 mm)
+문고판 A6 (105 × 148 mm)	A6 pocket (105 × 148 mm)	文庫判 A6 (105 × 148 mm)
+시집판 (128 × 210 mm)	Poetry (128 × 210 mm)	詩集判 (128 × 210 mm)
+페이퍼백 (127 × 203.2 mm)	Paperback (127 × 203.2 mm)	ペーパーバック (127 × 203.2 mm)
+크라운판 (176 × 248 mm)	Crown (176 × 248 mm)	クラウン判 (176 × 248 mm)
+사륙배판 (188 × 257 mm)	Double 46 format (188 × 257 mm)	四六倍判 (188 × 257 mm)
+국배판 A4 (210 × 297 mm)	A4 (210 × 297 mm)	A4 (210 × 297 mm)
+정사각판 (200 × 200 mm)	Square (200 × 200 mm)	正方形 (200 × 200 mm)
+화면에 맞춤	Fit to window	ウィンドウに合わせる
+배경색	Background color	背景色
+EPUB 폰트	EPUB fonts	EPUBフォント
+프로그램 제공 폰트	Bundled fonts	プログラム提供フォント
+글자 배율	Font scale	文字倍率
+줄간격	Line height	行間
+글씨 간격	Letter spacing	文字間隔
+상/하 여백	Top/bottom margin	上下余白
+좌/우 여백	Left/right margin	左右余白
+문단 간격	Paragraph spacing	段落間隔
+세피아	Sepia	セピア
+압축 파일이 변경됐습니다. 다시 열어 주세요.	The archive has changed. Open it again.	圧縮ファイルが変更されました。開き直してください。
+지원하지 않는 만화 이미지입니다.	Unsupported comic image.	この漫画画像には対応していません。
+열 수 없는 압축 항목입니다.	Cannot open this archive entry.	この圧縮項目を開けません。
+Vimeo에서 보기	Watch on Vimeo	Vimeo で視聴
+YouTube에서 보기	Watch on YouTube	YouTube で視聴
+책 화면 크기가 올바르지 않습니다.	Invalid page dimensions.	ページの大きさが正しくありません。
+{}장	{} pages	{} ページ
+표시 중인 쪽의 그림을 찾을 수 없습니다.	No image was found on this page.	このページに画像が見つかりません。
+선택한 문장을 복사했습니다.	Copied the selected text.	選択した文をコピーしました。
+복사할 수 없습니다. 다시 시도해 주세요.	Could not copy. Please try again.	コピーできませんでした。もう一度お試しください。
+인접한 파일을 열 수 없습니다.	Cannot open the adjacent file.	前後のファイルを開けません。
+북마크를 삭제했습니다.	Bookmark removed.	ブックマークを削除しました。
+북마크를 추가했습니다.	Bookmark added.	ブックマークを追加しました。
+밑줄을 저장했습니다.	Underline saved.	下線を保存しました。
+취소선을 저장했습니다.	Strikethrough saved.	取り消し線を保存しました。
+하이라이트를 저장했습니다.	Highlight saved.	ハイライトを保存しました。
+돌아가기	Go back	戻る
+외부 링크를 열까요?	Open an external link?	外部リンクを開きますか？
+그림을 불러오는 중	Loading image	画像を読み込み中
+그림을 열 수 없습니다.	Unable to open the image.	画像を開けません。
+신국판	Shinguk	新菊判
+사륙판	46 format	四六判
+문고판 A6	Pocket A6	文庫判 A6
+시집판	Poetry	詩集判
+페이퍼백	Paperback	ペーパーバック
+크라운판	Crown	クラウン判
+사륙배판	Double 46 format	四六倍判
+정사각판	Square	正方形
+기존 앱의 로컬 저장소를 확인할 수 없습니다.	Could not read local storage from the previous app.	従来版のローカルストレージを確認できません。
+기존 앱의 로컬 저장소 경로를 확인해 주세요.	Check the local storage path for the previous app.	従来版のローカルストレージの場所を確認してください。
+백업 경로를 확인해 주세요.	Check the backup path.	バックアップ先を確認してください。
+뷰어의 주석이 변경되었습니다. 다시 불러온 뒤 확인하세요.	Viewer annotations changed. Reload to review them.	ビューアの注釈が変更されました。再読み込みして確認してください。
+책에서 검색	Search this book	本の中を検索
+다음 쪽을 그릴 수 없습니다.	Unable to render the next page.	次のページを表示できません。
+확대 / 축소	Zoom	拡大・縮小
+명조	Serif	明朝
+분할·암호화·링크 RAR는 지원하지 않습니다.	Split, encrypted or linked RAR archives are unsupported.	分割・暗号化・リンク付きの RAR には対応していません。
+낭독 또는 다른 창 사용 중	Reading aloud or another window is active	読み上げ中または別のウィンドウを使用中
+이 쪽에 오디오 없음	No audio on this page	このページには音声がありません
+재생 실패	Playback failed	再生に失敗しました
+재생 완료	Playback finished	再生終了
+오디오 없음	No audio	音声なし
+본문 오디오	Book audio	本文の音声
+같은 글	Same text	同じ文章
+새 문장	New sentence	新しい文
+낭독 설정을 읽지 못했습니다. 기존 설정 파일을 확인하세요.	Could not load read-aloud settings. Check the existing settings file.	読み上げ設定を読み込めません。既存の設定ファイルを確認してください。
+낭독 설정을 저장할 수 없습니다.	Could not save read-aloud settings.	読み上げ設定を保存できません。
+음성 스타일 JSON 선택	Choose a voice style JSON file	音声スタイルの JSON を選択
+사용자 음성 스타일을 불러왔습니다.	Custom voice style loaded.	カスタム音声スタイルを読み込みました。
+재생을 누르면 선택한 문장이 클라우드 음성 서비스로 전송됩니다.	Pressing Play sends the selected sentence to the cloud speech service.	再生を押すと、選択した文がクラウド音声サービスに送信されます。
+시스템에서 선택한 낭독 음성을 사용할 수 없습니다.	The selected voice is unavailable on this system.	選択した読み上げ音声をこのシステムで使用できません。
+읽을 수 있는 글이 없습니다.	No readable text.	読み上げられる文章がありません。
+배속	Speed	再生速度
+합성 속도	Speech rate	合成速度
+구간 쉼	Pause	区切りの間
+최대 길이	Max length	最大時間
+연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.	{} folders offline · Reconnect and press F5 to reload.	未接続のフォルダー {} 件 · 接続後 F5 で再読み込みしてください。
+서재 사본을 갱신하고 {}권을 연결했습니다.	Refreshed the library copy and linked {} books.	書庫のコピーを更新し、{} 冊を接続しました。
+접근할 수 없는 항목 {}개를 건너뛰었습니다.	Skipped {} inaccessible items.	アクセスできない項目を {} 件スキップしました。
+연결되지 않은 폴더 {}개 다시 확인	Recheck {} offline folders	未接続のフォルダー {} 件を再確認
+연결 해제 · {}	Disconnect · {}	接続解除 · {}
+{}    {}권	{}    {} books	{}    {} 冊
+{}개 추가	Add {}	{} 件追加
+선택한 항목 {}개도 함께 추가합니다.	Also add {} selected items.	選択した {} 件も追加します。
+도서 {}권 · 책갈피 {}개 · 강조 {}개	{} books · {} bookmarks · {} highlights	本 {} 冊 · しおり {} 件 · ハイライト {} 件
+읽을 수 없는 기록 {}개 제외	Skipped {} unreadable records	読み込めない記録 {} 件を除外
+선택한 도서 {}권 · 하위 폴더 포함	{} selected books · Includes subfolders	選択した本 {} 冊 · サブフォルダーを含む
+{} {}건	{} · {} entries	{} {} 件
+전체 기록	All history	すべての履歴
+선택한 도서	Selected books	選択した本
+{}만 보기    {}권	{} only    {} books	{} のみ表示    {} 冊
+{}초	{}s	{} 秒
+오디오북을 불러오는 중입니다.	Loading audiobook…	オーディオブックを読み込んでいます。
+현재 위치에 북마크 추가	Bookmark this position	現在の位置にブックマークを追加
+저장된 북마크가 없습니다.	No bookmarks yet.	ブックマークがありません。
+북마크 {}	Bookmark {}	ブックマーク {}
+트랙 종료 후 다음 트랙 자동 재생	Automatically play the next track	次のトラックを自動再生
+음량 · {}%	Volume · {}%	音量 · {}%
+취침 타이머	Sleep timer	スリープタイマー
+현재 트랙 끝	End of track	現在のトラックの終了時
+재생목록	Playlist	再生リスト
+{} 후 정지	Stop in {}	{} 後に停止
+트랙 {}/{}	Track {}/{}	トラック {} / {}
+{} · 오디오북	{} · Audiobook	{} · オーディオブック
+오디오북 창을 열지 못했습니다.	Could not open the audiobook window.	オーディオブックのウィンドウを開けません。
+재생 작업을 확인하세요.	Check playback status.	再生状態を確認してください。
+재생 작업을 마친 뒤 다시 시도하세요.	Finish playback and try again.	再生を終了してからもう一度お試しください。
+오디오 기록을 불러오지 못했습니다.	Could not load listening history.	再生履歴を読み込めません。
+검색 결과 {}건 · 연결 실패  {}	{} results · Could not connect to {}	検索結果 {} 件 · 接続失敗  {}
+저자 정보는 저장했지만 사진을 가져올 수 없습니다.	Author saved. The photo could not be imported.	著者情報は保存しましたが、写真を取り込めませんでした。
+저자 정보 저장 실패 · {}	Could not save author · {}	著者情報の保存に失敗しました · {}
+사진을 열지 못했습니다 · {}	Could not open photo · {}	写真を開けませんでした · {}
+처리 중…	Working…	処理中…
+현재 정보 해제	Clear current profile	現在の情報を解除
+자동 정보로 복원	Restore automatic profile	自動取得情報に戻す
+소장 {}권 · {}	{} books · {}	所蔵 {} 冊 · {}
+사진 선택	Choose photo	写真を選択
+사진 편집	Edit photo	写真を編集
+사진 제거	Remove photo	写真を削除
+사진  {}  {}	Photo  {}  {}	写真  {}  {}
+일치하는 자동 정보 저장	Save matching profiles automatically	一致する情報を自動保存
+직접 저장한 내용이 우선합니다.	Manual edits take priority.	手動で保存した内容が優先されます。
+미리보기 실패	Preview failed	プレビュー失敗
+출처	Source	出典
+사진 열기	Open photo	写真を開く
+사진 파일 선택	Choose image file	画像ファイルを選択
+클립보드에서 붙여넣기	Paste from clipboard	クリップボードから貼り付け
+편집 적용	Apply edits	編集を適用
+여기에 사진 한 장을 끌어 놓으세요.	Drop one photo here.	ここに写真を 1 枚ドロップしてください。
+JPG · PNG · WebP · GIF · BMP  /  16 MB 이하	JPG · PNG · WebP · GIF · BMP  /  Up to 16 MB	JPG · PNG · WebP · GIF · BMP  /  16 MB 以下
+사진을 확인하세요.	Check the photo.	写真を確認してください。
+소장 {}권	{} books	所蔵 {} 冊
+대표작  {}	Notable works  {}	代表作  {}
+직접 저장	Manual	手動保存
+자동 정보	Automatic	自動取得
+소장 도서 보기	View books	所蔵本を表示
+도서 정보 저장 실패 · {}	Could not save book details · {}	書誌情報の保存に失敗しました · {}
+이 서재에 도서 정보를 저장했습니다.	Book details saved to this library.	書誌情報をこの書庫に保存しました。
+읽고 싶은 책에 항목 {}개를 추가했습니다.	Added {} items to Want to Read.	読みたい本に {} 件追加しました。
+읽고 싶은 책에서 항목 {}개를 제외했습니다.	Removed {} items from Want to Read.	読みたい本から {} 件外しました。
+새 컬렉션에 항목 {}개를 추가했습니다.	Added {} items to the new collection.	新しいコレクションに {} 件追加しました。
+컬렉션에 직접 등록된 항목만 제외할 수 있습니다.	Only items added directly to this collection can be removed.	このコレクションに直接追加した項目のみ外せます。
+컬렉션에서 항목 {}개를 제외했습니다.	Removed {} items from the collection.	コレクションから {} 件外しました。
+컬렉션에 항목 {}개를 추가했습니다.	Added {} items to the collection.	コレクションに {} 件追加しました。
+서재 변경 저장 실패 · {}	Could not save library changes · {}	書庫の変更を保存できませんでした · {}
+원본 파일에도 저장	Also save to the original file	元のファイルにも保存
+평점 저장 실패 · {}	Could not save rating · {}	評価を保存できませんでした · {}
+DB에만 저장했습니다 · {}	Saved only to the database · {}	DB のみに保存しました · {}
+파일 이름을 읽을 수 없습니다.	Cannot read the file name.	ファイル名を読み取れません。
+열 순서와 표시 설정을 적용했습니다.	Column order and visibility updated.	列の順序と表示設定を適用しました。
+표시할 열을 하나 이상 선택하세요.	Select at least one column.	表示する列を 1 つ以上選択してください。
+편집	Edit	編集
+삭제 확인	Confirm deletion	削除の確認
+이름으로 저장	Save as	名前を付けて保存
+새로 만들기	New	新規作成
+기본 열 복원	Restore default columns	既定の列に戻す
+저장 및 적용	Save and apply	保存して適用
+저장 폴더를 확인하세요.	Check the output folder.	保存先フォルダーを確認してください。
+CSV 저장이 진행 중입니다.	Saving CSV…	CSV を保存中です。
+내보낼 항목이 없습니다.	Nothing to export.	書き出す項目がありません。
+CSV 저장 실패 · {}	Could not save CSV · {}	CSV を保存できませんでした · {}
+목록 {}건을 CSV로 저장했습니다.	Exported {} items to CSV.	{} 件を CSV に保存しました。
+주석 {}개	{} annotations	注釈 {} 件
+표지를 불러오는 중…	Loading cover…	表紙を読み込み中…
+표지를 불러올 수 없습니다.	Cannot load the cover.	表紙を読み込めません。
+표지 크게 보기	Enlarge cover	表紙を拡大
+←  →   이동	←  →   Navigate	←  →   移動
+Esc   닫기	Esc   Close	Esc   閉じる
+장르가 등록된 책이 없습니다.	No books have a genre.	ジャンルが登録された本がありません。
+제외한 책과 시리즈는 적용한 뒤부터 새 추천과 오늘의 추천에서 건너뜁니다.	After applying, excluded books and series will be skipped in new and daily recommendations.	適用すると、除外した本とシリーズは新しいおすすめと今日のおすすめに表示されません。
+제외한 책이나 시리즈가 없습니다.	No books or series excluded.	除外した本やシリーズがありません。
+복원	Restore	復元
+적용 중…	Applying…	適用中…
+새로운 추천을 찾고 있어요	Finding new recommendations	新しいおすすめを探しています
+취향을 저장하지 못했습니다. 설정 폴더와 다른 창의 변경을 확인하세요.	Could not save your preferences. Check the settings folder and changes in other windows.	好みを保存できませんでした。設定フォルダーと別ウィンドウでの変更を確認してください。
+새 목록을 저장할 수 없어 기존 추천을 유지했습니다.	Could not save the new list. Your previous recommendations are still in place.	新しい一覧を保存できなかったため、以前のおすすめを保持しました。
+등록한 도서 {}권의 중복 검사 결과를 저장했습니다.	Saved duplicate check results for {} registered books.	登録済みの本 {} 冊の重複チェック結果を保存しました。
+결과 비우기	Clear results	結果を消去
+저장한 중복 검사 결과 {}건을 비웠습니다.	Cleared {} saved duplicate results.	保存した重複チェック結果 {} 件を消去しました。
+검사 해제	Clear check	チェック解除
+검사할 도서를 선택하세요.	Select books to check.	チェックする本を選択してください。
+{}권과 파일명을 비교하고 있습니다.	Comparing file names for {} books.	{} 冊のファイル名を比較しています。
+확인한 파일 {}개	{} files checked	確認したファイル {} 件
+검사 취소	Cancel check	チェックを中止
+대상 {}권  ·  비교할 폴더 {}개	{} books  ·  {} folders to compare	対象 {} 冊  ·  比較フォルダー {} 件
+검사 시작	Start check	チェック開始
+비교할 라이브러리를 선택하세요.	Choose libraries to compare.	比較するライブラリを選択してください。
+선택한 폴더의 현재 파일명과 비교합니다. 본문을 읽거나 파일을 변경하지 않습니다.	Compares current file names in the selected folders. It leaves file contents untouched.	選択したフォルダー内の現在のファイル名を比較します。本文の読み取りやファイルの変更は行いません。
+숫자가 모두 같고 제목 유사도가 70% 이상인 다른 파일을 찾습니다.	Find files with matching numbers and at least 70% title similarity.	すべての数字が一致し、タイトルの類似度が 70% 以上の別ファイルを探します。
+저장 결과 열기	Open saved results	保存結果を開く
+저장 결과 비우기	Clear saved results	保存結果を消去
+저장한 결과 · 현재 연결된 파일만 표시	Saved results · Connected files only	保存結果 · 現在接続中のファイルのみ表示
+결과 저장	Save results	結果を保存
+파일 {}개 확인  ·  후보가 있는 도서 {}권  ·  파일명 기준 추정치	{} files checked  ·  {} books with matches  ·  Estimated by name	{} 件確認  ·  候補がある本 {} 冊  ·  ファイル名から推定
+접근하지 못한 항목 {}개  ·  비교에서 제외된 도서 {}권	{} inaccessible items  ·  {} books excluded	アクセス不可 {} 件  ·  比較から除外した本 {} 冊
+확인한 파일에서 중복 후보를 찾지 못했습니다.	No potential duplicates found in the files checked.	確認したファイルに重複候補はありませんでした。
+기준 도서  {} / {}	Source book  {} / {}	基準の本  {} / {}
+이전 도서	Previous book	前の本
+다음 도서	Next book	次の本
+중복 후보  {}–{} / {}	Possible duplicates  {}–{} / {}	重複候補  {}–{} / {}
+이전 후보	Previous match	前の候補
+다음 후보	Next match	次の候補
+파일 경로를 복사했습니다.	File path copied.	ファイルのパスをコピーしました。
+현재 서재에 등록된 {}권의 경로와 크기를 확인합니다.	Checks paths and sizes for {} books in this library.	現在の書庫に登録された {} 冊のパスとサイズを確認します。
+내용을 읽거나 원본과 서재를 수정하지 않습니다. 같은 크기라도 내용은 다를 수 있습니다.	Contents are not read. Originals and the library stay unchanged. Files of the same size may differ.	内容の読み取りや元のファイル・書庫の変更は行いません。同じサイズでも内容が異なる場合があります。
+외장 드라이브나 NAS를 연결하세요. 서재가 크면 몇 분 정도 걸릴 수 있습니다.	Connect any external drive or NAS. Large libraries may take several minutes.	外付けドライブや NAS を接続してください。書庫が大きい場合、数分かかることがあります。
+{} / {}권	{} / {} books	{} / {} 冊
+최근 검사 {}권  ·  크기 일치 {}권  ·  등록 경로에 없음 {}권	{} checked  ·  {} sizes match  ·  {} missing at registered paths	前回の確認 {} 冊  ·  サイズ一致 {} 冊  ·  登録先になし {} 冊
+등록 경로에서 모든 파일을 찾았으며 크기가 일치합니다.	All files were found at their registered paths with matching sizes.	登録先にすべてのファイルがあり、サイズも一致しています。
+{}–{} / {}권	{}–{} / {} books	{}–{} / {} 冊
+목록에서 검색	Search this list	一覧を検索
+{} → {} 바이트	{} → {} bytes	{} → {} バイト
+경로 복사	Copy path	パスをコピー
+등록 경로를 복사했습니다.	Registered path copied.	登録先のパスをコピーしました。
+읽기 전용 서재에서는 파일을 삭제할 수 없습니다.	Files cannot be deleted in a read-only library.	読み取り専用の書庫ではファイルを削除できません。
+열어 둔 책과 오디오 플레이어를 닫아 주세요.	Close open books and the audio player.	開いている本とオーディオプレーヤーを閉じてください。
+등록 루트와 서재 밖 항목은 제외하고 선택하세요.	Exclude library roots and items outside the library.	登録ルートと書庫外の項目を除いて選択してください。
+삭제한 항목 {}개를 서재에서 정리했습니다.	Removed {} deleted items from the library.	削除済みの項目 {} 件を書庫から取り除きました。
+삭제 {}개  ·  실패 {}개  ·  건너뜀 {}개	{} deleted  ·  {} failed  ·  {} skipped	削除 {} 件  ·  失敗 {} 件  ·  スキップ {} 件
+파일 {}개 · 폴더 {}개{}	{} files · {} folders{}	ファイル {} 件 · フォルダー {} 件{}
+이미 이동한 항목 {}개는 서재에 반영했습니다.	Updated the library for the {} items already moved.	移動済みの {} 件を書庫に反映しました。
+폴더명 사용	Use folder name	フォルダー名を使用
+그룹은 \1, \2 … 로 넣으세요.	Use \1, \2 … for groups.	グループには \1、\2 … を使用します。
+숫자 채우기	Zero padding	ゼロ埋め
+{}자리	{} digits	{} 桁
+이름 앞	Prefix	名前の前
+이름 뒤	Suffix	名前の後
+새 이름	New name	新しい名前
+최근에 변경한 파일과 연결된 서재 기록의 경로를 되돌립니다.	Restore paths for recently renamed files and their linked library records.	最近名前を変更したファイルと関連する書庫の記録のパスを元に戻します。
+{} · 경로와 파일명을 확인하세요.	{} · Check the path and file name.	{} · パスとファイル名を確認してください。
+출력 예정 이름만 변경  ·  변경 {}개  ·  제외 {}개	Output names only  ·  {} changed  ·  {} excluded	出力予定名のみ  ·  変更 {} 件  ·  除外 {} 件
+총 {}개  ·  변경 {}개  ·  변경 없음 {}개  ·  제외 {}개	{} total  ·  {} changed  ·  {} unchanged  ·  {} excluded	合計 {} 件  ·  変更 {} 件  ·  変更なし {} 件  ·  除外 {} 件
+{}개 되돌리기	Undo {} changes	{} 件を元に戻す
+{}개 변경	Rename {} items	{} 件変更
+새 이름을 확인하세요.	Check the new name.	新しい名前を確認してください。
+미리보기 {} × {}	Preview {} × {}	プレビュー {} × {}
+등록 루트를 제외한 항목을 선택하세요.	Select items other than library roots.	登録ルート以外の項目を選択してください。
+이름 중복  {} / {}	Name conflict  {} / {}	名前の重複  {} / {}
+이번 선택에서 중복	Duplicate in selection	選択項目内の重複
+이미 대상 폴더에 있음	Already at destination	移動先に存在
+표지를 확인하고 있습니다…	Checking covers…	表紙を確認中…
+남은 중복에 적용	Apply to remaining conflicts	残りの重複にも適用
+‘새 이름’은 옮길 파일에, ‘대상 교체’는 기존 파일에 {} 이름을 붙입니다.	“New name” renames the incoming file. “Replace destination” renames the existing one. Both use {}.	「新しい名前」は移動するファイルに、「移動先を置換」は既存ファイルに {} の名前を付けます。
+대상 서재	Destination library	移動先の書庫
+현재 폴더명으로 폴더 만들기	Create a folder with the current folder name	現在のフォルダー名で作成
+이동 후 빈 폴더 정리	Remove empty folders after moving	移動後に空のフォルダーを削除
+파일명에서 권차와 부가 표기를 빼고 현재 위치 아래에 시리즈별 폴더를 만듭니다.	Group files into series folders here using names without volume numbers or extra labels.	ファイル名の巻数や付加表記を除き、現在の場所にシリーズ別のフォルダーを作成します。
+이동 {}개 · 제외 {}개 · 중복 미결정 {}개	{} to move · {} excluded · {} unresolved conflicts	移動 {} 件 · 除外 {} 件 · 未解決の重複 {} 件
+대체 이름이 너무 깁니다.	The replacement name is too long.	変更後の名前が長すぎます。
+같은 출력 경로나 잘못된 파일명입니다.	Duplicate output path or invalid file name.	出力先が重複しているか、ファイル名が無効です。
+저장 확장자를 확인하세요.	Check the output extension.	保存する拡張子を確認してください。
+경로를 읽을 수 없습니다.	Cannot read the path.	パスを読み取れません。
+등록된 파일끼리 또는 폴더 하나만 선택하세요.	Select registered files or a single folder.	登録済みファイルまたはフォルダー 1 つを選択してください。
+복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.	{} restored · {} failed · {} stopped. Check the names and status of remaining files.	復元 {} 件 · 失敗 {} 件 · 中止 {} 件。残りのファイル名と変更状態を確認してください。
+{}개 항목의 경로를 변경했습니다.	Updated paths for {} items.	{} 件のパスを変更しました。
+남은 임시 파일과 빈 폴더 정리를 확인하세요.	Check for leftover temporary files and empty folders.	残った一時ファイルと空フォルダーを確認してください。
+내용을 검색할 서재를 먼저 연결해 주세요.	Connect a library to search book contents.	本文を検索する書庫を先に接続してください。
+색인 상태를 확인할 수 없습니다. {}	Cannot check the index. {}	索引の状態を確認できません。{}
+색인 작업 실패 · {}	Indexing failed · {}	索引処理に失敗しました · {}
+검색 가능 {}건  /  대상 {}건	{} searchable  /  {} total	検索可能 {} 件  /  対象 {} 件
+대기 중	Waiting	待機中
+연결 해제	Disconnect	接続解除
+{}곳	{} locations	{} か所
+저장 위치   {}	Location   {}	保存先   {}
+색인 경로를 복사했습니다.	Index path copied.	索引のパスをコピーしました。
+{} / {}건	{} / {} results	{} / {} 件
+현재 등록한 서재의 내용 색인 {}건을 삭제합니다. 책과 독서 기록은 그대로 남습니다.	Delete {} content index entries for the current library. Books and reading history are preserved.	現在の書庫の本文索引 {} 件を削除します。本と読書記録は残ります。
+색인 삭제	Delete index	索引を削除
+선택 {}개	{} selected	{} 件選択
+더 보기 · {}개 남음	More · {} remaining	さらに表示 · 残り {} 件
+{}권에서 찾기	Search {} books	{} 冊から検索
+내용 색인 {}건 삭제	Delete {} index entries	本文索引 {} 件を削除
+갱신 {} · 유지 {} · 실패 {} · 연결 해제 {}개	{} updated · {} unchanged · {} failed · {} offline	更新 {} · 維持 {} · 失敗 {} · 未接続 {}
+· 정리 {}	· {} cleared	· 整理 {}
+{} · {}건	{} · {} results	{} · {} 件
+최대 3,000건 표시	Up to 3,000 results	最大 3,000 件表示
+내용 색인 확인	Check content index	本文索引を確認
+관련 링크 열기 · {}	Open related link · {}	関連リンクを開く · {}
+하위 폴더 {}개 · 도서 {}권	{} subfolders · {} books	サブフォルダー {} 件 · 本 {} 冊
+{} · 미확인 {}개	{} · {} unchecked	{} · 未確認 {} 件
+폴더 내용	Folder contents	フォルダーの内容
+파일 {}개 · 하위 폴더 {}개	{} files · {} subfolders	ファイル {} 件 · サブフォルダー {} 件
+전체 페이지	Total pages	総ページ数
+읽지 못한 하위 경로 {}개는 합계에서 제외했습니다.	{} unreadable paths excluded from totals.	読み取れない下位パス {} 件を合計から除外しました。
+{} · {}쪽	{} · p. {}	{} · {} ページ
+독서 기록을 반영할 수 없습니다.	Could not update reading history.	読書記録を反映できません。
+이동할 폴더 경로를 확인해 주세요.	Check the destination folder path.	移動先フォルダーのパスを確認してください。
+경로 확인 중…	Checking path…	パスを確認中…
+해당 경로를 열 수 없습니다. 철자와 접근 권한을 확인하세요.	Cannot open the path. Check the spelling and permissions.	パスを開けません。入力内容とアクセス権を確認してください。
+문장을 복사했습니다.	Text copied.	文章をコピーしました。
+책 열기나 주석 가져오기가 끝나면 다시 시도하세요.	Try again after the book opens or the annotation import finishes.	本を開く処理や注釈の取り込みが完了してから再試行してください。
+주석을 삭제했습니다.	Annotation deleted.	注釈を削除しました。
+삭제했습니다. F5로 목록을 다시 불러오세요.	Deleted. Press F5 to reload the list.	削除しました。F5 で一覧を再読み込みしてください。
+일부 주석을 읽지 못했습니다.	Some annotations could not be read.	一部の注釈を読み込めませんでした。
+다시 읽기	Reload	再読み込み
+기억하고 싶은 문장을 모아보세요	Collect passages to remember	心に残る文章を集めましょう
+책에서 문장을 선택한 뒤 하이라이트나 밑줄을 남기세요.	Select text in a book to highlight or underline it.	本の文章を選択してハイライトや下線を付けてください。
+내보낼 주석이 없습니다.	No annotations to export.	書き出す注釈がありません。
+주석 {}개를 저장했습니다.	Saved {} annotations.	注釈を {} 件保存しました。
+주석 저장 실패 · {}	Could not save annotations · {}	注釈を保存できませんでした · {}
+일부 도서의 주석을 읽지 못했습니다.	Some books’ annotations could not be read.	一部の本の注釈を読み取れませんでした。
+조건에 맞는 주석이 없습니다	No matching annotations	条件に一致する注釈がありません
+문장을 선택해 하이라이트·밑줄·취소선을 남기세요.	Select text to add a highlight, underline or strikethrough.	文を選んでハイライト・下線・取り消し線を付けてください。
+주석 더 보기   {} / {}	More annotations   {} / {}	注釈をさらに表示   {} / {}
+가져오기	Import	取り込み
+내보내기	Export	書き出し
+일반 목록	List view	通常の一覧
+오래된순	Oldest first	古い順
+최신순	Newest first	新しい順
+간결하게 보기	Compact view	簡易表示
+도서 열기	Open book	本を開く
+모든 색상	All colors	すべての色
+모든 도서 · {}권	All books · {}	すべての本 · {} 冊
+검색한 도서가 없습니다.	No matching books.	該当する本がありません。
+도서 더 보기	More books	本をさらに表示
+열린 책과 오디오북을 닫은 뒤 다시 시도하세요.	Close open books and audiobooks, then try again.	開いている本とオーディオブックを閉じてから再試行してください。
+비울 독서 기록이 없습니다.	No reading history to clear.	消去する読書記録がありません。
+읽기 기록 {}건을 비웠습니다.	Cleared {} reading records.	読書記録を {} 件消去しました。
+저장을 마쳤습니다. F5로 최신 상태를 확인하세요.	Saved. Press F5 to see the latest changes.	保存しました。F5 で最新の状態を確認してください。
+한 번에 1만 권까지 읽기 상태를 변경할 수 있습니다.	Reading status can be updated for up to 10,000 books at a time.	一度に読書状態を変更できるのは 10,000 冊までです。
+진행률을 변경할 수 있는 책이 없습니다.	No books are eligible for a progress update.	進捗を変更できる本がありません。
+선택한 책의 뷰어나 오디오북을 닫은 뒤 다시 시도하세요.	Close the reader or player for the selected book and try again.	選択した本のビューアまたはプレーヤーを閉じてから再試行してください。
+읽기 상태 변경 {}권	Updated reading status for {} books	読書状態を {} 冊変更
+· 열린 책 {}권 제외	· {} open books skipped	· 開いている本 {} 冊を除外
+· 파일 확인 불가 {}권	· {} files unavailable	· ファイル確認不可 {} 冊
+· 중단됨 · {}	· Stopped · {}	· 中止 · {}
+이미 주석을 확인하고 있습니다.	Already checking annotations.	注釈を確認中です。
+저장 후 주석을 표시할 수 없습니다. 서재를 새로 고쳐 주세요.	Could not display saved annotations. Refresh the library.	保存した注釈を表示できません。書庫を更新してください。
+새 주석 {}개를 추가했습니다.	Added {} new annotations.	新しい注釈を {} 件追加しました。
+서재 작업이 끝난 뒤 다시 열어 주세요.	Reopen after the library operation finishes.	書庫の処理が終わったら開き直してください。
+등록 경로에 파일이 없습니다. 책을 우클릭해 다른 서재의 일치 후보를 확인하세요.	File missing at its registered path. Right-click the book to find matches in other libraries.	登録先にファイルがありません。本を右クリックして別の書庫にある候補を確認してください。
+이 목록의 검색과 필터를 초기화했습니다.	Search and filters reset for this list.	この一覧の検索とフィルターをリセットしました。
+최근 {}개	Latest {}	最近の {} 件
+{} 중 {}개 표시	{} total · {} shown	{} 件中 {} 件表示
+{}   ·   파일 {}   ·   색인 {}	{}   ·   Files {}   ·   Index {}	{}   ·   ファイル {}   ·   索引 {}
+총 {}권 · 정보 {}권 · 표지 {}개	{} books · {} with metadata · {} covers	合計 {} 冊 · 情報 {} 冊 · 表紙 {} 件
+· 추가 {} · 변경 {} · 색인 제외 {}	· Added {} · Changed {} · Not indexed {}	· 追加 {} · 変更 {} · 索引対象外 {}
+· 미연결 {}권 보존	· {} offline books kept	· 未接続の {} 冊を保持
+· 읽기 실패 {}권	· {} books unreadable	· 読み取り失敗 {} 冊
+누락 {}개 시리즈 · 연결되지 않은 항목 {}개	{} series with gaps · {} offline items	欠番のあるシリーズ {} 件 · 未接続 {} 件
+누락된 권·화가 없습니다.	No missing volumes or chapters.	欠けている巻・話はありません。
+누락된 권·화가 있는 시리즈 {}개를 찾았습니다.	Found {} series with missing volumes or chapters.	欠けている巻・話があるシリーズを {} 件見つけました。
+{}{} 누락	{}{} missing	{}{} 欠番
+현재 표시된 누락 목록을 복사했습니다.	Copied the visible list of missing volumes.	表示中の欠番一覧をコピーしました。
+재생목록을 불러오지 못했습니다.	Could not load the playlist.	再生リストを読み込めません。
+같은 폴더에 다른 오디오 파일이 없습니다.	No other audio files in this folder.	同じフォルダーに他の音声ファイルがありません。
+비트율	Bitrate	ビットレート
+샘플링 주파수	Sample rate	サンプリング周波数
+컨테이너	Container	コンテナ
+파일 크기	File size	ファイルサイズ
+되감기 간격	Skip back	巻き戻し間隔
+앞으로 감기 간격	Skip forward	早送り間隔
+사용 안 함	Off	使用しない
+재생 설정	Playback settings	再生設定
+북마크  B	Bookmark  B	ブックマーク  B
+이전 트랙  [	Previous track  [	前のトラック  [
+되감기  ←	Rewind  ←	巻き戻し  ←
+재생 / 일시정지  Space	Play / Pause  Space	再生 / 一時停止  Space
+앞으로 감기  →	Fast forward  →	早送り  →
+다음 트랙  ]	Next track  ]	次のトラック  ]
+음소거  M	Mute  M	ミュート  M
+오디오 출력을 확인하세요.	Check audio output.	音声出力を確認してください。
+전체 플레이어로 돌아가기	Back to full player	通常のプレーヤーに戻る
+재생 중지 및 미니 플레이어 닫기	Stop and close mini player	再生を停止してミニプレーヤーを閉じる
+아티스트 정보 없음	Unknown artist	アーティスト情報なし
+이름	Name	名前
+생년월일	Date of birth	生年月日
+사망일	Date of death	没年月日
+대표작	Notable works	代表作
+다른 이름	Other names	別名
+작품 목록	Works	作品一覧
+이름은 300자, 소개와 대표작은 각 1,000자까지 입력할 수 있습니다.	Use up to 300 characters for the name and 1,000 each for the biography and notable works.	名前は 300 文字、紹介と代表作は各 1,000 文字まで入力できます。
+저자 이름으로 검색	Search by author name	著者名で検索
+저장된 저자 정보를 읽을 수 없습니다. 저장 경로를 확인하세요.	Could not read the author profile. Check the storage location.	著者情報を読み込めません。保存先を確認してください。
+검색어를 1~200자로 입력하세요.	Enter a search term of 1–200 characters.	検索語を 1～200 文字で入力してください。
+브라우저에서 찾은 사진은 업로드 탭에 붙여넣거나 끌어 놓으세요.	Paste or drop photos from your browser in the Upload tab.	ブラウザで見つけた写真をアップロードタブに貼り付けるかドロップしてください。
+저자를 한 명으로 확인할 수 없습니다. 후보를 직접 선택해 주세요.	Could not identify a single author. Choose a match.	著者を特定できません。候補を選択してください。
+자동 정보를 저장했습니다. 직접 저장한 정보가 우선 표시됩니다.	Automatic profile saved. Manual edits take priority.	自動取得情報を保存しました。手動で保存した情報が優先されます。
+저자 정보를 저장했습니다.	Author profile saved.	著者情報を保存しました。
+저자 사진 선택	Choose author photo	著者の写真を選択
+사진 파일 한 장을 선택하세요.	Select one photo.	写真を 1 枚選択してください。
+클립보드에서 사진을 찾지 못했습니다.	No photo on the clipboard.	クリップボードに写真がありません。
+사진을 조정하고 편집 적용을 누르세요.	Adjust the photo, then click Apply edits.	写真を調整し、「編集を適用」を押してください。
+사진을 적용했습니다. 이 정보 사용을 누르면 저장됩니다.	Photo applied. Select Use this profile to save it.	写真を適用しました。「この情報を使用」で保存します。
+프로필 편집	Edit profile	プロフィール編集
+프로필 찾기	Find profile	プロフィール検索
+사진 찾기	Find photo	写真検索
+사진 업로드	Upload photo	写真のアップロード
+이 정보 사용	Use this profile	この情報を使用
+정보 출처	Profile source	情報の出典
+사진 출처	Photo source	写真の出典
+저장하면 선택한 저자의 프로필을 숨깁니다. 도서의 저자명은 유지됩니다.	Saving hides this profile. The author name on books stays the same.	保存すると選択した著者のプロフィールを非表示にします。本の著者名はそのままです。
+저장하면 직접 입력한 정보가 해제됩니다. 자동 정보가 없으면 빈 프로필이 표시됩니다.	Saving clears manual edits. The profile will be empty if there is no automatic information.	保存すると手動で入力した情報を解除します。自動取得情報がなければ空のプロフィールになります。
+브라우저에서 검색	Search in browser	ブラウザで検索
+기본 브라우저에서 열립니다. 사진은 업로드 탭에서 파일이나 클립보드로 가져옵니다.	Opens your default browser. Import photos from a file or clipboard in Upload.	既定のブラウザで開きます。写真はアップロードタブでファイルまたはクリップボードから取り込めます。
+검색할 때 선택한 서비스에 검색어를 보냅니다. ‘전체’에서는 브라우저 검색을 제외합니다.	Your query goes to the selected service. All excludes browser searches.	検索語を選択したサービスに送信します。「すべて」はブラウザ検索を除きます。
+축소	Zoom out	縮小
+확대	Zoom in	拡大
+왼쪽	Left	左
+오른쪽	Right	右
+위	Up	上
+아래	Down	下
+회전	Rotate	回転
+가운데	Center	中央
+JPG, PNG, WebP, GIF 또는 BMP 파일을 선택하세요.	Choose a JPG, PNG, WebP, GIF or BMP file.	JPG・PNG・WebP・GIF・BMP ファイルを選択してください。
+출생	Born	生年
+알라딘	Aladin	アラジン
+교보문고	Kyobo Book Centre	教保文庫
+한국만화가협회	Korea Cartoonist Association	韓国漫画家協会
+나무위키	NamuWiki	ナムウィキ
+직접 입력	Custom	手動入力
+저자 소개와 대표작을 추가해 보세요.	Add a biography and notable works.	著者の紹介と代表作を追加しましょう。
+현재 정보를 해제했습니다.	Current profile cleared.	現在の情報を解除しました。
+각 항목은 한 줄로 1,024자까지 입력할 수 있습니다.	Each field accepts a single line of up to 1,024 characters.	各項目は 1 行 1,024 文字まで入力できます。
+컬렉션 이름을 한 줄로 1~100자 입력하세요.	Enter a collection name on one line, 1–100 characters.	コレクション名を 1 行 1～100 文字で入力してください。
+컬렉션 이름을 변경했습니다.	Collection renamed.	コレクション名を変更しました。
+새 컬렉션을 만들었습니다.	Created a collection.	新しいコレクションを作成しました。
+가져온 컬렉션을 복원했습니다.	Imported collection restored.	取り込んだコレクションを復元しました。
+컬렉션을 삭제했습니다.	Collection deleted.	コレクションを削除しました。
+시리즈 없음	No series	シリーズなし
+원본 확인 중…	Checking original…	元のファイルを確認中…
+파일에 기록할 수 없으면 DB에만 저장합니다.	If the file cannot be updated, only the database will be updated.	ファイルに書き込めない場合は DB のみに保存します。
+두 앱이 함께 쓰는 서재 DB에만 저장합니다.	Save only in the library database shared by both apps.	両アプリで共有する書庫 DB のみに保存します。
+이 앱의 서재 DB에만 저장합니다.	Save only in this app’s library database.	このアプリの書庫 DB のみに保存します。
+다른 창에서 평점을 변경했습니다. F5로 다시 확인하세요.	Rating changed in another window. Press F5 to reload.	別のウィンドウで評価が変更されました。F5 で再確認してください。
+파일과 DB에 평점을 저장하고 bak에 원본을 보관했습니다.	Rating saved in the file and database. The original is in bak.	ファイルと DB に評価を保存し、元のファイルを bak に保管しました。
+파일과 DB에 평점을 저장했습니다.	Rating saved to the file and database.	ファイルと DB に評価を保存しました。
+서재 DB에 평점을 저장했습니다.	Rating saved to the library database.	書庫 DB に評価を保存しました。
+다른 창에서 서재를 변경했습니다. 새로 고침 후 다시 시도하세요.	Library changed in another window. Refresh and try again.	別のウィンドウで書庫が変更されました。更新して再試行してください。
+Catalog.sqlite를 읽을 수 없어 변경 전 서재를 엽니다. 저장은 일시 중지됩니다.	Unable to read Catalog.sqlite. Opening the previous library with saving paused.	Catalog.sqlite を読み込めないため、変更前の書庫を開きます。保存を一時停止します。
+컬렉션이 변경됐습니다. 새로 고침 후 다시 시도하세요.	Collection changed. Refresh and try again.	コレクションが変更されました。更新して再試行してください。
+이름을 비우면 현재 열만 바뀝니다. 저장한 레이아웃에는 정렬과 그룹 기준도 포함됩니다.	Leave the name blank to change only the current columns. Saved layouts include sorting and grouping.	名前を空欄にすると現在の列のみ変更します。保存したレイアウトには並べ替えとグループの条件も含まれます。
+목록이 변경되어 내보내기를 취소했습니다.	Export canceled because the list changed.	一覧が変更されたため書き出しを中止しました。
+이미지	Image	画像
+구분	Type	区分
+기록일	Recorded	記録日
+중복	Duplicate	重複
+만든 날짜	Created	作成日
+수정한 날짜	Modified	更新日
+제작자	Creator	制作者
+폴더 경로	Folder path	フォルダーのパス
+임프린트	Imprint	レーベル
+총 권수	Total volumes	総巻数
+여러 장르를 선택하면 하나만 일치해도 포함됩니다.	Books matching any selected genre are included.	いずれかのジャンルに一致する本を含めます。
+선택하지 않으면 모든 형식을 포함합니다.	Leave blank to include all formats.	未選択の場合はすべての形式を含めます。
+제외한 책	Excluded books	除外した本
+제외한 시리즈	Excluded series	除外したシリーズ
+현재 목록에 저장된 결과가 없습니다.	No saved results in this list.	この一覧に保存済みの結果がありません。
+두 앱에서 저장한 중복 검사 결과를 모두 삭제합니다. 도서 파일, 라이브러리 색인, 독서 기록은 유지됩니다.	Clear all duplicate results saved by either app. Book files, library indexes and reading history are kept.	両アプリで保存した重複チェック結果をすべて削除します。本のファイル、索引、読書記録は残ります。
+비교 중	Comparing	比較中
+경로 미확인	Missing path	パス未確認
+다른 서재 후보	Match in another library	別の書庫の候補
+크기 변경	Size changed	サイズ変更
+확인 불가	Unavailable	確認不可
+표기 차이	Spelling differs	表記の違い
+다른 서재에서 후보 확인 중	Checking other libraries	別の書庫の候補を確認中
+등록 경로 확인 중	Checking registered path	登録先を確認中
+먼저 저장소 연결과 폴더 이동 여부를 확인하세요. ‘경로 복사’는 등록 위치를 복사합니다.	Check the drive connection and whether the folder moved. Copy path copies its registered location.	ストレージの接続とフォルダーの移動を確認してください。「パスをコピー」は登録先をコピーします。
+다른 서재에 상대 경로와 크기가 같은 파일이 한 개 있습니다. 내용을 확인한 뒤 이용하세요.	One file in another library has the same relative path and size. Verify its contents before use.	別の書庫に相対パスとサイズが同じファイルが 1 件あります。内容を確認してから使用してください。
+등록한 시점과 현재 파일의 크기가 다릅니다. 내용이 바뀌었는지 확인하세요.	The file size has changed since registration. Check the contents.	登録時とサイズが異なります。内容が変わったか確認してください。
+권한, 연결 상태, 파일 종류 또는 등록 크기를 확인할 수 없는 항목입니다.	Could not verify permissions, connection, file type or recorded size.	権限、接続状態、種類または登録サイズを確認できない項目です。
+유니코드 표기만 다른 항목입니다. 원래 독서 기록을 유지하며 열 수 있습니다.	Only the Unicode spelling differs. You can open it with its original reading history.	Unicode の表記のみ異なります。元の読書記録を維持して開けます。
+폴더 없음	Folder missing	フォルダーなし
+등록 크기 없음	Size unknown	登録サイズなし
+접근 불가	Inaccessible	アクセス不可
+후보 보기	View match	候補を表示
+서재에서 보기	Show in library	書庫で表示
+대상 폴더를 확인하세요.	Check the destination folder.	移動先フォルダーを確認してください。
+등록된 서재가 연결되지 않았거나 새 폴더명을 사용할 수 없습니다.	Library offline or folder name unavailable.	登録された書庫が未接続か、新しいフォルダー名を使用できません。
+휴지통으로 이동	Move to Trash	ゴミ箱に移動
+삭제된 경로 정리	Clean up deleted paths	削除済みパスを整理
+휴지통으로 이동할까요?	Move to Trash?	ゴミ箱に移動しますか？
+휴지통 이동 실패 · 영구 삭제 확인	Move to Trash failed · Confirm permanent deletion	ゴミ箱への移動に失敗 · 完全削除の確認
+완료되지 않은 삭제 기록 정리	Clean up incomplete deletions	未完了の削除記録を整理
+삭제 결과	Deletion results	削除結果
+·  폴더 안의 모든 항목 포함	·  Includes all folder contents	·  フォルダー内のすべての項目を含む
+실제 파일을 휴지통으로 이동합니다. 두 앱의 서재와 목록, 최근 읽음에서 제거합니다.	Move files to the Trash and remove them from both apps’ libraries, lists and recent reading.	実際のファイルをゴミ箱に移動し、両アプリの書庫・一覧・最近読んだ本から取り除きます。
+아래에서 휴지통으로 이동하지 못한 항목만 영구 삭제합니다. 되돌릴 수 없습니다.	Permanently delete only the items below that could not be moved to the Trash. This cannot be undone.	以下のゴミ箱に移動できなかった項目のみ完全に削除します。元に戻せません。
+디스크에서 이미 사라진 경로만 서재에서 정리합니다. 추가로 삭제하는 파일은 없습니다.	Remove only paths already missing from disk. No additional files will be deleted.	ディスクから消えたパスのみ書庫から取り除きます。ファイルの追加削除はありません。
+기록 정리	Clean up records	記録を整理
+완료된 항목만 서재에 반영했습니다. 접근 권한과 파일 상태를 확인하세요.	Only completed items were updated in the library. Check permissions and file status.	完了した項目のみ書庫に反映しました。権限とファイルの状態を確認してください。
+최근 변경 취소	Undo last change	直前の変更を戻す
+출력 예정 이름 변경	Rename pending output	出力予定名を変更
+%1, %2 … 는 이름에서 달라지는 부분입니다.	%1, %2 … represent the parts that vary between names.	%1、%2 … は名前ごとに異なる部分です。
+바꿀 형식	Replacement format	置換形式
+이전 이름	Previous name	元の名前
+미리보기를 갱신하고 있습니다…	Updating preview…	プレビューを更新中…
+읽기 전용 서재에서는 미리보기만 할 수 있습니다.	Read-only libraries allow previews only.	読み取り専用の書庫ではプレビューのみ可能です。
+변경된 이름이 없습니다.	No names changed.	変更した名前がありません。
+실제 파일과 공유 서재의 경로가 함께 바뀝니다.	This changes the file paths on disk and in the shared library.	実際のファイルと共有書庫のパスを一緒に変更します。
+변경	Change	変更
+경로를 확인하세요.	Check the path.	パスを確認してください。
+서재 데이터 폴더 또는 그 상위 폴더를 변경할 수 없습니다.	Cannot modify the library data folder or its parents.	書庫データフォルダーとその親フォルダーは変更できません。
+현재 등록된 서재의 경로만 변경할 수 있습니다.	Only paths in a registered library can be changed.	登録済みの書庫のパスのみ変更できます。
+이름이 중복됩니다.	Duplicate name.	名前が重複しています。
+폴더와 하위 경로를 동시에 변경할 수 없습니다.	A folder and its contents cannot be renamed together.	フォルダーとその下位パスは同時に変更できません。
+해상도 정보 없음	Resolution unavailable	解像度不明
+옮길 파일	Incoming file	移動するファイル
+같은 이름의 파일	Existing file	同名のファイル
+대상 교체·원본 보존	Replace and keep original	置換して元を保持
+이동 경로를 확인하고 있습니다…	Checking destination…	移動先を確認中…
+이동할 항목이 없습니다.	Nothing to move.	移動する項目がありません。
+중복 확인	Review conflicts	重複確認
+대상 교체	Replace destination	移動先を置換
+읽기 전용 서재에서는 이동할 수 없습니다.	Files cannot be moved in a read-only library.	読み取り専用の書庫では移動できません。
+제목을 추출할 수 없음	Cannot extract title	タイトルを抽出できません
+같은 시리즈 폴더	Same series folder	同じシリーズのフォルダー
+같은 위치 또는 자기 하위 경로	Same location or a subfolder of itself	同じ場所または自身の下位パス
+이동할 하위 파일 없음	No files to move	移動するファイルなし
+다른 원본과 겹치거나 잘못된 이름	Overlaps another source or invalid name	別の元ファイルと重複または無効な名前
+대상 연결 또는 잠금	Destination link or lock	移動先のリンクまたはロック
+입력 파일과 결과 파일의 연결을 확인하세요.	Check the links between input and output files.	入力ファイルと出力ファイルの対応を確認してください。
+순번과 자릿수를 확인하세요.	Check the sequence and number of digits.	連番と桁数を確認してください。
+서재 경로 변경	Change library path	書庫のパスを変更
+기존 본문 색인의 형식이 다릅니다.	The existing content index uses a different format.	既存の本文索引の形式が異なります。
+기존 색인의 테이블 구성이 다릅니다.	The existing index has a different table layout.	既存の索引のテーブル構成が異なります。
+색인 상태를 확인하고 있습니다.	Checking index status.	索引の状態を確認しています。
+기존 앱과 공유	Shared with previous app	従来版と共有
+Rust 전용	Rust only	Rust 版専用
+색인 문서	Indexed documents	索引済み文書
+저장 용량	Storage	保存容量
+수록 단어	Indexed words	収録単語
+일부만 추출	Partially extracted	一部抽出
+OCR 필요	Needs OCR	OCR が必要
+암호화	Encrypted	暗号化
+빈 문서·지원 제외	Empty or unsupported	空の文書・対象外
+추출 실패	Extraction failed	抽出失敗
+원문은 저장하지 않습니다. TXT는 앞 32MB까지, PDF는 256MB 이하만 처리합니다. 한 문서당 단어 최대 10만 개·4MB를 저장하며 그림으로 된 글자는 인식하지 않습니다.	Source text is not stored. Scans the first 32 MB of TXT files and PDFs up to 256 MB. Stores up to 100,000 words or 4 MB per document. No image text recognition.	原文は保存しません。TXT は先頭 32 MB、PDF は 256 MB 以下が対象です。文書ごとに最大 10 万語・4 MB を保存し、画像内の文字は認識しません。
+중지 대기 중	Stopping…	停止待ち
+연결된 서재의 모든 대상 파일을 다시 읽습니다. 완료 후 목록에서 빠진 문서의 색인을 정리합니다.	Read all eligible files in connected libraries again. Then remove index entries for documents no longer listed.	接続中の書庫の対象ファイルをすべて読み直し、完了後に一覧から外れた文書の索引を整理します。
+다시 만들기	Rebuild	再作成
+서재에서 태그를 불러오는 중입니다.	Loading tags from the library.	書庫からタグを読み込んでいます。
+검색 조건에 맞는 태그가 없습니다.	No matching tags.	条件に一致するタグがありません。
+표시할 태그가 없습니다.	No tags to show.	表示するタグがありません。
+글	Writer	原作
+그림	Artist	作画
+잉크	Inks	ペン入れ
+채색	Colors	彩色
+레터링	Lettering	写植
+파일을 읽거나 내용을 추출할 수 없습니다.	Cannot read the file or extract its contents.	ファイルの読み取りまたは内容の抽出ができません。
+일부 내용만 색인했습니다.	Only part of the content was indexed.	本文の一部のみ索引に追加しました。
+암호화된 도서입니다.	This book is encrypted.	暗号化された本です。
+지원하는 형식이나 크기를 벗어납니다.	Unsupported format or size.	未対応の形式またはサイズです。
+추출 가능한 본문이 없습니다.	No extractable text.	抽出可能な本文がありません。
+파일 정보와 내용 검색에 실패했습니다.	File and content search failed.	ファイル情報と本文の検索に失敗しました。
+내용 색인을 읽을 수 없습니다.	Cannot read the content index.	本文索引を読み取れません。
+본문 단어 검색	Search words in text	本文の単語を検索
+파일 정보와 본문 검색	Search file details and contents	ファイル情報と本文を検索
+오디오북 정보	Audiobook details	オーディオブック情報
+만화 정보	Comic details	漫画情報
+PDF 정보	PDF details	PDF 情報
+도서 상세	Book details	本の詳細
+파일 경로	File path	ファイルのパス
+비트 전송률	Bitrate	ビットレート
+미디어 형식	Media type	メディア形式
+펜선	Inks	ペン入れ
+이야기	Story	ストーリー
+주제	Subject	テーマ
+문서 생성일	Document created	文書作成日
+문서 수정일	Document modified	文書更新日
+출판 브랜드	Imprint	出版レーベル
+권리	Rights	権利
+파일 생성일	File created	ファイル作成日
+파일 수정일	File modified	ファイル更新日
+만화 · 오른쪽에서 왼쪽	Comic · Right to left	漫画 · 右から左
+만화 · 왼쪽에서 오른쪽	Comic · Left to right	漫画 · 左から右
+하위 폴더와 도서 정보를 확인하고 있습니다…	Checking subfolders and book details…	サブフォルダーと本の情報を確認中…
+페이지당 20초와 오디오 재생 시간 기준	Based on 20 seconds per page and audio duration	1 ページ 20 秒と音声再生時間を基準に計算
+서재 DB에서 추가 정보를 가져오지 못했습니다.	Could not get more details from the library database.	書庫 DB から追加情報を取得できませんでした。
+서재 DB의 상세 정보를 확인하지 못했습니다.	Could not verify details in the library database.	書庫 DB の詳細情報を確認できませんでした。
+파일의 추가 정보를 읽지 못해 서재에 기록된 값을 표시합니다.	Cannot read more file details. Showing the values saved in the library.	ファイルの追加情報を読み取れないため、書庫に記録された値を表示します。
+도서 원본에 연결할 수 없습니다. 서재에 기록된 값을 표시합니다.	Original file offline. Showing details saved in the library.	元のファイルに接続できません。書庫に記録された値を表示します。
+주석이 바뀌었습니다. 다시 불러와 주세요.	Annotations changed. Reload to continue.	注釈が変更されました。再読み込みしてください。
+Rust 뷰어와 대시보드에서 이 기록이 사라집니다. 기존 앱에 남은 원본은 유지됩니다.	Removes this entry from the Rust reader and dashboard. The original in the previous app is kept.	Rust 版ビューアとダッシュボードからこの記録を削除します。従来版の元の記録は保持します。
+인용문	Quote	引用文
+색상	Color	色
+표시 방식	Display	表示方法
+페이지	Page	ページ
+날짜	Date	日付
+미상	Unknown	不明
+검색어나 색상·도서·기간 필터를 바꿔 보세요.	Try changing the search term, color, book or date filter.	検索語や色・本・期間のフィルターを変更してください。
+날짜별	By date	日付別
+도서별	By book	本別
+최근 12개월	Last 12 months	過去 12 か月
+모든 표시	All marks	すべてのマーク
+문장 또는 도서	Text or book	文章または本
+제목 또는 저자 검색	Search title or author	タイトルまたは著者を検索
+추가일	Date added	追加日
+업데이트일	Last updated	更新日
+연결 확인	Check connection	接続確認
+누락 검사를 중단했습니다. 다시 검사할 수 있습니다.	Gap check stopped. You can run it again.	欠番チェックを中止しました。再実行できます。
+누락 권수를 확인하지 못했습니다. 폴더 연결 후 다시 검사하세요.	Could not check missing volumes. Reconnect the folder and try again.	欠巻を確認できません。フォルダーを接続して再実行してください。
+일부 폴더에 접근하지 못했습니다. 다시 검사하세요.	Some folders were inaccessible. Run the check again.	一部のフォルダーにアクセスできませんでした。再実行してください。
+다른 이름은 쉼표, 작품은 | 기호로 구분합니다. 저자 정보는 Rust 프로필에 보관합니다.	Separate aliases with commas and works with |. Profiles are saved in the Rust app.	別名はカンマ、作品は | で区切ります。著者情報は Rust 版のプロファイルに保存します。
+저장된 항목 설정이 다릅니다.	The saved item settings differ.	保存された項目設定が異なります。
+안전하지 않은 압축 내부 경로입니다.	Unsafe archive entry path.	圧縮ファイル内のパスが安全ではありません。
+(없음)	(None)	(なし)
+설정 꺼짐	Off	オフ
+미적용	Not applied	未適用
+제거할 정보 없음	Nothing to remove	削除する情報なし
+제거 완료	Removed	削除済み
+일부 잔존	Partially removed	一部残存
+외 {}개	and {} more	ほか{}件
+유지	Keep	維持
+지원하지 않는 웹 이미지입니다.	Unsupported web image.	未対応のウェブ画像です。
+표지 이미지를 저장했습니다.	Cover saved.	表紙画像を保存しました。
+표지 내보내기 실패 · {}	Cover export failed · {}	表紙の書き出しに失敗 · {}
+내부 이미지 {}개	{} images inside	内部画像{}枚
+이미지를 확인하고 있습니다…	Checking images…	画像を確認中…
+현재 표지   ·	Current cover   ·	現在の表紙   ·
+이미지를 읽지 못했습니다.	Could not read the image.	画像を読み込めませんでした。
+방향키로 이동하고 Enter로 선택하세요.	Use arrow keys to move and Enter to select.	矢印キーで移動し、Enterで選択します。
+표지 선택	Choose cover	表紙を選択
+크기 조절	Resize	サイズ変更
+원본 크기  {} × {} px	Original  {} × {} px	元のサイズ  {} × {} px
+가로	Width	幅
+세로	Height	高さ
+✓ 비율 유지	✓ Lock ratio	✓ 比率を固定
+비율 유지	Lock ratio	比率を固定
+회전과 뒤집기	Rotate and flip	回転と反転
+오른쪽 90° 회전	Rotate 90° right	右に90°回転
+좌우 반전	Flip horizontally	左右反転
+상하 반전	Flip vertically	上下反転
+자유	Free	自由
+자르기	Crop	トリミング
+그림 위를 드래그해 영역을 지정하세요. 모서리로 크기를 조절하고 안쪽을 끌어 이동합니다.	Drag to select. Drag a corner to resize or the inside to move.	ドラッグで選択します。角でサイズを変更し、内側をドラッグして移動します。
+선택 영역  {} × {} px	Selection  {} × {} px	選択範囲  {} × {} px
+90° 회전	Rotate 90°	90°回転
+세부 조정	Adjust	調整
+밝기	Brightness	明るさ
+대비	Contrast	コントラスト
+채도	Saturation	彩度
+색온도	Temperature	色温度
+비네트	Vignette	周辺減光
+모자이크	Mosaic	モザイク
+흐림	Blur	ぼかし
+사각형	Rectangle	長方形
+타원	Ellipse	楕円
+강도	Strength	強さ
+그림 위를 드래그해 가릴 영역을 추가하세요.	Drag on the image to add a mask.	画像をドラッグして隠す範囲を追加します。
+영역 추가	Add area	範囲を追加
+영역 {} / 100	Areas {} / 100	範囲 {} / 100
+테두리	Border	枠
+모서리 둥글기	Corner radius	角の丸み
+두께	Thickness	太さ
+원본 크기로 처리하고 있습니다…	Processing at full size…	元のサイズで処理中…
+미리보기 갱신 중…	Updating preview…	プレビューを更新中…
+편집 결과	Edited	編集後
+원본 보기	Show original	元の画像
+이미지 편집	Edit image	画像編集
+실행 취소	Undo	元に戻す
+다시 실행	Redo	やり直す
+편집 영역	Editing area	編集範囲
+결과 미리보기	Preview	結果をプレビュー
+결과 크기   {} × {} px	Output   {} × {} px	出力サイズ   {} × {} px
+1~8,192 사이 값과 #RRGGBB 색상을 확인하세요.	Check values (1–8,192) and color (#RRGGBB).	値（1〜8,192）と色（#RRGGBB）を確認してください。
+선택한 그림에만 새 PNG를 연결합니다.   최대 8,192px · 20 MiB	Replace only the selected image with a PNG.   Limit 8,192px · 20 MiB	選択画像のみ新しいPNGに置き換えます。上限 8,192px · 20 MiB
+새 표지 후보로 적용합니다.   최대 8,192px · 3,355만 화소 · 16 MiB	Use as a new cover candidate.   Limit 8,192px · 33.55 MP · 16 MiB	新しい表紙候補にします。上限 8,192px · 3,355万画素 · 16 MiB
+영역은 최대 100개까지 추가할 수 있습니다.	You can add up to 100 areas.	範囲は100個まで追加できます。
+여백	Margin	余白
+둥근 모서리	Round corners	角丸
+선 테두리	Line border	線枠
+이중 테두리	Double border	二重枠
+그림자	Shadow	影
+검은 거친 테두리	Rough black edge	黒い粗い縁
+흰 거친 테두리	Rough white edge	白い粗い縁
+부드러운	Soft	ソフト
+깨끗한	Clean	クリア
+따스한	Warm	暖かい
+빛나는	Glow	輝き
+달빛	Moonlight	月光
+샴페인	Champagne	シャンパン
+선명	Vivid	鮮明
+단아함	Grace	上品
+아련한	Hazy	かすみ
+달콤	Sweet	スイート
+우아한	Elegant	優雅
+따뜻함	Warmth	ぬくもり
+화사	Bright	華やか
+솜사탕	Cotton candy	綿あめ
+회상	Nostalgia	回想
+필름	Film	フィルム
+가을날	Autumn	秋の日
+로맨틱	Romantic	ロマンチック
+효과	Effects	効果
+영역 가림	Mask	範囲を隠す
+이미지 미리보기를 그리지 못했습니다.	Could not draw the preview.	プレビューを表示できませんでした。
+올바르지 않은 내부 경로	Invalid entry path	不正な内部パス
+폴더 깊이 초과	Folder depth exceeded	フォルダー階層の上限超過
+폴더 접근 실패	Folder access failed	フォルダーにアクセスできません
+일부 항목을 읽을 수 없음	Some items could not be read	一部の項目を読み込めません
+먼저 정리할 파일을 체크하세요.	Check the files to organize first.	整理するファイルを選択してください。
+원본 {}개에 적용했습니다.	Applied to {} originals.	元ファイル{}件に適用しました。
+저장 폴더를 바꿀 파일을 체크하세요.	Check the files that need a new output folder.	保存先を変更するファイルを選択してください。
+저장 폴더 선택	Select output folder	保存先を選択
+저장할 폴더의 전체 경로를 입력하세요.	Enter the full path to the output folder.	保存先フォルダーのフルパスを入力してください。
+저장 경로가 여러 개입니다. 먼저 경로를 하나로 맞춰 주세요.	Multiple destinations. Choose a single folder first.	保存先が複数あります。先に1つに揃えてください。
+검색할 폴더명이 없습니다.	No folder name to search for.	検索するフォルダー名がありません。
+폴더명을 복사했습니다.	Folder name copied.	フォルダー名をコピーしました。
+이름을 바꿀 하위 항목을 선택하세요.	Select entries to rename.	名前を変更する項目を選択してください。
+{}개 출력 예정 이름을 변경했습니다.	Updated {} output names.	出力予定名を{}件変更しました。
+압축 평탄화를 실행할 파일을 체크하세요.	Check the archives to flatten.	階層を整理する圧縮ファイルを選択してください。
+출력 경로 확인이 끝난 뒤 실행하세요.	Wait for the output path check to finish.	出力先の確認が終わるまでお待ちください。
+기본 경로	Default path	既定のパス
+책 제목으로 폴더 만들기	Create folder by book title	書名でフォルダー作成
+파일명으로 폴더 만들기	Create folder by filename	ファイル名でフォルダー作成
+원본 {}개의 저장 폴더를 지정합니다.	Set the output folder for {} originals.	元ファイル{}件の保存先を指定します。
+원본 {}개를 {}개 파일로 정리할까요?	Organize {} originals into {} files?	元ファイル{}件を{}件にまとめますか？
+{}  ·  이름 중복 {}개  ·  {}	{}  ·  {} name conflicts  ·  {}	{}  ·  名前重複{}件  ·  {}
+기존 압축 형식	Original format	元の圧縮形式
+하위 폴더 제거	Remove subfolders	階層をなくす
+하위 폴더 유지	Keep subfolders	階層を維持
+완료하면 내부 파일명 변경과 메타데이터 작업 목록이 비워집니다.	This clears the entry rename and metadata queues on completion.	完了すると内部ファイル名変更とメタデータの作業リストが空になります。
+원본을 bak 폴더에 보관	Keep originals in bak	元ファイルをbakに保存
+출력 파일을 저장하면 기존 원본은 남지 않습니다.	Saving the output will remove the originals.	出力を保存すると元ファイルは削除されます。
+권을 구분할 수 없는 부록이 든 원본 {}개는 항상 백업합니다.	Always back up the {} originals with unassigned extras.	巻を判別できない付録付きの元ファイル{}件は常にバックアップします。
+저장할 결과에 이미지가 없습니다.	There are no images to save.	保存する画像がありません。
+저장할 경로가 바뀌었습니다. 출력 이름을 다시 확인하세요.	Destination changed. Recheck the output names.	保存先が変更されました。出力名を確認してください。
+압축 파일 구조 정리	Organize archive structure	圧縮ファイルの構造を整理
+저장 경로 또는 파일명을 확인하세요.	Check the output path or filename.	保存先またはファイル名を確認してください。
+폴더명 추출	Extract folder name	フォルダー名を抽出
+제목 추출	Extract title	タイトルを抽出
+폴더명 + 자동 순번	Folder + numbering	フォルダー名＋連番
+순번 + 화	Number + 화	連番＋화
+순번 + 권	Number + 권	連番＋권
+여러 경로	Multiple paths	複数のパス
+압축	Archive	圧縮
+중복 조정	Resolve conflicts	重複調整
+일괄 설정	Batch settings	一括設定
+이름 변경  ⇧R	Rename  ⇧R	名前変更  ⇧R
+{}개 그룹  ·  원본 {}개	{} groups  ·  {} originals	{}グループ  ·  元ファイル{}件
+파일 및 폴더명	File and folder names	ファイル・フォルダー名
+저장 경로 / 출력 파일명	Output path / filename	保存先 / 出力名
+수량	Count	数量
+저장 경로 확인 중…	Checking destination…	保存先を確認中…
+작업할 파일을 체크하세요.	Check files to process.	処理するファイルを選択してください。
+출력 {}개  ·  이름 중복 {}개  ·  {}	{} outputs  ·  {} name conflicts  ·  {}	出力{}件  ·  重複{}件  ·  {}
+원본 교체	Replace originals	元ファイルを置換
+저장할 폴더의 전체 경로	Full output folder path	保存先のフルパス
+제외 {}	Excluded {}	除外 {}
+선택 {} / 전체 {}	{} selected / {} total	選択 {} / 全 {}
+내부 항목 {}개	{} entries	内部項目{}件
+{}개 선택 · {}개	{} selected · {} items	選択{}件 · {}件
+선택한 파일 {}개가 있는 폴더도 분석할까요?	Also analyze the folders containing the {} selected files?	選択した{}件のファイルがあるフォルダーも解析しますか？
+{}개 항목을 작업 목록에서만 제외합니다.	Remove {} items from the queue only.	作業リストからのみ{}件を除外します。
+중복 {}개 · 제외 {}개	{} duplicates · {} excluded	重複{}件 · 除外{}件
+중첩 압축 {}개  ·  그 외 {}개	{} nested archives  ·  {} others	入れ子の圧縮ファイル{}件  ·  その他{}件
+아니요	No	いいえ
+기존 DB 공유 연결을 확인하세요. 사본에서는 원본 파일을 변경하지 않습니다.	Check the shared DB connection. A snapshot cannot modify originals.	共有DBへの接続を確認してください。コピーから元ファイルは変更できません。
+기존 확장자를 유지하고 사용할 수 있는 파일명을 입력하세요.	Enter a valid filename with the original extension.	元の拡張子を維持し、有効なファイル名を入力してください。
+압축 파일 이름을 변경했습니다.	Archive renamed.	圧縮ファイル名を変更しました。
+변경할 압축 파일을 체크하세요.	Check the archives to change.	変更する圧縮ファイルを選択してください。
+저장할 압축 형식	Output format	保存形式
+빠른 저장	Quick save	高速保存
+재압축 방식	Recompression	再圧縮方式
+WebP 변환	Convert to WebP	WebP変換
+JPEG 품질	JPEG quality	JPEG品質
+WebP는 무손실 변환 후 용량이 줄어든 이미지만 적용합니다.	Use lossless WebP only when it reduces the image size.	可逆WebPで容量が減る画像だけを変換します。
+CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩니다.	CBR saves as RAR. Conversion to 7Z omits archive comments.	CBRはRARで保存します。7Z変換時は圧縮コメントを除外します。
+결과 폴더의 BookManager.operations.bmlog에 기록합니다.	Log to BookManager.operations.bmlog in the output folder.	出力先のBookManager.operations.bmlogに記録します。
+원본 압축 파일의 이름을 변경합니다. 확장자를 유지하세요.	Rename the original archive. Keep its extension.	元の圧縮ファイル名を変更します。拡張子は維持してください。
+내부 이미지를 전부 삭제할 수 없습니다.	You cannot delete all images inside.	内部画像をすべて削除することはできません。
+압축 파일 {}개를 변경할까요?	Modify {} archives?	圧縮ファイル{}件を変更しますか？
+내부 이미지 {} · 삭제 예정 {}쪽	{} images · {} pages to delete	内部画像{}枚 · 削除予定{}ページ
+완료하면 평탄화와 메타데이터 작업 목록이 비워집니다.	This clears the flattening and metadata queues on completion.	完了すると階層整理とメタデータの作業リストが空になります。
+저장이 끝나면 원본 파일은 남지 않습니다.	The originals will be removed after saving.	保存後、元ファイルは削除されます。
+변경 시작	Apply changes	変更開始
+이미지 형식을 바꾸려면 WebP 변환을 사용하세요.	Use WebP conversion to change image format.	画像形式の変更にはWebP変換を使用してください。
+{} · 내부 경로를 확인하세요.	{} · Check the entry path.	{} · 内部パスを確認してください。
+다른 창에서 작업 설정이 변경되었습니다. F5로 다시 확인하세요.	Task settings changed in another window. Press F5 to refresh.	別のウィンドウで作業設定が変更されました。F5で更新してください。
+숫자	Number	数字
+압축명 + 숫자	Archive + number	圧縮名＋数字
+압축명 + Cover / Page	Archive + Cover / Page	圧縮名＋Cover / Page
+내부 이미지	Images inside	内部画像
+선택한 항목 없음	Nothing selected	選択なし
+내부 이름 유지	Keep entry names	内部名を維持
+대상 압축 파일	Target archives	対象の圧縮ファイル
+누락 쪽	Missing pages	欠落ページ
+쪽수	Pages	ページ数
+내부 파일	Entries	内部ファイル
+{}쪽 삭제 예정	{} pages to delete	削除予定{}ページ
+새 파일명	New filename	新しいファイル名
+순서	Order	順序
+내부 파일명을 변경할 압축 파일을 놓으세요.	Drop archives here to rename their entries.	内部名を変更する圧縮ファイルをドロップします。
+폴더에서 선택해 보내기  F2	Choose from folder  F2	フォルダーから送る  F2
+백업 안 함	No backup	バックアップなし
+형식 유지	Keep format	形式を維持
+· 하위 경로 제거	· Flatten paths	· 階層をなくす
+변경 시작  {}	Apply  {}	変更開始  {}
+변경 시작  0	Apply  0	変更開始  0
+압축 설정을 저장하지 못했습니다. 다른 창의 변경을 확인하고 새로 고침하세요.	Could not save archive settings. Check other windows and refresh.	圧縮設定を保存できません。他のウィンドウの変更を確認し、更新してください。
+선택 항목 {}개 보내기	Send {} selected	選択{}件を送る
+삭제 예정	To delete	削除予定
+미등록	Not registered	未登録
+붙여넣기	Paste	貼り付け
+1024부터 65535까지의 포트를 입력하세요.	Enter a port from 1024 to 65535.	1024〜65535のポートを入力してください。
+만료되었거나 취소된 등록 요청입니다.	Registration expired or was canceled.	登録リクエストは期限切れまたはキャンセル済みです。
+같은 그룹 TXT {}권의 표지를 변경했습니다. 저장 전에 확인하세요.	Updated covers for {} TXT books in the group. Review before saving.	同じグループのTXT {}冊の表紙を変更しました。保存前にご確認ください。
+일괄 편집란에 적용할 값을 입력하세요.	Enter a value in the batch editor.	一括編集欄に値を入力してください。
+원본 값을 일괄 편집란에 복사했습니다.	Original values copied to the batch editor.	元の値を一括編集欄にコピーしました。
+현재 책에 적용했습니다.	Applied to the current book.	現在の本に適用しました。
+시리즈 {}권을 처음 읽은 값으로 되돌렸습니다.	Restored initial values for {} books in the series.	シリーズ{}冊を読み込み時の値に戻しました。
+시리즈 {}권에 적용했습니다. 변경 사항을 저장하세요.	Applied to {} books in the series. Save your changes.	シリーズ{}冊に適用しました。変更を保存してください。
+파일명과 파일 정보에서 자동으로 입력했습니다.	Filled from filename and file info.	ファイル名とファイル情報から自動入力しました。
+숫자로 된 값만 증감할 수 있습니다.	Only numeric values can be adjusted.	数値のみ増減できます。
+내장 원본 복귀	Restore embedded	内蔵表紙に戻す
+이미지 저장	Save image	画像を保存
+이미지를 불러오는 중입니다…	Loading image…	画像を読み込み中…
+읽기 전용 표지	Read-only cover	読み取り専用の表紙
+저장하면 내장된 앞표지로 돌아갑니다.	Saving restores the embedded front cover.	保存すると内蔵の表紙に戻ります。
+저장하면 표지가 교체됩니다.	Saving replaces the cover.	保存すると表紙が置き換わります。
+저장된 표지를 사용합니다.	Using the saved cover.	保存済みの表紙を使います。
+{} · {}개	{} · {} items	{} · {}件
+목록에서 제외하면 저장하지 않은 편집 내용이 사라집니다.	Removing from the list discards unsaved edits.	リストから外すと未保存の編集内容が失われます。
+디스크에 있는 원본 파일은 유지합니다.	Original files on disk are kept.	ディスク上の元ファイルは残ります。
+목록에서 제외	Remove from list	リストから外す
+같은 그룹에서 같은 유형인 {}권을 초기화할까요?	Reset {} books of this type in the group?	同じグループの同形式{}冊をリセットしますか？
+체크와 관계없이 처음 불러온 값으로 되돌립니다.	Restore initial values regardless of check marks.	チェックに関係なく読み込み時の値に戻します。
+기존 파일과 서재 데이터는 저장을 누를 때만 변경됩니다.	Files and library data change only when you save.	ファイルと書庫データは保存を押したときに変更されます。
+체크한 {}권을 저장할까요?	Save {} checked books?	選択した{}冊を保存しますか？
+현재 책을 저장할까요?	Save the current book?	現在の本を保存しますか？
+원본 파일과 서재 {}권 · TXT 서재 전용 {}권 · 건너뜀 {}권	Files and library {} · TXT library only {} · Skipped {}	元ファイルと書庫 {}冊 · TXT書庫のみ {}冊 · スキップ {}冊
+저장하면 압축 평탄화와 내부 파일명 변경 목록이 비워집니다.	Saving clears the flattening and entry rename queues.	保存すると階層整理と内部名変更のリストが空になります。
+기존 앱에서도 변경한 정보를 볼 수 있습니다.	Changes are visible in the original app too.	変更は従来アプリにも反映されます。
+원본 파일을 bak 폴더에 보관	Keep original files in bak	元ファイルをbakに保管
+백업 없이 기존 파일을 바꿉니다.	Replace existing files without backup.	バックアップせず既存ファイルを変更します。
+내 원본	Original	元の情報
+입력	Input	入力
+불러오는 중…	Loading…	読み込み中…
+일치하는 항목이 없습니다. 직접 입력할 수 있습니다.	No matches. You can type a value.	一致する項目がありません。直接入力できます。
+검색 설정에서 {} 키를 등록하세요.	Add the {} key in search settings.	検索設定で{}キーを登録してください。
+해당 파일의 표지를 불러오고 있습니다…	Loading the cover…	表紙を読み込み中…
+표지를 읽을 수 없습니다.	Cannot read the cover.	表紙を読み込めません。
+{} 응답을 기다리고 있습니다…	Waiting for {}…	{}の応答を待っています…
+웹 검색 대조 · 자료 {}건	Web cross-check · {} sources	ウェブ検索で照合 · 資料{}件
+선택한 결과의 제목, 저자, 태그, 줄거리 등 서지 정보를 번역합니다.	Translate the selected title, author, tags, synopsis and other details.	選択した結果の書名、著者、タグ、あらすじなどを翻訳します。
+이 표지를 축소해 전송하고 읽은 글자를 웹 검색으로 대조합니다.	Send a reduced cover and cross-check recognized text on the web.	表紙を縮小して送信し、読み取った文字をウェブ検索で照合します。
+{}에 전송 · 요금이 발생할 수 있습니다	Send to {} · Charges may apply	{}に送信 · 料金が発生する場合があります
+전송	Send	送信
+검색어 후보	Suggestions	検索語候補
+표지로 제목 추정	Identify by cover	表紙から書名推定
+검색  S	Search  S	検索  S
+검색원에 연결하지 못했습니다.	Cannot connect to the search source.	検索元に接続できません。
+모든 결과가 제외되었습니다.	All results were excluded.	すべての結果が除外されました。
+검색어를 입력하세요.	Enter a search term.	検索語を入力してください。
+검색 결과  {}	Results  {}	検索結果  {}
+·   제외 {}	·   {} excluded	·   除外 {}
+·   {}곳 응답	·   {} sources responded	·   {}件応答
+{} 쪽	Page {}	{} ページ
+↑ ↓  결과 이동     S  검색     C  일괄 편집란에 불러오기	↑ ↓  Navigate     S  Search     C  Load into batch editor	↑ ↓  結果移動     S  検索     C  一括編集に読み込む
+표지 사용  X	Use cover  X	表紙を使う  X
+선택  C	Select  C	選択  C
+표지 불러오는 중…	Loading cover…	表紙を読み込み中…
+표지 없음	No cover	表紙なし
+상세 정보 확인 중…	Checking details…	詳細を確認中…
+장르 · 태그	Genres · Tags	ジャンル · タグ
+적용할 태그를 선택하세요.	Select tags to apply.	適用するタグを選択してください。
+줄거리가 없습니다.	No synopsis available.	あらすじがありません。
+쉼표 또는 줄바꿈으로 구분	Separate by commas or new lines	コンマまたは改行で区切る
+원래 태그, 동의어 -> 바꿀 태그	Original tag, synonym -> replacement	元のタグ, 同義語 -> 変換後のタグ
+검색원을 바꿨습니다. 검색을 눌러 다시 조회하세요.	Source changed. Press Search to refresh.	検索元を変更しました。検索を押して再取得してください。
+기존 서재 연결이 필요합니다.	Connect to the existing library first.	既存の書庫に接続してください。
+검색 설정을 저장하지 못했습니다. {}	Could not save search settings. {}	検索設定を保存できませんでした。{}
+API 키 필요	API key required	APIキー必須
+검색 설정	Search settings	検索設定
+클립보드에서 한 줄짜리 키를 확인할 수 없습니다.	No single-line key found in the clipboard.	クリップボードに1行のキーがありません。
+기존 서재에 연결한 뒤 설정할 수 있습니다.	Connect to the existing library to configure this.	既存の書庫に接続してから設定できます。
+설정을 읽는 중입니다…	Loading settings…	設定を読み込み中…
+검색 제외	Exclusions	検索除外
+검색원	Sources	検索元
+지역 · 화질	Region · Quality	地域 · 画質
+API 키 · AI	API keys · AI	APIキー · AI
+태그 변환	Map tags	タグ変換
+제목에 포함되면 검색 결과에서 숨길 단어	Hide titles containing these words	これらの語を含む書名を非表示
+장르나 태그가 일치하면 숨길 검색 결과	Hide results matching these genres or tags	これらのジャンルやタグの結果を非表示
+결과는 남기고 적용할 때만 제외할 태그	Keep results but skip these tags when applying	結果を残し、適用時のみ除外するタグ
+통합검색은 활성화된 검색원 중 사용할 수 있는 곳만 조회합니다.	Combined search uses available enabled sources.	統合検索では有効な検索元のうち利用可能なものだけを検索します。
+키 필요	Needs key	キー必須
+Kobo 국가	Kobo country	Kobo 国
+Kobo 언어	Kobo language	Kobo 言語
+Audible 지역	Audible region	Audible 地域
+저장하면 기존 앱의 설정 파일에 반영됩니다. 등록된 키는 표시하지 않습니다.	Saving updates the original app settings. Stored keys stay hidden.	保存すると従来アプリの設定に反映されます。登録済みキーは非表示です。
+저장 예정	Pending save	保存予定
+키 붙여넣기	Paste key	キーを貼り付け
+번역과 표지 제목 추정에 사용할 제공처 · 모델	Provider and model for translation and cover recognition	翻訳と表紙からの書名推定に使う提供元・モデル
+한 줄에 규칙 하나를 입력하세요. 예시  액션, Action -> 액션	Enter one rule per line. Example  액션, Action -> Action	1行に1つのルールを入力します。例  액션, Action -> アクション
+기본 검색원	Default source	既定の検索元
+전자책 · TXT	E-books · TXT	電子書籍 · TXT
+활성화와 키 확인 필요	Enable and check key	有効化とキー確認が必要
+제공처에서 발급한 키를 복사하고 ‘API 키 · AI’에서 해당 서비스의 ‘키 붙여넣기’를 누른 뒤 저장하세요. 사용량 제한은 제공처에서 확인할 수 있습니다.	Copy the provider’s key. Under API keys · AI, click Paste key for the service and save. Check limits with the provider.	発行されたキーをコピーし、「APIキー · AI」で対象の「キーを貼り付け」を押して保存します。利用上限は提供元で確認してください。
+별도 키가 필요하지 않습니다. 검색원을 활성화한 뒤 해당 책의 검색창에서 선택하세요. 네트워크 오류 또는 사이트 변경으로 결과가 제한될 수 있습니다.	No key required. Enable the source and select it in the book search. Network errors or site changes may limit results.	キーは不要です。検索元を有効にし、本の検索画面で選択します。通信障害やサイト変更で結果が制限される場合があります。
+서비스 안내	Service guide	サービス案内
+키 등록 페이지	Key registration	キー登録ページ
+현재 창의 조건 변경은 저장하지 않습니다. 기존 검색 설정으로 첫 쪽을 다시 조회합니다.	Discard changes in this window and reload page one with saved settings.	この画面の変更を破棄し、保存済み設定で最初のページを再検索します。
+Rust 앱이 임시로 보관 중인 검색 결과와 상세 정보만 지웁니다. 기존 서재의 파일과 저장한 설정은 유지됩니다.	Clear temporary search results and details in Rust. Library files and saved settings are kept.	Rustの一時検索結果と詳細のみ消去します。書庫のファイルと保存済み設定は残ります。
+검색 캐시를 비울까요?	Clear search cache?	検索キャッシュを消去しますか？
+캐시 비우기	Clear cache	キャッシュを消去
+Rust 검색 캐시를 비웠습니다.	Rust search cache cleared.	Rustの検索キャッシュを消去しました。
+기존 서재에 연결한 뒤 검색하세요.	Connect to the existing library to search.	既存の書庫に接続してから検索してください。
+검색 설정을 확인하고 있습니다.	Checking search settings.	検索設定を確認しています。
+검색할 제목을 입력하세요.	Enter a title to search for.	検索する書名を入力してください。
+상세 조회에 실패했습니다. 기본 검색 결과를 확인하세요.	Details unavailable. Check the basic search results.	詳細を取得できません。基本の検索結果を確認してください。
+표지를 불러오는 중입니다. 잠시 후 다시 선택하세요.	Loading cover. Try again shortly.	表紙を読み込み中です。しばらくしてから選択してください。
+같은 시리즈 {}권에 첫 검색 결과를 적용했습니다. 저장 전에 확인하세요.	Applied the first result to {} books in the series. Review before saving.	最初の結果を同シリーズ{}冊に適用しました。保存前に確認してください。
+선택한 검색 결과를 일괄 편집란에 불러왔습니다.	Loaded the selected result into the batch editor.	選択した結果を一括編集欄に読み込みました。
+장르 / 태그	Genres / Tags	ジャンル / タグ
+{}만 시리즈에 적용	Apply only {} to series	{}のみシリーズに適用
+파일 정보 · 읽기 전용	File info · Read only	ファイル情報 · 読み取り専用
+서재 후보를 불러오지 못했습니다.	Could not load library suggestions.	書庫の候補を読み込めません。
+같은 시리즈의 최신권을 일괄 편집란에 불러왔습니다.	Loaded the latest volume into the batch editor.	同シリーズの最新巻を一括編集欄に読み込みました。
+같은 유형과 제목으로 저장된 다른 권을 찾지 못했습니다.	No other volumes with this format and title.	同じ形式と書名の別巻がありません。
+검색 중	Searching	検索中
+검색 S	Search S	検索 S
+자동 매칭	Auto-match	自動照合
+최신권 불러오기	Load latest	最新巻を読み込む
+원본 전체 복사	Copy all originals	元情報を全てコピー
+시리즈 적용	Apply to series	シリーズに適用
+빈 값 덮어쓰기	Overwrite with blanks	空欄も上書き
+TXT는 본문을 유지하고 서재 DB에 저장합니다.	TXT changes are saved in the library DB. Text stays unchanged.	TXTは本文を維持し書庫DBに保存します。
+오디오 태그	Audio tags	オーディオタグ
+모두 저장 ({})	Save all ({})	すべて保存 ({})
+한 권 저장	Save book	1冊を保存
+왼쪽에서 편집할 파일을 선택하세요.	Choose a file to edit on the left.	左側で編集するファイルを選択してください。
+표지를 확인한 뒤 저장하세요.	Check the cover before saving.	表紙を確認してから保存してください。
+먼저 저장할 파일을 체크하세요.	Check the files to save first.	先に保存するファイルを選択してください。
+파일 한 개를 선택하세요.	Select one file.	ファイルを1件選択してください。
+도서명 검색	Search by title	書名検索
+검색 또는 직접 입력	Search or type	検索または直接入力
+연결 해제된 기기	Disconnected device	接続解除済みデバイス
+모바일 요청	Mobile request	モバイルからの要求
+PC에서 전송	Send from PC	PCから送信
+전송 취소	Cancel transfer	転送キャンセル
+{} / {}개   ·   {}	{} / {}   ·   {}	{} / {}件   ·   {}
+·   실패 {}개	·   {} failed	·   失敗{}件
+아직 전송 작업이 없습니다. 서재에서 책이나 폴더를 선택해 보낼 수 있습니다.	No transfers yet. Select books or folders in the library to send.	転送履歴はありません。書庫の本やフォルダーを選んで送信できます。
+연동이 꺼져 있습니다.	Connection is off.	連携はオフです。
+등록된 기기가 없습니다.	No registered devices.	登録済みデバイスはありません。
+받을 기기를 연결하면 보관함이 표시됩니다.	Connect a receiving device to view its library.	受信デバイスを接続すると保存先が表示されます。
+보관함을 불러오지 못했습니다. 기기 연결을 확인한 뒤 새로 고치세요.	Could not load the library. Check the device connection and refresh.	保存先を読み込めません。接続を確認して更新してください。
+보관함을 불러오는 중입니다.	Loading device library.	デバイスの保存先を読み込み中です。
+하위 폴더와 파일을 검사하는 중입니다.	Checking subfolders and files.	サブフォルダーとファイルを確認中です。
+다시 검사해 주세요.	Please check again.	再確認してください。
+전체 용량	Total size	合計サイズ
+메타데이터와 표지 {} 포함	Includes {} for metadata and covers	メタデータと表紙{}を含む
+원본 {}개	{} originals	元ファイル{}件
+모두 제외	Remove all	すべて除外
+보낼 수 없는 항목 {}개 제외	{} unsendable items excluded	送信できない{}件を除外
+기기에서 수신 중입니다. 이 창을 닫아도 전송은 계속됩니다.	Device receiving. Transfer continues if you close this window.	受信中です。この画面を閉じても転送は続きます。
+리디브에서 전송 요청을 수락하세요. 이 창을 닫아도 전송은 계속됩니다.	Accept the transfer in Readive. It continues if you close this window.	Readiveで転送を承認してください。この画面を閉じても転送は続きます。
+전송을 요청했습니다. 리디브 연동 화면에서 진행 상황을 확인하세요.	Transfer requested. Check progress under Readive connection.	転送を要求しました。Readive連携で進捗を確認できます。
+용량과 파일 수를 확인했습니다. 대량 전송을 진행합니다.	Size and file count verified. Proceed with bulk transfer.	容量とファイル数を確認しました。一括転送を続けます。
+{}   ·   저장 위치   {}	{}   ·   Save to   {}	{}   ·   保存先   {}
+PC의 원본은 그대로 유지됩니다. 받을 기기의 남은 저장 공간을 확인하세요.	Originals stay on the PC. Check available storage on the receiving device.	PCの元ファイルは残ります。受信側の空き容量を確認してください。
+요청 중	Requesting	要求中
+리디브에서 전송 요청을 수락하면 시작합니다.	Starts when you accept the transfer in Readive.	Readiveで転送を承認すると開始します。
+하위 폴더·파일·메타데이터·표지를 검사하는 중입니다.	Checking subfolders, files, metadata and covers.	サブフォルダー・ファイル・メタデータ・表紙を確認中です。
+전송을 요청하는 중입니다.	Requesting transfer.	転送を要求中です。
+전송을 요청했습니다.	Transfer requested.	転送を要求しました。
+리디브 연동을 켜고 받을 기기를 연결하세요.	Enable Readive and connect a receiving device.	Readive連携を有効にして受信デバイスを接続してください。
+받을 기기를 선택하세요.	Select a receiving device.	受信デバイスを選択してください。
+기기의 보관함을 기다리고 있습니다.	Waiting for the device library.	デバイスの保存先を待っています。
+저장할 폴더를 선택하세요.	Select a destination folder.	保存先フォルダーを選択してください。
+전송할 항목을 다시 검사하세요.	Recheck the items to transfer.	転送する項目を再確認してください。
+전송 상한을 넘었습니다. 범위를 줄여 다시 검사하세요.	Transfer limit exceeded. Select fewer items and check again.	転送上限を超えました。範囲を絞って再確認してください。
+전송할 파일을 선택하세요.	Select files to transfer.	転送するファイルを選択してください。
+대량 전송 여부를 확인하세요.	Confirm bulk transfer.	一括転送を確認してください。
+모든 항목을 검사하지 못했습니다. 같은 이름의 폴더나 파일, 접근 권한과 변경 여부를 확인하세요.	Some checks failed. Check duplicate names, permissions and file changes.	一部を確認できません。同名のファイルやフォルダー、権限、変更の有無を確認してください。
+저장 위치와 파일 상태가 바뀌었거나 전송을 요청하지 못했습니다. 새로고침 후 다시 검사하세요.	Destination or files changed, or the request failed. Refresh and check again.	保存先やファイルの変更、または転送要求の失敗です。更新して再確認してください。
+전송 취소를 확인하지 못했습니다. 상태를 새로 고치세요.	Cancellation unconfirmed. Refresh the status.	転送キャンセルを確認できません。状態を更新してください。
+처리 중	Processing	処理中
+연동 중	Connected	連携中
+사용 가능한 네트워크 없음	No available network	利用できるネットワークなし
+네트워크 선택	Select network	ネットワーク選択
+사용 가능한 LAN 또는 Tailscale 주소가 없습니다.	No available LAN or Tailscale address.	利用可能なLANまたはTailscaleアドレスがありません。
+리디브에 IP {}와 포트 {}를 입력하세요. 두 화면의 확인 코드가 같을 때 PC에서 승인하세요.	Enter IP {} and port {} in Readive. Approve on the PC only if both codes match.	ReadiveにIP {}とポート{}を入力します。両画面のコードが一致する場合のみPCで承認してください。
+연동을 켠 다음 리디브에 이 PC의 IP와 포트를 입력하세요. 등록 요청이 오면 확인 코드가 표시됩니다.	Enable the connection and enter this PC’s IP and port in Readive. A code appears on request.	連携を有効にし、ReadiveにPCのIPとポートを入力すると、登録要求時にコードが表示されます。
+{}대	{} devices	{}台
+태블릿	Tablet	タブレット
+마지막 연결 {}	Last connected {}	最終接続 {}
+이 기기의 등록을 해제할까요?	Unregister this device?	デバイスの登録を解除しますか？
+이 기기가 받는 중인 작업은 취소됩니다. 다시 사용하려면 기기를 등록해야 합니다.	Active transfers to this device will stop. Register again to use it.	このデバイスへの転送をキャンセルします。再利用には登録が必要です。
+요청 기기   {}	Requesting device   {}	要求元   {}
+리디브에 표시된 코드 16자리가 모두 같은 경우에만 승인하세요. 요청하지 않았거나 코드가 다르면 거절하세요.	Approve only if all 16 digits match Readive. Reject unexpected requests or different codes.	Readiveのコード16桁がすべて一致するときのみ承認します。心当たりがない場合や不一致の場合は拒否してください。
+네트워크 주소	Network address	ネットワークアドレス
+기존 서재 DB에 연결한 뒤 사용할 수 있습니다.	Connect to the existing library DB first.	既存の書庫DBに接続すると使用できます。
+연동 상태를 확인하지 못했습니다. 기존 기기 정보와 설정 파일을 확인하세요.	Could not check the connection. Check device info and settings.	連携状態を確認できません。端末情報と設定ファイルを確認してください。
+리디브 연동을 껐습니다.	Readive connection disabled.	Readive連携をオフにしました。
+리디브 연결 종료를 확인하지 못했습니다.	Could not confirm Readive disconnection.	Readiveの切断を確認できませんでした。
+리디브 연동을 켜고 기기 등록용 QR을 만들었습니다.	Enabled Readive and generated a device registration QR code.	Readive連携をオンにして登録用QRコードを作成しました。
+독서 기록을 저장했습니다. F5로 서재를 새로 고치세요.	Reading history saved. Press F5 to refresh the library.	読書履歴を保存しました。F5で書庫を更新してください。
+리디브 연동 서버가 종료되었습니다.	Readive server stopped.	Readive連携サーバーが停止しました。
+기기 목록을 갱신하지 못했습니다.	Could not refresh the device list.	デバイス一覧を更新できませんでした。
+기기 등록을 해제했습니다.	Device unregistered.	登録を解除しました。
+등록 정보가 변경되었거나 해제에 실패했습니다. 다시 확인하세요.	Registration changed or removal failed. Check again.	登録情報の変更または解除の失敗です。再確認してください。
+전자책 앱에서 라이브러리와 독서 목록을 탐색합니다.	Browse libraries and reading lists in e-book apps.	電子書籍アプリでライブラリと読書リストを閲覧します。
+브라우저에서 도서를 검색하고 읽거나 내려받습니다.	Search, read and download books in a browser.	ブラウザーで本を検索、閲覧、ダウンロードします。
+WebDAV 지원 앱에서 계정으로 접속해 파일을 읽습니다.	Sign in with a WebDAV app to read files.	WebDAV対応アプリからログインしてファイルを読みます。
+{} 주소를 복사했습니다.	Copied {} address.	{}のアドレスをコピーしました。
+주소를 복사했습니다.	Address copied.	アドレスをコピーしました。
+클립보드에 주소를 복사하지 못했습니다.	Could not copy the address.	アドレスをコピーできませんでした。
+아이디	Username	ユーザー名
+비밀번호	Password	パスワード
+선택한 주소에서만 연결을 받습니다. 다른 기기는 같은 네트워크에서 연결하세요. 자체 서명 인증서는 접속 기기에서 별도 확인이 필요합니다.	Only the selected address accepts connections. Use the same network. Verify the self-signed certificate on the connecting device.	選択したアドレスでのみ接続を受け付けます。同一ネットワークで接続し、接続側で自己署名証明書を確認してください。
+자체 서명 인증서를 사용합니다.	Uses a self-signed certificate.	自己署名証明書を使用します。
+표시할 로그가 없습니다.	No logs to show.	ログはありません。
+서버 로그	Server log	サーバーログ
+{}건	{} entries	{}件
+계정으로 접속한 기기에서 서재 파일을 읽을 수 있습니다.	Signed-in devices can read library files.	ログインした端末から書庫ファイルを読めます。
+이 주소에 연결할 수 있는 기기에서 로그인 없이 도서를 읽고 다운로드할 수 있습니다.	Any device that can reach this address can read and download books without signing in.	このアドレスに接続できる端末はログインなしで本を閲覧・ダウンロードできます。
+HTTP로 전송되며 연결이 암호화되지 않습니다.	HTTP transfers are unencrypted.	HTTP転送は暗号化されません。
+{} 서버를 시작할까요?	Start the {} server?	{}サーバーを起動しますか？
+서버는 기존 서재 DB에 연결한 뒤 사용할 수 있습니다.	Connect to the existing library DB to use the server.	既存の書庫DBに接続してからサーバーを使用できます。
+저장된 네트워크가 없습니다. 사용할 주소를 선택하세요.	No saved network. Choose an address.	保存済みネットワークがありません。アドレスを選択してください。
+공유 설정이 변경되었습니다. 서버를 중지한 뒤 다시 확인하세요.	Sharing settings changed. Stop the server and check again.	共有設定が変更されました。サーバー停止後に再確認してください。
+서재 연결을 다시 확인하세요.	Recheck the library connection.	書庫の接続を再確認してください。
+공유 설정 저장에 실패했거나 다른 창에서 변경했습니다. 다시 확인하세요.	Saving failed or sharing settings changed elsewhere. Check again.	保存に失敗したか別ウィンドウで共有設定が変更されました。再確認してください。
+{} 서버를 중지했습니다.	Stopped the {} server.	{}サーバーを停止しました。
+서버 종료를 확인하지 못했습니다.	Could not confirm server shutdown.	サーバーの停止を確認できません。
+검사에서는 이 컴퓨터에서만 연결할 수 있습니다.	Only this computer can connect during tests.	検査中はこのコンピューターからのみ接続できます。
+{} 서버를 시작했습니다.	Started the {} server.	{}サーバーを起動しました。
+{} 서버가 종료되었습니다.	The {} server stopped.	{}サーバーが停止しました。
+되돌리기	Revert	元に戻す
+완결	Complete	完結
+연재 중	Ongoing	連載中
+기타	Other	その他
+참조됨	Referenced	参照あり
+폰트	Fonts	フォント
+음원	Audio	音声
+이미지 크기 변경	Resize images	画像サイズ変更
+AI 이미지 확대	AI upscaling	AI画像拡大
+작업할 도구를 선택하세요. 다른 탭을 다녀와도 현재 작업은 유지됩니다.	Choose a tool. Your work is kept when you switch tabs.	ツールを選択します。タブを移動しても作業は維持されます。
+설정을 저장하지 못했습니다. {}	Could not save settings. {}	設定を保存できません。{}
+TXT 파일 한 개만 선택하세요.	Choose one TXT file.	TXTファイルを1つ選択してください。
+저장 완료 · 기존 백업을 날짜별로 보관했습니다.	Saved · Previous backup kept by date	保存済み · 以前のバックアップを日付別に保存
+저장 완료 · 원본 백업 {}	Saved · Original backed up to {}	保存済み · 元ファイルを{}にバックアップ
+저장 완료 · 원본 백업 안 함	Saved · No backup	保存済み · バックアップなし
+빈 일치	Empty match	空の一致
+{}행  ·  {}	Line {}  ·  {}	{}行  ·  {}
+현재 일치	Current match	現在の一致
+커서 주변	Near cursor	カーソル周辺
+수정한 결과를 저장하지 않고 앱을 닫을까요?	Quit without saving your edits?	編集結果を保存せず終了しますか？
+직접 수정한 내용을 버리고 원본부터 다시 분석할까요?	Discard manual edits and analyze the original again?	手動編集を破棄して元ファイルから再解析しますか？
+이 작업은 실행 취소할 수 없습니다. 결과를 남기려면 취소하고 먼저 저장하세요.	This cannot be undone. Cancel and save first to keep your edits.	元に戻せません。変更を残すにはキャンセルして先に保存してください。
+변경 버리기	Discard changes	変更を破棄
+정규식 바꾸기에서 $1, $<이름>, $&, $$, \n, \t를 사용할 수 있습니다.	Regex replacement supports $1, $<name>, $&, $$, \n and \t.	正規表現の置換では $1、$<名前>、$&、$$、\n、\t が使えます。
+바꿀 내용을 비워 두면 일치한 부분을 삭제합니다. AB는 원래 대소문자를 유지합니다.	Leave replacement blank to delete matches. AB preserves case.	置換欄を空にすると一致部分を削除します。ABで大文字・小文字を維持します。
+Enter 다음  ·  Shift + Enter 이전  ·  Esc 닫기	Enter Next  ·  Shift + Enter Previous  ·  Esc Close	Enter 次へ  ·  Shift + Enter 前へ  ·  Esc 閉じる
+저장한 설정이 없습니다.	No saved settings.	保存済み設定はありません。
+최대 20개까지 보관합니다. 같은 이름으로 저장하면 기존 설정을 갱신합니다.	Save up to 20 presets. Reusing a name updates that preset.	20件まで保存できます。同じ名前で保存すると既存の設定を更新します。
+불필요한 공백과 개행을 정리하고, 원본과 결과를 나란히 보며 수정합니다.	Clean up spaces and line breaks. Edit the result beside the original.	不要な空白と改行を整理し、原文と結果を並べて編集します。
+TXT 파일 한 개를 여기에 놓으세요	Drop one TXT file here	TXTファイルを1つドロップ
+최대 128 MiB · 자동 인코딩 판별 · 저장할 때 원본 백업	Up to 128 MiB · Auto-detect encoding · Back up on save	最大128 MiB · 文字コード自動判定 · 保存時にバックアップ
+작업 이어하기	Resume work	作業を再開
+최근에 연 텍본이 없습니다.	No recent text files.	最近開いたテキストはありません。
+행 앞 공백 제거	Trim line starts	行頭の空白を削除
+빈 줄 모두 삭제	Remove blank lines	空行をすべて削除
+따옴표 문단 제외	Skip quoted paragraphs	引用段落を除外
+한 칸 띄기	Single space	空白1つ
+붙이기	Join	連結
+공백 {}칸	{} spaces	空白{}個
+표와 코드, 구분선 등은 자동 정리에서 제외합니다.	Tables, code and separators are skipped during cleanup.	表、コード、区切り線などは自動整理の対象外です。
+저장 방식	Save mode	保存方法
+원본 옆에 .bak.txt를 남기고 UTF-8 BOM으로 저장합니다.	Save as UTF-8 with BOM and keep a .bak.txt beside the original.	元ファイルの隣に.bak.txtを残し、UTF-8 BOM付きで保存します。
+원본 백업 없이 UTF-8 BOM으로 덮어씁니다.	Overwrite in UTF-8 with BOM without backup.	バックアップなしでUTF-8 BOM付きで上書きします。
+단어 단위	Whole words	単語単位
+읽기 전용   ·   오른쪽에서 바꾸기를 적용합니다.	Read only   ·   Replace on the right	読み取り専用   ·   右側で置換します
+{}행	{} lines	{}行
+스크롤 동기화	Sync scrolling	スクロール同期
+작은따옴표   Ctrl / ⌘ + '	Single quotes   Ctrl / ⌘ + '	一重引用符   Ctrl / ⌘ + '
+큰따옴표   Ctrl / ⌘ + Shift + '	Double quotes   Ctrl / ⌘ + Shift + '	二重引用符   Ctrl / ⌘ + Shift + '
+따옴표로 감싸기	Wrap in quotes	引用符で囲む
+다른 파일 열기	Open another file	別のファイルを開く
+{}   ·   보호 {}행   ·   원본 {}자   ·   결과 {}자	{}   ·   {} protected lines   ·   {} original chars   ·   {} output chars	{}   ·   保護{}行   ·   元{}文字   ·   結果{}文字
+저장 대기	Unsaved	保存待ち
+결과가 너무 길어 반영하지 못했습니다. 저장 한도는 256 MiB입니다.	Result too long. The save limit is 256 MiB.	結果が長すぎます。保存上限は256 MiBです。
+따옴표 검사 중	Checking quotes	引用符を確認中
+{}건 생략	{} omitted	{}件省略
+수정한 결과를 다시 검사하고 있습니다.	Rechecking edits.	編集結果を再確認中です。
+의심되는 따옴표가 없습니다.	No suspicious quotes.	疑わしい引用符はありません。
+해당하는 변경이 없습니다.	No matching changes.	該当する変更はありません。
+바꾸는 중	Replacing	置換中
+찾는 중	Finding	検索中
+· 10만 건 표시	· Showing 100,000	· 10万件表示
+{}건을 바꿨습니다.	Replaced {} matches.	{}件置換しました。
+문장 부호	Punctuation	句読点
+괄호	Brackets	括弧
+수학	Math	数学
+화살표	Arrows	矢印
+통화	Currency	通貨
+기호	Symbols	記号
+단위	Units	単位
+문자	Letters	文字
+분수	Fractions	分数
+그리스	Greek	ギリシャ
+괘선	Box drawing	罫線
+전각	Full width	全角
+원문자	Circled letters	丸文字
+원숫자	Circled numbers	丸数字
+한글	Hangul	ハングル
+옛한글	Old Hangul	古ハングル
+히라가나	Hiragana	ひらがな
+가타카나	Katakana	カタカナ
+키릴	Cyrillic	キリル
+표정	Faces	表情
+사람	People	人物
+자연	Nature	自然
+음식	Food	食べ物
+사물	Objects	物
+활동	Activities	活動
+하트	Hearts	ハート
+깃발	Flags	旗
+한자	Hanja	漢字
+문자, 이름, U+코드 또는 한글 자음으로 검색	Find by symbol, name, U+ code or Korean consonant	文字、名前、U+コード、ハングル子音で検索
+찾은 문자가 없습니다.	No matching characters.	該当する文字がありません。
+Tab 문자 선택  ·  Enter 삽입	Tab Select character  ·  Enter Insert	Tab 文字選択  ·  Enter 挿入
+{} 삽입됨	Inserted {}	{}を挿入
+ㅁ+한자	ㅁ + Hanja	ㅁ＋漢字
+말줄임표	Ellipsis	省略記号
+설정 이름 (1~40자)	Preset name (1–40 characters)	設定名（1〜40文字）
+작업 중단 · 원본 유지	Stopped · Original kept	中断 · 元ファイルを維持
+{} · {}권을 목록에서 제외할까요?	{} · Remove {} books from list?	{} · {}冊をリストから外しますか？
+하위 폴더와 원본 파일은 유지됩니다.	Subfolders and originals are kept.	サブフォルダーと元ファイルは残ります。
+체크한 {}권의 표지를 저장할까요?	Save covers for {} checked books?	選択した{}冊の表紙を保存しますか？
+원본을 bak 폴더에 백업한 뒤 파일을 변경합니다.	Back up originals in bak before changing files.	元ファイルをbakにバックアップしてから変更します。
+백업이 꺼져 있습니다. 원본 파일이 변경됩니다.	Backup is off. Original files will change.	バックアップはオフです。元ファイルが変更されます。
+DB 표지와 CBZ 변환은 기존 책 파일을 유지합니다.	DB covers and CBZ conversion keep original book files.	DB表紙とCBZ変換では元ファイルが残ります。
+표지 교체	Replace cover	表紙を置換
+맨 앞에 추가	Add at front	先頭に追加
+DB 표지	DB cover	DB表紙
+TXT 표지 · DB	TXT cover · DB	TXT表紙 · DB
+CBZ로 변환	Convert to CBZ	CBZに変換
+이미지를 선택하세요	Choose an image	画像を選択
+등록된 표지가 없습니다	No saved cover	表紙未登録
+표지를 불러오고 있습니다…	Loading cover…	表紙を読み込み中…
+표지 선택됨	Cover selected	表紙選択済み
+지정 완료	Assigned	指定済み
+미지정	Unset	未指定
+만화 연속 번호	Comic numbering	漫画の連番
+{}개 그룹   ·   전체 {}개	{} groups   ·   {} total	{}グループ   ·   合計{}件
+최근 결과	Recent results	最近の結果
+표지를 바꿀 책을 추가하세요	Add books to change their covers	表紙を変更する本を追加
+만화 압축 파일 · EPUB · TXT · PDF · 오디오북	Comic archives · EPUB · TXT · PDF · Audiobooks	漫画圧縮ファイル · EPUB · TXT · PDF · オーディオブック
+새 표지를 확인하고 있습니다…	Checking new cover…	新しい表紙を確認中…
+저장할 파일을 체크하세요.	Check files to save.	保存するファイルを選択してください。
+선택 {}권 중 표지 미지정 {}권	{} selected · {} without covers	選択{}冊 · 表紙未指定{}冊
+선택한 {}권에 표지를 지정했습니다.	Cover assigned to {} selected books.	選択中の{}冊に表紙を指定しました。
+표지 설정을 동기화하지 못했습니다. 다른 창에서 바뀐 값을 확인하세요.	Could not sync cover settings. Check changes in other windows.	表紙設定を同期できません。別のウィンドウの変更を確認してください。
+표지를 바꿀 책을 먼저 추가하세요.	Add books to change their covers first.	先に表紙を変更する本を追加してください。
+책을 먼저 선택하세요.	Select a book first.	先に本を選択してください。
+편집 중 대상이 바뀌었습니다.	The target changed while editing.	編集中に対象が変わりました。
+원본 유지 · CBZ 변환  {}	Original kept · CBZ copy  {}	元ファイル維持 · CBZ変換  {}
+DB 표지  {}	DB cover  {}	DB表紙  {}
+원본 백업  {}	Backup  {}	元ファイルのバックアップ  {}
+저장 완료 · 백업 해제	Saved · Backup off	保存済み · バックアップなし
+·  저장했지만 다시 읽을 수 없습니다. 목록을 새로 고치세요.	·  Saved but could not reload. Refresh the list.	·  保存後の読み込みに失敗しました。リストを更新してください。
+인증 정보 필요	Credentials required	認証情報が必要
+{} 표지 · 검색원 설정을 따릅니다.	{} covers · Uses search source settings	{}表紙 · 検索元の設定を使用
+표지를 찾고 있습니다…	Looking for covers…	表紙を検索中…
+가져올 수 있는 이미지가 없습니다. 브라우저에서 열어 그림을 복사할 수 있습니다.	No importable images. Open in a browser to copy an image.	取り込める画像がありません。ブラウザーで開いて画像をコピーできます。
+표지 검색 결과가 없습니다.	No covers found.	表紙が見つかりません。
+검색 결과에서 원하는 표지를 선택하세요.	Choose a cover from the results.	検索結果から表紙を選択してください。
+웹 이미지 검색 · 검색어를 입력하고 검색을 누르세요.	Web images · Enter a query and press Search.	ウェブ画像検索 · 検索語を入力して検索を押してください。
+브라우저	Browser	ブラウザー
+로컬 · 웹 이미지	Local · Web images	ローカル · ウェブ画像
+{}개  {}	{} images  {}	{}枚  {}
+이미지를 여기에 놓으세요	Drop an image here	画像をここにドロップ
+이미지 선택	Choose image	画像選択
+표지 검색 예시	Cover search example	表紙検索例
+{} 외 {}곳 응답 실패	No response from {} and {} others	{}ほか{}件の応答なし
+{} 응답 실패	No response from {}	{}の応答なし
+검색어는 1~300자로 입력하세요.	Use 1–300 characters.	1〜300文字で入力してください。
+검색원 설정과 연결 상태를 확인하세요.	Check sources and connection.	検索元の設定と接続を確認してください。
+이미지를 불러올 수 없습니다. 브라우저에서 확인하세요.	Cannot load image. Check in a browser.	画像を読み込めません。ブラウザーで確認してください。
+1곳 응답 실패	One source did not respond	1件応答なし
+{} 이미지 {}	{} image {}	{}画像 {}
+표지 검색어	Cover query	表紙の検索語
+원본 유지  ·  {}  ·  줄어든 용량 없음	Original kept  ·  {}  ·  No savings	元ファイル維持  ·  {}  ·  削減なし
+{} → {}  ·  {} 절감 ({})	{} → {}  ·  Saved {} ({})	{} → {}  ·  {}削減 ({})
+다시 저장 {}개  ·  삭제 {}개	{} rewritten  ·  {} deleted	再保存{}件  ·  削除{}件
+원본 백업 없음	No backup	元ファイルのバックアップなし
+백업  {}	Backup  {}	バックアップ  {}
+삭제  {}	Delete  {}	削除  {}
+저장 완료 · 다음 실행 전 다시 검사하세요.	Saved · Recheck before running again.	保存済み · 再実行の前に再確認してください。
+{}저장 {}권  ·  유지 {}권  ·  실패 {}권  ·  {} 절감 ({})	{}Saved {}  ·  Kept {}  ·  Failed {}  ·  Saved {} ({})	{}保存{}冊  ·  維持{}冊  ·  失敗{}冊  ·  {}削減 ({})
+중단됨  ·	Stopped  ·	中断  ·
+이미 목록에 있는 EPUB입니다.	EPUB already listed.	追加済みのEPUBです。
+EPUB 다시 검사	Recheck EPUB	EPUB再確認
+설정과 분석이 완료된 EPUB을 체크해 주세요.	Select analyzed EPUBs with valid settings.	設定と解析が完了したEPUBを選択してください。
+모든 종류	All types	すべての種類
+전체 처리	Process all	全体処理
+변환 대상	To convert	変換対象
+삭제 가능	Removable	削除可能
+ZIP 대상	ZIP candidates	ZIP対象
+용량순	By size	容量順
+경로순	By path	パス順
+저장 순	Save order	保存順
+체크함	Checked	選択済み
+미체크	Unchecked	未選択
+확인 필요	Check required	要確認
+추가순	Date added	追加順
+PNG는 해상도만 조절합니다.	Only PNG resolution changes.	PNGは解像度のみ変更します。
+이미지는 원래 비율을 유지하며 확대하지 않습니다.	Keep image proportions without enlarging.	画像比率を維持し、拡大はしません。
+공통값 사용	Use common values	共通値を使用
+원본 파일 백업	Back up originals	元ファイルをバックアップ
+실제로 줄어드는 경우에만 원본 옆 bak 폴더에 복사합니다. 체크한 모든 책에 적용됩니다.	Back up in the adjacent bak folder only when file size decreases. Applies to all checked books.	実際に小さくなる場合のみ隣のbakにコピーします。選択したすべての本に適用します。
+· 고정	· Fixed	· 固定
+원본 {}    →    예상 {} ~ {}    ·    최대 {} 절감	Original {}    →    Estimate {} – {}    ·    Save up to {}	元 {}    →    予想 {} 〜 {}    ·    最大{}削減
+최적화 설정	Optimization settings	最適化設定
+내부 자료	Resources	内部リソース
+파일이나 폴더를 여기에 놓으면 예상 절감량과 내부 자료를 확인할 수 있습니다.	Drop files or folders to see estimated savings and resources.	ファイルやフォルダーをドロップすると予想削減量と内部リソースを確認できます。
+EPUB 추가	Add EPUB	EPUB追加
+품질·크기 입력을 확인하세요.	Check quality and size.	品質とサイズを確認してください。
+체크 {}권  ·  실행 {}권  ·  {}  ·  최대 {} 절감	{} checked  ·  {} to run  ·  {}  ·  Save up to {}	選択{}冊  ·  実行{}冊  ·  {}  ·  最大{}削減
+책을 선택하면 설정을 확인할 수 있습니다.	Select a book to view settings.	本を選択して設定を確認します。
+{}권 체크	{} checked	{}冊選択
+설정 열기	Open settings	設定を開く
+용량 비교	Compare size	容量比較
+결과만 체크	Check results	結果のみ選択
+예상 용량	Estimate	予想容量
+예상 절감	Savings	予想削減
+절감률	Saved %	削減率
+목록 밖에 체크한 책 {}권{}	{} checked books hidden{}	一覧外の選択{}冊{}
+· 선택한 책 숨김	· Selection hidden	· 選択した本を非表示
+삭제 제외	Keep	削除から除外
+· 표지	· Cover	· 表紙
+사용하는 참조가 발견되지 않았습니다.	No references found.	使用中の参照は見つかりません。
+표지 이미지 변환 제외	Skip cover conversion	表紙の変換を除外
+변환 없음	No conversion	変換なし
+EPUB 형식 정리	Normalize EPUB	EPUB形式を整理
+폰트 변환 대상	Fonts to convert	フォント変換対象
+이미지 변환 대상	Images to convert	画像変換対象
+변환	Convert	変換
+{} / {}개	{} / {}	{} / {}件
+예외 초기화	Reset exceptions	例外をリセット
+자료별 설정	Per resource	個別設定
+파일명 · 경로	Name · Path	ファイル名 · パス
+EPUB 내부	Inside EPUB	EPUB内部
+압축 해제	Extract	展開
+처리 예정	Planned	処理予定
+검색 조건에 맞는 자료가 없습니다.	No resources match.	一致するリソースがありません。
+표시할 자료 없음	No resources	表示するリソースなし
+{}–{} / {}개	{}–{} / {}	{}–{} / {}件
+폰트 변환과 삭제 시 연결된 문서의 참조 정보도 갱신합니다.	Converting or deleting fonts also updates document references.	フォント変換・削除時にリンク先文書の参照も更新します。
+균형	Balanced	バランス
+JPEG 품질 82, 최대 2048 px · 표지 제외 · 폰트 및 ZIP 압축	JPEG 82, max 2048 px · Skip covers · Font and ZIP compression	JPEG品質82、最大2048 px · 表紙を除外 · フォント・ZIP圧縮
+용량 우선	Smaller files	容量優先
+JPEG 품질 72, 최대 1600 px · 표지 제외 · 폰트 및 ZIP 압축	JPEG 72, max 1600 px · Skip covers · Font and ZIP compression	JPEG品質72、最大1600 px · 表紙を除外 · フォント・ZIP圧縮
+이미지 원본 유지	Keep images	元画像を維持
+이미지 변환을 끄고 폰트 압축과 ZIP 재압축을 켭니다.	Keep images, compress fonts and recompress ZIP.	画像を変換せずフォント圧縮とZIP再圧縮を有効にします。
+최대 긴 변	Max long edge	最大長辺
+0은 원본 크기 유지 · 256~8192 px	0 keeps original size · 256–8192 px	0で元サイズを維持 · 256〜8192 px
+품질과 긴 변의 범위를 확인하세요.	Check quality and long edge limits.	品質と長辺の範囲を確認してください。
+설정 방식	Mode	設定方法
+공통 설정	Common settings	共通設定
+빠른 설정	Presets	簡易設定
+JPEG는 품질과 해상도, PNG는 투명도를 유지하며 크기를 조절합니다. 확대하지 않습니다.	Adjust JPEG quality and resolution. Resize PNGs with transparency. Never upscale.	JPEGは品質・解像度を調整し、PNGは透明度を維持して縮小します。拡大はしません。
+표지 이미지 제외	Skip cover images	表紙画像を除外
+기존 표지는 변환하지 않습니다. 표지 삭제는 항상 제외됩니다.	Skip existing covers. Covers are never deleted.	既存の表紙は変換しません。表紙の削除は常に除外します。
+폰트 압축	Compress fonts	フォント圧縮
+EPUB 3의 TTF·OTF를 WOFF로 무손실 압축합니다. 글꼴 경로는 유지합니다.	Compress EPUB 3 TTF and OTF to lossless WOFF, keeping font paths.	EPUB 3のTTF・OTFをWOFFに可逆圧縮し、フォントパスは維持します。
+ZIP 재압축	Recompress ZIP	ZIP再圧縮
+같은 내용을 더 작게 저장할 수 있을 때만 교체합니다.	Replace only when the same content uses less space.	同じ内容で小さくなる場合のみ置換します。
+고정 레이아웃 · 작은 글씨는 축소 시 흐려질 수 있습니다.	Fixed layout · Small text may blur when resized.	固定レイアウト · 縮小すると小さな文字がぼやける場合があります。
+고정 레이아웃 · 공통 설정은 원본 크기를 유지합니다.	Fixed layout · Common settings keep the original size.	固定レイアウト · 共通設定では元のサイズを維持します。
+미사용 자료 삭제	Remove unused resources	未使用リソースを削除
+{} / {}개  ·  {}	{} / {}  ·  {}	{} / {}件  ·  {}
+삭제 후보 없음	Nothing to delete	削除候補なし
+개별 삭제 선택이 종류별 선택보다 우선합니다.	Individual deletion choices override type settings.	個別の削除選択が種類ごとの選択に優先します。
+체크한 파일에 설정 적용	Apply to checked files	選択したファイルに設定を適用
+공통 설정을 복사했습니다. 각 책의 자료별 예외는 유지합니다.	Copied common settings. Per-book exceptions are kept.	共通設定をコピーしました。各本の個別例外は維持します。
+현재 책의 공통 옵션만 복사합니다. 다른 책의 개별 선택은 유지합니다.	Copy only common options from this book. Keep other books’ individual choices.	この本の共通設定のみコピーします。他の本の個別選択は維持します。
+파일명 · 폴더 검색	Search name or folder	ファイル名・フォルダー検索
+자료 이름 · 경로 검색	Search resource name or path	リソース名・パス検索
+파일명순	By filename	ファイル名順
+원본 용량	Original size	元の容量
+예상 절감량	Est. savings	予想削減量
+예상 절감률	Est. savings %	予想削減率
+자료별 예외와 삭제 선택을 초기화합니다.	Reset resource exceptions and deletion choices.	個別例外と削除選択をリセットします。
+경로가 변경됐습니다. 다시 검사하세요.	Path changed. Check again.	パスが変わりました。再確認してください。
+확장자를 유지하고 파일명과 길이를 확인하세요.	Keep the extension and check filename and length.	拡張子を維持しファイル名と長さを確認してください。
+파일명 복원	Restore names	ファイル名を復元
+파일명 변경	Rename files	ファイル名変更
+테스트 서재를 확인하세요.	Check the test library.	テスト用書庫を確認してください。
+남은 복구 기록을 확인하세요.	Check the remaining recovery records.	残りの復旧記録を確認してください。
+{}  ·  완료 {}개  ·  실패 {}개	{}  ·  {} done  ·  {} failed	{}  ·  完了{}件  ·  失敗{}件
+확장자를 그대로 유지하고 같은 폴더에서 사용 가능한 이름인지 검사합니다.	Keep the extension and check the name in the same folder.	拡張子を維持し同じフォルダーで使用可能な名前か確認します。
+사용할 수 없는 이름입니다. 확장자, 금지 문자와 길이를 확인하세요.	Invalid name. Check extension, characters and length.	使用できない名前です。拡張子、禁止文字、長さを確認してください。
+기존 이름   {}	Current name   {}	現在の名前   {}
+가장 최근에 적용한 파일명을 되돌릴까요?	Undo the latest rename?	最後のファイル名変更を元に戻しますか？
+체크한 파일 {}개의 이름을 변경할까요?	Rename {} checked files?	選択した{}件のファイル名を変更しますか？
+원래 이름이 이미 사용 중이거나 파일이 바뀌면 해당 항목은 건너뜁니다.	Skip changed files and names already in use.	元の名前が使用中の場合やファイルが変更された場合はスキップします。
+실제 파일명과 연결된 서재 경로가 함께 변경됩니다. 중단하기 전까지 완료한 변경은 유지됩니다.	File names and linked library paths change together. Completed changes remain if stopped.	ファイル名と書庫のパスを同時に変更します。中断前の変更は維持されます。
+검사할 경로와 파일명 변경 제안을 비울까요?	Clear paths and suggested names?	検査パスと変更候補を消去しますか？
+원본 파일은 그대로 유지됩니다.	Original files are kept.	元ファイルは残ります。
+검사 설정	Scan settings	検査設定
+검사 대상	Scan targets	検査対象
+모든 파일	All files	全ファイル
+북매니저 지원 파일	Supported formats	対応ファイル
+확장자 직접 입력	Custom extensions	拡張子を入力
+숨김 항목 포함	Include hidden	隠し項目を含む
+백업 포함	Include backups	バックアップを含む
+분해된 한글 합치기	Compose Hangul	分解ハングルを結合
+호환 자모 조합	Compose compatibility jamo	互換字母を結合
+범위	Scope	範囲
+파일명만 검사합니다. 폴더명과 확장자는 유지합니다. 조합이 모호한 이름은 직접 확인하세요.	Check filenames only. Folders and extensions stay unchanged. Review ambiguous names.	ファイル名だけを検査し、フォルダー名と拡張子を維持します。曖昧な結合は確認してください。
+두 규칙	Both rules	両方の規則
+호환 자모	Compatibility jamo	互換字母
+분해 한글	Decomposed Hangul	分解ハングル
+파일명 변경 제안	Suggested filenames	変更候補
+경로 {}개	{} paths	パス{}件
+오류 {}개	{} errors	エラー{}件
+파일이나 폴더를 끌어 놓으세요.	Drop files or folders here.	ファイルやフォルダーをドロップしてください。
+검사 설정을 확인한 뒤 다시 검사하세요.	Review scan settings and scan again.	検査設定を確認して再検査してください。
+변경할 파일명이 없습니다.	No filenames to change.	変更する名前はありません。
+기존 이름	Current name	現在の名前
+변경 사유	Reason	変更理由
+{}개 폴더   ·   변경 가능 {}개	{} folders   ·   {} available	{}フォルダー   ·   変更可{}件
+설정 또는 경로가 변경되었습니다. 다시 검사하세요.	Settings or paths changed. Scan again.	設定またはパスが変更されました。再検査してください。
+검사 {}개    ·    제안 {}개    ·    체크 {}개	{} scanned    ·    {} suggested    ·    {} checked	検査{}件    ·    提案{}件    ·    選択{}件
+목적지 중복	Destination conflict	変更先重複
+직접 수정	Manual edit	直接編集
+검토 필요	Review	要確認
+변경 가능	Ready	変更可能
+이미 존재	Already exists	既存
+잘못된 이름	Invalid name	無効な名前
+절대 경로를 확인하세요.	Check the absolute path.	絶対パスを確認してください。
+검사할 폴더나 파일을 선택하세요.	Select folders or files to scan.	検査するフォルダーやファイルを選択してください。
+분리된 한글 파일명을 검사하고 있습니다	Scanning decomposed Hangul names	分解ハングルの名前を検査中
+파일을 받을 도구를 먼저 선택하세요.	Choose a tool to receive files first.	先にファイルを受け取るツールを選択してください。
+대기 중인 파일 요청이 많습니다. 작업이 끝난 뒤 다시 시도하세요.	Too many files queued. Try again after processing.	待機中の要求が多いため、処理後に再試行してください。
+표지를 확인하고 있습니다	Checking cover	表紙を確認中
+표지 이미지는 한 장만 선택하세요. 기존 후보를 유지합니다.	Choose only one cover image. Current candidate kept.	表紙画像を1枚だけ選択してください。現在の候補を維持します。
+지원하는 파일이 없어 기존 작업 목록을 유지합니다.	No supported files. Current queue kept.	対応ファイルがないため作業リストを維持します。
+작업 목록에 {}개를 추가했습니다.	Added {} items to the queue.	作業リストに{}件追加しました。
+폴더·CBZ 경로 확인	Checking folder and CBZ paths	フォルダー・CBZパス確認
+지원하지 않는 경로 {}개를 제외했습니다.	Excluded {} unsupported paths.	未対応パスを{}件除外しました。
+검사할 대상을 체크하세요.	Check the targets to scan.	検査対象を選択してください。
+CBZ 장르·태그 검사	Scan CBZ genres and tags	CBZジャンル・タグ検査
+작업 대상을 먼저 검사하세요.	Scan the targets first.	先に対象を検査してください。
+변경 내용을 다시 확인하세요.	Review changes again.	変更内容を再確認してください。
+저장 완료	Saved	保存済み
+원본 상태 확인	Check original	元ファイル確認
+· 서재 갱신 실패  {}	· Library update failed  {}	· 書庫更新失敗  {}
+· 편집 중이던 값이나 기존 파일 상태를 확인하세요.	· Check edits or original files.	· 編集内容や元ファイルの状態を確認してください。
+· 원본 백업 없음	· No backup	· バックアップなし
+기록 폴더 열기	Open log folder	記録フォルダーを開く
+제외한 경로 {}개	{} paths excluded	除外パス{}件
+완료 {}개   ·   오류 {}개   ·   확인 필요 {}건   ·   중단 {}개	{} done   ·   {} errors   ·   {} to review   ·   {} stopped	完了{}件   ·   エラー{}件   ·   要確認{}件   ·   中断{}件
+완료 여부가 확인되지 않은 저장이 있습니다. 중단된 작업을 먼저 확인하세요.	Some saves are unconfirmed. Check interrupted tasks first.	完了を確認できない保存があります。中断した処理を先に確認してください。
+백업 위치	Backup location	バックアップ先
+백업 사용	Back up	バックアップあり
+백업 없음	No backup	バックアップなし
+상태 확인·복구	Check and recover	確認・復旧
+중단된 태그 작업이 없습니다.	No interrupted tag tasks.	中断したタグ作業はありません。
+원본과 백업을 검증하고 완료 여부를 확인합니다. 준비한 내용과 일치하는 미완성 부분만 지워 원래 길이로 복구합니다. 다른 변경이 있으면 중단합니다.	Verify originals and backups. Remove only unfinished matching data to restore the original length. Stop on other changes.	元ファイルとバックアップを検証し、予定に一致する未完部分のみを削除して元の長さに戻します。他の変更があれば中止します。
+CBZ {}개  ·  대상 {}개	{} CBZ files  ·  {} targets	CBZ {}件  ·  対象{}件
+XML 없음 {}개	{} without XML	XMLなし{}件
+제외 {}개	{} excluded	除外{}件
+권/화/전체 권수 자동 수정	Fix volume, chapter and total	巻・話・総巻数を自動修正
+Kavita · Komga 예시	Kavita · Komga example	Kavita · Komgaの例
+시리즈별 최대 번호를 전체 권수로 사용합니다. Kavita에서 완결로 판단할 수 있으니 대상 범위를 확인하세요.	Use the highest number as the series total. Review the range as Kavita may mark the series complete.	最大番号をシリーズの総巻数にします。Kavitaが完結と判定する場合があるため範囲を確認してください。
+Kavita 스마트 필터와 OPDS, Komga 태그 검색에 활용할 수 있습니다. 시리즈 묶음은 Komga 컬렉션에서 관리합니다. ‘완결’ 태그 자체는 출판 상태를 바꾸지 않습니다.	Use with Kavita filters, OPDS and Komga tag search. Manage series in Komga collections. The ‘완결’ tag does not change publication status.	Kavitaフィルター、OPDS、Komgaタグ検索で使えます。シリーズはKomgaコレクションで管理します。「완결」タグ自体は出版状態を変えません。
+추천	Recommended	おすすめ
+소장	Owned	所蔵
+기존 값을 유지하며, 이미 있는 값은 중복해서 추가하지 않습니다.	Keep existing values without adding duplicates.	既存の値を維持して重複追加しません。
+변경 미리보기  ·  {}개 파일	Preview  ·  {} files	変更プレビュー  ·  {}ファイル
+원본 백업 {}   ·   파일 증가량 {}   ·   임시 공간 최대 {}	Backup {}   ·   Growth {}   ·   Temp space up to {}	バックアップ {}   ·   増加 {}   ·   一時領域最大 {}
+범위·번호·단위를 확정할 수 없는 {}개는 전체 권수를 유지합니다.	Keep existing totals for {} unclear ranges, numbers or units.	範囲・番号・単位が不明な{}件は総巻数を維持します。
+바뀌는 값이 없습니다.	No values to change.	変更する値はありません。
+앞의 20개 파일을 예시로 표시합니다.	Showing the first 20 files.	先頭20件を表示します。
+하위 CBZ의 ComicInfo.xml을 읽습니다. 숨김, bak, 링크는 검사하지 않습니다. 값은 쉼표나 줄바꿈으로 나누며 슬래시는 유지합니다. 저장하면 새 XML과 ZIP 목록이 파일 끝에 추가됩니다.	Read ComicInfo.xml in nested CBZ files. Skip hidden items, bak and links. Split on commas or newlines and keep slashes. Saving appends new XML and ZIP entries.	配下のCBZのComicInfo.xmlを読みます。隠し項目、bak、リンクを除外します。コンマか改行で区切り、スラッシュは維持します。保存時は末尾にXMLとZIP一覧を追加します。
+{} · {}개 파일	{} · {} files	{} · {}ファイル
+폴더나 CBZ를 끌어 놓거나 라이브러리를 선택하세요.	Drop folders or CBZ files, or choose a library.	フォルダーやCBZをドロップするかライブラリを選択してください。
+대상을 검사하면 장르와 태그를 선택할 수 있습니다.	Scan targets to select genres and tags.	対象の検査後にジャンルとタグを選択できます。
+장르/태그	Genres/Tags	ジャンル/タグ
+제거로 전환	Switch to remove	削除に切替
+추가로 전환	Switch to add	追加に切替
+추가한 폴더·파일	Folders · Files	追加したフォルダー・ファイル
+검사할 폴더나 CBZ 파일을 추가하세요.	Add folders or CBZ files to scan.	検査するフォルダーやCBZを追加してください。
+체크한 대상 검사	Scan checked	選択を検査
+원본 백업 보관	Keep backup	元ファイルをバックアップ
+백업 없이 저장하면 원본을 복원할 수 없습니다.	You cannot restore originals if you save without a backup.	バックアップなしで保存すると元ファイルを復元できません。
+백업 {} 일괄 {}	Backup {} · Batch {}	バックアップ{}で一括{}
+후	on	あり
+없이	off	なし
+미리보기 닫기	Close preview	プレビューを閉じる
+이름 또는 전체 경로 검색	Search name or full path	名前またはフルパスで検索
+장르·태그 검색	Search genres and tags	ジャンル・タグを検索
+추가할 장르를 쉼표로 구분	Genres to add, separated by commas	追加ジャンルをコンマ区切りで入力
+추가할 태그를 쉼표로 구분	Tags to add, separated by commas	追加タグをコンマ区切りで入力
+들여쓰기	Indent	字下げ
+강조	Emphasis	強調
+문단	Paragraph	段落
+인코딩	Encoding	文字コード
+북매니저 프로젝트(.bmepub), EPUB 또는 TXT 한 개를 선택하세요.	Select one BookManager project (.bmepub), EPUB or TXT.	BookManagerプロジェクト（.bmepub）、EPUBまたはTXTを1つ選択してください。
+EPUB 불러와 편집	Import EPUB to edit	EPUBを読み込んで編集
+프로젝트 열기	Open project	プロジェクトを開く
+EPUB 파일을 선택하세요.	Select an EPUB file.	EPUBを選択してください。
+복구 작업을 복제하고 있습니다	Duplicating recovery	復旧記録を複製中
+복구 작업을 정리하고 있습니다	Cleaning recovery records	復旧記録を整理中
+TXT 원고는 한 번에 한 개만 불러오세요.	Import one TXT manuscript at a time.	TXT原稿は1つずつ読み込んでください。
+작업 중에는 프로젝트를 한 개씩 열어 주세요.	Open one project at a time.	作業中はプロジェクトを1つずつ開いてください。
+원고가 바뀌었습니다. 자료를 다시 추가하세요.	Manuscript changed. Add resources again.	原稿が変更されました。リソースを再追加してください。
+자료 {}개 추가 · {}개 재사용	{} added · {} reused	{}件追加 · {}件再利用
+·  {}개 제외 ({})	·  {} skipped ({})	·  {}件除外 ({})
+이미지 삽입	Insert image	画像を挿入
+PNG·JPEG·WebP 이미지를 선택하세요.	Select a PNG, JPEG or WebP image.	PNG・JPEG・WebP画像を選択してください。
+본문 또는 실행 취소 기록에서 사용 중입니다. 본문에서 제거하고 원고를 다시 연 뒤 삭제하세요.	Used in text or undo history. Remove it from the text and reopen the manuscript before deleting.	本文か履歴で使用中です。本文から外し原稿を開き直して削除してください。
+자료	Resources	素材
+등록	Register	登録
+{}개   ·   {} / 128 MiB	{} items   ·   {} / 128 MiB	{}件   ·   {} / 128 MiB
+이미지나 오디오를 본문에 끌어 놓으세요. 파일 한 개당 최대 20 MiB	Drop images or audio into the text. Up to 20 MiB per file.	画像や音声を本文にドロップします。1ファイル最大20 MiB
+삽입	Insert	挿入
+빈 줄 {}개를 삭제했습니다.	Removed {} blank lines.	空行を{}行削除しました。
+삭제할 빈 줄이 없습니다.	No blank lines to remove.	削除する空行はありません。
+{}개 장에서 빈 줄 {}개를 삭제합니다.	In {} chapters, remove {} blank lines.	{}章から空行{}行を削除します。
+현재 장	Current chapter	現在の章
+책 전체	Entire book	本全体
+표·코드·제목·내부 링크 대상과 낭독 표시를 유지합니다. 빈 장과 목록에는 편집할 문단을 남깁니다.	Keep tables, code, headings, link targets and narration marks. Empty chapters and lists retain an editable paragraph.	表、コード、見出し、リンク先と朗読の印を維持します。空の章とリストには編集できる段落を残します。
+전체 변경도 실행 취소 한 번으로 되돌릴 수 있습니다.	Undo all changes in one step.	まとめて1回で元に戻せます。
+복제	Duplicate	複製
+장 {} / {}	Chapter {} / {}	章 {} / {}
+TXT 파일 불러오기	Import TXT	TXTを読み込む
+검색을 지우면 순서를 바꿀 수 있습니다.	Clear search to reorder.	検索をクリアすると並べ替えできます。
+장 번호를 끌어 순서를 바꿉니다.	Drag a chapter number to reorder.	章番号をドラッグして並べ替えます。
+장 제목	Chapter title	章タイトル
+목차에 포함	Include in contents	目次に含める
+선택한 자료	Selected resource	選択素材
+목차에 표시할 이름	Label in contents	目次の表示名
+장 구성	Chapters	章構成
+커서에서 장 나누기	Split at cursor	カーソル位置で分割
+장 합치기	Merge chapters	章を結合
+{}개 요소 · {}자	{} elements · {} chars	{}要素 · {}文字
+코드	Code	コード
+구분선	Divider	区切り線
+미디어	Media	メディア
+구성	Structure	構成
+창에 맞춤 {}% ▾	Fit {}% ▾	画面に合わせる {}% ▾
+장 목록 ▾	Chapters ▾	章一覧 ▾
+공통 CSS	Shared CSS	共通CSS
+장 CSS	Chapter CSS	章CSS
+창에 맞춤	Fit	画面に合わせる
+본문 준비 중…	Preparing text…	本文を準備中…
+다음 장  →	Next chapter  →	次章  →
+←  이전 장	←  Previous chapter	←  前章
+다시 내려 다음 장	Scroll down again for next chapter	もう一度下にスクロールで次章
+다시 올려 이전 장	Scroll up again for previous chapter	もう一度上にスクロールで前章
+⌘ + 스크롤로 확대	⌘ + scroll to zoom	⌘ + スクロールで拡大
+Ctrl + 휠로 확대	Ctrl + wheel to zoom	Ctrl + ホイールで拡大
+반응형	Responsive	可変
+휴대폰 소형	Small phone	小型スマホ
+휴대폰 대형	Large phone	大型スマホ
+노트북	Laptop	ノートPC
+데스크톱	Desktop	デスクトップ
+높이	Height	高さ
+CSS는 100,000자까지 사용할 수 있습니다.	CSS is limited to 100,000 characters.	CSSは10万文字までです。
+EPUB 가져오기 결과	EPUB import results	EPUB取り込み結果
+EPUB 내보내기	Export EPUB	EPUB書き出し
+EPUB 교체	Replace EPUB	EPUB置換
+TTS 교정	TTS corrections	TTS校正
+텍스트에 오디오 연결	Link audio to text	テキストに音声をリンク
+문단 형식 관리	Paragraph styles	段落スタイル管理
+본문 템플릿	Body template	本文テンプレート
+본문 서식	Text formatting	本文書式
+표 삽입	Insert table	表を挿入
+표와 셀 편집	Edit table and cells	表とセルを編集
+구분선 디자인	Divider design	区切り線デザイン
+각주	Footnote	脚注
+프로젝트 닫기	Close project	プロジェクトを閉じる
+최근 작업 정리	Manage recent projects	最近の作業を整理
+장 삭제	Delete chapter	章を削除
+EPUB 제작 단축키	EPUB editor shortcuts	EPUB編集のショートカット
+기존 파일 확인	Check existing file	既存ファイルの確認
+CSS 프리셋	CSS presets	CSSプリセット
+현재 장 CSS	Current chapter CSS	現在の章CSS
+책 공통 CSS	Book CSS	本の共通CSS
+{}장 {}부터 {}개 장을 합칩니다.	Chapter {} · Merge from {} for {} chapters.	第{}章「{}」から{}章を結合します。
+마지막 장	Last chapter	最後の章
+{}장  {}	Chapter {}  {}	第{}章  {}
+끝까지	To end	最後まで
+합친 장의 제목	Merged chapter title	結合後の章タイトル
+각 장 제목을 본문에 남기기	Keep chapter titles in text	各章タイトルを本文に残す
+편집 시작	Start editing	編集開始
+{}장   ·   자료 {}개	{} chapters   ·   {} resources	{}章   ·   素材{}件
+원본은 유지하고 새 프로젝트로 가져왔습니다. 원본 CSS와 고정 배치는 달라질 수 있습니다.	Imported as a new project, preserving the original. CSS and fixed layouts may differ.	元ファイルを維持し新規プロジェクトに取り込みました。CSSや固定レイアウトが変わる場合があります。
+누락된 자료나 연결이 없습니다.	No missing resources or links.	素材やリンクの欠落はありません。
+본문으로 가져오기	Import into text	本文に取り込む
+마지막 편집을 자동 복구 기록에 남기고 닫습니다. 저장된 프로젝트 파일은 그대로 유지됩니다.	Keep your latest edits in recovery and close. The saved project remains unchanged.	最後の編集を自動復旧記録に残して閉じます。保存済みプロジェクトは変わりません。
+기록 후 닫기	Keep and close	記録して閉じる
+이 앱의 목록에서만 숨깁니다. 기존 북매니저에서 계속 열 수 있습니다.	Hide only in this app. You can still open it in the original BookManager.	このアプリの一覧でのみ非表示にします。従来のBookManagerでは引き続き開けます。
+자동 복구 기록을 삭제하면 저장하지 않은 내용이 사라집니다. 별도로 저장한 프로젝트 파일은 유지됩니다.	Deleting recovery discards unsaved edits. Saved project files remain.	自動復旧記録を削除すると未保存の編集は失われます。保存済みファイルは残ります。
+기록 삭제	Delete record	記録を削除
+합치기	Merge	結合
+이 장과 본문을 삭제합니다. 편집 중에는 책 구성에서 되돌릴 수 있습니다.	Delete this chapter and its text. Undo in Structure while editing.	章と本文を削除します。編集中は本の構成から元に戻せます。
+이 위치의 기존 프로젝트를 현재 원고로 교체합니다.	Replace the project here with the current manuscript.	この場所の既存プロジェクトを現在の原稿で置き換えます。
+표	Table	表
+다단	Columns	段組み
+미디어 수정	Edit media	メディア編集
+오디오 설정	Audio settings	音声設定
+원본 열기	Open original	元ファイルを開く
+단 해제	Remove columns	段組み解除
+디자인 변경	Change design	デザイン変更
+앞 문단	Previous paragraph	前の段落
+뒤 문단	Next paragraph	後の段落
+오디오 연결 편집	Edit audio link	音声リンク編集
+링크 편집	Edit link	リンク編集
+연결한 위치로	Follow link	リンク先へ
+각주 편집	Edit footnote	脚注編集
+각주 번호는 장 안에서 본문 순서에 따라 붙습니다.	Footnotes are numbered in reading order within each chapter.	脚注は章内の本文順に番号が付きます。
+각주 삭제	Delete footnote	脚注削除
+장 처음	Start of chapter	章の先頭
+장을 고르면 제목 위치가 표시됩니다.	Choose a chapter to see heading positions.	章を選択すると見出し位置が表示されます。
+웹·이메일	Web · Email	ウェブ・メール
+장 또는 본문 제목으로 연결	Link to chapter or heading	章または見出しにリンク
+링크 제거	Remove link	リンクを削除
+각주 내용	Footnote text	脚注の内容
+표시할 문구	Display text	表示テキスト
+https:// 또는 mailto:	https:// or mailto:	https:// または mailto:
+장 제목 검색	Search chapter titles	章タイトル検索
+주소 또는 책 안의 위치를 지정하세요.	Enter an address or select a position in the book.	アドレスまたは本の中の位置を指定してください。
+연결된 장을 찾을 수 없습니다.	Linked chapter unavailable.	リンク先の章がありません。
+연결된 위치를 찾을 수 없습니다.	Linked location unavailable.	リンク先がありません。
+· {}개 장	· {} chapters	· {}章
+현재 항목 바꾸기	Replace this match	現在の一致を置換
+책 전체 모두 바꾸기	Replace all in book	本全体を置換
+현재 장 모두 바꾸기	Replace all in chapter	現在の章を置換
+본문에서 찾기	Find in text	本文を検索
+{}개 바꿈	{} replaced	{}件置換
+굵게	Bold	太字
+기울임	Italic	斜体
+양쪽	Justify	両端揃え
+• 목록	• List	• リスト
+1. 목록	1. List	1. リスト
+인용	Quote	引用
+코드 블록	Code block	コードブロック
+서식 지우기	Clear formatting	書式をクリア
+글자 입력을 마친 뒤 적용하세요.	Finish composing text first.	文字入力を確定してから適用してください。
+최근 원고	Recent drafts	最近の原稿
+{}   ·   {}장   ·   {}	{}   ·   {} chapters   ·   {}	{}   ·   {}章   ·   {}
+저자 미지정	No author	著者未指定
+이어서 편집	Continue editing	編集を再開
+새 책을 만들거나 최근 작업을 열어 원고와 책의 구성을 편집하세요.	Create a book or open a recent project to edit text and structure.	新しい本を作成するか最近の作業を開き、原稿と本の構成を編集します。
+새 책 만들기	Create book	新しい本を作成
+빈 책	Blank book	空の本
+첫 장부터 직접 작성	Start from scratch	最初の章から執筆
+에세이	Essay	エッセイ
+프롤로그와 에필로그	Prologue and epilogue	プロローグとエピローグ
+가이드북	Guidebook	ガイドブック
+소개와 단계별 안내	Introduction and steps	紹介とステップ
+.bmepub 프로젝트를 불러옵니다.	Open a .bmepub project.	.bmepubプロジェクトを開きます。
+파일에서 시작	Start from file	ファイルから開始
+TXT 원고 불러오기	Import TXT draft	TXT原稿を読み込む
+읽을 수 없는 복구 기록 {}개를 제외했습니다.	Skipped {} unreadable recovery records.	読み込めない復旧記録を{}件除外しました。
+이어서 편집할 작업이 없습니다.	No projects to resume.	再開できる作業はありません。
+기존 작업	Previous work	既存の作業
+프로젝트	Project	プロジェクト
+자동 복구	Auto recovery	自動復旧
+{}   ·   {}장   ·   {}   ·   {}	{}   ·   {} chapters   ·   {}   ·   {}	{}   ·   {}章   ·   {}   ·   {}
+숨김	Hidden	非表示
+글 왼쪽	Left of text	本文の左
+글 오른쪽	Right of text	本文の右
+본문 표시 너비	Display width	本文表示幅
+글 배치는 본문 너비의 50%까지입니다.	Text wrap allows up to 50% width.	回り込みは本文幅の50%までです。
+1~8,192px · 본문 너비 이내에 표시	1–8,192px · Within text width	1〜8,192px · 本文幅以内
+1~100% · 그림 모서리를 끌어 조절	1–100% · Drag a corner to resize	1〜100% · 角をドラッグして調整
+장식용 그림	Decorative image	装飾画像
+대체 텍스트	Alt text	代替テキスト
+이미지를 설명해 보세요	Describe the image	画像の説明
+원본 자료가 없습니다.	Original resource unavailable.	元の素材がありません。
+표지 불러오는 중	Loading cover	表紙を読み込み中
+표지 이미지를 선택하세요.	Select a cover image.	表紙画像を選択してください。
+고딕	Sans serif	ゴシック
+고정폭	Monospace	等幅
++ 글꼴 추가	+ Add font	+ フォント追加
++ 표지 이미지 추가	+ Add cover	+ 表紙画像追加
+EPUB을 만들려면 제목을 입력하세요.	Enter a title to create the EPUB.	EPUBを作成するには書名を入力してください。
+디자인	Design	デザイン
+책 기본 서식	Book defaults	本の基本書式
+직접 지정한 서식을 제외하고 모든 장에 적용합니다.	Apply to all chapters except manual formatting.	手動の書式を除き全章に適用します。
+문학	Literary	文学
+현대	Modern	モダン
+차분	Calm	落ち着き
+모든 장의 XHTML에 적용하는 스타일입니다.	Styles for every chapter’s XHTML.	全章のXHTMLに適用するスタイルです。
+공통 CSS 편집	Edit shared CSS	共通CSS編集
+속성	Properties	プロパティ
+책 소개	Description	本の紹介
+부제	Subtitle	副題
+표지 배경	Cover background	表紙の背景
+표지 글자	Cover text	表紙の文字
+줄 간격	Line spacing	行間
+첫 줄	First line	先頭行
+제목 배율	Heading scale	見出し倍率
+글자색	Text color	文字色
+발행 식별자	Publication ID	出版識別子
+{} 입력을 확인하세요. 최대 {}자까지 저장합니다.	Check {}. Limit {} characters.	{}を確認してください。最大{}文字までです。
+자동 복구 실패	Recovery failed	自動復旧失敗
+기록 중…	Saving…	記録中…
+편집 중	Editing	編集中
+자동 복구 기록됨	Recovery saved	自動復旧記録済み
+제목 없는 책	Untitled book	無題の本
+가져오기 결과	Import results	取り込み結果
+뷰어로 열기	Open in reader	ビューアで開く
+집중	Focus	集中
+다른 이름으로	Save as	別名で保存
+책 구성	Book structure	本の構成
+요소	Elements	要素
+TXT 불러오기	Import TXT	TXTを読み込む
+템플릿	Templates	テンプレート
+찾기·바꾸기	Find · Replace	検索・置換
+오디오 연결	Link audio	音声リンク
+2단	2 columns	2段
+3단	3 columns	3段
+문단 ▾	Paragraph ▾	段落 ▾
+글꼴 ▾	Font ▾	フォント ▾
+스타일 ▾	Style ▾	スタイル ▾
+·  {}자 선택	·  {} selected	·  {}文字選択
+{}자{}	{} chars{}	{}文字{}
+동영상 주소	Video URL	動画URL
+YouTube와 Vimeo 링크를 지원합니다. 외부 재생은 기본 브라우저에서 열립니다.	YouTube and Vimeo links open in your default browser.	YouTubeとVimeoのリンクに対応します。外部再生は既定のブラウザーで開きます。
+연결	Link	リンク
+연결할 텍스트	Text to link	リンクするテキスト
+오디오 자료	Audio files	音声素材
+파일 가져오기	Import file	ファイル取り込み
+본문에서 이동  ·  {}번째  {}	Move from text  ·  #{}  {}	本文から移動  ·  {}番目  {}
+MP3 또는 AAC M4A 파일을 가져오세요.	Import an MP3 or AAC M4A file.	MP3かAAC M4Aファイルを読み込んでください。
+연결하면 원래 오디오 블록은 사라집니다. 실행 취소로 복원할 수 있습니다.	Linking removes the original audio block. Undo restores it.	リンクすると元の音声ブロックは消えます。元に戻す操作で復元できます。
+효과음	Sound effect	効果音
+배경음	Background audio	BGM
+반복	Repeat	繰り返し
+플레이어 표시	Show player	プレーヤーを表示
+YouTube 또는 Vimeo 주소	YouTube or Vimeo URL	YouTubeまたはVimeoのURL
+오디오를 선택하세요.	Select audio.	音声を選択してください。
+오디오 불러오기	Import audio	音声を読み込む
+원고가 바뀌었습니다.	Manuscript changed.	原稿が変わりました。
+미디어 보기	View media	メディアを表示
+새 책	New book	新しい本
+자동 복구 기록 실패 · {}	Recovery save failed · {}	自動復旧記録失敗 · {}
+복구 기록을 남기지 못했습니다. 작업을 유지합니다. 프로젝트를 다른 이름으로 저장해 주세요.	Could not save recovery. Work remains open. Save the project under a new name.	復旧記録を保存できません。作業を保持します。別名で保存してください。
+책 정보와 스타일에서 잘못된 입력을 수정하세요.	Fix invalid book details and styles.	本の情報とスタイルの入力を修正してください。
+프로젝트를 저장했습니다.	Project saved.	プロジェクトを保存しました。
+글자 입력을 마친 뒤 불러오세요.	Finish composing text before importing.	文字入力を確定してから読み込んでください。
+TXT 파일 한 개만 놓아 주세요.	Drop one TXT file.	TXTを1つだけドロップしてください。
+TXT 파일 선택	Select TXT	TXT選択
+원고	Manuscript	原稿
+내용을 확인할 TXT를 선택하세요.	Choose a TXT file to preview.	確認するTXTを選択してください。
+원고가 변경됐습니다. 다시 시도하세요.	Manuscript changed. Try again.	原稿が変更されました。再試行してください。
+최대 50 MiB · 5천만 자 · 100만 문단 · 한 문단 200만 자	Max 50 MiB · 50M chars · 1M paragraphs · 2M chars per paragraph	最大50 MiB · 5千万文字 · 100万段落 · 1段落200万文字
+{}  ·  {}자  ·  {}문단  ·  {}장	{}  ·  {} chars  ·  {} paragraphs  ·  {} chapters	{}  ·  {}文字  ·  {}段落  ·  {}章
+처음 4,000자	First 4,000 chars	先頭4,000文字
+첫 장 채우기	Fill first chapter	最初の章に入力
+현재 장 뒤에 추가	Add after chapter	現在の章の後に追加
+현재 커서 위치에 삽입	Insert at cursor	カーソル位置に挿入
+문단을 유지하며 10만 자 또는 1,000문단마다 장을 나눕니다. 여러 장은 커서에 넣을 수 없습니다.	Keep paragraphs and split every 100,000 chars or 1,000 paragraphs. Only one chapter fits at the cursor.	段落を維持し10万文字または1,000段落ごとに分割します。複数章はカーソル位置に挿入できません。
+빈 줄과 문단을 유지합니다. 선택한 기존 내용은 삭제되지 않습니다.	Keep blank lines, paragraphs and the current selection.	空行と段落を維持し、選択中の内容も残します。
+함께 보관하지 않는 위치의 링크 {}개를 일반 글자로 바꿨습니다.	Converted {} links outside the selection to plain text.	範囲外のリンク{}件を通常の文字にしました。
+본문 템플릿을 저장했습니다.	Body template saved.	本文テンプレートを保存しました。
+링크 {}개를 일반 글자로 바꿔 저장했습니다.	Saved with {} links converted to plain text.	リンク{}件を通常の文字にして保存しました。
+템플릿을 삭제했습니다.	Template deleted.	テンプレートを削除しました。
+문단 형식을 저장했습니다.	Paragraph style saved.	段落スタイルを保存しました。
+문단 형식을 삭제했습니다.	Paragraph style deleted.	段落スタイルを削除しました。
+먼저 저장한 뒤 적용하세요.	Save before applying.	保存してから適用してください。
+현재 문단에서 형식 만들기	Create style from paragraph	現在の段落からスタイル作成
+사용자	Custom	カスタム
+기본 템플릿	Built-in templates	標準テンプレート
+사용자 템플릿	My templates	ユーザーテンプレート
+저장한 항목이 없습니다.	No saved items.	保存済み項目なし
+선택 영역	Selection	選択範囲
+현재 문단에서 만들기	From paragraph	現在の段落から作成
+기본 문단	Normal	標準段落
+제목 1	Heading 1	見出し1
+제목 2	Heading 2	見出し2
+제목 3	Heading 3	見出し3
+제목 4	Heading 4	見出し4
+제목 5	Heading 5	見出し5
+제목 6	Heading 6	見出し6
+책 스타일	Book style	本のスタイル
+켜기	On	オン
+끄기	Off	オフ
+비워 둔 값은 책 스타일을 따릅니다. 글자에 직접 지정한 서식과 링크는 유지됩니다.	Blank fields inherit book styles. Direct formatting and links stay intact.	空欄は本のスタイルに従います。直接指定した書式とリンクは維持します。
+행 추가	Add row	行追加
+열 추가	Add column	列追加
+행 삭제	Delete row	行削除
+열 삭제	Delete column	列削除
+병합	Merge	結合
+분할	Split	分割
+기본 템플릿 · 복제해서 편집할 수 있습니다.	Built-in template · Duplicate to edit	標準テンプレート · 複製して編集できます
+설명	Description	説明
+포함 자료 {}개 · {} KiB   {}	{} resources · {} KiB   {}	素材{}件 · {} KiB   {}
+삭제해도 이미 삽입한 책에는 영향이 없습니다. 삭제할까요?	Delete this item? Existing books are unaffected.	挿入済みの本には影響しません。削除しますか？
+저장하지 않은 변경을 버릴까요?	Discard unsaved changes?	未保存の変更を破棄しますか？
+보관함의 변경은 이미 작성한 책에 영향을 주지 않습니다.	Changes here do not affect existing books.	保管庫の変更は作成済みの本に影響しません。
+본문에 삽입	Insert in text	本文に挿入
+글자 크기	Font size	文字サイズ
+문단 앞	Before	段落前
+문단 뒤	After	段落後
+0~8단계	Levels 0–8	0〜8段階
+이름·설명 검색	Search name or description	名前・説明を検索
+{}에는 정수를 입력하세요.	{} requires an integer.	{}に整数を入力してください。
+{}에는 숫자를 입력하세요.	{} requires a number.	{}に数値を入力してください。
+같은 이름의 EPUB이 있습니다. 교체할까요?	An EPUB with this name exists. Replace it?	同名のEPUBがあります。置き換えますか？
+교체하면 원래 파일의 내용이 사라집니다. 편집 중인 프로젝트는 그대로 유지됩니다.	Replacing removes the original contents. The open project is unchanged.	置換すると元の内容は失われます。編集中のプロジェクトは変わりません。
+{}장  ·  자료 {}개	{} chapters  ·  {} resources	{}章  ·  素材{}件
+오류 {}	Errors {}	エラー {}
+경고 {}	Warnings {}	警告 {}
+기본 검사  ·  EPUBCheck 미실행	Basic checks  ·  EPUBCheck not run	基本検査  ·  EPUBCheck未実行
+내보낼 준비가 됐습니다.	Ready to export.	書き出し準備完了
+{}장  ·  {}	Chapter {}  ·  {}	第{}章  ·  {}
+앞 1,000건을 표시합니다. 항목을 누르면 편집 위치로 이동합니다.	First 1,000 shown. Select an item to edit.	先頭1,000件を表示。項目を押すと編集位置に移動します。
+항목을 눌러 편집 위치로 이동할 수 있습니다.	Select an item to go to its editing position.	項目を押すと編集位置に移動します。
+너비	Width	幅
+원래 서식 유지   $1 · $<이름> · $&    /    줄바꿈 \n    탭 \t	Keep formatting   $1 · $<name> · $&    /    Line break \n    Tab \t	書式維持   $1 · $<名前> · $&    /    改行 \n    タブ \t
+이미지 자료가 없습니다.	No image resources.	画像素材がありません。
+EPUB 3  ·  가변 레이아웃  ·  현재 원고의 사본으로 내보냅니다.	EPUB 3  ·  Reflowable  ·  Exports a copy of the current draft.	EPUB 3  ·  リフロー  ·  現在の原稿のコピーを書き出します。
+오류를 모두 고친 다음 다시 검사하세요.	Fix all errors and check again.	エラーをすべて修正して再検査してください。
+본문 입력을 마치고 책 정보와 스타일을 확인하세요.	Finish editing and check book details and styles.	本文の入力を確定し本の情報とスタイルを確認してください。
+교정 미리보기 창의 읽기 기록과 주석은 저장하지 않습니다.	Reading history and annotations in the proof preview are not saved.	校正プレビューの読書履歴と注釈は保存されません。
+책 정보와 스타일의 잘못된 값을 먼저 수정하세요.	Fix invalid book details and styles first.	先に本の情報とスタイルの入力を修正してください。
+최신 원고를 다시 검사하세요.	Recheck the latest draft.	最新の原稿を再検査してください。
+원고를 다시 검사하세요.	Recheck the draft.	原稿を再検査してください。
+EPUB은 내보냈습니다. 서재 갱신을 다시 실행하세요.	EPUB exported. Retry the library update.	EPUBを書き出しました。書庫を再更新してください。
+EPUB을 내보내고 서재에 반영했습니다.	EPUB exported and library updated.	EPUBを書き出し、書庫に反映しました。
+EPUB을 내보냈습니다.	EPUB exported.	EPUBを書き出しました。
+제목은 2,000자까지 입력할 수 있습니다.	Titles can be up to 2,000 characters.	タイトルは2,000文字までです。
+이 영역에는 변경 이력이 없습니다.	No changes here.	変更履歴がありません。
+CSS 검사 통과  ·  {} / 100,000	CSS valid  ·  {} / 100,000	CSS検査合格  ·  {} / 100,000
+100,000자까지 입력하세요.	Enter up to 100,000 characters.	10万文字まで入力してください。
+위치로	Go to	移動
+새 프리셋	New preset	新規プリセット
+기본 프리셋은 복제 후 수정할 수 있습니다.	Duplicate built-in presets to edit.	標準プリセットは複製後に編集できます。
+CSS는 본문과 별도로 실행 취소할 수 있습니다.	CSS has its own undo history.	CSSは本文と別に元に戻せます。
+프리셋으로 저장	Save preset	プリセット保存
+{} 전체를 프리셋으로 교체할까요?	Replace all of {} with this preset?	{}全体をプリセットで置き換えますか？
+저장한 프리셋을 삭제할까요?	Delete saved preset?	保存したプリセットを削除しますか？
+버리기	Discard	破棄
+{}에 적용	Apply to {}	{}に適用
+전체 교체	Replace all	全て置換
+뒤에 추가	Append	末尾に追加
+오류가 있으면 내보낼 수 없습니다.	Fix errors before export.	エラーがあると書き出せません。
+원고에 적용	Apply to draft	原稿に適用
+이름 또는 설명 검색	Search name or description	名前または説明を検索
+프리셋 이름	Preset name	プリセット名
+코드에 적용했습니다. 프리셋을 보관하려면 저장하세요.	Applied to code. Save to keep this preset.	コードに適用しました。プリセットを残す場合は保存してください。
+다른 이름으로 저장	Save as	名前を付けて保存
+장 나누기	Split chapter	章を分割
+문단 서식	Paragraph formatting	段落書式
+글자 스타일	Text style	文字スタイル
+글자 배경색	Text background	文字背景色
+위 첨자	Superscript	上付き
+아래 첨자	Subscript	下付き
+큰따옴표 쌍	Double quotes	二重引用符
+작은따옴표 쌍	Single quotes	一重引用符
+글머리 목록	Bulleted list	箇条書き
+번호 목록	Numbered list	番号付きリスト
+왼쪽 정렬	Align left	左揃え
+가운데 정렬	Center	中央揃え
+오른쪽 정렬	Align right	右揃え
+내어쓰기	Outdent	字上げ
+첫 줄 들여쓰기	Indent first line	先頭行を字下げ
+첫 줄 내어쓰기	Hanging indent	ぶら下げ
+첫 줄 들여쓰기 해제	Remove first-line indent	先頭行の字下げ解除
+책의 들여쓰기 사용	Use book indent	本の字下げを使用
+위에 행 추가	Insert row above	上に行を追加
+아래에 행 추가	Insert row below	下に行を追加
+왼쪽 열 추가	Insert column left	左に列を追加
+오른쪽 열 추가	Insert column right	右に列を追加
+셀 합치기	Merge cells	セル結合
+셀 나누기	Split cells	セル分割
+셀 영역 선택	Select cell range	セル範囲を選択
+표 삭제	Delete table	表を削除
+제목 행 전환	Toggle header row	見出し行切替
+제목 열 전환	Toggle header column	見出し列切替
+XHTML 소스	XHTML source	XHTMLソース
+현재 장 미리보기	Preview chapter	現在の章をプレビュー
+도구 모음	Toolbar	ツールバー
+집중 모드	Focus mode	集中モード
+{} + 스크롤   편집 50~200% · 미리보기 5~200%	{} + Scroll   Edit 50–200% · Preview 5–200%	{} + スクロール   編集50〜200% · プレビュー5〜200%
+도구 모음에서 방향키로 이동 · Enter 또는 Space로 실행 · Esc로 본문 복귀	Toolbar arrows to move · Enter or Space to run · Esc for text	矢印でツール移動 · EnterかSpaceで実行 · Escで本文へ
+프로젝트와 장	Projects and chapters	プロジェクトと章
+서식과 블록	Formatting and blocks	書式とブロック
+삽입과 찾기	Insert and find	挿入と検索
+표에서	In tables	表内
+보기와 작업 공간	View and workspace	表示と作業領域
+찾기와 바꾸기	Find and replace	検索と置換
+이전 · 다음 결과	Previous · Next result	前・次の結果
+이전 장 · 다음 장	Previous · Next chapter	前章・次章
+CSS 적용	Apply CSS	CSS適用
+{}행 × {}열	{} rows × {} cols	{}行 × {}列
+행 1~30	Rows 1–30	行 1〜30
+열 1~20	Cols 1–20	列 1〜20
+✓ 첫 행을 머리글로	✓ Header row	✓ 先頭行を見出しに
+첫 행을 머리글로	Header row	先頭行を見出しに
+방향키로 크기를 정한 뒤 Enter를 누르세요. Tab으로 숫자 입력과 격자를 오갑니다.	Use arrows to size, then Enter. Tab switches between numbers and grid.	矢印でサイズを決めてEnter。Tabで数値入力とグリッドを切り替えます。
+행과 열의 범위를 확인하세요.	Check row and column limits.	行と列の範囲を確認してください。
+머리글 행	Header row	見出し行
+머리글 열	Header column	見出し列
+셀 범위   ·   {}행 × {}열	Cells   ·   {} rows × {} cols	セル範囲   ·   {}行 × {}列
+시작 행	First row	開始行
+시작 열	First col	開始列
+끝 행	Last row	終了行
+끝 열	Last col	終了列
+셀 병합	Merge cells	セル結合
+셀 분할	Split cells	セル分割
+머리글 셀	Header cell	見出しセル
+배경색 HEX	Background HEX	背景色HEX
+안쪽 여백 0~32	Padding 0–32	内側余白 0〜32
+세로 정렬	Vertical align	縦位置
+시작 열 너비 (px)	First column width (px)	開始列の幅 (px)
+열 너비 적용	Apply width	列幅適用
+비우면 너비 자동	Blank for auto	空欄で自動幅
+셀 서식 적용	Apply to cells	セル書式適用
+행	Row	行
+열	Column	列
+읽을 문장과 시스템의 낭독 음성을 확인하세요.	Check the text and system voice.	文章とシステム音声を確認してください。
+이 책에서만 쓰는 고유명사나 기호의 발음을 등록하세요.	Add pronunciations for names or symbols used only in this book.	この本だけで使う固有名詞や記号の読みを登録してください。
+발음 사전	Pronunciation dictionary	発音辞書
+한 문단 안에서 교정할 글을 선택하세요.	Select text within one paragraph.	1段落内の修正する文字を選択してください。
+기존 교정 범위까지 포함해 선택했습니다.	Selection expanded to existing corrections.	既存の校正範囲まで選択しました。
+다른 설정이 섞여 있습니다. 방법을 고르면 선택한 범위에 적용됩니다.	Mixed settings. Choose a method to apply to the selection.	設定が混在しています。方法を選ぶと選択範囲に適用します。
+선택한 부분의 설정이 사전보다 우선합니다.	Selection settings override the dictionary.	選択部分の設定が辞書に優先します。
+그대로 읽기	Read as is	そのまま読む
+바꿔 읽기	Substitute	読み替え
+이 장 전체	Entire chapter	章全体
+선택 영역 교정	Correct selection	選択範囲を校正
+낭독문  ·  앞 12,000자 표시 · 4,000자까지 재생	Script  ·  Show 12,000 chars · Play up to 4,000	朗読文  ·  先頭12,000文字表示 · 4,000文字まで再生
+낭독문	Speech text	朗読文
+적용하지 않은 변경을 버릴까요?	Discard unapplied changes?	未適用の変更を破棄しますか？
+계속 편집	Keep editing	編集を続ける
+바꿔 읽을 발음	Replacement reading	読み替え
+발음	Pronunciation	発音
+저장할 HEX 값을 확인하세요.	Check the HEX value to save.	保存するHEX値を確認してください。
+덮어쓸 사용자 색상 칸을 먼저 선택하세요.	Select a custom color to overwrite first.	先に上書きするユーザー色を選択してください。
+본문과 제목	Body and headings	本文と見出し
+문단 들여쓰기  ·  2em씩 최대 8단계	Paragraph indent  ·  2em, up to 8 levels	段落字下げ  ·  2emずつ最大8段階
+줄이기  [	Decrease  [	減らす  [
+늘리기  ]	Increase  ]	増やす  ]
+첫 줄  ·  서로 다른 설정	First line  ·  Mixed	先頭行  ·  混在
+책 스타일 따르기	Inherit book style	本のスタイルに従う
+Tab과 Shift+Tab으로 문단과 목록 단계를 바꿉니다. 코드 블록에서는 네 칸씩 이동합니다.	Tab and Shift+Tab change paragraph and list levels, or move four spaces in code.	TabとShift+Tabで段落とリストの階層を変更します。コードでは4文字ずつ移動します。
+문단 스타일	Paragraph style	段落スタイル
+리드	Lead	リード
+인용 강조	Pull quote	引用強調
+서명	Signature	署名
+보조	Secondary	補助
+키보드 입력	Keyboard input	キー入力
+작은 글자	Small text	小さい文字
+문자 위치	Position	文字位置
+상첨자  x²	Super  x²	上付き  x²
+하첨자  H₂O	Sub  H₂O	下付き  H₂O
+직접 서식 지우기	Clear direct formatting	直接書式をクリア
+형광펜과 펜	Highlighters and pens	蛍光ペンとペン
+빨간 펜	Red pen	赤ペン
+초록 펜	Green pen	緑ペン
+하이라이트 제거	Remove highlight	ハイライト削除
+하이라이트를 지워도 원래의 글자색과 배경색은 남습니다.	Removing a highlight keeps the original text and background colors.	ハイライトを消しても元の文字色と背景色は残ります。
+책 기본 글꼴	Book font	本の標準フォント
+px  ·  10~72 사이	px  ·  10–72	px  ·  10〜72
+기본 색상  ·  두 번 클릭하면 바로 적용합니다	Basic colors  ·  Double-click to apply	基本色  ·  ダブルクリックで即時適用
+사용자 색상	Custom colors	ユーザー色
+색상 저장	Save color	色を保存
+칸 비우기	Clear slot	枠を空にする
+기본으로	Default	既定に戻す
+HEX 3자리 또는 6자리  ·  글자색과 배경색은 사용자 색상 10칸을 공유합니다.	3 or 6 HEX digits  ·  Text and background share 10 custom slots.	HEX 3桁または6桁  ·  文字と背景でユーザー色10枠を共有します。
+문단 형식	Paragraph style	段落形式
+글꼴·크기	Font · Size	フォント・サイズ
+글자 크기를 10~72 사이로 입력하세요.	Enter a font size from 10 to 72.	文字サイズを10〜72で入力してください。
+3자리 또는 6자리 HEX 값을 입력하세요.	Enter 3 or 6 HEX digits.	3桁または6桁のHEXを入力してください。
+다시 스크롤해 장 이동	Scroll again to change chapter	再スクロールで章移動
+장 제목 사용	Use chapter title	章タイトルを使用
+이전 백업을 다음 경로에 보관했습니다. {}	Previous backup saved at {}	前のバックアップを{}に保存しました。
+이름을 확인하세요.	Check the name.	名前を確認してください。
+전체 경로를 확인하세요.	Check the full path.	フルパスを確認してください。
+기존 BookManager 창과 실행 폴더를 확인하세요.	Check the existing BookManager window and working folder.	既存のBookManagerウィンドウと実行フォルダーを確認してください。
+미디어   {}	Media   {}	メディア   {}
+오디오   {}	Audio   {}	音声   {}
+Google 인증 토큰을 확인하세요.	Check your Google token.	Googleの認証トークンを確認してください。
+Google 오디오가 없습니다.	No Google audio.	Google音声がありません。
+{} 파일을 확인하세요.	Check the {} file.	{}ファイルを確認してください。
+허용된 다운로드 주소가 아닙니다.	Download address not allowed.	許可されていないダウンロード先です。
+모델을 내려받을 수 없습니다. 인터넷 연결을 확인하세요.	Cannot download model. Check your internet connection.	モデルを取得できません。接続を確認してください。
+다운로드 주소를 확인하세요.	Check the download address.	ダウンロード先を確認してください。
+{} 파일이 없습니다.	Missing file {}	{}ファイルがありません。
+작업 중	In progress	処理中
+복구 필요	Needs repair	修復が必要
+724fb5a · 음성 10종	724fb5a · 10 voices	724fb5a · 音声10種
+설치 파일 확인	Verify files	ファイル検証
+다운로드 시작	Download	ダウンロード
+다시 설치	Reinstall	再インストール
+설정 확인 중	Checking settings	設定確認中
+Supertonic 파일을 열 수 없습니다. {}	Cannot open Supertonic file {}	Supertonicファイルを開けません。{}
+지원하지 않는 출처입니다.	Unsupported source.	未対応の検索元です。
+검색 서비스에 연결하지 못했습니다.	Cannot connect to search service.	検索サービスに接続できません。
+폴더를 열 수 없습니다. {}	Cannot open folder. {}	フォルダーを開けません。{}
+잘못된 DB 파일 이름입니다.	Invalid DB filename.	DBファイル名が無効です。
+데이터 경로의 문자 인코딩을 확인하세요.	Check encoding of the data path.	データパスの文字コードを確認してください。
+모델의 결과를 읽지 못했습니다.	Cannot read model results.	モデルの結果を読み込めません。
+번역 결과 형식이 올바르지 않습니다.	Invalid translation format.	翻訳結果の形式が無効です。
+Hardcover 응답을 읽지 못했습니다.	Cannot read the Hardcover response.	Hardcoverの応答を読み込めません。
+요청한 항목을 찾지 못했습니다.	Requested item unavailable.	指定した項目がありません。
+등록되지 않은 검색 주소입니다.	Unknown search address.	未登録の検索先です。
+제공처의 응답 형식이 달라졌습니다.	Provider response format changed.	提供元の応答形式が変わりました。
+한국웹툰 검색 응답을 읽지 못했습니다.	Cannot read Korean webtoon results.	韓国ウェブトゥーン検索の応答を読み込めません。
+지원하지 않는 지역 또는 언어입니다.	Unsupported region or language.	未対応の地域または言語です。
+다음 페이지를 불러오지 못했습니다.	Cannot load next page.	次のページを読み込めません。
+지원하지 않는 만화 정보 XML입니다.	Unsupported comic metadata XML.	未対応の漫画情報XMLです。
+{}에 정수를 입력하세요.	Enter an integer for {}.	{}に整数を入力してください。
+저장 후 {} 값이 다릅니다.	Value changed after saving {}.	保存後の{}の値が異なります。
+{}의 길이를 줄여 주세요.	Shorten {}.	{}を短くしてください。
+JPEG·PNG 이외의 이미지는 유지합니다.	Keep images other than JPEG and PNG.	JPEG・PNG以外の画像は維持します。
+기존에 누락된 보조 자료 {}개는 그대로 둡니다.	Leaving {} missing auxiliary resources as is.	既存の欠落素材{}件はそのままにします。
+폰트 원본 유지 · {}	Original font kept · {}	元フォント維持 · {}
+이미지 원본 유지 · {}	Original image kept · {}	元画像維持 · {}
+원본 교체를 확인하세요. 백업 · {}	Check replacement. Backup · {}	元ファイルの置換を確認してください。バックアップ · {}
+저장할 {} 값을 다시 읽을 수 없습니다.	Cannot reread value for {}.	{}の保存値を再読込できません。
+CBZ 파일 이름을 확인하세요.	Check the CBZ filename.	CBZファイル名を確認してください。
+확장자를 찾지 못했습니다.	Extension unavailable.	拡張子がありません。
+화면당 {}초	{}s per screen	1画面{}秒
+즐겨찾기 저장 실패 · {}	Favorites save failed · {}	お気に入り保存失敗 · {}
+즐겨찾기에 추가했습니다.	Added to favorites.	お気に入りに追加しました。
+즐겨찾기에서 제거했습니다.	Removed from favorites.	お気に入りから削除しました。
+즐겨찾기에서 폴더 {}개를 제외했습니다.	Removed {} folders from favorites.	お気に入りから{}フォルダーを外しました。
+설정을 저장하지 못했습니다. 다른 창의 변경과 폴더 권한을 확인하세요.	Could not save settings. Check changes in other windows and folder permissions.	設定を保存できません。他のウィンドウの変更とフォルダー権限を確認してください。
+다른 창에서 목록을 변경했습니다. F5로 다시 확인하세요.	List changed in another window. Press F5 to refresh.	他のウィンドウでリストが変更されました。F5で更新してください。
+파일 이름을 확인하세요.	Check the filename.	ファイル名を確認してください。
+파일 경로가 없습니다.	Missing file path.	ファイルパスがありません。
+{}의 변경 전 상태를 확인하세요.	Check the previous state of {}.	{}の変更前の状態を確認してください。
+TXT 경로가 없습니다.	Missing TXT path.	TXTパスがありません。
+서재 경로를 확인하세요.	Check the library path.	書庫パスを確認してください。
+이름 복원	Restore names	名前を復元
+파일명 적용	Apply names	名前を適用
+DB 경로를 확인하세요.	Check the DB path.	DBパスを確認してください。
+기존 독서 기록을 해석하지 못했습니다.	Cannot read existing reading history.	既存の読書履歴を読み取れません。
+기존 쪽 위치를 해석하지 못했습니다.	Cannot read the saved position.	保存済みのページ位置を読み取れません。
+공유 서재를 갱신할 수 없어 이전 목록을 유지합니다. F5로 다시 확인하세요.	Could not update the shared library. Previous list kept. Press F5 to retry.	共有書庫を更新できないため以前の一覧を維持します。F5で再試行してください。
+기존 전송 항목을 확인하세요.	Check previous transfers.	既存の転送項目を確認してください。
+등록되지 않은 경로입니다.	Path not registered.	未登録のパスです。
+공유 폴더가 아닙니다.	Folder is not shared.	共有フォルダーではありません。
+읽기 전용입니다.	Read only.	読み取り専用です。
+알 수 없는 책	Unknown book	不明な本
+서재 경로를 읽을 수 없습니다.	Cannot read library path.	書庫パスを読み込めません。
+현재 작업 목록과 저장하지 않은 변경을 닫을까요?	Close the current queue and discard unsaved edits?	現在の作業リストを閉じて未保存の変更を破棄しますか？
+다른 탭으로 이동하면 작업을 유지할 수 있습니다.	Switch tabs to keep your work.	タブを切り替えると作業を維持できます。
+대상 {}개를 기존 목록에 추가할까요?	Add {} items to the current list?	既存リストに{}件を追加しますか？
+현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.	{} items · Clearing the list keeps original files.	現在{}件 · リストを空にしても元ファイルは維持します。
+전체 비우고 추가	Clear and add	クリアして追加
+{}개 분석 완료	Analyzed {} items	{}件解析済み
+OpenAI 낭독용 API 키를 확인하세요.	Check the OpenAI speech API key.	OpenAI読み上げ用APIキーを確認してください。
+Google 서비스 계정 JSON 또는 JSON 파일의 전체 경로를 사용하세요.	Use Google service account JSON or the full path to the JSON file.	GoogleサービスアカウントJSONか、そのフルパスを使用してください。
+중단하고 임시 파일을 정리하는 중	Stopping and cleaning temporary files	中断して一時ファイルを整理中
+설치와 검증을 마쳤습니다.	Installed and verified.	インストールと検証が完了しました。
+파일 17개를 모두 확인했습니다.	Verified all 17 files.	17件すべてのファイルを確認しました。
+크기나 SHA-256이 일치하지 않습니다. 다시 시도하세요.	Size or SHA-256 mismatch. Try again.	サイズまたはSHA-256が一致しません。再試行してください。
+모델 검증 중	Verifying model	モデル検証中
+모델 내려받기	Download model	モデルのダウンロード
+압축 해제 및 파일 검증	Extract and verify files	展開とファイル検証
+설치 마무리	Finishing installation	インストール完了処理
+BookManager · 음성 읽기	BookManager · Read aloud	BookManager · 読み上げ
+공유 서재를 열면 음성 인증 정보를 설정할 수 있습니다.	Open the shared library to set speech credentials.	共有書庫を開くと音声の認証情報を設定できます。
+비어 있지 않은 인증 정보를 확인하세요.	Enter valid credentials.	空ではない認証情報を確認してください。
+적용하면 공용 설정에 저장됩니다.	Apply to save to shared settings.	適用すると共有設定に保存します。
+낭독용 인증 정보를 저장했습니다.	Speech credentials saved.	読み上げ用の認証情報を保存しました。
+적용하면 저장된 인증 정보가 삭제됩니다.	Apply to delete stored credentials.	適用すると保存した認証情報を削除します。
+서비스 계정 JSON 선택	Select service account JSON	サービスアカウントJSONを選択
+기기에서 음성을 생성합니다. 책의 본문을 외부로 보내지 않습니다.	Speech is generated on this device. Book text stays local.	端末上で音声を生成し、本の本文を外部に送りません。
+GitHub에서 371 MB를 내려받습니다. 설치 중 약 800 MB의 디스크 여유 공간이 필요합니다. 기존 앱의 모델은 유지됩니다.	Download 371 MB from GitHub. Installation needs about 800 MB of free space. The original app’s model is kept.	GitHubから371 MBを取得します。約800 MBの空きが必要です。従来アプリのモデルは残ります。
+모델  Supertonic OpenRAIL-M    ·    추론 코드  MIT	Model  Supertonic OpenRAIL-M    ·    Inference  MIT	モデル  Supertonic OpenRAIL-M    ·    推論コード  MIT
+••••••••••  ·  변경 예정	••••••••••  ·  Pending change	••••••••••  ·  変更予定
+••••••••••  ·  등록됨	••••••••••  ·  Saved	••••••••••  ·  登録済み
+Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 두 항목은 AI 표지 판독 키와 별도로 저장됩니다.	Google uses service account JSON or its file path. Both are stored separately from AI cover recognition keys.	GoogleはサービスアカウントJSONまたはファイルパスを使います。両方ともAI表紙判読キーとは別に保存します。
+클라우드 음성을 재생하면 선택한 서비스로 낭독할 문장이 전송됩니다. 이용 요금이 발생할 수 있습니다.	Cloud voices send text to the selected service. Charges may apply.	クラウド音声では選んだサービスに文章を送信します。料金が発生する場合があります。
+사용할 수 없는 음성	Voice unavailable	利用できない音声
+뷰어 글꼴 · SIL Open Font License	Reader fonts · SIL Open Font License	ビューア用フォント · SIL Open Font License
+구성 요소	Components	構成要素
+기존 앱의 고지	Original app notices	従来アプリの表記

@@ -156,7 +156,7 @@ impl Desk {
             let files=m.template.assets.iter().take(5).map(|a|a.name.as_str()).collect::<Vec<_>>().join(", ");
             let size=m.template.assets.iter().map(|a|a.size).sum::<usize>().div_ceil(1024);
             content=content.child(card(c).w_full().flex_1().min_h_0().overflow_hidden().child(m.body.clone()))
-                .child(line(format!("포함 자료 {}개 · {size} KiB   {files}",m.template.assets.len()),12.,530.,c.muted).w_full());
+                .child(line(crate::interface::translated!("포함 자료 {}개 · {} KiB   {}",m.template.assets.len(),size,files),12.,530.,c.muted).w_full());
         } else {
             content=content.child(col().id("format-fields").flex_1().min_h_0().overflow_y_scroll().child(self.format_options(cx)))
                 .child(card(c).h(px((h*0.2).max(80.))).w_full().overflow_hidden().child(m.body.clone()));

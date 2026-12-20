@@ -224,7 +224,7 @@ impl Reader {
             self.message("북마크를 삭제했습니다.",cx);
         } else {
             let text=self.text_at(self.page).map(|s|s.value.trim().chars().take(42).collect::<String>())
-                .filter(|s|!s.is_empty()).unwrap_or_else(||format!("{}쪽",self.page+1));
+                .filter(|s|!s.is_empty()).unwrap_or_else(||crate::interface::translated!("{}쪽",self.page+1));
             let mut extra=serde_json::Map::new();
             if self.session.kind=="comic" && self.scrolling() {
                 extra.insert("comicScrollPosition".into(),json!({"pageIndex":self.page,"offsetRatio":self.scroll_fraction()}));
