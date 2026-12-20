@@ -83,6 +83,7 @@ pub struct Letter {
 
 #[derive(Clone, Default, Debug)]
 pub struct Text {
+    pub vertical: bool,
     pub value: String,
     pub letters: Vec<Letter>,
     pub links: Vec<(Rect, usize)>,
@@ -105,8 +106,9 @@ impl Text {
         self.letters.iter().position(|l| l.rect.contains(x,y)).or_else(|| {
             self.letters.iter().enumerate().filter(|(_,c)| {
                 let r = c.rect;
-                (r.x-x).abs() <= r.w+2. && (r.y+r.h*0.5-y).abs() <= r.h*0.62
-            }).min_by_key(|(_,c)| ((c.rect.x-x).abs()*100.) as usize).map(|(i,_)| i)
+                if self.vertical {(r.y-y).abs()<=r.h+2. && (r.x+r.w*0.5-x).abs()<=r.w*0.62}
+                else {(r.x-x).abs()<=r.w+2. && (r.y+r.h*0.5-y).abs()<=r.h*0.62}
+            }).min_by_key(|(_,c)| (if self.vertical {(c.rect.y-y).abs()}else{(c.rect.x-x).abs()}*100.) as usize).map(|(i,_)|i)
         })
     }
 
@@ -114,6 +116,13 @@ impl Text {
         let mut result: Vec<Rect> = vec![];
         for c in self.letters.iter().filter(|c| c.start < end && c.end > start) {
             let r = c.rect;
+            if self.vertical {
+                if let Some(last)=result.last_mut() && (r.x-last.x).abs()<r.w*0.32 && r.y>=last.y && r.y-last.y-last.h<r.w*0.45 {
+                    last.h=last.h.max(r.y+r.h-last.y);
+                    last.w=last.w.max(r.w);
+                }else{result.push(r);}
+                continue;
+            }
             if let Some(last) = result.last_mut()
                 && (r.y-last.y).abs() < r.h*0.32 && r.x >= last.x && r.x-last.x-last.w < r.h*0.45
             {

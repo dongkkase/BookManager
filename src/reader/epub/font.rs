@@ -349,6 +349,8 @@ impl Fonts {
     }
 }
 
+use super::vertical::{SIDEWAYS,UPRIGHT,upright};
+
 pub const UNDERLINE:u8=1;
 pub const STRIKE:u8=8;
 const ITALIC:u8=2;
@@ -431,6 +433,7 @@ impl Shaper<'_> {
     pub fn shape(&mut self, text:&str, s:Style, offset:usize, out:&mut Vec<Glyph>) {
         let mut start=0;
         let mut last=0;
+        let mut straight=false;
         let system=self.face(0,s);
         let mut stack=[system;6];
         let mut ranges=[(0,&self.families[0]);6];
@@ -453,16 +456,20 @@ impl Shaper<'_> {
             let f=if i>0 && matches!(ch,'\u{fe0e}'|'\u{fe0f}'|'\u{200d}') {
                 last
             } else {self.font(ch,stack,s.weight>=600)};
-            if start<i && last!=f {
-                self.run(&text[start..i],s,last,offset+start,out);
+            let vertical=s.vertical_flow && if i>0 && matches!(ch,'\u{fe0e}'|'\u{fe0f}'|'\u{200d}'|'\u{300}'..='\u{36f}') {
+                straight
+            }else{upright(ch)};
+            if start<i && (last!=f || straight!=vertical) {
+                self.run(&text[start..i],s,last,offset+start,straight,out);
                 start=i;
             }
             last=f;
+            straight=vertical;
         }
-        if start<text.len(){self.run(&text[start..],s,last,offset+start,out);}
+        if start<text.len(){self.run(&text[start..],s,last,offset+start,straight,out);}
     }
 
-    fn run(&mut self, text:&str, s:Style, font:u8, offset:usize, out:&mut Vec<Glyph>) {
+    fn run(&mut self, text:&str, s:Style, font:u8, offset:usize, straight:bool, out:&mut Vec<Glyph>) {
         let face=&self.faces[font as usize];
         // Embedded fonts can have a separate advance for a non-breaking space.
         if text.contains('\u{a0}') && face.glyph_index('\u{a0}').is_none() {
@@ -478,18 +485,24 @@ impl Shaper<'_> {
         // glyph. Script inference alone does not select Korean locl data.
         let lang=s.language.or_else(||text.chars().any(|ch|matches!(ch,'\u{ac00}'..='\u{d7a3}')).then_some("ko"));
         if let Some(lang)=lang && let Ok(value)=lang.parse() {self.buffer.set_language(value);}
+        if straight {self.buffer.set_direction(rustybuzz::Direction::TopToBottom);}
         self.buffer.guess_segment_properties();
         let shaped=rustybuzz::shape(face,&[],std::mem::take(&mut self.buffer));
         let factor=s.size/(face.units_per_em().max(1) as f32);
         let synthetic_bold=s.weight>=600 && !matches!(font,4|5) && !face.is_bold() && face.weight().to_number()<600;
         let flags=((s.underline as u8)*UNDERLINE) | (((s.italic && !face.is_italic()) as u8)*ITALIC)
-            | ((synthetic_bold as u8)*BOLD) | ((s.strike as u8)*STRIKE);
+            | ((synthetic_bold as u8)*BOLD) | ((s.strike as u8)*STRIKE)
+            | if straight {UPRIGHT}else if s.vertical_flow {SIDEWAYS}else{0};
         let start=out.len();
         for (info,pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            let (x,y,advance)=if straight {
+                (-(pos.y_offset as f32)*factor,-(pos.x_offset as f32)*factor-s.size*0.36,-(pos.y_advance as f32)*factor)
+            }else{
+                (pos.x_offset as f32*factor,-(pos.y_offset as f32)*factor,pos.x_advance as f32*factor)
+            };
             out.push(Glyph {
                 id:info.glyph_id as u16, font, ink:s.ink, size:s.size, offset:offset as u32+info.cluster,
-                x:pos.x_offset as f32*factor, y:-(pos.y_offset as f32)*factor,
-                advance:(pos.x_advance as f32*factor+s.space+
+                x,y,advance:(advance+s.space+
                     if text.as_bytes().get(info.cluster as usize)==Some(&b' ') {s.word_space}else{0.}
                 ).clamp(0.,s.size*5.+64.), flags,
             });
@@ -560,7 +573,8 @@ impl Painter {
 
     pub fn paint(&mut self, fonts:&Fonts, pixmap:&mut tiny_skia::Pixmap, g:&Glyph, scale:f32) {
         let size=(g.size*scale).clamp(1.,512.);
-        let left=g.x*scale;
+        let rotated=g.flags&SIDEWAYS!=0;
+        let left=if rotated {g.y}else{g.x}*scale;
         let left=(left*4.).round()*0.25;
         let q=(left.rem_euclid(1.)*4.) as u8;
         let r=g.ink>>16 & 255;
@@ -596,13 +610,17 @@ impl Painter {
         let width=pixmap.width() as i32;
         let height=pixmap.height() as i32;
         let pixels=pixmap.data_mut();
-        let (x,y)=(left.floor() as i32+img.placement.left, (g.y*scale).round() as i32-img.placement.top);
-        let (w,h)=(img.placement.width as i32,img.placement.height as i32);
+        let (aw,ah)=(img.placement.width as i32,img.placement.height as i32);
+        let (x,y,w,h)=if rotated {
+            ((g.x*scale).round() as i32+img.placement.top-ah,left.floor() as i32+img.placement.left,ah,aw)
+        }else{
+            (left.floor() as i32+img.placement.left,(g.y*scale).round() as i32-img.placement.top,aw,ah)
+        };
         let color=img.content==Content::Color;
         if img.data.len()!=(w*h) as usize*if color {4}else{1} {return;}
         for row in (-y).max(0)..h.min(height-y) {
             for col in (-x).max(0)..w.min(width-x) {
-                let k=(row*w+col) as usize;
+                let k=if rotated {(ah-1-col)*aw+row}else{row*w+col} as usize;
                 let (a,ink)=if color {
                     let p=&img.data[4*k..];
                     (p[3] as u32,[p[0] as u32,p[1] as u32,p[2] as u32])

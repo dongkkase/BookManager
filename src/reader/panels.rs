@@ -79,6 +79,32 @@ impl Reader {
                 .child(label("Aa 가나다",18.,500.,ink))))
     }
 
+    fn reader_range(&self,option:typesetting::Range,cx:&Context<Reader>)->Div {
+        let (name,min,max,_,unit)=option.spec();
+        let width=281.;
+        let left=self.viewport.w-340.+17.+8.;
+        let n=match &self.drag {
+            Some(Drag::Setting(field,_,_,value)) if *field==option=>*value,
+            _=>option.read(&self.prefs),
+        };
+        let ratio=(n-min) as f32/(max-min) as f32;
+        let track=div().relative().w_full().h(px(21.)).flex_none().cursor_pointer()
+            .child(at(8.,9.,width,4.).rounded(px(2.)).bg(rgb(HAIR)))
+            .child(at(8.,9.,width*ratio,4.).rounded(px(2.)).bg(rgb(BLUE)))
+            .child(at(1.+width*ratio,4.,14.,14.).rounded(px(7.)).bg(rgb(WHITE))
+                .border_2().border_color(rgb(BLUE)).shadow(shadow(0x132f4844,1.,3.)))
+            .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&gpui::MouseDownEvent,w,cx|{
+                cx.stop_propagation();
+                w.focus(&s.focus,cx);
+                s.typefaces.open=false;
+                s.paper_open=false;
+                s.drag=Some(Drag::Setting(option,left,width,option.at(e.position.x.into(),left,width)));
+                cx.notify();
+            }));
+        col().w_full().flex_none().gap(px(1.)).child(row().w_full().child(subtitle(name)).child(grow())
+            .child(label(format!("{n}{unit}"),12.,600.,BLUE))).child(track)
+    }
+
     fn font_list(&self,cx:&Context<Self>)->Div {
         let menu=&self.typefaces;
         let head=row().w_full().h(px(35.)).px(px(10.)).gap(px(8.)).flex_none()
@@ -221,13 +247,46 @@ impl Reader {
                 ]));
         }
         if epub {
-            list=list.child(subtitle("테마")).child(self.theme_choices(cx))
-                .child(stepper(cx,"pad-h","좌우 여백",format!("{} px",p.pad_x),Action::Padding(true,-4),Action::Padding(true,4)))
-                .child(stepper(cx,"pad-v","위아래 여백",format!("{} px",p.pad_y),Action::Padding(false,-4),Action::Padding(false,4)));
+            use typesetting::{Choice,Range};
+            let select=Action::Choose;
+            list=list.child(subtitle("테마")).child(self.theme_choices(cx));
             if p.optimized {
                 list=list.child(subtitle("글꼴")).child(self.font_list(cx))
-                    .child(stepper(cx,"font-size","글자 크기",format!("{} px",p.font),Action::Font(-1),Action::Font(1)))
-                    .child(stepper(cx,"line-spacing","줄 간격",format!("{}%",p.leading),Action::Leading(-10),Action::Leading(10)));
+                    .child(self.reader_range(Range::Scale,cx))
+                    .child(self.reader_range(Range::Leading,cx))
+                    .child(self.reader_range(Range::Spacing,cx));
+            }
+            list=list.child(self.reader_range(Range::Vertical,cx))
+                .child(self.reader_range(Range::Horizontal,cx));
+            if p.optimized {
+                let text=&p.text;
+                list=list.child(self.reader_range(Range::Paragraph,cx))
+                    .child(subtitle("글 정렬"))
+                    .child(choices(cx,"alignment",&[
+                        ("왼쪽 맞춤","",text.align==0,select(Choice::Align(0))),
+                        ("양쪽 맞춤","",text.align==1,select(Choice::Align(1))),
+                        ("오른쪽 맞춤","",text.align==2,select(Choice::Align(2))),
+                    ]))
+                    .child(subtitle("텍스트 방향"))
+                    .child(choices(cx,"writing-mode",&[
+                        ("수평","",!text.vertical,select(Choice::Vertical(false))),
+                        ("수직","",text.vertical,select(Choice::Vertical(true))),
+                    ]))
+                    .child(subtitle("머릿글 숨기기"))
+                    .child(choices(cx,"running-header",&[
+                        ("표시","",text.header,select(Choice::Header(true))),
+                        ("숨기기","",!text.header,select(Choice::Header(false))),
+                    ]))
+                    .child(subtitle("바닥글 숨기기"))
+                    .child(choices(cx,"running-footer",&[
+                        ("표시","",text.footer,select(Choice::Footer(true))),
+                        ("숨기기","",!text.footer,select(Choice::Footer(false))),
+                    ]))
+                    .child(subtitle("줄바꿈"))
+                    .child(choices(cx,"line-wrap",&[
+                        ("단어","",!text.character_wrap,select(Choice::Characters(false))),
+                        ("글자","",text.character_wrap,select(Choice::Characters(true))),
+                    ]));
             }
         }
         list=list.child(hairline(HAIR))

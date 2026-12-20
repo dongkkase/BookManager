@@ -4,13 +4,19 @@ use super::{Mark, Picture, Place, Reader, Rect, RenderImage, Text, Arc};
 
 pub(super) use crate::notes::COLORS as MARKS;
 
-fn paint(mut rect: Rect, style: usize, marker: Option<usize>) -> (Rect,u32) {
+fn paint(mut rect: Rect, style: usize, marker: Option<usize>, vertical:bool) -> (Rect,u32) {
     let ink = marker.and_then(|index| MARKS.get(index)).copied();
     if matches!(style,crate::notes::UNDERLINE | crate::notes::STRIKE) {
-        let thickness = (rect.h * 0.073).clamp(1.,3.).min(rect.h);
+        let span=if vertical {rect.w}else{rect.h};
+        let thickness=(span*0.073).clamp(1.,3.).min(span);
         let at = if style == crate::notes::UNDERLINE { 0.96 } else { 0.5 };
-        rect.y += (rect.h-thickness) * at;
-        rect.h = thickness;
+        if vertical {
+            rect.x+=(rect.w-thickness)*at;
+            rect.w=thickness;
+        }else{
+            rect.y+=(rect.h-thickness)*at;
+            rect.h=thickness;
+        }
         return (rect,(ink.unwrap_or(0x4d80d7) << 8) | 0xee);
     }
     let color = ink.unwrap_or_else(|| MARKS.get(style).copied().unwrap_or(MARKS[0]));
@@ -61,7 +67,7 @@ impl Reader {
         let mut marks = Vec::new();
         for mark in &self.session.highlights {
             if let Some((start, end)) = mark.on_sheet(page, self.loc(page), &text.value) {
-                marks.extend(text.boxes(start,end).into_iter().map(|r| paint(r,mark.color,mark.marker_color)));
+                marks.extend(text.boxes(start,end).into_iter().map(|r| paint(r,mark.color,mark.marker_color,text.vertical)));
             }
         }
         let mut add = |start, end, color| {
@@ -137,12 +143,12 @@ mod tests {
     #[test]
     fn colored_lines_do_not_paint_an_entire_character_box() {
         let rect = Rect { x:3., y:5., w:25., h:18. };
-        let (line,ink) = paint(rect,crate::notes::UNDERLINE,Some(6));
-        let (strike,_) = paint(rect,crate::notes::STRIKE,None);
+        let (line,ink) = paint(rect,crate::notes::UNDERLINE,Some(6),false);
+        let (strike,_) = paint(rect,crate::notes::STRIKE,None,false);
         assert!(line.h < 2. && strike.h < 2.);
         assert!(line.y>20. && strike.y>12. && strike.y<15.);
         assert_eq!(ink>>8,MARKS[6]);
-        let (fill,tint) = paint(rect,7,None);
+        let (fill,tint) = paint(rect,7,None,false);
         assert_eq!(fill.h,rect.h);
         assert_eq!(tint,0xa8b95f80);
     }

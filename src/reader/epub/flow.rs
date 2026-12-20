@@ -201,20 +201,7 @@ fn rise(vertical:Vertical, parent:Metrics,above:f32,below:f32)->f32 {
 
 impl Typesetter<'_,'_> {
     pub fn add_label(&mut self,index:usize,text:&str,size:f32,baseline:f32) {
-        let max=((self.layout.width-self.layout.pad_x*2.)/size).floor().max(1.) as usize;
-        let mut value=text.chars().take(max).collect::<String>();
-        if text.chars().count()>max {value.pop();value.push('…');}
-        let mut glyphs=vec![];
-        let mut style=Style::root(self.layout);
-        style.size=size;
-        style.ink=if self.layout.paper<0x808080 {0xb1b1b1}else{0x5d6064};
-        self.fonts.shape(&value,style,0,&mut glyphs);
-        let mut x=(self.layout.width-glyphs.iter().map(|g|g.advance).sum::<f32>())*0.5;
-        for g in &mut glyphs {
-            g.x+=x;
-            g.y+=baseline;
-            x+=g.advance;
-        }
+        let glyphs=super::typography::label(self.fonts,self.layout,text,size,baseline);
         self.pages[index].furniture.extend(glyphs);
     }
 
@@ -229,7 +216,7 @@ impl Typesetter<'_,'_> {
         let block=Block{id:0,left:layout.pad_x,width,style};
         let mut flow=Flow {
             engine:self,section:n,offset:0,path,sheet,sounds,labels,revealed:false,page:Page::new(n,0,layout.paper),
-            y:layout.pad_y+if layout.optimized {51.}else{0.},margin:0.,paper:layout.paper,pending:vec![path.to_string()],
+            y:layout.pad_y+layout.heading(),margin:0.,paper:layout.paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
             floats:vec![],rubies:vec![],continued:None,deferred:vec![],fragment:None,measure:0.,
@@ -290,7 +277,7 @@ impl Flow<'_,'_,'_> {
 
     fn bottom(&self) -> f32 {
         let layout=self.engine.layout;
-        layout.pad_y+(layout.height-2.*layout.pad_y).floor()-if layout.optimized {47.}else{0.}
+        layout.pad_y+(layout.height-2.*layout.pad_y).floor()-layout.folio()
     }
 
     fn advance(&mut self, height:f32) -> Result<f32> {
@@ -737,6 +724,7 @@ impl Flow<'_,'_,'_> {
 
     fn image(&mut self,block:Block,s:Style,asset:usize,size:Size,link:Option<usize>,recovered:bool)->Result<()> {
         let layout=self.engine.layout;
+        let size=if layout.vertical() {Size{w:size.h,h:size.w}}else{size};
         let mut margin=s.margin;
         for (i,m) in margin.iter_mut().enumerate() {*m+=s.padding[i]+s.border[i].width;}
         let max_w=(block.width-if s.width>0. {0.}else{margin[1]+margin[3]}).max(1.);
@@ -1168,7 +1156,7 @@ impl Flow<'_,'_,'_> {
     }
 }
 
-fn prohibited(left:char, right:char)->bool {
+pub(super) fn prohibited(left:char, right:char)->bool {
     "([{《〈「『“‘（【〔［｛£$€¥₩".contains(left)
         || " )]}!%,.:;?/》〉」』”’）】〕］｝。、，。！？：；".contains(right)
 }

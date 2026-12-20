@@ -18,7 +18,7 @@ pub struct Key {
 
 pub enum Task {
     Pages(Vec<Key>),
-    Layout(u64,Layout,Option<(usize,u64)>),
+    Layout(u64,Box<Layout>,Option<(usize,u64)>),
     Find(u64,String),
     Read(u64,u64,usize,usize),
     StopReading,
@@ -153,7 +153,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                 Task::Layout(id,s,toggle)=>{
                     if let Some((page,key))=toggle {doc.toggle(page,key);}
                     generation=id;
-                    layout=Some(s);
+                    layout=Some(*s);
                     queue.clear();
                     search=None;
                     read=None;

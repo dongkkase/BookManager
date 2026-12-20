@@ -61,6 +61,11 @@ impl Preferences {
         Layout{
             width:(paper.w/zoom).floor().clamp(80.,8192.),height:(paper.h/zoom).floor().clamp(100.,8192.),
             pad_x:self.pad_x.clamp(0,80) as f32/zoom,pad_y:self.pad_y.clamp(0,80) as f32/zoom,
+            typography:self.optimized.then(||leaf::epub::Typography{
+                align:self.text.align,character_wrap:self.text.character_wrap,
+                spacing:self.text.spacing.clamp(0,20) as f32/zoom,paragraph:self.text.paragraph.clamp(0,120) as f32/zoom,
+                vertical:self.text.vertical,header:self.text.header,footer:self.text.footer,unit:1./zoom,
+            }),
             typeface:if self.optimized && (!self.text.font_family.is_empty() || self.sans) {
                 leaf::epub::Typeface::selected(&self.text.font_family)
             }else{Default::default()},
@@ -297,7 +302,7 @@ impl Reader {
             self.selection=None;
             self.finding=false;
             self.desired.clear();
-            let _=self.sender.send(Task::Layout(self.generation,next,toggle));
+            let _=self.sender.send(Task::Layout(self.generation,Box::new(next),toggle));
         } else if self.count()>0 && !self.reflowing {
             self.index_scroll();
             self.restore_scroll(fraction);

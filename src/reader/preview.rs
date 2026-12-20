@@ -137,7 +137,10 @@ pub(crate) fn page_probe(op:&str,cx:&mut App) {
             "cue-first"=>r.jump(0,w,cx),
             "cue-next"=>r.jump(r.page+1,w,cx),
             "single"=>r.action(input::Action::Mode(Flow::Single),w,cx),
-            "font"=>r.action(input::Action::Font(1),w,cx),
+            "font"=>{
+                let field=typesetting::Range::Scale;
+                r.action(input::Action::Adjust(field,field.read(&r.prefs)+5),w,cx);
+            }
             "zoom"=>r.interaction_cmd(interactions::Cmd::Zoom(1),w,cx),
             "escape"|"backspace"|"right"|"alt-left"=>{
                 let key=match op {"escape"=>"escape","right"=>"right","alt-left"=>"alt-left",_=>"backspace"};

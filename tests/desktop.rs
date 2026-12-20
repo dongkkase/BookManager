@@ -735,12 +735,20 @@ fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
     app.operation("fonts");
     assert_eq!(app.operation("font-system")["fonts"]["open"],false);
     app.operation("fonts");
+    for op in ["text-scale","text-leading","text-gap","text-spacing","text-right","text-char","text-header","text-footer"] {
+        assert_eq!(app.operation(op)["page"]["broken"],0);
+    }
+    assert_eq!(app.operation("text-vertical")["vertical"],true);
+    app.operation("fonts");
     let chosen=app.operation("font-jua");
+    assert_eq!(chosen["textStyle"],json!([125,162,12,2,2,true,false,false]));
     assert_eq!(chosen["fonts"]["bundled"],3);
     assert_eq!(chosen["page"]["broken"],0);
     app.operation("close");
     let again=app.operation("epub");
     assert_eq!(again["fonts"]["bundled"],3);
+    assert_eq!(again["textStyle"],chosen["textStyle"]);
+    assert_eq!(again["vertical"],true);
     assert_eq!(again["saved"],chosen["saved"]);
     assert_eq!(again["marks"],1);
     app.operation("original");
@@ -752,6 +760,13 @@ fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
     assert_eq!(app.operation("font-nanum")["fonts"]["bundled"],1);
     app.operation("close");
     assert_eq!(app.operation("sample-txt")["fonts"]["bundled"],1);
+    assert_eq!(app.operation("text-vertical")["vertical"],true);
+    assert_eq!(app.operation("text-selection")["selection"],true);
+    app.operation("mark-underline");
+    assert_eq!(app.operation("text-horizontal")["vertical"],false);
+    let reset=app.operation("reader-reset");
+    assert_eq!(reset["fonts"]["bundled"],0);
+    assert_eq!(reset["textStyle"],json!([100,140,28,0,0,false,true,true]));
     app.operation("close");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();

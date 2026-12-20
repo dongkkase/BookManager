@@ -169,6 +169,7 @@ pub struct Style {
     pub avoid_after: bool,
     pub keep_next: f32,
     pub vertical: Vertical,
+    pub vertical_flow:bool,
     pub float: Float,
     pub clear: bool,
     pub contain: bool,
@@ -193,6 +194,10 @@ impl Style {
         Self {
             fonts:[if layout.optimized {layout.typeface.family().unwrap_or(if layout.sans {3}else{2})}else{0},0,0,0,0,0],
             size:layout.font_size,
+            vertical_flow:layout.vertical(),
+            space:layout.typesetting().map_or(0.,|t|t.spacing),
+            align:layout.typesetting().map_or(Align::Left,|t|t.alignment()),
+            wrap:layout.typesetting().map_or(Wrap::Normal,|t|t.wrap()),
             leading: if layout.optimized {Leading::Factor(layout.leading)} else {Leading::Normal},
             ink:layout.ink, weight:400, widows:2, orphans:2,
             ..Self::default()
@@ -201,7 +206,7 @@ impl Style {
 
     fn inherit(self) -> Self {
         Self {
-            fonts:self.fonts,language:self.language,size:self.size,leading:self.leading,
+            vertical_flow:self.vertical_flow,fonts:self.fonts,language:self.language,size:self.size,leading:self.leading,
             space:self.space,word_space:self.word_space,ink:self.ink,weight:self.weight,italic:self.italic,
             shadow:self.shadow,underline:self.underline,strike:self.strike,pre:self.pre,nowrap:self.nowrap,wrap:self.wrap,
             align:self.align,ruby_under:self.ruby_under,indent:self.indent,indent_percent:self.indent_percent,
@@ -648,7 +653,7 @@ impl Sheet {
         }
         if layout.optimized && (matches!(tag,"p"|"pre"|"blockquote") || tag.starts_with('h')) {
             s.margin[0]=0.;
-            s.margin[2]=if tag.starts_with('h'){21.}else{28.};
+            s.margin[2]=if tag.starts_with('h'){21.*layout.unit()}else{layout.typesetting().map_or(28.,|t|t.paragraph)};
         }
         let vw=(layout.width-2.*layout.pad_x).floor();
         let vh=(layout.height-2.*layout.pad_y).floor();
@@ -824,6 +829,10 @@ impl Sheet {
                 }
                 _=>{}
             }
+        }
+        if let Some(t)=layout.typesetting() {
+            if matches!(tag,"body"|"section"|"div"|"article"|"p"|"pre"|"blockquote"|"li") {s.align=t.alignment();}
+            s.wrap=t.wrap();
         }
         s.concealed=invisible && !s.hidden;
         s.hidden|=invisible;

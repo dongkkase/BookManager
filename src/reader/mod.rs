@@ -31,6 +31,7 @@ mod interactions;
 mod positions;
 mod preferences;
 mod typefaces;
+mod typesetting;
 mod facing;
 mod strips;
 mod sound;

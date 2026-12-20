@@ -17,6 +17,9 @@ mod decor;
 mod font;
 pub use font::{Typeface,BUNDLED,installed_families};
 mod plain;
+mod typography;
+mod vertical;
+pub use typography::Typography;
 pub use plain::PlainText;
 pub use plain::decode as decode_text;
 mod picture;
@@ -48,6 +51,7 @@ pub struct Layout {
     pub pad_y:f32,
     pub font_size:f32,
     pub typeface:Typeface,
+    pub typography:Option<Typography>,
     pub leading:f32,
     pub sans:bool,
     pub optimized:bool,
@@ -59,7 +63,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default()->Self {
         Self{width:526.,height:779.,pad_x:40.,pad_y:40.,font_size:16.,leading:1.2,
-            typeface:Typeface::default(),sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
+            typeface:Typeface::default(),typography:None,sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
     }
 }
 
@@ -96,10 +100,11 @@ impl Page {
             let end=self.glyphs.get(i+1).map_or(self.value.len(),|g|g.offset as usize);
             if start>=end {continue;}
             let end=start+self.value[start..end].trim_end_matches('\n').len();
-            let rect=Rect{x:g.x,y:g.y-g.size*0.88,w:g.advance.max(1.),h:g.size*1.12};
+            let rect=g.bounds();
             letters.push(Letter{rect,start,end});
         }
-        Text{letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
+        let vertical=self.glyphs.iter().any(|g|g.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0);
+        Text{vertical,letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
             illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
     }
 }
@@ -149,6 +154,8 @@ impl Document {
         layout.pad_x=layout.pad_x.clamp(0.,(layout.width-40.)/2.);
         layout.pad_y=layout.pad_y.clamp(0.,(layout.height-40.)/2.);
         self.fonts.activate(&mut layout);
+        let physical=layout;
+        let layout=physical.logical();
         let mut shaper=self.fonts.shaper();
         let mut flow=Typesetter {
             pages:vec![],targets:HashMap::new(),links:vec![],glyph_count:0,layout,
@@ -206,17 +213,21 @@ impl Document {
             if flow.pages.len()>start {
                 let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
                 let name=name.trim().chars().take(128).collect::<String>();
-                if layout.optimized && !name.is_empty() {
-                    flow.add_label(start,&name,18.,layout.pad_y+18.);
+                if layout.heading()>0. && !name.is_empty() {
+                    flow.add_label(start,&name,18.*layout.unit(),layout.pad_y+18.*layout.unit());
                 }
                 headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
             }
         }
         ensure!(!flow.pages.is_empty(),"표시할 본문이나 이미지가 없습니다. 파일의 내용과 암호화 여부를 확인하세요.");
         let count=flow.pages.len();
-        if layout.optimized {
+        if physical.vertical() {
+            for page in &mut flow.pages {page.vertical_positions(physical.width);}
+        }
+        if physical.folio()>0. {
+            flow.layout=physical;
             for page in 0..count {
-                flow.add_label(page,&(page+1).to_string(),11.,layout.height-19.);
+                flow.add_label(page,&(page+1).to_string(),11.*physical.unit(),physical.height-19.*physical.unit());
             }
         }
         let target=|path:&str|flow.targets.get(path)
@@ -242,12 +253,12 @@ impl Document {
         }).collect();
         if toc.is_empty(){toc=headings;}
         self.meta=Meta {
-            sizes:vec![Size{w:layout.width,h:layout.height};count].into(),toc:toc.into(),
+            sizes:vec![Size{w:physical.width,h:physical.height};count].into(),toc:toc.into(),
             locators:flow.pages.iter().map(|p|p.loc).collect(),
             added_cover:self.package.added_cover,
         };
         self.pages=flow.pages;
-        self.layout=layout;
+        self.layout=physical;
         Ok(())
     }
 
@@ -320,6 +331,16 @@ impl Source for Document {
         }
         for glyph in page.glyphs.iter().chain(&page.furniture) {
             self.painter.paint(&self.fonts,&mut pix,glyph,scale);
+            if glyph.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0 {
+                let rect=glyph.bounds();
+                for (flag,at) in [(UNDERLINE,0.94),(font::STRIKE,0.5)] {
+                    if glyph.flags&flag!=0 {
+                        rectangle(&mut pix,Rect{x:rect.x+rect.w*at,y:rect.y,w:(glyph.size*0.06).max(1.),
+                            h:rect.h+0.25},glyph.ink,scale);
+                    }
+                }
+                continue;
+            }
             if glyph.flags&font::STRIKE!=0 {
                 rectangle(&mut pix,Rect{x:glyph.x,y:glyph.y-glyph.size*0.3,w:glyph.advance+0.25,
                     h:(glyph.size*0.055).max(1.)},glyph.ink,scale);

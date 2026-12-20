@@ -5,8 +5,8 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 pub(super) enum Action {
     Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
     Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
-    Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
-    Padding(bool,i32),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
+    Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
+    Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
@@ -113,13 +113,8 @@ impl Reader {
                 changed=true;
             }
             Action::Background(i)=>{self.prefs.background=i;changed=true;}
-            Action::Font(n)=>{self.prefs.font=(self.prefs.font+n).clamp(8,32);self.prefs.text.scale=None;changed=true;}
-            Action::Leading(n)=>{self.prefs.leading=(self.prefs.leading+n).clamp(100,300);changed=true;}
-            Action::Padding(h,n)=>{
-                let side=if h {&mut self.prefs.pad_x}else{&mut self.prefs.pad_y};
-                *side=(*side+n).clamp(0,80);
-                changed=true;
-            }
+            Action::Adjust(field,value)=>{field.apply(value,&mut self.prefs);changed=true;}
+            Action::Choose(option)=>{option.apply(&mut self.prefs);changed=true;}
             Action::Fonts=>{
                 self.toggle_fonts(cx);
                 w.focus(&self.focus,cx);
@@ -511,6 +506,10 @@ impl Reader {
                     self.drag=Some(Drag::Pan(x,y));
                 }
             }
+            Some(Drag::Setting(option,left,width,_))=>{
+                self.drag=Some(Drag::Setting(option,left,width,option.at(x,left,width)));
+                cx.notify();
+            }
             Some(Drag::Volume(left,width))=>{
                 self.drag=Some(Drag::Volume(left,width));
                 self.sound_volume(x,left,width,w,cx);
@@ -541,6 +540,10 @@ impl Reader {
                 {
                     let (u,v)=self.logical_point(place,x,y);
                     let nearest=text.hit(u,v).or_else(||text.letters.iter().enumerate().min_by_key(|(_,l)|{
+                        if text.vertical {
+                            let dx=((l.rect.x+l.rect.w*0.5-u).abs()-l.rect.w*0.42).max(0.);
+                            return ((l.rect.y-v).abs()+dx*40.) as usize;
+                        }
                         let dx=(l.rect.x-u).abs();
                         let dy=((l.rect.y+l.rect.h*0.5-v).abs()-l.rect.h*0.42).max(0.);
                         (dx+dy*40.) as usize
@@ -573,6 +576,9 @@ impl Reader {
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Setting(option,left,width,_))=>{
+                self.action(Action::Adjust(option,option.at(e.position.x.into(),left,width)),w,cx);
+            }
             Some(Drag::Volume(..))=>self.save(),
             Some(Drag::Illustration{page,asset,x,y})=>{
                 let dx=f32::from(e.position.x)-x;

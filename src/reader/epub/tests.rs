@@ -566,3 +566,104 @@ fn checkbox_triggers_are_bound_to_one_document_and_reflow_both_ways() {
     doc.reflow(Layout::default()).unwrap();
     assert!(doc.pages[0].cues.is_empty() && !doc.pages[0].value.contains("본문"));
 }
+
+#[test]
+fn custom_spacing_wrap_and_running_labels_are_limited_to_reader_mode() {
+    let raw=book(r#"<title>파도</title><style>p{text-align:left;word-break:normal}</style>
+        <p>하늘을 보며 바다를 따라가자</p><p>aa bb</p>"#,"",&[]);
+    let layout=Layout{width:360.,height:460.,pad_x:12.,pad_y:12.,font_size:16.,
+        optimized:true,typography:Some(Typography::default()),..Layout::default()};
+    let mut doc=Document::new(raw,layout).unwrap();
+    let page=&doc.pages[0];
+    let advance=page.glyphs[0].advance;
+    let before=page.glyphs.last().unwrap().y-page.glyphs[0].y;
+    assert!(page.furniture.len()>1);
+    let typo=Typography{spacing:2.,paragraph:4.,header:false,footer:false,align:2,..Typography::default()};
+    doc.reflow(Layout{typography:Some(typo),..layout}).unwrap();
+    let page=&doc.pages[0];
+    assert!(page.furniture.is_empty());
+    near(page.glyphs[0].advance,advance+2.);
+    assert!(page.glyphs[0].x>layout.pad_x+30.);
+    assert!(page.glyphs.last().unwrap().y-page.glyphs[0].y<before-15.);
+    let original=Layout{optimized:false,typography:Some(typo),..layout};
+    doc.reflow(original).unwrap();
+    let image=doc.render(0,doc.meta.sizes[0]).unwrap().pixels;
+    doc.reflow(Layout{typography:None,..original}).unwrap();
+    assert!(image==doc.render(0,doc.meta.sizes[0]).unwrap().pixels);
+}
+
+#[test]
+fn text_rows_flow_across_gaps_without_skipping_any_source_bytes() {
+    let input="하늘을 보며 오늘의 바다를 떠올렸다.\n\n제2장\n끝없는 파도를 따라 걸었다.\n".repeat(23);
+    let typo=Typography{paragraph:0.,footer:false,..Typography::default()};
+    let layout=Layout{width:160.,height:190.,pad_x:14.,pad_y:10.,font_size:16.,
+        optimized:true,typography:Some(typo),..Layout::default()};
+    let mut doc=PlainText::new(input.as_bytes().to_vec(),layout).unwrap();
+    let pages=doc.meta().sizes.len();
+    let first=doc.text(0).unwrap();
+    let line_y=first.letters[0].rect.y;
+    let line=first.letters.iter().take_while(|l|(l.rect.y-line_y).abs()<1.).count();
+    assert!(line>0);
+    doc.reflow(Layout{typography:Some(Typography{character_wrap:true,..typo}),..layout}).unwrap();
+    let other=doc.text(0).unwrap();
+    assert!(other.letters.iter().take_while(|l|(l.rect.y-line_y).abs()<1.).count()>=line);
+    doc.reflow(Layout{typography:Some(Typography{paragraph:44.,align:2,spacing:1.,footer:true,..typo}),..layout}).unwrap();
+    let meta=doc.meta();
+    assert!(meta.sizes.len()>pages);
+    let mut reconstructed=String::new();
+    for i in 0..meta.sizes.len() {
+        let text=doc.text(i).unwrap();
+        assert_eq!(meta.locators[i],(0,reconstructed.len()));
+        assert_eq!(text.value,doc.search_text(i).unwrap().value);
+        for ch in &text.letters {
+            assert!(text.value.get(ch.start..ch.end).is_some());
+            assert!(ch.rect.y>=0. && ch.rect.y<layout.height-50.);
+        }
+        reconstructed.push_str(&text.value);
+    }
+    assert_eq!(reconstructed,input);
+    for section in meta.toc.iter() {assert!(doc.text(section.page).unwrap().value.contains("제2장"));}
+}
+
+#[test]
+fn vertical_korean_and_sideways_latin_keep_order_links_images_and_selection() {
+    let raw=book(r##"<title>바다와 바람</title><body><p><a href="#last">바다 위로</a> 작은
+        Boat가 지나갔다.</p><p>두 번째 줄의 물결은 조금 더 잔잔했다.</p>
+        <p id="last">푸른 海岸에서 12:30</p><img src="../Art.svg"/></body>"##,"",&[]);
+    let layout=Layout{width:424.,height:540.,pad_x:22.,pad_y:24.,font_size:20.,leading:1.6,
+        typeface:Typeface::selected("Noto Sans KR"),optimized:true,
+        typography:Some(Typography{vertical:true,..Typography::default()}),..Layout::default()};
+    let mut doc=Document::new(raw,layout).unwrap();
+    let page=&doc.pages[0];
+    let text=page.text();
+    assert!(text.vertical);
+    let a=text.letters[0].rect;
+    let b=text.letters[1].rect;
+    assert!(a.x>layout.width*0.6 && a.y<layout.height*0.25);
+    near(a.x,b.x);
+    assert!(b.y>a.y+16.);
+    let x=b.x+b.w/2.;
+    let y=b.y+b.h/2.;
+    assert_eq!(text.hit(x,y),Some(1));
+    assert!(text.links.iter().any(|(link,_)|link.contains(x,y)));
+    let first=text.boxes(0,"바다".len());
+    assert_eq!(first.len(),1);
+    assert!(first[0].h>first[0].w);
+    let latin=text.value.find("Boat").unwrap();
+    assert!(page.glyphs.iter().any(|g|g.offset as usize==latin && g.flags&vertical::SIDEWAYS!=0));
+    let (_,picture)=doc.pages.iter().flat_map(|p|&p.pictures).next().unwrap();
+    near(picture.w/picture.h,2.);
+    let content=doc.pages.iter().map(|page|page.value.as_str()).collect::<String>();
+    let pixels=doc.render(0,doc.meta.sizes[0]).unwrap();
+    assert!(pixels.pixels.as_chunks::<4>().0.iter().filter(|p|p[0]<128).count()>300);
+    let mut plain=PlainText::new(content.as_bytes().to_vec(),layout).unwrap();
+    let first=plain.text(0).unwrap();
+    assert!(first.vertical && first.letters[0].rect.y<first.letters[1].rect.y);
+    assert_eq!(plain.meta().sizes[0].w,layout.width);
+    let normal=Layout{typography:Some(Typography::default()),..layout};
+    doc.reflow(normal).unwrap();
+    assert_eq!(doc.pages.iter().map(|page|page.value.as_str()).collect::<String>(),content);
+    assert!(!doc.text(0).unwrap().vertical);
+    plain.reflow(normal).unwrap();
+    assert!(!plain.text(0).unwrap().vertical);
+}

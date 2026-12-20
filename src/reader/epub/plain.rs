@@ -15,7 +15,7 @@ pub struct PlainText {
     layout: Layout,
     meta: Meta,
     lines: Vec<u32>,
-    per_page: usize,
+    page_starts: Vec<u32>,
     cached: Option<(usize, Page)>,
 }
 
@@ -46,7 +46,7 @@ impl PlainText {
     pub fn new(bytes: Vec<u8>, layout: Layout) -> Result<Self> {
         let mut doc = Self {
             text: decode(bytes)?, fonts: Fonts::system(), painter: Painter::default(),
-            lines: Vec::new(), per_page: 1, cached: None, layout,
+            lines: Vec::new(), page_starts: Vec::new(), cached: None, layout,
             meta: Meta { sizes: Arc::from([]), locators: Arc::from([]), toc: Arc::from([]), added_cover: false },
         };
         doc.reflow(layout)?;
@@ -62,9 +62,10 @@ impl PlainText {
         layout.leading = layout.leading.clamp(1., 3.);
         layout.pad_x = layout.pad_x.clamp(0., (layout.width - 40.) * 0.5);
         layout.pad_y = layout.pad_y.clamp(0., (layout.height - 40.) * 0.5);
+        let physical=layout;
+        let layout=physical.logical();
         let width = layout.width - layout.pad_x * 2.;
-        let height = layout.height - layout.pad_y * 2.;
-        let per_page = ((height / (layout.font_size * layout.leading)).floor() as usize).max(1);
+        let height = layout.height - layout.pad_y * 2. - if layout.typesetting().is_some() {layout.folio()}else{0.};
         let style = Style::root(layout);
         let mut shaper = self.fonts.shaper();
         let mut widths = vec![-1f32; 65_536];
@@ -90,7 +91,7 @@ impl PlainText {
                 (title.starts_with('제') && title.contains(['장','화']) && title.contains(char::is_numeric))) {
                 toc.push(Chapter {
                     title: title.trim_start_matches('#').trim().to_owned(),
-                    page: rows.len() / per_page,
+                    page: rows.len(),
                     depth: u8::from(title.starts_with("## ")),
                 });
             }
@@ -99,11 +100,20 @@ impl PlainText {
             let mut x = 0.;
             let mut boundary = (0, 0.);
             let mut breaks = linebreaks(body).peekable();
+            let mut previous=' ';
             for (at, cluster) in body.grapheme_indices(true) {
                 while breaks.peek().is_some_and(|(pos, _)| *pos <= at) {
                     let (pos, _) = breaks.next().unwrap();
-                    if pos == at { boundary = (pos, x); }
+                    if pos==at && (style.wrap==super::css::Wrap::Normal || !previous.is_alphanumeric()
+                        || !cluster.starts_with(char::is_alphanumeric)) {
+                        boundary = (pos,x);
+                    }
                 }
+                let current=cluster.chars().next().unwrap();
+                if style.wrap==super::css::Wrap::All && !super::flow::prohibited(previous,current) {
+                    boundary=(at,x);
+                }
+                previous=current;
                 let dx = advance(cluster);
                 if at > start && (x + dx > width || at - start >= 16_384) {
                     if boundary.0 > start && x - boundary.1 + dx <= width {
@@ -119,31 +129,47 @@ impl PlainText {
                 x += dx;
             }
             base += paragraph.len();
-            ensure!(rows.len() <= 8_000_000 && rows.len().div_ceil(per_page) <= 500_000, "텍스트의 쪽수가 너무 많습니다.");
+            ensure!(rows.len() <= 8_000_000, "텍스트의 쪽수가 너무 많습니다.");
         }
-        let count = rows.len().div_ceil(per_page);
+        let dy=layout.font_size*layout.leading;
+        let gap=layout.typesetting().map_or(0.,|t|t.paragraph);
+        let mut pages=vec![0u32];
+        let mut used=0.;
+        for (i,&start) in rows.iter().enumerate() {
+            let new_paragraph=i!=0 && self.text.as_bytes()[start as usize-1]==b'\n';
+            let step=dy+if new_paragraph {gap}else{0.};
+            if i!=0 && used+step>height+0.01 {
+                pages.push(i as u32);
+                ensure!(pages.len()<=500_000,"텍스트의 쪽수가 너무 많습니다.");
+                used=dy;
+            }else{used+=step;}
+        }
+        let count=pages.len();
+        for item in &mut toc {
+            item.page=pages.partition_point(|&i|i as usize<=item.page).saturating_sub(1);
+        }
         self.meta = Meta {
-            sizes: vec![Size { w: layout.width, h: layout.height }; count].into(),
-            locators: rows.iter().step_by(per_page).map(|&n| (0, n as usize)).collect(),
+            sizes: vec![Size { w: physical.width, h: physical.height }; count].into(),
+            locators: pages.iter().map(|&i| (0,rows[i as usize] as usize)).collect(),
             added_cover: false, toc: toc.into(),
         };
+        pages.push(rows.len() as u32);
         rows.push(self.text.len() as u32);
         self.lines = rows;
-        self.layout = layout;
-        self.per_page = per_page;
+        self.layout = physical;
+        self.page_starts = pages;
         self.cached = None;
         Ok(())
     }
 
     fn range(&self, index: usize) -> Result<Range<usize>> {
         ensure!(index < self.meta.sizes.len(), "잘못된 텍스트 쪽입니다.");
-        let start = index * self.per_page;
-        Ok(start..(start + self.per_page).min(self.lines.len() - 1))
+        Ok(self.page_starts[index] as usize..self.page_starts[index+1] as usize)
     }
 
     fn prepare(&mut self, index: usize) -> Result<()> {
         if self.cached.as_ref().is_some_and(|(i, _)| *i == index) { return Ok(()); }
-        let layout = self.layout;
+        let layout = self.layout.logical();
         let range = self.range(index)?;
         let mut page = Page::new(0, self.lines[range.start] as usize, layout.paper);
         page.value = self.text[self.lines[range.start] as usize..self.lines[range.end] as usize].to_owned();
@@ -153,16 +179,40 @@ impl PlainText {
         let mut baseline = layout.pad_y + (dy - layout.font_size) * 0.5 + layout.font_size * 0.86;
         for i in range {
             let start = self.lines[i] as usize;
+            if start>page.loc.1 && self.text.as_bytes()[start-1]==b'\n' {
+                baseline+=layout.typesetting().map_or(0.,|t|t.paragraph);
+            }
             let s = self.text[start..self.lines[i+1] as usize].trim_end_matches('\n');
             let before = page.glyphs.len();
             shaper.shape(s, style, start - page.loc.1, &mut page.glyphs);
-            let mut x = layout.pad_x;
-            for g in &mut page.glyphs[before..] {
+            let line=&mut page.glyphs[before..];
+            let width=layout.width-2.*layout.pad_x;
+            let free=(width-line.iter().map(|g|g.advance).sum::<f32>()).max(0.);
+            let wrapped=start+s.len()==self.lines[i+1] as usize && start+s.len()<self.text.len();
+            let visible=s.trim_end().len();
+            let spaces=s[..visible].matches(' ').count();
+            let justify=style.align==super::css::Align::Justify && wrapped;
+            let cjk=spaces==0 && s.contains(|c:char|matches!(c,'\u{2e80}'..='\u{d7ff}'|'\u{f900}'..='\u{faff}'));
+            let stretch=if !justify {0.}else if cjk {free/line.len().saturating_sub(1).max(1) as f32}
+                else {free/spaces.max(1) as f32};
+            let mut x=layout.pad_x+if style.align==super::css::Align::Right {free}else{0.};
+            let last=line.len().saturating_sub(1);
+            for (j,g) in line.iter_mut().enumerate() {
+                let pos=g.offset as usize+page.loc.1-start;
+                if j<last && (cjk || s.as_bytes().get(pos)==Some(&b' ') && pos<visible) {
+                    g.advance+=stretch;
+                }
                 g.x += x;
                 g.y += baseline;
                 x += g.advance;
             }
             baseline += dy;
+        }
+        let layout=self.layout;
+        if layout.vertical() {page.vertical_positions(layout.width);}
+        if layout.typesetting().is_some() && layout.folio()>0. {
+            page.furniture=super::typography::label(&mut shaper,layout,&(index+1).to_string(),
+                11.*layout.unit(),layout.height-19.*layout.unit());
         }
         self.cached = Some((index, page));
         Ok(())
@@ -199,7 +249,8 @@ impl Source for PlainText {
         let scale = (w as f32 / self.layout.width).min(h as f32 / self.layout.height);
         let mut pix = Pixmap::new(w, h).context("텍스트를 그릴 수 없습니다.")?;
         pix.fill(color(self.layout.paper));
-        for g in &self.cached.as_ref().unwrap().1.glyphs {
+        let page=&self.cached.as_ref().unwrap().1;
+        for g in page.glyphs.iter().chain(&page.furniture) {
             self.painter.paint(&self.fonts, &mut pix, g, scale);
         }
         Ok(Raster::from_rgba(w, h, pix.take()))

@@ -9,6 +9,7 @@ pub(super) enum Drag {
     Illustration{page:usize,asset:usize,x:f32,y:f32},
     Enlarge(f32,f32),
     Volume(f32,f32),
+    Setting(typesetting::Range,f32,f32,i32),
     Slider,
     Thumb(f32),
 }
