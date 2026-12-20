@@ -183,6 +183,12 @@ impl Session {
         }else{
             let (id,action)=path.strip_prefix("libraries/").and_then(|s|s.split_once('/')).ok_or(Fault(404,"not_found"))?;
             guard!(id.len()==32 && id.bytes().all(|b|b.is_ascii_hexdigit()),404,"not_found");
+            if method=="POST" && action=="prepare" {return Ok(wire::json(200,self.prepare(device,id,body)?));}
+            if let Some(rest)=action.strip_prefix("preparations/") {
+                let (key,cancel)=rest.strip_suffix("/cancel").map_or((rest,false),|s|(s,true));
+                guard!((cancel && method=="POST") || (!cancel && method=="GET"),404,"not_found");
+                return Ok(wire::json(200,self.preparation(device,id,key,cancel)?));
+            }
             let db=self.link.read()?;
             let get=|path:&str|resolve(&shelf,&db,&self.db.server_id,id,path);
             match (method,action) {

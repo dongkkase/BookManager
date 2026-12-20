@@ -72,7 +72,7 @@ pub(super) fn matches(before:&Value,current:&Value)->bool {
     }))
 }
 
-fn parent_chain(path:&Path)->bool {
+pub(super) fn parent_chain(path:&Path)->bool {
     path.ancestors().all(|p|p.symlink_metadata().is_ok_and(|meta|{
         #[cfg(windows)]
         {

@@ -86,6 +86,7 @@ impl Server {
         remove(&self.inner.db,device)?;
         pair.forget(&device.id);
         self.inner.catalog.readers.close_device(&device.id);
+        self.inner.transfers.close_device(&device.id);
         Ok(())
     }
 }
@@ -115,6 +116,7 @@ impl Session {
         })?;
         pair.forget(id);
         self.catalog.readers.close_device(id);
+        self.transfers.close_device(id);
         let _=self.events.try_send("Readive 기기를 등록했습니다.");
         Ok(json!({"serverId":self.db.server_id,"serverName":self.name,"deviceId":id,"token":bearer}))
     }

@@ -30,6 +30,7 @@ mod browse;
 mod preview;
 mod readers;
 mod stream;
+mod transfer;
 
 use pair::Pairing;
 use store::Store;
@@ -69,6 +70,7 @@ struct Session {
     db:Store,
     link:Shared,
     catalog:browse::Catalog,
+    transfers:transfer::Transfers,
     name:String,
     net:Network,
     port:u16,
@@ -100,7 +102,7 @@ impl Server {
         let (qr,logo)=identity::qr(&context,&secret)?;
         let (tx,events)=crossbeam_channel::bounded(128);
         let inner=Arc::new(Session{active:AtomicBool::new(false),db,name,net:network,port,
-            link:link.clone(),catalog:browse::Catalog::new()?,
+            link:link.clone(),catalog:browse::Catalog::new()?,transfers:transfer::Transfers::default(),
             pairing:Mutex::new(Pairing::new(context,&secret)),events:tx});
         let service=inner.clone();
         let listener=net::Listener::start(inner.net.ip,port,Some(tls),Arc::new(move|req,addr|service.serve(req,addr)))?;
@@ -176,6 +178,7 @@ impl Session {
             }
         }
         let device=self.authenticate(req)?;
+        if let Some(suffix)=path.strip_prefix("jobs/") {return self.job(req,&device,suffix,&body);}
         match (method,path) {
             ("GET","jobs")=>respond(self.jobs(&device)?),
             (_,p) if p=="libraries" || p.starts_with("libraries/") || p.starts_with("readers/")=>

@@ -11,6 +11,30 @@ impl Shared {
         Ok(root.join("readive-link"))
     }
 
+    pub(crate) fn transfer_scope(&self,roots:&[PathBuf])->Result<Scope> {
+        self.verify_paths()?;
+        let mut private=vec![self.0.source.clone(),profile::root()];
+        private.extend(profile::legacy_user_data());
+        private.extend(profile::previous());
+        Ok(Scope::new(&serde_json::json!({"libraries":roots}),&private))
+    }
+
+    pub(crate) fn readive_text_info(&self,hash:&str)->Result<Option<(Value,PathBuf)>> {
+        let db=self.read()?;
+        if !paths::has(&db,"text_metadata","content_hash")? {return Ok(None);}
+        let Some((raw,cover))=db.query_row("SELECT metadata_json,coalesce(cover_path,'') FROM text_metadata WHERE content_hash=?1",
+            [hash],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?))).optional()? else{return Ok(None);};
+        ensure!(raw.len()<=256*1024,"텍스트 책 정보가 너무 큽니다.");
+        let value:Value=serde_json::from_str(&raw)?;
+        ensure!(value.is_object(),"텍스트 책 정보를 확인하세요.");
+        let path=PathBuf::from(cover);
+        let cover=if path.as_os_str().is_empty() || !path.try_exists()? {PathBuf::new()}else{
+            ensure!(path.parent()==Some(self.0.source.join("text-thumbnails").as_path()),"텍스트 표지 경로를 확인하세요.");
+            path
+        };
+        Ok(Some((value,cover)))
+    }
+
     pub(crate) fn readive_folders(&self)->Result<(Scope,Vec<PathBuf>)> {
         let configured={
             let settings=self.settings()?;
