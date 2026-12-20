@@ -1,6 +1,7 @@
 # BookManager의 구성 요소
 
 - [기존 BookManager](backup/legacy2/README.md)의 화면과 페이지 넘김 알고리즘을 바탕으로 Rust 앱을 만들었습니다. [원본](assets/BookManager-LICENSE.txt)에는 MIT 라이선스가 적용됩니다.
+- 편집기의 문자 목록에는 기존 BookManager의 문자 자료와 [Unicode Emoji 17.0 및 CLDR 48](assets/UNICODE-LICENSE.txt)의 한국어 설명을 포함합니다.
 - GPUI의 입력 예제를 수정해 사용했습니다. [GPUI 라이선스](assets/GPUI-LICENSE.txt)를 확인할 수 있습니다.
 - 아이콘에 대한 [Lucide 라이선스](assets/Lucide-LICENSE.txt)와 글꼴에 대한 [Noto Sans KR 라이선스](assets/NotoSansKR-OFL.txt)를 포함했습니다. BM Reader는 기존 비교판에서 사용한 Noto Sans KR 한글·라틴 부분 글꼴입니다.
 
@@ -359,10 +360,12 @@
 | [regex](https://crates.io/crates/regex/1.13.2) | 1.13.2 | MIT OR Apache-2.0 |
 | [regex-automata](https://crates.io/crates/regex-automata/0.4.19) | 0.4.19 | MIT OR Apache-2.0 |
 | [regex-syntax](https://crates.io/crates/regex-syntax/0.8.12) | 0.8.12 | MIT OR Apache-2.0 |
+| [regress](https://crates.io/crates/regress/0.10.5) | 0.10.5 | MIT OR Apache-2.0 |
 | [resvg](https://crates.io/crates/resvg/0.49.0) | 0.49.0 | Apache-2.0 OR MIT |
 | [rgb](https://crates.io/crates/rgb/0.8.53) | 0.8.53 | MIT |
 | [ring](https://crates.io/crates/ring/0.17.14) | 0.17.14 | Apache-2.0 AND ISC |
 | [rodio](https://crates.io/crates/rodio/0.23.0) | 0.23.0 | MIT OR Apache-2.0 |
+| [ropey](https://crates.io/crates/ropey/1.6.1) | 1.6.1 | MIT |
 | [roxmltree](https://crates.io/crates/roxmltree/0.21.3) | 0.21.3 | MIT OR Apache-2.0 |
 | [rusqlite](https://crates.io/crates/rusqlite/0.37.0) | 0.37.0 | MIT |
 | [rustc-demangle](https://crates.io/crates/rustc-demangle/0.1.28) | 0.1.28 | MIT/Apache-2.0 |
@@ -413,6 +416,7 @@
 | [spin](https://crates.io/crates/spin/0.10.1) | 0.10.1 | MIT |
 | [spin](https://crates.io/crates/spin/0.9.9) | 0.9.9 | MIT |
 | [stable_deref_trait](https://crates.io/crates/stable_deref_trait/1.2.1) | 1.2.1 | MIT OR Apache-2.0 |
+| [str_indices](https://crates.io/crates/str_indices/0.4.4) | 0.4.4 | MIT OR Apache-2.0 |
 | [strict-num](https://crates.io/crates/strict-num/0.1.1) | 0.1.1 | MIT |
 | [string_cache](https://crates.io/crates/string_cache/0.8.9) | 0.8.9 | MIT OR Apache-2.0 |
 | [string_cache_codegen](https://crates.io/crates/string_cache_codegen/0.5.4) | 0.5.4 | MIT OR Apache-2.0 |

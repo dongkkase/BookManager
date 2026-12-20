@@ -1,7 +1,7 @@
 use super::*;
 
 impl Desk {
-    pub fn probe_queues(&self)->serde_json::Value {
+    pub fn probe_queues(&self,cx:&App)->serde_json::Value {
         serde_json::json!({
             "tab":self.work.tab.id(),
             "organizer":self.organizer_probe(),
@@ -10,7 +10,7 @@ impl Desk {
             "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
             "menu":format!("{:?}",self.menu),
             "queues":self.work.queues.iter().take(3).map(|q|[q.files.len(),q.checked,q.omitted.len(),q.duplicates]).collect::<Vec<_>>(),
-            "tools":self.tool_probe(),
+            "tools":self.tool_probe(cx),
             "selected":self.browser.selection.indices.len(),
             "dragging":self.lifting(),
             "active":self.browser.selection.active,

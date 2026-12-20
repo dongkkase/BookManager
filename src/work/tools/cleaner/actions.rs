@@ -1,0 +1,189 @@
+use super::*;
+
+struct Opened {
+    file:txt::Source,
+    original:Rope,
+    result:Rope,
+    dirty:bool,
+    analysis:txt::Analysis,
+    review:txt::Review,
+}
+
+fn analyze(file:txt::Source,text:String,options:txt::Options,p:&Progress)->Result<Opened> {
+    let name=filename(&file.path);
+    p.mark("공백 · 개행 정리",&name,1,4);
+    let mut analysis=txt::clean(&text,options,&||p.stopped())?;
+    let dirty=text!=analysis.text || file.encoding!="UTF-8 BOM";
+    p.mark("따옴표 검사",&name,2,4);
+    let review=txt::inspect(&analysis.text,&||p.stopped())?;
+    p.mark("편집 준비",&name,3,4);
+    let original=Rope::from_str(&text);
+    drop(text);
+    let result=if analysis.text==original {original.clone()} else {Rope::from_str(&analysis.text)};
+    drop(std::mem::take(&mut analysis.text));
+    ensure!(p.finish(),"정리를 중단했습니다.");
+    Ok(Opened{file,original,result,dirty,analysis,review})
+}
+
+impl Desk {
+    pub(super) fn load_cleaner_prefs(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let import=self.lib.local && !self.automated;
+        self.txt_mut().loaded=true;
+        self.run_job("최근 작업을 불러오고 있습니다",w,cx,move|_|txt::Preferences::load(&profile::root(),import),
+            |s,prefs,_,cx|{s.txt_mut().prefs=prefs;cx.notify();});
+    }
+
+    pub(super) fn store_txt_prefs(&mut self,cx:&mut Context<Self>) {
+        if let Err(error)=self.txt_mut().prefs.persist(&profile::root()) {
+            self.message(format!("설정을 저장하지 못했습니다. {error}"),cx);
+        }
+    }
+
+    pub(in crate::work::tools) fn cleaner_intake(&mut self,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
+        if paths.is_empty() {cx.notify();return;}
+        if paths.len()!=1 || intake::ext(&paths[0])!="txt" {
+            self.message("TXT 파일 한 개만 선택하세요.",cx);
+            return;
+        }
+        self.request_txt(Request::Open(paths.into_iter().next().unwrap()),w,cx);
+    }
+
+    pub(super) fn choose_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated {return;}
+        let request=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("TXT 파일 열기".into())});
+        cx.spawn_in(w,async move |view,cx|{
+            if let Ok(Ok(Some(paths)))=request.await {
+                let _=view.update_in(cx,|s,w,cx|{
+                    if s.work.tools.current==Tool::Cleaner && s.menu==Menu::None && !s.work_busy() {
+                        s.cleaner_intake(paths,w,cx);
+                    }
+                });
+            }
+        }).detach();
+    }
+
+    pub(super) fn request_txt(&mut self,request:Request,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work_busy() {return;}
+        let confirm=if matches!(request,Request::Reanalyze(_)) {
+            self.txt().session.as_ref().is_some_and(|s|s.manual)
+        } else {self.txt().dirty(cx)};
+        self.txt_mut().pending=Some(request);
+        if confirm {self.pop(Menu::TxtConfirm,w,cx);}
+        else {self.accept_txt(w,cx);}
+    }
+
+    pub(super) fn accept_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(next)=self.txt_mut().pending.take() else {return;};
+        self.dismiss_tool_menu(w,cx);
+        match next {
+            Request::Close=>{
+                self.txt_mut().clear(w,cx);
+                w.remove_window();
+            }
+            Request::Home=>self.txt_mut().clear(w,cx),
+            Request::Open(path)=>{
+                let prefs=self.txt().loaded.then(||self.txt().prefs.clone());
+                let import=self.lib.local && !self.automated;
+                self.txt_mut().clear(w,cx);
+                self.run_job("텍본을 열고 있습니다",w,cx,move |p|{
+                    let prefs=match prefs {Some(v)=>v,None=>txt::Preferences::load(&profile::root(),import)?};
+                    p.mark("인코딩 확인",&filename(&path),0,4);
+                    let (file,text)=txt::Source::open(&path)?;
+                    let opened=analyze(file,text,prefs.options,&p)?;
+                    Ok((prefs,opened))
+                },|s,(mut prefs,opened),w,cx|{
+                    prefs.remember(&opened.file.path);
+                    s.txt_mut().prefs=prefs;
+                    s.txt_mut().loaded=true;
+                    s.install_txt(opened,w,cx);
+                });
+            }
+            Request::Reanalyze(options)=>{
+                let Some(session)=&self.txt().session else {return;};
+                let file=session.file.clone();
+                let source=session.docs[0].read(cx).text().clone();
+                self.run_job("정리 규칙을 적용하고 있습니다",w,cx,move|p|analyze(file,source.to_string(),options,&p),
+                    move |s,opened,w,cx|{
+                        s.txt_mut().prefs.options=options;
+                        s.install_txt(opened,w,cx);
+                    });
+            }
+        }
+    }
+
+    fn install_txt(&mut self,opened:Opened,w:&mut Window,cx:&mut Context<Self>) {
+        let Opened{file,original,result,dirty,analysis,review}=opened;
+        let docs=[cx.new(|cx|Manuscript::new(original,true,false,cx)),cx.new(|cx|Manuscript::new(result,false,dirty,cx))];
+        for (side,entity) in docs.iter().enumerate() {
+            cx.subscribe(entity,move |s,doc,event,cx|{
+                if s.txt().doc(side).as_ref()==Some(&doc) {s.txt_event(side,event,cx);}
+            }).detach();
+        }
+        let mut session=Session{file,docs,changes:analysis.changes,count:analysis.count,protected:analysis.protected,
+            review,manual:false,cursor:None,quote:false,filter:None,visible:Rc::default(),scroll:UniformListScrollHandle::new()};
+        session.filter();
+        session.highlight(cx);
+        let t=self.txt_mut();
+        stop(&mut t.review);
+        t.inspect=false;
+        for f in &mut t.searches {f.invalidate();}
+        t.status.clear();
+        t.session=Some(session);
+        self.store_txt_prefs(cx);
+        self.focus.focus(w,cx);
+        cx.notify();
+    }
+
+    pub(super) fn txt_options(&mut self,options:txt::Options,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu==Menu::TxtPresets {self.dismiss_tool_menu(w,cx);}
+        if options!=self.txt().prefs.options {self.request_txt(Request::Reanalyze(options),w,cx);}
+    }
+
+    pub(super) fn save_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(session)=&self.txt().session else {return;};
+        let doc=session.docs[1].clone();
+        if doc.read(cx).composing() {doc.update(cx,|m,cx|m.unmark_text(w,cx));}
+        if !doc.read(cx).dirty() || self.work_busy() {return;}
+        let file=session.file.clone();
+        let backup=self.txt().backup;
+        let text=doc.read(cx).text().clone();
+        let revision=doc.read(cx).revision();
+        if !self.work_output_allowed([&file.path].into_iter(),cx) {return;}
+        let link=self.lib.shared.clone().unwrap();
+        self.txt_mut().searches[1].abort();
+        self.run_job("UTF-8 BOM으로 저장하고 있습니다",w,cx,move|p|{
+            p.mark("원본과 결과 검증",&filename(&file.path),0,1);
+            file.save(&text,backup,&link,&p)
+        },move|s,saved:txt::Saved,w,cx|{
+            let t=s.txt_mut();
+            let Some(session)=&mut t.session else {return;};
+            t.prefs.remember(&saved.source.path);
+            t.status=match (saved.backup,saved.rotated) {
+                (Some(_),Some(_))=>"저장 완료 · 기존 백업을 날짜별로 보관했습니다.".into(),
+                (Some(path),None)=>format!("저장 완료 · 원본 백업 {}",filename(&path)),
+                _=>"저장 완료 · 원본 백업 안 함".into(),
+            };
+            session.file=saved.source;
+            if doc.read(cx).revision()==revision {doc.update(cx,|m,_|m.mark_saved());}
+            s.store_txt_prefs(cx);
+            s.rescan(w,cx);
+            s.work_sound();
+            cx.notify();
+        });
+    }
+
+    pub(super) fn txt_insert(&mut self,value:&str,pair:Option<(char,char)>,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(doc)=self.txt().doc(1) else {return;};
+        if self.menu==Menu::None {doc.focus_handle(cx).focus(w,cx);}
+        doc.update(cx,|m,cx|{
+            if let Some(pair)=pair {m.wrap(pair,false,w,cx);} else {m.insert(value,w,cx);}
+        });
+    }
+
+    pub(super) fn txt_history(&mut self,redo:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if let Some(doc)=self.txt().doc(1) {
+            doc.focus_handle(cx).focus(w,cx);
+            doc.update(cx,|m,cx|m.history(redo,w,cx));
+        }
+    }
+}

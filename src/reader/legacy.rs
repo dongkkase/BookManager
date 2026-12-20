@@ -97,6 +97,16 @@ fn preference(db: &mut DB, name: &str) -> Value {
     Value::Null
 }
 
+pub(crate) fn cleaner_preferences()->Result<[Value;2]> {
+    let Some(dir)=profile::annotation_source() else {return Ok(Default::default());};
+    if !dir.try_exists()? {return Ok(Default::default());}
+    std::panic::catch_unwind(||{
+        let mut copy=copy_in_memory(&dir)?;
+        Ok(["bookmanager.text-cleaner.settings","bookmanager.text-cleaner.recent-files"]
+            .map(|name|preference(&mut copy,name)))
+    }).map_err(|_|anyhow::anyhow!("기존 텍본 설정을 확인할 수 없습니다."))?
+}
+
 #[derive(Default, Serialize)]
 pub struct Counts {
     pub books: usize,

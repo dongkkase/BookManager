@@ -199,7 +199,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(feature="visual-checks")]
             let profiles=s.author_probe();
             #[cfg(feature="visual-checks")]
-            let work=s.probe_queues();
+            let work=s.probe_queues(cx);
             #[cfg(not(feature="visual-checks"))]
             let work=serde_json::Value::Null;
             #[cfg(not(feature="visual-checks"))]

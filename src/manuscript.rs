@@ -1,0 +1,174 @@
+//! Virtual, plain-text GPUI editor shared by the local file tools.
+use gpui::{App,Bounds,ClipboardItem,Context,CursorStyle,Div,ElementId,ElementInputHandler,Entity,
+    EntityInputHandler,EventEmitter,FocusHandle,Focusable,GlobalElementId,InspectorElementId,KeyDownEvent,LayoutId,
+    MouseButton,MouseDownEvent,MouseMoveEvent,MouseUpEvent,Pixels,Point,ScrollEvent,SharedString,Style,TextAlign,
+    TextRun,UTF16Selection,Window,WrappedLine,div,fill,point,prelude::*,px,relative,rgb,rgba,size};
+use ropey::Rope;
+use std::{ops::Range,rc::Rc};
+use crate::style::{Colors,row,center,label};
+mod document;
+mod layout;
+mod paint;
+mod ime;
+mod actions;
+#[cfg(test)]
+mod tests;
+use document::{Document,Edit};
+use layout::{Layout,Jump,STEP};
+
+pub(crate) const QUOTES:[(char,char);6]=[('"','"'),('\'','\''),('“','”'),('‘','’'),('「','」'),('『','』')];
+
+fn pair(c:char)->Option<(char,char)> {
+    match c {
+        '('=>Some(('(',')')),'{'=>Some(('{','}')),'['=>Some(('[',']')),
+        _=>QUOTES.iter().copied().find(|&(open,_)|open==c),
+    }
+}
+
+pub(crate) enum Signal {Edited(Edit),Committed,Scroll(f64),Limit}
+impl EventEmitter<Signal> for Manuscript {}
+
+#[derive(Clone,Copy)]
+enum Drag {Text(usize),Bar(Pixels)}
+
+pub(crate) struct Manuscript {
+    focus:FocusHandle,
+    doc:Document,
+    locked:bool,
+    layout:Rc<Layout>,
+    jump:Jump,
+    delta:Pixels,
+    sync:bool,
+    drag:Option<Drag>,
+    column:Option<Pixels>,
+    floating:bool,
+    matches:Rc<Vec<Range<usize>>>,
+    issues:Rc<Vec<Range<usize>>>,
+    dark:bool,
+}
+
+impl Focusable for Manuscript {
+    fn focus_handle(&self,_:&App)->FocusHandle {self.focus.clone()}
+}
+
+impl Manuscript {
+    pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
+        Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
+            jump:Jump::None,delta:px(0.),sync:false,drag:None,column:None,floating:false,
+            matches:Rc::default(),issues:Rc::default(),dark:false}
+    }
+    pub fn text(&self)->&Rope {self.doc.text()}
+    pub fn dirty(&self)->bool {self.doc.dirty()}
+    pub fn mark_saved(&mut self) {self.doc.mark_saved();}
+    pub fn revision(&self)->u64 {self.doc.revision}
+    pub fn range(&self)->Range<usize> {self.doc.selection().range()}
+    pub fn head(&self)->usize {self.doc.selection().head}
+    pub fn composing(&self)->bool {self.doc.marked.is_some()}
+    pub fn scroll_to(&mut self,fraction:f64,cx:&mut Context<Self>) {
+        if matches!(self.jump,Jump::Center) {return;}
+        self.jump=Jump::Fraction(fraction);
+        self.sync=false;
+        cx.notify();
+    }
+    pub fn highlight(&mut self,hits:Rc<Vec<Range<usize>>>,cx:&mut Context<Self>) {
+        self.matches=hits;
+        cx.notify();
+    }
+    pub fn issues(&mut self,mut ranges:Vec<Range<usize>>,cx:&mut Context<Self>) {
+        ranges.sort_by_key(|r|r.start);
+        self.issues=Rc::new(ranges);
+        cx.notify();
+    }
+    pub fn show(&mut self,range:Range<usize>,sync:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.doc.select(range.start,range.end);
+        self.moved(false,w,cx);
+        self.jump=Jump::Center;
+        self.sync=sync;
+    }
+    fn moved(&mut self,popup:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.column=None;
+        self.floating=popup && !self.locked && !self.range().is_empty() && !self.composing();
+        self.jump=Jump::Reveal;
+        self.sync=true;
+        w.notify_text_selection_changed(&self.focus);
+        cx.notify();
+    }
+    fn changed(&mut self,edit:Edit,w:&mut Window,cx:&mut Context<Self>) {
+        self.matches=Rc::default();
+        self.issues=Rc::default();
+        self.moved(false,w,cx);
+        w.notify_text_input_changed(&self.focus);
+        cx.emit(Signal::Edited(edit));
+    }
+    pub fn history(&mut self,redo:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.locked || self.composing() {return;}
+        if let Some(edit)=self.doc.history(redo) {self.changed(edit,w,cx);}
+    }
+    pub fn replace(&mut self,range:Range<usize>,text:&str,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.locked || self.composing() {return false;}
+        if let Some(edit)=self.doc.replace(range,text) {
+            self.changed(edit,w,cx);
+            true
+        } else {
+            if !text.is_empty() {cx.emit(Signal::Limit);}
+            false
+        }
+    }
+    pub fn replace_all(&mut self,text:Rope,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.locked || self.composing() || text.len_bytes()>crate::cleaner::MAX_OUTPUT {return false;}
+        let edit=self.doc.replace_all(text);
+        self.changed(edit,w,cx);
+        true
+    }
+    pub fn wrap(&mut self,pair:(char,char),skip:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.locked || self.composing() {return;}
+        if let Some(edit)=self.doc.wrap(pair.0,pair.1,skip) {self.changed(edit,w,cx);}
+        else {self.moved(false,w,cx);}
+    }
+    pub fn insert(&mut self,text:&str,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.range().is_empty() && text.chars().count()==1 && let Some(pair)=text.chars().next().and_then(pair) {
+            self.wrap(pair,false,w,cx);
+        } else {
+            self.replace(self.range(),text,w,cx);
+        }
+    }
+
+    fn popup(&self,cx:&Context<Self>)->Option<Div> {
+        if !self.floating || self.locked || self.composing() || self.range().is_empty() {return None;}
+        let bounds=self.layout.bounds;
+        let pos=self.layout.position(self.head())?;
+        if pos.y<bounds.top()-px(STEP) || pos.y>bounds.bottom() {return None;}
+        let local=pos-bounds.origin;
+        let c=Colors::new(self.dark,5);
+        let x=(local.x-px(86.)).min(bounds.size.width-px(184.)).max(px(0.));
+        let y=if local.y<px(36.) {local.y+px(STEP)} else {local.y-px(35.)};
+        let mut panel=row().absolute().left(x).top(y.min(bounds.size.height-px(34.)).max(px(0.)))
+            .h(px(33.)).px(px(3.)).border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card)).shadow_md();
+        for (i,pair) in QUOTES.into_iter().enumerate() {
+            panel=panel.child(center().w(px(29.)).h(px(26.)).rounded(px(6.)).id(("quote",i)).cursor_pointer()
+                .hover(move|v|v.bg(rgb(c.hover))).child(label(format!("{}{}",pair.0,pair.1),14.,630.,c.ink))
+                .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,w,cx|{
+                    cx.stop_propagation();
+                    s.focus.focus(w,cx);
+                    s.wrap(pair,false,w,cx);
+                })));
+        }
+        Some(panel)
+    }
+}
+
+impl Render for Manuscript {
+    fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+        div().relative().size_full().overflow_hidden().cursor(CursorStyle::IBeam)
+            .track_focus(&self.focus).key_context("Manuscript")
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(MouseButton::Left,cx.listener(Self::press))
+            .on_mouse_down_out(cx.listener(|s,_,_,cx|{if s.floating {s.floating=false;cx.notify();}}))
+            .on_mouse_move(cx.listener(Self::motion))
+            .on_mouse_up(MouseButton::Left,cx.listener(Self::release))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(Self::release))
+            .on_scroll(cx.listener(Self::wheel))
+            .text_size(px(14.)).line_height(px(STEP))
+            .child(paint::Area{editor:cx.entity()}).children(self.popup(cx))
+    }
+}

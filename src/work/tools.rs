@@ -7,6 +7,7 @@ mod covers;
 mod optimizer;
 mod tags;
 mod epub;
+mod cleaner;
 mod receive;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -18,17 +19,19 @@ pub(super) enum Tool {
     Names,
     Cover,
     Epub,
+    Cleaner,
     RemoveTags,
     AddTags,
 }
 
-pub(super) const ACTIVE:[Tool;5]=[Tool::Names,Tool::Cover,Tool::Epub,Tool::RemoveTags,Tool::AddTags];
+pub(super) const ACTIVE:[Tool;6]=[Tool::Cleaner,Tool::Names,Tool::Cover,Tool::Epub,Tool::RemoveTags,Tool::AddTags];
 const SLOT:usize=3;
 
 impl Tool {
     pub(super) fn title(self)->&'static str {
         match self {
             Self::Home=>"파일 도구",
+            Self::Cleaner=>"텍본 정리기",
             Self::Names=>"파일명 최적화",
             Self::RemoveTags=>"장르/태그 일괄 제거",
             Self::AddTags=>"장르/태그 일괄 추가",
@@ -38,7 +41,7 @@ impl Tool {
     }
 
     pub(super) fn icon(self)->&'static str {
-        match self {Self::Home=>"Wrench",Self::Names=>"FilePenLine",Self::Cover=>"Image",
+        match self {Self::Home=>"Wrench",Self::Cleaner=>"FileText",Self::Names=>"FilePenLine",Self::Cover=>"Image",
             Self::Epub=>"FileArchive",Self::RemoveTags=>"Tags",Self::AddTags=>"Plus"}
     }
 
@@ -65,21 +68,23 @@ pub(super) struct Bench {
     optimizer:optimizer::Optimizer,
     tags:tags::Editor,
     epub:epub::Editor,
+    cleaner:cleaner::Editor,
 }
 
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{current:Tool::Home,leave:None,queue:VecDeque::new(),receive:None,width:0.,height:0.,
-            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx),epub:epub::Editor::new(cx)}
+            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx),epub:epub::Editor::new(cx),cleaner:cleaner::Editor::new(cx)}
     }
 
-    pub(super) fn waiting(&self)->bool {self.covers.busy() || self.epub.loading()}
+    pub(super) fn waiting(&self)->bool {self.covers.busy() || self.epub.loading() || self.cleaner.waiting()}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         self.covers.remap(map);
         self.optimizer.remap(map);
         self.tags.remap(map);
         self.epub.remap(map);
+        self.cleaner.remap(map);
     }
 }
 
@@ -91,6 +96,7 @@ impl Desk {
             Tool::RemoveTags|Tool::AddTags=>self.tag_workspace(cx),
             Tool::Cover=>self.cover_workspace(cx),
             Tool::Epub=>self.epub_workspace(cx),
+            Tool::Cleaner=>self.cleaner_workspace(cx),
         }
     }
 
@@ -127,9 +133,11 @@ impl Desk {
         }
         self.cover_tool_tick(w,cx);
         self.epub_tool_tick(w,cx);
+        self.cleaner_tick(w,cx);
     }
 
     pub(crate) fn tool_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.menu==Menu::TxtConfirm {return self.cleaner_key(event,w,cx);}
         if self.work.tab!=Tab::Tools {return false;}
         let key=event.keystroke.key.as_str();
         if matches!(self.menu,Menu::ToolLeave|Menu::ToolReceive) {
@@ -148,6 +156,7 @@ impl Desk {
             Tool::RemoveTags|Tool::AddTags=>self.cbz_key(event,w,cx),
             Tool::Cover=>self.cover_tool_key(event,w,cx),
             Tool::Epub=>self.epub_key(event,w,cx),
+            Tool::Cleaner=>self.cleaner_key(event,w,cx),
             Tool::Home=>self.menu==Menu::None && !(key=="k" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)),
         }
     }

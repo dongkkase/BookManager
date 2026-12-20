@@ -12,6 +12,10 @@ pub(super) struct Record {
 
 pub(super) fn digest(path:&Path,stamp:&Identity,p:&Job)->Result<String> {
     ensure!(extension(path)=="txt","텍스트 파일만 해시로 연결할 수 있습니다.");
+    text_digest(path,stamp,p)
+}
+
+pub(crate) fn text_digest(path:&Path,stamp:&Identity,p:&Job)->Result<String> {
     check(path,stamp)?;
     let mut file=fs::File::open(path)?;
     ensure!(file.metadata()?.is_file(),"일반 텍스트 파일이 아닙니다.");
@@ -24,10 +28,14 @@ pub(super) fn digest(path:&Path,stamp:&Identity,p:&Job)->Result<String> {
         hash.update(&data[..len]);
     }
     check(path,stamp)?;
+    Ok(hex_digest(&hash.finalize()))
+}
+
+pub(crate) fn hex_digest(data:&[u8])->String {
     use std::fmt::Write;
-    let mut hex=String::with_capacity(64);
-    for byte in hash.finalize() {write!(hex,"{byte:02x}")?;}
-    Ok(hex)
+    let mut hex=String::with_capacity(data.len()*2);
+    for byte in data {write!(hex,"{byte:02x}").unwrap();}
+    hex
 }
 
 pub(super) fn read(db:&Connection,hash:&str)->Result<Option<Record>> {
@@ -47,6 +55,28 @@ pub(super) fn link(db:&Connection,path:&Path)->Result<Option<String>> {
     let file=key(path)?;
     Ok(db.query_row("SELECT content_hash FROM text_metadata_paths WHERE path IN (?1,?2,?3) ORDER BY path=?1 DESC LIMIT 1",
         params![path.to_str(),file,file.nfc().collect::<String>()],|r|r.get(0)).optional()?)
+}
+
+// Editing one copy of a TXT must not rewrite the metadata for the other
+// copies sharing its old hash. A pre-existing destination hash owns its data.
+pub(super) fn reconnect(tx:&Transaction,path:&Path,after:&Identity,previous:&str,current:&str)->Result<()> {
+    if previous==current {return Ok(());}
+    let Some(linked)=link(tx,path)? else {return Ok(());};
+    ensure!(linked==previous,"서재와 원본 내용이 다릅니다. 파일 정보를 새로고침하세요.");
+    let key=file_key(tx,path)?.unwrap_or(key(path)?);
+    if read(tx,current)?.is_none() {
+        let old=read(tx,previous)?.context("기존 TXT의 메타데이터 연결을 확인하세요.")?;
+        let mut row=old.record;
+        row["path"]=json!(key);
+        row["size"]=json!(after.size);
+        row["mtime"]=json!(after.modified_time());
+        tx.execute("INSERT INTO text_metadata(content_hash,metadata_json,record_json,cover_path,updated_at)
+            VALUES(?1,?2,?3,?4,?5)",params![current,old.metadata.to_string(),row.to_string(),old.cover,now()])?;
+    }
+    ensure!(tx.execute("UPDATE text_metadata_paths SET content_hash=?1
+        WHERE path IN (?2,?3,?4) AND content_hash=?5",params![current,key,key.nfc().collect::<String>(),
+            key.nfd().collect::<String>(),previous])?==1,"기존 TXT 메타데이터 경로가 달라졌습니다.");
+    Ok(())
 }
 
 pub(super) struct Related {

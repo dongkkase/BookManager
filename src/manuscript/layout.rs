@@ -1,0 +1,206 @@
+use super::*;
+use std::collections::VecDeque;
+
+pub(super) const STEP:f32=23.;
+const CHUNK:usize=1024;
+
+#[derive(Default,Clone,Copy)]
+pub(super) struct Anchor {
+    pub at:usize,
+    pub dy:Pixels,
+}
+
+#[derive(Default,Clone,Copy)]
+pub(super) enum Jump {
+    #[default] None,
+    Reveal,
+    Center,
+    Fraction(f64),
+}
+
+pub(super) struct Part {
+    pub start:usize,
+    pub end:usize,
+    pub next:Option<usize>,
+    pub number:Option<usize>,
+    pub top:Pixels,
+    pub height:Pixels,
+    pub shape:WrappedLine,
+}
+
+fn segment(text:&Rope,at:usize)->(usize,usize,Option<usize>,Option<usize>) {
+    let index=text.byte_to_char(at.min(text.len_bytes()));
+    let row=text.char_to_line(index);
+    let a=text.line_to_char(row);
+    let next=row+1<text.len_lines();
+    let b=text.line_to_char(row+1)-usize::from(next);
+    let start=a+((index-a).min((b-a).saturating_sub(1))/CHUNK)*CHUNK;
+    let end=(start+CHUNK).min(b);
+    let after=if end<b {Some(text.char_to_byte(end))}
+        else if next {Some(text.char_to_byte(b+1))} else {None};
+    (text.char_to_byte(start),text.char_to_byte(end),after,(start==a).then_some(row+1))
+}
+
+impl Part {
+    fn new(text:&Rope,at:usize,width:Pixels,w:&mut Window)->Self {
+        let (start,end,next,number)=segment(text,at);
+        let content:SharedString=text.byte_slice(start..end).to_string().into();
+        let style=w.text_style();
+        let run=TextRun{len:content.len(),font:style.font(),color:style.color,background_color:None,
+            underline:None,strikethrough:None};
+        let font_size=style.font_size.to_pixels(w.rem_size());
+        let shape=w.text_system().shape_text(content,font_size,&[run],Some(width),None)
+            .unwrap_or_default().into_iter().next().unwrap_or_default();
+        let height=shape.size(px(STEP)).height.max(px(STEP));
+        Self{start,end,next,number,top:px(0.),height,shape}
+    }
+    fn contains(&self,byte:usize)->bool {
+        self.start<=byte && byte<=self.end && self.next!=Some(byte)
+    }
+    fn before(&self,text:&Rope)->Option<usize> {
+        if self.start==0 {return None;}
+        Some(text.char_to_byte(text.byte_to_char(self.start)-1))
+    }
+    pub fn position(&self,at:usize)->Point<Pixels> {
+        self.shape.position_for_index(at.saturating_sub(self.start).min(self.shape.len()),px(STEP)).unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Layout {
+    pub parts:VecDeque<Part>,
+    pub bounds:Bounds<Pixels>,
+    pub left:Pixels,
+    pub anchor:Anchor,
+    pub bar:Bounds<Pixels>,
+    pub fraction:f64,
+    pub revision:u64,
+}
+
+impl Layout {
+    pub fn new(editor:&Manuscript,bounds:Bounds<Pixels>,w:&mut Window)->Self {
+        let doc=&editor.doc;
+        let text=doc.text();
+        let head=doc.selection().head;
+        let mut anchor=editor.layout.anchor;
+        anchor.at=doc.clip(anchor.at);
+        anchor.dy+=editor.delta;
+        let left=bounds.left()+px(17.+text.len_lines().to_string().len().max(2) as f32*6.5);
+        let width=(bounds.right()-left-px(13.)).max(px(16.));
+        let height=bounds.size.height.max(px(STEP));
+        let mut snap=None;
+        match editor.jump {
+            Jump::Reveal|Jump::Center=>{
+                let y=editor.layout.position(head).map(|p|p.y-editor.layout.bounds.top());
+                let current=editor.layout.revision==doc.revision;
+                if matches!(editor.jump,Jump::Center) || y.is_none() || (!current && y.is_some_and(|y|y>height-px(STEP*2.))) {
+                    snap=Some((head,(height-px(STEP))*0.5));
+                } else if let Some(y)=y {
+                    if y<px(0.) {snap=Some((head,px(0.)));}
+                    if y+px(STEP)>height {snap=Some((head,height-px(STEP)));}
+                }
+            }
+            Jump::Fraction(f)=>{
+                let i=(text.len_chars() as f64*f.clamp(0.,1.)).round() as usize;
+                snap=Some((text.char_to_byte(i.min(text.len_chars())),px(0.)));
+            }
+            Jump::None=>{}
+        }
+        if let Some((at,_))=snap {anchor.at=at;}
+        let mut first=Part::new(text,anchor.at,width,w);
+        if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
+        anchor.dy=anchor.dy.max(-height*8.);
+        if editor.delta>px(0.) {anchor.dy=anchor.dy.min(first.height+height*8.);}
+        while anchor.dy>=first.height {
+            let Some(next)=first.next else {break;};
+            anchor.dy-=first.height;
+            first=Part::new(text,next,width,w);
+        }
+        while anchor.dy<px(0.) {
+            let Some(at)=first.before(text) else {anchor.dy=px(0.);break;};
+            first=Part::new(text,at,width,w);
+            anchor.dy+=first.height;
+        }
+        first.top=bounds.top()-anchor.dy;
+        let mut parts=VecDeque::from([first]);
+        let bottom=bounds.top()+height;
+        loop {
+            let last=parts.back().unwrap();
+            let y=last.top+last.height;
+            if y>=bottom+px(STEP) {break;}
+            let Some(at)=last.next else {
+                if y<bottom {
+                    let dy=bottom-y;
+                    for part in &mut parts {part.top+=dy;}
+                }
+                break;
+            };
+            let mut next=Part::new(text,at,width,w);
+            next.top=y;
+            parts.push_back(next);
+        }
+        while parts[0].top>bounds.top()-px(STEP) {
+            let Some(at)=parts[0].before(text) else {
+                let dy=(parts[0].top-bounds.top()).max(px(0.));
+                if dy>px(0.) {for part in &mut parts {part.top-=dy;}}
+                break;
+            };
+            let mut before=Part::new(text,at,width,w);
+            before.top=parts[0].top-before.height;
+            parts.push_front(before);
+        }
+        let top=parts.iter().find(|p|p.top+p.height>bounds.top()).unwrap_or(&parts[0]);
+        anchor=Anchor{at:top.start,dy:bounds.top()-top.top};
+        let fraction_at=|y:Pixels|{
+            let Some(p)=parts.iter().find(|p|p.top+p.height>y) else {return 1.;};
+            let start=text.byte_to_char(p.start);
+            let end=p.next.map_or(text.len_chars()+1,|b|text.byte_to_char(b));
+            (start as f64+(end-start) as f64*f64::from(((y-p.top)/p.height).clamp(0.,1.)))/(text.len_chars()+1) as f64
+        };
+        let first=fraction_at(bounds.top());
+        let last=fraction_at(bottom);
+        let h=(height*(last-first) as f32).max(px(25.)).min(height);
+        let f=if last>=1. && first>0. {1.} else {first};
+        let bar=Bounds::new(point(bounds.right()-px(7.),bounds.top()+(height-h)*f as f32),
+            size(px(5.),if first==0. && last>=1. {px(0.)} else {h}));
+        Self{parts,bounds,left,anchor,bar,fraction:f,revision:doc.revision}
+    }
+
+    pub fn position(&self,at:usize)->Option<Point<Pixels>> {
+        let part=self.parts.iter().find(|p|p.contains(at))?;
+        Some(point(self.left,part.top)+part.position(at))
+    }
+    pub fn hit(&self,pos:Point<Pixels>)->usize {
+        let Some(part)=self.parts.iter().find(|p|p.top+p.height>pos.y) else {
+            return self.parts.back().map_or(0,|p|p.end);
+        };
+        let rel=point(pos.x-self.left,(pos.y-part.top).max(px(0.)));
+        let offset=part.shape.closest_index_for_position(rel,px(STEP)).unwrap_or_else(|i|i);
+        (part.start+offset).min(part.end)
+    }
+    pub fn bounds_for(&self,range:Range<usize>)->Option<Bounds<Pixels>> {
+        let a=self.position(range.start)?;
+        let end=self.position(range.end).filter(|p|p.y==a.y).map_or(self.bounds.right(),|p|p.x);
+        Some(Bounds::from_corners(a,point(end.max(a.x+px(1.)),a.y+px(STEP))))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn long_lines_and_empty_tail_have_bidirectional_segments() {
+    let text=Rope::from_str(&format!("{}\n\n😀\n","한".repeat(CHUNK*2)));
+    let mut pos=0;
+    let mut visited=Vec::new();
+    loop {
+        let (start,end,next,number)=segment(&text,pos);
+        assert_eq!(start,pos);
+        if start>0 {
+            let prev=text.char_to_byte(text.byte_to_char(start)-1);
+            assert_eq!(segment(&text,prev).2,Some(start));
+        }
+        visited.push((end-start,number));
+        let Some(n)=next else {break;};
+        pos=n;
+    }
+    assert_eq!(visited,vec![(3072,Some(1)),(3072,None),(0,Some(2)),(4,Some(3)),(0,Some(4))]);
+}

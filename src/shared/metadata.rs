@@ -8,6 +8,7 @@ use crate::{
 };
 use serde_json::json;
 mod text;
+pub(crate) use text::{text_digest,hex_digest};
 mod cover;
 pub(crate) mod artwork;
 pub(crate) mod tags;
@@ -16,6 +17,16 @@ mod record;
 
 impl Shared {
     pub(crate) fn install_optimized(&self,path:&Path,target:&Path,file:&mut Replacement,p:&Job)->Result<Identity> {
+        self.install_book(path,target,file,p,|_,_|Ok(()))
+    }
+
+    pub(crate) fn install_cleaned(&self,path:&Path,file:&mut Replacement,p:&Job,previous:&str,current:&str)->Result<Identity> {
+        let target=path.canonicalize()?;
+        self.install_book(path,&target,file,p,|tx,after|text::reconnect(tx,path,after,previous,current))
+    }
+
+    fn install_book(&self,path:&Path,target:&Path,file:&mut Replacement,p:&Job,
+        update:impl FnOnce(&Transaction,&Identity)->Result<()>)->Result<Identity> {
         let result=self.write(|tx|{
             ensure!(path.canonicalize()?==target && !p.stopped(),"작업이 중단되었거나 원본 경로가 달라졌습니다.");
             let after=file.install()?;
@@ -31,6 +42,7 @@ impl Shared {
                 }
                 mark_metadata(tx,&key)?;
             }
+            update(tx,&after)?;
             check(target,&after)?;
             Ok(after)
         });

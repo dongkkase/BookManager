@@ -96,6 +96,10 @@ impl Desk {
             Menu::OrgConfirm=>("압축 평탄화 실행",538.,true,392.),
             Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
+            Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
+            Menu::TxtFind=>("찾기 및 바꾸기",760f32.min(self.width-32.),true,484.),
+            Menu::TxtSymbols(emoji)=>(if emoji {"이모지 삽입"} else {"특수문자 삽입"},742f32.min(self.width-32.),true,625.),
+            Menu::TxtPresets=>("설정 묶음",524.,true,540.),
             Menu::EpubLog=>("EPUB 최적화 결과",710.,true,540.),
             Menu::EpubSize(_)=>("이미지별 설정",440.,true,310.),
             Menu::EpubChoices(i)=>(["자료 종류","처리 대상","자료 정렬","책 표시","작업 목록 정렬"][i],183.,false,274.),
@@ -252,6 +256,7 @@ impl Desk {
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
             Menu::OptimizeEdit(_)|Menu::OptimizeConfirm(_)|Menu::OptimizeClear|Menu::OptimizeLog(_)=>return self.optimizer_dialog(menu,cx),
+            Menu::TxtConfirm|Menu::TxtFind|Menu::TxtSymbols(_)|Menu::TxtPresets=>return self.cleaner_dialog(menu,cx),
             Menu::EpubLog|Menu::EpubSize(_)|Menu::EpubReview|Menu::EpubChoices(_)=>return self.epub_dialog(menu,cx),
             Menu::CbzLog(_)|Menu::CbzRecovery|Menu::CbzResolve(_)=>return self.cbz_dialog(menu,cx),
             Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone=>return self.tool_dialog(menu,cx),

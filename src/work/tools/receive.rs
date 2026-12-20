@@ -36,7 +36,8 @@ impl Desk {
             return;
         }
         if self.work.tools.current!=launch.tool && (!self.work.queues[SLOT].files.is_empty()
-            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx) || self.work.tools.epub.count()>0) {
+            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx) || self.work.tools.epub.count()>0
+            || self.work.tools.cleaner.active()) {
             self.work.tools.leave=Some(launch);
             self.pop(Menu::ToolLeave,w,cx);
             return;
@@ -56,9 +57,10 @@ impl Desk {
             self.work.tools.current=launch.tool;
         }
         if launch.tool.cbz() {self.tag_intake(launch,w,cx);return;}
+        if launch.tool==Tool::Cleaner {self.cleaner_intake(launch.paths,w,cx);return;}
         if launch.paths.is_empty() {cx.notify();return;}
         match launch.tool {
-            Tool::Home|Tool::AddTags|Tool::RemoveTags=>{},
+            Tool::Home|Tool::AddTags|Tool::RemoveTags|Tool::Cleaner=>{},
             Tool::Names=>self.optimizer_intake(launch,w,cx),
             Tool::Cover=>self.cover_intake(launch,w,cx),
             Tool::Epub=>self.epub_intake(launch,w,cx),
@@ -71,6 +73,7 @@ impl Desk {
         self.work.tools.optimizer.clear();
         self.work.tools.tags.clear(w,cx);
         self.work.tools.epub.clear(w,cx);
+        self.work.tools.cleaner.clear(w,cx);
     }
 
     fn cover_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {

@@ -1,4 +1,5 @@
 mod art;
+mod cleaner;
 mod work;
 mod files;
 mod registry;
@@ -31,6 +32,7 @@ mod navigation;
 mod catalog;
 mod dashboard;
 mod input;
+mod manuscript;
 mod library;
 mod shelves;
 mod controls;
@@ -67,6 +69,10 @@ enum Menu {
     Commands,
     MetadataScope,
     ClearWork,
+    TxtConfirm,
+    TxtFind,
+    TxtSymbols(bool),
+    TxtPresets,
     ToolLeave,
     ToolReceive,
     SendTo(Entry),
@@ -440,12 +446,12 @@ impl Desk {
         }
         if !automated {
             let weak=cx.weak_entity();
-            window.on_window_should_close(cx,move |_,cx|weak.update(cx,|s,cx|{
+            window.on_window_should_close(cx,move |w,cx|weak.update(cx,|s,cx|{
                 if s.work_busy() || s.saving_catalog || s.find.index.busy() {
                     s.message("작업을 중단하거나 완료한 뒤 닫아 주세요.",cx);
                     return false;
                 }
-                true
+                !s.confirm_text_quit(w,cx)
             }).unwrap_or(true));
             cx.observe_window_activation(window,|s,w,cx|{
                 if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
@@ -819,7 +825,7 @@ impl Desk {
         }
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if cmd && matches!(key, "q" | "w") {
-            if self.saving_catalog { return; }
+            if self.saving_catalog || self.confirm_text_quit(w,cx) { return; }
             w.remove_window();
             return;
         }
@@ -1207,6 +1213,7 @@ fn file_url(value: &str) -> Option<PathBuf> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--content-worker"] { return find::serve(); }
+    if args == ["--text-search-worker"] {return cleaner::search::serve();}
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
         return Ok(());

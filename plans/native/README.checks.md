@@ -387,20 +387,22 @@
 
 ## <a id="txt"></a>TXT · 텍본 정리기
 
+[cleaner](../../src/cleaner.rs) · [cleaner/analyze](../../src/cleaner/analyze.rs) · [cleaner/quotes](../../src/cleaner/quotes.rs) · [cleaner/disk](../../src/cleaner/disk.rs) · [cleaner/prefs](../../src/cleaner/prefs.rs) · [cleaner/search](../../src/cleaner/search.rs) · [cleaner/search/worker](../../src/cleaner/search/worker.rs) · [manuscript](../../src/manuscript.rs) · [manuscript/layout](../../src/manuscript/layout.rs) · [manuscript/document](../../src/manuscript/document.rs) · [manuscript/ime](../../src/manuscript/ime.rs) · [work/tools/cleaner](../../src/work/tools/cleaner.rs) · [work/tools/cleaner/actions](../../src/work/tools/cleaner/actions.rs) · [work/tools/cleaner/review](../../src/work/tools/cleaner/review.rs) · [work/tools/cleaner/search](../../src/work/tools/cleaner/search.rs) · [work/tools/cleaner/symbols](../../src/work/tools/cleaner/symbols.rs) · [shared/metadata/text](../../src/shared/metadata/text.rs)
+
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="txt-01"></a>[TXT-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L281) | P1 | 단일 TXT와 최근 작업 | [090](README.screens.md#s090) [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-02"></a>[TXT-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L282) | P0 | 인코딩·크기와 열기 경합 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-03"></a>[TXT-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L283) | P0 | 정리 규칙과 보호해야 할 줄 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-04"></a>[TXT-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L284) | P1 | 빈 줄·들여쓰기·낱말 연결 세부 옵션 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-05"></a>[TXT-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L285) | P1 | 설정 묶음과 재분석 확인 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-06"></a>[TXT-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L286) | P0 | 대용량 편집과 한글 입력 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 없음 | — |
-| <a id="txt-07"></a>[TXT-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L287) | P1 | 변경 전후 목록과 동기 스크롤 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 없음 | — |
-| <a id="txt-08"></a>[TXT-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L288) | P1 | 따옴표 검토와 수동 편집 후 재검사 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-09"></a>[TXT-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L289) | P1 | 선택 도구와 문자 삽입 | [091](README.screens.md#s091) | 없음 | 없음 | — |
-| <a id="txt-10"></a>[TXT-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L290) | P1 | 원본·결과 독립 찾기 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 없음 | — |
-| <a id="txt-11"></a>[TXT-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L291) | P0 | 바꾸기·모두 바꾸기 | [092](README.screens.md#s092) | 없음 | 없음 | — |
-| <a id="txt-12"></a>[TXT-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L292) | P0 | 텍본 저장·충돌·복구 | [091](README.screens.md#s091) [092](README.screens.md#s092) [130](README.screens.md#s130) | 없음 | 없음 | — |
+| <a id="txt-01"></a>[TXT-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L281) | P1 | 단일 TXT와 최근 작업 | [090](README.screens.md#s090) [091](README.screens.md#s091) | 없음 | 지원 | 단일 TXT 열기·드롭·최근 20개·기록만 제거·미저장 전환 확인 |
+| <a id="txt-02"></a>[TXT-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L282) | P0 | 인코딩·크기와 열기 경합 | [091](README.screens.md#s091) | 없음 | 지원 | 6가지 인코딩·128 MiB·LF 정규화·작업 직렬화·취소 |
+| <a id="txt-03"></a>[TXT-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L283) | P0 | 정리 규칙과 보호해야 할 줄 | [091](README.screens.md#s091) | 없음 | 지원 | 공백·문장 경계와 표·코드·회차 보호. 기존 정리·따옴표 사례와 대조 |
+| <a id="txt-04"></a>[TXT-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L284) | P1 | 빈 줄·들여쓰기·낱말 연결 세부 옵션 | [091](README.screens.md#s091) | 없음 | 지원 | 개행 사이 띄기·붙이기, 빈 줄 삭제, 문단 들여쓰기·따옴표 제외 |
+| <a id="txt-05"></a>[TXT-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L285) | P1 | 설정 묶음과 재분석 확인 | [091](README.screens.md#s091) | 없음 | 지원 | 설정 묶음 최대 20개·기본값·재분석 확인. 이전 설정을 읽고 Rust 프로필에 보관 |
+| <a id="txt-06"></a>[TXT-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L286) | P0 | 대용량 편집과 한글 입력 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 지원 | Rope 기반 가상 편집·읽기 전용 원본·한글 조합·실행 취소와 다시 실행 |
+| <a id="txt-07"></a>[TXT-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L287) | P1 | 변경 전후 목록과 동기 스크롤 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 지원 | 변경별 원문·결과 위치, 유형과 순환 이동, 최대 1만 건 및 생략 수, 양방향 스크롤 |
+| <a id="txt-08"></a>[TXT-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L288) | P1 | 따옴표 검토와 수동 편집 후 재검사 | [091](README.screens.md#s091) | 없음 | 지원 | 최대 1천 건 의심 위치와 전체 건수. 편집 후 350ms 재검사·오래된 응답 폐기 |
+| <a id="txt-09"></a>[TXT-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L289) | P1 | 선택 도구와 문자 삽입 | [091](README.screens.md#s091) | 없음 | 지원 | 선택 플로팅 도구·겹따옴표 추적·괄호·기존 문자와 이모지 검색 |
+| <a id="txt-10"></a>[TXT-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L290) | P1 | 원본·결과 독립 찾기 | [091](README.screens.md#s091) [092](README.screens.md#s092) | 없음 | 지원 | 독립 검색·대소문자·단어·정규식·검색 프로세스 취소와 시간 제한 |
+| <a id="txt-11"></a>[TXT-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L291) | P0 | 바꾸기·모두 바꾸기 | [092](README.screens.md#s092) | 없음 | 지원 | 한 건 및 전체 치환·대소문자 보존·캡처·빈 일치·독립 실행 취소 |
+| <a id="txt-12"></a>[TXT-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L292) | P0 | 텍본 저장·충돌·복구 | [091](README.screens.md#s091) [092](README.screens.md#s092) [130](README.screens.md#s130) | 없음 | 지원 | UTF-8 BOM·원본 해시 재검증·백업 회전·공유 DB와 내용별 메타데이터 재연결·실패 시 복구 |
 
 ## <a id="write"></a>WRITE · EPUB 제작
 

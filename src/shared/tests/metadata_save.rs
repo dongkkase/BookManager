@@ -249,3 +249,65 @@ fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::
 }
 
 mod cbz_tags;
+
+#[test]
+fn cleaner_coordinates_content_hashes_bom_and_backups_with_the_shared_file_row()->Result<()> {
+    use crate::cleaner::Source;
+    let Fixture{_folder,link,book}=sandbox(None)?;
+    let dir=book.parent().unwrap();
+    fs::create_dir_all(dir)?;
+    let first=dir.join("본문.TXT");
+    let other=dir.join("사본.txt");
+    let backup=dir.join("본문.bak.txt");
+    fs::write(&backup,b"older")?;
+    let initial=encoding_rs::EUC_KR.encode("  첫  문장.\r\n").0;
+    fs::write(&first,&initial)?;
+    fs::write(&other,&initial)?;
+    let (source,input)=Source::open(&first)?;
+    assert_eq!(input,"  첫  문장.\n");
+    link.write(|tx|{
+        tx.execute_batch("CREATE TABLE text_metadata(content_hash TEXT PRIMARY KEY,metadata_json TEXT NOT NULL,
+            record_json TEXT NOT NULL,cover_path TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL);
+            CREATE TABLE text_metadata_paths(path TEXT PRIMARY KEY,content_hash TEXT NOT NULL REFERENCES text_metadata(content_hash));")?;
+        tx.execute("INSERT INTO text_metadata VALUES(?1,?2,?2,'old-cover','')",params![source.hash,json!({"title":"기록"}).to_string()])?;
+        for f in [&first,&other] {
+            tx.execute("INSERT INTO files(path,ext,title) VALUES(?1,'.txt','기록')",[key(f)?])?;
+            tx.execute("INSERT INTO text_metadata_paths VALUES(?1,?2)",params![key(f)?,source.hash])?;
+        }
+        Ok(())
+    })?;
+    let text=ropey::Rope::from_str("첫 문장.\n직접 입력.");
+    let cancelled=Job::default();
+    cancelled.cancel();
+    assert!(source.save(&text,true,&link,&cancelled).is_err());
+    assert_eq!(fs::read(&backup)?,b"older");
+    let saved=source.save(&text,true,&link,&Job::default())?;
+    assert_eq!(saved.backup.as_ref(),Some(&backup));
+    assert_eq!(fs::read(saved.rotated.as_ref().unwrap())?,b"older");
+    assert_eq!(fs::read(&backup)?,initial.as_ref());
+    let edited="\u{feff}첫 문장.\n직접 입력.";
+    assert_eq!(fs::read_to_string(&first)?,edited);
+    assert!(source.save(&text,true,&link,&Job::default()).is_err());
+    let db=link.read()?;
+    let reference=|f:&Path|->Result<String>{
+        Ok(db.query_row("SELECT content_hash FROM text_metadata_paths WHERE path=?1",[key(f)?],|r|r.get(0))?)
+    };
+    assert_eq!(reference(&other)?,source.hash);
+    assert_eq!(reference(&first)?,saved.source.hash);
+    assert_ne!(saved.source.hash,source.hash);
+    assert_eq!(db.query_row("SELECT size FROM files WHERE path=?1",[key(&first)?],|r|r.get::<_,u64>(0))?,edited.len() as u64);
+    assert_eq!(db.query_row("SELECT count(*) FROM text_metadata WHERE cover_path='old-cover'",[],|r|r.get::<_,u64>(0))?,2);
+    let next=saved.source.save(&ropey::Rope::from_str("다음"),false,&link,&Job::default())?;
+    assert!(next.backup.is_none() && next.rotated.is_none());
+    link.write(|tx|Ok(tx.execute_batch("CREATE TRIGGER refuse BEFORE UPDATE OF size ON files
+        BEGIN SELECT RAISE(ABORT,'reject'); END;")?))?;
+    assert!(next.source.save(&text,true,&link,&Job::default()).is_err());
+    assert_eq!(fs::read_to_string(&first)?,"\u{feff}다음");
+    assert_eq!(fs::read(&backup)?,initial.as_ref());
+    assert_eq!(reference(&first)?,next.source.hash);
+    assert_eq!(fs::read_dir(dir)?.count(),4);
+    fs::write(&first,b"changed outside")?;
+    assert!(next.source.save(&text,false,&link,&Job::default()).is_err());
+    assert_eq!(fs::read(&first)?,b"changed outside");
+    Ok(())
+}

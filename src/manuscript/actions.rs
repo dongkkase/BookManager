@@ -1,0 +1,138 @@
+use super::*;
+
+impl Manuscript {
+    fn slide(&mut self,y:Pixels,offset:Pixels,cx:&mut Context<Self>) {
+        let h=(self.layout.bounds.size.height-self.layout.bar.size.height).max(px(1.));
+        let f=(y-self.layout.bounds.top()-offset)/h;
+        self.jump=Jump::Fraction(f64::from(f.clamp(0.,1.)));
+        self.sync=true;
+        cx.notify();
+    }
+    pub(super) fn press(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        cx.stop_propagation();
+        self.focus.focus(w,cx);
+        self.floating=false;
+        let bar=self.layout.bar;
+        if bar.size.height>px(0.) && e.position.x>=bar.left()-px(3.) {
+            let offset=if bar.contains(&e.position) {e.position.y-bar.top()} else {bar.size.height*0.5};
+            self.drag=Some(Drag::Bar(offset));
+            self.slide(e.position.y,offset,cx);
+            return;
+        }
+        if self.composing() {self.unmark_text(w,cx);}
+        let at=self.doc.clip(self.layout.hit(e.position));
+        let gutter=e.position.x<self.layout.left-px(5.);
+        if e.click_count>=2 || gutter {
+            let r=self.doc.span(at,e.click_count>=3 || gutter);
+            self.doc.select(r.start,r.end);
+        } else {
+            let anchor=if e.modifiers.shift {self.doc.selection().anchor} else {at};
+            self.doc.select(anchor,at);
+        }
+        self.drag=Some(Drag::Text(self.doc.selection().anchor));
+        self.moved(false,w,cx);
+    }
+    pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
+        if !e.dragging() {self.drag=None;return;}
+        match self.drag {
+            Some(Drag::Bar(offset))=>self.slide(e.position.y,offset,cx),
+            Some(Drag::Text(anchor))=>{
+                self.doc.select(anchor,self.layout.hit(e.position));
+                self.moved(false,w,cx);
+            }
+            None=>return,
+        }
+        cx.stop_propagation();
+    }
+    pub(super) fn release(&mut self,_:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
+        if let Some(Drag::Text(_))=self.drag.take() {
+            self.floating=!self.locked && !self.range().is_empty();
+            cx.notify();
+        }
+    }
+    pub(super) fn wheel(&mut self,e:&ScrollEvent,_:&mut Window,cx:&mut Context<Self>) {
+        self.delta-=e.delta.pixel_delta(px(48.)).y;
+        self.sync=true;
+        self.jump=Jump::None;
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn destination(&mut self,key:&str,shift:bool,cmd:bool,alt:bool)->usize {
+        let pos=self.head();
+        let text=self.text();
+        let down=matches!(key,"right"|"down"|"end"|"pagedown");
+        let span=self.range();
+        if matches!(key,"left"|"right") {
+            if !shift && !span.is_empty() && !cmd && !alt {return if down {span.end} else {span.start};}
+            if !cmd || !cfg!(target_os="macos") {return self.doc.step(pos,down,alt||cmd);}
+        }
+        if cmd && !matches!(key,"left"|"right") {return if down {text.len_bytes()} else {0};}
+        let r=self.doc.span(pos,true);
+        if matches!(key,"home"|"end"|"left"|"right") {
+            let end=if r.end>r.start && text.byte(r.end-1)==b'\n' {r.end-1} else {r.end};
+            return if down {end} else {r.start};
+        }
+        if let Some(at)=self.layout.position(pos) {
+            let x=self.column.unwrap_or(at.x);
+            let jump=if key.starts_with("page") {(self.layout.bounds.size.height-px(STEP)).max(px(STEP))} else {px(STEP)};
+            let dest=self.layout.hit(point(x,at.y+px(STEP*0.5)+if down {jump} else {-jump}));
+            self.column=Some(x);
+            return dest;
+        }
+        if down {r.end} else {self.doc.step(r.start,false,false)}
+    }
+
+    pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        let k=&e.keystroke;
+        let m=k.modifiers;
+        let cmd=m.platform || m.control;
+        let key=k.key.as_str();
+        if self.composing() {return;}
+        let range=self.range();
+        match (cmd,key) {
+            (true,"a")=>{self.doc.select(0,self.text().len_bytes());self.moved(false,w,cx);}
+            (true,"c"|"x")=>{
+                if !range.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(self.text().byte_slice(range.clone()).to_string()));
+                    if key=="x" {self.replace(range,"",w,cx);}
+                }
+            }
+            (true,"v")=>{
+                if !self.locked && let Some(value)=cx.read_from_clipboard().and_then(|i|i.text()) {
+                    self.replace(range,&value.replace("\r\n","\n").replace('\r',"\n"),w,cx);
+                }
+            }
+            (true,"z"|"y")=>self.history(m.shift || key=="y",w,cx),
+            (true,"'"|"\""|"quote") if !m.alt && !self.locked=>{
+                self.wrap(if m.shift || key=="\"" {('“','”')} else {('‘','’')},true,w,cx);
+            }
+            (_,"up"|"down"|"left"|"right"|"home"|"end"|"pageup"|"pagedown")=>{
+                let index=self.destination(key,m.shift,cmd,m.alt);
+                let goal=self.column;
+                let anchor=if m.shift {self.doc.selection().anchor} else {index};
+                self.doc.select(anchor,index);
+                self.moved(m.shift,w,cx);
+                if matches!(key,"up"|"down"|"pageup"|"pagedown") {self.column=goal;}
+            }
+            (_,"backspace"|"delete")=>{
+                let span=if range.is_empty() {
+                    let pos=self.head();
+                    let at=self.doc.step(pos,key=="delete",m.alt||cmd);
+                    at.min(pos)..at.max(pos)
+                } else {range};
+                self.replace(span,"",w,cx);
+            }
+            (false,"enter"|"tab")=>{self.replace(range,if key=="enter" {"\n"} else {"\t"},w,cx);}
+            (false,"escape") if self.floating=>{self.floating=false;cx.notify();}
+            (false,_) if !m.alt && !self.locked && !range.is_empty()=>{
+                let input=k.key_char.as_deref().unwrap_or(key);
+                if input.chars().count()!=1 {return;}
+                let Some(pair)=input.chars().next().and_then(pair) else {return;};
+                self.wrap(pair,false,w,cx);
+            }
+            _=>return,
+        }
+        cx.stop_propagation();
+    }
+}

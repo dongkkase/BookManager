@@ -801,6 +801,48 @@ async function verify() {
             await step('organize-tool-leave');
             console.log('EPUB 최적화 · 두 권의 설정과 예외, 비교·필터, 본문·표지·원본 백업과 공유 DB를 확인했습니다.');
         }
+        {
+            const path = join(folder, 'Manuscript.txt');
+            const backup = join(folder, 'Manuscript.bak.txt');
+            const original = '   작은 섬에  바다가 보였다.\r\n\r\n해가 지자 바다 위에 달이 떴다.\r\n' +
+                '“이곳에 오래 머무르자.”\r\n\r\n   어제는  바다 가까이 걸었다.\r\n' +
+                '오늘도 작은 배가 바람을 기다리고 있다.\r\n'.repeat(4000);
+            writeFileSync(path, original);
+            const { size, mtimeMs } = statSync(path);
+            await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: '바닷가', writer: '유지' });
+            const run = async op => (await step('organize-tool-txt-' + op)).work.tools.cleaner;
+            const escape = async () => (await step('organize-key-escape')).work.tools.cleaner;
+            assert.equal((await run('home')).recent, 0);
+            let t = await run('open');
+            assert.ok(t.count >= 2 && t.dirty && t.backup && t.open && t.recent === 1);
+            await run('row');
+            assert.equal((await run('preset')).presets, 1);
+            await escape();
+            assert.deepEqual((await run('search')).hits, [1,3]);
+            await run('next');
+            assert.equal((await run('find')).menu, 'TxtFind');
+            assert.deepEqual((await run('one')).hits, [1,2]);
+            await escape();
+            assert.deepEqual((await run('all')).hits, [1,0]);
+            assert.deepEqual((await run('undo')).hits, [1,2]);
+            assert.deepEqual((await run('redo')).hits, [1,0]);
+            await run('symbols');
+            await escape();
+            await run('edit');
+            assert.equal((await run('reset')).confirm, true);
+            await escape();
+            assert.equal((await run('double')).open, true);
+            assert.equal(readFileSync(path, 'utf8'), original);
+            assert.equal((await run('save')).dirty, false);
+            const expected = '\ufeff한글\n' + original.replaceAll('\r\n', '\n').replace(/^ +/gm, '').replaceAll('  ', ' ').replaceAll('바다', '강물');
+            assert.equal(readFileSync(backup, 'utf8'), original);
+            assert.ok(readFileSync(path, 'utf8') === expected);
+            const row = db.prepare('SELECT title,writer,size FROM files WHERE path=?').get(library.normalizeFilePath(path));
+            assert.deepEqual([row.title,row.writer,row.size], ['바닷가','유지',statSync(path).size]);
+            assert.equal((await run('back')).recent, 1);
+            await run('close');
+            console.log('텍본 · 드롭 제한, 양쪽 찾기, 치환과 실행 취소, 한글 조합, 백업과 기존 DB를 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

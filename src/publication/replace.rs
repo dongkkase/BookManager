@@ -98,6 +98,15 @@ impl Replacement {
         anyhow::bail!("같은 이름의 백업이 너무 많습니다.")
     }
 
+    pub fn keep_backup_at(&mut self,path:&Path)->Result<()> {
+        ensure!(path.parent()==self.path.parent() && path!=self.path,"원본 옆의 백업 위치를 확인하세요.");
+        let file=self.rollback.take().context("백업을 찾을 수 없습니다.")?;
+        let handle=file.persist_noclobber(path).map_err(|e|e.error).context("기존 백업을 덮어쓸 수 없습니다.")?;
+        self.rollback=Some(NamedTempFile::from_parts(handle,tempfile::TempPath::try_from_path(path)?));
+        self.keep=true;
+        Ok(())
+    }
+
     pub fn rollback_path(&self)->Result<&Path> {
         self.rollback.as_ref().map(|file|file.path()).context("복구할 파일이 없습니다.")
     }
