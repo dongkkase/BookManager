@@ -187,6 +187,27 @@ fn local_doc_previews_read_just_a_page_without_touching_the_library() {
 }
 
 #[test]
+fn first_page_of_epub_with_large_unreferenced_asset_matches_the_original() -> anyhow::Result<()> {
+    use zip::{ZipWriter,write::SimpleFileOptions};
+    let root=std::env::current_dir()?.join("examples/books");
+    let original=root.join("02 바다를 걷는 시간.epub");
+    let temp=tempfile::tempdir()?;
+    let large=temp.path().join("large.epub");
+    fs::copy(&original,&large)?;
+    let f=fs::OpenOptions::new().read(true).write(true).open(&large)?;
+    let mut archive=ZipWriter::new_append(f)?;
+    archive.start_file("OPS/extra.dat",SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored))?;
+    std::io::copy(&mut std::io::Read::take(std::io::repeat(0),17<<20),&mut archive)?;
+    drop(archive.finish()?);
+    assert!(large.metadata()?.len()>leaf::preview_bytes::SMALL);
+    let a=crate::art::local_cover(&original).unwrap();
+    let b=crate::art::local_cover(&large).unwrap();
+    assert_eq!(a.size(0),b.size(0));
+    assert!(a.as_bytes(0).unwrap()==b.as_bytes(0).unwrap());
+    Ok(())
+}
+
+#[test]
 fn declared_epub_cover_takes_priority_over_a_misleading_file_name() {
     use zip::{ZipWriter, write::SimpleFileOptions};
     let dir = Scratch::new("manifest-cover");

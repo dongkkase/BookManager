@@ -3709,3 +3709,12 @@ Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 
 읽지 못한 항목 {}개	Could not read {} items	読み込めなかった項目 {}件
 등록하지 않은 폴더입니다. 전체 서재 목록에는 포함하지 않습니다.	This folder is unregistered. Its books stay out of All Books.	このフォルダーは未登録です。全書籍の一覧には含まれません。
 폴더를 열면 바로 아래의 도서와 폴더를 확인할 수 있습니다.	Open this folder to see its immediate contents.	フォルダーを開くと直下の書籍とフォルダーが表示されます。
+PDF는 1 GiB까지 기록합니다.	PDFs up to 1 GiB can be saved.	1 GiB までの PDF を保存できます。
+PDF 원본과 저장할 파일이 같습니다.	Select a different file for the PDF output.	PDF の保存先に別のファイルを選択してください。
+PDF 저장에 필요한 메모리가 부족합니다.	Not enough memory to save this PDF.	PDF を保存するメモリが不足しています。
+저장 중에 PDF가 변경되었습니다.	The PDF changed while saving.	保存中に PDF が変更されました。
+손상된 PDF 색인을 먼저 복구하세요.	Repair the PDF cross-reference table before saving.	PDF の相互参照テーブルを修復してから保存してください。
+PDF 페이지 색인을 확인하지 못했습니다.	Could not verify the PDF page index.	PDF のページ索引を確認できませんでした。
+도서 크기를 확인하세요.	Check the book's file size.	書籍のファイルサイズを確認してください。
+임시 파일을 확인할 수 없습니다.	The temporary file could not be verified.	一時ファイルを確認できません。
+미리보기 도중 책이 변경되었습니다.	The book changed while generating the preview.	プレビュー中に書籍が変更されました。

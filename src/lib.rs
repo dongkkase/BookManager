@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub mod book_file;
+pub mod preview_bytes;
 #[path = "audio/decoder.rs"]
 pub mod audiobook;
 #[path = "narration/neural/mod.rs"]
@@ -206,7 +207,6 @@ pub fn load_text(path: &Path) -> Result<Vec<u8>> {
 /// An owned snapshot of a PDF or EPUB. The parser never maps the source file.
 pub enum BookBytes {
     Owned(Vec<u8>),
-    #[cfg(target_os = "macos")]
     Pages(memmap2::MmapMut),
 }
 
@@ -220,7 +220,6 @@ impl AsRef<[u8]> for BookBytes {
     fn as_ref(&self) -> &[u8] {
         match self {
             Self::Owned(bytes) => bytes,
-            #[cfg(target_os = "macos")]
             Self::Pages(bytes) => bytes,
         }
     }
@@ -230,7 +229,6 @@ impl AsMut<[u8]> for BookBytes {
     fn as_mut(&mut self) -> &mut [u8] {
         match self {
             Self::Owned(bytes) => bytes,
-            #[cfg(target_os = "macos")]
             Self::Pages(bytes) => bytes,
         }
     }

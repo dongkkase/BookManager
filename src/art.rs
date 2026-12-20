@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     fs::File,
-    io::{Cursor, Read, Seek},
+    io::{Cursor, Read},
     path::Path,
     sync::Arc,
 };
@@ -136,19 +136,13 @@ pub fn full_cover(path: &Path) -> Option<Picture> {
     std::panic::catch_unwind(|| preview(path,true)).ok().flatten()
 }
 
-fn native_page(mut file: File, pdf: bool, large:bool) -> Option<Picture> {
-    use leaf::{Size, Source};
-    let limit = if pdf { 16 * 1024 * 1024 } else { 4 * 1024 * 1024 };
-    if file.metadata().ok()?.len() > limit { return None; }
-    file.rewind().ok()?;
-    let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > limit { return None; }
+fn native_page(file: File, pdf: bool, large:bool) -> Option<Picture> {
+    use leaf::Size;
+    let bytes=leaf::preview_bytes::read(file).ok()?;
     let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 300., h: 450. }};
     let page = if pdf {
-        let pdf = leaf::pdf::Pdf::new(bytes).ok()?;
-        let mut source = leaf::pdf::Document::new(&pdf).ok()?;
-        source.render(0, source.meta().sizes.first()?.fit(bounds)).ok()?
+        let pdf = leaf::pdf::Pdf::new(Arc::new(bytes)).ok()?;
+        leaf::pdf::Document::first_page(&pdf,bounds).ok()?
     } else {
         leaf::epub::Document::first_page(bytes, bounds).ok()?
     };

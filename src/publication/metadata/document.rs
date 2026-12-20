@@ -61,7 +61,10 @@ fn split(text:&str)->impl Iterator<Item=&str> {text.split([',',';','\n']).map(st
 
 pub fn read(path:&Path)->Result<Fields> {
     let mut fields=Fields::new();
-    info::supplement(path,&mut fields)?;
+    let file=leaf::book_file::open(path)?;
+    if file.metadata()?.len()>leaf::preview_bytes::MAX {return Ok(fields);}
+    let bytes=leaf::preview_bytes::read(file)?;
+    info::pdf(bytes.as_ref(),&mut fields)?;
     if let Some(summary)=fields.get("subject").cloned() {fields.insert("summary",summary);}
     if let Some(keywords)=fields.remove("tags") {
         let mut words=split(&keywords);
@@ -69,10 +72,8 @@ pub fn read(path:&Path)->Result<Fields> {
         let tags=words.collect::<Vec<_>>().join(", ");
         if !tags.is_empty() {fields.insert("tags",tags);}
     }
-    if path.metadata()?.len()<=128<<20 {
-        let document=Document::load(path)?;
-        if let Ok(text)=pdf::xmp(&document) && let Ok(data)=parse(&text) {fields.extend(data);}
-    }
+    let document=pdf::structure(bytes.as_ref())?;
+    if let Ok(text)=pdf::xmp(&document) && let Ok(data)=parse(&text) {fields.extend(data);}
     Ok(fields)
 }
 
@@ -160,6 +161,83 @@ pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields)->Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_pdf_preserves_every_original_byte_first_page_and_page_tree()->Result<()> {
+        use std::{fs::File,io::{Read,Seek,SeekFrom,Write}};
+        // The second page has a large, uncompressed image. Do not allocate a
+        // matching bitmap or decode that image for the first-page preview.
+        let tmp=tempfile::tempdir()?;
+        let source=tmp.path().join("images.pdf");
+        let dest=tmp.path().join("after.pdf");
+        let mut f=File::create(&source)?;
+        writeln!(f,"%PDF-1.6")?;
+        let mut offsets=Vec::new();
+        for body in [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 320 460] >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 5 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Photo 7 0 R >> >> /Contents 6 0 R >>",
+        ] {
+            offsets.push(f.stream_position()?);
+            writeln!(f,"{} 0 obj\n{body}\nendobj",offsets.len())?;
+        }
+        for text in ["0 0.4 1 rg 4 4 150 220 re f","q 320 0 0 460 0 0 cm /Photo Do Q"] {
+            offsets.push(f.stream_position()?);
+            writeln!(f,"{} 0 obj\n<< /Length {} >>\nstream\n{text}\nendstream\nendobj",offsets.len(),text.len())?;
+        }
+        offsets.push(f.stream_position()?);
+        let image_len=8192*16640;
+        writeln!(f,"7 0 obj\n<< /Type /XObject /Subtype /Image /Width 8192 /Height 16640 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {image_len} >>\nstream")?;
+        f.seek(SeekFrom::Current(image_len))?;
+        writeln!(f,"\nendstream\nendobj")?;
+        let xref=f.stream_position()?;
+        writeln!(f,"xref\n0 8\n0000000000 65535 f ")?;
+        for offset in offsets {writeln!(f,"{offset:010} 00000 n ")?;}
+        writeln!(f,"trailer\n<< /Root 1 0 R /Size 8 >>\nstartxref\n{xref}\n%%EOF")?;
+        drop(f);
+        let len=source.metadata()?.len();
+        assert!(len>128<<20 && super::super::supported(&source,len).is_none());
+        let thumb=crate::art::local_cover(&source).unwrap();
+        assert_eq!(read(&source)?["page_count"],"2");
+        let fields=[("title","두 번째 그림".into()),("writer","홍길동".into()),("rating","8".into())].into();
+        write(&source,&dest,&fields,&fields)?;
+        let after=read(&dest)?;
+        for k in fields.keys() {assert_eq!(after[k],fields[k]);}
+        assert_eq!(after["page_count"],"2");
+        assert!(dest.metadata()?.len()>len && dest.metadata()?.len()<len+65536);
+        let next=crate::art::local_cover(&dest).unwrap();
+        assert!(thumb.as_bytes(0).unwrap()==next.as_bytes(0).unwrap());
+        let mut original=File::open(&source)?;
+        let mut updated=File::open(&dest)?;
+        let (mut a,mut b)=(vec![0;1<<16],vec![0;1<<16]);
+        loop {
+            let size=original.read(&mut a)?;
+            if size==0 {break;}
+            updated.read_exact(&mut b[..size])?;
+            assert!(a[..size]==b[..size]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_signed_and_permission_restricted_files_before_creating_output()->Result<()> {
+        let temp=tempfile::tempdir()?;
+        let path=temp.path().join("protected.pdf");
+        let output=temp.path().join("updated.pdf");
+        for mode in ["Perms","Sig","ByteRange"] {
+            let mut doc=Document::load("examples/books/01 Coast.pdf")?;
+            let guard=if mode=="ByteRange" {lopdf::dictionary!{"ByteRange"=>Object::Array(vec![])}}
+                else {lopdf::dictionary!{"Type"=>"Sig"}};
+            let id=doc.add_object(guard);
+            doc.catalog_mut()?.set(if mode=="Perms" {"Perms"} else {"AcroForm"},id);
+            doc.save(&path)?;
+            let err=pdf::rate(&path,&output,5).unwrap_err();
+            assert!(err.to_string().contains("암호화·서명"),"{err}");
+            assert!(!output.exists());
+        }
+        Ok(())
+    }
 
     #[test]
     fn incremental_save_keeps_pages_and_reopens_the_information_dictionary_and_xmp()->Result<()> {

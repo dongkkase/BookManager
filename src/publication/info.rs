@@ -60,8 +60,8 @@ fn audio_tags(path:&Path, fields:&mut Fields) -> Result<()> {
     Ok(())
 }
 
-fn pdf(path:&Path, fields:&mut Fields)->Result<()> {
-    let info=lopdf::Document::load_metadata(path)?;
+pub(super) fn pdf(bytes:&[u8],fields:&mut Fields)->Result<()> {
+    let info=lopdf::Document::load_metadata_mem(bytes)?;
     set(fields,"pdf_version",&info.version);
     if info.page_count>0 {set(fields,"page_count",&info.page_count.to_string());}
     for (key,value) in [("creator",info.creator),("producer",info.producer),("title",info.title),
@@ -114,7 +114,10 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
                 comic(&String::from_utf8(reader.read_file(&name)?)?,fields)?;
             }
         }
-        "pdf" if info.len()<=128<<20 => pdf(&actual,fields)?,
+        "pdf" if info.len()<=leaf::preview_bytes::MAX => {
+            let bytes=leaf::preview_bytes::read(File::open(actual)?)?;
+            pdf(bytes.as_ref(),fields)?;
+        }
         ext if crate::inspect::audio_format(ext) => audio(&actual,fields)?,
         _ => {}
     }

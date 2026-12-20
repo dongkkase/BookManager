@@ -135,6 +135,7 @@ impl Desk {
         if let Some(id)=id {
             if self.directories.recent.contains(&id) && !self.directories.failed(id) {
                 self.directories.remember(&mut self.lib,id);
+                self.check_cover_stamps(Some(id),w,cx);
             } else {self.refresh_directory(id,w,cx);}
         }
     }
@@ -199,7 +200,10 @@ impl Desk {
                                 if first || !rows.is_empty() {s.apply_children(&job,rows,first,&mut seen,cx);}
                                 Tree::order(&mut s.lib,job.id);
                                 s.directories.indexed.insert(job.id);
-                                if job.files {s.directories.remember(&mut s.lib,job.id);}
+                                if job.files {
+                                    s.directories.remember(&mut s.lib,job.id);
+                                    s.check_cover_stamps(Some(job.id),w,cx);
+                                }
                                 if skipped>0 {s.directories.errors.insert(job.id,Problem::Skipped(skipped));}
                             }
                             Err(error)=>{s.directories.errors.insert(job.id,Problem::Failed(error));}

@@ -812,7 +812,7 @@ impl Desk {
         for image in self.pictures.drain().filter_map(|(_, v)| v) {
             cx.drop_image(image, Some(w));
         }
-        self.cover_cache=cover::Cache::default();
+        self.cover_cache.reset(&self.lib,same);
         self.hero = 0;
         self.suggestion = 0;
         self.daily = daily::Daily::new(cx);

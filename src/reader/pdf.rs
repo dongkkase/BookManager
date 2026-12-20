@@ -60,10 +60,20 @@ fn outline(pdf: &Pdf, ids: &HashMap<ObjectIdentifier,usize>) -> Vec<Chapter> {
 
 impl<'a> Document<'a> {
     pub fn new(pdf: &'a Pdf) -> Result<Self> {
+        Self::open(pdf,false)
+    }
+
+    pub fn first_page(pdf:&'a Pdf, bounds:Size) -> Result<Raster> {
+        let mut doc=Self::open(pdf,true)?;
+        doc.render(0,doc.meta.sizes[0].fit(bounds))
+    }
+
+    fn open(pdf:&'a Pdf,preview:bool) -> Result<Self> {
         ensure!((1..=200_000).contains(&pdf.pages().len()),"PDF 쪽수를 확인할 수 없습니다.");
         let mut ids = HashMap::new();
         let mut sizes = Vec::new();
-        for (index,page) in pdf.pages().iter().enumerate() {
+        let count=if preview {1} else {pdf.pages().len()};
+        for (index,page) in pdf.pages().iter().take(count).enumerate() {
             if let Some(id) = page.raw().obj_id() { ids.insert(id,index); }
             let (w,h) = page.render_dimensions();
             ensure!(w.is_finite() && h.is_finite() && w>0. && h>0., "PDF 쪽 크기가 올바르지 않습니다.");
@@ -82,7 +92,8 @@ impl<'a> Document<'a> {
             }
             default(q)
         });
-        let meta = Meta { toc: outline(pdf,&ids).into(), sizes: sizes.into(), locators: Arc::from([]), added_cover:false };
+        let toc=if preview {Vec::new()} else {outline(pdf,&ids)};
+        let meta = Meta { toc: toc.into(), sizes: sizes.into(), locators: Arc::from([]), added_cover:false };
         Ok(Self { pdf, cache: RenderCache::new(), interpreter, meta, ids, renders: 0 })
     }
 

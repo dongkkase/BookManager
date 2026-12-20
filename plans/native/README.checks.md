@@ -108,7 +108,7 @@
 
 ## <a id="scan"></a>SCAN · 갱신과 색인
 
-[registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [registry/browse](../../src/registry/browse.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/disk](../../src/shared/scan/disk.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs) · [work/tools/targets](../../src/work/tools/targets.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs)
+[registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [registry/browse](../../src/registry/browse.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/disk](../../src/shared/scan/disk.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs) · [work/tools/targets](../../src/work/tools/targets.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs) · [cover/cache](../../src/cover/cache.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -118,7 +118,7 @@
 | <a id="scan-04"></a>[SCAN-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L85) | P0 | 스마트 갱신·전체 재스캔·취소 | [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 지원 | 목록과 메타데이터 각각 스마트·강제·취소, 우선 폴더와 기존 색인 범위, 내용 검색 별도 |
 | <a id="scan-05"></a>[SCAN-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L86) | P0 | 선행 작업 정리와 완료 후 복귀 | [009](README.screens.md#s009) [049](README.screens.md#s049) [066](README.screens.md#s066) [079](README.screens.md#s079) | 부분 | 지원 | 누락 검사 취소, 종료 후 위치와 선택·검색·하위 폴더 포함 복구, 연결 오류를 구분해 재시도 |
 | <a id="scan-06"></a>[SCAN-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L87) | P0 | 평소 폴더 조회와 잠금 작업 구분 | [003](README.screens.md#s003) [008](README.screens.md#s008) [009](README.screens.md#s009) [049](README.screens.md#s049) | 부분 | 지원 | 평소에는 목록을 먼저 표시하고 표지·폴더 크기·파일 변화를 뒤에서 확인. 쓰기 작업은 명시적으로 실행 |
-| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 부분 | 최근 8개 목록·변경 점검, 새 목록 묶음 표시, 늦은 응답 격리. 표지 재검증 보완 중 |
+| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 지원 | 최근 8개 목록·변경 점검, 새 목록 묶음 표시, 중복·늦은 응답 격리, 표지와 새로고침 선택 보존 |
 
 ## <a id="list"></a>LIST · 목록과 레이아웃
 
@@ -177,7 +177,7 @@
 
 ## <a id="item"></a>ITEM · 상세와 표지
 
-[shelves](../../src/shelves.rs) · [metadata](../../src/metadata.rs) · [art](../../src/art.rs) · [cover](../../src/cover.rs) · [cover/raster](../../src/cover/raster.rs) · [cover/cache](../../src/cover/cache.rs) · [cover/view](../../src/cover/view.rs) · [inspect](../../src/inspect.rs) · [inspect/panel](../../src/inspect/panel.rs) · [inspect/folder](../../src/inspect/folder.rs) · [catalog/rating](../../src/catalog/rating.rs) · [catalog/rating/dialog](../../src/catalog/rating/dialog.rs) · [publication](../../src/publication.rs) · [publication/replace](../../src/publication/replace.rs) · [publication/packed](../../src/publication/packed.rs) · [publication/info](../../src/publication/info.rs)
+[shelves](../../src/shelves.rs) · [metadata](../../src/metadata.rs) · [art](../../src/art.rs) · [cover](../../src/cover.rs) · [cover/raster](../../src/cover/raster.rs) · [cover/cache](../../src/cover/cache.rs) · [cover/view](../../src/cover/view.rs) · [inspect](../../src/inspect.rs) · [inspect/panel](../../src/inspect/panel.rs) · [inspect/folder](../../src/inspect/folder.rs) · [catalog/rating](../../src/catalog/rating.rs) · [catalog/rating/dialog](../../src/catalog/rating/dialog.rs) · [publication](../../src/publication.rs) · [publication/replace](../../src/publication/replace.rs) · [publication/packed](../../src/publication/packed.rs) · [publication/info](../../src/publication/info.rs) · [preview_bytes](../../src/preview_bytes.rs) · [reader/pdf](../../src/reader/pdf.rs) · [reader/epub/mod](../../src/reader/epub/mod.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -187,7 +187,7 @@
 | <a id="item-04"></a>[ITEM-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L131) | P1 | PDF·오디오 상세 분기 | [004](README.screens.md#s004) [112](README.screens.md#s112) [113](README.screens.md#s113) | 부분 | 지원 | PDF 버전·생성기·트래핑과 오디오 앨범·아티스트·트랙·실제 길이 구분 |
 | <a id="item-05"></a>[ITEM-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L132) | P1 | 폴더 상세 집계 | [009](README.screens.md#s009) [010](README.screens.md#s010) | 지원 | 지원 | 폴더 하위 집계와 미확인 분량·오류 표시. 선택이 바뀌면 취소 |
 | <a id="item-06"></a>[ITEM-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L133) | P1 | 폴더 안 표지 겹침 | [003](README.screens.md#s003) [009](README.screens.md#s009) [010](README.screens.md#s010) [012](README.screens.md#s012) [037](README.screens.md#s037) | 부분 | 지원 | 폴더와 컬렉션의 표지 후보 최대 12개 중 불러온 세 장 겹침·실패 대체 |
-| <a id="item-07"></a>[ITEM-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L134) | P1 | 표지 요청과 무효화 | [003](README.screens.md#s003) [004](README.screens.md#s004) [009](README.screens.md#s009) [028](README.screens.md#s028) | 부분 | 부분 | 보이는 범위 요청·재검사, 7z·RAR·오디오 내장 그림. 일부 대형 도서의 표지 제한 |
+| <a id="item-07"></a>[ITEM-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L134) | P1 | 표지 요청과 무효화 | [003](README.screens.md#s003) [004](README.screens.md#s004) [009](README.screens.md#s009) [028](README.screens.md#s028) | 부분 | 지원 | 보이는 범위에서 원본·저장 표지를 재검사. 사용자 지정 우선, PDF·EPUB은 1 GiB까지 첫 쪽, 실패 시 대체 표지 |
 | <a id="item-08"></a>[ITEM-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L135) | P1 | 표지 가장자리의 앰비언트 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 지원 | 가장자리 4%를 방향별 55%로 확장한 조명과 투명 이미지 대체 |
 | <a id="item-09"></a>[ITEM-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L136) | P1 | 확대 탐색과 닫기 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 지원 | 원점 확대와 닫기, 포인터 기울기·방향키·카드/상세 복귀 |
 | <a id="item-10"></a>[ITEM-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L137) | P1 | 반별 단위 평점 편집 | [004](README.screens.md#s004) [023](README.screens.md#s023) [056](README.screens.md#s056) | 부분 | 지원 | 1~10점 반별·호버·키보드·선택 효과·저장 중 잠금·취소와 재시도 |
@@ -302,7 +302,7 @@
 
 ## <a id="meta"></a>META · 메타데이터 편집
 
-[catalog/details](../../src/catalog/details.rs) · [work](../../src/work.rs) · [work/intake](../../src/work/intake.rs) · [work/panel](../../src/work/panel.rs) · [publication/info](../../src/publication/info.rs) · [work/metadata](../../src/work/metadata.rs) · [work/metadata/actions](../../src/work/metadata/actions.rs) · [work/metadata/fields](../../src/work/metadata/fields.rs) · [work/metadata/lookup](../../src/work/metadata/lookup.rs) · [work/metadata/save](../../src/work/metadata/save.rs) · [shared/metadata](../../src/shared/metadata.rs) · [shared/metadata/text](../../src/shared/metadata/text.rs) · [publication/metadata](../../src/publication/metadata.rs)
+[catalog/details](../../src/catalog/details.rs) · [work](../../src/work.rs) · [work/intake](../../src/work/intake.rs) · [work/panel](../../src/work/panel.rs) · [publication/info](../../src/publication/info.rs) · [work/metadata](../../src/work/metadata.rs) · [work/metadata/actions](../../src/work/metadata/actions.rs) · [work/metadata/fields](../../src/work/metadata/fields.rs) · [work/metadata/lookup](../../src/work/metadata/lookup.rs) · [work/metadata/save](../../src/work/metadata/save.rs) · [shared/metadata](../../src/shared/metadata.rs) · [shared/metadata/text](../../src/shared/metadata/text.rs) · [publication/metadata](../../src/publication/metadata.rs) · [publication/pdf](../../src/publication/pdf.rs) · [publication/metadata/document](../../src/publication/metadata/document.rs) · [preview_bytes](../../src/preview_bytes.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -319,7 +319,7 @@
 | <a id="meta-11"></a>[META-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L229) | P0 | 최신권에서 공통값 불러오기 | [079](README.screens.md#s079) [087](README.screens.md#s087) | 없음 | 지원 | 서재 조회, 경로와 유형 확인, 권·화·수정일 순서, 파일 내부 제목 재확인, 늦은 응답 제외 |
 | <a id="meta-12"></a>[META-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L230) | P0 | 메타데이터 키모드 | [079](README.screens.md#s079) [081](README.screens.md#s081) [087](README.screens.md#s087) [088](README.screens.md#s088) [142](README.screens.md#s142) | 없음 | 지원 | S·D·X·C, Ctrl/⌘ F·S와 Shift, 조합·포커스·모달·반복·작업 가드 |
 | <a id="meta-13"></a>[META-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L231) | P0 | 읽기 전용 형식과 저장 대상 | [079](README.screens.md#s079) [088](README.screens.md#s088) [089](README.screens.md#s089) | 부분 | 지원 | 개별·체크 저장, 읽기 전용 사유 및 결과 구분 |
-| <a id="meta-14"></a>[META-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L232) | P0 | 형식별 기록 경로와 백업 | [079](README.screens.md#s079) [088](README.screens.md#s088) [089](README.screens.md#s089) [130](README.screens.md#s130) | 없음 | 부분 | ComicInfo·OPF·PDF 정보와 XMP·오디오 태그 및 TXT DB, 원본 백업. 대형 PDF 제한 |
+| <a id="meta-14"></a>[META-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L232) | P0 | 형식별 기록 경로와 백업 | [079](README.screens.md#s079) [088](README.screens.md#s088) [089](README.screens.md#s089) [130](README.screens.md#s130) | 없음 | 지원 | ComicInfo·OPF·PDF 정보와 XMP·오디오 태그 및 TXT DB. 백업·복원, 1 GiB 이하 PDF 증분 저장과 페이지 대조, 보호 문서 제외 |
 | <a id="meta-15"></a>[META-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L233) | P0 | 저장 중 잠금과 부분 성공 | [088](README.screens.md#s088) [089](README.screens.md#s089) [057](README.screens.md#s057) [068](README.screens.md#s068) | 없음 | 지원 | 단일·체크 저장 중복 방지, 업무 목록 정리·서재 재조회, 표지 반영과 성공·실패·중단 구분 |
 
 ## <a id="src"></a>SRC · 자료 검색과 적용

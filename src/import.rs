@@ -10,6 +10,9 @@ use std::{fs, io::ErrorKind, path::{Path, PathBuf}, time::SystemTime};
 pub(crate) struct Identity {
     pub(crate) size: u64,
     time: SystemTime,
+    #[cfg(windows)]
+    #[serde(default)]
+    created:Option<SystemTime>,
     #[cfg(unix)]
     inode: (u64, u64, i64, i64),
 }
@@ -35,6 +38,8 @@ pub(crate) fn identity(file: &Path) -> Result<Option<Identity>> {
     Ok(Some(Identity {
         size: attr.len(),
         time: attr.modified()?,
+        #[cfg(windows)]
+        created:attr.created().ok(),
         #[cfg(unix)]
         inode: (attr.dev(), attr.ino(), attr.ctime(), attr.ctime_nsec()),
     }))

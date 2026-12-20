@@ -37,7 +37,7 @@ pub fn split_date(fields:&mut Fields,date:&str) {
 pub fn supported(path:&Path,size:u64)->Option<Key> {
     match extension(path).as_str() {
         "rar"|"cbr"=>Some("RAR·CBR 원본에는 메타데이터를 기록할 수 없습니다."),
-        "pdf" if size>128<<20=>Some("대형 PDF는 메모리 보호를 위해 원본 쓰기를 제한합니다."),
+        "pdf" if size>leaf::preview_bytes::MAX=>Some("PDF는 1 GiB까지 기록합니다."),
         "txt"=>None,
         _ if super::can_rate(path)=>None,
         _=>Some("현재 형식은 메타데이터 읽기만 가능합니다."),

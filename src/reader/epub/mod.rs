@@ -134,7 +134,7 @@ impl Document {
         Self::with_package(Package::new(bytes.into())?, layout)
     }
 
-    pub fn first_page(bytes: Vec<u8>, bounds: Size) -> Result<Raster> {
+    pub fn first_page(bytes: impl Into<crate::BookBytes>, bounds: Size) -> Result<Raster> {
         let mut doc = Self::with_package(Package::read(bytes.into(), true)?, Layout::default())?;
         let page = doc.meta.sizes.first().context("EPUB 첫 쪽이 없습니다.")?;
         doc.render(0, page.fit(bounds))

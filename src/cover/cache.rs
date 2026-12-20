@@ -4,21 +4,39 @@ use crate::import::{Identity,identity};
 
 const CAPACITY:usize=160;
 #[derive(Clone,PartialEq,Eq,Default)]
-struct Stamp(Option<Identity>,Option<Identity>);
+struct Stamp {
+    saved:Option<Identity>,
+    book:Option<Identity>,
+    prefer_book:bool,
+}
 
 #[derive(Default)]
 pub struct Cache {
     requested:HashSet<usize>,
+    misses:HashSet<usize>,
     stamps:HashMap<usize,Stamp>,
     order:VecDeque<usize>,
     checking:bool,
+    follow:Option<usize>,
+    large:usize,
+    previous:HashMap<PathBuf,Stamp>,
 }
 
 impl Cache {
-    pub fn begin(&mut self) {self.requested.clear();}
+    pub fn begin(&mut self) {self.requested.clear();self.misses.clear();}
+
+    pub(crate) fn reset(&mut self,old:&Library,same:bool) {
+        let mut next=Self::default();
+        if same {
+            for (id,stamp) in self.stamps.drain() {
+                if let Some(path)=old.path(id) {next.previous.insert(path,stamp);}
+            }
+        }
+        *self=next;
+    }
 
     fn keep(&mut self,id:usize,stamp:Stamp)->Option<usize> {
-        self.stamps.insert(id,stamp);
+        if self.stamps.insert(id,stamp).is_some() {self.order.retain(|&i|i!=id);}
         self.order.push_back(id);
         if self.order.len()<=CAPACITY {return None;}
         let slot=self.order.iter().position(|i|!self.requested.contains(i)).unwrap_or(0);
@@ -28,6 +46,7 @@ impl Cache {
     }
 }
 
+#[derive(PartialEq,Eq)]
 struct Source {
     saved:Option<PathBuf>,
     file:Option<PathBuf>,
@@ -45,20 +64,38 @@ impl Source {
     }
 
     fn stamp(&self)->Stamp {
-        Stamp(self.saved.as_ref().and_then(|p|identity(p).ok().flatten()),
-            self.file.as_ref().and_then(|p|identity(p).ok().flatten()))
+        Stamp {
+            saved:self.saved.as_ref().and_then(|p|identity(p).ok().flatten()),
+            book:self.file.as_ref().and_then(|p|identity(p).ok().flatten()),
+            prefer_book:false,
+        }
     }
 
-    fn load(&self)->(Stamp,Option<Picture>) {
-        let before=self.stamp();
-        let changed=!self.overridden && self.file.is_some() && before.1.as_ref().is_some_and(|entry|
-            (self.size>0 && entry.size!=self.size) || (self.mtime>0 && entry.modified_seconds()!=self.mtime));
-        let cached=||self.saved.as_deref().and_then(art::thumbnail);
-        let native=||self.file.as_deref().and_then(art::local_cover);
-        let image=if changed {native()} else {cached().or_else(native)};
-        let after=self.stamp();
-        let stable=after==before;
-        (before,if stable {image}else{None})
+    fn large(&self)->bool {
+        self.size>leaf::preview_bytes::SMALL && self.file.as_ref().and_then(|f|f.extension())
+            .and_then(|v|v.to_str()).is_some_and(|ext|ext.eq_ignore_ascii_case("pdf") || ext.eq_ignore_ascii_case("epub"))
+    }
+
+    fn load(&self,mut previous:Option<Stamp>)->Option<(Stamp,Option<Picture>)> {
+        for _ in 0..2 {
+            let mut before=self.stamp();
+            // A replaced source can have the same path, length and modification
+            // time. Keep using the book until its saved thumbnail also changes.
+            before.prefer_book=!self.overridden && before.book.as_ref().is_some_and(|entry|
+                (self.size>0 && entry.size!=self.size) || (self.mtime>0 && entry.modified_seconds()!=self.mtime)
+                || previous.as_ref().is_some_and(|old|old.saved==before.saved && (old.prefer_book || (old.book.is_some() && old.book!=before.book))));
+            let cached=||self.saved.as_deref().and_then(art::thumbnail);
+            let native=||self.file.as_deref().and_then(art::local_cover);
+            let image=if before.prefer_book {native()} else {cached().or_else(native)};
+            if self.unchanged(&before) {return Some((before,image));}
+            previous=Some(before);
+        }
+        None
+    }
+
+    fn unchanged(&self,stamp:&Stamp)->bool {
+        let now=self.stamp();
+        now.saved==stamp.saved && now.book==stamp.book
     }
 }
 
@@ -76,8 +113,11 @@ impl Desk {
         }
         let mut remaining = 3;
         for id in entry.cover_candidates(&self.lib) {
-            if self.pictures.get(&id).is_some_and(Option::is_none)
-                || !self.cover_candidate(id) { continue; }
+            if self.pictures.get(&id).is_some_and(Option::is_none) {
+                self.cover_cache.misses.insert(id);
+                continue;
+            }
+            if !self.cover_candidate(id) {continue;}
             self.request_cover(id,w,cx);
             remaining -= 1;
             if remaining == 0 {break;}
@@ -93,15 +133,29 @@ impl Desk {
         }
         let source=Source::new(&self.lib,id);
         if source.saved.is_none() && source.file.is_none() {return;}
+        let large=source.large();
+        if large {
+            if self.cover_cache.large>=2 {return;}
+            self.cover_cache.large+=1;
+        }
+        let previous=self.cover_cache.stamps.get(&id).cloned().or_else(||{
+            source.file.as_ref().and_then(|path|self.cover_cache.previous.get(path).cloned())
+        });
         self.loads.insert(id);
         let generation=self.generation;
-        let task=cx.background_spawn(async move {source.load()});
+        let task=cx.background_spawn(async move {
+            let result=source.load(previous);
+            (source,result)
+        });
         cx.spawn_in(window,async move |view,cx|{
-            let (stamp,image)=task.await;
+            let (source,result)=task.await;
             let _=view.update_in(cx,|s,w,cx|{
                 if s.generation!=generation {return;}
                 s.loads.remove(&id);
-                if s.cover_cache.requested.contains(&id) {
+                if large {s.cover_cache.large-=1;}
+                if let Some((stamp,image))=result && s.cover_cache.requested.contains(&id)
+                    && source==Source::new(&s.lib,id) {
+                    if let Some(path)=source.file {s.cover_cache.previous.remove(&path);}
                     s.pictures.insert(id,image);
                     if let Some(old)=s.cover_cache.keep(id,stamp)
                         && let Some(Some(image))=s.pictures.remove(&old) {cx.drop_image(image,Some(w));}
@@ -112,16 +166,25 @@ impl Desk {
     }
 
     pub fn recheck_covers(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if self.cover_cache.checking || self.pending || !w.is_window_active() || self.menu!=Menu::None {return;}
-        let batch=self.cover_cache.requested.iter().filter_map(|&i|{
-            let stamp=self.cover_cache.stamps.get(&i)?.clone();
-            Some((i,Source::new(&self.lib,i),stamp))
+        if self.pending || !w.is_window_active() || self.menu!=Menu::None {return;}
+        self.check_cover_stamps(None,w,cx);
+    }
+
+    pub(crate) fn check_cover_stamps(&mut self,folder:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
+        if self.cover_cache.checking {
+            if folder.is_some() {self.cover_cache.follow=folder;}
+            return;
+        }
+        let batch=self.cover_cache.stamps.iter().filter_map(|(&i,stamp)|{
+            if !self.pictures.contains_key(&i) {return None;}
+            let visible=folder.map_or_else(||self.cover_cache.requested.contains(&i) || self.cover_cache.misses.contains(&i),|dir|self.lib.books[i].folder==dir);
+            visible.then(||(i,Source::new(&self.lib,i),stamp.clone()))
         }).collect::<Vec<_>>();
         if batch.is_empty() {return;}
         let generation=self.generation;
         self.cover_cache.checking=true;
         let task=cx.background_spawn(async move {
-            batch.into_iter().filter_map(|(i,source,old)|(source.stamp()!=old).then_some((i,old))).collect::<Vec<_>>()
+            batch.into_iter().filter_map(|(i,source,old)|(!source.unchanged(&old)).then_some((i,old))).collect::<Vec<_>>()
         });
         cx.spawn_in(w,async move |desk,cx|{
             let changed=task.await;
@@ -131,11 +194,11 @@ impl Desk {
                 if s.menu==Menu::Cover {return;}
                 for (i,stamp) in changed {
                     if s.cover_cache.stamps.get(&i)!=Some(&stamp) {continue;}
-                    s.cover_cache.stamps.remove(&i);
-                    s.cover_cache.order.retain(|&id|id!=i);
+                    // Keep the old stamp until the replacement has been checked.
                     if let Some(Some(im))=s.pictures.remove(&i) {cx.drop_image(im,Some(w));}
                     cx.notify();
                 }
+                if let Some(id)=s.cover_cache.follow.take() {s.check_cover_stamps(Some(id),w,cx);}
             });
         }).detach();
     }
@@ -153,6 +216,8 @@ mod tests {
         cache.requested.insert(0);
         assert_eq!(cache.keep(CAPACITY,Stamp::default()),Some(1));
         assert!(cache.stamps.contains_key(&0));
+        for _ in 0..10 {assert_eq!(cache.keep(0,Stamp::default()),None);}
+        assert_eq!(cache.order.len(),CAPACITY);
         let dir=tempfile::tempdir().unwrap();
         let file=dir.path().join("a.cbz");
         fs::write(&file,b"example").unwrap();
@@ -160,6 +225,32 @@ mod tests {
         let first=source.stamp();
         fs::write(&file,b"new example").unwrap();
         assert!(source.stamp()!=first);
-        assert!(source.load().1.is_none());
+        assert!(source.load(None).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn same_size_replacement_does_not_revive_the_old_thumbnail_or_override_a_manual_choice() {
+        let dir=tempfile::tempdir().unwrap();
+        let saved=dir.path().join("cover.png");
+        image::RgbaImage::new(16,16).save(&saved).unwrap();
+        let file=dir.path().join("a.pdf");
+        fs::write(&file,b"first").unwrap();
+        let mut source=Source{saved:Some(saved.clone()),file:Some(file.clone()),overridden:false,size:5,mtime:0};
+        let (first,preview)=source.load(None).unwrap();
+        assert!(preview.is_some());
+        let temp=dir.path().join("other.pdf");
+        fs::write(&temp,b"other").unwrap();
+        let modified=fs::metadata(&file).unwrap().modified().unwrap();
+        fs::OpenOptions::new().write(true).open(&temp).unwrap().set_modified(modified).unwrap();
+        fs::rename(temp,&file).unwrap();
+        assert!(!source.unchanged(&first));
+        let (updated,preview)=source.load(Some(first.clone())).unwrap();
+        assert!(updated.prefer_book && preview.is_none());
+        assert!(source.load(Some(updated.clone())).unwrap().1.is_none());
+        source.overridden=true;
+        assert!(source.load(Some(first)).unwrap().1.is_some());
+        source.overridden=false;
+        image::RgbaImage::new(19,25).save(&saved).unwrap();
+        assert!(source.load(Some(updated)).unwrap().1.is_some());
     }
 }
