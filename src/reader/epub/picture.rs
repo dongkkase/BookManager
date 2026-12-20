@@ -100,3 +100,27 @@ impl Pictures {
         Some(())
     }
 }
+
+pub fn svg_size(data:&[u8])->Option<Size> {
+    let size=parse_svg(data)?.size;
+    (size.w.is_finite() && size.h.is_finite() && size.w>0. && size.h>0.).then_some(size)
+}
+
+pub fn svg_pixels(data:&[u8],width:u32,height:u32,white:bool)->Option<Vec<u8>> {
+    if width==0 || height==0 || width as u64*height as u64>32_000_000 {return None;}
+    let asset=parse_svg(data)?;
+    let Image::Vector(tree)=asset.source else {return None;};
+    let mut bitmap=Pixmap::new(width,height)?;
+    if white {bitmap.fill(tiny_skia::Color::WHITE);}
+    let transform=Transform::from_scale(width as f32/asset.size.w,height as f32/asset.size.h);
+    resvg::render(&tree,transform,&mut bitmap.as_mut());
+    if !white {
+        for pixel in bitmap.data_mut().as_chunks_mut::<4>().0 {
+            let a=pixel[3] as u16;
+            if a>0 && a<255 {
+                for channel in &mut pixel[..3] {*channel=((*channel as u16*255+a/2)/a).min(255) as u8;}
+            }
+        }
+    }
+    Some(bitmap.take())
+}

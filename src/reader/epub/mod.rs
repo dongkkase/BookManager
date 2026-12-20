@@ -18,6 +18,7 @@ use crate::{Chapter,Letter,Meta,Raster,Rect,Size,Source,Text};
 use anyhow::{Context,Result,ensure};
 use container::Package;
 pub use container::{declared_cover,resolve};
+pub use picture::{svg_pixels,svg_size};
 pub use container::spine_text;
 use flow::Typesetter;
 use font::{Fonts,Glyph,Painter,UNDERLINE};

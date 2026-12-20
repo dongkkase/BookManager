@@ -38,7 +38,7 @@ pub fn ext(path:&Path)->String {
 pub fn archive(e:&str)->bool {matches!(e,"zip"|"cbz"|"cbr"|"rar"|"7z"|"cb7")}
 
 pub fn accepts(tab:Tab,e:&str)->bool {
-    archive(e) || tab==Tab::Metadata && (matches!(e,"pdf"|"epub"|"txt"|"caf") || crate::inspect::audio_format(e))
+    archive(e) || matches!(tab,Tab::Metadata|Tab::Tools) && (matches!(e,"pdf"|"epub"|"txt"|"caf") || crate::inspect::audio_format(e))
 }
 
 pub fn picture(e:&str)->bool {matches!(e,"jpg"|"jpeg"|"png"|"bmp"|"gif"|"webp"|"avif"|"jxl"|"tiff"|"tif"|"heic")}
@@ -94,8 +94,8 @@ impl Source {
         if archive(&e) {
             members=inspect_archive(&path,signal)?;
             let nested=members.iter().any(|m|m.nested);
-            ensure!(!nested || tab==Tab::Organizer,"내부에 다른 압축 파일이 있음");
-            ensure!(members.iter().any(|m|m.image) || nested || tab==Tab::Metadata,"이미지 없음");
+            ensure!(!nested || matches!(tab,Tab::Organizer|Tab::Tools),"내부에 다른 압축 파일이 있음");
+            ensure!(members.iter().any(|m|m.image || tab==Tab::Tools && m.name.to_lowercase().ends_with(".svg")) || nested || tab==Tab::Metadata,"이미지 없음");
         }
         if tab==Tab::Metadata {
             fields=metadata::read(&path).context("서지 정보를 읽을 수 없음")?;
@@ -183,6 +183,6 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
             }
         }
     }
-    ensure!(tab==Tab::Metadata || signal.finish(),"작업 중단");
+    ensure!(matches!(tab,Tab::Metadata|Tab::Tools) || signal.finish(),"작업 중단");
     Ok(batch)
 }

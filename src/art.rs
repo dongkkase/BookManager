@@ -79,28 +79,53 @@ fn sound_cover(path:&Path,large:bool) -> Option<Picture> {
     decode_cover(image.data().to_vec(),large)
 }
 
+fn cover_candidates(mut names:Vec<(u8,String,usize)>)->Vec<(String,usize)> {
+    names.sort_by(|a,b|a.0.cmp(&b.0).then_with(||leaf::comic::order(&a.1,&b.1)));
+    // A damaged first page should not obscure a named cover farther into the book.
+    if names.len()>1 && let Some(i)=names[1..].iter().position(|v|v.1.rsplit('/').next().is_some_and(|s|s.starts_with("cover."))) {
+        names[1..=i+1].rotate_right(1);
+    }
+    names.into_iter().take(3).map(|(_,name,index)|(name,index)).collect()
+}
+
+fn cover_entry(name:&str)->bool {
+    !name.contains("__macosx") && !name.split('/').any(|part|part.starts_with('.'))
+        && [".png",".jpg",".jpeg",".jpe",".jfif",".webp",".bmp",".gif",".svg"].iter().any(|ext|name.ends_with(ext))
+}
+
+fn decode_entry(name:&str,data:Vec<u8>,large:bool)->Option<Picture> {
+    if !name.ends_with(".svg") {return decode_cover(data,large);}
+    let size=leaf::epub::svg_size(&data)?;
+    let factor=(if large {1620.} else {540.})/size.w.max(size.h);
+    let (w,h)=((size.w*factor).round() as u32,(size.h*factor).round() as u32);
+    let rgba=leaf::epub::svg_pixels(&data,w,h,false)?;
+    Some(texture(RgbaImage::from_raw(w,h,rgba)?))
+}
+
 fn seven_cover(file:File,large:bool) -> Option<Picture> {
     use sevenz_rust2::{ArchiveReader,Password};
     let mut reader = ArchiveReader::new_with_memory_limit(file,Password::empty(),32*1024).ok()?;
     reader.set_thread_count(1);
     let archive = reader.archive();
     if archive.files.len()>15000 {return None;}
-    let mut candidates = archive.files.iter().enumerate().filter_map(|(i,f)|{
-        let name = f.name.replace('\\',"/").to_lowercase();
-        let base = name.rsplit('/').next()?;
-        (!base.starts_with('.') && !f.is_directory && !f.is_anti_item && f.size<=12<<20 && !archive.is_file_encrypted(i)
-            && !name.contains("__macosx") && [".png",".jpg",".jpeg",".webp"].iter().any(|ext|base.ends_with(ext)))
-            .then(|| (i,!base.starts_with("cover."),name.clone()))
-    }).collect::<Vec<_>>();
-    candidates.sort_by(|a,b|a.1.cmp(&b.1).then_with(||leaf::comic::natural(&a.2,&b.2)));
-    let index=candidates.first()?.0;
-    let block=archive.stream_map.file_block_index.get(index)?;
-    let total = archive.files.iter().take(index+1).enumerate()
-        .filter(|(i,_)|archive.stream_map.file_block_index.get(*i)==Some(block))
-        .fold(0u64,|n,(_,f)|n.saturating_add(f.size));
-    if total > 48<<20 {return None;}
-    let name=archive.files[index].name.clone();
-    decode_cover(reader.read_file(&name).ok()?,large)
+    let entries=archive.files.iter().enumerate().filter_map(|(i,f)|{
+        let name=leaf::comic::order_key(&f.name);
+        (!f.is_directory && !f.is_anti_item && f.size<=12<<20 && !archive.is_file_encrypted(i)
+            && cover_entry(&name)).then_some((0,name,i))
+    }).collect();
+    let mut budget=48u64<<20;
+    for (key,index) in cover_candidates(entries) {
+        let archive=reader.archive();
+        let block=archive.stream_map.file_block_index.get(index)?;
+        let total=archive.files.iter().take(index+1).enumerate()
+            .filter(|(i,_)|archive.stream_map.file_block_index.get(*i)==Some(block))
+            .fold(0u64,|n,(_,f)|n.saturating_add(f.size));
+        if total>budget {continue;}
+        budget-=total;
+        let name=archive.files[index].name.clone();
+        if let Ok(data)=reader.read_file(&name) && let Some(pic)=decode_entry(&key,data,large) {return Some(pic);}
+    }
+    None
 }
 
 pub fn local_cover(path: &Path) -> Option<Picture> {
@@ -145,15 +170,14 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
     let mut file = File::open(&actual).ok()?;
     if leaf::rar::signature(&mut file).ok()? {
         let reader=leaf::rar::Reader::open(&actual).ok()?;
-        let choice=reader.members.iter().filter(|m|!m.directory && m.size<=MAX)
-            .filter_map(|m|{
-                let lower=m.name.replace('\\',"/").to_lowercase();
-                let base=lower.rsplit('/').next()?;
-                if base.starts_with('.') || lower.contains("__macosx")
-                    || ![".jpg",".jpeg",".webp",".png"].iter().any(|e|base.ends_with(e)) {return None;}
-                Some((!base.starts_with("cover."),!base.contains("cover"),lower,m.index))
-            }).min()?;
-        return decode_cover(reader.read(choice.3,MAX).ok()?,large);
+        let entries=reader.members.iter().filter(|m|!m.directory && m.size<=MAX).filter_map(|m|{
+            let name=leaf::comic::order_key(&m.name);
+            cover_entry(&name).then_some((0,name,m.index))
+        }).collect();
+        for (key,index) in cover_candidates(entries) {
+            if let Ok(data)=reader.read(index,MAX) && let Some(pic)=decode_entry(&key,data,large) {return Some(pic);}
+        }
+        return None;
     }
     if matches!(format.as_str(),"7Z"|"CB7") {return seven_cover(file,large);}
     if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true,large); }
@@ -163,44 +187,25 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
         return None;
     }
     let preferred = if epub { leaf::epub::declared_cover(&mut archive) } else { None };
-    let choice = archive
-        .file_names()
-        .enumerate()
-        .filter_map(|(i, name)| {
-            let lower = name.to_lowercase();
-            let basename = lower.rsplit('/').next()?;
-            if lower.contains("__macosx")
-                || basename.starts_with('.')
-                || ![".png", ".jpg", ".jpeg", ".webp"].iter().any(|ext| basename.ends_with(ext))
-            {
-                return None;
-            }
-            let rank = if preferred.as_ref().is_some_and(|p| p.chars().eq(name.nfc())) {
-                0
-            } else if basename.starts_with("cover.") {
-                1
-            } else if basename.contains("cover") {
-                2
-            } else {
-                3
-            };
-            Some((rank, lower, i))
-        })
-        .min();
-    if epub && choice.as_ref().is_none_or(|(rank, _, _)| *rank == 3) {
-        return native_page(archive.into_inner(), false,large);
+    let entries=archive.file_names().enumerate().filter_map(|(i,name)|{
+        let lower=leaf::comic::order_key(name);
+        if !cover_entry(&lower) {return None;}
+        let base=lower.rsplit('/').next()?;
+        let rank=if !epub || preferred.as_ref().is_some_and(|p|p.chars().eq(name.nfc())) {0}
+            else if base.starts_with("cover.") {1}
+            else if base.contains("cover") {2}
+            else {return None;};
+        Some((rank,lower,i))
+    }).collect();
+    for (name,index) in cover_candidates(entries) {
+        let Ok(entry)=archive.by_index(index) else {continue;};
+        if entry.size()>MAX || !entry.is_file() || entry.encrypted() {continue;}
+        let mut data=Vec::new();
+        if entry.take(MAX+1).read_to_end(&mut data).is_ok() && data.len() as u64<=MAX
+            && let Some(pic)=decode_entry(&name,data,large) {return Some(pic);}
     }
-    let ix = choice?.2;
-    let entry = archive.by_index(ix).ok()?;
-    if entry.size() > MAX || !entry.is_file() {
-        return None;
-    }
-    let mut data = Vec::new();
-    entry.take(MAX + 1).read_to_end(&mut data).ok()?;
-    if data.len() as u64 > MAX {
-        return None;
-    }
-    decode_cover(data,large)
+    if epub {return native_page(archive.into_inner(),false,large);}
+    None
 }
 
 pub fn full_bitmap(path:&Path)->Option<Picture> {

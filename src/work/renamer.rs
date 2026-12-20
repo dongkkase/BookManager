@@ -107,6 +107,7 @@ impl Desk {
         if !self.pending {self.save_archive_options(cx);}
         self.organizer_tick(cx);
         self.metadata_tick(w,cx);
+        self.tool_tick(w,cx);
         let editing=&mut self.work.rename;
         if editing.editing.is_some() && !editing.input.focus_handle(cx).is_focused(w)
             && !(self.menu==Menu::ArchiveName && editing.editing==Some(Edit::Source)) {

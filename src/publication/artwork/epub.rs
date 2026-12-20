@@ -315,6 +315,17 @@ pub(crate) fn plan(zip:&mut ZipArchive<File>,opf:&str,text:&str,cover:&Candidate
     Ok(Plan{updates,mapping:page.mapping,image:picture})
 }
 
+pub fn write(source:&Path,dest:&Path,cover:&Candidate,prepend:bool)->Result<Adjustment> {
+    let mut zip=ZipArchive::new(File::open(source)?)?;
+    let opf=markup::package(&mut zip)?;
+    let xml=packed::read_text(&mut zip,&opf)?;
+    let task=plan(&mut zip,&opf,&xml,cover,prepend)?;
+    drop(zip);
+    packed::replace(source,dest,task.updates)?;
+    verify(dest,&task.image)?;
+    Ok(task.mapping)
+}
+
 pub fn verify(dest:&Path,picture:&str)->Result<()> {
     let mut zip=ZipArchive::new(File::open(dest)?)?;
     ensure!(leaf::epub::declared_cover(&mut zip).as_deref()==Some(picture),"저장한 EPUB의 표지 연결을 확인할 수 없습니다.");

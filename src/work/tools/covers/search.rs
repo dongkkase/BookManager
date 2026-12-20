@@ -1,0 +1,297 @@
+use super::*;
+use crate::shared::Shared;
+use crate::work::images::web as address;
+use web::Engine;
+
+mod strip;
+
+#[derive(Clone)]
+enum Entry {
+    Catalog(Box<api::Hit>),
+    Web(web::Hit),
+    #[cfg(feature="visual-checks")]
+    Sample(Candidate),
+}
+
+impl Entry {
+    fn title(&self)->&str {
+        match self {
+            Self::Web(hit)=>&hit.title,
+            Self::Catalog(hit)=>&hit.title,
+            #[cfg(feature="visual-checks")]
+            Self::Sample(_)=>"표지 검색 예시",
+        }
+    }
+
+    fn small(self,cancel:&AtomicBool)->Option<(Picture,Candidate)> {
+        if cancel.load(Ordering::Acquire) {return None;}
+        let data=match self {
+            Self::Catalog(mut hit)=>{
+                hit.covers.reverse();
+                let (pic,data)=api::thumbnail(&hit,cancel)?;
+                return Some((pic,Candidate::new(&data).ok()?));
+            }
+            Self::Web(hit)=>address::bytes(&hit.preview).ok()?,
+            #[cfg(feature="visual-checks")]
+            Self::Sample(candidate)=>candidate.bytes().ok()?,
+        };
+        let asset=Candidate::new(&data).ok()?;
+        Some((art::decode_cover(data,false)?,asset))
+    }
+
+    fn original(self,link:Option<Shared>,media:Media,thumb:Option<&Candidate>,stop:&AtomicBool)->Option<Candidate> {
+        if stop.load(Ordering::Acquire) {return None;}
+        let bytes=match self {
+            Self::Catalog(item)=>{
+                let hit=if item.needs_detail() {
+                    let access=link?.provider_access().ok()?;
+                    api::detail(&access,media,*item,stop).ok()?
+                } else {
+                    if item.covers.len()==1 && thumb.is_some() {return None;}
+                    *item
+                };
+                api::thumbnail(&hit,stop)?.1
+            }
+            Self::Web(hit)=>{
+                if hit.preview==hit.original && thumb.is_some() {return None;}
+                address::bytes(&hit.original).ok()?
+            }
+            #[cfg(feature="visual-checks")]
+            Self::Sample(_)=>return None,
+        };
+        Candidate::new(&bytes).ok()
+    }
+}
+
+fn larger(a:&Candidate,b:&Candidate)->bool {
+    let area=|v:&Candidate|{let (w,h)=v.dimensions();u64::from(w)*u64::from(h)};
+    area(a)>area(b)
+}
+
+#[derive(Default)]
+struct Results {
+    entries:Vec<Entry>,
+    warning:String,
+    next:bool,
+}
+
+impl Results {
+    fn catalog(batch:api::Batch)->Self {
+        let mut seen=HashSet::new();
+        let entries=batch.items.into_iter().filter(|v|v.covers.first().is_some_and(|url|seen.insert(url.clone())) || v.covers.is_empty() && v.needs_detail())
+            .map(|hit|Entry::Catalog(Box::new(hit))).collect();
+        let warning=if batch.errors.is_empty() {String::new()} else {
+            let name=batch.errors[0].0.name();
+            if batch.errors.len()>1 {format!("{name} 외 {}곳 응답 실패",batch.errors.len()-1)} else {format!("{name} 응답 실패")}
+        };
+        Self{entries,warning,next:batch.next}
+    }
+}
+
+#[derive(Default)]
+pub(in crate::work::tools::covers) struct Search {
+    pub(super) catalog:bool,
+    pub(super) engine:Engine,
+    page:usize,
+    query:String,
+    results:Results,
+    visible:HashMap<usize,Option<(Picture,Candidate)>>,
+    loading:HashSet<usize>,
+    stop:Arc<AtomicBool>,
+    busy:bool,
+    selected:Option<usize>,
+    offset:f32,
+    target:f32,
+    last:Option<Instant>,
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {self.stop.store(true,Ordering::Release);}
+}
+
+impl Search {
+    pub(super) fn reset(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.stop.store(true,Ordering::Release);
+        for (pic,_) in self.visible.drain().filter_map(|(_,v)|v) {cx.drop_image(pic,Some(w));}
+        let (catalog,engine)=(self.catalog,self.engine);
+        *self=Self::default();
+        self.catalog=catalog;
+        self.engine=engine;
+    }
+
+    pub(super) fn working(&self)->bool {self.busy || !self.loading.is_empty()}
+}
+
+impl Editor {
+    fn media(&self)->Media {
+        self.current.as_ref().map_or(Media::Book,|b|Media::of(&b.path))
+    }
+
+    fn source(&self)->Provider {
+        self.prefs.selected.filter(|p|self.prefs.policy.targets(self.media(),*p).is_ok()).unwrap_or(Provider::Unified)
+    }
+}
+
+impl Desk {
+    pub(super) fn begin_art_search(&mut self,page:usize,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated || self.work_busy() || self.menu!=Menu::None {return;}
+        let editor=&mut self.work.tools.covers;
+        if editor.current.is_none() {return;}
+        let term=editor.picker.read(cx).content.trim().to_string();
+        if term.is_empty() || term.chars().count()>300 {self.message("검색어는 1~300자로 입력하세요.",cx);return;}
+        let media=editor.media();
+        let source=editor.source();
+        let state=&mut editor.search;
+        let page=if term!=state.query {1} else {page.clamp(1,10000)};
+        state.reset(w,cx);
+        state.query=term.clone();
+        state.page=page;
+        state.busy=true;
+        let (catalog,engine)=(state.catalog,state.engine);
+        let link=self.lib.shared.clone();
+        let guard=state.stop.clone();
+        let stop=guard.clone();
+        self.focus.focus(w,cx);
+        let worker=cx.background_spawn(async move {
+            let lookup=||->Result<Results>{
+                if catalog {
+                    let access=link.context("서재 연결과 검색원 설정을 확인하세요.")?.provider_access()?;
+                    Ok(Results::catalog(api::search(&access,media,source,&term,page,&stop)?))
+                } else {
+                    let entries=engine.search(&term,page)?.into_iter().map(Entry::Web).collect::<Vec<_>>();
+                    Ok(Results{next:entries.len()>=10,entries,warning:String::new()})
+                }
+            };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(lookup)) {
+                Ok(Ok(items))=>items,
+                _=>Results{warning:if catalog {"검색원 설정과 연결 상태를 확인하세요."} else {"이미지를 불러올 수 없습니다. 브라우저에서 확인하세요."}.into(),..Default::default()},
+            }
+        });
+        cx.spawn(async move |view,cx|{
+            let response=worker.await;
+            let _=view.update(cx,|s,cx|{
+                if guard.load(Ordering::Acquire) {return;}
+                let v=&mut s.work.tools.covers.search;
+                v.busy=false;
+                v.results=response;
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub(super) fn art_strip_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let width=self.art_strip_width();
+        let state=&mut self.work.tools.covers.search;
+        if state.results.entries.is_empty() {return;}
+        state.animate(width,w,cx);
+        let visible=state.range(width);
+        state.visible.retain(|idx,item|{
+            if visible.contains(idx) {return true;}
+            if let Some((old,_))=item.take() {cx.drop_image(old,Some(w));}
+            false
+        });
+        for i in visible {
+            if state.loading.len()>=2 {break;}
+            if state.visible.contains_key(&i) || state.loading.contains(&i) {continue;}
+            let item=state.results.entries[i].clone();
+            if self.automated {
+                #[cfg(not(feature="visual-checks"))]
+                continue;
+                #[cfg(feature="visual-checks")]
+                if !matches!(item,Entry::Sample(_)) {continue;}
+            }
+            state.loading.insert(i);
+            let stop=state.stop.clone();
+            let guard=stop.clone();
+            let worker=cx.background_spawn(async move {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(||item.small(&stop))).ok().flatten()
+            });
+            cx.spawn(async move |view,cx|{
+                let result=worker.await;
+                let _=view.update(cx,|s,cx|{
+                    if guard.load(Ordering::Acquire) {return;}
+                    let state=&mut s.work.tools.covers.search;
+                    state.loading.remove(&i);
+                    state.visible.insert(i,result);
+                    cx.notify();
+                });
+            }).detach();
+        }
+    }
+
+    pub(super) fn choose_art_hit(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
+        let editor=&mut self.work.tools.covers;
+        let media=editor.media();
+        let state=&mut editor.search;
+        let Some(hit)=state.results.entries.get(i).cloned() else {return;};
+        if self.automated {
+            #[cfg(not(feature="visual-checks"))]
+            return;
+            #[cfg(feature="visual-checks")]
+            if !matches!(hit,Entry::Sample(_)) {return;}
+        }
+        let thumb=state.visible.get(&i).and_then(|v|v.as_ref()).map(|(_,asset)|asset.clone());
+        state.selected=Some(i);
+        let link=self.lib.shared.clone();
+        self.focus.focus(w,cx);
+        if let Some((pic,candidate))=state.visible.get(&i).and_then(|v|v.as_ref()).cloned() {
+            let Some(scope)=editor.scope.clone() else {return;};
+            editor.candidates.insert(scope,candidate.clone());
+            editor.new.clear(w,cx);
+            editor.new.content=Some((candidate,pic));
+            editor.recount(&self.work.queues[SLOT]);
+        }
+        self.load_tool_image(true,true,move |stop|{
+            let better=hit.original(link,media,thumb.as_ref(),stop);
+            let chosen=match (better,thumb) {
+                (Some(v),Some(t))=>if larger(&v,&t) {v} else {t},
+                (Some(v),None)|(None,Some(v))=>v,
+                _=>anyhow::bail!("이 그림을 가져올 수 없습니다. 다른 결과를 선택하세요."),
+            };
+            Ok(Some(chosen))
+        },w,cx);
+    }
+}
+
+#[cfg(feature="visual-checks")]
+impl Search {
+    pub(super) fn mock(&mut self,candidate:Candidate,w:&mut Window,cx:&mut Context<Desk>) {
+        self.reset(w,cx);
+        self.catalog=true;
+        self.page=1;
+        self.results=Results{entries:vec![Entry::Sample(candidate);14],warning:"1곳 응답 실패".into(),next:true};
+    }
+
+    pub(super) fn stats(&self)->[usize;3] {
+        [self.results.entries.len(),self.visible.values().flatten().count(),self.selected.map_or(0,|v|v+1)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn mixed_providers_keep_distinct_covers_and_failed_source_names() {
+        let mut hit=api::Hit::new(Provider::Ridi,"봄");
+        hit.covers.push("https://test.invalid/a".into());
+        let mut other=hit.clone();
+        other.covers[0].push('2');
+        let items=vec![hit.clone(),hit,other,api::Hit::new(Provider::Google,"이미지 없음")];
+        let result=Results::catalog(api::Batch{items,received:1,errors:vec![(Provider::Kmas,"private".into())],next:true});
+        assert!(result.next);
+        assert_eq!(result.entries.len(),2);
+        assert!(result.warning.contains(Provider::Kmas.name()));
+        assert!(!result.warning.contains("private"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn next_page_and_horizontal_range_keep_a_small_working_set() {
+        let mut v=Search::default();
+        v.results.entries=vec![Entry::Web(web::Hit{preview:String::new(),original:String::new(),title:String::new()});1000];
+        v.offset=v.limit(780.);
+        assert_eq!(v.range(780.).end,1000);
+        assert!(v.range(780.).len()<=10);
+    }
+}

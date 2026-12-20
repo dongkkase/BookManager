@@ -29,6 +29,8 @@ impl Progress {
         state.total=total;
     }
 
+    pub(super) fn flag(&self)->&AtomicBool {&self.cancelled}
+
     pub fn stopped(&self)->bool {self.cancelled.load(Ordering::Acquire)}
 
     pub fn cancel(&self) {

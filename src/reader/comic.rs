@@ -45,8 +45,17 @@ fn eligible(name: &str) -> bool {
         return false;
     }
     is_text(name) || name.rsplit_once('.').is_some_and(|(_, ext)| {
-        matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp")
+        matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp" | "svg")
     })
+}
+
+pub fn order_key(name:&str)->String {
+    name.replace('\\',"/").nfc().collect::<String>().to_lowercase()
+}
+
+pub fn order(left:&str,right:&str)->Ordering {
+    let cover=|s:&str|s.rsplit('/').next().is_some_and(|n|n.starts_with('!'));
+    cover(right).cmp(&cover(left)).then_with(||natural(left,right))
 }
 
 // Compare digit runs by length first. Even unusually long chapter numbers cannot overflow.
@@ -127,7 +136,7 @@ impl Document {
             if eligible(name) {
                 pages.push(Page {
                     id, name: name.to_owned(), measured: false,
-                    order: name.replace('\\', "/").nfc().collect::<String>().to_lowercase(),
+                    order: order_key(name),
                 });
             }
         };
@@ -169,7 +178,7 @@ impl Document {
         if !text_only {
             pages.retain(|p| !is_text(&p.name));
         }
-        pages.sort_unstable_by(|a, b| natural(&a.order, &b.order).then(a.id.cmp(&b.id)));
+        pages.sort_unstable_by(|a, b| order(&a.order, &b.order).then(a.id.cmp(&b.id)));
         let mut toc = vec![];
         let mut last = None;
         for (index, page) in pages.iter().enumerate() {
@@ -259,7 +268,10 @@ impl Source for Document {
         if self.pages.get(index).context("잘못된 쪽입니다.")?.measured {
             return Ok(None);
         }
-        let actual = dimensions(&self.page_bytes(index)?)?;
+        let data=self.page_bytes(index)?;
+        let actual=if self.pages[index].order.ends_with(".svg") {
+            crate::epub::svg_size(&data).context("SVG 이미지를 확인하세요.")?
+        } else {dimensions(&data)?};
         self.pages[index].measured = true;
         if self.meta.sizes[index] == actual { return Ok(None); }
         Arc::make_mut(&mut self.meta.sizes)[index] = actual;
@@ -274,10 +286,14 @@ impl Source for Document {
 
     fn render(&mut self, index: usize, bounds: Size) -> Result<Raster> {
         let bytes = self.page_bytes(index)?;
-        let mut decode = decoder(&bytes)?;
-        let orientation = decode.orientation().unwrap_or(Orientation::NoTransforms);
         let (w, h) = bounds.raster();
         ensure!(w > 0 && h > 0, "잘못된 출력 크기입니다.");
+        if self.pages[index].order.ends_with(".svg") {
+            let pix=crate::epub::svg_pixels(&bytes,w,h,true).context("SVG 이미지를 그릴 수 없습니다.")?;
+            return Ok(Raster::from_rgba(w,h,pix));
+        }
+        let mut decode = decoder(&bytes)?;
+        let orientation = decode.orientation().unwrap_or(Orientation::NoTransforms);
         let (sw, sh) = decode.dimensions();
         if orientation == Orientation::NoTransforms && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
             && (sh > 16_384 || u64::from(sw) * u64::from(sh) > 32_000_000)

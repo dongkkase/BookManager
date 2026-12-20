@@ -43,7 +43,56 @@ fn locator(v:&mut Value,total:u64,change:Adjustment) {
     }
 }
 
-fn notes(db:&Connection,path:&Path,change:Adjustment)->Result<()> {
+#[derive(Clone,Copy)]
+pub(super) enum Pages<'a> {
+    Epub(Adjustment),
+    Comic(&'a crate::publication::artwork::comic::Map),
+}
+
+impl Pages<'_> {
+    fn page(self,old:u64)->u64 {
+        match self {
+            Self::Epub(v)=>old.saturating_add(v.page_offset.unwrap_or_default() as u64),
+            Self::Comic(v)=>v.pages.get(old as usize).or_else(||v.pages.last()).copied().unwrap_or(0) as u64,
+        }
+    }
+
+    fn total(self,old:u64)->u64 {
+        match self {
+            Self::Epub(_)=>self.page(old),
+            Self::Comic(v)=>v.total as u64,
+        }
+    }
+
+    fn percent(self,old:f64,page:u64,total:u64)->f64 {
+        if old>=100. {return old;}
+        match self {
+            Self::Epub(v)=>{
+                let delta=v.page_offset.unwrap_or_default() as u64;
+                if total<=1 || delta==0 {old}
+                else {(old*(total-1) as f64+100.*delta as f64)/(total-1+delta) as f64}
+            }
+            Self::Comic(v)=>100.*self.page(page) as f64/v.total.saturating_sub(1).max(1) as f64,
+        }
+    }
+
+    fn shift(self,v:&mut Value,total:u64) {
+        if let Self::Epub(change)=self {return locator(v,total,change);}
+        if !v.is_object() {return;}
+        if let Some(index)=v["pageIndex"].as_u64() && let Some(old)=v["scrollPercent"].as_f64() {
+            v["scrollPercent"]=json!(self.percent(old,index,total));
+        }
+        for k in ["pageIndex","coverEditPageIndex"] {
+            if let Some(n)=v[k].as_u64() {v[k]=json!(self.page(n));}
+        }
+        if v.get("pageCount").is_some() {v["pageCount"]=json!(self.total(total));}
+        if let Some(child)=v.get_mut("comicScrollPosition") && let Some(n)=child["pageIndex"].as_u64() {
+            child["pageIndex"]=json!(self.page(n));
+        }
+    }
+}
+
+fn notes(db:&Connection,path:&Path,change:Pages<'_>)->Result<()> {
     let book=path.to_string_lossy().nfd().collect::<String>();
     let mut added=false;
     for key in ["state","bookmarks","highlights"] {
@@ -54,15 +103,22 @@ fn notes(db:&Connection,path:&Path,change:Adjustment)->Result<()> {
         if key=="state" {
             added=previous(&v);
             let total=v["pageCount"].as_u64().unwrap_or(0);
-            locator(&mut v,total,change);
+            change.shift(&mut v,total);
             for k in ["locator","readiveLocator"] {
-                if let Some(item)=v.get_mut(k) {locator(item,total,change);}
+                if let Some(item)=v.get_mut(k) {change.shift(item,total);}
             }
         } else {
             let items=v.as_array_mut().context("저장된 주석을 확인하세요.")?;
             for item in items {
-                if let Some(loc)=item.get_mut("loc") {anchor(loc,added,change);}
-                if let Some(n)=item.get_mut("pageIndex") {bump(n,change.page_offset.unwrap_or_default() as u64);}
+                if let Pages::Epub(v)=change && let Some(loc)=item.get_mut("loc") {anchor(loc,added,v);}
+                if let Some(n)=item["pageIndex"].as_u64() {
+                    let next=change.page(n);
+                    item["pageIndex"]=json!(next);
+                    if matches!(change,Pages::Comic(_)) && let Some(text)=item["label"].as_str()
+                        && let Some(suffix)=text.strip_prefix(&format!("{}p",n.saturating_add(1))) && suffix.trim_start().starts_with('-') {
+                        item["label"]=json!(format!("{}p{suffix}",next+1));
+                    }
+                }
             }
         }
         let next=v.to_string();
@@ -73,7 +129,7 @@ fn notes(db:&Connection,path:&Path,change:Adjustment)->Result<()> {
     Ok(())
 }
 
-pub(super) fn update(db:&Connection,local:bool,path:&Path,change:Adjustment)->Result<()> {
+pub(super) fn update(db:&Connection,local:bool,path:&Path,change:Pages<'_>)->Result<()> {
     if local {notes(db,path,change)?;}
     let Some(file)=progress::state_path(db,path)? else {return Ok(());};
     let row=db.query_row("SELECT page_index,page_count,locator_json,scroll_percent FROM reading_states
@@ -81,15 +137,13 @@ pub(super) fn update(db:&Connection,local:bool,path:&Path,change:Adjustment)->Re
         |r|Ok((r.get::<_,u64>(0)?,r.get::<_,u64>(1)?,r.get::<_,String>(2)?,r.get::<_,f64>(3)?))).optional()?;
     let Some((index,total,raw,percent))=row else {return Ok(());};
     let mut v:Value=serde_json::from_str(&raw).context("기존 쪽 위치를 해석하지 못했습니다.")?;
-    let delta=change.page_offset.unwrap_or_default() as u64;
     let old=v.clone();
-    locator(&mut v,total,change);
-    if old==v && delta==0 {return Ok(());}
-    let ratio=if total<=1 || delta==0 {percent}
-        else {(percent*(total-1) as f64+100.*delta as f64)/(total-1+delta) as f64};
+    change.shift(&mut v,total);
+    if old==v && change.page(index)==index && change.total(total)==total {return Ok(());}
+    let ratio=change.percent(percent,index,total);
     db.execute("UPDATE reading_states SET page_index=?1,page_count=?2,locator_json=?3,scroll_percent=?4,
         updated_at=?5,revision=revision+1 WHERE file_path=?6",
-        params![index.saturating_add(delta),total.saturating_add(delta),v.to_string(),ratio,now(),file])?;
+        params![change.page(index),change.total(total),v.to_string(),ratio,now(),file])?;
     Ok(())
 }
 

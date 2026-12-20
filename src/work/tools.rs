@@ -1,0 +1,155 @@
+//! File tools share one toolbar and one visible queue. Hiding the entire tab
+//! retains the workspace. Changing tools goes through the leave check.
+use super::*;
+use std::collections::VecDeque;
+mod catalog;
+mod covers;
+mod receive;
+#[cfg(feature="visual-checks")]
+mod probe;
+
+#[derive(Default,Clone,Copy,PartialEq,Eq,Debug)]
+pub(super) enum Tool {
+    #[default]
+    Home,
+    Cover,
+}
+
+pub(super) const ACTIVE:[Tool;1]=[Tool::Cover];
+const SLOT:usize=3;
+
+impl Tool {
+    pub(super) fn title(self)->&'static str {
+        match self {
+            Self::Home=>"파일 도구",
+            Self::Cover=>"표지 추가 및 교체",
+        }
+    }
+
+    pub(super) fn icon(self)->&'static str {
+        match self {Self::Home=>"Wrench",Self::Cover=>"Image"}
+    }
+
+    pub(super) fn accepts_files(self)->bool {self!=Self::Home}
+}
+
+struct Launch {
+    tool:Tool,
+    paths:Vec<PathBuf>,
+    replace:bool,
+    folder:bool,
+}
+
+pub(super) struct Bench {
+    pub(super) current:Tool,
+    leave:Option<Launch>,
+    queue:VecDeque<Launch>,
+    receive:Option<(Batch,Option<PathBuf>)>,
+    width:f32,
+    height:f32,
+    covers:covers::Editor,
+}
+
+impl Bench {
+    pub(super) fn new(cx:&mut Context<Desk>)->Self {
+        Self{current:Tool::Home,leave:None,queue:VecDeque::new(),receive:None,width:0.,height:0.,
+            covers:covers::Editor::new(cx)}
+    }
+
+    pub(super) fn waiting(&self)->bool {self.covers.busy()}
+
+    pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
+        self.covers.remap(map);
+    }
+}
+
+impl Desk {
+    pub(super) fn tools_screen(&self,cx:&Context<Self>)->Div {
+        match self.work.tools.current {
+            Tool::Home=>self.tool_catalog(cx),
+            Tool::Cover=>self.cover_workspace(cx),
+        }
+    }
+
+    pub(crate) fn resize_tool(&mut self,width:f32) {
+        self.work.tools.width=width.clamp(195.,(self.width*0.44).max(195.));
+    }
+
+    pub(crate) fn resize_tool_height(&mut self,height:f32) {
+        self.work.tools.height=height.clamp(178.,(self.height-382.).max(178.));
+    }
+
+    fn tool_width(&self)->f32 {
+        let x=self.work.tools.width;
+        if x==0. {(self.width*0.192).clamp(222.,330.)} else {x.min((self.width*0.44).max(195.))}
+    }
+
+    fn tool_divider(&self,cx:&Context<Self>)->impl IntoElement {
+        let width=self.tool_width();
+        let c=self.c;
+        center().w(px(9.)).flex_none().h_full().id("tool-divider").cursor_col_resize()
+            .hover(move |s|s.bg(rgb(c.tint))).child(div().w(px(2.)).h(px(32.)).rounded_full().bg(rgb(c.edge)))
+            .on_mouse_down(MouseButton::Left,cx.listener(move |s,e:&MouseDownEvent,_,cx|{
+                s.drag=Some(Drag::ToolWidth(f32::from(e.position.x),width));
+                cx.stop_propagation();
+            }))
+    }
+
+    pub(super) fn tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu!=Menu::ToolLeave {self.work.tools.leave=None;}
+        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;}
+        if !self.work_busy() && !self.pending && !self.saving_catalog && !self.find.index.busy()
+            && self.menu==Menu::None && let Some(launch)=self.work.tools.queue.pop_front() {
+            self.launch_tool(launch,w,cx);
+        }
+        self.cover_tool_tick(w,cx);
+    }
+
+    pub(crate) fn tool_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.work.tab!=Tab::Tools {return false;}
+        let key=event.keystroke.key.as_str();
+        if matches!(self.menu,Menu::ToolLeave|Menu::ToolReceive) {
+            if !event.is_held {
+                match key {
+                    "escape"=>self.dismiss_tool_menu(w,cx),
+                    "enter" if self.menu==Menu::ToolReceive=>self.receive_choice(false,w,cx),
+                    _=>{}
+                }
+            }
+            cx.stop_propagation();
+            return true;
+        }
+        match self.work.tools.current {
+            Tool::Cover=>self.cover_tool_key(event,w,cx),
+            Tool::Home=>self.menu==Menu::None && !(key=="k" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)),
+        }
+    }
+
+    fn dismiss_tool_menu(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.menu=Menu::None;
+        self.focus.focus(w,cx);
+        cx.notify();
+    }
+
+    pub(crate) fn tool_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let n=self.work.queues[SLOT].files.len();
+        let cancel=button(outline(c).child(label("취소",13.,590.,c.muted)),"tool-cancel",c,cx,Self::dismiss_tool_menu);
+        let mut body=col().w_full().gap(px(12.)).p(px(10.));
+        if menu==Menu::ToolLeave {
+            body=body.child(label("현재 작업 목록과 저장하지 않은 변경을 닫을까요?",14.,620.,c.ink))
+                .child(line("다른 탭으로 이동하면 작업을 유지할 수 있습니다.",12.,520.,c.muted));
+            return body.child(row().gap(px(8.)).mt(px(8.)).child(grow()).child(cancel)
+                .child(button(chip("Check","닫기",c),"tool-leave",c,cx,Self::confirm_leave)));
+        }
+        if menu==Menu::ToolReceive {
+            let next=self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len());
+            return body.child(label(format!("파일 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
+                .child(line(format!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
+                .child(row().w_full().gap(px(8.)).mt(px(10.)).child(grow()).child(cancel)
+                    .child(button(outline(c).child(label("전체 비우고 추가",12.5,600.,c.ink)),"tool-replace",c,cx,|s,w,cx|s.receive_choice(true,w,cx)))
+                    .child(button(chip("Plus","추가",c),"tool-append",c,cx,|s,w,cx|s.receive_choice(false,w,cx))));
+        }
+        self.cover_tool_dialog(menu,cx)
+    }
+}

@@ -71,43 +71,7 @@ impl Desk {
             }
             return body;
         }
-        let grid=&state.gallery;
-        let cell=((self.height-286.)/3.).clamp(94.,154.);
-        let mut title=row().gap(px(6.)).child(label(format!("내부 이미지 {}개",number(grid.total)),13.,650.,c.ink)).child(grow());
-        for i in 0..2usize {
-            if i==1 {title=title.child(label(format!("{} / {}",grid.page+1,grid.pages()),12.5,590.,c.muted));}
-            let button_node=square(if i==0 {"ChevronLeft"} else {"ChevronRight"},c);
-            if i==0 && grid.page>0 || i==1 && grid.page+1<grid.pages() {
-                let page=if i==0 {grid.page-1} else {grid.page+1};
-                title=title.child(button(button_node,("meta-art-page",i),c,cx,move|s,w,cx|s.picture_page(page,w,cx)));
-            } else {title=title.child(button_node.opacity(0.38));}
-        }
-        body=body.child(title);
-        if state.fetching || grid.items.is_empty() {
-            return body.child(center().h(px(180.)).child(label(if state.fetching {"이미지를 확인하고 있습니다…"} else {"선택할 수 있는 이미지가 없습니다."},13.,570.,c.muted)));
-        }
-        for (r,items) in grid.items.chunks(4).enumerate() {
-            let mut cells=row().w_full().gap(px(8.)).h(px(cell)).flex_none();
-            for (col,e) in items.iter().enumerate() {
-                let i=r*4+col;
-                let active=i==state.cursor;
-                let node=div().flex().flex_col().items_center().gap(px(4.)).rounded(px(8.)).h(px(cell)).min_w_0().flex_1()
-                    .border_1().border_color(rgb(if active {c.accent} else {c.line})).p(px(7.)).bg(rgb(if active {c.tint} else {c.card}));
-                if let Some((preview,x,y))=&e.preview {
-                    let node=node.child(img(preview.clone()).h(px(cell-56.)).w_full().object_fit(ObjectFit::Contain))
-                        .child(line(e.name.clone(),12.,600.,c.ink).w_full().text_center())
-                        .child(line(format!("{}{x} × {y}",if e.current {"현재 표지   ·   "} else {""}),11.,560.,if e.current {c.accent} else {c.muted}));
-                    cells=cells.child(button(node,("meta-picture",i),c,cx,move |s,w,cx|s.choose_picture(i,w,cx)));
-                } else {
-                    cells=cells.child(node.justify_center().child(icon("FileImage",22.,c.muted))
-                        .child(line("이미지를 읽지 못했습니다.",11.,560.,c.muted)));
-                }
-            }
-            for _ in items.len()..4 {cells=cells.child(div().flex_1());}
-            body=body.child(cells);
-        }
-        body.child(row().gap(px(7.)).child(line("방향키로 이동하고 Enter로 선택하세요.",12.,530.,c.muted)).child(grow())
-            .child(button(chip("Check","표지 선택",c),"meta-art-accept",c,cx,|s,w,cx|s.choose_picture(s.work.metadata.covers.cursor,w,cx))))
+        self.image_grid(&state.gallery,state.cursor,state.fetching,Self::picture_page,Self::choose_picture,cx)
     }
 
     pub(in crate::work::metadata) fn artwork_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {

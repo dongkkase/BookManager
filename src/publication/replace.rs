@@ -67,6 +67,10 @@ impl Replacement {
         })
     }
 
+    pub(crate) fn backup_path(&self)->Option<PathBuf> {
+        self.rollback.as_ref().filter(|_|self.keep).map(|v|v.path().to_path_buf())
+    }
+
     pub fn install(&mut self) -> Result<Identity> {
         let temp = self.pending.take().context("이미 처리된 파일입니다.")?;
         check(&self.path, &self.before)?;

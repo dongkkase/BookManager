@@ -20,7 +20,7 @@ impl Desk {
             let active=self.work.tab==tab;
             let ink=if active {c.accent} else {c.muted};
             let title=if compact {match tab {
-                Tab::Organizer=>"평탄화",Tab::Renamer=>"내부 이름",Tab::Metadata=>"정보",_=>tab.name(),
+                Tab::Organizer=>"평탄화",Tab::Renamer=>"내부 이름",Tab::Metadata=>"정보",Tab::Tools=>"도구",_=>tab.name(),
             }} else {tab.name()};
             let item=row().relative().gap(px(5.)).px(px(5.)).flex_none().h_full()
                 .child(icon(tab.icon(),15.,ink)).child(label(title,12.5,if active {680.} else {560.},ink))
@@ -39,6 +39,8 @@ impl Desk {
         let all=q.checked==q.files.len() && !q.files.is_empty();
         let mut bar=row().h(px(53.)).w_full().flex_none().px(px(16.)).bg(rgb(c.panel)).gap(px(7.))
             .border_b_1().border_color(rgb(c.line))
+            .when(slot==3,|n|n.child(button(square("ArrowLeft",c),"tool-list",c,cx,Self::tool_back))
+                .child(label(self.work.tools.current.title(),13.,680.,c.ink)).child(rule(c.line,23.)))
             .child(button(chip("FolderPlus","폴더 추가",c),"work-add-dir",c,cx,|s,w,cx|s.choose_work_files(true,w,cx)))
             .child(button(outline(c).child(icon("FilePlus2",15.,c.muted)).child(label("파일 추가",12.,620.,c.ink)),
                 "work-add-file",c,cx,|s,w,cx|s.choose_work_files(false,w,cx)))
@@ -141,6 +143,7 @@ impl Desk {
     pub fn work_screen(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let tab=self.work.tab;
+        if tab==Tab::Tools {return self.tools_screen(cx);}
         if tab==Tab::Renamer {return self.rename_screen(cx);}
         let slot=tab.slot().expect("active queue");
         let q=&self.work.queues[slot];

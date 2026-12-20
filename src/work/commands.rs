@@ -4,6 +4,7 @@ use unicode_normalization::UnicodeNormalization;
 #[derive(Clone,Copy)]
 enum Action {
     Tab(Tab),
+    Tool(tools::Tool),
     Go(Route),
     File,
     Directory,
@@ -56,6 +57,7 @@ impl Desk {
         for tab in ORDER.into_iter().filter(|t|t.available()) {
             add("작업 화면",tab.icon(),tab.name(),Action::Tab(tab));
         }
+        for tool in tools::ACTIVE {add("파일 도구",tool.icon(),tool.title(),Action::Tool(tool));}
         for (icon,route) in [("LayoutDashboard",Route::Dashboard),("Folders",Route::Libraries),
             ("LibraryBig",Route::All),("Star",Route::Favorites),("Layers",Route::Collections),
             ("History",Route::Recent),("Clock3",Route::Added),("RefreshCw",Route::Updated),
@@ -97,11 +99,12 @@ impl Desk {
         let Some(command)=self.command_list(cx).get(index).cloned() else {return;};
         self.menu=Menu::None;
         self.focus.focus(w,cx);
-        if !matches!(command.action,Action::Tab(_)|Action::Web(_)|Action::Popup(Menu::Help|Menu::About|Menu::Palette|Menu::Settings)) {
+        if !matches!(command.action,Action::Tab(_)|Action::Tool(_)|Action::Web(_)|Action::Popup(Menu::Help|Menu::About|Menu::Palette|Menu::Settings)) {
             self.return_folder(w,cx);
         }
         match command.action {
             Action::Tab(t)=>self.select_tab(t,w,cx),
+            Action::Tool(t)=>self.open_tool(t,vec![],w,cx),
             Action::Go(to)=>self.go(to,w,cx),
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>cx.open_url(url),

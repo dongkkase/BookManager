@@ -6,6 +6,7 @@ use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic:
 mod intake;
 mod organizer;
 mod metadata;
+mod tools;
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
@@ -69,7 +70,7 @@ impl Tab {
         }
     }
 
-    pub fn slot(self)->Option<usize> {TARGETS.iter().position(|&t|t==self)}
+    pub fn slot(self)->Option<usize> {if self==Self::Tools {Some(3)} else {TARGETS.iter().position(|&t|t==self)}}
 }
 
 use intake::{Batch,Source,filename,key};
@@ -168,7 +169,8 @@ struct Incoming {
 
 pub struct Work {
     pub tab:Tab,
-    queues:[Queue;3],
+    queues:[Queue;4],
+    tools:tools::Bench,
     job:Option<jobs::Job>,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
@@ -191,7 +193,7 @@ impl Work {
                 cx.notify();
             }
         }).detach();
-        Self {tab:Tab::Folder,queues:Default::default(),job:None,incoming:None,command,
+        Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx)}
     }
@@ -201,6 +203,7 @@ impl Work {
             let old=q.files.len();
             q.files.retain(|v|!gone.includes(&v.path));
             if q.files.len()!=old {
+                q.revision+=1;
                 q.active=q.files.len().checked_sub(1).map(|last|q.active.unwrap_or(0).min(last));
                 q.checked=q.files.iter().filter(|v|v.checked).count();
                 q.detail=UniformListScrollHandle::new();
@@ -212,7 +215,9 @@ impl Work {
     pub fn remap(&mut self,map:&crate::files::engine::Remap,versions:&HashMap<PathBuf,crate::import::Identity>) {
         self.organizer.layout.invalid=true;
         self.metadata.changed();
+        self.tools.remap(map);
         for queue in &mut self.queues {
+            queue.revision+=1;
             for file in &mut queue.files {
                 if let Some(next)=map.find(&file.path) {
                     if let Some(v)=versions.get(&crate::snapshot::key(&next))
@@ -233,7 +238,7 @@ impl Work {
 
 impl Desk {
     pub(crate) fn preview_waiting(&self)->bool {
-        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting()
+        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
     }
 
     pub fn restore_tab(&mut self) {
@@ -302,7 +307,11 @@ impl Desk {
 
     pub fn receive_work(&mut self,tab:Tab,paths:Vec<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {return;}
-        let paths=intake::unique(paths,tab==Tab::Tools);
+        if tab==Tab::Tools {
+            self.active_tool_files(paths,replace,w,cx);
+            return;
+        }
+        let paths=intake::unique(paths,false);
         if paths.is_empty() {self.message("먼저 도서나 폴더를 선택하세요.",cx);return;}
         if tab==Tab::Metadata {
             let check=paths.clone();
@@ -340,13 +349,14 @@ impl Desk {
 
     fn choose_work_files(&mut self,folders:bool,w:&mut Window,cx:&mut Context<Self>) {
         let tab=self.work.tab;
+        let tool=self.work.tools.current;
         let chosen=cx.prompt_for_paths(PathPromptOptions {
             files:!folders,directories:folders,multiple:true,prompt:Some("작업 목록에 추가".into()),
         });
         cx.spawn_in(w,async move |view,cx| {
             let result=chosen.await;
             let _=view.update_in(cx,|s,w,cx|match result {
-                Ok(Ok(Some(paths))) if !paths.is_empty() && s.work.tab==tab=>s.receive_work(tab,paths,false,w,cx),
+                Ok(Ok(Some(paths))) if !paths.is_empty() && s.work.tab==tab && (tab!=Tab::Tools || tool==s.work.tools.current)=>s.receive_work(tab,paths,false,w,cx),
                 Ok(Err(_))=>s.message("선택한 경로를 열 수 없습니다.",cx),
                 _=>{}
             });

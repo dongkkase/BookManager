@@ -73,14 +73,20 @@ pub(super) fn related(db:&Connection,path:&Path,hash:&str,p:&Job)->Result<Vec<Re
     Ok(items)
 }
 
-pub(super) fn save(tx:&Transaction,draft:&Draft,hash:&str,fields:&Fields,row:&mut Value,related:&[Related],cover:Option<&Path>)->Result<()> {
+pub(super) fn save(tx:&Transaction,draft:&Draft,hash:&str,fields:Option<&Fields>,row:&mut Value,related:&[Related],cover:Option<&Path>)->Result<()> {
     let old=draft.state.text.as_ref();
     let mut metadata=old.map(|v|v.metadata.clone()).unwrap_or_else(||json!({}));
-    for k in Media::Text.keys() {metadata[Media::Text.legacy(k)]=json!(get(fields,k));}
+    if let Some(fields)=fields {
+        for k in Media::Text.keys() {metadata[Media::Text.legacy(k)]=json!(get(fields,k));}
+    }
     let cover=cover.and_then(Path::to_str).unwrap_or_default();
     row["cover_override_path"]=json!(cover);
     row["thumb_path"]=json!(cover);
-    let mut stored=old.map(|v|v.record.clone()).unwrap_or_else(||json!({}));
+    let mut stored=old.map(|v|v.record.clone()).unwrap_or_else(||{
+        if fields.is_none() && draft.state.row.is_object() && draft.state.linked.as_deref().is_none_or(|id|id==hash)
+            && draft.state.row["size"]==row["size"] && draft.state.row["mtime"].as_f64().zip(row["mtime"].as_f64())
+                .is_some_and(|(a,b)|(a-b).abs()<0.001) {draft.state.row.clone()} else {json!({})}
+    });
     stored.as_object_mut().unwrap().extend(row.as_object().unwrap().clone());
     tx.execute("INSERT INTO text_metadata(content_hash,metadata_json,record_json,cover_path,updated_at)
         VALUES(?1,?2,?3,?4,?5) ON CONFLICT(content_hash) DO UPDATE SET metadata_json=excluded.metadata_json,

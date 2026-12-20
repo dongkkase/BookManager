@@ -569,6 +569,8 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
+            Drag::ToolHeight(start,height)=>self.resize_tool_height(height+y-start),
+            Drag::ToolWidth(start,width)=>self.resize_tool(width+x-start),
             Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
             Drag::ColumnWidth(slot, start, width) => {
                 if let Some(column) = self.table.saved.columns.get_mut(slot) {

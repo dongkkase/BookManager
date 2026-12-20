@@ -19,6 +19,14 @@ fn stage(folder:&Path,prefix:&str,ext:&str,bytes:&[u8])->Result<tempfile::TempPa
 }
 
 impl Cover {
+    pub(super) fn local(link:&Shared,pic:&artwork::Candidate)->Result<Self> {
+        let ext=artwork::extension(pic.format());
+        let prefix=format!("local-cover-override-{}",uuid::Uuid::new_v4());
+        let file=stage(&link.0.source.join("thumbnails"),&prefix,&format!(".{ext}"),&pic.bytes()?)?;
+        let path=key(&file)?;
+        Ok(Self{path:Some(PathBuf::from(&path)),thumbnail:Some(path),file:Some(file)})
+    }
+
     pub(super) fn prepare(link:&Shared,draft:&Draft,book:&Path)->Result<Self> {
         let mut cover=Self{file:None,path:draft.cover.clone(),thumbnail:None};
         let data=&link.0.source;
@@ -44,7 +52,7 @@ impl Cover {
                 cover.file=Some(file);
             }
             Change::Set(image)=>{
-                ensure!(matches!(draft.media,Media::Book|Media::Audio),"이 형식은 표지 도구에서 변경하세요.");
+                ensure!(matches!(draft.media,Media::Book|Media::Audio|Media::Comic),"이 형식은 표지 도구에서 변경하세요.");
                 cover.path=None;
                 cover.picture(&data.join("thumbnails"),&image.bytes()?)?;
             }

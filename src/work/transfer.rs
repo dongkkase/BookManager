@@ -85,17 +85,31 @@ impl Desk {
         self.receive_work(TARGETS[slot],paths,false,w,cx);
     }
 
-    pub fn work_destinations(&self,mut body:Div,cx:&Context<Self>)->Div {
-        if !self.lib.local || self.browser.selection.indices.is_empty() {return body;}
+    pub(in crate::work) fn work_target_paths(&self,target:Entry)->Vec<PathBuf> {
+        if !self.lib.local {return Vec::new();}
+        if self.browser.route!=Route::Dashboard && self.browser.selection.indices.iter().any(|&i|{
+            self.browser.entries.get(i).is_some_and(|&v|v==target || matches!(target,Entry::Book(id) if v.book(&self.lib)==Some(id)))
+        }) {return self.selected_work_paths(None);}
+        match target {
+            Entry::Folder(id)=>self.lib.folders.get(id).map(|f|f.path.clone()).into_iter().collect(),
+            Entry::Book(id)=>self.lib.path(id).into_iter().collect(),
+            _=>Vec::new(),
+        }
+    }
+
+    pub fn work_destinations(&self,mut body:Div,target:Entry,cx:&Context<Self>)->Div {
         let c=self.c;
-        body=body.child(hairline(c.line).my(px(4.)));
         for (i,tab) in TARGETS.into_iter().enumerate() {
             body=body.child(button(row().h(px(34.)).rounded(px(7.)).px(px(9.)).gap(px(8.)).w_full()
                 .child(icon(tab.icon(),15.,c.muted)).child(label(tab.name(),12.5,580.,c.ink))
                 .child(grow()).child(label(format!("F{}",i+1),11.,560.,c.muted)),("task-send",i),c,cx,
-                move |s,w,cx|s.send_work_key(i,w,cx)));
+                move |s,w,cx|{
+                    let paths=s.work_target_paths(target);
+                    s.menu=Menu::None;
+                    s.receive_work(tab,paths,false,w,cx);
+                }));
         }
-        body
+        self.folder_tools(body.child(hairline(c.line).my(px(4.))),target,cx)
     }
 
     pub fn begin_lift(&mut self,i:usize,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -228,6 +242,7 @@ impl Desk {
         let mut overlay=div().absolute().size_full().left_0().top_0();
         if tr.external {
             let tab=self.work.tab;
+            if tab==Tab::Tools && !self.work.tools.current.accepts_files() {return None;}
             tab.slot()?;
             let y=f32::from(tr.point.y);
             let height=self.work_height();

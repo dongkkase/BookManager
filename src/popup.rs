@@ -96,6 +96,14 @@ impl Desk {
             Menu::OrgConfirm=>("압축 평탄화 실행",538.,true,392.),
             Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
+            Menu::ToolLeave=>("파일 도구 닫기",480.,true,235.),
+            Menu::ToolReceive=>("작업 목록에 추가",514.,true,268.),
+            Menu::ArtGroup(_)=>("그룹 제외",468.,true,230.),
+            Menu::ArtImage(_)=>("표지 미리보기",570f32.min(self.width-34.),true,790.),
+            Menu::ArtGallery=>("내부 이미지 선택",912f32.min(self.width-32.),true,718.),
+            Menu::ArtSources=>("표지 검색원",456.,true,568.),
+            Menu::ArtSave=>("표지 저장",558.,true,378.),
+            Menu::ArtDone=>("표지 저장 결과",616.,true,529.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Settings => ("화면 설정", 319., false, 467.),
@@ -131,6 +139,7 @@ impl Desk {
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
             Menu::Context(_) => ("도서 작업", 267., false, 569.),
+            Menu::SendTo(_)=>("선택 항목 보내기",280.,false,448.),
             Menu::Folders => ("폴더 탐색", 302., false, 536.),
             Menu::Rename => self.rename_size(),
             Menu::MoveFiles => (self.move_title(),820f32.min(self.width-48.),true,698.),
@@ -231,6 +240,7 @@ impl Desk {
             Menu::OrgPath|Menu::OrgRules|Menu::OrgConfirm|Menu::OrgDone=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
+            Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone=>return self.tool_dialog(menu,cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {
                 for (i, (name, _, _)) in ACCENTS.iter().enumerate() {
@@ -442,10 +452,8 @@ impl Desk {
                         c,
                     ));
             }
+            Menu::SendTo(target)=>return self.work_destinations(body,target,cx),
             Menu::Folders => {
-                if matches!(b.selection.active.and_then(|i|b.entries.get(i)),Some(Entry::Folder(_))) {
-                    body=self.work_destinations(body,cx);
-                }
                 body = body.child(item(100_001, "FolderOpen", "경로 이동    ⌘ L", false, c, cx, Self::edit_path));
                 let folder = if let Some(Entry::Folder(i)) = b.selection.active.map(|ix| b.entries[ix]) {
                     Some(i)
@@ -456,6 +464,7 @@ impl Desk {
                 };
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
+                    if lib.local {body=body.child(item(100_003,"FolderInput","선택 항목 보내기  ›",false,c,cx,move |s,w,cx|s.pop(Menu::SendTo(Entry::Folder(id)),w,cx)));}
                     if lib.shared.is_some() {
                         if lib.roots.contains(&id) {
                             body=body.child(item(101_007,"LibraryBig","라이브러리 관리 및 갱신",false,c,cx,
@@ -963,7 +972,9 @@ impl Desk {
                             move |s,w,cx|s.pop(Menu::Context(id),w,cx))))
                         .child(self.about_book(id,true,cx).px(px(10.)));
                 } else {
-                    body=self.work_destinations(body,cx);
+                    if self.lib.local && self.lib.path(id).is_some() {
+                        body=body.child(item(100_003,"FolderInput","선택 항목 보내기  ›",false,c,cx,move |s,w,cx|s.pop(Menu::SendTo(Entry::Book(id)),w,cx)));
+                    }
                     body = body.child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)
                     }));

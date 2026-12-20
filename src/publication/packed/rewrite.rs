@@ -82,8 +82,12 @@ pub(crate) fn reorder(source:&Path,path:&Path,plan:&[Slot],compression:&str,canc
         ensure!(!cancel(),"작업을 중단했습니다.");
         let name=&step.name;
         let i=step.index;
-        let item=entries.get(i).context("선택한 항목의 위치가 변경됐습니다.")?;
         ensure!(ids.insert(i) && seen.insert(check_name(name)?),"내부 파일 이름이 중복됩니다.");
+        let Some(item)=entries.get(i) else {
+            let data=replacement(i,&mut zip)?.context("추가할 파일의 내용이 없습니다.")?;
+            headers.push(write_data(&mut output,name,&data,None)?);
+            continue;
+        };
         {
             let entry=zip.by_index_raw(i)?;
             ensure!(!entry.is_symlink() && entry.is_dir()==name.ends_with(['/','\\']),"압축 내부 링크와 폴더를 확인하세요.");

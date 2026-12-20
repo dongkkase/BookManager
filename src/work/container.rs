@@ -13,6 +13,8 @@ use zip::ZipArchive;
 
 mod pack;
 mod render;
+mod rewrite;
+pub use rewrite::write as rewrite;
 pub use render::Recipe;
 pub use pack::{Item,pack};
 pub(crate) use crate::publication::packed::rewrite::Slot;

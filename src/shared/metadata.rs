@@ -9,6 +9,7 @@ use crate::{
 use serde_json::json;
 mod text;
 mod cover;
+pub(crate) mod artwork;
 use crate::publication::artwork::Change;
 mod record;
 
@@ -102,6 +103,8 @@ impl Draft {
             && self.state.row["has_metadata"].as_i64()!=Some(1) && self.state.row["metadata_override"].as_i64()!=Some(1)
     }
 
+    pub fn text_hash(&self)->Option<&str> {self.hash.as_deref()}
+
     pub fn path_changed(&mut self) {self.loaded=false;}
 
     fn verify(&self,db:&Connection,path:&Path)->Result<()> {
@@ -148,10 +151,10 @@ impl Draft {
             let mut row=record::build(self.media,&data,&next,path,rating_changed)?;
             cover.update(&mut row);
             if let Some(hash)=&self.hash {
-                text::save(tx,self,hash,&data,&mut row,&related,cover.path.as_deref())?;
+                text::save(tx,self,hash,Some(&data),&mut row,&related,cover.path.as_deref())?;
             }
             record::store(tx,&row,previous)?;
-            if let Some(mapping)=adjustment {positions::update(tx,local,path,mapping)?;}
+            if let Some(mapping)=adjustment {positions::update(tx,local,path,positions::Pages::Epub(mapping))?;}
             check(path,&next)?;
             let state=State::read(tx,path,self.hash.as_deref())?;
             Ok((next,state))

@@ -67,6 +67,15 @@ enum Menu {
     Commands,
     MetadataScope,
     ClearWork,
+    ToolLeave,
+    ToolReceive,
+    SendTo(Entry),
+    ArtGroup(usize),
+    ArtImage(bool),
+    ArtGallery,
+    ArtSources,
+    ArtSave,
+    ArtDone,
     ArchivePattern,
     ArchiveSettings,
     ArchiveSource,
@@ -147,6 +156,8 @@ enum Drag {
     TreeThumb(f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
+    ToolWidth(f32,f32),
+    ToolHeight(f32,f32),
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
     Shortcut(usize, f32, usize),
@@ -757,7 +768,7 @@ impl Desk {
         self.tree_cursor = None;
         let notice=self.menu;
         self.visit(to, false, w, cx);
-        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone) {self.menu=notice;}
+        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {
@@ -805,6 +816,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.tool_key(event,w,cx) {return;}
         if self.metadata_key(event,w,cx) {return;}
         if self.organizer_key(key,cmd,mods.shift,w,cx) {return;}
         if self.archive_key(key,cmd,w,cx) {return;}

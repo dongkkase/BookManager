@@ -8,12 +8,18 @@ use sha2::{Sha256,Digest};
 use std::{fs,io::{Read,Write,Cursor},path::Path,sync::Arc};
 
 pub const LIMIT:u64=32<<20;
-pub(super) mod epub;
+pub(crate) mod epub;
+pub(crate) mod comic;
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Adjustment {
     pub page_offset:Option<usize>,
     pub previous_section:Option<usize>,
+}
+
+pub fn audio(path:&Path,dest:&Path,candidate:&Candidate)->Result<()> {
+    let empty=super::info::Fields::new();
+    super::sound::write(path,dest,&empty,&empty,Some(candidate))
 }
 
 pub fn embedded_audio(path:&Path)->Result<Vec<u8>> {super::sound::original(path)}
@@ -102,6 +108,7 @@ impl Candidate {
     }
 
     pub fn format(&self)->ImageFormat {self.0.format}
+    pub fn matches(&self,other:&Self)->bool {self.0.digest==other.0.digest}
     pub fn size(&self)->u64 {self.0.size}
     pub fn dimensions(&self)->(u32,u32) {self.0.dims}
 

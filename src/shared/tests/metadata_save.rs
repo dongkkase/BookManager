@@ -79,6 +79,7 @@ fn verify(snapshot:Option<&Path>)->Result<()> {
     draft.save(link,&first,&stamp,&mut fields,(false,profile),&p)?;
     assert!(load(link,&second)?.0.cover.is_none());
     assert!(load(link,&first)?.0.cover.is_none());
+    verify_artwork(link,&folder,profile,&first,&image)?;
     let (number,date,hash):(String,String,String)=db.query_row("SELECT json_extract(m.metadata_json,'$.Number'),f.publish_date,p.content_hash
         FROM text_metadata_paths p JOIN text_metadata m USING(content_hash) JOIN files f ON f.path=p.path WHERE p.path=?1",
         [key(&first)?],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
@@ -164,5 +165,85 @@ fn verify(snapshot:Option<&Path>)->Result<()> {
     assert!(text.cover.is_none() && text.dirty(&data));
     assert_eq!((count("thumbnails"),count("text-thumbnails")),previous);
     assert_eq!(db.query_row("PRAGMA quick_check",[],|r|r.get::<_,String>(0))?,"ok");
+    Ok(())
+}
+
+fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::publication::artwork::Candidate)->Result<()> {
+    use crate::shared::metadata::artwork::{Options,Request};
+    use crate::work::container::{Item,Kind,pack};
+    let request=|path:&Path,append:bool|->Result<Request>{
+        let stamp=identity(path)?.unwrap();
+        let draft=Draft::load(Some(&link.read()?),path,&stamp,Fields::new(),Fields::new(),&Job::default())?;
+        Ok(Request{path:path.to_owned(),stamp,image:pic.clone(),draft:Box::new(draft),
+            options:Options{backup:true,prepend:append,renumber:true}})
+    };
+    let save=|path:&Path,append|request(path,append)?.save(link,profile,&Job::default());
+    let db=link.read()?;
+    let text=||->Result<Value>{
+        let raw:String=db.query_row("SELECT metadata_json FROM text_metadata JOIN text_metadata_paths USING(content_hash)
+            WHERE path=?1",[key(txt)?],|r|r.get(0))?;
+        Ok(serde_json::from_str(&raw)?)
+    };
+    let before=text()?;
+    let stamp=identity(txt)?;
+    let out=save(txt,false)?;
+    assert!(out.backup.is_none() && out.linked.unwrap().is_file());
+    assert_eq!(text()?,before);
+    assert_eq!(stamp,identity(txt)?);
+    let (mut clear,stamp,mut data)=load(link,txt)?;
+    clear.change=crate::publication::artwork::Change::Remove;
+    clear.save(link,txt,&stamp,&mut data,(false,profile),&Job::default())?;
+
+    let pdf=folder.join("만화.pdf");
+    fs::copy("examples/books/01 Coast.pdf",&pdf)?;
+    let stamp=identity(&pdf)?.unwrap();
+    link.write(|tx|{
+        tx.execute("INSERT INTO files(path,title,writer,size,mtime,ext,has_metadata,rating,rating_override)
+            VALUES(?1,'표지 원본','그림',?2,?3,'.pdf',1,8,9)",params![key(&pdf)?,stamp.size,stamp.modified_time()])?;
+        Ok(())
+    })?;
+    let result=save(&pdf,false)?;
+    let asset=result.linked.unwrap();
+    assert!(asset.starts_with(link.0.source.join("thumbnails")) && result.backup.is_none());
+    assert_eq!(fs::read(&asset)?,pic.bytes()?);
+    assert_eq!(identity(&pdf)?.unwrap(),stamp);
+    let pdf_fields=db.query_row("SELECT title,writer,cast(rating as integer),cast(rating_override as integer),cover_override_path FROM files WHERE path=?1",
+        [key(&pdf)?],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i32>(2)?,r.get::<_,i32>(3)?,r.get::<_,String>(4)?)))?;
+    assert_eq!(pdf_fields,("표지 원본".into(),"그림".into(),8,9,key(&asset)?));
+
+    let temp=tempfile::tempdir()?;
+    let dir=temp.path().canonicalize()?;
+    let item=dir.join("image.png");
+    fs::write(&item,pic.bytes()?)?;
+    let items=(0..3).map(|i|Item{name:format!("p{i}.png"),file:Some(item.clone())}).collect::<Vec<_>>();
+    let rar=dir.join("comic.cbr");
+    let book=dir.join("comic.cbz");
+    pack(Kind::Rar,&rar,&items,&[],false,&Job::default())?;
+    pack(Kind::Zip,&book,&items,b"keep",false,&Job::default())?;
+    let before=identity(&rar)?;
+    let original=fs::read(&book)?;
+    let converted=save(&rar,true)?;
+    assert_ne!(converted.path,book);
+    assert!(converted.backup.is_none() && converted.path.exists());
+    assert_eq!(Kind::detect(&converted.path)?,Kind::Zip);
+    assert_eq!(identity(&rar)?,before);
+    assert_eq!(fs::read(&book)?,original);
+    let state=json!({"pageIndex":1,"pageCount":3,"nativeScrollFraction":0.37});
+    Progress::begin(link,&book)?.unwrap().0.save("comic",&state,0.)?;
+    link.write(|tx|{
+        tx.execute_batch("CREATE TRIGGER reject_progress BEFORE UPDATE ON reading_states
+           BEGIN SELECT RAISE(ABORT, 'fail'); END;")?;
+        Ok(())
+    })?;
+    assert!(save(&book,true).is_err());
+    assert_eq!(fs::read(&book)?,original);
+    assert_eq!(Progress::begin(link,&book)?.unwrap().1["pageIndex"],1);
+    link.write(|tx|{tx.execute_batch("DROP TRIGGER reject_progress")?;Ok(())})?;
+    let saved=save(&book,true)?;
+    assert_eq!(fs::read(saved.backup.unwrap())?,original);
+    let position=Progress::begin(link,&book)?.unwrap().1;
+    assert_eq!(position["pageIndex"],2);
+    assert_eq!(position["pageCount"],4);
+    assert_eq!(position["locator"]["comicScrollPosition"],json!({"pageIndex":2,"offsetRatio":0.37}));
     Ok(())
 }
