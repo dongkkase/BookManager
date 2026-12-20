@@ -154,6 +154,15 @@ fn encode_data(output:&mut File,name:&str,data:&[u8],old:Option<&[u8]>,level:Opt
 }
 
 pub fn replace(source: &Path, destination: &Path, updates: BTreeMap<String, Vec<u8>>) -> Result<()> {
+    replace_entries(source,destination,updates,None)
+}
+
+pub(super) fn replace_comic(source:&Path,destination:&Path,old:Option<&str>,data:Vec<u8>)->Result<()> {
+    let previous=old.filter(|name|*name!="ComicInfo.xml");
+    replace_entries(source,destination,[("ComicInfo.xml".into(),data)].into(),previous)
+}
+
+fn replace_entries(source:&Path,destination:&Path,updates:BTreeMap<String,Vec<u8>>,previous:Option<&str>)->Result<()> {
     ensure!(source != destination && !updates.is_empty(), "수정할 항목을 확인해 주세요.");
     let mut input = File::open(source)?;
     let mut zip = ZipArchive::new(File::open(source)?)?;
@@ -163,6 +172,10 @@ pub fn replace(source: &Path, destination: &Path, updates: BTreeMap<String, Vec<
     order.sort_unstable_by_key(|&i|entries[i].local);
     for index in order {
         let item = &mut entries[index];
+        if previous==Some(item.name.as_str()) {
+            ensure!(!zip.by_index_raw(index)?.is_symlink(),"압축 링크를 바꿀 수 없습니다.");
+            continue;
+        }
         if let Some(data) = updates.get(&item.name) {
             ensure!(!zip.by_index_raw(index)?.is_symlink(), "압축 파일의 링크는 변경하지 않습니다.");
             item.header = write_data(&mut output, &item.name, data, Some(&item.header))?;
@@ -173,7 +186,7 @@ pub fn replace(source: &Path, destination: &Path, updates: BTreeMap<String, Vec<
             ensure!(io::copy(&mut (&mut input).take(length), &mut output)? == length, "ZIP 원본이 잘렸습니다.");
         }
     }
-    let mut headers: Vec<_> = entries.into_iter().map(|e|e.header).collect();
+    let mut headers: Vec<_> = entries.into_iter().filter(|item|previous!=Some(item.name.as_str())).map(|e|e.header).collect();
     for (name, data) in &updates {
         if zip.index_for_name(name).is_none() {
             headers.push(write_data(&mut output, name, data, None)?);
@@ -190,6 +203,7 @@ pub fn replace(source: &Path, destination: &Path, updates: BTreeMap<String, Vec<
     drop(output);
     let mut result = ZipArchive::new(File::open(destination)?)?;
     ensure!(result.len() == headers.len() && result.comment() == zip.comment(), "압축 파일 구조 검증에 실패했습니다.");
+    if let Some(name)=previous {ensure!(result.index_for_name(name).is_none(),"이전 메타데이터가 남아 있습니다.");}
     let (_, after) = directory(&mut File::open(destination)?, &mut result)?;
     ensure!(tail == after, "ZIP 주석과 후행 데이터가 다릅니다.");
     for (name, expected) in updates {

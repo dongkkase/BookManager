@@ -22,6 +22,7 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 sha1_smol = "1"
+sha2 = "0.11"
 regex = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

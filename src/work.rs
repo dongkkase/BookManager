@@ -5,6 +5,7 @@ use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic:
 
 mod intake;
 mod organizer;
+mod metadata;
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
@@ -103,13 +104,21 @@ impl Queue {
             self.scroll=UniformListScrollHandle::new();
         }
         self.revision+=1;
-        let count=data.items.len();
+        let mut count=data.items.len();
         let mut first=None;
         let mut changed=None;
         let old:HashMap<_,_>=self.files.iter().enumerate().map(|(i,f)|(key(&f.path),i)).collect();
         for mut f in data.items.drain(..) {
             if let Some(&i)=old.get(&key(&f.path)) {
                 f.checked=self.files[i].checked;
+                if let Some(old)=&self.files[i].meta && let Some(next)=&mut f.meta {
+                    if old.dirty(&self.files[i].fields) {
+                        count-=1;
+                        self.omitted.push((f.path,"저장하지 않은 편집 내용이 있어 기존 작업을 유지합니다.".into()));
+                        continue;
+                    }
+                    next.bulk.clone_from(&old.bulk);
+                }
                 self.files[i]=f;
                 changed.get_or_insert(i);
             } else {
@@ -168,6 +177,7 @@ pub struct Work {
     previews:[preview::Preview;2],
     rename:renamer::Editor,
     organizer:organizer::Editor,
+    metadata:metadata::Editor,
 }
 
 impl Work {
@@ -182,7 +192,7 @@ impl Work {
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
-            previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx)}
+            previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx)}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
@@ -200,6 +210,7 @@ impl Work {
 
     pub fn remap(&mut self,map:&crate::files::engine::Remap,versions:&HashMap<PathBuf,crate::import::Identity>) {
         self.organizer.layout.invalid=true;
+        self.metadata.changed();
         for queue in &mut self.queues {
             for file in &mut queue.files {
                 if let Some(next)=map.find(&file.path) {
@@ -208,6 +219,7 @@ impl Work {
                         file.stamp=v.clone();
                     }
                     if !file.org.target.as_os_str().is_empty() {map.update(&mut file.org.target);}
+                    if let Some(draft)=&mut file.meta {draft.path_changed();}
                     file.path=next;
                 }
             }
@@ -220,7 +232,7 @@ impl Work {
 
 impl Desk {
     pub(crate) fn preview_waiting(&self)->bool {
-        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting()
+        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting()
     }
 
     pub fn restore_tab(&mut self) {
@@ -255,8 +267,13 @@ impl Desk {
         let known=if replace || tab==Tab::Metadata {HashSet::new()}
             else {self.work.queues[slot].files.iter().map(|f|key(&f.path)).collect()};
         let threads=self.work.rename.opts.max_threads;
+        let link=self.lib.shared.clone();
         self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
-            move |signal|intake::collect(tab,paths,known,signal,threads),
+            move |signal|{
+                let mut batch=intake::collect(tab,paths,known,signal.clone(),threads)?;
+                if tab==Tab::Metadata {metadata::prepare(&mut batch,link.as_ref(),&signal)?;}
+                Ok(batch)
+            },
             move |s,mut batch,w,cx|{
                 if tab==Tab::Renamer {
                     for item in &mut batch.items {
@@ -269,6 +286,7 @@ impl Desk {
                     s.work.organizer.layout.invalid=true;
                     if replace {s.work.organizer.layout.collapsed.clear();}
                 }
+                if tab==Tab::Metadata && !batch.items.is_empty() {s.work.metadata.changed();}
                 let queue=&mut s.work.queues[slot];
                 let added=queue.receive(batch,replace);
                 let rejected=queue.omitted.len();

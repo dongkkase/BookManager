@@ -63,8 +63,12 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
+                            "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|
                             "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
+                                "organize-key-meta-latest"=>"d",
+                                "organize-key-meta-save"=>if cfg!(target_os="macos") {"cmd-s"} else {"ctrl-s"},
+                                "organize-key-meta-batch"=>if cfg!(target_os="macos") {"cmd-shift-s"} else {"ctrl-shift-s"},
                                 "organize-key-delete"=>"delete","organize-key-backspace"=>"backspace",
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
@@ -232,6 +236,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
     match op {
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
+        #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-meta-")=>s.exercise_metadata(op,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-org-")=>s.exercise_organizer(op,w,cx),
         #[cfg(feature="visual-checks")]

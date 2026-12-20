@@ -1,6 +1,7 @@
 // Adapted from gpui 0.3.0 examples/input.rs, Copyright Zed Industries.
 // Apache-2.0, see assets/GPUI-LICENSE.txt.
-// Modified for the library's single-line Korean search and navigation fields.
+// Modified for Korean search, navigation and multi-line metadata fields.
+mod paragraph;
 use std::ops::Range;
 
 use gpui::{
@@ -40,6 +41,7 @@ pub struct TextInput {
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
+    paragraph:Option<paragraph::Layout>,
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     is_selecting: bool,
@@ -150,7 +152,9 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace(['\r', '\n', '\t'], " "), window, cx);
+            let value=if self.paragraph.is_some() {text.replace("\r\n","\n").replace('\r',"\n")}
+                else {text.replace(['\r', '\n', '\t'], " ")};
+            self.replace_text_in_range(None, &value, window, cx);
         }
     }
 
@@ -190,6 +194,7 @@ impl TextInput {
             return 0;
         }
 
+        if let Some(layout)=&self.paragraph {return layout.hit(position,&self.content);}
         let (Some(bounds), Some(line)) = (self.last_bounds.as_ref(), self.last_layout.as_ref())
         else {
             return 0;
@@ -413,6 +418,9 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        if let Some(layout)=&self.paragraph {
+            return layout.bounds(&self.range_from_utf16(&range_utf16),&self.content);
+        }
         let last_layout = self.last_layout.as_ref()?;
         if last_layout.text != self.content {
             return None;
@@ -448,6 +456,7 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if let Some(layout)=&self.paragraph {return Some(self.offset_to_utf16(layout.hit(point,&self.content)));}
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
 
@@ -671,10 +680,11 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .h(px(20.))
+            .h(self.paragraph.as_ref().map_or(px(20.),|s|s.height))
             .line_height(px(20.))
             .overflow_hidden()
-            .child(TextElement { input: cx.entity() })
+            .when(self.paragraph.is_some(),|d|d.child(paragraph::Area{input:cx.entity()}))
+            .when(self.paragraph.is_none(),|d|d.child(TextElement { input: cx.entity() }))
     }
 }
 
@@ -690,7 +700,7 @@ impl TextInput {
             focus_handle: cx.focus_handle(), content: "".into(),
             placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
-            last_bounds: None, scroll_x: px(0.), is_selecting: false,
+            last_bounds: None, paragraph:None, scroll_x: px(0.), is_selecting: false,
         }
     }
 

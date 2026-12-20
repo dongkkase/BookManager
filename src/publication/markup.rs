@@ -70,6 +70,7 @@ pub fn comic_rating(xml: &str, score: u8) -> Result<String> {
     let remove = root.children().filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("CommunityRating"))
         .map(|n|n.range()).collect();
     let p = prefix(root);
+    let score=super::metadata::comic::to_stars(&score.to_string())?;
     insert(xml, root, remove, &format!("\n<{p}CommunityRating>{score}</{p}CommunityRating>\n"))
 }
 
@@ -100,7 +101,7 @@ mod tests {
         let text = comic_rating("<ComicInfo/>", 10)?;
         let text = comic_rating(&text, 1)?;
         assert_eq!(text.matches("<CommunityRating>").count(),1);
-        assert!(text.contains(">1<"));
+        assert!(text.contains(">0.5<"));
         let pdf = EMPTY_XMP.replace("</rdf:RDF>", &format!(
             r#"<rdf:Description xmlns:v="{XMP}" v:Rating="1" v:CreatorTool="X"><v:Rating>5</v:Rating></rdf:Description></rdf:RDF>"#
         ));

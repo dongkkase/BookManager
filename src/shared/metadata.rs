@@ -1,0 +1,156 @@
+//! Save one publication at a time. Each commit compares both the input file
+//! and its catalogue row. A failed catalogue update restores that file only.
+use super::*;
+use crate::{
+    import::Identity,
+    publication::{extension,info::Fields,metadata::{self,Media,Key,get},replace::{Replacement,check}},
+    work::Progress as Job,
+};
+use serde_json::json;
+mod text;
+mod record;
+
+pub(crate) fn catalog(db:&Connection,path:&Path,media:Media)->Result<Fields> {
+    let mut fields=Fields::new();
+    record::fill(media,&record::row(db,path)?,false,&mut fields);
+    Ok(fields)
+}
+
+#[derive(Clone,Debug,Default,PartialEq)]
+struct State {
+    row:Value,
+    text:Option<text::Record>,
+    linked:Option<String>,
+}
+
+impl State {
+    fn read(db:&Connection,path:&Path,hash:Option<&str>)->Result<Self> {
+        let row=record::row(db,path)?;
+        let Some(hash)=hash else {return Ok(Self{row,..Default::default()});};
+        let text=text::read(db,hash)?;
+        let linked=text::link(db,path)?;
+        Ok(Self{row,text,linked})
+    }
+}
+
+#[derive(Clone,Default)]
+pub(crate) struct Draft {
+    pub media:Media,
+    pub original:Fields,
+    pub saved:Fields,
+    pub bulk:Fields,
+    pub embedded:Fields,
+    pub cover:Option<PathBuf>,
+    hash:Option<String>,
+    state:State,
+    loaded:bool,
+}
+
+impl Draft {
+    pub fn load(db:Option<&Connection>,path:&Path,stamp:&Identity,embedded:Fields,
+        inferred:Fields,p:&Job)->Result<Self> {
+        let media=Media::of(path);
+        let hash=(media==Media::Text).then(||text::digest(path,stamp,p)).transpose()?;
+        let state=db.map(|db|State::read(db,path,hash.as_deref())).transpose()?.unwrap_or_default();
+        let mut fields=inferred;
+        let catalog=&state.row;
+        let override_metadata=catalog["metadata_override"].as_i64()==Some(1);
+        match media {
+            Media::Text=>{
+                if let Some(rec)=&state.text {
+                    record::fill(media,&rec.record,true,&mut fields);
+                    for k in media.keys() {
+                        if let Some(v)=record::display(&rec.metadata[media.legacy(k)]) {fields.insert(k,v);}
+                    }
+                } else if state.linked.as_ref().is_none_or(|id|Some(id)==hash.as_ref())
+                    && catalog["size"].as_u64()==Some(stamp.size)
+                    && catalog["mtime"].as_f64().is_some_and(|s|(s-stamp.modified_time()).abs()<0.001) {
+                    record::fill(media,catalog,false,&mut fields);
+                }
+            }
+            Media::Audio=>{
+                fields.extend(embedded.clone());
+                if override_metadata {record::fill(media,catalog,true,&mut fields);}
+            }
+            _=>{
+                if media!=Media::Comic || embedded.is_empty() {record::fill(media,catalog,false,&mut fields);}
+                fields.extend(embedded.clone());
+            }
+        }
+        if let Some(score)=record::display(&catalog["rating_override"]).filter(|s|!s.is_empty()) {
+            fields.insert("rating",score);
+        }
+        let cover=state.text.as_ref().map(|r|r.cover.as_str()).or_else(||catalog["cover_override_path"].as_str())
+            .filter(|v|!v.is_empty()).map(PathBuf::from);
+        check(path,stamp)?;
+        Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,loaded:db.is_some()})
+    }
+
+    pub fn dirty(&self,fields:&Fields)->bool {
+        self.media.keys().any(|k|get(&self.saved,k)!=get(fields,k))
+    }
+
+    pub fn path_changed(&mut self) {self.loaded=false;}
+
+    fn verify(&self,db:&Connection,path:&Path)->Result<()> {
+        ensure!(self.loaded && self.state==State::read(db,path,self.hash.as_deref())?,
+            "다른 창에서 도서 정보 또는 경로가 바뀌었습니다. 다시 불러오세요.");
+        Ok(())
+    }
+
+    pub fn save(&mut self,link:&Shared,path:&Path,stamp:&Identity,fields:&mut Fields,backup:bool,p:&Job)->Result<Identity> {
+        ensure!(!p.stopped(),"작업 중단");
+        check(path,stamp)?;
+        crate::files::engine::check_parent(path)?;
+        ensure!(self.media==Media::of(path),"변경된 파일 형식을 다시 확인하세요.");
+        if let Some(reason)=metadata::supported(path,stamp.size) {anyhow::bail!(reason);}
+        self.verify(&link.read()?,path)?;
+        let mut data=fields.clone();
+        for value in data.values_mut() {*value=value.trim().to_string();}
+        let mut embedded=self.embedded.clone();
+        let mut stage=if self.media!=Media::Text {
+            Some(Replacement::prepare(path,stamp,backup,|src,dest|{
+                embedded=metadata::write(src,dest,&data,&self.embedded)?;
+                Ok(())
+            })?)
+        } else {None};
+        let related=if let Some(hash)=&self.hash {
+            ensure!(text::digest(path,stamp,p)?==*hash,"TXT 내용이 변경되었습니다.");
+            text::related(&link.read()?,path,hash,p)?
+        } else {vec![]};
+        if self.media!=Media::Text {
+            for k in self.media.keys().chain(["modified","pdf_metadata","publish_date"]) {
+                if let Some(v)=embedded.get(k) {data.insert(k,v.clone());}
+            }
+        }
+        let result=link.write(|tx|{
+            self.verify(tx,path)?;
+            ensure!(!p.stopped(),"작업 중단");
+            check(path,stamp)?;
+            let next=if let Some(stage)=&mut stage {stage.install()?} else {stamp.clone()};
+            let previous=&self.state.row;
+            let rating_changed=get(&data,"rating")!=get(&self.saved,"rating");
+            let mut row=record::build(self.media,&data,&next,path,rating_changed)?;
+            if let Some(hash)=&self.hash {
+                text::save(tx,self,hash,&data,&mut row,&related)?;
+            }
+            record::store(tx,&row,previous)?;
+            check(path,&next)?;
+            let state=State::read(tx,path,self.hash.as_deref())?;
+            Ok((next,state))
+        });
+        let (stamp,state)=match result {
+            Ok(saved)=>saved,
+            Err(error)=>{
+                if let Some(stage)=&mut stage {stage.restore()?;}
+                return Err(error);
+            }
+        };
+        if let Some(stage)=stage {stage.complete();}
+        self.embedded=embedded;
+        self.state=state;
+        self.saved.clone_from(&data);
+        *fields=data;
+        Ok(stamp)
+    }
+}

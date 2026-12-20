@@ -1,0 +1,95 @@
+use super::*;
+use anyhow::Result;
+use tree::Row;
+
+fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
+    let mut q=Queue::default();
+    for name in ["서재/첫 책 02권.txt","서재/첫 책 03권.txt","둘/산책.txt","서재/끝.pdf"] {
+        let path=dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        let bytes:&[u8]=if name.ends_with(".pdf") {include_bytes!("../../../examples/books/01 Coast.pdf")} else {b"content"};
+        std::fs::write(&path,bytes)?;
+        let p=Progress::default();
+        let mut f=Source::inspect(path.clone(),Tab::Metadata,&p)?;
+        let mut draft=Draft::load(None,&path,&f.stamp,f.fields.clone(),Fields::new(),&p)?;
+        f.fields.insert("number","7.20".into());
+        f.fields.insert("publisher","keep".into());
+        draft.original=f.fields.clone();
+        draft.saved=f.fields.clone();
+        f.meta=Some(Box::new(draft));
+        q.files.push(f);
+    }
+    q.checked=q.files.len();
+    q.active=Some(0);
+    let mut tree=tree::Tree::default();
+    tree.build(&mut q);
+    Ok((q,tree))
+}
+
+#[::core::prelude::v1::test]
+fn batch_edits_follow_the_group_and_media_while_save_follows_checks()->Result<()> {
+    let dir=tempfile::tempdir()?;
+    let (mut q,tree)=setup(dir.path())?;
+    q.toggle(1);
+    assert_eq!(tree.group(0),[0,1,3]);
+    let values=q.files[0].values_mut(true);
+    values.insert("writer","이름".into());
+    values.insert("number","100".into());
+    assert_eq!(actions::apply(&mut q,&tree,Action::ApplySeries,false),2);
+    assert_eq!(get(&q.files[1].fields,"writer"),"이름");
+    assert_eq!(get(&q.files[1].fields,"title"),"첫 책 03권");
+    assert_eq!(get(&q.files[1].fields,"volume"),"3");
+    assert_eq!(get(&q.files[1].fields,"number"),"7.20");
+    assert_eq!(get(&q.files[1].fields,"publisher"),"keep");
+    assert!(q.files[1].values(true).is_empty());
+    assert_eq!(get(&q.files[2].fields,"writer"),"");
+    assert_eq!(get(&q.files[3].fields,"writer"),"");
+    q.active=Some(1);
+    assert_eq!(save::targets(&q,true).map(|(i,_)|i).collect::<Vec<_>>(),[0,2,3]);
+    assert_eq!(save::targets(&q,false).next().unwrap().0,1);
+    assert_eq!(actions::apply(&mut q,&tree,Action::ApplyCurrent,true),1);
+    assert_eq!(get(&q.files[1].fields,"publisher"),"");
+    assert_eq!(actions::apply(&mut q,&tree,Action::Reset,false),2);
+    assert_eq!(get(&q.files[1].fields,"publisher"),"keep");
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn removal_reselects_a_neighbor_and_never_touches_files()->Result<()> {
+    let dir=tempfile::tempdir()?;
+    let (mut q,mut tree)=setup(dir.path())?;
+    let paths=q.files.iter().map(|f|f.path.clone()).collect::<Vec<_>>();
+    tree.select(&mut q,Row::Group(0),true);
+    assert!(tree.closed(0));
+    assert_eq!(q.active,None);
+    tree.step(&mut q,1);
+    assert_eq!(tree.selected,Some(1));
+    tree.select(&mut q,Row::File(0),false);
+    tree.remove(&mut q,Row::File(0));
+    assert_eq!(q.files[q.active.unwrap()].path,paths[1]);
+    tree.remove(&mut q,Row::Group(0));
+    assert_eq!(q.files.len(),1);
+    assert_eq!(q.files[q.active.unwrap()].path,paths[2]);
+    assert!(paths.iter().all(|p|p.exists()));
+    Ok(())
+}
+
+#[::core::prelude::v1::test]
+fn combined_picker_splits_first_genre_and_deduplicates_case_and_delimiters() {
+    let mut fields=Fields::from([("genre","판타지".into()),("tags","SF, SF;sf、Drama".into())]);
+    rules::toggle(&mut fields,"genre","판타지",true);
+    assert_eq!(get(&fields,"genre"),"SF");
+    assert_eq!(get(&fields,"tags"),"Drama");
+    rules::toggle(&mut fields,"genre","만화",true);
+    assert_eq!(get(&fields,"tags"),"Drama, 만화");
+}
+
+#[::core::prelude::v1::test]
+fn metadata_edit_time_prefers_xmp_and_keeps_bad_dates_literal() {
+    let fields=Fields::from([("pdf_metadata","2026-01-01T17:30:00Z".to_owned()),("pdf_modified","2020-04-30".to_owned()),
+        ("modified","2020-15-90".to_owned())]);
+    assert_eq!(rules::date(Media::Pdf,&fields),"2026-01-02 02:30:00");
+    assert_eq!(rules::date(Media::Comic,&fields),"2020-15-90");
+    assert_eq!(rules::date(Media::Book,&fields),"No Data");
+    assert_eq!(rules::date(Media::Text,&Fields::new()),"No Data");
+}

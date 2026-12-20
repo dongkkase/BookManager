@@ -1,0 +1,107 @@
+use super::*;
+use crate::import::Identity;
+
+struct Item {
+    index:usize,
+    path:PathBuf,
+    stamp:Identity,
+    draft:Box<Draft>,
+    fields:Fields,
+}
+
+#[derive(Default)]
+pub(super) struct Report {
+    pub saved:usize,
+    pub skipped:usize,
+    pub failed:usize,
+    pub cancelled:usize,
+    pub messages:Vec<(String,String)>,
+    pub log_warning:bool,
+}
+
+pub(super) fn targets(q:&Queue,all:bool)->impl Iterator<Item=(usize,&Source)> {
+    q.files.iter().enumerate().filter(move |(i,f)|if all {f.checked} else {Some(*i)==q.active})
+}
+
+fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Report,Vec<Item>) {
+    let total=files.len();
+    let mut report=Report::default();
+    let mut done=vec![];
+    for (i,mut file) in files.into_iter().enumerate() {
+        if p.stopped() {report.cancelled=total-i;break;}
+        let name=filename(&file.path);
+        p.mark("메타데이터 저장",&name,i,total);
+        if let Some(reason)=tags::supported(&file.path,file.stamp.size) {
+            report.skipped+=1;
+            report.messages.push((name,reason.into()));
+            continue;
+        }
+        let log=if options.logging && file.draft.media==Media::Comic {
+            let opts=renamer::Options{strip:false,optimize:false,webp:false,..options.clone()};
+            vec![history::Record::start("메타데이터 저장",&file.path,vec![file.path.clone()],&opts,p,&Default::default())]
+        } else {vec![]};
+        let result=file.draft.save(link,&file.path,&file.stamp,&mut file.fields,options.backup,p);
+        report.log_warning|=history::finish(log,result.is_ok(),p);
+        match result {
+            Ok(stamp)=>{
+                file.stamp=stamp;
+                done.push(file);
+                report.saved+=1;
+            }
+            Err(err)=>{
+                if p.stopped() && err.to_string()=="작업 중단" {report.cancelled=total-i;break;}
+                report.failed+=1;
+                report.messages.push((name,err.to_string()));
+            }
+        }
+    }
+    p.finish();
+    (report,done)
+}
+
+impl Desk {
+    pub(super) fn metadata_confirm(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.flush_metadata(cx);
+        let queue=&self.work.queues[2];
+        if self.pending || self.work_busy() {return;}
+        let paths=targets(queue,all).map(|(_,f)|f.path.clone()).collect::<Vec<_>>();
+        if paths.is_empty() {
+            self.message(if all {"먼저 저장할 파일을 체크하세요."} else {"파일 한 개를 선택하세요."},cx);
+            return;
+        }
+        if !self.work_output_allowed(paths.iter(),cx) {return;}
+        self.work.metadata.editing=None;
+        self.work.metadata.lookup.cancel();
+        self.pop(Menu::MetaSave(all),w,cx);
+    }
+
+    pub(super) fn metadata_save(&mut self,all:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu!=Menu::MetaSave(all) || self.pending || self.work_busy() {return;}
+        let files=targets(&self.work.queues[2],all).filter_map(|(i,f)|Some(Item{
+            index:i,path:f.path.clone(),stamp:f.stamp.clone(),draft:f.meta.clone()?,fields:f.fields.clone(),
+        })).collect::<Vec<_>>();
+        if files.is_empty() || !self.work_output_allowed(files.iter().map(|f|&f.path),cx) {return;}
+        let link=self.lib.shared.clone().unwrap();
+        let opts=self.work.rename.opts.clone();
+        self.work.metadata.result=None;
+        self.clear_previews(w,cx);
+        self.run_job("메타데이터 저장",w,cx,move |p|Ok(run(files,&opts,&link,&p)),|s,(report,done),w,cx|{
+            for item in done {
+                if let Some(file)=s.work.queues[2].files.get_mut(item.index).filter(|f|f.path==item.path) {
+                    file.stamp=item.stamp;
+                    file.fields=item.fields;
+                    file.meta=Some(item.draft);
+                }
+            }
+            if report.saved>0 {
+                s.work.queues[0]=Queue::default();
+                s.work.queues[1]=Queue::default();
+                s.work.rename.clear();
+                s.rescan(w,cx);
+                s.work_sound();
+            }
+            s.work.metadata.result=Some(report);
+            s.pop(Menu::MetaDone,w,cx);
+        });
+    }
+}

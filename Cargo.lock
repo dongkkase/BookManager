@@ -631,6 +631,7 @@ dependencies = [
  "serde_json",
  "sevenz-rust2",
  "sha1_smol",
+ "sha2",
  "swash",
  "tempfile",
  "tiny-skia",

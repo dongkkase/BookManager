@@ -5,6 +5,7 @@ impl Desk {
         serde_json::json!({
             "tab":self.work.tab.id(),
             "organizer":self.organizer_probe(),
+            "metadata":self.metadata_probe(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
             "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
             "menu":format!("{:?}",self.menu),

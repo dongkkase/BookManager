@@ -145,6 +145,7 @@ impl Desk {
         let slot=tab.slot().expect("active queue");
         let q=&self.work.queues[slot];
         let mut body=col().relative().size_full().min_h_0().bg(rgb(c.bg)).child(self.work_toolbar(slot,cx));
+        if tab==Tab::Metadata && !q.files.is_empty() {return self.metadata_screen(body,cx);}
         if tab==Tab::Organizer && !q.files.is_empty() {return self.organizer_screen(body,cx);}
         if q.files.is_empty() {
             let accepted=if tab==Tab::Metadata {"만화 압축 파일 · EPUB · PDF · TXT · 오디오북"} else {"ZIP · CBZ · 7Z · CB7 · RAR · CBR"};

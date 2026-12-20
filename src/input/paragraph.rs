@@ -1,0 +1,161 @@
+use super::*;
+use gpui::{WrappedLine,TextAlign};
+use std::rc::Rc;
+
+const STEP:f32=20.;
+
+#[derive(Clone,Default)]
+pub(super) struct Layout {
+    pub height:Pixels,
+    lines:Rc<Vec<WrappedLine>>,
+    text:SharedString,
+    bounds:Bounds<Pixels>,
+    scroll:Pixels,
+}
+
+impl Layout {
+    fn position(&self,index:usize)->Point<Pixels> {
+        let mut start=0;
+        let mut origin=self.bounds.origin;
+        origin.y-=self.scroll;
+        for line in self.lines.iter() {
+            if index<=start+line.len() {
+                let pos=line.position_for_index(index.saturating_sub(start),px(STEP)).unwrap_or_default();
+                return origin+pos;
+            }
+            origin.y+=line.size(px(STEP)).height;
+            start+=line.len()+1;
+        }
+        origin
+    }
+
+    pub fn hit(&self,point:Point<Pixels>,text:&str)->usize {
+        if self.text.as_ref()!=text {return text.len();}
+        let mut local=point-self.bounds.origin;
+        local.y+=self.scroll;
+        if local.y<px(0.) {return 0;}
+        let mut start=0;
+        for line in self.lines.iter() {
+            let height=line.size(px(STEP)).height;
+            if local.y<height {
+                let index=line.closest_index_for_position(local,px(STEP)).unwrap_or_else(|i|i);
+                let mut pos=(start+index).min(text.len());
+                while !text.is_char_boundary(pos) {pos-=1;}
+                return pos;
+            }
+            local.y-=height;
+            start+=line.len()+1;
+        }
+        text.len()
+    }
+
+    pub fn bounds(&self,range:&Range<usize>,text:&str)->Option<Bounds<Pixels>> {
+        if self.text.as_ref()!=text {return None;}
+        let a=self.position(range.start);
+        let b=self.position(range.end);
+        let end=if a.y==b.y {b.x.max(a.x+px(1.))} else {self.bounds.right()};
+        Some(Bounds::from_corners(a,point(end,a.y+px(STEP))))
+    }
+
+    fn color_range(&self,range:&Range<usize>,marked:bool,window:&mut Window) {
+        if range.is_empty() {return;}
+        let a=self.position(range.start);
+        let b=self.position(range.end);
+        let mut y=a.y.max(self.bounds.top()-px(STEP));
+        y=a.y+px(((f32::from(y-a.y)/STEP).floor()*STEP).max(0.));
+        while y<=b.y && y<self.bounds.bottom() {
+            let left=if y==a.y {a.x} else {self.bounds.left()};
+            let right=if y==b.y {b.x} else {self.bounds.right()};
+            let rect=Bounds::new(point(left,y+px(if marked {STEP-1.} else {0.})),
+                size((right-left).max(px(1.)),px(if marked {1.} else {STEP})));
+            window.paint_quad(fill(rect,rgba(if marked {0x2665f1ff} else {0x2665f13c})));
+            y+=px(STEP);
+        }
+    }
+}
+
+pub(super) struct Area {
+    pub input:Entity<TextInput>,
+}
+
+impl Element for Area {
+    type RequestLayoutState=();
+    type PrepaintState=Layout;
+    fn id(&self)->Option<ElementId> {None}
+    fn source_location(&self)->Option<&'static core::panic::Location<'static>> {None}
+
+    fn request_layout(&mut self,_:Option<&GlobalElementId>,_:Option<&gpui::InspectorElementId>,
+        window:&mut Window,cx:&mut App)->(LayoutId,()) {
+        let mut style=Style::default();
+        style.size.width=relative(1.).into();
+        style.size.height=relative(1.).into();
+        (window.request_layout(style,[],cx),())
+    }
+
+    fn prepaint(&mut self,_:Option<&GlobalElementId>,_:Option<&gpui::InspectorElementId>,
+        bounds:Bounds<Pixels>,_:&mut (),window:&mut Window,cx:&mut App)->Layout {
+        let input=self.input.read(cx);
+        let text=input.content.clone();
+        let style=window.text_style();
+        let font_size=style.font_size.to_pixels(window.rem_size());
+        let run=TextRun{len:text.len(),font:style.font(),color:style.color,background_color:None,underline:None,strikethrough:None};
+        let width=(bounds.size.width-px(3.)).max(px(1.));
+        let lines=window.text_system().shape_text(text.clone(),font_size,&[run],Some(width),None).unwrap_or_default().into_vec();
+        let previous=input.paragraph.as_ref().map_or(px(0.),|p|p.scroll);
+        let mut layout=Layout{text,height:bounds.size.height,bounds,lines:Rc::new(lines),scroll:px(0.)};
+        let cursor=layout.position(input.cursor_offset()).y-bounds.top();
+        let total=layout.lines.iter().fold(px(0.),|v,line|v+line.size(px(STEP)).height);
+        layout.scroll=previous.min(cursor).max(cursor+px(STEP)-bounds.size.height)
+            .min(total-bounds.size.height).max(px(0.));
+        layout
+    }
+
+    fn paint(&mut self,_:Option<&GlobalElementId>,_:Option<&gpui::InspectorElementId>,bounds:Bounds<Pixels>,
+        _:&mut (),layout:&mut Layout,window:&mut Window,cx:&mut App) {
+        let input=self.input.read(cx);
+        let focused=input.focus_handle.is_focused(window);
+        let selection=input.selected_range.clone();
+        let marked=input.marked_range.clone();
+        let cursor=layout.position(input.cursor_offset());
+        window.handle_input(&input.focus_handle,ElementInputHandler::new(bounds,self.input.clone()),cx);
+        if focused {
+            layout.color_range(&selection,false,window);
+            if let Some(r)=marked {layout.color_range(&r,true,window);}
+        }
+        let mut top=bounds.top()-layout.scroll;
+        for line in layout.lines.iter() {
+            let h=line.size(px(STEP)).height;
+            if top>=bounds.bottom() {break;}
+            if top+h>bounds.top() {
+                let _=line.paint(point(bounds.left(),top),px(STEP),TextAlign::Left,None,window,cx);
+            }
+            top+=h;
+        }
+        if focused && selection.is_empty() {
+            let color=window.text_style().color;
+            window.paint_quad(fill(Bounds::new(cursor,size(px(1.),px(STEP))),color));
+        }
+        self.input.update(cx,|input,_|{
+            input.last_bounds=Some(bounds);
+            input.paragraph=Some(layout.clone());
+        });
+    }
+}
+
+impl TextInput {
+    pub fn lines(&mut self,rows:usize,cx:&mut Context<Self>) {
+        self.paragraph=if rows<2 {None} else {Some(Layout{height:px(STEP*rows as f32),..Default::default()})};
+        cx.notify();
+    }
+
+    pub fn vertical(&mut self,down:bool,extend:bool,window:&mut Window,cx:&mut Context<Self>) {
+        let Some(layout)=&self.paragraph else {return;};
+        let at=layout.position(self.cursor_offset());
+        let index=layout.hit(point(at.x,at.y+px(if down {STEP*1.5} else {-STEP*0.5})),&self.content);
+        if extend {self.select_to(index,window,cx);} else {self.move_to(index,window,cx);}
+    }
+
+    pub fn newline(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.paragraph.is_some() {self.replace_text_in_range(None,"\n",w,cx);}
+    }
+}

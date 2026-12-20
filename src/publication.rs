@@ -1,5 +1,6 @@
 //! Container-specific metadata edits. Only write to a verified temporary file.
 pub mod info;
+pub(crate) mod metadata;
 mod markup;
 pub(crate) mod packed;
 mod pdf;
@@ -36,7 +37,8 @@ pub fn write_rating(path: &Path, dest: &Path, score: u8) -> Result<()> {
                 let old = packed::read_text(&mut zip,&name)?;
                 (name, markup::comic_rating(&old,score)?)
             } else {
-                ("ComicInfo.xml".into(), markup::comic_rating(markup::EMPTY_COMIC,score)?)
+                let converted=metadata::comic::legacy_zip(&mut zip)?;
+                ("ComicInfo.xml".into(), markup::comic_rating(&converted,score)?)
             };
             drop(zip);
             packed::replace(path,dest,[(name,xml.into_bytes())].into())

@@ -26,10 +26,16 @@ fn audio(path:&Path, fields:&mut Fields) -> Result<()> {
     }
     if let Some(tag)=file.primary_tag().or_else(||file.first_tag()) {
         for (key,item) in [("album",ItemKey::AlbumTitle),("album_artist",ItemKey::AlbumArtist),
-            ("title",ItemKey::TrackTitle),("writer",ItemKey::TrackArtist),("genre",ItemKey::Genre),
+            ("title",ItemKey::TrackTitle),("writer",ItemKey::TrackArtist),("series",ItemKey::ContentGroup),
             ("composer",ItemKey::Composer),("language",ItemKey::Language),("summary",ItemKey::Comment),
-            ("publisher",ItemKey::Publisher)] {
+            ("publisher",ItemKey::Publisher),("publisher",ItemKey::Label),("summary",ItemKey::Description)] {
             if let Some(text)=tag.get_string(item) {set(fields,key,text);}
+        }
+        let genres=tag.get_strings(ItemKey::Genre).flat_map(|v|v.split([',',';','\0'])).map(str::trim)
+            .filter(|s|!s.is_empty()).collect::<Vec<_>>();
+        if let Some((first,rest))=genres.split_first() {
+            set(fields,"genre",first);
+            set(fields,"tags",&rest.join(", "));
         }
         for (key,value) in [("publish_date",tag.date().map(|v|u32::from(v.year))),("track_number",tag.track()),("track_total",tag.track_total()),
             ("disc_number",tag.disk()),("disc_total",tag.disk_total())] {
@@ -52,57 +58,12 @@ fn pdf(path:&Path, fields:&mut Fields)->Result<()> {
 }
 
 pub fn opf(xml:&str, fields:&mut Fields)->Result<()> {
-    let doc=roxmltree::Document::parse(xml)?;
-    let metadata=doc.root_element().children().find(|n|n.is_element() && n.tag_name().name()=="metadata")
-        .context("EPUB 서지 정보가 없습니다.")?;
-    for node in metadata.children().filter(|n|n.is_element()) {
-        let text=node.text().unwrap_or_default();
-        let key=match node.tag_name().name() {
-            "title"=>"title", "creator"=>"writer", "date"=>"publish_date", "publisher"=>"publisher",
-            "description"=>"summary", "language"=>"language", "subject"=>"tags", "rights"=>"rights",
-            "identifier" if text.to_ascii_lowercase().starts_with("urn:isbn:")=>{
-                set(fields,"isbn",&text[9..]);continue;
-            }
-            "meta" => {
-                let tag=node.attribute("name").or_else(||node.attribute("property")).unwrap_or_default();
-                let key=match tag.to_ascii_lowercase().as_str() {
-                    "calibre:series"|"belongs-to-collection"=>"series",
-                    "calibre:series_index"|"group-position"=>"number",
-                    "schema:ratingvalue"|"calibre:rating"|"rating"|"communityrating"|"community-rating"=>"rating",
-                    _=>continue,
-                };
-                set(fields,key,node.attribute("content").unwrap_or(text));
-                continue;
-            }
-            _=>continue,
-        };
-        set(fields,key,text);
-    }
+    for (key,value) in super::metadata::epub::parse(xml)? {set(fields,key,&value);}
     Ok(())
 }
 
 pub fn comic(xml:&str, fields:&mut Fields)->Result<()> {
-    let doc=roxmltree::Document::parse(xml)?;
-    let mut date=[String::new(),String::new(),String::new()];
-    for node in doc.root_element().children().filter(|n|n.is_element()) {
-        let text=node.text().unwrap_or_default();
-        let key=match node.tag_name().name().to_ascii_lowercase().as_str() {
-            "title"=>"title","series"=>"series","number"=>"number","volume"=>"volume","count"=>"volume_count",
-            "publisher"=>"publisher","imprint"=>"imprint","genre"=>"genre","tags"=>"tags",
-            "writer"=>"writer","penciller"=>"penciller","inker"=>"inker","colorist"=>"colorist","letterer"=>"letterer",
-            "coverartist"=>"cover_artist","editor"=>"editor","translator"=>"translator","languageiso"=>"language",
-            "format"=>"format","pagecount"=>"page_count","manga"=>"manga","agerating"=>"age_rating",
-            "characters"=>"characters","teams"=>"teams","locations"=>"locations","storyarc"=>"story_arc",
-            "seriesgroup"=>"series_group","summary"=>"summary","notes"=>"notes","web"=>"web","communityrating"=>"rating",
-            "year"=>{date[0]=text.to_owned();continue;}
-            "month"=>{date[1]=text.to_owned();continue;}
-            "day"=>{date[2]=text.to_owned();continue;}
-            _=>continue,
-        };
-        set(fields,key,text);
-    }
-    let date=date.into_iter().take_while(|s|!s.is_empty()).collect::<Vec<_>>().join("-");
-    set(fields,"publish_date",&date);
+    for (key,value) in super::metadata::comic::parse(xml)? {set(fields,key,&value);}
     Ok(())
 }
 
@@ -113,7 +74,7 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
     match ext.as_str() {
         "cbr"|"rar"|"cbz"|"zip" if leaf::rar::signature(&mut File::open(&actual)?)?=>{
             let reader=leaf::rar::Reader::open(&actual)?;
-            if let Some(name)=markup::comic_name(reader.members.iter().map(|f|f.name.as_str()))? {
+            if let Some(name)=super::metadata::comic::member(reader.members.iter().map(|f|f.name.as_str()))? {
                 let m=reader.members.iter().find(|m|m.name==name).context("ComicInfo.xml이 없습니다.")?;
                 comic(&String::from_utf8(reader.read(m.index,packed::MAX_XML)?)?,fields)?;
             }
@@ -123,7 +84,7 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
             if ext=="epub" {
                 let name=markup::package(&mut zip)?;
                 opf(&packed::read_text(&mut zip,&name)?,fields)?;
-            } else if let Some(name)=markup::comic_name(zip.file_names())? {
+            } else if let Some(name)=super::metadata::comic::member(zip.file_names())? {
                 comic(&packed::read_text(&mut zip,&name)?,fields)?;
             }
         }
@@ -131,7 +92,7 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
             let mut reader=sevenz_rust2::ArchiveReader::new_with_memory_limit(File::open(actual)?,sevenz_rust2::Password::empty(),64*1024)?;
             reader.set_thread_count(1);
             let entries=&reader.archive().files;
-            if let Some(name)=markup::comic_name(entries.iter().map(|f|f.name.as_str()))? {
+            if let Some(name)=super::metadata::comic::member(entries.iter().map(|f|f.name.as_str()))? {
                 let i=entries.iter().position(|f|f.name==name).context("ComicInfo.xml이 없습니다.")?;
                 ensure!(entries[i].size <= packed::MAX_XML && entries.iter().take(i+1)
                     .fold(0u64,|n,f|n.saturating_add(f.size))<=128<<20,"만화의 서지 정보가 너무 큽니다.");

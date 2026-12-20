@@ -4,6 +4,7 @@ use serde_json::json;
 use chrono::{Local, TimeZone};
 
 mod scanning;
+mod metadata_save;
 
 struct Fixture {
     _folder: tempfile::TempDir,

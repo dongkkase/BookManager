@@ -64,7 +64,7 @@ fn zip_keeps_raw_images_comment_and_trailer_and_rejects_damage() -> Result<()> {
     let mut image = Vec::new();
     after.by_index(0)?.read_to_end(&mut image)?;
     assert_eq!(image,b"mock image");
-    assert!(packed::read_text(&mut after,"ComicInfo.xml")?.contains("<CommunityRating>9</CommunityRating>"));
+    assert!(packed::read_text(&mut after,"ComicInfo.xml")?.contains("<CommunityRating>4.5</CommunityRating>"));
     let mut damage = old.clone();
     damage[30] ^= 1;
     fs::write(&path,&damage)?;
@@ -88,7 +88,7 @@ fn seven_zip_copies_blocks_and_updates_existing_comicinfo() -> Result<()> {
     write_rating(&dest,&next,9)?;
     let mut reader = ArchiveReader::open(next,Password::empty())?;
     assert_eq!(reader.read_file("01.jpg")?, b"mock image");
-    assert!(String::from_utf8(reader.read_file("ComicInfo.xml")?)?.contains("<CommunityRating>9</CommunityRating>"));
+    assert!(String::from_utf8(reader.read_file("ComicInfo.xml")?)?.contains("<CommunityRating>4.5</CommunityRating>"));
     Ok(())
 }
 
@@ -116,5 +116,68 @@ fn rating_wav_keeps_samples_and_replaces_existing_custom_frame() -> Result<()> {
     let result = fs::read(&next)?;
     assert!(result.windows(8000).any(|s|s.iter().all(|&n|n==0)));
     assert_eq!(result.windows(18).filter(|&s|s == b"BOOKMANAGER_RATING").count(),1);
+    Ok(())
+}
+
+#[test]
+fn updating_audio_credits_preserves_samples_and_custom_rating()->Result<()> {
+    let dir=tempfile::tempdir()?;
+    let source=dir.path().join("book.wav");
+    let rated=dir.path().join("rated.wav");
+    let result=dir.path().join("result.wav");
+    fs::write(&source,wav())?;
+    write_rating(&source,&rated,6)?;
+    let fields=[("title","별".to_string()),("series","소설".into()),("writer","저자".into()),("summary","설명".into()),
+        ("track_number","4".into()),("track_total","10".into()),("album","모음".into()),("publisher","출판".into()),
+        ("genre","과학".into()),("tags","우주".into()),("year","2025".into())].into();
+    sound::write(&rated,&result,&fields,&fields)?;
+    let bytes=fs::read(&result)?;
+    assert!(bytes.windows(8000).any(|s|s.iter().all(|&n|n==0)));
+    assert_eq!(bytes.windows(18).filter(|&s|s==b"BOOKMANAGER_RATING").count(),1);
+    let mut actual=info::Fields::new();
+    info::supplement(&result,&mut actual)?;
+    assert_eq!(actual["genre"],"과학");
+    assert_eq!(actual["tags"],"우주");
+    Ok(())
+}
+
+#[test]
+fn rating_migrates_comet_and_keeps_source_while_full_save_relocates_only_comicinfo()->Result<()> {
+    let temp=tempfile::tempdir()?;
+    let xml="<comet><writer>가</writer><writer>나</writer><readingDirection>rtl</readingDirection><title>봄</title></comet>";
+    for nested in [false,true] {
+        let path=temp.path().join("원본.cbz");
+        let mut writer=ZipWriter::new(File::create(&path)?);
+        let opts=SimpleFileOptions::default();
+        writer.start_file("First/CoMet.xml",opts)?;
+        writer.write_all(xml.as_bytes())?;
+        if nested {
+            writer.start_file("Second/comicinfo.xml",opts)?;
+            writer.write_all(b"<ComicInfo><Title>second</Title><Pages><Page Image=\"1\"/></Pages></ComicInfo>")?;
+        }
+        writer.start_file("001.jpg",opts)?;
+        writer.write_all(b"unchanged")?;
+        writer.finish()?;
+        let next=temp.path().join("평점.cbz");
+        let end=temp.path().join("전체.cbz");
+        write_rating(&path,&next,3)?;
+        let before=metadata::read(&next)?;
+        assert_eq!(before["title"],if nested {"second"} else {"봄"});
+        if !nested {
+            assert_eq!(before["writer"],"가, 나");
+            assert_eq!(before["manga"],"YesAndRightToLeft");
+        }
+        assert_eq!(before["rating"],"3");
+        let mut change=before.clone();
+        change.insert("title","새 제목".into());
+        metadata::write(&next,&end,&change,&before)?;
+        let mut result=ZipArchive::new(File::open(&end)?)?;
+        assert_eq!(result.len(),3);
+        assert_eq!(packed::read_text(&mut result,"First/CoMet.xml")?,xml);
+        assert_eq!(packed::read_text(&mut result,"001.jpg")?,"unchanged");
+        let updated=packed::read_text(&mut result,"ComicInfo.xml")?;
+        assert!(updated.contains("새 제목"));
+        assert_eq!(updated.contains("<Pages>"),nested);
+    }
     Ok(())
 }

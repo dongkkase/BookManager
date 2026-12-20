@@ -1,6 +1,7 @@
 //! Match the legacy custom TXXX, Xiph and iTunes freeform tags. Use the
 //! concrete tag for each container so unrelated frames survive a round trip.
 use anyhow::{Result, ensure};
+use super::{info::Fields,metadata::get};
 use lofty::{
     aac::AacFile, config::{ParseOptions, WriteOptions}, flac::FlacFile, id3::v2::Id3v2Tag,
     iff::{aiff::AiffFile, wav::WavFile}, mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File},
@@ -69,5 +70,67 @@ pub fn rate(source: &Path, dest: &Path, ext: &str, score: u8) -> Result<()> {
             matches!(field,AtomData::UTF8(text) if text == &score))),
     };
     ensure!(valid, "저장한 오디오 평점을 다시 확인하지 못했습니다.");
+    Ok(())
+}
+
+fn update(tag:&mut lofty::tag::Tag,fields:&Fields,patch:&Fields)->Result<()> {
+    use lofty::tag::{ItemKey as K,ItemValue,TagItem,TagType};
+    for (key,item) in [("title",K::TrackTitle),("series",K::ContentGroup),("writer",K::TrackArtist),("album",K::AlbumTitle),
+        ("album_artist",K::AlbumArtist),("composer",K::Composer),("year",K::RecordingDate),("summary",K::Comment),
+        ("publisher",if tag.tag_type()==TagType::Mp4Ilst {K::Label} else {K::Publisher}),
+        ("track_number",K::TrackNumber),("track_total",K::TrackTotal),("disc_number",K::DiscNumber),("disc_total",K::DiscTotal)] {
+        let Some(text)=patch.get(key) else {continue;};
+        let text=text.trim();
+        if key=="publisher" {tag.remove_key(K::Label);tag.remove_key(K::Publisher);}
+        if key=="summary" {
+            tag.remove_key(K::Description);
+            if !text.is_empty() && matches!(tag.tag_type(),TagType::Mp4Ilst|TagType::VorbisComments) {
+                tag.insert_text(K::Description,text.into());
+            }
+        }
+        tag.remove_key(item);
+        if !text.is_empty() {
+            if matches!(key,"track_number"|"track_total"|"disc_number"|"disc_total"|"year") {
+                ensure!(text.parse::<u32>().is_ok(),"트랙 및 발행 연도는 0 이상의 정수로 입력하세요.");
+            }
+            ensure!(tag.insert_text(item,text.into()),"이 형식에 저장할 수 없는 오디오 항목입니다. {key}");
+        }
+    }
+    if patch.contains_key("genre") || patch.contains_key("tags") {
+        tag.remove_key(K::Genre);
+        let mut seen=std::collections::HashSet::new();
+        for v in ["genre","tags"].into_iter().flat_map(|k|get(fields,k).split([',',';','\n'])).map(str::trim) {
+            if v.is_empty() || !seen.insert(v.to_lowercase()) {continue;}
+            ensure!(tag.push(TagItem::new(K::Genre,ItemValue::Text(v.to_string()))),"장르를 기록할 수 없습니다.");
+        }
+    }
+    Ok(())
+}
+
+pub fn write(path:&Path,dest:&Path,fields:&Fields,patch:&Fields)->Result<()> {
+    use lofty::tag::{SplitTag,MergeTag};
+    let ext=super::extension(path);
+    let tag=read(path,&ext)?;
+    fs::copy(path,dest)?;
+    macro_rules! apply {
+        ($value:expr)=>{{
+            let (other,mut current)=$value.split_tag();
+            update(&mut current,fields,patch)?;
+            other.merge_tag(current).save_to_path(dest,WriteOptions::new())?;
+        }}
+    }
+    match tag {
+        RatingTag::Id3(tag)=>apply!(tag),
+        RatingTag::Xiph(tag)=>apply!(tag),
+        RatingTag::Apple(tag)=>apply!(tag),
+    }
+    let mut actual=Fields::new();
+    super::info::supplement(dest,&mut actual)?;
+    for &k in patch.keys() {
+        let expected=get(fields,k).trim();
+        if matches!(k,"genre"|"tags") {continue;}
+        let key=if k=="year" {"publish_date"} else {k};
+        ensure!(get(&actual,key)==expected,"오디오 파일에 저장한 정보가 다릅니다. {k}");
+    }
     Ok(())
 }

@@ -1,7 +1,7 @@
 //! Expand paths off the UI thread. Never follow links or use archive names
 //! as filesystem paths. Replacing a queue commits only after full analysis.
 use super::{HashSet,Path,PathBuf,Tab,Progress};
-use crate::{import::{identity,Identity},publication::info::{self,Fields}};
+use crate::{import::{identity,Identity},publication::{metadata,info::Fields}};
 use anyhow::{Result,ensure,Context};
 use std::fs;
 use unicode_normalization::UnicodeNormalization;
@@ -78,6 +78,7 @@ pub struct Source {
     pub stamp:Identity,
     pub members:Vec<Member>,
     pub fields:Fields,
+    pub meta:Option<Box<crate::shared::metadata::Draft>>,
     pub checked:bool,
     pub pages:super::renamer::Pages,
     pub org:super::organizer::Plan,
@@ -97,12 +98,12 @@ impl Source {
             ensure!(members.iter().any(|m|m.image) || nested || tab==Tab::Metadata,"이미지 없음");
         }
         if tab==Tab::Metadata {
-            info::supplement(&path,&mut fields).context("서지 정보를 읽을 수 없음")?;
+            fields=metadata::read(&path).context("서지 정보를 읽을 수 없음")?;
         }
         let pages=if tab==Tab::Renamer {super::renamer::Pages::new(&members)} else {Default::default()};
         let org=if tab==Tab::Organizer {super::organizer::analyze(&path,&members,signal)?} else {Default::default()};
         ensure!(identity(&path)?.as_ref()==Some(&stamp),"분석 중 원본이 변경됨");
-        Ok(Self {path,stamp,members,fields,checked:true,pages,org})
+        Ok(Self {path,stamp,members,fields,meta:None,checked:true,pages,org})
     }
 }
 
@@ -182,6 +183,6 @@ pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,
             }
         }
     }
-    ensure!(signal.finish(),"작업 중단");
+    ensure!(tab==Tab::Metadata || signal.finish(),"작업 중단");
     Ok(batch)
 }

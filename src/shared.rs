@@ -8,6 +8,7 @@ use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
 use unicode_normalization::UnicodeNormalization;
 
 mod progress;
+pub(crate) mod metadata;
 mod lists;
 mod config;
 mod paths;
