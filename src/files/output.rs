@@ -37,7 +37,7 @@ pub struct Batch {
 }
 
 impl Batch {
-    fn create_parent(&mut self,path:&Path)->Result<()> {
+    pub(crate) fn create_parent(&mut self,path:&Path)->Result<()> {
         ensure!(path.is_absolute() && path.to_str().is_some()
             && !path.components().any(|c|c==std::path::Component::ParentDir),"경로를 확인하세요.");
         let mut missing=Vec::new();
@@ -114,6 +114,16 @@ impl Batch {
             #[cfg(unix)]
             _lock:lock,
         });
+        Ok(())
+    }
+
+    // Workers stage independent files. Only the coordinator may reserve
+    // original files, create backups and publish the merged transaction.
+    pub(crate) fn join_stages(&mut self,mut part:Batch)->Result<()> {
+        ensure!(part.originals.is_empty() && self.names.is_disjoint(&part.names),"작업에 중복된 경로가 있습니다.");
+        self.names.extend(part.names.drain());
+        self.outputs.append(&mut part.outputs);
+        self.dirs.append(&mut part.dirs);
         Ok(())
     }
 

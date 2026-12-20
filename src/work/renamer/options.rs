@@ -33,12 +33,17 @@ pub(crate) struct Options {
     pub logging:bool,
     #[serde(rename="file_processing_log_detailed")]
     pub detailed:bool,
+    pub play_sound:bool,
+    #[serde(rename="completion_sound")]
+    pub sound:String,
+    pub max_threads:usize,
 }
 
 impl Default for Options {
     fn default()->Self {
         Self{pattern:0,custom:String::new(),start:0,keep:false,optimize:false,strip:false,backup:true,
-            flatten:false,webp:false,quality:100,format:"none".into(),compression:"auto".into(),logging:false,detailed:false}
+            flatten:false,webp:false,quality:100,format:"none".into(),compression:"auto".into(),logging:false,detailed:false,
+            play_sound:true,sound:"Default.wav".into(),max_threads:2}
     }
 }
 
@@ -59,6 +64,9 @@ impl Options {
             start:int("start_num").unwrap_or(0).min(999999) as usize,
             keep:flag("keep_internal_name"),optimize:flag("renamer_default_cap_opt"),strip:flag("renamer_default_exif_opt"),
             backup:raw["backup_on"].as_bool().unwrap_or(true),flatten:flag("flatten_folders"),webp:flag("webp_conversion"),
+            play_sound:raw["play_sound"].as_bool().unwrap_or(true),
+            sound:raw["completion_sound"].as_str().unwrap_or("Default.wav").to_string(),
+            max_threads:int("max_threads").unwrap_or(2).clamp(1,64) as usize,
             logging:flag("file_processing_log_enabled"),detailed:flag("file_processing_log_detailed"),
             quality:int("img_quality").or_else(||int("jpg_quality")).unwrap_or(100).clamp(1,100) as u8,
             format:choice("target_format",&FORMATS),compression:choice("renamer_archive_compression",&MODES),

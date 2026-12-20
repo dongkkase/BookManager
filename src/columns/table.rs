@@ -102,7 +102,7 @@ impl Desk {
     }
 
     pub fn end_drag(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.end_lift(e,w,cx) {return;}
+        if self.organizer_release(cx) || self.end_lift(e,w,cx) {return;}
         match self.drag.take() {
             Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
             Some(Drag::Registration(from,_,to,group))=>self.move_registration(from,to,group,w,cx),

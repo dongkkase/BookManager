@@ -62,7 +62,7 @@ fn member(name:&str,index:usize,size:u64)->Result<Option<Member>> {
     Ok(Some(Member {name:name.to_owned(),size,index,image:picture(&e),nested:archive(&e)}))
 }
 
-fn inspect_archive(path:&Path,signal:&Progress)->Result<Vec<Member>> {
+pub(super) fn inspect_archive(path:&Path,signal:&Progress)->Result<Vec<Member>> {
     let mut members=Vec::new();
     let archive=super::container::Archive::open(path,signal)?;
     for (index,entry) in archive.entries.iter().enumerate() {
@@ -80,6 +80,7 @@ pub struct Source {
     pub fields:Fields,
     pub checked:bool,
     pub pages:super::renamer::Pages,
+    pub org:super::organizer::Plan,
 }
 
 impl Source {
@@ -98,9 +99,10 @@ impl Source {
         if tab==Tab::Metadata {
             info::supplement(&path,&mut fields).context("서지 정보를 읽을 수 없음")?;
         }
-        ensure!(identity(&path)?.as_ref()==Some(&stamp),"분석 중 원본이 변경됨");
         let pages=if tab==Tab::Renamer {super::renamer::Pages::new(&members)} else {Default::default()};
-        Ok(Self {path,stamp,members,fields,checked:true,pages})
+        let org=if tab==Tab::Organizer {super::organizer::analyze(&path,&members,signal)?} else {Default::default()};
+        ensure!(identity(&path)?.as_ref()==Some(&stamp),"분석 중 원본이 변경됨");
+        Ok(Self {path,stamp,members,fields,checked:true,pages,org})
     }
 }
 
@@ -154,22 +156,30 @@ pub fn walk(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
     Ok(paths)
 }
 
-pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress)->Result<Batch> {
+pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,threads:usize)->Result<Batch> {
     let mut batch=Batch::default();
     let files=walk(roots,&signal,|p|accepts(tab,&ext(p)),&mut batch.omitted)?;
+    use rayon::prelude::*;
     let count=files.len();
+    let pool=rayon::ThreadPoolBuilder::new().num_threads(threads.clamp(1,2)).build()?;
     let mut members=0;
-    for (n,path) in files.into_iter().enumerate() {
+    for (n,pair) in files.chunks(2).enumerate() {
         ensure!(!signal.stopped(),"작업 중단");
-        signal.mark("파일 분석",&filename(&path),n,count);
-        if known.contains(&key(&path)) {batch.duplicates+=1;continue;}
-        match Source::inspect(path.clone(),tab,&signal) {
-            Ok(item)=>{
-                members+=item.members.len();
-                ensure!(members<=MAX_MEMBERS,"내부 항목이 너무 많습니다. 폴더를 나누어 추가하세요.");
-                batch.items.push(item);
+        signal.mark("파일 분석",&filename(&pair[0]),n*2,count);
+        let results=pool.install(||pair.par_iter().map(|path|{
+            if known.contains(&key(path)) {return None;}
+            Some(Source::inspect(path.clone(),tab,&signal))
+        }).collect::<Vec<_>>());
+        for (path,result) in pair.iter().zip(results) {
+            match result {
+                Some(Ok(item))=>{
+                    members+=item.members.len();
+                    ensure!(members<=MAX_MEMBERS,"내부 항목이 너무 많습니다. 폴더를 나누어 추가하세요.");
+                    batch.items.push(item);
+                }
+                Some(Err(err))=>batch.omitted.push((path.clone(),err.to_string())),
+                None=>batch.duplicates+=1,
             }
-            Err(err)=>batch.omitted.push((path,err.to_string())),
         }
     }
     ensure!(signal.finish(),"작업 중단");

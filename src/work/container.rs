@@ -194,6 +194,30 @@ impl Archive {
         Ok(())
     }
 
+    pub fn verify(&mut self,p:&Progress)->Result<()> {
+        self.visit(p,|_,reader|transfer(reader,&mut io::sink(),p).map(|_|()))
+    }
+
+    pub fn extract(&mut self,index:usize,p:&Progress)->Result<tempfile::NamedTempFile> {
+        let entry=self.entries.get(index).context("내부 압축을 확인하세요.")?;
+        ensure!(!entry.directory,"선택한 항목이 폴더입니다.");
+        let expected=entry.size;
+        let mut file=tempfile::Builder::new().prefix("bookmanager-member-").tempfile()?;
+        match &mut self.reader {
+            Reader::Zip(z)=>{
+                let mut reader=z.by_index(index)?.take(expected+1);
+                transfer(&mut reader,&mut file,p)?;
+            }
+            _=>self.visit(p,|i,stream|{
+                if i==index {transfer(stream,&mut file,p)?;} else {transfer(stream,&mut io::sink(),p)?;}
+                Ok(())
+            })?,
+        }
+        ensure!(file.as_file().metadata()?.len()==expected,"중첩 압축의 크기가 잘못됐습니다.");
+        file.rewind()?;
+        Ok(file)
+    }
+
     pub fn unpack(&mut self,p:&Progress)->Result<Parts> {
         let root=tempfile::Builder::new().prefix("bookmanager-unpack-").tempdir()?;
         let mut paths=vec![None;self.entries.len()];

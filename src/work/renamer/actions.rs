@@ -101,6 +101,7 @@ impl Desk {
                     s.rescan(w,cx);
                 }
                 s.work.rename.result=Some(result);
+                s.work_sound();
                 s.pop(Menu::ArchiveDone,w,cx);
             });
     }

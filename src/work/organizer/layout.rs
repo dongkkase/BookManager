@@ -1,0 +1,234 @@
+use super::*;
+use crate::files::engine::{folded,valid};
+
+#[derive(Default)]
+pub struct Group {
+    pub id:(String,String),
+    pub title:String,
+    pub files:Vec<usize>,
+    pub count:usize,
+    pub start:usize,
+    lengths:Vec<(usize,usize)>,
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Row {
+    pub group:usize,
+    pub at:Option<(usize,usize)>,
+}
+
+#[derive(Default)]
+pub struct Layout {
+    pub groups:Vec<Group>,
+    pub rows:Vec<Row>,
+    pub collapsed:HashSet<(String,String)>,
+    pub selected:HashSet<usize>,
+    pub active:usize,
+    pub anchor:usize,
+    pub len:usize,
+    pub invalid:bool,
+}
+
+impl Layout {
+    pub fn rebuild(&mut self,queue:&mut Queue,reset:bool) {
+        if reset {self.collapsed.clear();}
+        self.len=queue.files.len();
+        self.invalid=false;
+        self.groups.clear();
+        let mut lookup=HashMap::new();
+        let mut counts=HashMap::new();
+        for (i,file) in queue.files.iter().enumerate() {
+            let id=plan::group_key(&file.path,&file.org);
+            let group=*lookup.entry(id.clone()).or_insert_with(||{
+                *counts.entry(id.0.clone()).or_insert(0)+=1;
+                let title=if file.org.series.is_empty() {names::folder(Path::new(&id.0))} else {file.org.series.clone()};
+                self.groups.push(Group{id,title,files:vec![],lengths:vec![],count:0,start:0});
+                self.groups.len()-1
+            });
+            self.groups[group].files.push(i);
+            self.groups[group].lengths.push((i,file.org.volumes.len()));
+            self.groups[group].count+=file.org.volumes.len();
+        }
+        self.collapsed.retain(|id|lookup.contains_key(id));
+        let mut used=HashSet::new();
+        for group in &self.groups {
+            let first=&queue.files[group.files[0]];
+            let dir=first.path.parent().unwrap();
+            let automatic=if counts[&group.id.0]>1 && !first.org.series.is_empty() {
+                let base=names::safe(&group.title);
+                let mut name=base.clone();
+                let mut n=1;
+                while !used.insert((group.id.0.clone(),name.to_lowercase())) {
+                    n+=1;
+                    name=format!("{base} ({n})");
+                }
+                dir.join(name)
+            } else {dir.to_owned()};
+            for &i in &group.files {
+                let item=&mut queue.files[i];
+                if !item.org.manual {item.org.target.clone_from(&automatic);}
+            }
+        }
+        self.build_rows(None);
+        if reset {queue.scroll=UniformListScrollHandle::new();}
+    }
+
+    pub fn build_rows(&mut self,group:Option<usize>) {
+        let target=group.or_else(||self.rows.get(self.active).map(|r|r.group)).unwrap_or_default();
+        self.rows.clear();
+        self.selected.clear();
+        for (g,group) in self.groups.iter_mut().enumerate() {
+            group.start=self.rows.len();
+            self.rows.push(Row{group:g,at:None});
+            if self.collapsed.contains(&group.id) {continue;}
+            for &(file,count) in &group.lengths {
+                for at in 0..count {self.rows.push(Row{group:g,at:Some((file,at))});}
+            }
+        }
+        self.active=self.groups.get(target).map_or(0,|g|g.start);
+        self.anchor=self.active;
+        if !self.rows.is_empty() {self.selected.insert(self.active);}
+    }
+
+    pub fn expand(&mut self,group:Option<usize>,show:bool) {
+        for (i,g) in self.groups.iter().enumerate() {
+            if group.is_some_and(|v|v!=i) {continue;}
+            if show {self.collapsed.remove(&g.id);} else {self.collapsed.insert(g.id.clone());}
+        }
+        self.build_rows(group);
+    }
+
+    pub fn select(&mut self,i:usize,shift:bool,add:bool) {
+        if i>=self.rows.len() {return;}
+        if !add {self.selected.clear();}
+        self.active=i;
+        if shift {
+            let a=self.anchor.min(i);
+            let b=self.anchor.max(i);
+            self.selected.extend((a..=b).filter(|&k|self.rows[k].at.is_some()==self.rows[i].at.is_some()));
+        } else {
+            self.anchor=i;
+            if !self.selected.insert(i) && add {self.selected.remove(&i);}
+        }
+    }
+
+    pub fn selected_files(&self)->HashSet<usize> {
+        let mut out=HashSet::new();
+        for &i in &self.selected {
+            let row=self.rows[i];
+            if let Some((file,_))=row.at {out.insert(file);}
+            else {out.extend(self.groups[row.group].files.iter().copied());}
+        }
+        out
+    }
+
+    pub fn targets(&self,q:&Queue,group:Option<usize>)->Vec<usize> {
+        self.groups.iter().enumerate().filter(|(i,_)|group.is_none_or(|g|g==*i))
+            .flat_map(|(_,g)|g.files.iter().copied()).filter(|&i|group.is_some() || q.files[i].checked).collect()
+    }
+
+    pub fn path_rule(&self,q:&mut Queue,group:Option<usize>,choice:usize)->usize {
+        let targets=self.targets(q,group);
+        for &i in &targets {
+            let f=&mut q.files[i];
+            let parent=f.path.parent().unwrap();
+            let title=names::safe(&f.org.series);
+            f.org.target=match choice {
+                1 if title.is_empty() || title=="제목없음"=>parent.join("제목없음_수정필요"),
+                1=>parent.join(title),
+                2=>parent.join(names::stem(&f.path)),
+                _=>parent.to_owned(),
+            };
+            f.org.manual=true;
+        }
+        targets.len()
+    }
+
+    pub fn action(&self,q:&mut Queue,group:Option<usize>,action:usize)->usize {
+        let targets=self.targets(q,group);
+        let mut counts=HashMap::new();
+        for &i in &targets {
+            let plan=&q.files[i].org;
+            *counts.entry(key(&plan.target)).or_insert(0usize)+=plan.volumes.len();
+        }
+        let mut sequence=HashMap::<String,usize>::new();
+        for &i in &targets {
+            let f=&mut q.files[i];
+            let plan=&mut f.org;
+            let tag=key(&plan.target);
+            let total=counts[&tag];
+            let counter=sequence.entry(tag).or_default();
+            let n=plan.volumes.len();
+            for volume in &mut plan.volumes {
+                *counter+=1;
+                let name=names::apply(action,&f.path,&volume.original,&volume.name,&volume.extracted,n,(&plan.target,*counter,total));
+                if !name.is_empty() {volume.name=name;}
+            }
+        }
+        targets.len()
+    }
+}
+
+#[derive(Clone,Debug)]
+pub struct Desired {
+    pub index:(usize,usize),
+    pub source:PathBuf,
+    pub path:PathBuf,
+}
+
+#[derive(Clone,Default)]
+pub struct Output {
+    pub path:PathBuf,
+    pub conflict:bool,
+}
+
+pub fn desired(files:&[Source],format:&str)->Vec<Desired> {
+    files.iter().enumerate().filter(|(_,file)|file.checked).flat_map(|(i,f)|{
+        f.org.volumes.iter().enumerate().map(move|(j,v)|{
+            let suffix=v.extension(format);
+            let name=names::safe(&v.name);
+            Desired{index:(i,j),source:f.path.clone(),path:f.org.target.join(format!("{name}.{suffix}"))}
+        })
+    }).collect()
+}
+
+pub fn resolve(requested:Vec<Desired>,cancel:impl Fn()->bool)->anyhow::Result<HashMap<(usize,usize),Output>> {
+    use anyhow::{Context,ensure};
+    let mut results=HashMap::new();
+    let mut reserved=HashSet::new();
+    let mut counters=HashMap::<PathBuf,usize>::new();
+    for request in requested {
+        ensure!(!cancel(),"작업 중단");
+        let base=request.path;
+        let stem=names::stem(&base);
+        let suffix=intake::ext(&base);
+        ensure!(intake::archive(&suffix) && valid(&stem) && base.is_absolute() &&
+            !base.components().any(|v|v==std::path::Component::ParentDir),"저장 경로 또는 파일명을 확인하세요.");
+        let folder=base.parent().context("출력 폴더가 없습니다.")?;
+        let mut path=base.clone();
+        let mut conflict=false;
+        loop {
+            ensure!(!cancel(),"작업 중단");
+            ensure!(valid(&filename(&path)),"출력 파일명이 너무 깁니다.");
+            let id=folded(&path);
+            if !reserved.contains(&id) {
+                if request.index.1==0 && snapshot::key(&path)==snapshot::key(&request.source) {
+                    path=request.source.clone();
+                    reserved.insert(id);
+                    break;
+                }
+                if !path.try_exists().context("저장 폴더를 읽을 수 없습니다.")? && !path.is_symlink() {
+                    reserved.insert(id);
+                    break;
+                }
+            }
+            conflict=true;
+            let counter=counters.entry(folded(&base)).or_default();
+            *counter+=1;
+            ensure!(*counter<=1_000_000,"같은 이름의 파일이 너무 많습니다.");
+            path=folder.join(format!("{stem}_{counter}.{suffix}"));
+        }
+        results.insert(request.index,Output{path,conflict});
+    }
+    Ok(results)
+}

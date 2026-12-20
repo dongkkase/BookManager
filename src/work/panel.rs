@@ -145,6 +145,7 @@ impl Desk {
         let slot=tab.slot().expect("active queue");
         let q=&self.work.queues[slot];
         let mut body=col().relative().size_full().min_h_0().bg(rgb(c.bg)).child(self.work_toolbar(slot,cx));
+        if tab==Tab::Organizer && !q.files.is_empty() {return self.organizer_screen(body,cx);}
         if q.files.is_empty() {
             let accepted=if tab==Tab::Metadata {"만화 압축 파일 · EPUB · PDF · TXT · 오디오북"} else {"ZIP · CBZ · 7Z · CB7 · RAR · CBR"};
             let shortcut=format!("F{}",slot+1);
@@ -204,6 +205,8 @@ impl Desk {
         }
         body=body.child(line(format!("중복 {}개 · 제외 {}개",number(queue.duplicates),number(queue.omitted.len())),13.,640.,c.ink));
         if !queue.omitted.is_empty() {
+            let nested=queue.omitted.iter().filter(|(_,why)|why.contains("내부 압축") || why.contains("중첩") || why.contains("다른 압축")).count();
+            if nested>0 {body=body.child(line(format!("중첩 압축 {}개  ·  그 외 {}개",number(nested),number(queue.omitted.len()-nested)),12.,580.,c.muted));}
             let rows=uniform_list("work-report",queue.omitted.len(),cx.processor(move |s,range:std::ops::Range<usize>,_,_|{
                 let c=s.c;
                 range.map(|i|{

@@ -22,6 +22,7 @@ use unicode_normalization::UnicodeNormalization;
 pub struct Dialog {
     inputs:[Entity<TextInput>;3],
     sources:Arc<Vec<Source>>,
+    drafts:Vec<(usize,usize)>,
     pub completed:Option<Remap>,
     pub movement:Option<move_dialog::MoveDialog>,
     pub deletion:Option<removal::Batch>,
@@ -46,7 +47,7 @@ impl Dialog {
                 if s.menu==Menu::Rename {s.preview_names(cx);}
             }).detach();
         }
-        Self {inputs,sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
+        Self {inputs,drafts:vec![],sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
             original:None,undo:None,completed:None,movement:None,deletion:None,deleted:None,pending:false,error:None,preview:Preview::default(),
             widths:[234.,234.],scroll:UniformListScrollHandle::new()}
     }
@@ -55,6 +56,7 @@ impl Dialog {
         if self.sources.is_empty() {return;}
         self.serial.fetch_add(1,Ordering::Relaxed);
         self.sources=Arc::default();
+        self.drafts.clear();
         self.preview=Preview::default();
         self.last=None;
         self.undo=None;
@@ -71,6 +73,11 @@ impl Dialog {
         let value=|i:usize|self.inputs[i].read(cx).content.nfc().collect::<String>();
         Rule {old:value(0),new:value(1),start:if self.mode.sequence {value(2).parse().unwrap_or(usize::MAX)} else {1},
             ..self.mode.clone()}
+    }
+
+    fn ready(&self)->usize {
+        if self.drafts.is_empty() {self.preview.changes.len()}
+        else {self.preview.rows.iter().filter(|r|r.state==preview::State::Ready).count()}
     }
 
     fn multi(&self)->bool {self.sources.len()>1 && self.undo.is_none()}
@@ -118,19 +125,34 @@ impl Desk {
             };
             Ok((files,pattern))
         },|s,(files,pattern),w,cx|{
-            s.files.dismiss();
-            let folder=files[0].version.as_ref().is_some_and(|v|v.folder);
-            s.files.sources=Arc::new(files);
-            s.files.mode=Rule::default();
-            s.files.scroll=UniformListScrollHandle::new();
-            let multi=s.files.multi();
-            s.files.inputs[0].update(cx,|t,cx|t.set(if multi {&pattern} else {""},w,cx));
-            s.files.inputs[2].update(cx,|t,cx|t.set("1",w,cx));
-            s.files.inputs[1].update(cx,|t,cx|t.select_name(&pattern,folder,w,cx));
-            s.menu=Menu::Rename;
-            s.files.inputs[1].focus_handle(cx).focus(w,cx);
-            s.preview_names(cx);
+            s.name_editor(files,pattern,Vec::new(),w,cx);
         });
+    }
+
+    pub(crate) fn rename_drafts(&mut self,targets:Vec<((usize,usize),PathBuf)>,w:&mut Window,cx:&mut Context<Self>) {
+        if targets.is_empty() {return;}
+        let (indices,files):(Vec<_>,Vec<_>)=targets.into_iter().map(|(index,path)|{
+            (index,Source{old:engine::label(&path),path,version:None})
+        }).unzip();
+        let pattern=if files.len()==1 {files[0].old.clone()}
+            else {rule::infer(&files.iter().map(|f|f.old.clone()).collect::<Vec<_>>())};
+        self.name_editor(files,pattern,indices,w,cx);
+    }
+
+    fn name_editor(&mut self,files:Vec<Source>,pattern:String,drafts:Vec<(usize,usize)>,w:&mut Window,cx:&mut Context<Self>) {
+        self.files.dismiss();
+        let folder=files[0].version.as_ref().is_some_and(|v|v.folder);
+        self.files.drafts=drafts;
+        self.files.sources=Arc::new(files);
+        self.files.mode=Rule::default();
+        self.files.scroll=UniformListScrollHandle::new();
+        let multi=self.files.multi();
+        self.files.inputs[0].update(cx,|t,cx|t.set(if multi {&pattern} else {""},w,cx));
+        self.files.inputs[2].update(cx,|t,cx|t.set("1",w,cx));
+        self.files.inputs[1].update(cx,|t,cx|t.select_name(&pattern,folder,w,cx));
+        self.menu=Menu::Rename;
+        self.files.inputs[1].focus_handle(cx).focus(w,cx);
+        self.preview_names(cx);
     }
 
     pub fn undo_files(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -165,13 +187,14 @@ impl Desk {
         let counter=self.files.serial.clone();
         let id=counter.fetch_add(1,Ordering::Relaxed)+1;
         let sources=self.files.sources.clone();
+        let draft=!self.files.drafts.is_empty();
         self.files.error=None;
         self.files.pending=true;
         cx.notify();
         let delay=cx.background_executor().timer(Duration::from_millis(90));
         let worker=cx.background_spawn(async move {
             delay.await;
-            preview::make(&sources,&rule,&counter,id)
+            if draft {preview::draft(&sources,&rule,&counter,id)} else {preview::make(&sources,&rule,&counter,id)}
         });
         cx.spawn(async move |view,cx|{
             let result=worker.await;
@@ -189,8 +212,14 @@ impl Desk {
 
     fn change_names(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let dialog=&self.files;
-        if dialog.pending || dialog.error.is_some() || dialog.preview.changes.is_empty() {return;}
+        if dialog.pending || dialog.error.is_some() || dialog.ready()==0 {return;}
         if dialog.undo.is_none() && dialog.last.as_ref()!=Some(&dialog.current(cx)) {self.preview_names(cx);return;}
+        if !dialog.drafts.is_empty() {
+            let changes=dialog.drafts.iter().zip(&dialog.preview.rows).filter(|(_,r)|r.state==preview::State::Ready)
+                .map(|(at,r)|(*at,r.next.clone())).collect();
+            self.apply_organizer_preview(changes,w,cx);
+            return;
+        }
         self.apply_paths(Plan::new(dialog.preview.changes.clone()),dialog.undo.clone(),w,cx);
     }
 
@@ -242,6 +271,13 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
+    pub(crate) fn organizer_sample_names(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        assert_eq!(self.files.drafts.len(),2);
+        self.files.inputs[0].update(cx,|t,cx|t.set("",w,cx));
+        self.files.inputs[1].update(cx,|t,cx|t.set("Saved",w,cx));
+        self.files.inputs[1].focus_handle(cx).focus(w,cx);
+    }
+
     pub fn probe_files(&mut self,op:&str,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-files-single"=>{

@@ -49,7 +49,7 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
     fs::create_dir(base.join("bak"))?;
     make(&base.join("bak/old.zip"),&["old.png"])?;
     let before=fs::read(&archive)?;
-    let collect=|tab,roots:Vec<PathBuf>|intake::collect(tab,roots,HashSet::new(),Progress::default());
+    let collect=|tab,roots:Vec<PathBuf>|intake::collect(tab,roots,HashSet::new(),Progress::default(),2);
     let mut q=Queue::default();
     let batch=collect(Tab::Renamer,vec![base.clone(),archive.clone()])?;
     assert_eq!(batch.items.len(),1);
@@ -58,7 +58,7 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
     assert_eq!(batch.items[0].members[0].name,"pages/2.png");
     assert_eq!(q.receive(batch,true),1);
     q.toggle(0);
-    let batch=intake::collect(Tab::Renamer,vec![archive.clone()],HashSet::from([intake::key(&archive)]),Progress::default())?;
+    let batch=intake::collect(Tab::Renamer,vec![archive.clone()],HashSet::from([intake::key(&archive)]),Progress::default(),2)?;
     assert_eq!(q.receive(batch,false),0);
     assert_eq!((q.checked,q.duplicates,q.files.len()),(0,1,1));
     assert_eq!(q.receive(collect(Tab::Organizer,vec![bad])?,true),0);
@@ -73,7 +73,7 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
     assert!(q.files.is_empty());
     let abort=Progress::default();
     abort.cancel();
-    assert!(intake::collect(Tab::Organizer,vec![base],HashSet::new(),abort).is_err());
+    assert!(intake::collect(Tab::Organizer,vec![base],HashSet::new(),abort,1).is_err());
     assert_eq!(fs::read(archive)?,before);
     Ok(())
 }
@@ -82,7 +82,7 @@ fn duplicate_and_failed_replacements_leave_the_selection_and_source_intact()->Re
 fn metadata_collects_actual_books_and_replaces_duplicates_without_checking_them_again()->Result<()> {
     let pdf=Path::new("examples/books/01 Coast.pdf").canonicalize()?;
     let epub=Path::new("examples/books/02 바다를 걷는 시간.epub").canonicalize()?;
-    let collect=|items|intake::collect(Tab::Metadata,items,HashSet::new(),Progress::default());
+    let collect=|items|intake::collect(Tab::Metadata,items,HashSet::new(),Progress::default(),2);
     let mut q=Queue::default();
     assert_eq!(q.receive(collect(vec![epub.clone()])?,false),1);
     assert!(!q.files[0].fields.is_empty());

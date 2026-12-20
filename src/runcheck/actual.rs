@@ -233,6 +233,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
         #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-org-")=>s.exercise_organizer(op,w,cx),
+        #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-ren-")=>s.exercise_renamer(op,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-work-")=>s.exercise_work(op,pdf,epub,w,cx),

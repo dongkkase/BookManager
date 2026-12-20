@@ -4,6 +4,7 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+mod organizer;
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
@@ -12,6 +13,7 @@ mod panel;
 mod commands;
 mod preview;
 mod history;
+mod sound;
 mod transfer;
 mod marquee;
 #[cfg(feature="visual-checks")]
@@ -80,6 +82,7 @@ struct Queue {
     detail:UniformListScrollHandle,
     omitted:Vec<(PathBuf,String)>,
     duplicates:usize,
+    revision:u64,
 }
 
 impl Queue {
@@ -99,6 +102,7 @@ impl Queue {
             self.active=None;
             self.scroll=UniformListScrollHandle::new();
         }
+        self.revision+=1;
         let count=data.items.len();
         let mut first=None;
         let mut changed=None;
@@ -121,17 +125,20 @@ impl Queue {
 
     fn toggle(&mut self,i:usize) {
         if let Some(file)=self.files.get_mut(i) {
+            self.revision+=1;
             file.checked = !file.checked;
             if file.checked {self.checked+=1;} else {self.checked-=1;}
         }
     }
 
     fn check_all(&mut self,value:bool) {
+        self.revision+=1;
         self.checked=if value {self.files.len()} else {0};
         for file in &mut self.files {file.checked=value;}
     }
 
     fn remove(&mut self,all:bool) {
+        self.revision+=1;
         let active=self.active.unwrap_or_default();
         let index=self.files.iter().take(active).filter(|f|!f.checked).count();
         if all {self.files.clear();} else {self.files.retain(|f|!f.checked);}
@@ -160,6 +167,7 @@ pub struct Work {
     transfer:transfer::Transfer,
     previews:[preview::Preview;2],
     rename:renamer::Editor,
+    organizer:organizer::Editor,
 }
 
 impl Work {
@@ -174,7 +182,7 @@ impl Work {
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
-            previews:Default::default(),rename:renamer::Editor::new(cx)}
+            previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx)}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
@@ -191,6 +199,7 @@ impl Work {
     }
 
     pub fn remap(&mut self,map:&crate::files::engine::Remap,versions:&HashMap<PathBuf,crate::import::Identity>) {
+        self.organizer.layout.invalid=true;
         for queue in &mut self.queues {
             for file in &mut queue.files {
                 if let Some(next)=map.find(&file.path) {
@@ -198,6 +207,7 @@ impl Work {
                         && file.stamp.size==v.size && file.stamp.modified_time()==v.modified_time() {
                         file.stamp=v.clone();
                     }
+                    if !file.org.target.as_os_str().is_empty() {map.update(&mut file.org.target);}
                     file.path=next;
                 }
             }
@@ -209,7 +219,9 @@ impl Work {
 }
 
 impl Desk {
-    pub(crate) fn preview_waiting(&self)->bool {self.work.previews.iter().any(|p|p.loading)}
+    pub(crate) fn preview_waiting(&self)->bool {
+        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting()
+    }
 
     pub fn restore_tab(&mut self) {
         if self.automated {return;}
@@ -242,8 +254,9 @@ impl Desk {
         self.select_tab(tab,w,cx);
         let known=if replace || tab==Tab::Metadata {HashSet::new()}
             else {self.work.queues[slot].files.iter().map(|f|key(&f.path)).collect()};
+        let threads=self.work.rename.opts.max_threads;
         self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
-            move |signal|intake::collect(tab,paths,known,signal),
+            move |signal|intake::collect(tab,paths,known,signal,threads),
             move |s,mut batch,w,cx|{
                 if tab==Tab::Renamer {
                     for item in &mut batch.items {
@@ -251,6 +264,10 @@ impl Desk {
                         item.pages.strip=s.work.rename.opts.strip;
                     }
                     s.work.rename.clear();
+                }
+                if tab==Tab::Organizer && !batch.items.is_empty() {
+                    s.work.organizer.layout.invalid=true;
+                    if replace {s.work.organizer.layout.collapsed.clear();}
                 }
                 let queue=&mut s.work.queues[slot];
                 let added=queue.receive(batch,replace);

@@ -72,6 +72,10 @@ enum Menu {
     ArchiveName,
     ArchiveConfirm,
     ArchiveDone,
+    OrgPath,
+    OrgRules,
+    OrgConfirm,
+    OrgDone,
     WorkReport,
     Rename,
     DeleteFiles,
@@ -741,7 +745,7 @@ impl Desk {
         self.tree_cursor = None;
         let notice=self.menu;
         self.visit(to, false, w, cx);
-        if notice==Menu::ArchiveDone {self.menu=notice;}
+        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {
@@ -789,6 +793,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.organizer_key(key,cmd,mods.shift,w,cx) {return;}
         if self.archive_key(key,cmd,w,cx) {return;}
         if self.menu==Menu::Registry {self.registration_key(key,mods.alt,mods.shift,cmd,w,cx);return;}
         if self.menu==Menu::Rename {self.rename_key(key,mods.shift,w,cx);return;}

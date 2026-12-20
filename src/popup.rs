@@ -80,6 +80,10 @@ impl Desk {
             Menu::ArchiveSource=>("원본 파일",240.,false,178.),
             Menu::ArchiveName=>("압축 파일 이름 변경",506.,true,220.),
             Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
+            Menu::OrgRules=>("작업 규칙",236.,false,445.),
+            Menu::OrgPath=>("저장 경로 수정",580.,true,235.),
+            Menu::OrgConfirm=>("압축 평탄화 실행",538.,true,392.),
+            Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
@@ -210,6 +214,7 @@ impl Desk {
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
             Menu::Commands=>return self.command_screen(cx),
+            Menu::OrgPath|Menu::OrgRules|Menu::OrgConfirm|Menu::OrgDone=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),

@@ -51,6 +51,20 @@ pub struct Preview {
     pub changes:Vec<Change>,
 }
 
+// Output drafts live only in the organizer. No filesystem probes or rename plan here.
+pub fn draft(files:&[Source],rule:&Rule,serial:&AtomicU64,id:u64)->Result<Preview> {
+    let mut data=Preview::default();
+    let pattern=rule.compile()?;
+    for (i,file) in files.iter().enumerate() {
+        ensure!(serial.load(Ordering::Relaxed)==id,"취소");
+        let next=if files.len()==1 {rule.new.clone()} else {pattern.name(&file.old,i)};
+        let state=if !engine::valid(&next) {State::Invalid}
+            else if next==file.old {State::Same} else {State::Ready};
+        data.rows.push(Row{next,state});
+    }
+    Ok(data)
+}
+
 pub fn make(files:&[Source],rule:&Rule,serial:&AtomicU64,id:u64)->Result<Preview> {
     let mut data=Preview::default();
     let mut sources=HashMap::new();

@@ -558,7 +558,7 @@ impl Desk {
         track
     }
     pub fn dragging(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.pointer_motion(e,w,cx) {return;}
+        if self.organizer_motion(e,cx) || self.pointer_motion(e,w,cx) {return;}
         let Some(drag) = self.drag else {
             return;
         };

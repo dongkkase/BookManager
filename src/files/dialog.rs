@@ -15,6 +15,7 @@ fn flag(name:&str,on:bool,c:Colors)->Div {
 impl Desk {
     pub fn rename_size(&self)->(&'static str,f32,bool,f32) {
         let title=if self.files.undo.is_some() {"최근 변경 취소"}
+            else if !self.files.drafts.is_empty() {"출력 예정 이름 변경"}
             else if self.files.multi() {"일괄 이름 변경"}
             else if self.files.sources.first().and_then(|s|s.version.as_ref()).is_some_and(|v|v.folder) {"폴더 이름 변경"}
             else {"이름 바꾸기"};
@@ -155,7 +156,7 @@ impl Desk {
         let c=self.c;
         let d=&self.files;
         let undo=d.undo.is_some();
-        let count=d.preview.changes.len();
+        let count=d.ready();
         let mut body=col().p(px(11.)).gap(px(13.)).w_full().flex_none();
         if d.multi() || undo {
             body=if undo {
@@ -173,7 +174,8 @@ impl Desk {
             else if let Some(error)=&d.error {error.clone()}
             else if !d.multi() && !undo && problem>0 {
                 format!("{} · 경로와 파일명을 확인하세요.",d.preview.rows[0].state.text())
-            } else if self.lib.shared.is_none() {"읽기 전용 서재에서는 미리보기만 할 수 있습니다.".into()}
+            } else if !d.drafts.is_empty() {format!("출력 예정 이름만 변경  ·  변경 {}개  ·  제외 {}개",number(count),number(problem))}
+            else if self.lib.shared.is_none() {"읽기 전용 서재에서는 미리보기만 할 수 있습니다.".into()}
             else if d.multi() {
                 format!("총 {}개  ·  변경 {}개  ·  변경 없음 {}개  ·  제외 {}개",number(d.sources.len()),number(count),
                     number(d.sources.len().saturating_sub(count+problem)),number(problem))
@@ -187,7 +189,7 @@ impl Desk {
         let apply=chip(if undo {"RotateCcw"} else {"Check"},
             &if undo {format!("{}개 되돌리기",number(count))} else if d.multi() {format!("{}개 변경",number(count))}
             else {"변경".into()},c);
-        if !d.pending && count>0 && self.lib.shared.is_some() {
+        if !d.pending && count>0 && (self.lib.shared.is_some() || !d.drafts.is_empty()) {
             actions=actions.child(button(apply,"name-apply",c,cx,Self::change_names));
         } else {actions=actions.child(apply.opacity(0.45));}
         body.child(actions)

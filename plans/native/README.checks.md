@@ -262,23 +262,23 @@
 
 ## <a id="org"></a>ORG · 압축 정리
 
-[work](../../src/work.rs) · [work/intake](../../src/work/intake.rs) · [work/panel](../../src/work/panel.rs)
+[work/organizer](../../src/work/organizer.rs) · [work/organizer/plan](../../src/work/organizer/plan.rs) · [work/organizer/layout](../../src/work/organizer/layout.rs) · [work/organizer/names](../../src/work/organizer/names.rs) · [work/organizer/panel](../../src/work/organizer/panel.rs) · [work/organizer/engine](../../src/work/organizer/engine.rs) · [files/output](../../src/files/output.rs) · [shared/paths/outputs](../../src/shared/paths/outputs.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="org-01"></a>[ORG-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L188) | P0 | 평탄화 입력과 분석 제외 | [057](README.screens.md#s057) [058](README.screens.md#s058) [063](README.screens.md#s063) | 없음 | 부분 | ZIP 계열·7z·RAR 재귀 수집, 이미지·내부 압축·암호화 및 특수 항목 구별 |
-| <a id="org-02"></a>[ORG-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L189) | P0 | 시리즈 그룹과 실제 작업 단위 | [057](README.screens.md#s057) [059](README.screens.md#s059) | 없음 | 없음 | — |
-| <a id="org-03"></a>[ORG-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L190) | P0 | 고정 헤더·상위 행과 대량 트리 | [057](README.screens.md#s057) [059](README.screens.md#s059) [064](README.screens.md#s064) | 없음 | 없음 | — |
-| <a id="org-04"></a>[ORG-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L191) | P0 | 행 강조·작업 체크·제거 | [057](README.screens.md#s057) [059](README.screens.md#s059) [064](README.screens.md#s064) | 없음 | 부분 | 활성 파일·작업 체크 분리, 선택한 항목 목록에서 제외 |
-| <a id="org-05"></a>[ORG-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L192) | P0 | 트리 키보드와 하위 선택 | [057](README.screens.md#s057) [059](README.screens.md#s059) [062](README.screens.md#s062) [142](README.screens.md#s142) | 없음 | 부분 | 외부 파일 목록 키보드 이동과 체크. 내부 트리 제외 |
-| <a id="org-06"></a>[ORG-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L193) | P0 | 저장 경로 직접 입력과 폴더명 | [057](README.screens.md#s057) [060](README.screens.md#s060) [061](README.screens.md#s061) | 없음 | 없음 | — |
-| <a id="org-07"></a>[ORG-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L194) | P1 | 혼합 경로·폴더명 복사·Everything | [057](README.screens.md#s057) [060](README.screens.md#s060) [065](README.screens.md#s065) | 없음 | 없음 | — |
-| <a id="org-08"></a>[ORG-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L195) | P0 | 일괄 파일명 8개 규칙 | [060](README.screens.md#s060) [061](README.screens.md#s061) [062](README.screens.md#s062) | 없음 | 없음 | — |
-| <a id="org-09"></a>[ORG-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L196) | P0 | 하위 파일 일괄 이름 바꾸기 | [059](README.screens.md#s059) [062](README.screens.md#s062) | 없음 | 없음 | — |
-| <a id="org-10"></a>[ORG-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L197) | P1 | 실행 전 중복 경로 표시 | [064](README.screens.md#s064) [065](README.screens.md#s065) | 없음 | 없음 | — |
-| <a id="org-11"></a>[ORG-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L198) | P0 | 체크 기준 실행과 다음 큐 초기화 | [064](README.screens.md#s064) [066](README.screens.md#s066) [130](README.screens.md#s130) | 없음 | 없음 | — |
-| <a id="org-12"></a>[ORG-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L199) | P0 | 변환·원본 보관·실패 정리 | [066](README.screens.md#s066) [067](README.screens.md#s067) [130](README.screens.md#s130) | 없음 | 없음 | — |
-| <a id="org-13"></a>[ORG-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L200) | P0 | 결과와 이름 변경 이어서 하기 | [067](README.screens.md#s067) [068](README.screens.md#s068) | 없음 | 없음 | — |
+| <a id="org-01"></a>[ORG-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L188) | P0 | 평탄화 입력과 분석 제외 | [057](README.screens.md#s057) [058](README.screens.md#s058) [063](README.screens.md#s063) | 없음 | 지원 | 원본 중복 제외, 하위 폴더와 내부 압축, 같은 이름의 ZIP 한 겹을 분석하고 실패 사유를 표시 |
+| <a id="org-02"></a>[ORG-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L189) | P0 | 시리즈 그룹과 실제 작업 단위 | [057](README.screens.md#s057) [059](README.screens.md#s059) | 없음 | 지원 | 경로와 공백·대소문자를 정리한 시리즈로 그룹화. 원본별 체크·출력 폴더 지원 |
+| <a id="org-03"></a>[ORG-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L190) | P0 | 고정 헤더·상위 행과 대량 트리 | [057](README.screens.md#s057) [059](README.screens.md#s059) [064](README.screens.md#s064) | 없음 | 지원 | 가상 트리, 고정 열 제목과 현재 그룹, 전체·그룹 펼침 |
+| <a id="org-04"></a>[ORG-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L191) | P0 | 행 강조·작업 체크·제거 | [057](README.screens.md#s057) [059](README.screens.md#s059) [064](README.screens.md#s064) | 없음 | 지원 | 실행 체크·행 강조·하위 이름 선택 분리, 체크와 강조를 따로 제거 |
+| <a id="org-05"></a>[ORG-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L192) | P0 | 트리 키보드와 하위 선택 | [057](README.screens.md#s057) [059](README.screens.md#s059) [062](README.screens.md#s062) [142](README.screens.md#s142) | 없음 | 지원 | 위·아래, 좌우 펼침, Home·End, 전체 강조, 삭제, 하위 선택과 Shift+R |
+| <a id="org-06"></a>[ORG-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L193) | P0 | 저장 경로 직접 입력과 폴더명 | [057](README.screens.md#s057) [060](README.screens.md#s060) [061](README.screens.md#s061) | 없음 | 지원 | 경로 입력·선택, 원본/제목/파일명으로 출력 폴더 지정 |
+| <a id="org-07"></a>[ORG-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L194) | P1 | 혼합 경로·폴더명 복사·Everything | [057](README.screens.md#s057) [060](README.screens.md#s060) [065](README.screens.md#s065) | 없음 | 지원 | 다중 경로 표시와 단일 폴더명 복사, Everything es 프로토콜 호출. 외부 앱 필요 |
+| <a id="org-08"></a>[ORG-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L195) | P0 | 일괄 파일명 8개 규칙 | [060](README.screens.md#s060) [061](README.screens.md#s061) [062](README.screens.md#s062) | 없음 | 지원 | 권·화·기존 이름·폴더명·제목 복원과 폴더별 연속 순번 3종 |
+| <a id="org-09"></a>[ORG-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L196) | P0 | 하위 파일 일괄 이름 바꾸기 | [059](README.screens.md#s059) [062](README.screens.md#s062) | 없음 | 지원 | Shift 범위·사각 선택, 공통 편집기의 출력 이름 미리보기. 실행 전 파일 불변 |
+| <a id="org-10"></a>[ORG-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L197) | P1 | 실행 전 중복 경로 표시 | [064](README.screens.md#s064) [065](README.screens.md#s065) | 없음 | 지원 | 기존 경로와 예약된 출력의 충돌 번호 미리보기, 실행 직전 재확인 |
+| <a id="org-11"></a>[ORG-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L198) | P0 | 체크 기준 실행과 다음 큐 초기화 | [064](README.screens.md#s064) [066](README.screens.md#s066) [130](README.screens.md#s130) | 없음 | 지원 | 체크한 원본별 옵션과 최대 두 작업, 실행 잠금. 다음 탭은 성공 시 초기화 |
+| <a id="org-12"></a>[ORG-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L199) | P0 | 변환·원본 보관·실패 정리 | [066](README.screens.md#s066) [067](README.screens.md#s067) [130](README.screens.md#s130) | 없음 | 지원 | 직접 복사와 권별 분리·재압축, 원본 보관·교체와 실패 시 묶음 복원 |
+| <a id="org-13"></a>[ORG-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L200) | P0 | 결과와 이름 변경 이어서 하기 | [067](README.screens.md#s067) [068](README.screens.md#s068) | 없음 | 지원 | 저장·유지·오류, 설정한 완료음, 실제 존재하는 결과만 내부 이름 편집으로 전달 |
 
 ## <a id="ren"></a>REN · 압축 내부 이름 변경
 
