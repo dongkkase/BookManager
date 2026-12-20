@@ -256,7 +256,7 @@ impl Desk {
     }
 
     pub fn navigate_mouse(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.menu == Menu::None && !self.pending && !self.saving_catalog
+        if self.work.folder() && !self.work_busy() && self.menu == Menu::None && !self.pending && !self.saving_catalog
             && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w) {
             self.history(forward, w, cx);
             cx.stop_propagation();

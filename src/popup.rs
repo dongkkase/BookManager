@@ -70,7 +70,10 @@ impl Desk {
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => ("테마 색상", 248., false, 374.),
             Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
-            Menu::Commands => ("전체 메뉴", 332., false, 435.),
+            Menu::Commands => ("전체 메뉴", 548., true, 618.),
+            Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
+            Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
+            Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Settings => ("화면 설정", 319., false, 425.),
             Menu::Sort => ("정렬", 225., false, 378.),
             Menu::Group => ("그룹화", 206., false, 212.),
@@ -190,65 +193,8 @@ impl Desk {
         let sep = || hairline(c.line).my(px(5.));
         match menu {
             Menu::Section => return self.link_options(cx),
-            Menu::Commands => {
-                for (i, (name, to)) in [
-                    ("LayoutDashboard", Route::Dashboard),
-                    ("LibraryBig", Route::All),
-                    ("Folders", Route::Libraries),
-                    ("BookOpen", Route::Reading),
-                    ("BookCheck", Route::Finished),
-                    ("Bookmark", Route::Want),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    body = body
-                        .child(item(i, name, to.title(lib), to == b.route, c, cx, move |s, w, cx| s.go(to, w, cx)));
-                }
-                if menu == Menu::Commands {
-                    if lib.local && !lib.registered().is_empty() {
-                        body = body.child(item(17, "FolderOpen", "서재 파일 연결 검사", false, c, cx,
-                            |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
-                        let all = self.browser.route == Route::Dashboard;
-                        if all || b.entries.iter().any(|e| e.book(lib).is_some()) {
-                            body = body.child(item(16, "FolderSearch",
-                                if all { "전체 도서 중복 검사" } else { "현재 목록 중복 검사" },
-                                false, c, cx, |s, w, cx| s.duplicate_dialog(None, w, cx)));
-                        }
-                    }
-                    body = body
-                        .child(sep())
-                        .child(item(
-                            10,
-                            "Search",
-                            "검색                                     ⌘ F",
-                            false,
-                            c,
-                            cx,
-                            Self::start_search,
-                        ))
-                        .when(lib.local && !lib.roots.is_empty(), |n| n.child(item(22, "Database", "내용 검색 인덱스", false, c, cx, Self::open_index)))
-                        .child(item(
-                            11,
-                            "FolderOpen",
-                            "로컬 폴더 열기                     ⌘ O",
-                            false,
-                            c,
-                            cx,
-                            Self::pick,
-                        ))
-                        .child(item(12, "Settings", "화면 설정", false, c, cx, |s, w, cx| {
-                            s.pop(Menu::Settings, w, cx)
-                        }))
-                        .child(item(13, "Keyboard", "단축키 및 사용방법", false, c, cx, |s, w, cx| {
-                            s.pop(Menu::Help, w, cx)
-                        }))
-                        .child(item(14, "BookOpen", "책 열기                         ⇧ ⌘ O", false, c, cx, Self::pick_book))
-                        .child(item(15, "Database", "서재 연결 관리", false, c, cx, |s, w, cx| {
-                            s.pop(Menu::Libraries, w, cx)
-                        }));
-                }
-            }
+            Menu::Commands=>return self.command_screen(cx),
+            Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {
                 for (i, (name, _, _)) in ACCENTS.iter().enumerate() {
                     let theme = Colors::new(c.dark, i);
@@ -457,6 +403,9 @@ impl Desk {
                     ));
             }
             Menu::Folders => {
+                if matches!(b.selection.active.and_then(|i|b.entries.get(i)),Some(Entry::Folder(_))) {
+                    body=self.work_destinations(body,cx);
+                }
                 body = body.child(item(100_001, "FolderOpen", "경로 이동    ⌘ L", false, c, cx, Self::edit_path));
                 let folder = if let Some(Entry::Folder(i)) = b.selection.active.map(|ix| b.entries[ix]) {
                     Some(i)
@@ -956,6 +905,7 @@ impl Desk {
                             move |s,w,cx|s.pop(Menu::Context(id),w,cx))))
                         .child(self.about_book(id,true,cx).px(px(10.)));
                 } else {
+                    body=self.work_destinations(body,cx);
                     body = body.child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)
                     }));

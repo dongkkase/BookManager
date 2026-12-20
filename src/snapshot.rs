@@ -45,6 +45,8 @@ struct Preferences {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Browse {
+    pub last_tab_id:String,
+    pub last_tab_index:Option<usize>,
     pub backup_on: Option<bool>,
     pub folder_left_panel_width: Option<f32>,
     pub folder_detail_panel_width: Option<f32>,

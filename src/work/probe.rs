@@ -1,0 +1,109 @@
+use super::*;
+
+impl Desk {
+    pub fn probe_queues(&self)->serde_json::Value {
+        serde_json::json!({
+            "tab":self.work.tab.id(),
+            "menu":format!("{:?}",self.menu),
+            "queues":self.work.queues.each_ref().map(|q|[q.files.len(),q.checked,q.omitted.len(),q.duplicates]),
+            "selected":self.browser.selection.indices.len(),
+            "dragging":self.lifting(),
+            "active":self.browser.selection.active,
+            "visible":self.visible.clone().last(),
+            "cursor":self.work.cursor,
+        })
+    }
+
+    pub fn exercise_work(&mut self,op:&str,pdf:usize,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
+        match op {
+            "organize-work-shelf"=>self.return_folder(w,cx),
+            "organize-work-books"=>{
+                self.go(Route::All,w,cx);
+                for (slot,i) in [pdf,epub].into_iter().enumerate() {
+                    let item=self.browser.entries.iter().position(|e|e.book(&self.lib)==Some(i)).unwrap();
+                    self.choose(item,false,slot>0,w,cx);
+                }
+            }
+            "organize-work-menu"=>self.pop(Menu::Commands,w,cx),
+            "organize-work-query"=>{
+                self.work.command.update(cx,|f,cx|f.set("메타데이터",w,cx));
+                assert_eq!(self.menu,Menu::Commands);
+            }
+            "organize-work-org"=>self.select_tab(Tab::Organizer,w,cx),
+            "organize-work-ren"=>self.select_tab(Tab::Renamer,w,cx),
+            "organize-work-meta"=>self.select_tab(Tab::Metadata,w,cx),
+            "organize-work-just"=>self.apply_scope(false,w,cx),
+            "organize-work-parents"=>self.apply_scope(true,w,cx),
+            "organize-work-cancel"=>{self.menu=Menu::None;self.focus.focus(w,cx);}
+            "organize-work-exclude"=>self.work.queues[self.work.tab.slot().unwrap()].remove(false),
+            "organize-work-clear"=>self.pop(Menu::ClearWork,w,cx),
+            "organize-work-stop"=>{
+                let paths=self.selected_work_paths(None);
+                self.add_work(Tab::Organizer,paths,true,w,cx);
+                self.stop_work();
+            }
+            "organize-work-one"|"organize-work-all"=>{
+                self.go(Route::All,w,cx);
+                let first=self.browser.entries.iter().position(|e|e.book(&self.lib)
+                    .is_some_and(|i|self.lib.path(i).is_some_and(|p|intake::archive(&intake::ext(&p))))).unwrap();
+                self.choose(first,false,false,w,cx);
+                if op=="organize-work-all" {
+                    self.choose(0,false,false,w,cx);
+                    self.choose(self.browser.entries.len()-1,true,false,w,cx);
+                }
+                self.reveal(first,ScrollStrategy::Top);
+            }
+            "organize-work-table"=>{
+                self.go(Route::All,w,cx);
+                self.set_view(View::Table,w,cx);
+                self.detail=false;
+            }
+            "organize-work-replace"=>{
+                self.receive_work(Tab::Metadata,vec![self.lib.path(pdf).unwrap()],true,w,cx);
+            }
+            "organize-work-guard"=>{
+                self.start_search(w,cx);
+                self.search.update(cx,|f,_|f.marked_range=Some(0..0));
+                self.key(&KeyDownEvent {keystroke:Keystroke::parse("f3").unwrap(),is_held:false,prefer_character_input:false},w,cx);
+                assert!(self.work.folder() && self.menu==Menu::Search && self.work.incoming.is_none());
+                self.menu=Menu::None;
+                self.search.update(cx,|f,_|f.marked_range=None);
+                self.focus.focus(w,cx);
+            }
+            _=>panic!("unknown task probe"),
+        }
+        cx.notify();
+    }
+
+    pub fn task_gesture(&self,op:&str)->Vec<PlatformInput> {
+        let handle=self.grid_scroll.0.borrow().base_handle.clone();
+        let area=handle.bounds();
+        let p=|x:f32,y:f32|point(area.origin.x+px(x),area.origin.y+px(y));
+        let modifiers=Modifiers {platform:op=="organize-gesture-add",..Default::default()};
+        let end=p(f32::from(area.size.width)-130.,f32::from(area.size.height)-3.);
+        let start=p(28.,12.);
+        let mut events=vec![];
+        let down=|position|PlatformInput::MouseDown(MouseDownEvent {
+            position,button:MouseButton::Left,click_count:1,first_mouse:false,modifiers,
+        });
+        let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
+        let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
+        match op {
+            "organize-gesture-area"=>{events.push(down(start));events.push(movement(end));}
+            "organize-gesture-add"=>{
+                let from=p(28.,f32::from(area.size.height)-100.);
+                let to=p(185.,f32::from(area.size.height)-19.);
+                events.extend([down(from),movement(to),up(to)]);
+            }
+            "organize-gesture-release"=>events.push(up(end)),
+            "organize-gesture-hold"|"organize-gesture-drop"=>{
+                let start=p(56.,63.);
+                let target=point(px(self.width*0.5),px(self.height-108.));
+                events.extend([down(start),movement(target)]);
+                if op=="organize-gesture-drop" {events.push(up(target));}
+            }
+            _=>panic!("unknown test gesture"),
+        }
+        events
+    }
+}

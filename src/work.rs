@@ -1,0 +1,301 @@
+//! Native workspace tabs and file transfers. Editing a queue never deletes a source file.
+use crate::*;
+use crate::style::{outline,button};
+use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
+
+mod intake;
+mod jobs;
+mod panel;
+mod commands;
+mod transfer;
+mod marquee;
+#[cfg(feature="visual-checks")]
+mod probe;
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug,Clone,Copy,PartialEq,Eq,Default)]
+pub enum Tab {
+    #[default]
+    Folder,
+    Organizer,
+    Renamer,
+    Metadata,
+    Tools,
+    Sharing,
+    Releases,
+}
+
+const ORDER:[Tab;7]=[Tab::Folder,Tab::Organizer,Tab::Renamer,Tab::Metadata,Tab::Tools,Tab::Sharing,Tab::Releases];
+const TARGETS:[Tab;3]=[Tab::Organizer,Tab::Renamer,Tab::Metadata];
+
+impl Tab {
+    pub fn resolve(id:&str,index:Option<usize>)->Self {
+        ORDER.into_iter().find(|tab|tab.id()==id).or_else(||{
+            let n=id.trim().parse::<usize>().ok().filter(|&n|n<6).or(index)?;
+            [Self::Folder,Self::Organizer,Self::Renamer,Self::Metadata,Self::Sharing,Self::Releases].get(n).copied()
+        }).unwrap_or_default()
+    }
+
+    pub fn id(self)->&'static str {
+        match self {
+            Self::Folder=>"folder",Self::Organizer=>"organizer",Self::Renamer=>"renamer",Self::Metadata=>"metadata",
+            Self::Tools=>"tools",Self::Sharing=>"sharing",Self::Releases=>"releases",
+        }
+    }
+
+    pub fn name(self)->&'static str {
+        match self {
+            Self::Folder=>"폴더",Self::Organizer=>"압축 평탄화",Self::Renamer=>"내부 파일명 변경",Self::Metadata=>"메타데이터",
+            Self::Tools=>"파일 도구",Self::Sharing=>"공유 서버",Self::Releases=>"업데이트",
+        }
+    }
+
+    fn available(self)->bool {self==Self::Folder || self.slot().is_some()}
+
+    fn icon(self)->&'static str {
+        match self {
+            Self::Folder=>"Folders",Self::Organizer=>"Archive",Self::Renamer=>"FilePenLine",Self::Metadata=>"Tags",
+            Self::Tools=>"Wrench",Self::Sharing=>"Server",Self::Releases=>"CloudDownload",
+        }
+    }
+
+    pub fn slot(self)->Option<usize> {TARGETS.iter().position(|&t|t==self)}
+}
+
+use intake::{Batch,Source,filename,key};
+pub(crate) use jobs::Progress;
+
+#[derive(Default)]
+struct Queue {
+    files:Vec<Source>,
+    active:Option<usize>,
+    checked:usize,
+    scroll:UniformListScrollHandle,
+    detail:UniformListScrollHandle,
+    omitted:Vec<(PathBuf,String)>,
+    duplicates:usize,
+}
+
+impl Queue {
+    fn activate(&mut self,index:usize) {
+        if index>=self.files.len() {return;}
+        if self.active!=Some(index) {self.detail=UniformListScrollHandle::new();}
+        self.active=Some(index);
+        self.scroll.scroll_to_item(index,ScrollStrategy::Nearest);
+    }
+
+    fn receive(&mut self,mut data:Batch,replace:bool)->usize {
+        self.omitted=data.omitted;
+        self.duplicates=data.duplicates;
+        if data.items.is_empty() {return 0;}
+        if replace {
+            self.files.clear();
+            self.active=None;
+            self.scroll=UniformListScrollHandle::new();
+        }
+        let count=data.items.len();
+        let mut first=None;
+        let mut changed=None;
+        let old:HashMap<_,_>=self.files.iter().enumerate().map(|(i,f)|(key(&f.path),i)).collect();
+        for mut f in data.items.drain(..) {
+            if let Some(&i)=old.get(&key(&f.path)) {
+                f.checked=self.files[i].checked;
+                self.files[i]=f;
+                changed.get_or_insert(i);
+            } else {
+                first.get_or_insert(self.files.len());
+                self.files.push(f);
+            }
+        }
+        self.checked=self.files.iter().filter(|f|f.checked).count();
+        self.detail=UniformListScrollHandle::new();
+        if let Some(i)=first.or(changed) {self.activate(i);}
+        count
+    }
+
+    fn toggle(&mut self,i:usize) {
+        if let Some(file)=self.files.get_mut(i) {
+            file.checked = !file.checked;
+            if file.checked {self.checked+=1;} else {self.checked-=1;}
+        }
+    }
+
+    fn check_all(&mut self,value:bool) {
+        self.checked=if value {self.files.len()} else {0};
+        for file in &mut self.files {file.checked=value;}
+    }
+
+    fn remove(&mut self,all:bool) {
+        let active=self.active.unwrap_or_default();
+        let index=self.files.iter().take(active).filter(|f|!f.checked).count();
+        if all {self.files.clear();} else {self.files.retain(|f|!f.checked);}
+        self.checked=0;
+        self.active=None;
+        if !self.files.is_empty() {self.activate(index.min(self.files.len()-1));}
+        else {self.scroll=UniformListScrollHandle::new();}
+    }
+}
+
+struct Incoming {
+    tab:Tab,
+    files:Vec<usize>,
+    paths:Vec<PathBuf>,
+    replace:bool,
+}
+
+pub struct Work {
+    pub tab:Tab,
+    queues:[Queue;3],
+    job:Option<jobs::Job>,
+    incoming:Option<Incoming>,
+    command:Entity<TextInput>,
+    cursor:usize,
+    commands:UniformListScrollHandle,
+    transfer:transfer::Transfer,
+}
+
+impl Work {
+    pub fn new(cx:&mut Context<Desk>)->Self {
+        let command=cx.new(|cx|TextInput::new("화면·도구·명령 찾기",cx));
+        cx.observe(&command,|s,_,cx|{
+            if s.menu==Menu::Commands {
+                s.work.cursor=0;
+                s.work.commands.scroll_to_item(0,ScrollStrategy::Top);
+                cx.notify();
+            }
+        }).detach();
+        Self {tab:Tab::Folder,queues:Default::default(),job:None,incoming:None,command,
+            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default()}
+    }
+
+    pub fn folder(&self)->bool {self.tab==Tab::Folder}
+}
+
+impl Desk {
+    pub fn restore_tab(&mut self) {
+        if self.automated {return;}
+        let old=self.lib.snapshot.as_ref().map(|s|&s.display.browse);
+        let id=self.workspace.tab_id.as_deref().or_else(||old.map(|p|p.last_tab_id.as_str())).unwrap_or_default();
+        let saved=Tab::resolve(id,old.and_then(|p|p.last_tab_index));
+        if saved.available() {self.work.tab=saved;}
+    }
+
+    fn select_tab(&mut self,tab:Tab,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work_busy() || self.saving_catalog || self.find.index.busy() {return;}
+        self.menu=Menu::None;
+        self.focus.focus(w,cx);
+        self.drag=None;
+        self.work.tab=tab;
+        if !self.automated && self.workspace.tab_id.as_deref()!=Some(tab.id()) {
+            self.workspace.tab_id=Some(tab.id().into());
+            self.workspace.changed=true;
+        }
+        cx.notify();
+    }
+
+    pub fn return_folder(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.work.folder() {self.select_tab(Tab::Folder,w,cx);}
+    }
+
+    fn add_work(&mut self,tab:Tab,paths:Vec<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(slot)=tab.slot() else {return;};
+        if paths.is_empty() || self.pending || self.work_busy() || self.saving_catalog {return;}
+        self.select_tab(tab,w,cx);
+        let known=if replace || tab==Tab::Metadata {HashSet::new()}
+            else {self.work.queues[slot].files.iter().map(|f|key(&f.path)).collect()};
+        self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
+            move |signal|intake::collect(tab,paths,known,signal),
+            move |s,batch,w,cx|{
+                let queue=&mut s.work.queues[slot];
+                let added=queue.receive(batch,replace);
+                let rejected=queue.omitted.len();
+                let duplicates=queue.duplicates;
+                let notice=if added==0 {"추가할 파일이 없어 기존 목록을 유지합니다.".to_string()}
+                    else {format!("{}개 분석 완료",number(added))};
+                if rejected>0 || duplicates>0 {
+                    s.pop(Menu::WorkReport,w,cx);
+                } else {s.message(notice,cx);}
+            });
+    }
+
+    pub fn receive_work(&mut self,tab:Tab,paths:Vec<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {return;}
+        let paths=intake::unique(paths,tab==Tab::Tools);
+        if paths.is_empty() {self.message("먼저 도서나 폴더를 선택하세요.",cx);return;}
+        if tab==Tab::Metadata {
+            let check=paths.clone();
+            self.run_job("대상 경로 확인",w,cx,move |signal|{
+                let mut files=Vec::new();
+                for (i,p) in check.iter().enumerate() {
+                    anyhow::ensure!(!signal.stopped(),"작업 중단");
+                    if i%32==0 {signal.mark("파일과 폴더 구분",&filename(p),i,check.len());}
+                    if p.symlink_metadata().is_ok_and(|a|a.is_file()) && intake::accepts(tab,&intake::ext(p)) {
+                        files.push(i);
+                    }
+                }
+                anyhow::ensure!(signal.finish(),"작업 중단");
+                Ok(files)
+            },move |s,files,w,cx|{
+                if !files.is_empty() {
+                    s.work.incoming=Some(Incoming {tab,files,paths,replace});
+                    s.pop(Menu::MetadataScope,w,cx);
+                } else {s.add_work(tab,paths,replace,w,cx);}
+            });
+        } else if tab.slot().is_some() {
+            self.add_work(tab,paths,replace,w,cx);
+        }
+    }
+
+    fn apply_scope(&mut self,parents:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.menu=Menu::None;
+        let Some(request)=self.work.incoming.take() else {return;};
+        let mut paths=request.paths;
+        if parents {
+            for index in request.files {paths[index].pop();}
+        }
+        self.add_work(request.tab,intake::unique(paths,false),request.replace,w,cx);
+    }
+
+    fn choose_work_files(&mut self,folders:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let tab=self.work.tab;
+        let chosen=cx.prompt_for_paths(PathPromptOptions {
+            files:!folders,directories:folders,multiple:true,prompt:Some("작업 목록에 추가".into()),
+        });
+        cx.spawn_in(w,async move |view,cx| {
+            let result=chosen.await;
+            let _=view.update_in(cx,|s,w,cx|match result {
+                Ok(Ok(Some(paths))) if !paths.is_empty() && s.work.tab==tab=>s.receive_work(tab,paths,false,w,cx),
+                Ok(Err(_))=>s.message("선택한 경로를 열 수 없습니다.",cx),
+                _=>{}
+            });
+        }).detach();
+    }
+
+    pub fn work_keys(&mut self,slot:usize,key:&str,cmd:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let queue=&mut self.work.queues[slot];
+        let n=queue.files.len();
+        let active=queue.active.unwrap_or_default();
+        let page=((self.height-246.)/50.).max(1.) as usize;
+        match key {
+            "o" if cmd=>self.choose_work_files(false,w,cx),
+            "a" if cmd=>queue.check_all(true),
+            "escape"=>queue.check_all(false),
+            "backspace"|"delete" if queue.checked>0=>queue.remove(false),
+            _ if n==0=>return,
+            "home"=>queue.activate(0),
+            "end"=>queue.activate(n-1),
+            "up"=>queue.activate(active.saturating_sub(1)),
+            "down"=>queue.activate((active+1).min(n-1)),
+            "pageup"=>queue.activate(active.saturating_sub(page)),
+            "pagedown"=>queue.activate((active+page).min(n-1)),
+            "space"=>queue.toggle(active),
+            "enter"=>{
+                let path=queue.files[active].path.clone();
+                self.open_file(path,Vec::new(),w,cx);
+            }
+            _=>return,
+        }
+        cx.notify();
+    }
+}

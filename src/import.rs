@@ -68,6 +68,13 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
             "alias": entry["alias"].as_str().unwrap_or(""),
             "group": entry["group"].as_str().unwrap_or(""),
         }))).collect());
+    for field in ["last_tab_id","last_tab_index"] {
+        if let Some(id)=raw[field].as_str().filter(|v|v.len()<=32 && field=="last_tab_id") {
+            out[field]=json!(id);
+        } else if let Some(n)=raw[field].as_u64().or_else(||raw[field].as_str()?.parse::<u64>().ok()).filter(|n|*n<6) {
+            out[field]=if field=="last_tab_id" {json!(n.to_string())} else {json!(n)};
+        }
+    }
     for field in ["motion_preference", "app_color_mode", "app_accent", "folder_view_mode", "folder_sort_order",
         "folder_sort_key", "folder_group_key", "folder_search_scope", "folder_detail_panel_position",
         "folder_last_source", "folder_last_collection_id", "app_background", "app_style", "app_radius", "font_family"] {

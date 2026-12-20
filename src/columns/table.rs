@@ -102,6 +102,7 @@ impl Desk {
     }
 
     pub fn end_drag(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.end_lift(e,w,cx) {return;}
         match self.drag.take() {
             Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
             Some(Drag::ColumnOrder(slot, start, target)) => {

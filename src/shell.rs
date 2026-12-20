@@ -19,40 +19,7 @@ impl Desk {
                 cx,
                 |s, _, _| s.sidebar_open = !s.sidebar_open,
             ));
-        let mut tabs = row().h_full().flex_1().gap(px(7.)).overflow_hidden();
-        for (i, (name, title, end, to)) in [
-            ("LayoutDashboard", "대시보드", 0., Route::Dashboard),
-            ("Folders", "서재", 750., Route::Libraries),
-            ("LibraryBig", "전체 도서", 840., Route::All),
-            ("History", "최근 읽음", 920., Route::Recent),
-            ("Layers", "컬렉션", 1020., Route::Collections),
-            ("NotebookPen", "주석", 1090., Route::Notes),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if self.width < end {
-                continue;
-            }
-            let active = self.browser.route == to
-                || matches!((to, self.browser.route), (Route::Libraries, Route::Folder(_)) | (Route::Collections, Route::Collection(_)));
-            let ink = if active { c.accent } else { c.muted };
-            let mut tab = row()
-                .relative()
-                .gap(px(4.))
-                .px(px(2.))
-                .flex_none()
-                .h_full()
-                .child(icon(name, 14., ink))
-                .child(label(title, 12., 580., ink));
-            if active {
-                tab = tab.child(div().absolute().bottom_0().left(px(6.)).right(px(6.)).h(px(2.)).bg(rgb(c.accent)));
-            }
-            tabs = tabs.child(button(tab, ("tabs", i), c, cx, move |s, w, cx| s.go(to, w, cx)));
-        }
-        if self.width >= 1170. {
-            tabs = tabs.child(button(chip("BookOpen", "책 열기", c), "open-book", c, cx, Self::pick_book));
-        }
+        let tabs=self.work_tabs(cx);
         let mut controls = row().flex_none().gap(px(3.)).pr(px(18.)).child(button(
             chip("Grid2X2", "전체 메뉴", c).mr(px(5.)).px(px(12.)),
             "menu",
@@ -576,6 +543,7 @@ impl Desk {
         track
     }
     pub fn dragging(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pointer_motion(e,w,cx) {return;}
         let Some(drag) = self.drag else {
             return;
         };

@@ -482,3 +482,81 @@ fn native_collections_persist_across_restarts() {
     assert_eq!(fs::read(pdf).unwrap(), include_bytes!("../examples/books/01 Coast.pdf"));
     assert_eq!(fs::read(epub).unwrap(), include_bytes!("../examples/books/02 바다를 걷는 시간.epub"));
 }
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn work_tabs_accept_each_path_once_and_keep_selection_and_edits() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let books=home.path().join("books");
+    let archive=books.join("00 Coast.cbz");
+    comic(&archive);
+    let before=fs::read(&archive).unwrap();
+    let mut app=launch();
+    app.operation("");
+    app.operation("organize-work-menu");
+    app.operation("organize-work-query");
+    assert_eq!(app.operation("organize-enter")["work"]["tab"],"metadata");
+    app.operation("organize-work-shelf");
+    app.operation("organize-work-books");
+    app.operation("organize-work-guard");
+    assert_eq!(app.operation("organize-key-f3")["work"]["menu"],"MetadataScope");
+    assert_eq!(app.operation("organize-work-just")["work"]["queues"][2],json!([2,2,0,0]));
+    app.operation("organize-key-space");
+    app.operation("organize-work-replace");
+    assert_eq!(app.operation("organize-work-cancel")["work"]["queues"][2],json!([2,1,0,0]));
+    app.operation("organize-work-one");
+    assert_eq!(app.operation("organize-key-f1")["work"]["queues"][0],json!([1,1,0,0]));
+    app.operation("organize-work-shelf");
+    assert_eq!(app.operation("organize-key-f1")["work"]["queues"][0],json!([1,1,0,1]));
+    app.operation("organize-key-escape");
+    app.operation("organize-work-shelf");
+    assert_eq!(app.operation("organize-key-f2")["work"]["queues"][1],json!([1,1,0,0]));
+    app.operation("organize-work-clear");
+    assert_eq!(app.operation("organize-work-cancel")["work"]["queues"][1],json!([1,1,0,0]));
+    assert_eq!(app.operation("organize-work-exclude")["work"]["queues"][1][0],0);
+    app.operation("organize-work-shelf");
+    assert_eq!(app.operation("organize-gesture-hold")["work"]["dragging"],true);
+    let cancelled=app.operation("organize-key-escape");
+    assert_eq!(cancelled["work"]["dragging"],false);
+    assert_eq!(cancelled["work"]["selected"],1);
+    let delivered=app.operation("organize-gesture-drop");
+    assert_eq!(delivered["work"]["tab"],"renamer");
+    assert_eq!(delivered["work"]["queues"][1],json!([1,1,0,0]));
+    app.operation("organize-work-shelf");
+    app.operation("organize-work-books");
+    app.operation("organize-key-f3");
+    let added=app.operation("organize-work-parents");
+    assert_eq!(added["work"]["queues"][2],json!([3,2,0,0]));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+    assert_eq!(fs::read(archive).unwrap(),before);
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn marquee_includes_unmounted_rows_and_does_not_send_files() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    for i in 0..82 {
+        fs::write(home.path().join(format!("books/{i:03}.txt")),"별과 파도").unwrap();
+    }
+    let mut app=launch();
+    app.operation("");
+    app.operation("organize-work-table");
+    let started=app.operation("organize-gesture-area");
+    assert_eq!(started["work"]["dragging"],true);
+    thread::sleep(Duration::from_millis(1100));
+    let released=app.operation("organize-gesture-release");
+    let count=released["work"]["selected"].as_u64().unwrap();
+    assert!(count>started["work"]["visible"].as_u64().unwrap()+4);
+    assert_eq!(released["work"]["dragging"],false);
+    let added=app.operation("organize-gesture-add");
+    assert_eq!(added["work"]["selected"],count);
+    assert_eq!(added["work"]["tab"],"folder");
+    assert_eq!(added["work"]["queues"],json!([[0,0,0,0],[0,0,0,0],[0,0,0,0]]));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}

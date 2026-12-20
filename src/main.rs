@@ -1,4 +1,5 @@
 mod art;
+mod work;
 mod authors;
 mod net;
 mod audio;
@@ -58,6 +59,9 @@ enum Menu {
     Palette,
     Help,
     Commands,
+    MetadataScope,
+    ClearWork,
+    WorkReport,
     Sort,
     Group,
     GroupList,
@@ -128,6 +132,7 @@ struct Grid {
 struct Desk {
     lib: Library,
     workspace: settings::Workspace,
+    work: work::Work,
     audio: Option<audio::Audio>,
     automated: bool,
     frozen_snapshot: bool,
@@ -261,6 +266,7 @@ impl Desk {
         let mut view = Self {
             lib,
             workspace,
+            work: work::Work::new(cx),
             audio: None,
             automated,
             frozen_snapshot: false,
@@ -352,6 +358,7 @@ impl Desk {
             visible: 0..0,
             painted: false,
         };
+        view.restore_tab();
         view.today();
         view.restore_display(cx);
         let initial = view.workspace.resume(&view.lib);
@@ -366,6 +373,17 @@ impl Desk {
             view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
         if !automated {
+            let weak=cx.weak_entity();
+            window.on_window_should_close(cx,move |_,cx|weak.update(cx,|s,cx|{
+                if s.work_busy() || s.saving_catalog || s.find.index.busy() {
+                    s.message("작업을 중단하거나 완료한 뒤 닫아 주세요.",cx);
+                    return false;
+                }
+                true
+            }).unwrap_or(true));
+            cx.observe_window_activation(window,|s,w,cx|{
+                if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
+            }).detach();
             Self::watch_settings(cx);
             Self::watch_library(window,cx);
             Self::watch_daily(window,cx);
@@ -391,16 +409,19 @@ impl Desk {
         if self.sidebar_open { self.sidebar.min((self.width * 0.4).max(175.)) } else { 0. }
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
-        if self.saving_catalog { return; }
+        if self.saving_catalog || self.work_busy() {return;}
         self.find.option = None;
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
-        if !matches!(menu, Menu::Search) {
+        if self.menu==Menu::Commands {
+            self.command_focus(w,cx);
+        } else if !matches!(menu, Menu::Search) {
             self.focus.focus(w, cx);
         }
         cx.notify();
     }
     fn go(&mut self, to: Route, w: &mut Window, cx: &mut Context<Self>) {
+        self.return_folder(w,cx);
         self.visit(to, true, w, cx);
     }
     fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -670,6 +691,7 @@ impl Desk {
         self.workspace.apply(&mut lib);
         let saved = self.workspace.resume(&lib);
         self.lib = lib;
+        if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(cx);
@@ -708,6 +730,12 @@ impl Desk {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let cmd = mods.platform || mods.control;
+        if self.work_busy() {
+            if key=="escape" {self.stop_work();cx.notify();}
+            cx.stop_propagation();
+            return;
+        }
+        if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if cmd && matches!(key, "q" | "w") {
             if self.saving_catalog { return; }
             w.remove_window();
@@ -716,6 +744,12 @@ impl Desk {
         if self.saving_catalog { return; }
         if self.find.index.busy() {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
+            return;
+        }
+        if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
+        if self.menu==Menu::None && !self.work.folder() {
+            if key=="k" && cmd {self.pop(Menu::Commands,w,cx);}
+            else if let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
             return;
         }
         if self.menu==Menu::Cover {
@@ -885,6 +919,9 @@ impl Desk {
             "g" if cmd && mods.shift => self.edit_path(w, cx),
             "o" if cmd => if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) },
             "f5" => self.rescan(w, cx),
+            "f1"|"f2"|"f3" if !cmd && !mods.shift && !mods.alt=>{
+                self.send_work_key(match key {"f1"=>0,"f2"=>1,_=>2},w,cx);
+            }
             "left" if mods.alt || cmd => self.history(false, w, cx),
             "right" if mods.alt || cmd => self.history(true, w, cx),
             "up" if mods.alt || cmd => self.go(self.parent_route(self.browser.route), w, cx),
@@ -995,17 +1032,17 @@ impl Render for Desk {
                 cx.listener(|s,_,w,cx| s.navigate_mouse(true, w, cx)))
             .on_mouse_move(cx.listener(Self::dragging))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, cx| { s.drag = None; cx.notify(); }))
-            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
-                if matches!(s.menu, Menu::AuthorEdit(_)) {s.author_drop(paths.paths(),cx);}
-                else {s.open_paths(paths.paths(), w, cx);}
-            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, w, cx| {s.drag=None;s.cancel_lift(w,cx);cx.notify();}))
+            .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
             .child(self.header(cx));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();
-        if self.sidebar_open {
+        if self.work.folder() && self.sidebar_open {
             content = content.child(self.sidebar_view(cx));
         }
-        if self.browser.route == Route::Dashboard {
+        if !self.work.folder() {
+            content=content.child(self.work_screen(cx));
+        } else if self.browser.route == Route::Dashboard {
             content = content.child(self.home(w, cx));
         } else if self.browser.route == Route::Notes && self.notebook.feed {
             content = content.child(self.note_feed(w,cx));
@@ -1038,6 +1075,7 @@ impl Render for Desk {
                 ),
             );
         }
+        if let Some(layer)=self.transfer_layer(cx) {root=root.child(layer);}
         if self.menu==Menu::Cover {
             root=root.child(self.cover_view(w,cx));
         } else if self.menu==Menu::Redraw {
@@ -1050,6 +1088,7 @@ impl Render for Desk {
         if self.saving_catalog {
             root = root.child(div().absolute().size_full().occlude());
         }
+        if self.work_busy() {root=root.child(self.job_overlay(cx));}
         root
     }
 }

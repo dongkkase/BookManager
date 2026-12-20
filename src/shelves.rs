@@ -101,17 +101,8 @@ impl Desk {
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         let n = self.browser.entries.len();
         let rows = n.div_ceil(g.cols);
-        let mut list = col().relative().flex_1().w_full().overflow_hidden().id("content-area").on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|s, _, w, cx| {
-                if !s.browser.selection.indices.is_empty() {
-                    s.browser.selection = Selection::default();
-                }
-                s.menu = Menu::None;
-                s.focus.focus(w, cx);
-                cx.notify();
-            }),
-        );
+        let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
+            .on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
         if rows == 0 {
             self.visible = 0..0;
@@ -305,28 +296,8 @@ impl Desk {
     fn result_row(&mut self, y: usize, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let view = self.browser.view;
-        let table = view == View::Table;
-        let mut out = row().items_start().w_full().h(px(g.step)).flex_none();
-        if !table {
-            out = out.pt(px(13.)).pl(px(13.));
-        }
-        let width = (g.width - 82.).max(132.);
-        let cell = if view == View::Grid {
-            g.cover + 12.
-        } else if table {
-            g.width - 10.
-        } else {
-            (width + 16.) / g.cols as f32 - 16.
-        };
-        let gap = if view == View::Grid {
-            ((width - (g.cover + 2.) * g.cols as f32) / (g.cols.saturating_sub(1).max(1)) as f32 - 10.).max(2.)
-        } else {
-            16.
-        };
-        if view == View::Tile {
-            out = out.pt(px(18.)).pl(px(18.));
-        }
-        out = out.gap(px(gap));
+        let (cell,gap,left,top)=g.cell_metrics(view);
+        let mut out=row().items_start().w_full().h(px(g.step)).flex_none().pt(px(top)).pl(px(left)).gap(px(gap));
         for ix in y * g.cols..((y + 1) * g.cols).min(self.browser.entries.len()) {
             let entry = self.browser.entries[ix];
             self.request_entry_covers(entry,w,cx);
@@ -340,7 +311,7 @@ impl Desk {
                 .id(("result", ix))
                 .cursor_pointer()
                 .hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover })))
-                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |s,e,w,cx|s.begin_lift(ix,e,w,cx)))
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |s, _, w, cx| {
@@ -355,6 +326,7 @@ impl Desk {
                 )
                 .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                     cx.stop_propagation();
+                    if s.dragged_item() {return;}
                     let m = e.modifiers();
                     if e.click_count() >= 2 {
                         s.show_entry(entry, w, cx);

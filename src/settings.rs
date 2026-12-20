@@ -128,6 +128,7 @@ pub struct Workspace {
     motion: Option<Motion>,
     pub folders: Vec<PathBuf>,
     pub use_folders: bool,
+    pub tab_id: Option<String>,
     pub favorites: BTreeMap<PathBuf, bool>,
     pub wishes: BTreeMap<PathBuf, bool>,
     pub goals: BTreeMap<String, [usize; 2]>,
