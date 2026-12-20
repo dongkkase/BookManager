@@ -1238,7 +1238,9 @@ impl Desk {
         if self.work.folder() && self.sidebar_open {
             content = content.child(self.sidebar_view(cx));
         }
-        if !self.work.folder() {
+        if self.catalog_open() {
+            content=content.child(self.controls(keyboard::Area::Catalog,|s|s.work_screen(cx)));
+        } else if !self.work.folder() {
             content=content.child(self.work_screen(cx));
         } else if self.browser.route == Route::Dashboard {
             content = content.child(self.home(w, cx));

@@ -1,6 +1,7 @@
 //! Main-window keyboard traversal. A dropdown returns to its trigger on Tab;
 //! dialogs retain their field order and the reading window has its own keys.
 mod buttons;
+mod catalog;
 mod dialog;
 mod library;
 mod history;
@@ -43,7 +44,7 @@ impl Menu {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Area { Header, Toolbar, Details, Options }
+pub(crate) enum Area { Header, Toolbar, Details, Catalog, Options }
 
 struct Back {
     id:ElementId,
@@ -54,7 +55,9 @@ struct Back {
 
 #[derive(Default)]
 pub(crate) struct Keys {
-    groups:[Group;4],
+    groups:[Group;5],
+    return_card:Option<ElementId>,
+    pub catalog_scroll:ScrollHandle,
     history:Vec<Back>,
     shown:Option<Menu>,
     edge:Edge,
@@ -119,6 +122,9 @@ impl Desk {
         let origin=self.popup_origin;
         let route=self.browser.route;
         let tab=self.work.tab;
+        if button.name()=="tool-entry" {
+            self.keys.return_card=edge.map(|_|button.id.clone());
+        }
         action(self,w,cx);
         let mouse=edge.is_none();
         if mouse && self.menu==Menu::None && button.focus.is_focused(w) {
@@ -178,6 +184,7 @@ impl Desk {
             self.keys.groups[Area::Toolbar as usize]=Group::default();
             self.keys.groups[Area::Details as usize]=Group::default();
         }
+        self.catalog_frame(w,cx);
         if self.keys.shown==Some(self.menu) {return;}
         let menu=self.menu;
         if menu==Menu::None && (self.keys.options().active(w).is_some() ||
@@ -256,6 +263,7 @@ impl Desk {
             self.keys.show_option(edge,w,cx);
             return true;
         }
+        if self.menu==Menu::None && self.catalog_open() && plain {return self.catalog_key(key,mods.shift,w,cx);}
         if self.menu!=Menu::None || !self.work.folder() {return false;}
         let button=self.keys.active(w).is_some();
         if key=="tab" && plain {

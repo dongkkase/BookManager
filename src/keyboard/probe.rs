@@ -32,6 +32,17 @@ impl Desk {
             self.pop(Menu::DetailActions(id),w,cx);
             return None;
         }
+        if op=="stacked-tools" {
+            assert!(self.catalog_open());
+            self.preview_test_language("ko",130);
+            w.resize(size(px(854.),px(605.)));
+            cx.notify();
+            return None;
+        }
+        if op=="tool-cards" {
+            self.exercise_card_return(w,cx);
+            return None;
+        }
         if op=="menu-back" {
             self.return_folder(w,cx);
             return None;
@@ -135,7 +146,13 @@ impl Desk {
             Menu::ReadingStatus=>"progress",Menu::PickCollection=>"picker",Menu::Root(_)=>"root",Menu::RootLists(_)=>"root-lists",Menu::RootTools(_)=>"root-tools",Menu::Folders=>"folders",
             Menu::LibraryDisplay=>"library-panel",Menu::Search=>"queries",Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
         };
+        let cards=&self.keys.groups[Area::Catalog as usize];
+        let card_viewport=self.keys.catalog_scroll.bounds();
         let sidebar=serde_json::json!({
+            "cards":cards.entries.iter().filter(|b|b.present()).count(),
+            "cardInView":cards.active(w).and_then(|b|b.bounds.get()).is_some_and(|r|
+                r.top()>=card_viewport.top()-px(1.) && r.bottom()<=card_viewport.bottom()+px(1.)),
+            "cardScroll":f32::from(-self.keys.catalog_scroll.offset().y),
             "libraryRows":self.lib.roots.len(),
             "picker":self.picker.entries.len(),
             "progress":self.progress_targets.len(),

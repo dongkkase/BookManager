@@ -875,6 +875,57 @@ fn context_targets_keep_the_clicked_scope_skip_disabled_items_and_send_the_whole
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn tool_cards_follow_keyboard_focus_open_each_destination_and_restore_the_trigger() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let mut key=|op:&str|app.operation(&format!("organize-keys-{op}"));
+    let catalog=key("tool-cards");
+    assert_eq!(catalog["controls"]["sidebar"]["cards"],10);
+    let card=|v:&Value,index:usize|{
+        let c=&v["controls"];
+        assert_eq!(c["control"],"tool-entry","{c}");
+        assert_eq!(c["row"],index);
+        assert_eq!(c["sidebar"]["cardInView"],true,"{c}");
+    };
+    card(&key("home"),0);
+    card(&key("right"),12);
+    card(&key("right"),24);
+    card(&key("left"),12);
+    card(&key("home"),0);
+    for (id,tab,tool) in [
+        (0,"tools","Cleaner"),(1,"tools","Writer"),(2,"tools","Names"),
+        (12,"organizer","Home"),(13,"renamer","Home"),(14,"tools","Cover"),(15,"tools","Epub"),
+        (24,"tools","RemoveTags"),(25,"tools","AddTags"),(26,"metadata","Home"),
+    ] {
+        let state=key(if id%2==0 {"enter"} else {"space"});
+        assert_eq!(state["work"]["tab"],tab);
+        assert_eq!(state["work"]["tools"]["tool"],tool);
+        assert_eq!(state["controls"]["sidebar"]["cards"],0);
+        card(&key("tool-cards"),id);
+        key("down");
+    }
+    card(&key("up"),26);
+    card(&key("down"),0);
+    card(&key("tab"),1);
+    card(&key("shift-tab"),0);
+    assert_eq!(key("escape")["controls"]["main"],true);
+    key("stacked-tools");
+    let last=key("end");
+    card(&last,26);
+    assert!(last["controls"]["sidebar"]["cardScroll"].as_f64().unwrap()>0.);
+    card(&key("shift-tab"),25);
+    let first=key("home");
+    card(&first,0);
+    assert!(first["controls"]["sidebar"]["cardScroll"].as_f64().unwrap()<200.);
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

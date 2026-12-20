@@ -21,6 +21,10 @@ fn cards()->[Vec<Card>;3] {
 }
 
 impl Desk {
+    pub(crate) fn catalog_open(&self)->bool {
+        self.work.tab==Tab::Tools && self.work.tools.current==Tool::Home
+    }
+
     pub(super) fn tool_catalog(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let usable=self.width/crate::interface::scale().max(1.);
@@ -59,6 +63,6 @@ impl Desk {
             .child(label("작업할 도구를 선택하세요. 다른 탭을 다녀와도 현재 작업은 유지됩니다.",13.,530.,c.muted).whitespace_normal()))
             .child(groups).child(upcoming);
         col().size_full().min_h_0().bg(rgb(c.bg))
-            .child(div().id("tool-catalog").size_full().overflow_y_scroll().child(body))
+            .child(div().id("tool-catalog").size_full().overflow_y_scroll().track_scroll(&self.keys.catalog_scroll).child(body))
     }
 }

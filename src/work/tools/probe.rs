@@ -7,6 +7,12 @@ impl Desk {
             "writer":self.writer_report(cx),"cleaner":self.cleaner_report(cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(),"art":self.cover_status(),"editor":self.image_report()})
     }
 
+    pub(crate) fn exercise_card_return(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+        if self.work.tab==Tab::Tools {self.tool_back(w,cx);}
+        else {self.select_tab(Tab::Tools,w,cx);}
+    }
+
     pub(crate) fn exercise_tools(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
         let folder=profile::root().parent().unwrap().join("books");
