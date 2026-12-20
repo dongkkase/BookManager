@@ -72,6 +72,7 @@ enum Menu {
     SendTo(Entry),
     ArtGroup(usize),
     ArtImage(bool),
+    ImageEditor,
     ArtGallery,
     ArtSources,
     ArtSave,
@@ -816,6 +817,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.image_key(event,w,cx) {return;}
         if self.tool_key(event,w,cx) {return;}
         if self.metadata_key(event,w,cx) {return;}
         if self.organizer_key(key,cmd,mods.shift,w,cx) {return;}
@@ -1157,7 +1159,9 @@ impl Render for Desk {
             );
         }
         if let Some(layer)=self.transfer_layer(cx) {root=root.child(layer);}
-        if self.menu==Menu::Cover {
+        if self.menu==Menu::ImageEditor {
+            root=root.child(self.image_dialog(cx));
+        } else if self.menu==Menu::Cover {
             root=root.child(self.cover_view(w,cx));
         } else if self.menu==Menu::Redraw {
             root=root.child(self.shuffle_view(w,cx));

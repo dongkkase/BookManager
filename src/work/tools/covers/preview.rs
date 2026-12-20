@@ -138,6 +138,18 @@ impl Desk {
         cx.notify();
     }
 
+    pub(super) fn edit_tool_image(&mut self,new:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let state=&self.work.tools.covers;
+        if state.new.busy || state.preview(new).busy {return;}
+        let Some((image,_))=&state.preview(new).content else {return;};
+        let (target,book)=(state.scope.clone(),state.current.clone());
+        self.edit_picture(image.clone(),false,w,cx,move |s,asset,w,cx|{
+            let editor=&s.work.tools.covers;
+            if editor.current!=book || editor.scope!=target {s.message("편집 중 대상이 바뀌었습니다.",cx);return;}
+            s.load_tool_image(true,true,move |_|Ok(Some(asset)),w,cx);
+        });
+    }
+
     pub(super) fn export_tool_image(&mut self,new:bool,w:&mut Window,cx:&mut Context<Self>) {
         if let Some((asset,_))=&self.work.tools.covers.preview(new).content {
             self.export_artwork(asset.clone(),w,cx);

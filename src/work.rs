@@ -15,6 +15,7 @@ mod panel;
 mod commands;
 mod preview;
 mod images;
+mod imaging;
 mod history;
 mod sound;
 mod transfer;
@@ -171,6 +172,7 @@ pub struct Work {
     pub tab:Tab,
     queues:[Queue;4],
     tools:tools::Bench,
+    imaging:Option<imaging::Editor>,
     job:Option<jobs::Job>,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
@@ -193,7 +195,7 @@ impl Work {
                 cx.notify();
             }
         }).detach();
-        Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),job:None,incoming:None,command,
+        Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx)}
     }
@@ -239,6 +241,7 @@ impl Work {
 impl Desk {
     pub(crate) fn preview_waiting(&self)->bool {
         self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
+            || self.work.imaging.as_ref().is_some_and(imaging::Editor::waiting)
     }
 
     pub fn restore_tab(&mut self) {

@@ -5,12 +5,13 @@ impl Desk {
         let v=&self.work.tools.covers;
         serde_json::json!({"groups":v.groups.items.len(),"active":self.work.queues[SLOT].active,
             "rows":v.groups.rows.len(),"missing":v.missing,"candidates":v.candidates.len(),
-            "hits":v.search.stats(),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
+            "hits":v.search.stats(),"size":v.new.content.as_ref().map(|(v,_)|v.dimensions()),"view":[v.old.content.is_some(),v.new.content.is_some()],"gallery":v.gallery.items.len(),
             "results":v.report.as_ref().map(|r|[r.saved,r.failed,r.skipped])})
     }
 
     pub(in crate::work::tools) fn exercise_art(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
+            "organize-tool-edit"=>self.edit_tool_image(true,w,cx),
             "organize-tool-api"=>{
                 let v=&mut self.work.tools.covers;
                 v.search.mock(v.new.content.as_ref().unwrap().0.clone(),w,cx);

@@ -4,7 +4,7 @@ impl Desk {
     pub(in crate::work) fn tool_probe(&self)->serde_json::Value {
         let q=&self.work.queues[SLOT];
         serde_json::json!({"tool":format!("{:?}",self.work.tools.current),"count":q.files.len(),"checked":q.checked,
-            "art":self.cover_status()})
+            "art":self.cover_status(),"editor":self.image_report()})
     }
 
     pub(crate) fn exercise_tools(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -18,6 +18,7 @@ impl Desk {
             "organize-tool-image"=>self.active_tool_files(vec![folder.join("sample.png")],true,w,cx),
             "organize-tool-replace"=>self.receive_choice(true,w,cx),
             "organize-tool-leave"=>self.confirm_leave(w,cx),
+            key if key.starts_with("organize-tool-edit-")=>self.exercise_image(op,w,cx),
             _=>self.exercise_art(op,w,cx),
         }
         cx.notify();

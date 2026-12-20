@@ -33,6 +33,8 @@ impl Desk {
             let (x,y)=asset.dimensions();
             let title=format!("{x} × {y}  ·  {}",bytes(asset.size()));
             actions=actions.child(line(title,11.5,550.,c.muted).flex_1())
+                .child(button(square("Pencil",c),("tool-photo-edit",usize::from(new)),c,cx,
+                    move |s,w,cx|s.edit_tool_image(new,w,cx)))
                 .child(button(square("Download",c),("tool-photo-save",usize::from(new)),c,cx,
                     move |s,w,cx|s.export_tool_image(new,w,cx)));
             let alpha=preview.fade();
