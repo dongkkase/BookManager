@@ -3,6 +3,7 @@ mod audio;
 mod volumes;
 mod duplicates;
 mod file_check;
+mod find;
 mod metadata;
 mod import;
 mod profile;
@@ -56,6 +57,8 @@ enum Menu {
     More,
     Format,
     Scope,
+    Target,
+    Index,
     Search,
     Book(usize),
     EditBook(usize),
@@ -134,6 +137,8 @@ struct Desk {
     grid: Grid,
     focus: FocusHandle,
     search: Entity<TextInput>,
+    tag_text: Entity<TextInput>,
+    find: find::Search,
     jump: Entity<TextInput>,
     address: Entity<TextInput>,
     editor: Entity<TextInput>,
@@ -186,6 +191,7 @@ struct Desk {
 }
 impl Desk {
     fn open_paths(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
+        if self.find.index.busy() { return; }
         if let Some(book) = paths.iter().find(|p| reading::supported(p) && p.is_file()) {
             self.open_file(book.clone(), paths.to_vec(), w, cx);
         } else {
@@ -207,6 +213,14 @@ impl Desk {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         let search = cx.new(|cx| TextInput::new("제목, 파일명, 작가, 출판사 검색", cx));
+        let tag_text = cx.new(|cx| TextInput::new("범주 또는 태그 검색", cx));
+        cx.observe(&tag_text, |s, field,cx| {
+            if s.menu == Menu::Genres {
+                let input = field.read(cx).content.clone();
+                if s.find.tags.query != input.as_ref() { s.find.tags.filter(&input); }
+                cx.notify();
+            }
+        }).detach();
         let jump = cx.new(|cx| TextInput::new("1", cx));
         let editor = cx.new(|cx| TextInput::new("컬렉션 이름", cx));
         let fields = ["제목", "저자", "장르", "출판사", "0~10점 · 예시 8.5"]
@@ -238,6 +252,8 @@ impl Desk {
             tree_focus: cx.focus_handle(),
             focus,
             search,
+            tag_text,
+            find: find::Search::default(),
             jump,
             address: cx.new(|cx| TextInput::new("폴더나 도서 경로 입력", cx)),
             editor,
@@ -356,6 +372,7 @@ impl Desk {
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving_catalog { return; }
+        self.find.option = None;
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
         if !matches!(menu, Menu::Search) {
@@ -367,6 +384,7 @@ impl Desk {
         self.visit(to, true, w, cx);
     }
     fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.find.restore_selection = false;
         if let Route::Folder(id) = to && self.lib.snapshot.is_some()
             && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
             self.load(vec![self.lib.folders[id].path.clone()], w, cx);
@@ -453,6 +471,7 @@ impl Desk {
     }
     fn apply_search(&mut self, value: String, w: &mut Window, cx: &mut Context<Self>) {
         let value = value.trim().to_owned();
+        self.find.invalidate(&mut self.browser);
         if !value.is_empty() {
             self.lib.searches.retain(|term| term != &value);
             self.lib.searches.insert(0, value.clone());
@@ -463,6 +482,8 @@ impl Desk {
         self.refresh(w, cx);
     }
     fn start_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.find.history = None;
+        self.find.draft = None;
         if self.browser.route == Route::Dashboard {
             self.go(Route::All, w, cx);
         }
@@ -540,7 +561,7 @@ impl Desk {
         }
     }
     fn switch_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, import: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending || self.saving_catalog {
+        if self.pending || self.saving_catalog || self.find.index.busy() {
             return;
         }
         self.menu = Menu::None;
@@ -591,6 +612,7 @@ impl Desk {
         };
         if imported || lib.snapshot.is_none() { self.frozen_snapshot = false; }
         self.generation += 1;
+        self.find = find::Search::default();
         self.duplicates = None;
         self.file_check = file_check::Dialog::default();
         self.annotation_batch = None;
@@ -707,6 +729,21 @@ impl Desk {
             return;
         }
         if self.saving_catalog { return; }
+        if self.find.index.busy() {
+            if key == "escape" { self.find.index.cancel(); cx.notify(); }
+            return;
+        }
+        if self.search_option(key,w,cx) { return; }
+        if self.menu == Menu::Genres {
+            if self.tag_text.read(cx).marked_range.is_some() { return; }
+            match key {
+                "enter" => self.apply_tags(w,cx),
+                "escape" => { self.menu = Menu::None; self.focus.focus(w,cx); }
+                _ => return,
+            }
+            cx.notify();
+            return;
+        }
         if self.menu == Menu::Columns {
             if self.layout_name.read(cx).marked_range.is_some() { return; }
             match key {
@@ -787,6 +824,10 @@ impl Desk {
         if search || jump {
             let field = if search { &self.search } else { &self.jump };
             if field.read(cx).marked_range.is_some() {
+                return;
+            }
+            if search && matches!(key,"up" | "down") {
+                self.recall_query(key == "down",w,cx);
                 return;
             }
             if key == "enter" {
@@ -896,6 +937,7 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_children(cx);
+        self.drive_search(cx);
         self.remember_settings(cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
             self.picker = catalog::Picker::default();
@@ -999,6 +1041,7 @@ fn file_url(value: &str) -> Option<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--content-worker"] { return find::serve(); }
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
         return Ok(());

@@ -110,7 +110,7 @@ impl Desk {
                 .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
         let wrap = self.search_extra() > 0.;
-        let search_size = if wrap { (avail - 68.).max(190.) } else if compact { (avail * 0.44).min(376.) } else { (avail * 0.474).min(710.) };
+        let search_size = if wrap { (avail - 68.).max(190.) } else if compact { 376. } else { (avail * 0.474).min(710.) };
         let mut search = row()
             .h(px(40.))
             .w(px(search_size))
@@ -122,7 +122,9 @@ impl Desk {
             .border_color(rgb(if self.menu == Menu::Search { c.accent } else { c.line }))
             .ml(px(if compact { 2. } else { 11. }));
         if search_size > 375. {
-            for (i, text) in [if self.browser.global_search { "전체 서재" } else { "현재 위치" }, "파일 정보"]
+            let targets = self.browser.global_search && self.browser.can_search_all() && self.lib.local;
+            let target = if targets { self.browser.target.label() } else { "파일 정보" };
+            for (i, text) in [if self.browser.global_search { "전체 서재" } else { "현재 위치" }, target]
                 .into_iter()
                 .enumerate()
             {
@@ -130,6 +132,7 @@ impl Desk {
                     search = search.child(label("목록 내 검색", 12., 570., c.muted).mx(px(10.))).child(rule(c.line, 15.));
                     continue;
                 }
+                if i == 1 && !targets { continue; }
                 let node = row()
                     .gap(px(5.))
                     .h(px(28.))
@@ -139,7 +142,7 @@ impl Desk {
                     .child(icon("ChevronDown", 11., c.muted));
                 search = search
                     .child(button(node, ("search-scope", i), c, cx, move |s, w, cx| {
-                        s.pop(if i == 0 { Menu::Scope } else { Menu::Filter }, w, cx);
+                        s.pop(if i == 0 { Menu::Scope } else { Menu::Target }, w, cx);
                     }))
                     .child(rule(c.line, 15.));
             }
@@ -176,9 +179,9 @@ impl Desk {
             ));
         }
         search = search.child(button(square("History", c).ml(px(5.)), "search-history", c, cx, Desk::start_search));
-        if !compact || wrap {
+        if self.lib.local && search_size > 375. {
             search = search
-                .child(button(square("Database", c), "search-db", c, cx, |s, w, cx| s.pop(Menu::Libraries, w, cx)));
+                .child(button(square("Database", c), "search-db", c, cx, Self::open_index));
         }
         let tags = button(
             outline(c)
@@ -190,7 +193,7 @@ impl Desk {
             "genres",
             c,
             cx,
-            |s, w, cx| s.pop(Menu::Genres, w, cx),
+            Self::open_tags,
         );
         if wrap {
             col().flex_none().w_full().child(bar).child(
@@ -344,8 +347,17 @@ impl Desk {
                 s.apply_search(String::new(), w, cx);
             }));
         }
-        if let Some(genre) = &b.genre {
-            tags = tags.child(label(genre.clone(), 12., 600., c.muted));
+        tags = self.search_badges(tags,cx);
+        if b.tags.active() {
+            tags = tags.child(button(chip("Tags",if b.tags.any { "하나 이상" } else { "모두 일치" },c).h(px(24.)),
+                "edit-tags",c,cx,Self::open_tags));
+            for (i,tag) in b.tags.selected.iter().enumerate() {
+                tags = tags.child(button(chip("X",&tag.name,c).h(px(24.)).max_w(px(198.)).overflow_hidden(),
+                    ("remove-tag",i),c,cx,move |s,w,cx| {
+                        if i < s.browser.tags.selected.len() { s.browser.tags.selected.remove(i); }
+                        s.refresh(w,cx);
+                    }));
+            }
         }
         if let Some(ch) = b.initial_filter {
             tags = tags.child(label(library::initial_label(ch), 12., 600., c.muted));

@@ -119,6 +119,37 @@ pub struct Section {
     pub leading_bom:bool,
 }
 
+/// Read the visible text in spine order without opening a window or rasterizing the book.
+pub fn spine_text(bytes: crate::BookBytes, mut receive: impl FnMut(&str) -> bool) -> Result<()> {
+    use scraper::{Html,Selector};
+    let package = Package::new(bytes)?;
+    let body = Selector::parse("body").unwrap();
+    for chapter in package.spine {
+        let document = Html::parse_document(&chapter.html);
+        let Some(root) = document.select(&body).next() else { continue; };
+        let mut text = String::new();
+        for node in root.descendants() {
+            if let Some(el) = node.value().as_element() {
+                if matches!(el.name(), "br" | "p" | "div" | "li" | "section" | "tr" | "td" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+                    text.push('\n');
+                }
+            } else if let Some(part) = node.value().as_text() {
+                let hidden = node.ancestors().filter_map(|n| n.value().as_element()).any(|e| {
+                    matches!(e.name(), "title" | "script" | "style" | "noscript" | "template" | "rt" | "rp")
+                        || e.attr("hidden").is_some() || e.attr("aria-hidden") == Some("true")
+                        || e.attr("style").is_some_and(|css| css.split(';').any(|rule| {
+                            let Some((key,val)) = rule.split_once(':') else { return false; };
+                            key.trim().eq_ignore_ascii_case("display") && val.trim().eq_ignore_ascii_case("none")
+                        }))
+                });
+                if !hidden { text.push_str(part); }
+            }
+        }
+        if !receive(&text) { break; }
+    }
+    Ok(())
+}
+
 pub struct Package {
     pub added_cover:bool,
     pub toc:Vec<(String,String,u8)>,

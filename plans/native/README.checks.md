@@ -162,18 +162,18 @@
 
 ## <a id="find"></a>FIND · 검색과 태그
 
-[browser](../../src/browser.rs) · [controls](../../src/controls.rs) · [popup](../../src/popup.rs)
+[find](../../src/find.rs) · [find/database](../../src/find/database.rs) · [find/extract](../../src/find/extract.rs) · [find/update](../../src/find/update.rs) · [find/panel](../../src/find/panel.rs) · [find/tags](../../src/find/tags.rs) · [find/tag_panel](../../src/find/tag_panel.rs) · [find/tests](../../src/find/tests.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="find-01"></a>[FIND-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L115) | P0 | 검색 범위와 대상 | [007](README.screens.md#s007) [019](README.screens.md#s019) [020](README.screens.md#s020) [033](README.screens.md#s033) | 부분 | 부분 | 전체 및 현재 위치 검색, 대상 미분리 |
-| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 지원 | 검색 입력과 제출 분리, 기록 20개와 개별 삭제 |
-| <a id="find-03"></a>[FIND-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L117) | P0 | 검색 결과 3,000건 경계 | [007](README.screens.md#s007) [020](README.screens.md#s020) | 부분 | 부분 | 검색 결과 상한 없음 |
-| <a id="find-04"></a>[FIND-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L118) | P0 | 합산 검색의 부분 실패 | [007](README.screens.md#s007) [020](README.screens.md#s020) [021](README.screens.md#s021) | 없음 | 없음 | — |
-| <a id="find-05"></a>[FIND-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L119) | P1 | 내용 색인의 원인별 상태 | [021](README.screens.md#s021) [049](README.screens.md#s049) | 없음 | 없음 | — |
-| <a id="find-06"></a>[FIND-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L120) | P0 | 색인 갱신·중지·삭제 | [021](README.screens.md#s021) | 없음 | 없음 | — |
-| <a id="find-07"></a>[FIND-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L121) | P0 | DB 태그와 샘플 필드 구분 | [022](README.screens.md#s022) [050](README.screens.md#s050) | 부분 | 부분 | 일부 장르만 추림 |
-| <a id="find-08"></a>[FIND-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L122) | P1 | 다중 태그 선택과 좁히기 | [022](README.screens.md#s022) [050](README.screens.md#s050) | 없음 | 없음 | — |
+| <a id="find-01"></a>[FIND-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L115) | P0 | 검색 범위와 대상 | [007](README.screens.md#s007) [019](README.screens.md#s019) [020](README.screens.md#s020) [033](README.screens.md#s033) | 부분 | 지원 | 전체 서재·현재 위치·목록 내 범위와 파일 정보·내용·전체 대상 |
+| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 지원 | 별도 입력값·Enter·방향키·개별 삭제·최근 20개 |
+| <a id="find-03"></a>[FIND-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L117) | P0 | 검색 결과 3,000건 경계 | [007](README.screens.md#s007) [020](README.screens.md#s020) | 부분 | 지원 | 제공처별 한도 적용 후 경로 중복 제거·3,000개 상한 안내 |
+| <a id="find-04"></a>[FIND-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L118) | P0 | 합산 검색의 부분 실패 | [007](README.screens.md#s007) [020](README.screens.md#s020) [021](README.screens.md#s021) | 없음 | 지원 | 두 검색을 독립 처리하고 한쪽 오류와 빈 색인을 구분 |
+| <a id="find-05"></a>[FIND-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L119) | P1 | 내용 색인의 원인별 상태 | [021](README.screens.md#s021) [049](README.screens.md#s049) | 없음 | 지원 | 서재별 문서·단어·용량·추출 상태·제한·저장 경로 안내 |
+| <a id="find-06"></a>[FIND-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L120) | P0 | 색인 갱신·중지·삭제 | [021](README.screens.md#s021) | 없음 | 지원 | 변경 갱신·전체 재구축·중지·삭제 확인 및 분리된 볼륨 보호 |
+| <a id="find-07"></a>[FIND-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L121) | P0 | DB 태그와 샘플 필드 구분 | [022](README.screens.md#s022) [050](README.screens.md#s050) | 부분 | 지원 | 서재 전수의 DB 기반 16개 분류와 로컬 도서 속성 |
+| <a id="find-08"></a>[FIND-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L122) | P1 | 다중 태그 선택과 좁히기 | [022](README.screens.md#s022) [050](README.screens.md#s050) | 없음 | 지원 | 분류·값 검색, 정렬·더 보기·선택 칩, 모두·하나 이상, 적용·취소 |
 
 ## <a id="item"></a>ITEM · 상세와 표지
 

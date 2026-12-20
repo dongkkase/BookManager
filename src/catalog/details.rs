@@ -222,6 +222,7 @@ impl Desk {
                         let author_changed = edited.author != s.lib.books[id].author;
                         s.lib.catalog_revision += 1;
                         edited.install(&mut s.lib, id);
+                        s.find.invalidate(&mut s.browser);
                         if s.lib.shared.is_some() {
                             s.lib.updated.retain(|&i| i != id);
                             s.lib.updated.insert(0, id);

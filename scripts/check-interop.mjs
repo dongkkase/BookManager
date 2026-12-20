@@ -15,12 +15,14 @@ const executable = join(root, 'dist/BookManager QA.app/Contents/MacOS/BookManage
 
 async function verify() {
     const { LibraryDB } = await import('../backup/legacy2/electron/database/library_db.js');
+    const { ContentIndexDB } = await import('../backup/legacy2/electron/database/content_index_db.js');
     const { readingListsRequest } = await import('../backup/legacy2/electron/readingLists.js');
     const temp = mkdtempSync(join(realpathSync(tmpdir()), 'bm-interop-'));
     const source = join(temp, 'catalog');
     const folder = join(temp, 'books');
     const fixture = join(temp, 'selection.json');
     const library = new LibraryDB({ dbPath: join(source, 'library.db') });
+    const body = new ContentIndexDB({ userDataPath: source });
     const lists = (operation, args) => readingListsRequest(library, { operation, ...args }, [folder]);
     let child;
     try {
@@ -34,7 +36,8 @@ async function verify() {
             const path = join(folder, file);
             copyFileSync(join(root, 'examples/books', file), path);
             const { size, mtimeMs } = statSync(path);
-            await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: format.toUpperCase() });
+            await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: format.toUpperCase(),
+                tags: '여행 | 해안 | 여행', publisher: '서점', publish_date: '2021-04-05', penciller: '그림' });
             selection[format] = library.normalizeFilePath(path);
         }
         const { pdf, epub } = selection;
@@ -72,8 +75,35 @@ async function verify() {
         }
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
-        for (const op of ['address', 'go-to', 'invert', 'remember', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
+        for (const op of ['address', 'go-to', 'invert', 'remember', 'revisit', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
         console.log('폴더 · 경로와 선택 복원, 그룹 접기와 펼치기, 레이아웃 저장과 재조회를 확인했습니다.');
+        await body.upsertDocumentTokens({ path: epub, library_path: folder, status: 'ok' }, ['조약돌검사', 'pdf']);
+        assert.equal((await step('organize-content')).count, 1);
+        assert.equal((await step('organize-combined')).count, 2);
+        await step('organize-clear-query');
+        await step('organize-index');
+        await step('organize-index-changes');
+        const initialIndex = await body.getStatus([folder]);
+        assert.equal(initialIndex.readyCount, 2);
+        assert.ok(initialIndex.tokenCount > 10);
+        assert.equal((await body.search('조약돌검사', [folder])).length, 0);
+        assert.deepEqual((await body.search('가게', [folder])).map(row => row.path), [epub]);
+        assert.deepEqual((await body.search('blue', [folder])).map(row => row.path), [pdf]);
+        const before = (await body.getDocument(epub)).indexed_at;
+        await step('organize-index-changes');
+        assert.equal((await body.getDocument(epub)).indexed_at, before);
+        await step('organize-index-full');
+        assert.equal((await body.getDocument(epub)).indexed_at, before);
+        await step('organize-index-full');
+        assert.notEqual((await body.getDocument(epub)).indexed_at, before);
+        await step('organize-index-clear');
+        assert.equal((await body.getStatus([folder])).totalCount, 2);
+        await step('organize-index-clear');
+        assert.equal((await body.getStatus([folder])).totalCount, 0);
+        assert.equal(body.getConnection().pragma('integrity_check', { simple: true }), 'ok');
+        console.log('본문 · 기존 색인 읽기, 합산 검색, 갱신·건너뛰기·재구축과 삭제 확인을 검사했습니다.');
+        for (const op of ['tags', 'tag-choice', 'tag-apply', 'tag-all', 'tag-any', 'tag-reset']) await step('organize-' + op);
+        console.log('태그 · 서재 범주와 PDF 키워드 분리, 모두 일치와 하나 이상 일치를 확인했습니다.');
         const open = await step('pdf');
         assert.equal(open.saved, seed.pageIndex);
         const turned = await step('next');
@@ -134,6 +164,7 @@ async function verify() {
             child.kill();
             await done;
         }
+        await body.close();
         library.close();
         rmSync(temp, { recursive: true, force: true });
     }

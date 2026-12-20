@@ -17,29 +17,31 @@ pub struct Navigation {
 struct Conditions {
     text: String,
     global: bool,
+    target: find::Target,
     recursive: bool,
     files_only: bool,
     filter: Filter,
     formats: BTreeSet<String>,
-    genre: Option<String>,
+    tags: find::tags::Filter,
     initial: Option<char>,
     folded: HashSet<String>,
 }
 
 impl Conditions {
     fn get(b: &Browser) -> Self {
-        Self { text: b.query.clone(), global: b.global_search, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
-            formats: b.formats.clone(), genre: b.genre.clone(), initial: b.initial_filter, folded: b.folded.clone() }
+        Self { text: b.query.clone(), global: b.global_search, target: b.target, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
+            formats: b.formats.clone(), tags: b.tags.clone(), initial: b.initial_filter, folded: b.folded.clone() }
     }
 
     fn apply(&self, b: &mut Browser) {
         b.query.clone_from(&self.text);
         b.global_search = self.global;
+        b.target = self.target;
         b.recursive = self.recursive;
         b.files_only = self.files_only;
         b.filter = self.filter;
         b.formats.clone_from(&self.formats);
-        b.genre.clone_from(&self.genre);
+        b.tags.clone_from(&self.tags);
         b.initial_filter = self.initial;
         b.folded.clone_from(&self.folded);
     }
@@ -209,6 +211,16 @@ impl Desk {
         } else if visit.filters != Conditions::get(&self.browser) {
             return;
         }
+        if self.browser.needs_results(&self.lib) {
+            self.find.restore_selection = true;
+            return;
+        }
+        self.restore_search_selection();
+    }
+
+    pub fn restore_search_selection(&mut self) {
+        let Some(visit) = self.navigation.current(&self.browser, &self.lib) else { return; };
+        if visit.filters != Conditions::get(&self.browser) { return; }
         visit.restore_selection(&mut self.browser, &self.lib);
         self.restore_scroll();
         if visit.offsets[self.browser.view as usize].is_none() && let Some(i) = self.browser.selection.active {

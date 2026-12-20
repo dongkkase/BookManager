@@ -140,7 +140,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.saving_catalog || s.lib.detecting_gaps
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.file_check.checking()
+            || (s.menu == Menu::Genres && s.find.tags.waiting)
+            || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
             || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
             ready(stage, w, cx, first);
             return;
@@ -248,6 +249,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         }
         "organize-remember" => {
             s.apply_search("pdf".to_owned(), w, cx);
+        }
+        "organize-revisit" => {
             assert_eq!(s.browser.entries.len(), 1);
             s.choose(0, false, false, w, cx);
             s.go(Route::Dashboard, w, cx);
@@ -261,6 +264,61 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             assert_eq!(s.search.read(cx).content.as_ref(), "pdf");
             assert_eq!(s.browser.selection.active.map(|i| s.browser.entries[i]), Some(Entry::Book(pdf)));
             s.apply_search(String::new(), w, cx);
+        }
+        "organize-tags" => s.open_tags(w,cx),
+        "organize-tag-choice" => {
+            let p = &mut s.find.tags;
+            assert_eq!(p.catalog.total,2);
+            if s.lib.shared.is_some() {
+                for i in [1usize,2] {
+                    assert_eq!(p.catalog.values[i].len(),2);
+                    assert!(p.catalog.values[i].iter().all(|(_,count)|*count==1));
+                }
+                assert_eq!(p.catalog.values[14][0].0.name,"2021");
+                assert_eq!(p.catalog.values[5][0].1,2);
+            }
+            p.filter("확장자");
+            let pdf = p.catalog.values[15].iter().find(|v|v.0.name=="pdf").unwrap().0.clone();
+            p.draft.toggle(pdf);
+            s.tag_text.update(cx,|t,cx|t.set("확장자",w,cx));
+        }
+        "organize-tag-apply" => {
+            s.apply_tags(w,cx);
+            assert_eq!(s.browser.entries,[Entry::Book(pdf)]);
+        }
+        "organize-tag-all" => {
+            let p = &mut s.find.tags;
+            let epub = p.catalog.values[15].iter().find(|v|v.0.name=="epub").unwrap().0.clone();
+            p.draft.toggle(epub);
+            s.apply_tags(w,cx);
+            assert!(s.browser.entries.is_empty());
+        }
+        "organize-tag-any" => {
+            s.find.tags.draft.any = true;
+            s.apply_tags(w,cx);
+            assert_eq!(s.browser.entries.len(),2);
+        }
+        "organize-tag-reset" => {
+            s.browser.tags = Default::default();
+            s.refresh(w,cx);
+        }
+        "organize-index" => s.open_index(w,cx),
+        "organize-index-changes" => s.index_action(find::Action::Changes,w,cx),
+        "organize-index-full" => s.index_action(find::Action::All,w,cx),
+        "organize-index-clear" => s.index_action(find::Action::Clear,w,cx),
+        "organize-content" => {
+            s.browser.target = find::Target::Content;
+            s.browser.global_search = true;
+            s.apply_search("조약돌검사".into(),w,cx);
+        }
+        "organize-combined" => {
+            assert_eq!(s.browser.entries,vec![Entry::Book(epub)]);
+            s.browser.target = find::Target::All;
+            s.apply_search("pdf".into(),w,cx);
+        }
+        "organize-clear-query" => {
+            s.browser.target = find::Target::Metadata;
+            s.apply_search(String::new(),w,cx);
         }
         "organize-history" => {
             s.go(Route::Recent, w, cx);

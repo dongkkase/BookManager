@@ -19,7 +19,7 @@ pub struct PlainText {
     cached: Option<(usize, Page)>,
 }
 
-pub(crate) fn decode(bytes: Vec<u8>) -> Result<String> {
+pub fn decode(bytes: Vec<u8>) -> Result<String> {
     ensure!(bytes.len() <= 96 * 1024 * 1024, "텍스트 파일이 너무 큽니다.");
     let mut text = if let Some((encoding, offset)) = encoding_rs::Encoding::for_bom(&bytes) {
         let (value, invalid) = encoding.decode_without_bom_handling(&bytes[offset..]);

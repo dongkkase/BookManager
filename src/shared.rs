@@ -36,6 +36,43 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+// Use SQLite's live WAL and locks, including when an older app has just exited.
+// An immutable URI on a live database could silently ignore committed records.
+pub(crate) fn open_existing(path: &Path, write: bool) -> Result<Connection> {
+    let open = |flags| -> rusqlite::Result<Connection> {
+        let db = Connection::open_with_flags(path, flags
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_millis(1500))?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=0;")?;
+        Ok(db)
+    };
+    if write { return Ok(open(OpenFlags::SQLITE_OPEN_READ_WRITE)?); }
+    let read = || -> rusqlite::Result<Connection> {
+        let db = open(OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.execute_batch("PRAGMA query_only=ON; PRAGMA schema_version;")?;
+        Ok(db)
+    };
+    let first = read();
+    // Apple SQLite cannot create missing WAL sidecars on a read-only handle.
+    // Let SQLite initialize them without creating, editing or checkpointing the DB.
+    #[cfg(target_os = "macos")]
+    if matches!(&first, Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::CannotOpen)) {
+        use rusqlite::config::DbConfig;
+        let name = path.file_name().context("DB 파일명")?.to_string_lossy();
+        let sibling = |ext: &str| identity(&path.with_file_name(format!("{name}-{ext}")));
+        let files = [sibling("wal")?, sibling("shm")?];
+        if sibling("journal")?.is_none() && files.iter().any(Option::is_none) {
+            let guard = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            guard.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+            guard.busy_timeout(Duration::from_millis(1500))?;
+            guard.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA schema_version;")?;
+            return Ok(read()?);
+        }
+    }
+    Ok(first?)
+}
+
 fn key(path: &Path) -> Result<String> {
     ensure!(path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir),
         "등록된 경로를 확인해 주세요.");
@@ -99,19 +136,19 @@ impl Shared {
 
     fn connect(&self, write: bool) -> Result<Connection> {
         self.verify_paths()?;
-        let mode = if write { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
-        let db = Connection::open_with_flags(self.0.source.join("library.db"), mode
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        db.busy_timeout(Duration::from_millis(1500))?;
-        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;
-            PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096; PRAGMA mmap_size=0;")?;
-        if !write { db.execute_batch("PRAGMA query_only=ON;")?; }
+        let db = open_existing(&self.0.source.join("library.db"),write)?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA cache_size=-4096;")?;
         ensure!(self.0.device.is_none() || device(&db)? == self.0.device, "기존 서재 식별자가 바뀌었습니다.");
         self.verify_paths()?;
         Ok(db)
     }
 
     pub(crate) fn read(&self) -> Result<Connection> { self.connect(false) }
+
+    pub(crate) fn content_path(&self) -> Result<PathBuf> {
+        self.verify_paths()?;
+        Ok(self.0.source.join("content_index/content.db"))
+    }
 
     pub(crate) fn write<T>(&self, action: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let mut db = self.connect(true).context("기존 서재 DB에 접근할 수 없습니다.")?;

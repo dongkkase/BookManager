@@ -279,7 +279,9 @@ pub struct Browser {
     pub formats: BTreeSet<String>,
     pub filter: Filter,
     pub query: String,
-    pub genre: Option<String>,
+    pub target: crate::find::Target,
+    pub matches: Option<crate::find::ResultSet>,
+    pub tags: crate::find::tags::Filter,
     pub initial_filter: Option<char>,
     pub global_search: bool,
     pub recursive: bool,
@@ -313,7 +315,9 @@ impl Default for Browser {
             formats: BTreeSet::new(),
             filter: Filter::Off,
             query: String::new(),
-            genre: None,
+            target: crate::find::Target::default(),
+            matches: None,
+            tags: Default::default(),
             initial_filter: None,
             global_search: true,
             recursive: false,
@@ -347,6 +351,10 @@ impl Browser {
             browser.sort = Sort::from_key(&s.display.sort);
             browser.group = Group::from_key(&s.display.browse.folder_group_key);
             browser.global_search = !matches!(s.display.browse.folder_search_scope.as_str(), "folder" | "current");
+            browser.target = match s.display.browse.folder_search_scope.as_str() {
+                "all" => crate::find::Target::All, "content" => crate::find::Target::Content,
+                _ => crate::find::Target::Metadata,
+            };
             browser.descending = s.display.order != "asc";
             width = s.display.width();
         } else if lib.local {
@@ -362,7 +370,7 @@ impl Browser {
         self.formats.clear();
         self.filter = Filter::Off;
         self.files_only = false;
-        self.genre = None;
+        self.tags = Default::default();
     }
     pub fn visit(&mut self, target: Route, lib: &Library, push: bool) {
         if push && target != self.route {
@@ -400,7 +408,7 @@ impl Browser {
             || !self.formats.is_empty()
             || self.initial_filter.is_some()
             || !self.query.is_empty()
-            || self.genre.is_some()
+            || self.tags.active()
     }
     pub fn rebuild(&mut self, lib: &Library) {
         self.revision = self.revision.wrapping_add(1);
@@ -420,11 +428,15 @@ impl Browser {
             return;
         }
         let query = self.query.nfc().collect::<String>().to_lowercase();
-        let whole = !query.is_empty() && self.global_search && self.can_search_all();
-        let source = if whole { Route::All } else { self.route };
+        let whole = self.full_search();
+        let indexed = self.indexed_search(lib);
+        if self.needs_results(lib) { return; }
+        let all_tags = self.tags.active() && self.can_search_all() && self.global_search;
+        let source = if whole || all_tags { Route::All } else { self.route };
         let flatten = self.recursive || !query.is_empty();
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
         match source {
+            Route::All if indexed => books(&self.matches.as_ref().unwrap().ids),
             Route::All => entries.extend((0..lib.books.len()).map(Entry::Book)),
             Route::Libraries => entries.extend(lib.roots.iter().copied().map(Entry::Folder)),
             Route::Folder(i) => {
@@ -486,7 +498,7 @@ impl Browser {
             if let Some(id) = item.book(lib) {
                 let b = &lib.books[id];
                 let gap = (source == Route::Missing).then(|| lib.gaps.as_ref()?.get(&id)).flatten();
-                if !query.is_empty() && !b.matches(&query)
+                if !indexed && !query.is_empty() && !b.matches(&query)
                     && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query))
                     && !item.note(lib).is_some_and(|note| note.snippet().nfc().collect::<String>().to_lowercase().contains(&query)
                         || note.label().contains(&query)) {
@@ -495,7 +507,7 @@ impl Browser {
                 if !self.formats.is_empty() && !self.formats.contains(&*b.format) {
                     return false;
                 }
-                if self.genre.as_ref().is_some_and(|g| g != &*b.genre) {
+                if !self.tags.matches(lib,id) {
                     return false;
                 }
                 match self.filter {
@@ -510,10 +522,11 @@ impl Browser {
             } else {
                 self.formats.is_empty()
                     && self.filter == Filter::Off
-                    && self.genre.is_none()
+                    && !self.tags.active()
                     && (query.is_empty() || item.title(lib).to_lowercase().contains(&query))
             }
         });
+        if whole && !indexed { entries.truncate(crate::find::LIMIT); }
         let preserve_order = matches!(
             source,
             Route::Recent

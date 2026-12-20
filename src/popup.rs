@@ -76,9 +76,11 @@ impl Desk {
             Menu::Sort => ("정렬", 225., false, 378.),
             Menu::Group => ("그룹화", 206., false, 212.),
             Menu::GroupList => ("그룹 이동", 432., true, 506.),
-            Menu::Genres => ("장르 태그", 239., false, 402.),
+            Menu::Genres => ("태그 검색", 756f32.min(self.width - 24.), true, 663.),
             Menu::Filter => ("도서 필터", 248., false, 452.),
             Menu::Scope => ("검색 범위", 232., false, 214.),
+            Menu::Target => ("검색 대상", 230., false, 245.),
+            Menu::Index => ("내용 검색 인덱스", 568., true, 640.),
             Menu::Format => ("파일 형식", 220., false, 422.),
             Menu::More => ("보기 설정", 270., false, 580.),
             Menu::Columns => ("컬럼과 레이아웃", 602., true, 682.),
@@ -113,6 +115,7 @@ impl Desk {
             (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.)
         };
         let close = button(square("X", c), "close", c, cx, |s, w, cx| {
+            if s.find.index.busy() { return; }
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
@@ -123,7 +126,7 @@ impl Desk {
             .pl(px(9.))
             .child(label(title, 14., 690., c.ink))
             .child(grow())
-            .child(close);
+            .when(!self.find.index.busy(), |n| n.child(close));
         let content = self.options(menu, cx);
         let popup = card(c)
             .rounded(px(13.))
@@ -157,6 +160,7 @@ impl Desk {
                 div().absolute().size_full().occlude().when(modal, |n| n.bg(rgba(0x0a162844))).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|s, _, w, cx| {
+                        if s.find.index.busy() { cx.stop_propagation(); return; }
                         s.menu = Menu::None;
                         s.focus.focus(w, cx);
                         cx.stop_propagation();
@@ -216,6 +220,7 @@ impl Desk {
                             cx,
                             Self::start_search,
                         ))
+                        .when(lib.local && !lib.roots.is_empty(), |n| n.child(item(22, "Database", "내용 검색 인덱스", false, c, cx, Self::open_index)))
                         .child(item(
                             11,
                             "FolderOpen",
@@ -608,9 +613,7 @@ impl Desk {
                     .child(item(7, "Files", "파일 형식", !b.formats.is_empty(), c, cx, |s, w, cx| {
                         s.pop(Menu::Format, w, cx)
                     }))
-                    .child(item(8, "Tags", "장르 선택", b.genre.is_some(), c, cx, |s, w, cx| {
-                        s.pop(Menu::Genres, w, cx)
-                    }))
+                    .child(item(8, "Tags", "태그 검색", b.tags.active(), c, cx, Self::open_tags))
                     .when(matches!(b.route, Route::Folder(_)), |n| n.child(item(9, "ListTree", "하위 폴더 포함", b.recursive, c, cx, |s, w, cx| {
                         s.browser.recursive = !s.browser.recursive;
                         s.refresh(w, cx);
@@ -627,45 +630,32 @@ impl Desk {
                         s.refresh(w, cx);
                     }));
             }
-            Menu::Format | Menu::Genres => {
-                let format = menu == Menu::Format;
-                let values = lib
-                    .books
-                    .iter()
-                    .map(|b| if format { &*b.format } else { &*b.genre })
-                    .filter(|v| !v.is_empty())
-                    .collect::<BTreeSet<_>>();
-                body = body.child(item(0, "RotateCcw", "모두 표시", false, c, cx, move |s, w, cx| {
-                    if format {
-                        s.browser.formats.clear();
-                    } else {
-                        s.browser.genre = None;
-                    }
+            Menu::Genres => return self.tag_options(cx),
+            Menu::Format => {
+                let values = lib.books.iter().map(|b| &*b.format).filter(|v| !v.is_empty()).collect::<BTreeSet<_>>();
+                body = body.child(item(0, "RotateCcw", "모두 표시", false, c, cx, |s, w, cx| {
+                    s.browser.formats.clear();
                     s.refresh(w, cx);
                 }));
-                if values.is_empty() {
-                    body = body.child(hint("표시할 정보가 없습니다.", c));
-                }
-                for (i, v) in values.into_iter().enumerate() {
+                if values.is_empty() { body = body.child(hint("표시할 정보가 없습니다.", c)); }
+                for (i,v) in values.into_iter().enumerate() {
                     let value = v.to_owned();
-                    let on = if format { b.formats.contains(v) } else { b.genre.as_deref() == Some(v) };
-                    body = body.child(item(
-                        i + 1,
-                        if format { "File" } else { "Tags" },
-                        v,
-                        on,
-                        c,
-                        cx,
-                        move |s, w, cx| {
-                            if format {
-                                s.filter_format(&value, w, cx);
-                            } else {
-                                s.browser.genre = if on { None } else { Some(value.clone()) };
-                                s.refresh(w, cx);
-                            }
-                        },
-                    ));
+                    body = body.child(item(i+1,"File",v,b.formats.contains(v),c,cx,
+                        move |s,w,cx| s.filter_format(&value,w,cx)));
                 }
+            }
+            Menu::Index => return self.index_options(cx),
+            Menu::Target => {
+                use find::Target;
+                for (i, (kind, icon)) in [(Target::Metadata,"File"),(Target::Content,"BookOpen"),(Target::All,"LibraryBig")].into_iter().enumerate() {
+                    body = body.child(item(i,icon,kind.label(),b.target==kind,c,cx,move |s,w,cx| {
+                        s.browser.target = kind;
+                        s.find.invalidate(&mut s.browser);
+                        s.refresh(w,cx);
+                    }).when(self.find.option==Some(i),|n| n.border_1().border_color(rgb(c.accent))));
+                }
+                body = body.child(sep()).child(item(3,"Database","내용 검색 인덱스",false,c,cx,Self::open_index))
+                    .child(hint("전체는 파일 정보와 본문 결과를 합칩니다.",c));
             }
             Menu::Scope => {
                 for (i, all) in [true, false].into_iter().enumerate() {
@@ -680,7 +670,7 @@ impl Desk {
                             s.browser.global_search = all;
                             s.refresh(w, cx);
                         },
-                    ));
+                    ).when(self.find.option==Some(i),|n| n.border_1().border_color(rgb(c.accent))));
                 }
                 body = body.child(hint("제목, 작가, 파일 형식, 출판사, 장르와 한글 초성을 검색합니다.", c));
             }
@@ -725,10 +715,13 @@ impl Desk {
                 }
                 for (i, q) in lib.searches.iter().enumerate() {
                     let query = q.clone();
-                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q, false, c, cx, move |s, w, cx| {
+                    let highlighted = self.find.history==Some(i) && self.search.read(cx).content.as_ref()==q;
+                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q, highlighted, c, cx, move |s, w, cx| {
                         s.apply_search(query.clone(), w, cx)
                     }))).child(button(square("X", c), ("remove-search", i), c, cx, move |s,w,cx| {
                         if i < s.lib.searches.len() { s.lib.searches.remove(i); }
+                        s.find.history = None;
+                        s.find.draft = None;
                         s.search.focus_handle(cx).focus(w, cx);
                     })));
                 }

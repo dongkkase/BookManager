@@ -6,7 +6,7 @@ mod decor;
 mod font;
 mod plain;
 pub use plain::PlainText;
-pub(crate) use plain::decode as decode_text;
+pub use plain::decode as decode_text;
 mod picture;
 mod woff;
 #[cfg(test)]
@@ -18,6 +18,7 @@ use crate::{Chapter,Letter,Meta,Raster,Rect,Size,Source,Text};
 use anyhow::{Context,Result,ensure};
 use container::{Package,resolve};
 pub use container::declared_cover;
+pub use container::spine_text;
 use flow::Typesetter;
 use font::{Fonts,Glyph,Painter,UNDERLINE};
 use picture::Pictures;

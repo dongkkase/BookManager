@@ -24,12 +24,21 @@ pub enum Field {
     Creators,
     Imprint,
     Format,
+    Penciller,
+    Inker,
+    Colorist,
+    Letterer,
+    CoverArtist,
+    Editor,
+    Characters,
+    BookType,
 }
 
-const COLUMNS: [&str; 18] = [
+const COLUMNS: [&str; 26] = [
     "series", "volume", "number", "publish_date", "isbn", "language", "resolution",
     "summary", "tags", "duration_seconds", "codec", "album", "volume_count", "age_rating",
     "series_group", "creators", "imprint", "format",
+    "penciller", "inker", "colorist", "letterer", "cover_artist", "editor", "characters", "book_type",
 ];
 
 #[derive(Default)]

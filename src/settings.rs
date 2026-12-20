@@ -53,6 +53,8 @@ struct Display {
     descending: bool,
     group: Group,
     global_search: bool,
+    #[serde(default)]
+    target: find::Target,
     recursive: bool,
 }
 
@@ -287,6 +289,7 @@ impl Desk {
             self.browser.descending = ui.descending;
             self.browser.group = ui.group;
             self.browser.global_search = ui.global_search;
+            self.browser.target = ui.target;
             self.browser.recursive = ui.recursive;
         } else if let Some(snapshot) = &self.lib.snapshot {
             self.accent = snapshot.display.accent;
@@ -348,7 +351,7 @@ impl Desk {
             scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,
             view: self.browser.view, sort: self.browser.sort, descending: self.browser.descending,
-            group: self.browser.group, global_search: self.browser.global_search, recursive: self.browser.recursive,
+            group: self.browser.group, global_search: self.browser.global_search, target: self.browser.target, recursive: self.browser.recursive,
         };
         if self.workspace.display != Some(display) && (!self.lib.roots.is_empty() || self.workspace.display.is_some()) {
             self.workspace.display = Some(display);

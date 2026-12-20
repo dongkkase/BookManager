@@ -35,7 +35,7 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
-    placeholder: SharedString,
+    pub(crate) placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,

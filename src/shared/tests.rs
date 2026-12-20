@@ -67,6 +67,32 @@ fn sandbox(source: Option<&Path>) -> Result<Fixture> {
 }
 
 #[test]
+fn standalone_wal_database_opens_read_only_and_sees_live_changes() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path().canonicalize()?;
+    let path = dir.join("분리한 서재.db");
+    {
+        let db = Connection::open(dir.join("origin.db"))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE data(n); INSERT INTO data VALUES(1);
+            PRAGMA wal_checkpoint(TRUNCATE);")?;
+        fs::copy(dir.join("origin.db"),&path)?;
+    }
+    let before = fs::read(&path)?;
+    let read = open_existing(&path,false)?;
+    assert!(read.is_readonly("main")?);
+    assert!(read.execute("DELETE FROM data",[]).is_err());
+    let value = || read.query_row("SELECT n FROM data",[],|r|r.get::<_,i64>(0));
+    assert_eq!(value()?,1);
+    assert_eq!(fs::read(&path)?,before);
+    let writer = Connection::open(&path)?;
+    writer.execute("UPDATE data SET n=2",[])?;
+    assert_eq!(value()?,2);
+    assert!(open_existing(&dir.join("nonexistent"),false).is_err());
+    assert!(!dir.join("nonexistent").exists());
+    Ok(())
+}
+
+#[test]
 fn clear_requires_an_unchanged_set_and_retains_documents_locators_and_statistics() -> Result<()> {
     let Fixture { link, book, _folder } = sandbox(None)?;
     let mut reader = Progress::begin(&link, &book)?.unwrap().0;

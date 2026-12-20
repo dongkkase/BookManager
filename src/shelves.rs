@@ -112,7 +112,9 @@ impl Desk {
         if rows == 0 {
             self.visible = 0..0;
             let missing = self.browser.route == Route::Missing;
-            let text = if missing && self.lib.detecting_gaps {
+            let text = if self.browser.needs_results(&self.lib) {
+                "서재를 검색하고 있습니다."
+            } else if missing && self.lib.detecting_gaps {
                 "서재의 시리즈와 권·화 번호를 확인하고 있습니다."
             } else if !self.browser.groups.is_empty() {
                 "모든 그룹이 접혀 있습니다."
