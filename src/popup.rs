@@ -97,6 +97,10 @@ impl Desk {
             Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
             Menu::ToolLeave=>("파일 도구 닫기",480.,true,235.),
+            Menu::OptimizeEdit(_)=>("파일명 직접 수정",547.,true,272.),
+            Menu::OptimizeConfirm(undo)=>(if undo {"최근 파일명 변경 취소"} else {"파일명 변경 확인"},533.,true,312.),
+            Menu::OptimizeClear=>("검사 목록 비우기",440.,true,250.),
+            Menu::OptimizeLog(_)=>("파일명 작업 결과",628.,true,530.),
             Menu::ToolReceive=>("작업 목록에 추가",514.,true,268.),
             Menu::ArtGroup(_)=>("그룹 제외",468.,true,230.),
             Menu::ArtImage(_)=>("표지 미리보기",570f32.min(self.width-34.),true,790.),
@@ -240,6 +244,7 @@ impl Desk {
             Menu::OrgPath|Menu::OrgRules|Menu::OrgConfirm|Menu::OrgDone=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
+            Menu::OptimizeEdit(_)|Menu::OptimizeConfirm(_)|Menu::OptimizeClear|Menu::OptimizeLog(_)=>return self.optimizer_dialog(menu,cx),
             Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone=>return self.tool_dialog(menu,cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {

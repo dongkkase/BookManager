@@ -607,6 +607,58 @@ async function verify() {
         assert.equal((await step('organize-key-escape')).work.menu, 'ToolLeave');
         assert.equal((await step('organize-tool-leave')).work.tools.tool, 'Home');
         console.log('표지 도구 · 혼합 전달과 추가·교체·취소, 그룹과 개별 후보, 내부 선택, 4개 형식 저장과 기존 정보 보존을 확인했습니다.');
+        {
+            const names = join(folder, 'Names');
+            const many = join(folder, 'Many');
+            mkdirSync(names);
+            mkdirSync(many);
+            for (const literal of ['ㅎㅏㄴㄱㅡㄹ.txt', 'ㄱㅣ.txt', 'ㄱㅏ.txt', '가.txt', '.ㅇㅣㄹㅡㅁ.txt']) {
+                writeFileSync(join(names, literal), '내용 그대로');
+            }
+            for (let i = 0; i < 152; i++) writeFileSync(join(many, 'ㅇㅣㄹㅡㅁ ' + i + '.txt'), '숫자 ' + i);
+            const prior = join(names, 'ㅎㅏㄴㄱㅡㄹ.txt');
+            const after = join(names, '한글.txt');
+            const { size, mtimeMs } = statSync(prior);
+            await library.upsertFileInfo({ path: prior, size, mtime: mtimeMs, title: '유지할 제목', writer: '지은이' });
+            const position = await library.upsertReadingState(prior, { format: 'txt', pageIndex: 3, pageCount: 10, status: 'reading' });
+            const location = () => db.prepare('SELECT file_path FROM reading_states WHERE item_id=?').get(position.itemId).file_path;
+            const opts = async name => (await step('organize-tool-opt-' + name)).work.tools.optimizer;
+            let n = await opts('start');
+            assert.deepEqual([n.count, n.ready, n.checked, n.review], [3, 2, 1, 2]);
+            assert.ok((await opts('hidden')).stale);
+            assert.equal((await step('organize-key-meta-save')).work.menu, 'None');
+            assert.equal((await opts('check')).count, 4);
+            await opts('hidden');
+            await opts('check');
+            await opts('edit');
+            await opts('invalid');
+            assert.match((await step('organize-enter')).work.menu, /^OptimizeEdit\(\d+\)$/);
+            await opts('type');
+            assert.equal((await step('organize-enter')).work.tools.optimizer.checked, 2);
+            assert.equal((await step('organize-key-meta-save')).work.menu, 'OptimizeConfirm(false)');
+            assert.ok(existsSync(prior) && !existsSync(after));
+            n = (await step('organize-enter')).work.tools.optimizer;
+            assert.ok(n.undo && n.success === 2);
+            assert.equal(readFileSync(after, 'utf8'), '내용 그대로');
+            assert.equal((await library.getFileInfo(after)).writer, '지은이');
+            assert.equal(location(), library.normalizeFilePath(after));
+            assert.ok(existsSync(join(names, '직접 수정.txt')));
+            await step('organize-key-escape');
+            assert.equal((await step('organize-key-undo')).work.menu, 'OptimizeConfirm(true)');
+            assert.equal((await step('organize-enter')).work.tools.optimizer.undo, false);
+            assert.ok(existsSync(prior) && !existsSync(after));
+            assert.equal(location(), library.normalizeFilePath(prior));
+            await step('organize-key-escape');
+            await opts('more');
+            n = (await step('organize-enter')).work.tools.optimizer;
+            assert.deepEqual([n.groups, n.pages, n.count], [2, 2, 155]);
+            assert.equal((await opts('next')).page, 1);
+            assert.equal((await opts('remove')).groups, 1);
+            assert.ok(existsSync(join(many, 'ㅇㅣㄹㅡㅁ 0.txt')));
+            await step('organize-key-escape');
+            await step('organize-tool-leave');
+            console.log('파일명 · 모호한 후보, 충돌, 숨김, 직접 수정, 분할 목록과 변경·복원 후 공유 서재와 읽던 위치를 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

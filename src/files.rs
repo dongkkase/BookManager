@@ -164,7 +164,7 @@ impl Desk {
             let mut rows=vec![];
             for change in &changes {
                 anyhow::ensure!(!progress.stopped(),"중단");
-                change.version.check(&change.from)?;
+                if !id.starts_with("names-") {change.version.check(&change.from)?;}
                 sources.push(Source::read(change.from.clone()));
                 rows.push(preview::Row{next:engine::label(&change.to),state:preview::State::Ready});
             }
@@ -236,18 +236,31 @@ impl Desk {
         }
         let title=if undo.is_some() {"최근 변경 취소"} else {"서재 경로 변경"};
         self.run_job(title,w,cx,move|progress|{
-            let map=link.change_paths(&profile::root(),&plan,undo.as_deref(),&progress)?;
-            let versions=plan.rows.iter().filter(|m|!m.version.folder).filter_map(|row|
+            let root=profile::root();
+            let (map,saved,failed,skipped)=if undo.as_ref().is_some_and(|id|id.starts_with("names-")) {
+                let result=link.optimize_names(&root,&plan,undo.as_deref(),&progress)?;
+                (result.map,result.saved,result.errors.len(),result.stopped)
+            } else {
+                (link.change_paths(&root,&plan,undo.as_deref(),&progress)?,plan.rows,0,0)
+            };
+            let versions=saved.iter().filter(|m|!m.version.folder).filter_map(|row|
                 Some((snapshot::key(&row.to),import::identity(&row.to).ok()??))).collect::<HashMap<_,_>>();
-            Ok((map,versions,plan.rows.len()))
-        },move|s,(map,versions,count),w,cx|{
-            s.work.remap(&map,&versions);
+            Ok((map,versions,saved.len(),failed,skipped))
+        },move|s,(map,versions,count,failed,skipped),w,cx|{
             let warning=map.cleanup_warning;
-            s.files.completed=Some(map);
-            s.rescan(w,cx);
-            if warning {s.message("경로를 변경했습니다. 남은 임시 파일과 빈 폴더 정리를 확인하세요.",cx);}
-            else {s.message(format!("{}개 항목의 경로를 변경했습니다.",number(count)),cx);}
+            if count>0 {s.reconnect_paths(map,&versions,w,cx);}
+            let mut message=if failed+skipped>0 {
+                format!("복원 {}개 · 실패 {}개 · 중단 {}개. 남은 파일의 현재 이름과 변경 여부를 확인하세요.",number(count),number(failed),number(skipped))
+            } else {format!("{}개 항목의 경로를 변경했습니다.",number(count))};
+            if warning {message.push_str(" 남은 임시 파일과 빈 폴더 정리를 확인하세요.");}
+            s.message(message,cx);
         });
+    }
+
+    pub(crate) fn reconnect_paths(&mut self,map:engine::Remap,versions:&HashMap<PathBuf,import::Identity>,w:&mut Window,cx:&mut Context<Self>) {
+        self.work.remap(&map,versions);
+        self.files.completed=Some(map);
+        self.rescan(w,cx);
     }
 
     pub fn rename_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>) {

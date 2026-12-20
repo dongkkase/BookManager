@@ -4,6 +4,7 @@ use super::*;
 use crate::{files::engine::{Change,Plan,Remap},work::Progress};
 
 mod removal;
+mod names;
 mod outputs;
 
 pub(super) fn has(db:&Connection,table:&str,column:&str)->Result<bool> {
@@ -225,6 +226,7 @@ impl Shared {
     }
 
     pub(crate) fn change_paths(&self,root:&Path,plan:&Plan,undo:Option<&str>,progress:&Progress)->Result<Remap> {
+        ensure!(!undo.is_some_and(|id|id.starts_with("names-")),"파일명 최적화 취소로 복원하세요.");
         let mut settings=self.settings()?;
         let mut connection=Database::open(self,root)?;
         ensure!(!root.join("deletions.pending.json").try_exists()?,"완료되지 않은 삭제 기록을 먼저 정리하세요.");

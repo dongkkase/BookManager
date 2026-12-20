@@ -516,6 +516,82 @@ mod changes {
     }
 
     #[test]
+    fn optimizer_records_only_successful_names_including_files_outside_and_undo_checks_versions()->Result<()> {
+        let f=sandbox(None)?;
+        let root=temp(&f)?;
+        let a=&f.book;
+        fs::create_dir_all(a.parent().unwrap())?;
+        fs::write(a,b"saved")?;
+        let b=a.with_file_name("한글.epub");
+        let outside=root.parent().unwrap().join("외부");
+        fs::create_dir(&outside)?;
+        let d=outside.join("ㅎㅏㄴㄱㅡㄹ.xyz");
+        let e=outside.join("한글.xyz");
+        let blocked=outside.join("제외.xyz");
+        fs::write(&d,b"other")?;
+        fs::write(&blocked,b"unchanged")?;
+        let taken=outside.join("occupied.xyz");
+        fs::write(&taken,b"occupied")?;
+        f.link.write(|tx|{
+            tx.execute("INSERT INTO reading_states(item_id,file_path,revision) VALUES('kept',?1,1)",[key(a)?])?;
+            Ok(())
+        })?;
+        let plan=Plan::new(vec![movement(a,&b)?,movement(&d,&e)?,movement(&blocked,&taken)?]);
+        let stopped=Progress::default();
+        stopped.cancel();
+        assert_eq!(f.link.optimize_names(&root,&plan,None,&stopped)?.stopped,3);
+        assert!(f.link.undo_paths(&root).is_err());
+        let changes=f.link.optimize_names(&root,&plan,None,&Progress::default())?;
+        assert_eq!((changes.saved.len(),changes.errors.len()),(2,1));
+        assert_eq!(fs::read(&e)?,b"other");
+        assert_eq!(fs::read(&taken)?,b"occupied");
+        let check=|path:&Path|->Result<()> {
+            let current:String=f.link.read()?.query_row("SELECT file_path FROM reading_states WHERE item_id='kept'",[],|r|r.get(0))?;
+            assert_eq!(snapshot::key(Path::new(&current)),snapshot::key(path));
+            Ok(())
+        };
+        check(&b)?;
+        let (id,undo)=f.link.undo_paths(&root)?;
+        assert_eq!(changes.id.as_ref(),Some(&id));
+        let undo=Plan::new(undo);
+        assert!(f.link.optimize_names(&root,&undo,Some("names-invalid"),&Progress::default()).is_err());
+        fs::write(&e,b"replacement")?;
+        let partial=f.link.optimize_names(&root,&undo,Some(&id),&Progress::default())?;
+        assert_eq!((partial.saved.len(),partial.errors.len()),(1,1));
+        assert_eq!(fs::read(a)?,b"saved");
+        assert_eq!(fs::read(&e)?,b"replacement");
+        assert!(!d.exists());
+        check(a)?;
+        let (id2,remain)=f.link.undo_paths(&root)?;
+        assert_eq!(id2,id);
+        assert_eq!(remain.len(),1);
+        assert_eq!(remain[0].from,e);
+        assert!(!root.join("changes.pending.json").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn optimizer_recovers_original_file_on_database_failure()->Result<()> {
+        let f=sandbox(None)?;
+        let root=temp(&f)?;
+        let a=&f.book;
+        fs::create_dir_all(a.parent().unwrap())?;
+        fs::write(a,b"original")?;
+        let b=a.with_file_name("복구.epub");
+        f.link.write(|tx|{
+            tx.execute_batch("CREATE TRIGGER reject_name BEFORE UPDATE OF path ON files BEGIN SELECT RAISE(ABORT,'test'); END")?;
+            Ok(())
+        })?;
+        let plan=Plan::new(vec![movement(a,&b)?]);
+        assert!(f.link.optimize_names(&root,&plan,None,&Progress::default()).is_err());
+        assert_eq!(fs::read(a)?,b"original");
+        assert!(!b.exists());
+        assert!(f.link.undo_paths(&root).is_err());
+        assert!(!root.join("changes.pending.json").exists());
+        Ok(())
+    }
+
+    #[test]
     fn swap_undo_stale_version_collision_and_membership() -> Result<()> {
         let f=sandbox(None)?;
         let root=temp(&f)?;

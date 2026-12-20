@@ -70,6 +70,10 @@ enum Menu {
     ToolLeave,
     ToolReceive,
     SendTo(Entry),
+    OptimizeEdit(usize),
+    OptimizeConfirm(bool),
+    OptimizeClear,
+    OptimizeLog(bool),
     ArtGroup(usize),
     ArtImage(bool),
     ImageEditor,
@@ -769,7 +773,7 @@ impl Desk {
         self.tree_cursor = None;
         let notice=self.menu;
         self.visit(to, false, w, cx);
-        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone) {self.menu=notice;}
+        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone|Menu::OptimizeLog(_)) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {

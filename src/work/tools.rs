@@ -4,6 +4,7 @@ use super::*;
 use std::collections::VecDeque;
 mod catalog;
 mod covers;
+mod optimizer;
 mod receive;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -12,22 +13,24 @@ mod probe;
 pub(super) enum Tool {
     #[default]
     Home,
+    Names,
     Cover,
 }
 
-pub(super) const ACTIVE:[Tool;1]=[Tool::Cover];
+pub(super) const ACTIVE:[Tool;2]=[Tool::Names,Tool::Cover];
 const SLOT:usize=3;
 
 impl Tool {
     pub(super) fn title(self)->&'static str {
         match self {
             Self::Home=>"파일 도구",
+            Self::Names=>"파일명 최적화",
             Self::Cover=>"표지 추가 및 교체",
         }
     }
 
     pub(super) fn icon(self)->&'static str {
-        match self {Self::Home=>"Wrench",Self::Cover=>"Image"}
+        match self {Self::Home=>"Wrench",Self::Names=>"FilePenLine",Self::Cover=>"Image"}
     }
 
     pub(super) fn accepts_files(self)->bool {self!=Self::Home}
@@ -48,18 +51,20 @@ pub(super) struct Bench {
     width:f32,
     height:f32,
     covers:covers::Editor,
+    optimizer:optimizer::Optimizer,
 }
 
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{current:Tool::Home,leave:None,queue:VecDeque::new(),receive:None,width:0.,height:0.,
-            covers:covers::Editor::new(cx)}
+            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx)}
     }
 
     pub(super) fn waiting(&self)->bool {self.covers.busy()}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         self.covers.remap(map);
+        self.optimizer.remap(map);
     }
 }
 
@@ -67,6 +72,7 @@ impl Desk {
     pub(super) fn tools_screen(&self,cx:&Context<Self>)->Div {
         match self.work.tools.current {
             Tool::Home=>self.tool_catalog(cx),
+            Tool::Names=>self.optimizer_workspace(cx),
             Tool::Cover=>self.cover_workspace(cx),
         }
     }
@@ -97,7 +103,7 @@ impl Desk {
 
     pub(super) fn tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu!=Menu::ToolLeave {self.work.tools.leave=None;}
-        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;}
+        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;self.work.tools.optimizer.offer=None;}
         if !self.work_busy() && !self.pending && !self.saving_catalog && !self.find.index.busy()
             && self.menu==Menu::None && let Some(launch)=self.work.tools.queue.pop_front() {
             self.launch_tool(launch,w,cx);
@@ -120,6 +126,7 @@ impl Desk {
             return true;
         }
         match self.work.tools.current {
+            Tool::Names=>self.optimizer_key(event,w,cx),
             Tool::Cover=>self.cover_tool_key(event,w,cx),
             Tool::Home=>self.menu==Menu::None && !(key=="k" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)),
         }
@@ -133,7 +140,8 @@ impl Desk {
 
     pub(crate) fn tool_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
-        let n=self.work.queues[SLOT].files.len();
+        let names=self.work.tools.current==Tool::Names;
+        let n=if names {self.work.tools.optimizer.paths.len()} else {self.work.queues[SLOT].files.len()};
         let cancel=button(outline(c).child(label("취소",13.,590.,c.muted)),"tool-cancel",c,cx,Self::dismiss_tool_menu);
         let mut body=col().w_full().gap(px(12.)).p(px(10.));
         if menu==Menu::ToolLeave {
@@ -143,8 +151,8 @@ impl Desk {
                 .child(button(chip("Check","닫기",c),"tool-leave",c,cx,Self::confirm_leave)));
         }
         if menu==Menu::ToolReceive {
-            let next=self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len());
-            return body.child(label(format!("파일 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
+            let next=if names {self.work.tools.optimizer.offer.as_ref().map_or(0,Vec::len)} else {self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len())};
+            return body.child(label(format!("대상 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
                 .child(line(format!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
                 .child(row().w_full().gap(px(8.)).mt(px(10.)).child(grow()).child(cancel)
                     .child(button(outline(c).child(label("전체 비우고 추가",12.5,600.,c.ink)),"tool-replace",c,cx,|s,w,cx|s.receive_choice(true,w,cx)))

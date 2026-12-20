@@ -15,7 +15,7 @@ fn cards()->[Vec<Card>;3] {
     let link=|t:Tab|Card{title:t.name(),icon:t.icon(),route:Destination::Tab(t)};
     let later=|title,icon|Card{title,icon,route:Destination::Later};
     [
-        vec![later("텍본 정리기","FileText"),later("EPUB 제작","BookOpen"),later("파일명 최적화","FilePenLine")],
+        vec![later("텍본 정리기","FileText"),later("EPUB 제작","BookOpen"),tool(Tool::Names)],
         vec![link(Tab::Organizer),link(Tab::Renamer),tool(Tool::Cover),later("EPUB 용량 최적화","Package")],
         vec![later("장르·태그 정리","Tags"),later("장르·태그 추가","Plus"),link(Tab::Metadata)],
     ]
@@ -45,11 +45,6 @@ impl Desk {
                     Destination::Open(t)=>s.open_tool(t,Vec::new(),w,cx),
                     Destination::Later=>{}
                 }));
-            }
-            if i==0 {
-                content=content.child(button(row().w_full().h(px(58.)).px(px(9.)).gap(px(10.)).rounded(px(9.))
-                    .child(center().size(px(38.)).rounded(px(10.)).bg(rgb(c.tint)).child(icon("Folders",18.,tone)))
-                    .child(label("폴더에서 이름 바꾸기",13.,620.,c.ink)),"tool-folder",c,cx,|s,w,cx|s.return_folder(w,cx)));
             }
             groups=groups.child(content);
         }

@@ -202,7 +202,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="file-01"></a>[FILE-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L140) | P0 | 같은 명령의 다른 진입점 | [004](README.screens.md#s004) [023](README.screens.md#s023) [024](README.screens.md#s024) | 부분 | 부분 | 읽기·위치·이름 변경·작업 전송·정보 편집의 복수 진입점 |
 | <a id="file-02"></a>[FILE-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L141) | P1 | 읽기·위치 열기와 외부 뷰어 | [023](README.screens.md#s023) [024](README.screens.md#s024) [029](README.screens.md#s029) [133](README.screens.md#s133) | 부분 | 부분 | 내장 열람·위치 열기, 외부 연결 없음 |
-| <a id="file-03"></a>[FILE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L142) | P0 | 파일 도구로 보내는 대상 | [023](README.screens.md#s023) [024](README.screens.md#s024) [025](README.screens.md#s025) [090](README.screens.md#s090) | 없음 | 부분 | 목록·탐색 패널에서 선택 항목 보내기. 압축 평탄화·내부 이름·서지·표지로 전달, 나머지 도구는 후속 |
+| <a id="file-03"></a>[FILE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L142) | P0 | 파일 도구로 보내는 대상 | [023](README.screens.md#s023) [024](README.screens.md#s024) [025](README.screens.md#s025) [090](README.screens.md#s090) | 없음 | 부분 | 목록·탐색 패널에서 선택 항목 보내기. 압축 평탄화·내부 이름·서지·표지·파일명 전달, 나머지 도구는 후속 |
 | <a id="file-04"></a>[FILE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L143) | P1 | 선택 파일 강제 업데이트 | [004](README.screens.md#s004) [023](README.screens.md#s023) | 없음 | 지원 | 선택 도서의 표지·정보 강제 갱신, 등록 외 경로 제외와 직접 편집 우선 |
 | <a id="file-05"></a>[FILE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L144) | P1 | 책 제목 기반 시리즈 분류 | [023](README.screens.md#s023) [026](README.screens.md#s026) [055](README.screens.md#s055) | 없음 | 지원 | 제목·권차·부가 표기 분리, 이미 분류된 폴더와 제목 없는 파일 제외 |
 | <a id="file-06"></a>[FILE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L145) | P0 | 라이브러리로 파일·폴더 이동 | [026](README.screens.md#s026) [055](README.screens.md#s055) | 없음 | 지원 | 파일·폴더별 대상 경로와 이전 라이브러리, 폴더 겹침 처리와 전체 경로 미리보기 |
@@ -362,17 +362,17 @@
 
 ## <a id="tools"></a>TOOLS · 파일 도구
 
-[work/tools](../../src/work/tools.rs) · [work/tools/catalog](../../src/work/tools/catalog.rs) · [work/tools/receive](../../src/work/tools/receive.rs) · [work/tools/covers](../../src/work/tools/covers.rs)
+[work/tools](../../src/work/tools.rs) · [work/tools/catalog](../../src/work/tools/catalog.rs) · [work/tools/receive](../../src/work/tools/receive.rs) · [work/tools/covers](../../src/work/tools/covers.rs) · [work/tools/optimizer](../../src/work/tools/optimizer.rs) · [work/tools/optimizer/scan](../../src/work/tools/optimizer/scan.rs) · [shared/paths/names](../../src/shared/paths/names.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="tools-01"></a>[TOOLS-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L263) | P1 | 도구 카탈로그와 준비 중 표시 | [090](README.screens.md#s090) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) [100](README.screens.md#s100) | 없음 | 부분 | 기존 탭 3개와 표지 편집, 진행 전 도구와 기존 준비 중 9개 표시 |
-| <a id="tools-02"></a>[TOOLS-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L264) | P0 | 도구별 경로 전달과 이탈 보호 | [090](README.screens.md#s090) [091](README.screens.md#s091) [092](README.screens.md#s092) [093](README.screens.md#s093) [094](README.screens.md#s094) [096](README.screens.md#s096) [097](README.screens.md#s097) [098](README.screens.md#s098) [100](README.screens.md#s100) | 없음 | 부분 | 파일·폴더와 혼합 드롭, 작업 탭 유지, 도구 교체와 닫기 확인. 표지 외 입력 분기는 후속 |
-| <a id="tools-03"></a>[TOOLS-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L265) | P1 | 파일명 검사 범위 | [093](README.screens.md#s093) | 없음 | 없음 | — |
-| <a id="tools-04"></a>[TOOLS-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L266) | P0 | 분리 한글과 검토 필요 후보 | [093](README.screens.md#s093) | 없음 | 없음 | — |
-| <a id="tools-05"></a>[TOOLS-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L267) | P1 | 그룹 목록·편집·제거 | [093](README.screens.md#s093) | 없음 | 없음 | — |
-| <a id="tools-06"></a>[TOOLS-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L268) | P0 | 이름 유효성·중복 판정 | [093](README.screens.md#s093) | 없음 | 없음 | — |
-| <a id="tools-07"></a>[TOOLS-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L269) | P0 | 파일명 적용 후 되돌리기 | [093](README.screens.md#s093) | 없음 | 없음 | — |
+| <a id="tools-01"></a>[TOOLS-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L263) | P1 | 도구 카탈로그와 준비 중 표시 | [090](README.screens.md#s090) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) [100](README.screens.md#s100) | 없음 | 부분 | 기존 탭 3개와 표지 편집·파일명 최적화, 이식 전 도구와 기존 준비 중 9개 표시 |
+| <a id="tools-02"></a>[TOOLS-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L264) | P0 | 도구별 경로 전달과 이탈 보호 | [090](README.screens.md#s090) [091](README.screens.md#s091) [092](README.screens.md#s092) [093](README.screens.md#s093) [094](README.screens.md#s094) [096](README.screens.md#s096) [097](README.screens.md#s097) [098](README.screens.md#s098) [100](README.screens.md#s100) | 없음 | 부분 | 파일·폴더와 혼합 드롭, 작업 탭 유지, 도구 교체와 닫기 확인. 표지·파일명 외 입력 분기는 후속 |
+| <a id="tools-03"></a>[TOOLS-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L265) | P1 | 파일명 검사 범위 | [093](README.screens.md#s093) | 없음 | 지원 | 모든 파일·지원·사용자 확장자, 하위·숨김·백업 설정, 링크 제외, 단일 규칙 이상, 설정 변경 시 재검사 |
+| <a id="tools-04"></a>[TOOLS-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L266) | P0 | 분리 한글과 검토 필요 후보 | [093](README.screens.md#s093) | 없음 | 지원 | 한글 자모와 호환 자모 조합, 모호한 조합·한 음절 수동 체크, 외국어 결합·확장자 보존 |
+| <a id="tools-05"></a>[TOOLS-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L267) | P1 | 그룹 목록·편집·제거 | [093](README.screens.md#s093) | 없음 | 지원 | 폴더 접기·체크·제외, 행별 편집, 폴더와 선택 모두 제거, 150개씩 표시 |
+| <a id="tools-06"></a>[TOOLS-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L268) | P0 | 이름 유효성·중복 판정 | [093](README.screens.md#s093) | 없음 | 지원 | 확장자·예약명·금지 문자·이름 길이, 폴더 단위 중복·기존 이름·변경 직전 버전 검사 |
+| <a id="tools-07"></a>[TOOLS-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L269) | P0 | 파일명 적용 후 되돌리기 | [093](README.screens.md#s093) | 없음 | 지원 | 최근 변경 ID 대조와 경로 재연결, 부분 처리와 남은 복원 목록 유지, 파일별 결과 |
 | <a id="tools-08"></a>[TOOLS-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L270) | P0 | CBZ 작업 범위와 검사 | [096](README.screens.md#s096) [097](README.screens.md#s097) | 없음 | 없음 | — |
 | <a id="tools-09"></a>[TOOLS-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L271) | P1 | 장르·태그 집계와 제거 | [096](README.screens.md#s096) | 없음 | 없음 | — |
 | <a id="tools-10"></a>[TOOLS-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L272) | P0 | 장르·태그 누적 추가 | [097](README.screens.md#s097) | 없음 | 없음 | — |
