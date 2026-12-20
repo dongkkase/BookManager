@@ -157,6 +157,9 @@ pub(super) struct Writer {
 impl Writer {
     pub fn new(session:&Session)->Self {
         use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+        if session.proof {
+            return Self{channel:None,handle:None,failed:Arc::new(AtomicBool::new(false))};
+        }
         let (tx,rx)=crossbeam_channel::unbounded();
         let book=session.key();
         let kind=session.kind;
@@ -191,6 +194,9 @@ impl Writer {
         });
         Self{channel:Some(tx),handle:Some(handle),failed}
     }
+
+    #[cfg(test)]
+    pub fn connected(&self)->bool {self.channel.is_some() || self.handle.is_some()}
 
     pub fn save(&self,record:Record) {
         if let Some(tx)=&self.channel {let _=tx.send(WriteTask::Save(Box::new(record)));}

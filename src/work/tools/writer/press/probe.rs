@@ -7,13 +7,16 @@ impl Desk {
         let p=&t.press;
         let code=p.source.is_some().then(||p.pane.read(cx).text().to_string());
         let hash=code.as_ref().map(|v|crate::shared::metadata::hex_digest(&Sha256::digest(v.as_bytes())));
-        json!({"source":hash,"published":p.published,"warnings":p.report.warnings,"errors":p.report.errors,
+        json!({"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.published,"warnings":p.report.warnings,"errors":p.report.errors,
             "ready":t.session.as_ref().is_some_and(|s|p.ready(s)),"position":t.css.read(cx).head()})
     }
 
     pub(in crate::work::tools::writer) fn exercise_press(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         match op {
-            "press-source"=>self.writer_source(w,cx),
+            "press-viewer"=>self.proof_reader(w,cx),
+            "press-last"=>crate::reader::preview::last(cx),
+            "press-return"=>crate::reader::preview::close(cx),
+            "press-source"|"press-body"=>self.writer_source(w,cx),
             "press-inspect"=>self.check_publication(false,w,cx),
             "press-dialog"=>self.check_publication(true,w,cx),
             "press-jump"=>self.visit_issue(0,w,cx),

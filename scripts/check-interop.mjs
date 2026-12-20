@@ -1277,7 +1277,7 @@ async function verify() {
                 assert.equal(ready.open,true);
                 const current = (await run('press-source')).press.source;
                 assert.ok(current);
-                await run('press-source');
+                await run('press-body');
                 assert.equal((await run('press-dialog')).press.ready,true);
                 const before = readFileSync(out);
                 assert.equal((await run('press-write')).dialog,'OverwriteEpub');
@@ -1310,6 +1310,49 @@ async function verify() {
             }
             await run('close');
             console.log('EPUB 3 · 오류 위치 이동과 차단, 미저장 원고 출력, 교체 취소, 장 XHTML·자료·발음·오디오·표지·글꼴과 서재 반영을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const records = () => {
+                const linked = ['reading_states','reading_daily_activity'].map(t => db.prepare('SELECT * FROM ' + t + ' ORDER BY 1,2').all());
+                const reader = join(temp, 'rust','Reader.sqlite');
+                const local = [];
+                if (existsSync(reader)) {
+                    db.prepare('ATTACH DATABASE ? AS qa_reader').run(reader);
+                    try {
+                        for (const table of ['storage','activity','completed']) {
+                            local.push(db.prepare('SELECT * FROM qa_reader.' + table + ' ORDER BY 1,2').all());
+                        }
+                    } finally { db.exec('DETACH DATABASE qa_reader'); }
+                }
+                return createHash('sha256').update(JSON.stringify([linked,local])).digest('hex');
+            };
+            await run('home');
+            await run('new');
+            await run('type');
+            const before = records();
+            const first = (await run('press-viewer')).press.viewer;
+            assert.ok(first.ready && first.pages > 1 && !first.regular && !first.saved);
+            assert.equal((await run('press-last')).press.viewer.page,first.pages-1);
+            await run('add');
+            await run('type');
+            const second = (await run('press-viewer')).press.viewer;
+            assert.ok(second.ready && second.pages > first.pages && second.generation > first.generation);
+            assert.equal(second.page,0);
+            const editor = await run('press-return');
+            assert.ok(editor.dirty && !editor.saved && editor.press.viewer === null);
+            assert.equal(editor.index,1);
+            await run('sheet-invalid');
+            await run('yes');
+            const blocked = await run('press-viewer');
+            assert.equal(blocked.press.errors,1);
+            assert.equal(blocked.press.viewer,null);
+            await run('dismiss');
+            await run('back');
+            await run('yes');
+            await run('close');
+            assert.equal(records(),before);
+            console.log('원고 뷰어 · 두 번 연 최신 초안과 교정 창의 오류 차단, 원고 복귀, 공유 DB·로컬 주석과 진도 미기록을 확인했습니다.');
         }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');

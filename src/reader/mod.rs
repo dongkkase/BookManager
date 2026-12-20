@@ -28,6 +28,7 @@ mod lookup;
 use lookup::Lookup;
 mod view;
 mod probe;
+pub(crate) mod preview;
 
 use crate::{input::TextInput,snapshot::Snapshot,style::*};
 use anyhow::{Context as _,Result};
@@ -144,6 +145,7 @@ struct Mark {
 
 pub struct Session {
     paths:Arc<[PathBuf]>,
+    proof:bool,
     index:usize,
     kind:&'static str,
     snapshot:Option<PathBuf>,
@@ -235,7 +237,7 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
     let lock = storage::annotation_lock()?;
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
     let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
-    let mut session=Session{paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
+    let mut session=Session{proof:false,paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
         requested_mark: None, _reading_lock: Some(lock),
         prefs:Preferences::default(),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
@@ -275,12 +277,8 @@ pub fn delete_in_viewer(note: &crate::library::Note, cx: &mut App) -> Result<()>
 }
 
 pub fn close(cx:&mut App) {
-    if let Some((_,window))=ACTIVE.take() {
-        let _=window.update(cx,|r,w,_|{
-            r.finish();
-            w.remove_window();
-        });
-    }
+    preview::close_slot(false,cx);
+    preview::close(cx);
 }
 
 pub fn command(operation:&str,cx:&mut App) {
@@ -292,7 +290,8 @@ pub fn command(operation:&str,cx:&mut App) {
 }
 
 pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result<()> {
-    close(cx);
+    let proof=session.proof;
+    preview::close_slot(proof,cx);
     let screen=cx.primary_display().context("사용 가능한 화면이 없습니다.")?.visible_bounds().size;
     let width=if automated {1280.}else{(f32::from(screen.width)-54.).clamp(720.,1280.)};
     let height=if automated {900.}else{(f32::from(screen.height)-76.).clamp(480.,900.)};
@@ -306,7 +305,8 @@ pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result
         session.prefs.tray=true;
         session.prefs.fit=Fit::Full;
     }
-    let id=NEXT_ID.fetch_add(1,Ordering::Relaxed);
+    let id=preview::serial(proof).fetch_add(1,Ordering::Relaxed);
+    if proof {preview::pending(true);}
     let win=cx.open_window(WindowOptions {
         window_bounds:Some(WindowBounds::Windowed(bounds)),
         window_min_size:Some(size(px(720.),px(480.))),
@@ -320,18 +320,20 @@ pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result
     cx.spawn(async move |cx|{
         let handle=win.await;
         cx.update(|cx|{
+            let current=preview::serial(proof).load(Ordering::Relaxed)==id+1;
+            if proof && current {preview::pending(false);}
             if let Ok(window)=handle {
-                if NEXT_ID.load(Ordering::Relaxed)!=id+1 {
+                if !current {
                     let _=window.update(cx,|_,w,_|w.remove_window());
                     return;
                 }
-                ACTIVE.set(Some((id,window)));
+                preview::slot(proof).set(Some((id,window)));
                 let _=window.update(cx,|_,w,cx|{
                     #[cfg(target_os="macos")]
                     if automated {crate::runcheck::prepare_probe(w);}
                     if !automated {w.activate_window();cx.activate(true);}
                 });
-            } else if automated {probe::notify(json!({"stage":"failed","error":true}));}
+            } else if automated && !proof {probe::notify(json!({"stage":"failed","error":true}));}
         });
     }).detach();
     Ok(())
@@ -419,6 +421,7 @@ impl Reader {
         let (sender,events)=worker::start(bytes,layout,relocate::queries(&session));
         let writer=storage::Writer::new(&session);
         let initial=session.kind;
+        let proof=session.proof;
         cx.spawn_in(w,async move |view,cx|{
             while let Ok(event)=events.recv().await {
                 if view.update_in(cx,|s,w,cx|s.receive(event,w,cx)).is_err() {break;}
@@ -449,7 +452,8 @@ impl Reader {
         }).detach();
         cx.on_release(move |s,_|{
             s.finish();
-            if ACTIVE.get().is_some_and(|(current,_)|current==id){ACTIVE.take();}
+            let slot=preview::slot(proof);
+            if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
         Self{session,prefs,writer,speech:speech::Speech::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
@@ -459,7 +463,7 @@ impl Reader {
             pan:(0.,0.),tray_start:0,drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,finding:false,results:vec![],found:None,notice:None,
-            check:automated.then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
+            check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
     }
 
     fn count(&self)->usize {self.meta.sizes.len()}
@@ -521,7 +525,7 @@ impl Reader {
     }
 
     fn save(&mut self) {
-        if self.count()==0 || self.saved || self.reflowing || self.fatal {return;}
+        if self.session.proof || self.count()==0 || self.saved || self.reflowing || self.fatal {return;}
         let page=self.page;
         let complete=if self.scrolling() {self.scroll_position()+1.>=self.scroll_limit()}
             else {self.end_of(page)+1==self.count()};
@@ -540,7 +544,7 @@ impl Reader {
         self.speech.stop();
         self.writer.finish();
         self.saved=true;
-        VERSION.fetch_add(1,Ordering::Relaxed);
+        if !self.session.proof {VERSION.fetch_add(1,Ordering::Relaxed);}
     }
 
     fn message(&mut self,s:impl Into<String>,cx:&mut Context<Self>) {
@@ -561,7 +565,7 @@ mod cover_tests {
     fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
         let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
             created_at:String::new(),imported:None,source_id:None,marker_color:None,extra:Default::default()};
-        let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
+        let mut session=Session{proof:false,paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
             requested_mark:None,_reading_lock:None,
             resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),
             marks:vec![mark.clone()],highlights:vec![mark],motion:"full".into()};

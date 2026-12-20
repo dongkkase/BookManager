@@ -3,6 +3,7 @@ use super::*;
 use crate::writer::{css::Code,output::{self,Report,Spot}};
 
 mod panel;
+mod reader;
 #[cfg(feature="visual-checks")]
 mod probe;
 

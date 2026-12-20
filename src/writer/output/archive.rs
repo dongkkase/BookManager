@@ -82,3 +82,17 @@ impl Book {
         Ok(())
     }
 }
+
+impl Book {
+    pub fn proof(&self,p:&Progress)->Result<std::result::Result<leaf::BookBytes,Report>> {
+        let report=self.inspect(p)?;
+        if report.errors!=0 {return Ok(Err(report));}
+        let dir=tempfile::tempdir_in(std::env::temp_dir().canonicalize()?)?;
+        let path=dir.path().join("proof.epub");
+        self.write_epub(&path,p,&Utc::now().to_rfc3339_opts(SecondsFormat::Secs,true))?;
+        check(&||p.stopped())?;
+        let owned=leaf::load_book(&path)?;
+        dir.close()?;
+        Ok(Ok(owned))
+    }
+}

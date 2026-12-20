@@ -11,6 +11,7 @@ impl Desk {
             let source=self.studio().press.source.is_some();
             let hot=cmd && alt && !shift && !event.is_held;
             match key {
+                "w" if cmd && alt && shift && !event.is_held=>self.proof_reader(w,cx),
                 "escape" if source=>self.writer_source(w,cx),
                 "u" if hot=>self.writer_source(w,cx),
                 "e"|"v" if hot=>self.check_publication(key=="e",w,cx),

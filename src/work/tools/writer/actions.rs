@@ -159,6 +159,7 @@ impl Desk {
     }
 
     pub(super) fn writer_end(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        crate::reader::preview::close(cx);
         let next=self.studio_mut().exit.take();
         self.studio_mut().clear(w,cx);
         match next {

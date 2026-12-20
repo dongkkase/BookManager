@@ -17,6 +17,7 @@ impl Desk {
             .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {"제목 없는 책"} else {title}),14.,680.,c.ink).min_w_0().flex_1())
             .when(t.report.is_some() && self.width>1050.,|d|d.child(button(toggle(false,"가져오기 결과",c),"write-report",c,cx,|s,w,cx|s.writer_prompt(Dialog::Imported,w,cx))))
             .child(label(state,11.5,570.,if t.error.is_empty() {c.muted} else {0xde6838}))
+            .child(button(toggle(false,"뷰어로 열기",c),"writer-viewer",c,cx,Self::proof_reader))
             .child(button(toggle(false,"검사",c),"writer-inspect",c,cx,|s,w,cx|s.check_publication(false,w,cx)))
             .child(button(toggle(false,"내보내기",c),"writer-export",c,cx,|s,w,cx|s.check_publication(true,w,cx)))
             .child(button(toggle(t.focus,"집중",c),"write-focus",c,cx,|s,_,_|s.studio_mut().focus = !s.studio().focus))

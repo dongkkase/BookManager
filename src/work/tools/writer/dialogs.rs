@@ -243,6 +243,7 @@ impl Desk {
                     ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
                     ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),("본문 찾기 / 바꾸기","Mod + F / Mod + H"),("이전 / 다음 결과","Shift + Enter / Enter"),
                     ("문단 형식 관리 / 템플릿","Mod + Alt + Shift + G / L"),
+                    ("뷰어로 열기","Mod + Alt + Shift + W"),
                     ("원고 검사 / EPUB 내보내기","Mod + Alt + V / E"),("XHTML 소스","Mod + Alt + U"),
                     ("공통 / 장 CSS","Mod + Alt + S / Mod + Alt + Shift + S"),("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
                     form=form.child(row().w_full().child(label(name,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",cmd),c)));
