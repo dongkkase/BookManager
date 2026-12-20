@@ -1720,11 +1720,16 @@ async function verify() {
             probe.listen(0,'127.0.0.1');
             await once(probe,'listening');
             const port = probe.address().port;
+            const opds = createServer();
+            opds.listen(0,'127.0.0.1');
+            await once(opds,'listening');
+            const opdsPort = opds.address().port;
+            await new Promise(resolve => opds.close(resolve));
             await new Promise(resolve => probe.close(resolve));
             const path = join(source,'config.json');
             const config = () => JSON.parse(readFileSync(path,'utf8'));
             writeFileSync(path,JSON.stringify({ ...config(), sharing_server_address:'127.0.0.1', sharing_https_enabled:false,
-                webdav_port:port, webdav_username:'qa',webdav_password:'temporary' }));
+                opds_port:opdsPort, webdav_port:port, webdav_username:'qa',webdav_password:'temporary' }));
             const run = async op => (await step('organize-work-' + op)).work.sharing;
             const initial = await run('sharing');
             assert.ok(initial.ready && initial.masked && !initial.waiting && !initial.error);
@@ -1743,8 +1748,57 @@ async function verify() {
             };
             await check(401);
             assert.ok((await check(207,{Authorization:'Basic ' + Buffer.from('qa-reader:fixture only').toString('base64')})).includes('multistatus'));
-            assert.equal((await run('shelf')).started,1);
-            assert.equal((await run('sharing')).started,1);
+            const shared = join(folder,'Interop');
+            mkdirSync(shared);
+            const loose = join(folder,'Incoming');
+            mkdirSync(loose);
+            const draft = join(loose,'fresh.txt');
+            writeFileSync(draft,'incoming');
+            await library.upsertFileInfo({path:draft,title:'Incoming title',size:8,mtime:statSync(draft).mtimeMs,writer:'Writer'});
+            const sample = join(shared,'reader.txt');
+            writeFileSync(sample,'same book');
+            await library.upsertFileInfo({path:sample,title:'Reader',size:9,mtime:statSync(sample).mtimeMs,
+                writer:'Author',genre:'SF',tags:'Science|Space',publish_date:'2018-01-01'});
+            assert.equal((await run('service-opds')).started,2);
+            assert.equal((await run('shelf')).started,2);
+            assert.equal((await run('sharing')).started,2);
+            await library.replaceLibraryFolders(folder,[
+                {folder_path:folder,parent_path:'',name:'Library'},
+                {folder_path:shared,parent_path:folder,name:'Interop'},
+            ]);
+            const { buildOpdsApp } = await import('../backup/legacy2/electron/servers/opdsServer.js');
+            const previous = buildOpdsApp(config(),() => {},{dbPath:join(source,'library.db')}).listen(0,'127.0.0.1');
+            try {
+                await once(previous,'listening');
+                const read = async (port,route,body) => {
+                    const res = await fetch('http://127.0.0.1:' + port + route,{
+                        method:body ? 'POST' : 'GET', body:body ? JSON.stringify(body) : undefined,
+                        headers:{'Content-Type':'application/json',Connection:'close'},signal:AbortSignal.timeout(6000),
+                    });
+                    assert.equal(res.status,200);
+                    return body ? res.json() : res.text();
+                };
+                const fields = xml => [...xml.matchAll(/<(title|id|name|summary)>([^<]*)<\//g)].map(m => m[0]).sort();
+                const dir = '?dir=' + encodeURIComponent(shared);
+                const old = previous.address().port;
+                for (const route of ['/opds','/opds' + dir,'/opds?dir=' + encodeURIComponent(loose)]) {
+                    const before = fields(await read(old,route));
+                    const after = fields(await read(opdsPort,route));
+                    assert.deepEqual(after,before);
+                }
+                const tag = {filter:{genres:['sf'],tags:['space'],match:'all'}};
+                const result = await read(opdsPort,'/opds/tags' + dir,tag);
+                const prior = await read(old,'/opds/tags' + dir,tag);
+                for (const key of ['genres','tags','authors','years']) assert.deepEqual(result[key],prior[key]);
+                assert.deepEqual(fields(result.feed),fields(prior.feed));
+                assert.match(result.feed,/Reader/);
+                assert.equal(await read(opdsPort,'/download?file=' + encodeURIComponent(sample)),'same book');
+            } finally {
+                previous.closeAllConnections?.();
+                await new Promise(resolve => previous.close(resolve));
+            }
+            assert.equal((await run('service-opds-off')).started,1);
+            console.log('OPDS · 동일 서재에서 기존 서버와 루트·폴더·필터 결과 및 수록 정보를 비교했습니다.');
             const stopped = await run('service-stop');
             assert.ok(stopped.started === 0 && stopped.events >= 2);
             assert.equal((await run('service-reset')).events,0);

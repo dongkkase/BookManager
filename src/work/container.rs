@@ -24,8 +24,11 @@ pub enum Kind {Zip,Seven,Rar}
 
 impl Kind {
     pub fn detect(path:&Path)->Result<Self> {
-        let mut file=File::open(path)?;
-        if leaf::rar::signature(&mut file)? {return Ok(Self::Rar);}
+        Self::from_reader(&mut File::open(path)?)
+    }
+
+    fn from_reader(file:&mut File)->Result<Self> {
+        if leaf::rar::signature(file)? {return Ok(Self::Rar);}
         let mut sig=[0;6];
         file.read_exact(&mut sig)?;
         if sig==[0x37,0x7a,0xbc,0xaf,0x27,0x1c] {return Ok(Self::Seven);}
@@ -72,6 +75,12 @@ const MEMORY_KB:usize=96*1024;
 
 impl Archive {
     pub fn open(path:&Path,progress:&Progress)->Result<Self> {
+        Self::from_file(File::open(path)?,progress)
+    }
+
+    pub fn from_file(mut file:File,progress:&Progress)->Result<Self> {
+        let kind=Kind::from_reader(&mut file)?;
+        file.rewind()?;
         let mut entries=vec![];
         let mut seen=HashSet::new();
         let mut total=0u64;
@@ -83,9 +92,9 @@ impl Archive {
             entries.push(Entry{name:name.to_owned(),size,directory});
             Ok(())
         };
-        let reader=match Kind::detect(path)? {
+        let reader=match kind {
             Kind::Zip=>{
-                let mut zip=ZipArchive::new(File::open(path)?)?;
+                let mut zip=ZipArchive::new(file)?;
                 ensure!(zip.len()<=65_536,"압축 항목이 너무 많습니다.");
                 for i in 0..zip.len() {
                     let f=zip.by_index_raw(i)?;
@@ -95,17 +104,17 @@ impl Archive {
                 Reader::Zip(zip)
             }
             Kind::Seven=>{
-                let mut reader=ArchiveReader::new_with_memory_limit(File::open(path)?,Password::empty(),MEMORY_KB)?;
+                let mut reader=ArchiveReader::new_with_memory_limit(file.try_clone()?,Password::empty(),MEMORY_KB)?;
                 reader.set_thread_count(1);
                 let a=reader.archive();
                 for (i,f) in a.files.iter().enumerate() {
                     ensure!(!f.is_anti_item && !a.is_file_encrypted(i),"암호화 또는 특수 7z 항목이 있습니다.");
                     add(&f.name,f.size,f.is_directory)?;
                 }
-                Reader::Seven(Box::new(reader),File::open(path)?)
+                Reader::Seven(Box::new(reader),file)
             }
             Kind::Rar=>{
-                let reader=leaf::rar::Reader::open(path)?;
+                let reader=leaf::rar::Reader::from_file(file)?;
                 for f in &reader.members {add(&f.name,f.size,f.directory)?;}
                 Reader::Rar(Box::new(reader))
             }

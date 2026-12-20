@@ -30,3 +30,13 @@ impl Shared {
         Ok((scope,options,version))
     }
 }
+
+impl Shared {
+    pub(crate) fn shared_cover(&self,requested:&Path)->Result<fs::File> {
+        self.verify_paths()?;
+        let folder=self.0.source.join("thumbnails");
+        let path=folder.join(requested);
+        let images=Scope::new(&serde_json::json!({"libraries":[folder]}),&[]);
+        Ok(images.open(&path)?.1)
+    }
+}

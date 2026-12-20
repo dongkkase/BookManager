@@ -41,7 +41,11 @@ fn limits()->ArchiveReadOptions<'static> {
 
 impl Reader {
     pub fn open(path:&Path)->Result<Self> {
-        let archive=ArchiveReader::read_reader_with_options(BufReader::new(File::open(path)?),limits())
+        Self::from_file(File::open(path)?)
+    }
+
+    pub fn from_file(file:File)->Result<Self> {
+        let archive=ArchiveReader::read_reader_with_options(BufReader::new(file),limits())
             .context("RAR 파일 손상 또는 암호 설정을 확인하세요.")?;
         let encoding=archive.detect_legacy_name_encoding();
         let mut total=0u64;

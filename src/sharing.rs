@@ -1,6 +1,10 @@
 //! Optional listeners are started explicitly from the sharing workspace.
 //! Readers on the network have no direct access to application preferences.
 mod config;
+mod catalog;
+mod opds;
+mod pages;
+mod tags;
 mod dav;
 mod net;
 pub(crate) mod scope;
@@ -26,6 +30,7 @@ struct Session {
     link:Shared,
     version:Mutex<Identity>,
     auth:dav::Auth,
+    searches:tokio::sync::Semaphore,
     log:crossbeam_channel::Sender<Log>,
 }
 
@@ -60,7 +65,8 @@ impl Session {
         else {
             match self.protocol {
                 Protocol::Dav=>dav::serve(req,&self.scope,&self.options,&self.auth),
-                _=>text(404,"Not found"),
+                Protocol::Opds=>opds::serve(self,req),
+                Protocol::Web=>text(404,"Not found"),
             }
         };
         let method=match req.method().as_str() {
@@ -89,7 +95,7 @@ impl Server {
         let secure=options.tls;
         let tls=secure.then(||tls::acceptor(&profile::root().join("sharing"),ip)).transpose()
             .map_err(|_|anyhow::anyhow!("공유 인증서를 확인할 수 없습니다."))?;
-        let session=Session{protocol,scope,options,link,version:Mutex::new(version),auth:Default::default(),log};
+        let session=Session{protocol,scope,options,link,version:Mutex::new(version),auth:Default::default(),searches:tokio::sync::Semaphore::new(4),log};
         let listener=net::Listener::start(ip,port,tls,Arc::new(move|req,_|session.serve(&req)))?;
         let url=protocol.url(ip,listener.address.port(),secure);
         Ok(Self{listener,url})

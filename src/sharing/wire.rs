@@ -158,6 +158,36 @@ pub(super) fn file(req:&Query,path:&Path,file:File,mime:&str,attachment:bool)->R
     res
 }
 
+pub(super) fn redirect(target:&str)->Reply {
+    let mut res=text(302,"Redirect");
+    set(&mut res,"location",target);
+    res
+}
+
+pub(super) fn json(status:u16,value:serde_json::Value)->Reply {
+    reply(status,"application/json; charset=utf-8",value.to_string())
+}
+
+pub(super) struct Params(std::collections::HashMap<String,String>);
+
+impl Params {
+    pub fn new(req:&Query)->Option<Self> {
+        let mut result=std::collections::HashMap::new();
+        for (key,value) in url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes()) {
+            if result.len()>=32 || key.len()>128 || value.contains('\0') || result.insert(key.into_owned(),value.into_owned()).is_some() {
+                return None;
+            }
+        }
+        Some(Self(result))
+    }
+
+    pub fn get(&self,key:&str)->Option<&str> {self.0.get(key).map(String::as_str)}
+
+    pub fn path(&self,key:&str)->Option<&Path> {self.get(key).filter(|s|!s.is_empty()).map(Path::new)}
+
+    pub fn only(&self,fields:&[&str])->bool {self.0.keys().all(|key|fields.contains(&key.as_str()))}
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

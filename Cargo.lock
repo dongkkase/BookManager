@@ -709,6 +709,7 @@ dependencies = [
  "subtle",
  "swash",
  "symphonia",
+ "tar",
  "tempfile",
  "tiny-skia",
  "tokio",

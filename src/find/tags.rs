@@ -38,7 +38,7 @@ fn raw(lib: &Library, i: usize, category: usize) -> &str {
     }
 }
 
-fn values(category: usize, text: &str) -> impl Iterator<Item=&str> {
+pub(crate) fn values(category: usize, text: &str) -> impl Iterator<Item=&str> {
     text.split(move |c:char| {
         if category == 14 { !c.is_ascii_alphanumeric() && c != '_' }
         else { matches!(c,','|';'|'|'|'\r'|'\n') }

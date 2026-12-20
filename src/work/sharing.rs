@@ -353,6 +353,7 @@ impl Desk {
                 self.service_key("enter",false,w,cx);
             }
             "run"|"stop"=>self.toggle_service(Protocol::Dav,w,cx),
+            "opds"|"opds-off"=>self.toggle_service(Protocol::Opds,w,cx),
             "reset"=>m.logs.clear(),
             "info"=>m.help=true,
             "jump"=>self.service_key("tab",false,w,cx),

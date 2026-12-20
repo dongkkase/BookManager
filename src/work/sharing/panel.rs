@@ -151,7 +151,7 @@ impl Desk {
         let gap=(self.width*0.016).clamp(14.,20.);
         let compact=self.width<900.;
         let mut services=card(c).p(px(gap)).gap(px(gap)).when(!compact,|n|n.flex_1()).when(compact,|n|n.w_full());
-        for (i,kind) in [Protocol::Dav].into_iter().enumerate() {
+        for (i,kind) in [Protocol::Opds,Protocol::Dav].into_iter().enumerate() {
             if i>0 {services=services.child(hairline(c.line));}
             services=services.child(self.protocol_card(kind,cx));
         }

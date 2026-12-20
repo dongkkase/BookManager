@@ -20,6 +20,12 @@ pub(crate) struct Scope {
     private:Vec<PathBuf>,
 }
 
+fn stored(path:&Path)->PathBuf {
+    #[cfg(target_os="macos")]
+    if let Some(s)=path.to_str() {return PathBuf::from(s.nfd().collect::<String>());}
+    path.to_owned()
+}
+
 fn allowed_name(name:&str)->bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['\\','/','\0'])
         && !name.chars().any(char::is_control)
@@ -56,7 +62,7 @@ impl Scope {
             }
         }
         let source=if paths.is_empty() && !value["libraries"].is_array() && !value["dup_check_folders"].is_array() {values("library_entries").collect()}else{paths};
-        let private=private.iter().map(|p|p.canonicalize().unwrap_or_else(|_|p.clone())).collect::<Vec<_>>();
+        let private=private.iter().map(|p|stored(&p.canonicalize().unwrap_or_else(|_|p.clone()))).collect::<Vec<_>>();
         let mut seen=HashSet::new();
         let mut shares=HashSet::new();
         let mut roots=Vec::new();
@@ -64,6 +70,7 @@ impl Scope {
             let dir=Path::new(name);
             if !dir.is_absolute() || !dir.symlink_metadata().is_ok_and(|m|m.is_dir() && regular(&m)) {continue;}
             let Ok(path)=dir.canonicalize() else {continue;};
+            let path=stored(&path);
             if path.parent().is_none() || private.iter().any(|p|path.starts_with(p)) || !seen.insert(path.clone()) {continue;}
             let (mut alias,group)=names.remove(&key(name)).unwrap_or_default();
             if alias.is_empty() {alias=path.file_name().unwrap_or_default().to_string_lossy().nfc().collect();}
@@ -72,29 +79,45 @@ impl Scope {
             let mut share=base.clone();
             let mut index=0;
             while !shares.insert(key(&share)) {index+=1;share=format!("{base}_{index}");}
-            roots.push(Root{path,source:dir.to_owned(),name:alias,group,share});
+            roots.push(Root{path,source:stored(dir),name:alias,group,share});
         }
         Self{roots,private}
     }
 
-    pub fn path(&self,requested:&Path)->Result<(usize,PathBuf,Metadata)> {
+    pub fn display(&self,canonical:&Path)->Result<PathBuf> {
+        let root=self.roots.iter().filter(|root|canonical.starts_with(&root.path))
+            .max_by_key(|r|r.path.as_os_str().len()).context("등록되지 않은 경로입니다.")?;
+        if canonical==root.path {return Ok(root.source.clone());}
+        Ok(root.source.join(canonical.strip_prefix(&root.path)?))
+    }
+
+    pub fn project(&self,requested:&Path)->Result<(usize,PathBuf)> {
+        let requested=stored(requested);
         ensure!(requested.is_absolute() && !requested.components().any(|c|matches!(c,Component::ParentDir)),
             "잘못된 경로입니다.");
         let (index,root,relative)=self.roots.iter().enumerate().filter_map(|(index,r)|{
             let relative=requested.strip_prefix(&r.path).or_else(|_|requested.strip_prefix(&r.source)).ok()?;
             Some((index,r,relative))
         }).min_by_key(|(_,_,suffix)|suffix.as_os_str().len()).context("공유 폴더가 아닙니다.")?;
+        ensure!(relative.components().all(|part|matches!(part,Component::Normal(name) if name.to_str().is_some_and(allowed_name))),
+            "공유할 수 없는 이름입니다.");
+        let path=if relative.as_os_str().is_empty() {root.path.clone()}else{root.path.join(relative)};
+        ensure!(!self.private.iter().any(|p|path.starts_with(p)),"공유 범위를 벗어났습니다.");
+        Ok((index,path))
+    }
+
+    pub fn path(&self,requested:&Path)->Result<(usize,PathBuf,Metadata)> {
+        let (index,target)=self.project(requested)?;
+        let root=&self.roots[index];
         let mut path=root.path.clone();
         let mut attrs=path.symlink_metadata()?;
         ensure!(attrs.is_dir() && regular(&attrs),"공유 폴더를 열 수 없습니다.");
-        for part in relative.components() {
-            let Component::Normal(name)=part else {anyhow::bail!("잘못된 하위 경로입니다.");};
-            ensure!(name.to_str().is_some_and(allowed_name),"공유할 수 없는 이름입니다.");
-            path.push(name);
+        for part in target.strip_prefix(&root.path)?.components() {
+            path.push(part);
             attrs=path.symlink_metadata()?;
             ensure!(regular(&attrs),"링크와 특수 파일은 공유할 수 없습니다.");
         }
-        let canonical=path.canonicalize()?;
+        let canonical=stored(&path.canonicalize()?);
         ensure!(canonical.starts_with(&root.path) && !self.private.iter().any(|p|canonical.starts_with(p)),
             "공유 범위를 벗어났습니다.");
         Ok((index,canonical,attrs))
