@@ -1,0 +1,227 @@
+use super::*;
+
+fn help(text:impl Into<SharedString>,c:Colors)->Div {
+    div().text_size(px(12.5)).line_height(px(20.)).font_family("BM Reader 500").text_color(rgb(c.muted)).child(text.into())
+}
+
+fn toggle(enabled:bool,c:Colors)->Div {
+    row().w(px(35.)).h(px(21.)).rounded_full().p(px(3.)).flex_none().bg(rgb(if enabled {c.accent}else{c.edge}))
+        .when(enabled,|n|n.justify_end()).child(div().size(px(15.)).rounded_full().bg(rgb(0xffffff)))
+}
+
+fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
+    use PrefAction::*;
+    let (title,caption)=match action{
+        Play=>("작업 완료 알림음","파일 처리가 끝나면 선택한 소리를 재생합니다."),
+        Show(List::Sound)=>("알림음","다른 소리를 선택하면 미리 들을 수 있습니다."),
+        Listen=>("미리 듣기","선택한 알림음을 한 번 재생합니다."),
+        Native=>return ("Rust 앱 데이터",profile::root().display().to_string()),
+        Data=>return ("저장 폴더",p.data.display().to_string()),
+        Screen=>("화면 설정","테마, 사이드바, 추천 도서 자동 넘김과 화면 효과를 설정합니다."),
+        Show(List::Format)=>("변환 형식","원래 형식을 유지하거나 저장할 압축 형식을 지정합니다."),
+        Backup=>("원본 백업","파일을 바꾸기 전에 원본을 bak 폴더에 보관합니다."),
+        Flatten=>("폴더 평탄화","압축 안의 하위 폴더를 정리합니다."),
+        Pass=>("건너뛴 파일도 메타데이터로 전달","내부 파일명 변경에서 건너뛴 파일을 다음 작업에 포함합니다."),
+        Webp=>("전체 WebP 변환","압축 파일 안의 이미지를 WebP로 변환합니다."),
+        Quality=>("이미지 품질","1~100% 사이에서 선택합니다. WebP는 100%에서 무손실로 저장합니다."),
+        Show(List::Compression)=>("압축 수준","내부 파일명 변경 시 사용할 압축 수준을 선택합니다."),
+        Threads=>return ("동시 처리 수",format!("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",values::cores(),values::core_limit(values::cores()))),
+        Acceleration=>("하드웨어 가속","변경한 설정은 앱을 다시 시작한 뒤 반영됩니다."),
+        Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
+        Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
+        Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
+        Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
+        Api=>return (API[p.section],["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
+            "표지를 분석할 서비스와 모델, API 키를 관리합니다.","같은 뜻으로 쓰이는 태그를 대표 태그로 묶습니다.",
+            "표시할 검색 결과와 제외할 장르, 태그를 정합니다.","확인 후 검색 결과 캐시만 비웁니다."][p.section].into()),
+        Voice=>("음성 읽기와 API 키","기본 음성, 클라우드와 로컬 음성, 발음과 재생 설정을 관리합니다."),
+        Errors=>("오류 보고","앱의 안정성 개선을 위해 오류 유형, 앱 버전과 운영체제 정보를 포함할 수 있습니다."),
+        Usage=>("사용 통계","언어와 기능 사용 횟수 등 앱 개선에 필요한 통계를 포함할 수 있습니다."),
+        Notice(i)=>return (notices::all()[i].0,String::new()),
+    };
+    (title,caption.into())
+}
+
+impl Desk {
+    fn preference_nav(&self,compact:bool,cx:&Context<Self>)->Div {
+        let p=&self.prefs;
+        let c=self.c;
+        let mut list=if compact {row()}else{col()};
+        for (i,&(name,text)) in PAGES.iter().enumerate(){
+            let on=p.page==i;
+            let ink=if on {c.accent}else{c.ink};
+            let n=row().flex_none().h(px(39.)).px(px(10.)).gap(px(9.)).rounded(px(8.)).border_1()
+                .border_color(if on && p.focus==Focus::Pages {rgb(c.accent)}else{rgba(0)})
+                .when(on,|n|n.bg(rgb(c.tint))).child(icon(name,16.,ink))
+                .child(label(text,13.,if on{670.}else{550.},ink)).when(!compact,|n|n.w_full());
+            let n=if i==4 && !compact {n.child(grow()).child(icon(if on{"ChevronDown"}else{"ChevronRight"},13.,c.muted))}else{n};
+            list=list.child(button(n,("pref-page",i),c,cx,move |s,_,_|s.prefs.set_page(i)));
+            if i==4 && on && !compact {
+                list=list.child(self.preference_subnav(false,cx));
+            }
+        }
+        if compact{
+            let mut nav=col().w_full().flex_none().p(px(8.)).bg(rgb(c.soft))
+                .child(list.w_full().gap(px(5.)).id("pref-nav-sm").overflow_x_scroll());
+            if p.page==4 {nav=nav.child(self.preference_subnav(true,cx));}
+            nav
+        }else{
+            col().w(px(213.)).h_full().p(px(12.)).flex_none().bg(rgb(c.soft)).border_r_1().border_color(rgb(c.line))
+                .child(list.gap(px(5.)).w_full().id("pref-side").overflow_y_scroll())
+        }
+    }
+
+    fn preference_subnav(&self,compact:bool,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let p=&self.prefs;
+        let mut tabs=if compact {row()}else{col().pl(px(21.))};
+        for (i,&title) in API.iter().enumerate(){
+            let on=p.section==i;
+            let node=row().h(px(30.)).gap(px(7.)).flex_none().rounded(px(6.)).px(px(7.))
+                .border_1().border_color(if on && p.focus==Focus::Sections {rgb(c.accent)}else{rgba(0)})
+                .child(dot(2.5,if on {c.accent}else{c.edge})).child(label(title,12.,if on{650.}else{540.},if on {c.accent}else{c.muted}));
+            tabs=tabs.child(button(node,("pref-section",i),c,cx,move|s,_,_|{
+                s.prefs.section=i;
+                s.prefs.focus=Focus::Sections;
+            }));
+        }
+        if compact {div().w_full().child(tabs.id("pref-section-sm").overflow_x_scroll())}else{tabs.flex_none()}
+    }
+
+    fn preference_row(&self,i:usize,action:PrefAction,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let p=&self.prefs;
+        let v=&p.draft;
+        let a=&v.archive;
+        let (title,caption)=details(action,p);
+        let text=col().gap(px(4.)).flex_1().child(label(title,14.,620.,c.ink).whitespace_normal())
+            .when(!caption.is_empty(),|n|n.child(help(caption,c)));
+        let mut panel=row().w_full().flex_none().gap(px(12.)).px(px(14.)).py(px(13.)).min_h(px(50.)).rounded(px(9.))
+            .border_1().border_color(rgb(if p.focus==Focus::Body(i){c.accent}else{c.line})).bg(rgb(c.card)).child(text);
+        let mut separate=false;
+        use PrefAction::*;
+        panel=match action {
+            Play=>panel.child(toggle(a.play_sound,c)),
+            Backup=>panel.child(toggle(a.backup,c)),
+            Flatten=>panel.child(toggle(a.flatten,c)),
+            Webp=>panel.child(toggle(a.webp,c)),
+            Pass=>panel.child(toggle(v.pass_skip_meta,c)),
+            Acceleration=>panel.child(toggle(v.hardware_acceleration,c)),
+            Log=>panel.child(toggle(a.logging,c)),
+            Detail=>panel.child(toggle(a.detailed,c)),
+            Errors=>panel.child(toggle(v.telemetry_error_reports,c)),
+            Usage=>panel.child(toggle(v.telemetry_usage_stats,c)),
+            Show(list)=>panel.child(outline(c).max_w(px(if self.width<740. {150.}else{218.}))
+                .child(line(p.titles(list)[p.index(list)],12.5,600.,c.ink)).child(icon("ChevronDown",14.,c.muted))),
+            Listen=>panel.child(chip("Play","미리 듣기",c)),
+            Native|Data=>panel.child(chip("FolderOpen","폴더 열기",c)),
+            Notice(n)=>panel.child(icon(if p.expanded==Some(n){"ChevronUp"}else{"ChevronDown"},15.,c.muted)),
+            Threads|Quality=>{
+                let text=if action==Quality {format!("{}%",a.quality)}else{a.max_threads.to_string()};
+                separate=true;
+                for (j,delta) in [-1,1].into_iter().enumerate(){
+                    if j==1 {panel=panel.child(center().w(px(47.)).child(label(text.clone(),13.,620.,c.ink)));}
+                    panel=panel.child(button(square(if j==0 {"Minus"}else{"Plus"},c).bg(rgb(c.soft)),("prefs-step",i*2+j),c,cx,
+                        move|s,w,cx|s.preference_action(action,delta,w,cx)));
+                }
+                panel
+            }
+            _=>panel.child(icon("ChevronRight",16.,c.accent)),
+        };
+        let mut node=col().w_full().flex_none().gap(px(8.));
+        if separate {node=node.child(panel);}
+        else{node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));}
+        if let Notice(n)=action && p.expanded==Some(n){
+            let mut copy=col().w_full().flex_none().bg(rgb(c.soft)).p(px(14.)).rounded(px(8.));
+            for section in notices::all()[n].1.split("\n\n"){
+                copy=copy.child(help(section,c).text_color(rgb(c.ink)).flex_none().mb(px(12.)));
+            }
+            node=node.child(copy);
+        }
+        node
+    }
+}
+
+impl Desk {
+    fn preference_choices(&self,list:List,selected:usize,cx:&Context<Self>)->Div {
+        let p=&self.prefs;
+        let c=self.c;
+        let count=p.titles(list).len();
+        let size=(count as f32*36.).min((self.height-172.).clamp(110.,372.));
+        let items=uniform_list("pref-choice-list",count,cx.processor(move|s,range:std::ops::Range<usize>,_,cx|{
+            let titles=s.prefs.titles(list);
+            range.map(|n|{
+                let current=s.prefs.index(list)==n;
+                let row=row().h(px(36.)).w_full().rounded(px(6.)).px(px(9.)).gap(px(8.))
+                    .when(n==selected,|e|e.bg(rgb(c.tint))).child(line(titles[n],13.,600.,if current {c.accent}else{c.ink}).flex_1())
+                    .when(current,|e|e.child(icon("Check",15.,c.accent)));
+                button(row,("pref-choice",n),c,cx,move|s,_,_|s.preference_choose(list,n))
+            }).collect::<Vec<_>>()
+        })).w_full().h(px(size)).track_scroll(&p.choices);
+        let inner=card(c).w(px(384.)).max_w_full().p(px(15.)).gap(px(9.))
+            .child(row().child(label(details(PrefAction::Show(list),p).0,15.,680.,c.ink)).child(grow())
+            .child(button(square("X",c),"choice-close",c,cx,|s,_,_|s.prefs.selected=None))).child(items);
+        center().absolute().inset_0().occlude().bg(rgba(0x13223a58))
+            .child(div().absolute().inset_0().on_mouse_down(MouseButton::Left,cx.listener(|s,_,_,cx|{
+                s.prefs.selected=None;cx.stop_propagation();cx.notify();
+            }))).child(inner.occlude())
+    }
+
+    fn preference_body(&self,cx:&Context<Self>)->Div {
+        let p=&self.prefs;
+        let c=self.c;
+        let compact=self.width<820.;
+        let mut pane=col().flex_1().gap(px(12.)).p(px(if compact {14.}else{23.}));
+        let (symbol,title)=PAGES[p.page];
+        pane=pane.child(row().flex_none().gap(px(9.)).child(icon(symbol,18.,c.accent)).child(label(title,18.,690.,c.ink)));
+        if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
+        if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
+        match p.page {
+            1=>pane=pane.child(help("압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.",c)),
+            2=>pane=pane.child(help(format!("등록된 라이브러리 {}개",number(self.lib.roots.len())),c)),
+            6=>pane=pane.child(help("책 제목, 본문, 파일 경로와 검색어를 포함하지 않습니다. 두 앱이 설정을 공유합니다. 현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",c)),
+            7=>pane=pane.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
+            _=>{}
+        }
+        let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
+            .track_scroll(&p.scroll).overflow_y_scroll();
+        for (i,action) in p.actions().into_iter().enumerate(){
+            content=content.child(self.preference_row(i,action,cx));
+        }
+        pane.child(content)
+    }
+
+    pub(crate) fn preferences_view(&self,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let p=&self.prefs;
+        let narrow=self.width<820.;
+        let head=row().gap(px(10.)).h(px(60.)).px(px(21.)).flex_none()
+            .child(icon("Settings",19.,c.accent)).child(label("환경 설정",19.,720.,c.ink)).child(grow())
+            .child(button(square("X",c),"pref-dismiss",c,cx,Self::close_preferences));
+        let main=if narrow {col()}else{row().items_start()};
+        let side=self.preference_nav(narrow,cx);
+        let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(cx));
+        let mut bottom=row().flex_none().h(px(66.)).px(px(21.)).gap(px(9.));
+        if let Some(e)=&p.error {
+            bottom=bottom.child(help(e.clone(),c).text_color(rgb(0xd05045)).flex_1().max_h(px(48.)).overflow_hidden())
+                .child(button(chip("RefreshCw","다시 불러오기",c),"prefs-refresh",c,cx,|s,_,cx|s.read_preferences(cx)));
+        }else{
+            let msg=p.status.as_deref().unwrap_or(if p.saving {"설정을 저장하고 있습니다."}
+                else if p.dirty() {"적용하지 않은 변경이 있습니다."}
+                else if self.lib.shared.is_some() {"기존 서재와 설정 공유 중"}else{"Rust 앱에만 저장"});
+            bottom=bottom.child(help(msg.to_owned(),c).flex_1());
+        }
+        let apply=outline(c).bg(rgb(c.accent)).px(px(18.)).h(px(36.)).child(label(if p.saving{"저장 중"}else{"적용"},13.,660.,0xffffff))
+            .when(p.focus==Focus::Apply,|n|n.border_2().border_color(rgb(c.ink)));
+        let cancel=outline(c).h(px(36.)).px(px(14.)).child(label(if p.dirty(){"취소"}else{"닫기"},13.,620.,c.ink))
+            .when(p.focus==Focus::Close,|n|n.border_color(rgb(c.accent)));
+        bottom=bottom.child(button(cancel,"prefs-cancel",c,cx,Self::close_preferences));
+        bottom=if p.can_apply(){bottom.child(click(apply,"prefs-apply",cx,Self::save_preferences).hover(|s|s.opacity(0.85)))}
+            else{bottom.child(apply.opacity(0.48))};
+        let dialog=card(c).overflow_hidden().w(px((self.width-40.).clamp(300.,990.))).h(px((self.height-40.).clamp(325.,735.)))
+            .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
+        let mut mask=center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(dialog);
+        if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}
+        mask
+    }
+}

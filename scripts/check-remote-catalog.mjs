@@ -50,9 +50,15 @@ export async function checkRemoteCatalog({source,folder,root,library,original,ho
         assert.deepEqual(current.entries,prior.entries);
         assert.equal(Boolean(current.nextCursor),Boolean(prior.nextCursor));
     }
+    const recording = join(folder,'Clip.wav');
+    copyFileSync(join(root,'backup/legacy2/src/sounds/Default.wav'),recording);
+    const audio = statSync(recording);
+    await library.upsertFileInfo({path:recording,size:audio.size,mtime:audio.mtimeMs,title:'Recording'});
+    await library.upsertReadingState(recording,{format:'audio',positionSeconds:0.1,durationSeconds:1,status:'reading'});
     const history = await api(remote+'entries');
     const prior = await originalApi(remote+'entries');
     assert.deepEqual(history.entries.map(i=>i.id),prior.entries.map(i=>i.id));
+    assert.ok(history.entries.some(i=>i.name==='Clip.wav' && i.format==='wav'));
     if (history.entries.length) {
         const path = history.entries[0].relativePath;
         const preview = remote+'preview';

@@ -66,6 +66,7 @@ impl Desk {
     pub fn popup(&self, _: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let menu = self.menu;
+        if menu==Menu::Preferences{return self.preferences_view(cx);}
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
             Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
             Menu::Root(_)=>("라이브러리",289.,false,480.),

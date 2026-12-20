@@ -1815,6 +1815,11 @@ async function verify() {
             await checkReadive({ source,port,config,run,folder,library,root });
             console.log('공유 서버 · 설정 저장과 자격 증명, 탭 이동 중 WebDAV 유지 및 종료를 확인했습니다.');
         }
+        {
+            const { checkPreferences } = await import('../scripts/check-preferences.mjs');
+            const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
+            await checkPreferences({run,config,source});
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

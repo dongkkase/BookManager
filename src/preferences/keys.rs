@@ -1,0 +1,80 @@
+use super::*;
+
+impl Desk {
+    pub(crate) fn preference_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
+        let k=event.keystroke.key.as_str();
+        let mods=event.keystroke.modifiers;
+        self.preference_command(k,mods.shift,mods.platform||mods.control,w,cx);
+        cx.notify();
+    }
+
+    pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
+        let p=&mut self.prefs;
+        if let Some((list,i))=p.selected {
+            let size=p.titles(list).len();
+            let next=match k {
+                "escape"|"tab"=>{p.selected=None;return;}
+                "enter"|"space"=>{self.preference_choose(list,i);return;}
+                "down"|"right"=>(i+1)%size,
+                "up"|"left"=>(i+size-1)%size,
+                "home"=>0,
+                "end"=>size-1,
+                _=>return,
+            };
+            p.selected=Some((list,next));
+            p.choices.scroll_to_item(next,ScrollStrategy::Center);
+            return;
+        }
+        if k=="escape" && p.page==7 && p.expanded.take().is_some(){return;}
+        if k=="escape" || (cmd && matches!(k,"w"|"q")) {self.close_preferences(w,cx);return;}
+        if cmd && matches!(k,"s"|"enter"){self.save_preferences(w,cx);return;}
+        let actions=p.actions();
+        if k=="tab"{
+            let mut order=vec![Focus::Pages];
+            if p.page==4 {order.push(Focus::Sections);}
+            if p.ready {order.extend((0..actions.len()).map(Focus::Body));}
+            if p.can_apply(){order.push(Focus::Apply);}
+            order.push(Focus::Close);
+            let at=order.iter().position(|&v|v==p.focus).unwrap_or_default();
+            let next=if shift {(at+order.len()-1)%order.len()}else{(at+1)%order.len()};
+            p.focus=order[next];
+            if let Focus::Body(i)=p.focus {p.scroll.scroll_to_item(i);}
+            return;
+        }
+        if let Focus::Body(i)=p.focus {
+            if let Some(&action)=actions.get(i){
+                let step=match k {
+                    "enter"|"space"=>1,
+                    "left"|"down"|"-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
+                    "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
+                    "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,
+                    "end" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>10000,
+                    _=>return,
+                };
+                self.preference_action(action,step,w,cx);
+            }
+            return;
+        }
+        if matches!(k,"enter"|"space"){
+            match p.focus {
+                Focus::Apply=>self.save_preferences(w,cx),
+                Focus::Close=>self.close_preferences(w,cx),
+                Focus::Sections=>self.preference_action(PrefAction::Api,1,w,cx),
+                Focus::Pages=>p.focus=if p.page==4 {Focus::Sections}else{Focus::Body(0)},
+                _=>{}
+            }
+            return;
+        }
+        let sub=p.focus==Focus::Sections;
+        if !sub && p.focus!=Focus::Pages{return;}
+        let count=if sub{API.len()}else{PAGES.len()};
+        let i=if sub{p.section}else{p.page};
+        let next=match k{
+            "home"=>0,"end"=>count-1,
+            "up"|"left"=>(i+count-1)%count,
+            "down"|"right"=>(i+1)%count,
+            _=>return,
+        };
+        if sub {p.section=next;}else{p.set_page(next);}
+    }
+}

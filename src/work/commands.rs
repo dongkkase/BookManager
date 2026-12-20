@@ -80,7 +80,7 @@ impl Desk {
                 add("검사","FolderSearch",if home {"전체 도서 중복 검사"} else {"현재 목록 중복 검사"},Action::Duplicates);
             }
         }
-        for (name,icon,menu) in [("화면 설정","Settings",Menu::Settings),("화면 꾸미기","Palette",Menu::Palette),
+        for (name,icon,menu) in [("환경 설정","Settings",Menu::Preferences),("화면 설정","Palette",Menu::Settings),("화면 꾸미기","Palette",Menu::Palette),
             ("단축키 및 사용방법","Keyboard",Menu::Help),("BookManager 정보","Info",Menu::About)] {
             add("설정 및 도움말",icon,name,Action::Popup(menu));
         }
@@ -99,7 +99,7 @@ impl Desk {
         let Some(command)=self.command_list(cx).get(index).cloned() else {return;};
         self.menu=Menu::None;
         self.focus.focus(w,cx);
-        if !matches!(command.action,Action::Tab(_)|Action::Tool(_)|Action::Web(_)|Action::Popup(Menu::Help|Menu::About|Menu::Palette|Menu::Settings)) {
+        if !matches!(command.action,Action::Tab(_)|Action::Tool(_)|Action::Web(_)|Action::Popup(Menu::Help|Menu::About|Menu::Palette|Menu::Settings|Menu::Preferences)) {
             self.return_folder(w,cx);
         }
         match command.action {

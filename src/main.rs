@@ -22,6 +22,8 @@ mod notes;
 mod import;
 mod profile;
 mod settings;
+mod preferences;
+mod launch;
 mod snapshot;
 mod shared;
 mod reader;
@@ -146,6 +148,7 @@ enum Menu {
     RenameCollection(usize),
     RemoveCollection(usize),
     Settings,
+    Preferences,
     Folders,
     GoTo,
     Section,
@@ -199,6 +202,7 @@ struct Grid {
 struct Desk {
     lib: Library,
     workspace: settings::Workspace,
+    prefs:preferences::Panel,
     work: work::Work,
     files: files::Dialog,
     registry:registry::Registry,
@@ -338,6 +342,7 @@ impl Desk {
             lib,
             workspace,
             work: work::Work::new(cx),
+            prefs:preferences::Panel::default(),
             files: files::Dialog::new(cx),
             registry:registry::Registry::new(cx),
             audio: None,
@@ -434,6 +439,7 @@ impl Desk {
             painted: false,
         };
         view.restore_archive_options();
+        view.restore_preferences();
         view.restore_tab();
         view.schedule_volumes(window,cx);
         view.today();
@@ -491,7 +497,9 @@ impl Desk {
         self.find.option = None;
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
-        if self.menu==Menu::Commands {
+        if self.menu==Menu::Preferences {
+            self.begin_preferences(w,cx);
+        } else if self.menu==Menu::Commands {
             self.command_focus(w,cx);
         } else if !matches!(menu, Menu::Search) {
             self.focus.focus(w, cx);
@@ -782,6 +790,7 @@ impl Desk {
         self.lib = lib;
         self.schedule_volumes(w,cx);
         self.restore_archive_options();
+        self.restore_preferences();
         if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
@@ -829,6 +838,8 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
+        if cmd && key=="," && self.menu==Menu::None {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if cmd && !mods.alt && matches!(key, "q" | "w") {
             if self.saving_catalog || self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx) { return; }
@@ -1106,6 +1117,7 @@ impl Render for Desk {
         if !matches!(self.menu,Menu::DeleteNote(_)) { self.notebook.clear_deletion(); }
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
+        self.preference_tick(w,cx);
         self.cover_cache.begin();
         self.portraits.begin(self.menu);
         self.update_portraits(w,cx);

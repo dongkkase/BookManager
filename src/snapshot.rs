@@ -49,6 +49,7 @@ pub struct Browse {
     pub last_tab_index:Option<usize>,
     pub backup_on: Option<bool>,
     pub archive_actions:crate::work::renamer::Options,
+    pub panel_options:Option<crate::preferences::Values>,
     pub folder_left_panel_width: Option<f32>,
     pub folder_detail_panel_width: Option<f32>,
     pub folder_detail_panel_height: Option<f32>,

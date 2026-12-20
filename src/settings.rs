@@ -129,6 +129,7 @@ pub struct Workspace {
     pub folders: Vec<PathBuf>,
     pub use_folders: bool,
     pub tab_id: Option<String>,
+    pub native_preferences:Option<preferences::Values>,
     pub favorites: BTreeMap<PathBuf, bool>,
     pub wishes: BTreeMap<PathBuf, bool>,
     pub goals: BTreeMap<String, [usize; 2]>,
@@ -253,6 +254,16 @@ impl Workspace {
             self.previous = Some(data);
         }
         self.changed = false;
+        Ok(())
+    }
+
+    pub fn apply_preferences(&mut self,values:&preferences::Values)->Result<()> {
+        let old=self.native_preferences.replace(values.clone());
+        self.changed=true;
+        if let Err(e)=self.save(){
+            self.native_preferences=old;
+            return Err(e);
+        }
         Ok(())
     }
 

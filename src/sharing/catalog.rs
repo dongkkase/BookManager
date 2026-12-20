@@ -78,8 +78,12 @@ pub(super) struct Entry {
 
 impl Entry {
     pub fn get(db:&Connection,scope:&Scope,path:&Path)->Result<Self> {
+        Self::get_for(db,scope,path,|p|book_type(p).is_some())
+    }
+
+    fn get_for(db:&Connection,scope:&Scope,path:&Path,valid:fn(&Path)->bool)->Result<Self> {
         let (_,real,meta)=scope.path(path)?;
-        ensure!(meta.is_dir() || book_type(&real).is_some(),"지원하지 않는 형식");
+        ensure!(meta.is_dir() || valid(&real),"지원하지 않는 형식");
         let file=scope.display(&real)?;
         let mut item=Self{
             title:name(&file),path:file,directory:meta.is_dir(),bytes:meta.len(),
@@ -150,7 +154,7 @@ fn with_dates(db:&Connection,scope:&Scope,mut entries:Vec<Entry>)->Result<Vec<En
 
 fn descending(db:&Connection,id:&str,collection:&str)->Result<Vec<String>> {
     let (sql,arg)=match id {
-        "recent-reading"=>("SELECT file_path FROM reading_states WHERE coalesce(deleted_at,'')='' AND last_read_at!=''
+        "recent-reading"=>("SELECT file_path FROM reading_states WHERE deleted_at=''
             ORDER BY last_read_at DESC, updated_at DESC LIMIT 50",None),
         "recent-added"|"recent-updated"=>{
             let cutoff=(Utc::now()-chrono::Duration::days(14)).to_rfc3339_opts(SecondsFormat::Millis,true);
@@ -170,6 +174,11 @@ fn descending(db:&Connection,id:&str,collection:&str)->Result<Vec<String>> {
 }
 
 pub(super) fn reading(db:&Connection,scope:&Scope,id:&str,collection:&str)->Result<(String,Vec<Entry>)> {
+    reading_for(db,scope,id,collection,|p|book_type(p).is_some())
+}
+
+// Readive includes recordings, images and text formats not advertised in OPDS.
+pub(super) fn reading_for(db:&Connection,scope:&Scope,id:&str,collection:&str,valid:fn(&Path)->bool)->Result<(String,Vec<Entry>)> {
     let mut title=LISTS.iter().find(|l|l.0==id).context("없는 목록")?.1.to_owned();
     ensure!(collection.is_empty() || id=="collections");
     if id=="collections" {
@@ -194,7 +203,7 @@ pub(super) fn reading(db:&Connection,scope:&Scope,id:&str,collection:&str)->Resu
     }
     let max=if matches!(id,"recent-added"|"recent-updated") {1000}else{50_000};
     let entries=descending(db,id,collection)?.into_iter()
-        .filter_map(|path|Entry::get(db,scope,Path::new(&path)).ok()).take(max).collect();
+        .filter_map(|path|Entry::get_for(db,scope,Path::new(&path),valid).ok()).take(max).collect();
     Ok((title,with_dates(db,scope,entries)?))
 }
 

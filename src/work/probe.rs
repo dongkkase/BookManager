@@ -5,6 +5,7 @@ impl Desk {
         serde_json::json!({
             "tab":self.work.tab.id(),
             "sharing":self.sharing_probe(),
+            "prefs":self.preferences_probe(),
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
@@ -23,6 +24,7 @@ impl Desk {
     pub fn exercise_work(&mut self,op:&str,pdf:usize,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-work-shelf"=>self.return_folder(w,cx),
+            op if op.starts_with("organize-work-prefs-")=>self.exercise_preferences(&op["organize-work-prefs-".len()..],w,cx),
             "organize-work-sharing"=>self.open_services(w,cx),
             op if op.starts_with("organize-work-service-")=>self.exercise_service(&op[22..],w,cx),
             "organize-work-books"=>{

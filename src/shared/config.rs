@@ -54,6 +54,17 @@ impl Shared {
         }
     }
 
+    pub(crate) fn preferences(&self)->Result<(crate::preferences::Values,PathBuf)> {
+        Ok((crate::preferences::Values::read(&self.settings()?.value),self.0.source.clone()))
+    }
+
+    pub(crate) fn apply_preferences(&self,old:&crate::preferences::Values,next:&crate::preferences::Values)
+        ->Result<crate::preferences::Values>{
+        let mut settings=self.settings()?;
+        let saved=next.commit(old,&mut settings.value)?;
+        settings.commit(||Ok(saved))
+    }
+
     pub(crate) fn archive_settings(&self,old:&crate::work::renamer::Options,next:&crate::work::renamer::Options)->Result<()> {
         self.patch(|settings|next.merge(old,settings))
     }

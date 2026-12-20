@@ -54,7 +54,7 @@ fn mobile_selection(shelf:&files::Shelf,db:&rusqlite::Connection,server:&str,lib
             browse::Target::Group(items)=>{
                 for item in items {
                     if !item.collection.is_empty() && item.path.as_os_str().is_empty() {
-                        for row in catalog::reading(db,&shelf.scope,"collections",&item.collection)?.1 {
+                        for row in catalog::reading_for(db,&shelf.scope,"collections",&item.collection,|p|files::kind(p).is_some())?.1 {
                             if let Ok(entry)=shelf.locate(&row.path){include(entry)?;}
                         }
                     }else if let Ok(entry)=shelf.locate(&item.path){include(entry)?;}

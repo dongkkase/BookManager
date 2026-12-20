@@ -3,7 +3,7 @@ mod options;
 mod engine;
 mod pages;
 
-pub(crate) use options::Options;
+pub(crate) use options::{Options,FORMATS,MODES};
 pub(super) use pages::Pages;
 
 mod panel;
@@ -69,6 +69,20 @@ impl Editor {
 }
 
 impl Desk {
+    pub(crate) fn archive_preferences_pending(&self)->bool {
+        let e=&self.work.rename;
+        self.lib.shared.is_some() && !self.automated && (e.saving || (!e.failed && e.opts!=e.saved))
+    }
+
+    pub(crate) fn apply_archive_preferences(&mut self,options:&Options) {
+        let e=&mut self.work.rename;
+        if e.saving || e.editing.is_some(){return;}
+        e.opts=options.clone();
+        e.saved=options.clone();
+        e.initialized=true;
+        e.failed=false;
+    }
+
     pub(crate) fn restore_archive_options(&mut self) {
         let state=&mut self.work.rename;
         if let Some(snap)=&self.lib.snapshot && (!state.initialized || state.opts==state.saved || state.failed) {

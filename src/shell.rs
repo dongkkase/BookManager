@@ -38,7 +38,7 @@ impl Desk {
                 2 => s.c = Colors::new(!s.c.dark, s.accent),
                 3 => s.pop(Menu::Help, w, cx),
                 4 => s.pop(Menu::About, w, cx),
-                _ => s.pop(Menu::Settings, w, cx),
+                _ => s.pop(Menu::Preferences, w, cx),
             }));
         }
         row()

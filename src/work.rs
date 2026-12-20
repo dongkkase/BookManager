@@ -18,7 +18,7 @@ mod preview;
 mod images;
 mod imaging;
 mod history;
-mod sound;
+pub(crate) mod sound;
 mod transfer;
 mod marquee;
 #[cfg(feature="visual-checks")]

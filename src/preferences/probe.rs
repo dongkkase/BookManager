@@ -1,0 +1,49 @@
+use super::*;
+use serde_json::{json,Value};
+
+impl Desk {
+    pub(crate) fn preferences_probe(&self)->Value {
+        let p=&self.prefs;
+        let a=&p.draft.archive;
+        json!({"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
+            "section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
+            "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
+            "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
+                p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()})
+    }
+
+    pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
+        assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+        match op {
+            "open"=>self.pop(Menu::Preferences,w,cx),
+            "read"=>self.read_preferences(cx),
+            "cancel"=>self.close_preferences(w,cx),
+            "apply"=>self.save_preferences(w,cx),
+            "race"=>{
+                self.save_preferences(w,cx);
+                self.save_preferences(w,cx);
+                self.preference_action(PrefAction::Usage,1,w,cx);
+            }
+            "api"=>self.preference_action(PrefAction::Api,1,w,cx),
+            "privacy"|"processing"|"libraries"|"services"|"general"|"licenses"=>{
+                self.prefs.set_page(match op{"privacy"=>6,"processing"=>1,"libraries"=>2,"services"=>4,"licenses"=>7,_=>0});
+            }
+            "data"=>self.preference_action(PrefAction::Data,1,w,cx),
+            "platform"=>self.preference_action(PrefAction::Native,1,w,cx),
+            "reader"=>self.prefs.set_page(3),
+            "voice"=>self.prefs.set_page(5),
+            "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
+            "listen"=>self.preference_action(PrefAction::Listen,1,w,cx),
+            "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),
+            "usage"=>self.preference_action(PrefAction::Usage,1,w,cx),
+            "reports"=>self.preference_action(PrefAction::Errors,1,w,cx),
+            "notice"=>self.preference_action(PrefAction::Notice(0),1,w,cx),
+            "quality"=>self.preference_action(PrefAction::Quality,-1,w,cx),
+            "scroll"=>self.prefs.scroll.set_offset(point(px(0.),px(-5000.))),
+            "back"=>self.prefs.scroll.set_offset(point(px(0.),px(0.))),
+            "inspect"=>{},
+            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"=>self.preference_command(op,false,false,w,cx),
+            _=>panic!("unknown preference check"),
+        }
+    }
+}

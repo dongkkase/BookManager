@@ -66,7 +66,7 @@ pub(super) fn resolve(shelf:&Shelf,db:&Connection,server:&str,id:&str,path:&str)
     };
     let mut parts=path.split('/').filter(|s|!s.is_empty());
     let collection=if list=="collections" {parts.next().unwrap_or_default()}else{""};
-    let (_,rows)=catalog::reading(db,&shelf.scope,list,collection).map_err(|_|OFFLINE)?;
+    let (_,rows)=catalog::reading_for(db,&shelf.scope,list,collection,|p|files::kind(p).is_some()).map_err(|_|OFFLINE)?;
     let Some(key)=parts.next() else{return Ok(Target::Group(rows));};
     let item=rows.iter().find(|item|member_id(item)==key).ok_or(INVALID)?;
     let main=shelf.locate(&item.path)?;

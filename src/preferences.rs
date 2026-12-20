@@ -1,0 +1,364 @@
+//! The preferences dialog has one draft shared by eight pages. A save
+//! acknowledges only the submitted snapshot, never edits made afterwards.
+use super::*;
+use crate::work::sound;
+use anyhow::Result;
+
+mod values;
+mod view;
+mod keys;
+mod notices;
+#[cfg(feature="visual-checks")]
+mod probe;
+pub(crate) use values::Values;
+
+const PAGES:[(&str,&str);8]=[
+    ("Settings2","일반"),("Archive","파일 처리"),("LibraryBig","라이브러리"),("BookOpen","뷰어 및 파일 연결"),
+    ("Search","검색 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
+];
+const API:[&str;6]=["우선 검색 API","검색 서비스 및 지역","AI 표지 검색","태그 변환 규칙","검색 결과 및 태그 제외","검색 캐시"];
+
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
+enum Focus {
+    #[default]
+    Pages,
+    Sections,
+    Body(usize),
+    Apply,
+    Close,
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum List {
+    Sound,
+    Format,
+    Compression,
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum PrefAction {
+    Show(List),Play,Listen,Data,Native,Screen,Library,Reader,Api,Voice,
+    Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
+}
+
+#[derive(Default)]
+pub(crate) struct Panel {
+    page:usize,
+    section:usize,
+    opened:bool,
+    loading:bool,
+    waiting_archive:bool,
+    saving:bool,
+    ready:bool,
+    revision:u64,
+    returning:bool,
+    data:PathBuf,
+    selected:Option<(List,usize)>,
+    expanded:Option<usize>,
+    focus:Focus,
+    scroll:ScrollHandle,
+    choices:UniformListScrollHandle,
+    preview:Option<sound::Preview>,
+    saved:Values,
+    draft:Values,
+    error:Option<String>,
+    status:Option<String>,
+}
+
+impl Panel {
+    fn dirty(&self)->bool {self.draft!=self.saved}
+    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.loading}
+    fn set_page(&mut self,n:usize){
+        self.page=n%PAGES.len();
+        self.focus=Focus::Pages;
+        self.selected=None;
+        self.preview=None;
+        self.scroll=ScrollHandle::new();
+    }
+    fn actions(&self)->Vec<PrefAction>{
+        use PrefAction::*;
+        match self.page {
+            0=>{
+                let mut all=vec![Play];
+                if self.draft.archive.play_sound {all.extend([Show(List::Sound),Listen]);}
+                all.push(Data);
+                if self.data!=profile::root() {all.push(Native);}
+                all.push(Screen);
+                all
+            }
+            1=>{
+                let mut all=vec![Show(List::Format),Backup,Flatten,Pass,Webp,Quality,Show(List::Compression),Threads,Acceleration,Log];
+                if self.draft.archive.logging {all.push(Detail);}
+                all
+            }
+            2=>vec![Library],
+            3=>vec![Reader],
+            4=>vec![Api],
+            5=>vec![Voice],
+            6=>vec![Errors,Usage],
+            _=>(0..notices::all().len()).map(Notice).collect(),
+        }
+    }
+    fn titles(&self,list:List)->Vec<&'static str>{
+        match list {
+            List::Sound=>sound::SOUNDS.iter().map(|v|v.0).collect(),
+            List::Format=>vec!["변환 안 함","ZIP","CBZ","CBR","7z"],
+            List::Compression=>vec!["자동 (추천)","빠름","최대 압축"],
+        }
+    }
+    fn index(&self,list:List)->usize {
+        let a=&self.draft.archive;
+        match list {
+            List::Sound=>sound::SOUNDS.iter().position(|v|v.0==a.sound),
+            List::Format=>work::renamer::FORMATS.iter().position(|&v|v==a.format),
+            List::Compression=>work::renamer::MODES.iter().position(|&v|v==a.compression),
+        }.unwrap_or_default()
+    }
+    fn select(&mut self,list:List,index:usize){
+        let a=&mut self.draft.archive;
+        match list {
+            List::Sound=>a.sound=sound::SOUNDS[index].0.into(),
+            List::Format=>a.format=work::renamer::FORMATS[index].to_owned(),
+            List::Compression=>a.compression=work::renamer::MODES[index].to_owned(),
+        }
+        self.selected=None;
+    }
+    fn changed(&mut self){
+        self.status=None;
+    }
+    pub(crate) fn api_panel(&self)->(usize,bool){
+        if self.returning && self.page==4 {([1,2,3,4,0,0][self.section],self.section==5)}
+        else {(0,false)}
+    }
+}
+
+impl Desk {
+    pub(crate) fn preference_waiting(&self)->bool {
+        self.prefs.opened && (self.prefs.loading || self.prefs.saving)
+    }
+
+    pub(crate) fn restore_preferences(&mut self){
+        if self.prefs.opened || self.prefs.saving {return;}
+        let current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
+            .or(self.workspace.native_preferences.as_ref()).cloned().unwrap_or_default();
+        self.prefs.saved=current.clone();
+        self.prefs.draft=current;
+        if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
+    }
+
+    pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if self.prefs.saving {return;}
+        let revision=self.prefs.revision.wrapping_add(1);
+        self.prefs=Panel{opened:true,revision,saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
+            data:profile::root(),..Default::default()};
+        self.menu=Menu::Preferences;
+        self.focus.focus(w,cx);
+        self.read_preferences(cx);
+    }
+
+    fn read_preferences(&mut self,cx:&mut Context<Self>){
+        if self.prefs.saving {return;}
+        let waiting=self.archive_preferences_pending();
+        let p=&mut self.prefs;
+        p.waiting_archive=waiting;
+        if waiting {
+            p.ready=false;
+            p.loading=true;
+            return;
+        }
+        p.error=None;
+        p.status=None;
+        p.selected=None;
+        let Some(link)=self.lib.shared.clone() else {
+            p.ready=true;
+            p.draft=p.saved.clone();
+            return;
+        };
+        p.loading=true;
+        p.ready=false;
+        let revision=p.revision;
+        let task=cx.background_spawn(async move{link.preferences()});
+        cx.spawn(async move|s,cx|{
+            let result=task.await;
+            let _=s.update(cx,|s,cx|{
+                let p=&mut s.prefs;
+                if p.revision!=revision || !p.opened {return;}
+                p.loading=false;
+                match result {
+                    Ok((config,data))=>{
+                        p.saved=config.clone();
+                        p.draft=config;
+                        p.data=data;
+                        p.ready=true;
+                    }
+                    Err(_)=>p.error=Some("기존 설정을 읽지 못했습니다. 저장 폴더와 권한을 확인하세요.".into()),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(crate) fn preference_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if !self.prefs.opened {return;}
+        if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
+            self.read_preferences(cx);
+        }
+        if self.prefs.returning {
+            if self.menu==Menu::None && !self.pending && !self.saving_catalog {
+                self.prefs.returning=false;
+                self.menu=Menu::Preferences;
+                self.focus.focus(w,cx);
+            }
+        }else if self.menu!=Menu::Preferences && !self.prefs.saving {
+            self.prefs.opened=false;
+            self.prefs.preview=None;
+            self.prefs.draft=self.prefs.saved.clone();
+        }
+    }
+
+    fn close_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let p=&mut self.prefs;
+        if p.saving{return;}
+        p.selected=None;
+        p.opened=false;
+        p.preview=None;
+        p.draft=p.saved.clone();
+        self.menu=Menu::None;
+        self.focus.focus(w,cx);
+        cx.notify();
+    }
+
+    fn save_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if !self.prefs.can_apply(){return;}
+        let p=&mut self.prefs;
+        p.saving=true;
+        p.error=None;
+        p.status=None;
+        p.selected=None;
+        let old=p.saved.clone();
+        let submitted=p.draft.clone();
+        if let Some(link)=self.lib.shared.clone(){
+            let task=cx.background_spawn(async move{
+                let output=link.apply_preferences(&old,&submitted);
+                (submitted,output)
+            });
+            cx.spawn_in(w,async move|s,cx|{
+                let (submitted,result)=task.await;
+                let _=s.update_in(cx,|s,w,cx|s.preference_result(submitted,result,w,cx));
+            }).detach();
+        }else{
+            let result=self.workspace.apply_preferences(&submitted).map(|_|submitted.clone());
+            self.preference_result(submitted,result,w,cx);
+        }
+        cx.notify();
+    }
+
+    fn preference_result(&mut self,submitted:Values,result:Result<Values>,_w:&mut Window,cx:&mut Context<Self>){
+        let p=&mut self.prefs;
+        p.saving=false;
+        match result {
+            Ok(saved)=>{
+                let restart=saved.hardware_acceleration!=p.saved.hardware_acceleration;
+                let reset=saved.requires_reset(&p.saved);
+                p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
+                p.saved=saved.clone();
+                p.status=Some(if p.dirty(){"적용했습니다. 저장 중 편집한 항목은 아직 적용 전입니다."}
+                    else if restart{"적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."}
+                    else if reset{"적용했습니다. 작업 목록에 새 설정을 반영했습니다."}
+                    else{"설정을 적용했습니다."}.into());
+                self.apply_archive_preferences(&saved.archive);
+                if let Some(snap)=&mut self.lib.snapshot {
+                    snap.display.browse.archive_actions=saved.archive.clone();
+                    snap.display.browse.panel_options=Some(saved);
+                }
+            }
+            Err(e)=>p.error=Some(format!("설정을 저장하지 못했습니다. {e}")),
+        }
+        cx.notify();
+    }
+
+    fn listen(&mut self){
+        let p=&mut self.prefs;
+        p.preview=None;
+        if !self.automated && p.draft.archive.play_sound {
+            p.preview=Some(sound::preview(&p.draft.archive.sound));
+        }
+    }
+
+    fn preference_choose(&mut self,list:List,n:usize){
+        self.prefs.select(list,n);
+        self.prefs.changed();
+        if list==List::Sound {self.listen();}
+    }
+
+    fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
+        let p=&mut self.prefs;
+        if !p.ready || p.loading{return;}
+        if let Some(i)=p.actions().iter().position(|v|*v==action){p.focus=Focus::Body(i);}
+        let v=&mut p.draft;
+        use PrefAction::*;
+        match action {
+            Show(list)=>{
+                let i=p.index(list);
+                p.choices=UniformListScrollHandle::new();
+                p.choices.scroll_to_item(i,ScrollStrategy::Center);
+                p.selected=Some((list,i));
+                return;
+            }
+            Listen=>{self.listen();return;}
+            Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
+            Data|Native=>{
+                let requested=if action==Native {profile::root()}else{p.data.clone()};
+                let revision=p.revision;
+                let simulate=self.automated;
+                p.error=None;
+                let task=cx.background_spawn(async move{launch::folder(&requested,simulate)});
+                cx.spawn(async move|s,cx|{
+                    if let Err(error)=task.await {
+                        let _=s.update(cx,|s,cx|{
+                            if s.prefs.opened && s.prefs.revision==revision {
+                                s.prefs.error=Some(format!("폴더를 열 수 없습니다. {error}"));
+                                cx.notify();
+                            }
+                        });
+                    }
+                }).detach();
+                return;
+            }
+            Notice(i)=>{
+                p.expanded=if p.expanded==Some(i){None}else{Some(i)};
+                return;
+            }
+            Screen|Library|Reader|Api|Voice=>{
+                if p.saving{return;}
+                p.preview=None;
+                if action==Voice {
+                    narration::manage::open(self.lib.shared.clone(),self.c,self.automated,cx);
+                    return;
+                }
+                p.returning=true;
+                match action {
+                    Screen=>self.pop(Menu::Settings,w,cx),
+                    Library=>self.library_setup(w,cx),
+                    Reader=>self.pop(Menu::Help,w,cx),
+                    Api=>self.metadata_preferences(w,cx),
+                    _=>{}
+                }
+                if self.menu==Menu::Preferences {self.prefs.returning=false;}
+                return;
+            }
+            Errors=>v.telemetry_error_reports= !v.telemetry_error_reports,
+            Usage=>v.telemetry_usage_stats= !v.telemetry_usage_stats,
+            Backup=>v.archive.backup= !v.archive.backup,
+            Webp=>v.archive.webp= !v.archive.webp,
+            Flatten=>v.archive.flatten= !v.archive.flatten,
+            Pass=>v.pass_skip_meta= !v.pass_skip_meta,
+            Acceleration=>v.hardware_acceleration= !v.hardware_acceleration,
+            Log=>v.archive.logging= !v.archive.logging,
+            Detail=>v.archive.detailed= !v.archive.detailed,
+            Quality=>v.archive.quality=(i32::from(v.archive.quality)+delta).clamp(1,100) as u8,
+            Threads=>v.archive.max_threads=(v.archive.max_threads as i32+delta).clamp(1,values::core_limit(values::cores()) as i32) as usize,
+        }
+        p.changed();
+    }
+}

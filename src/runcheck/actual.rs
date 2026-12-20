@@ -176,7 +176,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy() || s.preview_waiting()
+            || s.preference_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy() || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
