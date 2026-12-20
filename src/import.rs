@@ -61,7 +61,7 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
         }).collect());
     }
     if !names.is_empty() { out["favorite_names"] = Value::Object(names); }
-    ensure!(out["libraries"].as_array().is_some_and(|a| !a.is_empty()), "기존 앱에 등록된 서재가 없습니다.");
+    ensure!(raw["libraries"].as_array().is_some_and(|a|a.is_empty() || out["libraries"][0].is_string()), "기존 앱의 서재 설정을 확인하세요.");
     out["library_entries"] = Value::Array(raw["library_entries"].as_array().into_iter().flatten()
         .filter_map(|entry| Some(json!({
             "path": entry["path"].as_str()?,

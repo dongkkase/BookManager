@@ -1,0 +1,140 @@
+use super::*;
+
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub(crate) struct Registration {
+    pub path:PathBuf,
+    pub alias:String,
+    pub group:String,
+}
+
+impl Registration {
+    pub(crate) fn title(&self)->String {
+        if !self.alias.trim().is_empty() {return self.alias.trim().to_owned();}
+        self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().nfc().collect()
+    }
+
+    pub(crate) fn new(path:PathBuf)->Self {Self{path,alias:String::new(),group:String::new()}}
+}
+
+fn signature(path:&Path)->Result<String> {
+    let s=key(path)?;
+    Ok(if cfg!(windows) {s.to_lowercase()} else {s})
+}
+
+pub(super) fn paths(value:&Value)->Result<Vec<PathBuf>> {
+    value["libraries"].as_array().context("기존 서재 설정이 없습니다.")?.iter()
+        .map(|v|key(Path::new(v.as_str().context("서재 경로를 확인하세요.")?)).map(PathBuf::from)).collect()
+}
+
+pub(crate) fn parse(value:&Value)->Result<Vec<Registration>> {
+    let mut entries=HashMap::new();
+    for item in value["library_entries"].as_array().into_iter().flatten() {
+        if let Some(s)=item["path"].as_str() {entries.insert(signature(Path::new(s))?,item);}
+    }
+    let mut rows=Vec::new();
+    for path in paths(value)? {
+        let mut record=Registration::new(path);
+        if let Some(v)=entries.get(&signature(&record.path)?) {
+            record.alias=v["alias"].as_str().unwrap_or_default().into();
+            record.group=v["group"].as_str().unwrap_or_default().into();
+        }
+        rows.push(record);
+    }
+    Ok(rows)
+}
+
+#[derive(Clone,Default)]
+pub(crate) struct Status {
+    pub checked:Option<i64>,
+    pub label:&'static str,
+    pub retry:bool,
+    pub total:usize,
+    pub indexed:usize,
+    pub running:bool,
+}
+
+impl Status {
+    pub fn text(&self)->String {
+        if !self.label.is_empty() {return self.label.into();}
+        let Some(t)=self.checked else {return "미스캔".into();};
+        let d=(chrono::Utc::now().timestamp()-t).max(0);
+        match d {
+            0..60=>"방금 전".into(),
+            60..3600=>format!("{}분 전",d/60),
+            3600..86400=>format!("{}시간 전",d/3600),
+            _=>format!("{}일 전",d/86400),
+        }
+    }
+}
+
+impl Shared {
+    pub(crate) fn registrations(&self)->Result<Vec<Registration>> {
+        parse(&import::settings(&self.0.source.join("config.json"),&self.0.source)?)
+    }
+
+    pub(crate) fn register(&self,expected:&[Registration],next:&[Registration])->Result<()> {
+        let mut seen=HashSet::new();
+        let mut paths=Vec::new();
+        for item in next {
+            ensure!(seen.insert(signature(&item.path)?),"이미 등록된 라이브러리입니다.");
+            ensure!([&item.group,&item.alias].iter().all(|v|v.chars().count()<=256 && !v.contains(char::is_control)),
+                "별칭과 그룹 이름은 256자 이내로 입력하세요.");
+            if !expected.iter().any(|v|v.path==item.path) {
+                ensure!(item.path.symlink_metadata().is_ok_and(|m|m.is_dir()) && item.path.read_dir().is_ok(),
+                    "추가할 라이브러리의 실제 폴더를 확인하세요.");
+            }
+            paths.push(key(&item.path)?);
+        }
+        self.patch(|raw|{
+            ensure!(parse(raw)?==expected,"다른 창에서 라이브러리 설정을 변경했습니다. F5로 다시 읽으세요.");
+            let entries=raw["library_entries"].as_array().cloned().unwrap_or_default();
+            let mut updated=Vec::new();
+            for (item,path) in next.iter().zip(&paths) {
+                let mut entry=entries.iter().find(|v|v["path"].as_str().is_some_and(|s|
+                    key(Path::new(s)).ok().as_ref()==Some(path))).cloned().unwrap_or_else(||serde_json::json!({}));
+                entry["path"]=Value::String(path.clone());
+                entry["alias"]=Value::String(item.alias.trim().to_owned());
+                entry["group"]=Value::String(item.group.trim().to_owned());
+                updated.push(entry);
+            }
+            raw["libraries"]=serde_json::json!(paths);
+            raw["dup_check_folders"]=serde_json::json!(paths);
+            raw["library_entries"]=Value::Array(updated);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn states(&self,db:&Connection,roots:&[Registration])->Result<Vec<Status>> {
+        if !paths::has(db,"library_scan_state","last_checked_at")? {return Ok(vec![]);}
+        let mut q=db.prepare("SELECT status,last_scanned_at,last_checked_at,coalesce(root_mtime,0),
+            coalesce(file_count,0),coalesce(indexed_count,0) FROM library_scan_state
+            WHERE library_path IN (?1,?2) ORDER BY library_path=?1 DESC,last_checked_at DESC LIMIT 1")?;
+        let mut out=Vec::new();
+        for reg in roots {
+            let path=key(&reg.path)?;
+            let mtime=reg.path.symlink_metadata().ok().filter(fs::Metadata::is_dir).and_then(|v|millis(&v).ok());
+            let mut status=Status{label:"미스캔",retry:true,..Default::default()};
+            let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
+            if let Some(row)=rows.next()? {
+                let field=|i|row.get_ref(i).ok().and_then(|v|v.as_str().ok()).unwrap_or_default();
+                status.checked=chrono::DateTime::parse_from_rfc3339(field(1)).ok().map(|d|d.timestamp());
+                status.total=row.get(4)?;
+                status.indexed=row.get(5)?;
+                let previous:f64=row.get(3)?;
+                status.running=busy(field(0),field(2));
+                status.label=match field(0) {
+                    "scanning" if status.running=>"진행 중",
+                    "error"=>"오류",
+                    "cancelled"|"scanning"=>"중단됨",
+                    _ if status.checked.is_none()=>"미스캔",
+                    _ if mtime.is_some_and(|v|v>previous+2.)=>"변경 감지",
+                    _=>"",
+                };
+                status.retry=!status.label.is_empty() && !status.running;
+            }
+            if mtime.is_none() && !status.running {status.label="연결 끊김";status.retry=true;}
+            out.push(status);
+        }
+        Ok(out)
+    }
+}

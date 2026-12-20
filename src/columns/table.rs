@@ -105,6 +105,7 @@ impl Desk {
         if self.end_lift(e,w,cx) {return;}
         match self.drag.take() {
             Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
+            Some(Drag::Registration(from,_,to,group))=>self.move_registration(from,to,group,w,cx),
             Some(Drag::ColumnOrder(slot, start, target)) => {
                 if let Some(target) = target {
                     self.table.reorder(slot, target);

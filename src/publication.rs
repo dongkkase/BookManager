@@ -11,7 +11,7 @@ use anyhow::{Result, ensure};
 use std::{fs::File, path::Path};
 use zip::ZipArchive;
 
-fn extension(path: &Path) -> String {
+pub(crate) fn extension(path: &Path) -> String {
     path.extension().and_then(|s|s.to_str()).unwrap_or_default().to_ascii_lowercase()
 }
 

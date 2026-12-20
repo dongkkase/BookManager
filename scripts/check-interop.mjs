@@ -1,6 +1,7 @@
 // Run the existing database implementation with its own SQLite ABI. No UI,
 // startup or migration code from the archived application touches a real profile.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -77,6 +78,7 @@ async function verify() {
         const env = { ...process.env, BM_NATIVE_PROFILE: join(temp, 'rust'), BM_LEGACY_DATA: source,
             BM_LEGACY_ANNOTATIONS: '', HOME: temp, CFFIXED_USER_HOME: temp };
         for (const key of ['BM_READER_PICTURES', 'BM_GPUI_PICTURES', 'ELECTRON_RUN_AS_NODE']) delete env[key];
+        if (process.env.BM_INTEROP_PICTURES) env.BM_GPUI_PICTURES = process.env.BM_INTEROP_PICTURES;
         child = spawn(executable, ['--linked-fixture', '--reader-check', fixture], {
             cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
         });
@@ -170,6 +172,31 @@ async function verify() {
         const id = overview.collections[0].id;
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
         console.log('서재 · 서지 정보와 평점, 컬렉션, 읽고 싶은 책을 두 프로세스에서 확인했습니다.');
+        for (const op of ['registry', 'key-escape', 'root', 'scan-dialog', 'key-escape']) await step('organize-' + op);
+        assert.equal(await library.getLibraryScanState(folder), null);
+        await step('organize-scan-smart');
+        const scan = await library.getLibraryScanState(folder);
+        assert.equal(scan.status, 'ready');
+        assert.equal(scan.file_count, 2);
+        assert.equal(scan.added_count, 2);
+        const hash = createHash('sha1');
+        for (const path of [pdf, epub].sort()) {
+            const current = statSync(path);
+            hash.update(path).update('\u001f').update(String(current.size)).update('\u001f').update(String(current.mtimeMs)).update('\u001e');
+        }
+        assert.equal(scan.fingerprint, 'sha1:2:' + hash.digest('hex'));
+        assert.equal((await library.getTargetIndex(folder)).length, 2);
+        await step('organize-scan-smart');
+        assert.equal((await library.getLibraryScanState(folder)).added_count, 0);
+        await step('organize-scan-force');
+        await step('organize-scan-metadata');
+        assert.equal((await library.getLibraryScanState(folder)).scan_reason, 'metadata');
+        await step('organize-scan-selected');
+        assert.ok(existsSync((await library.getFileInfo(epub)).thumb_path));
+        assert.equal(JSON.parse(readFileSync(join(source, 'config.json'))).index_last_mtimes[folder], scan.fingerprint);
+        assert.equal((await library.listReadingStatesByPaths([pdf]))[0].revision, saved.revision);
+        assert.deepEqual(db.prepare('SELECT title,writer,rating FROM files WHERE path=?').get(pdf), row);
+        console.log('갱신 · 스마트·강제·메타데이터와 선택 도서 갱신, 색인 서명과 읽기 기록 보존을 확인했습니다.');
         await step('organize-work-books');
         assert.deepEqual((await step('organize-files-move')).moves, [2, 0, 0]);
         await step('organize-files-move-apply');

@@ -71,8 +71,7 @@ impl Shared {
         ensure!(start.size < 64 * 1024 * 1024, "기존 설정 파일을 확인하세요.");
         let original = fs::read(&file)?;
         let raw: Value = serde_json::from_slice(&original)?;
-        ensure!(raw["libraries"].as_array().is_some_and(|v| !v.is_empty()
-            && v.iter().all(|p| p.as_str().is_some_and(|s| Path::new(s).is_absolute())))
+        ensure!(raw["libraries"].as_array().is_some_and(|v| v.iter().all(|p| p.as_str().is_some_and(|s| Path::new(s).is_absolute())))
             && raw["library_data_prune_pending"] != true, "기존 앱의 서재 설정을 먼저 확인하세요.");
         Ok(Settings{_lock:guard,value:raw,file,start,original})
     }

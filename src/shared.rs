@@ -12,6 +12,7 @@ mod lists;
 mod config;
 mod paths;
 mod tree;
+pub(crate) mod scan;
 mod watch;
 pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};
@@ -173,7 +174,9 @@ impl Shared {
         let tx = db.transaction()?;
         tx.prepare("SELECT item_id, revision, device_id, updated_at, retain_outside_library FROM reading_states LIMIT 0")?;
         tx.prepare("SELECT name_key FROM reading_lists LIMIT 0")?;
-        let mut lib = Snapshot::decode(self.0.backup.clone(), &serde_json::to_vec(&prefs)?, &tx)?;
+        let mut lib = Snapshot::decode_live(self.0.backup.clone(), &serde_json::to_vec(&prefs)?, &tx, Some(self))?;
+        lib.registrations=scan::registry::parse(&prefs)?;
+        lib.scan_states=self.states(&tx,&lib.registrations)?;
         tx.commit()?;
         ensure!(identity(&config)? == before, "기존 서재의 설정이 변경됐습니다.");
         lib.shared = Some(self.clone());

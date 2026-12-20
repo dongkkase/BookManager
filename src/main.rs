@@ -1,6 +1,7 @@
 mod art;
 mod work;
 mod files;
+mod registry;
 mod authors;
 mod net;
 mod audio;
@@ -57,6 +58,9 @@ use style::{outline, percentage};
 enum Menu {
     None,
     Libraries,
+    Registry,
+    Root(usize),
+    Scan(usize,bool),
     Palette,
     Help,
     Commands,
@@ -123,6 +127,7 @@ enum Drag {
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
     Shortcut(usize, f32, usize),
+    Registration(usize,f32,usize,bool),
     Letters,
 }
 #[derive(Clone, Copy, Default)]
@@ -139,6 +144,7 @@ struct Desk {
     workspace: settings::Workspace,
     work: work::Work,
     files: files::Dialog,
+    registry:registry::Registry,
     audio: Option<audio::Audio>,
     automated: bool,
     frozen_snapshot: bool,
@@ -274,6 +280,7 @@ impl Desk {
             workspace,
             work: work::Work::new(cx),
             files: files::Dialog::new(cx),
+            registry:registry::Registry::new(cx),
             audio: None,
             automated,
             frozen_snapshot: false,
@@ -463,6 +470,7 @@ impl Desk {
             self.tree_scroll.0.borrow().base_handle.scroll_to_bottom();
         }
         self.restore_visit(!push, w, cx);
+        self.check_location(cx);
         cx.notify();
     }
     fn history(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -759,6 +767,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.menu==Menu::Registry {self.registration_key(key,mods.alt,mods.shift,cmd,w,cx);return;}
         if self.menu==Menu::Rename {self.rename_key(key,mods.shift,w,cx);return;}
         if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
         if self.menu==Menu::None && !self.work.folder() {

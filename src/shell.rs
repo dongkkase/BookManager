@@ -88,7 +88,7 @@ impl Desk {
             }
         } else {
             if i == 1 {
-                bar = bar.child(button(square("Plus", c).w(px(26.)), "library-add", c, cx, Desk::pick));
+                bar = bar.child(button(square("Plus", c).w(px(26.)), "library-add", c, cx, Desk::library_setup));
             }
             bar = bar.child(button(
                 square("EllipsisVertical", c).w(px(26.)),
@@ -209,7 +209,15 @@ impl Desk {
             if !self.lib.local {
                 desc = desc.child(label(["2시간 전", "12.16", "12.15", "12.14"][idx], 10., 530., c.muted).ml(px(6.)));
             }
+            let state=self.lib.scan_states.get(idx);
+            if let Some(st)=state {
+                desc=desc.child(line(st.text(),10.,530.,if st.retry {c.accent} else {c.muted}).ml(px(5.)));
+            }
             let node = row()
+                .on_mouse_down(MouseButton::Right,cx.listener(move|s,_,w,cx|{
+                    s.root_actions(id,w,cx);
+                    cx.stop_propagation();
+                }))
                 .h(px(39.))
                 .flex_none()
                 .rounded(px(6.))
@@ -233,15 +241,14 @@ impl Desk {
                     cx,
                     move |s, w, cx| s.go(Route::Folder(id), w, cx),
                 ))
+                .when(state.is_some_and(|v|v.retry),|n|n.child(button(square("RefreshCw",c).w(px(21.)),("scan-root",id),c,cx,
+                    move|s,w,cx|s.select_scan(id,false,w,cx))))
                 .child(button(
                     square("EllipsisVertical", c).w(px(25.)),
                     ("root-menu", id),
                     c,
                     cx,
-                    move |s, w, cx| {
-                        s.go(Route::Folder(id), w, cx);
-                        s.pop(Menu::Folders, w, cx);
-                    },
+                    move |s, w, cx|s.root_actions(id,w,cx),
                 ));
             list = list.child(node);
         }
@@ -582,6 +589,7 @@ impl Desk {
                 self.table.clamp(self.grid.width);
             }
             Drag::Shortcut(slot, start, _) => self.drag_link(slot,start,y),
+            Drag::Registration(slot,start,_,group)=>self.drag_registration(slot,start,y,group),
             Drag::Letters => self.letter_pointer(y, w, cx),
             Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).clamp(195., 520.)),
             Drag::Detail => {

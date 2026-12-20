@@ -250,7 +250,7 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
         let id = lib.add_folder(title, source.clone(), display(group), None);
         index.insert(path, id);
     }
-    ensure!(!lib.roots.is_empty(), "등록된 라이브러리가 없습니다.");
+    ensure!(prefs.libraries.is_empty() || !lib.roots.is_empty(), "등록된 라이브러리 경로를 확인하세요.");
     let mut query = db.prepare("SELECT folder_path FROM library_folders")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
@@ -281,10 +281,15 @@ impl Snapshot {
     }
 
     pub(crate) fn decode(root: PathBuf, prefs: &[u8], db: &Connection) -> Result<Library> {
+        Self::decode_live(root, prefs, db, None)
+    }
+
+    pub(crate) fn decode_live(root: PathBuf, prefs: &[u8], db: &Connection, live: Option<&crate::shared::Shared>) -> Result<Library> {
         let lease = crate::import::hold(&root)?;
         let prefs: Preferences = serde_json::from_slice(prefs)?;
         let mut lib = Library { local: true, ..Library::default() };
         let mut dirs = init_folders(db, &prefs, &mut lib)?;
+        let hidden = if let Some(shared) = live {shared.missing(db,&prefs.libraries)?} else {Default::default()};
         let settings = Display {
             dark: prefs.app_color_mode == "dark",
             accent: ["blue", "indigo", "mint", "rose", "orange", "forest", "plum", "slate"]
@@ -322,6 +327,7 @@ impl Snapshot {
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
+            if !hidden.is_empty() && hidden.contains(text(0)) {continue;}
             let path = Path::new(text(0));
             let Some(dir) = path.parent().and_then(|p| folder(&mut lib, &mut dirs, p)) else { continue };
             let Some(filename) = path.file_name() else { continue };

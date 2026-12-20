@@ -3,6 +3,8 @@ use crate::catalog::Details;
 use serde_json::json;
 use chrono::{Local, TimeZone};
 
+mod scanning;
+
 struct Fixture {
     _folder: tempfile::TempDir,
     link: Shared,

@@ -108,17 +108,17 @@
 
 ## <a id="scan"></a>SCAN · 갱신과 색인
 
-[library](../../src/library.rs) · [import](../../src/import.rs)
+[registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [registry/browse](../../src/registry/browse.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/disk](../../src/shared/scan/disk.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="scan-01"></a>[SCAN-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L82) | P1 | 첫 서재 등록의 실제 진입점 | [048](README.screens.md#s048) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 부분 | 로컬 폴더와 기존 서재 분리 |
-| <a id="scan-02"></a>[SCAN-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L83) | P1 | 라이브러리별 상태와 재시도 | [001](README.screens.md#s001) [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 부분 | 오프라인 폴더 재연결 |
-| <a id="scan-03"></a>[SCAN-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L84) | P1 | 라이브러리 전용 메뉴 복원 | [001](README.screens.md#s001) [024](README.screens.md#s024) [131](README.screens.md#s131) | 부분 | 부분 | 폴더 해제·재연결, 색인 상태 없음 |
-| <a id="scan-04"></a>[SCAN-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L85) | P0 | 스마트 갱신·전체 재스캔·취소 | [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 부분 | F5로 원본 재조회와 복구본 갱신 명령 지원. 증분 스캔·취소 미지원 |
-| <a id="scan-05"></a>[SCAN-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L86) | P0 | 선행 작업 정리와 완료 후 복귀 | [009](README.screens.md#s009) [049](README.screens.md#s049) [066](README.screens.md#s066) [079](README.screens.md#s079) | 부분 | 부분 | 마지막 위치 복귀, 실패 정리 일부 |
-| <a id="scan-06"></a>[SCAN-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L87) | P0 | 평소 폴더 조회와 잠금 작업 구분 | [003](README.screens.md#s003) [008](README.screens.md#s008) [009](README.screens.md#s009) [049](README.screens.md#s049) | 부분 | 부분 | 폴더 조회와 전체 다시 읽기 구분 |
-| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 부분 | 메모리 탐색, 새 파일은 수동 반영 |
+| <a id="scan-01"></a>[SCAN-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L82) | P1 | 첫 서재 등록의 실제 진입점 | [048](README.screens.md#s048) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 지원 | 공유 DB의 설정 초안으로 추가·적용, 빈 등록 상태와 원본 위치 안내. 로컬 폴더 선택 분리 |
+| <a id="scan-02"></a>[SCAN-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L83) | P1 | 라이브러리별 상태와 재시도 | [001](README.screens.md#s001) [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 지원 | 미스캔·오류·중단·진행·변경 감지, 연결 상태와 폴더별 최근 시각 및 두 개수 표시, 재시도 |
+| <a id="scan-03"></a>[SCAN-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L84) | P1 | 라이브러리 전용 메뉴 복원 | [001](README.screens.md#s001) [024](README.screens.md#s024) [131](README.screens.md#s131) | 부분 | 부분 | 우클릭과 더보기에서 독립된 루트 선택, 등록 해제와 파일 삭제 분리. 이름·태그 도구는 후속 |
+| <a id="scan-04"></a>[SCAN-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L85) | P0 | 스마트 갱신·전체 재스캔·취소 | [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 지원 | 목록과 메타데이터 각각 스마트·강제·취소, 우선 폴더와 기존 색인 범위, 내용 검색 별도 |
+| <a id="scan-05"></a>[SCAN-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L86) | P0 | 선행 작업 정리와 완료 후 복귀 | [009](README.screens.md#s009) [049](README.screens.md#s049) [066](README.screens.md#s066) [079](README.screens.md#s079) | 부분 | 부분 | 종료 후 목록·위치·선택·검색·하위 포함 복구, 누락 검사 취소 연동은 후속 |
+| <a id="scan-06"></a>[SCAN-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L87) | P0 | 평소 폴더 조회와 잠금 작업 구분 | [003](README.screens.md#s003) [008](README.screens.md#s008) [009](README.screens.md#s009) [049](README.screens.md#s049) | 부분 | 지원 | 평소에는 목록을 먼저 표시하고 표지·폴더 크기·파일 변화를 뒤에서 확인. 쓰기 작업은 명시적으로 실행 |
+| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 부분 | 최근 폴더 대조 결과 8개와 표지 캐시, 지연 응답 격리. 파일 추가·제외 반영은 갱신에서 실행 |
 
 ## <a id="list"></a>LIST · 목록과 레이아웃
 
@@ -196,14 +196,14 @@
 
 ## <a id="file"></a>FILE · 파일 작업
 
-[popup](../../src/popup.rs) · [reading](../../src/reading.rs) · [files](../../src/files.rs) · [files/engine](../../src/files/engine.rs) · [files/rule](../../src/files/rule.rs) · [files/preview](../../src/files/preview.rs) · [files/dialog](../../src/files/dialog.rs) · [shared/paths](../../src/shared/paths.rs) · [files/removal](../../src/files/removal.rs) · [files/delete_dialog](../../src/files/delete_dialog.rs) · [shared/paths/removal](../../src/shared/paths/removal.rs) · [files/movement](../../src/files/movement.rs) · [files/move_dialog](../../src/files/move_dialog.rs) · [files/copy](../../src/files/copy.rs) · [shared/tree](../../src/shared/tree.rs)
+[popup](../../src/popup.rs) · [reading](../../src/reading.rs) · [files](../../src/files.rs) · [files/engine](../../src/files/engine.rs) · [files/rule](../../src/files/rule.rs) · [files/preview](../../src/files/preview.rs) · [files/dialog](../../src/files/dialog.rs) · [shared/paths](../../src/shared/paths.rs) · [files/removal](../../src/files/removal.rs) · [files/delete_dialog](../../src/files/delete_dialog.rs) · [shared/paths/removal](../../src/shared/paths/removal.rs) · [files/movement](../../src/files/movement.rs) · [files/move_dialog](../../src/files/move_dialog.rs) · [files/copy](../../src/files/copy.rs) · [shared/tree](../../src/shared/tree.rs) · [registry](../../src/registry.rs) · [shared/scan](../../src/shared/scan.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="file-01"></a>[FILE-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L140) | P0 | 같은 명령의 다른 진입점 | [004](README.screens.md#s004) [023](README.screens.md#s023) [024](README.screens.md#s024) | 부분 | 부분 | 읽기·위치·이름 변경·작업 전송·정보 편집의 복수 진입점 |
 | <a id="file-02"></a>[FILE-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L141) | P1 | 읽기·위치 열기와 외부 뷰어 | [023](README.screens.md#s023) [024](README.screens.md#s024) [029](README.screens.md#s029) [133](README.screens.md#s133) | 부분 | 부분 | 내장 열람·위치 열기, 외부 연결 없음 |
 | <a id="file-03"></a>[FILE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L142) | P0 | 파일 도구로 보내는 대상 | [023](README.screens.md#s023) [024](README.screens.md#s024) [025](README.screens.md#s025) [090](README.screens.md#s090) | 없음 | 없음 | — |
-| <a id="file-04"></a>[FILE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L143) | P1 | 선택 파일 강제 업데이트 | [004](README.screens.md#s004) [023](README.screens.md#s023) | 없음 | 없음 | — |
+| <a id="file-04"></a>[FILE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L143) | P1 | 선택 파일 강제 업데이트 | [004](README.screens.md#s004) [023](README.screens.md#s023) | 없음 | 지원 | 선택 도서의 표지·정보 강제 갱신, 등록 외 경로 제외와 직접 편집 우선 |
 | <a id="file-05"></a>[FILE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L144) | P1 | 책 제목 기반 시리즈 분류 | [023](README.screens.md#s023) [026](README.screens.md#s026) [055](README.screens.md#s055) | 없음 | 지원 | 제목·권차·부가 표기 분리, 이미 분류된 폴더와 제목 없는 파일 제외 |
 | <a id="file-06"></a>[FILE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L145) | P0 | 라이브러리로 파일·폴더 이동 | [026](README.screens.md#s026) [055](README.screens.md#s055) | 없음 | 지원 | 파일·폴더별 대상 경로와 이전 라이브러리, 폴더 겹침 처리와 전체 경로 미리보기 |
 | <a id="file-07"></a>[FILE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L146) | P0 | 이동 충돌과 일괄 처리 | [026](README.screens.md#s026) [055](README.screens.md#s055) | 없음 | 지원 | 기존·예정 경로 충돌, 표지와 크기 비교, 이름 변경·건너뜀·대상 교체와 남은 항목 일괄 적용 |
@@ -516,7 +516,7 @@
 
 ## <a id="pref"></a>PREF · 환경설정
 
-[settings](../../src/settings.rs) · [popup](../../src/popup.rs)
+[settings](../../src/settings.rs) · [popup](../../src/popup.rs) · [registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -530,10 +530,10 @@
 | <a id="pref-08"></a>[PREF-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L397) | P0 | 이미지 품질과 재압축 범위 | [130](README.screens.md#s130) [068](README.screens.md#s068) | 없음 | 없음 | — |
 | <a id="pref-09"></a>[PREF-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L398) | P1 | 동시 처리 수와 하드웨어 가속 | [130](README.screens.md#s130) | 없음 | 없음 | — |
 | <a id="pref-10"></a>[PREF-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L399) | P1 | 간단·상세 작업 기록 | [130](README.screens.md#s130) [067](README.screens.md#s067) [078](README.screens.md#s078) [089](README.screens.md#s089) | 없음 | 없음 | — |
-| <a id="pref-11"></a>[PREF-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L400) | P0 | 폴더 등록·중복 거부·해제 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 부분 | 부분 | 로컬 폴더 등록·해제 |
-| <a id="pref-12"></a>[PREF-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L401) | P1 | 선택한 폴더의 이름과 그룹 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 부분 | 부분 | 기존 별칭·그룹 표시만 |
-| <a id="pref-13"></a>[PREF-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L402) | P1 | 그룹과 폴더 순서 편집 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 없음 | 없음 | — |
-| <a id="pref-14"></a>[PREF-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L403) | P0 | 인덱스 갱신과 중복 결과 캐시 | [131](README.screens.md#s131) [049](README.screens.md#s049) | 부분 | 부분 | 재검사, 영구 캐시 없음 |
+| <a id="pref-11"></a>[PREF-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L400) | P0 | 폴더 등록·중복 거부·해제 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 부분 | 지원 | 폴더별 중복 검사와 등록·해제 초안, 기존 설정의 서재와 검사 대상 동시 반영 |
+| <a id="pref-12"></a>[PREF-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L401) | P1 | 선택한 폴더의 이름과 그룹 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 부분 | 지원 | 선택한 폴더 표시 이름·그룹, 미리보기와 취소, 적용 시 다른 창의 변경 검사 |
+| <a id="pref-13"></a>[PREF-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L402) | P1 | 그룹과 폴더 순서 편집 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 없음 | 지원 | 폴더와 그룹별 손잡이, 그룹 간 이동, Alt+방향키와 Shift 조합 |
+| <a id="pref-14"></a>[PREF-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L403) | P0 | 인덱스 갱신과 중복 결과 캐시 | [131](README.screens.md#s131) [049](README.screens.md#s049) | 부분 | 부분 | 라이브러리별 색인 갱신. 중복 결과 캐시 관리는 후속 |
 | <a id="pref-15"></a>[PREF-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L404) | P1 | 형식별 외부 뷰어 | [133](README.screens.md#s133) | 없음 | 없음 | — |
 | <a id="pref-16"></a>[PREF-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L405) | P0 | 연결 후보와 현재 기본 앱 | [133](README.screens.md#s133) | 없음 | 없음 | — |
 | <a id="pref-17"></a>[PREF-17](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L406) | P0 | 파일 연결 즉시 적용과 시스템 안내 | [133](README.screens.md#s133) | 없음 | 없음 | — |

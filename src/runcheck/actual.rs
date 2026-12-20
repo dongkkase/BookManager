@@ -234,6 +234,14 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         op if op.starts_with("organize-work-")=>s.exercise_work(op,pdf,epub,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-author-")=>s.probe_author(op,w,cx),
+        "organize-registry"=>s.library_setup(w,cx),
+        "organize-root"=>s.root_actions(s.lib.roots[0],w,cx),
+        "organize-scan-dialog"=>s.select_scan(s.lib.roots[0],false,w,cx),
+        "organize-scan-smart"|"organize-scan-force"|"organize-scan-metadata"=>{
+            assert!(super::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+            s.scan_root(s.lib.roots[0],op.ends_with("metadata"),op.ends_with("force"),w,cx);
+        }
+        "organize-scan-selected"=>s.refresh_selected(epub,w,cx),
         "organize-info-pdf" => s.pop(Menu::Book(pdf),w,cx),
         "organize-info-epub" => s.pop(Menu::Book(epub),w,cx),
         "organize-info-folder" => {

@@ -232,6 +232,8 @@ pub struct Library {
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
     pub sync: crate::import::Sync,
+    pub registrations: Vec<crate::shared::scan::Registration>,
+    pub scan_states: Vec<crate::shared::scan::Status>,
     pub shared: Option<crate::shared::Shared>,
     pub source_version: Option<crate::shared::Revision>,
     pub annotations_deferred: bool,

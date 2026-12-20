@@ -261,9 +261,9 @@ impl Desk {
                     .child(row().gap(px(8.)).child(icon("LibraryBig", 18., c.accent))
                         .child(label("내 서재", 14., 660., c.accent)))
                     .child(line("어떤 책부터 읽을까요?", 27., 780., c.ink))
-                    .child(label("책이나 폴더를 끌어 놓거나 아래에서 선택하세요.", 14., 520., c.muted))
+                    .child(label(if self.lib.shared.is_some() {"라이브러리 설정에 폴더를 추가하세요. 원본 파일은 현재 위치에 유지됩니다."} else {"책이나 폴더를 끌어 놓거나 아래에서 선택하세요."}, 14., 520., c.muted))
                     .child(row().gap(px(12.))
-                        .child(button(chip("FolderPlus", "폴더 추가", c), "first-folder", c, cx, Self::pick))
+                        .child(button(chip("FolderPlus", "폴더 추가", c), "first-folder", c, cx, Self::library_setup))
                         .child(button(chip("BookOpen", "책 열기", c), "first-book", c, cx, Self::pick_book)))
                     .child(hairline(c.line).my(px(6.)))
                     .when(profile::source().is_some_and(|p| p.join("library.db").is_file()), |el| {

@@ -8,6 +8,8 @@ enum Action {
     File,
     Directory,
     Rename,
+    Libraries,
+    Refresh(usize),
     Undo,
     Cleanup,
     Move(bool),
@@ -38,6 +40,10 @@ impl Desk {
             }
         };
         if self.lib.shared.is_some() && self.work.folder() {
+            add("라이브러리","LibraryBig","라이브러리 설정",Action::Libraries);
+            if let Some(id)=self.browser.selection.active.and_then(|i|self.browser.entries.get(i)?.book(&self.lib)) {
+                add("서재 파일","RefreshCw","선택한 파일 강제 업데이트",Action::Refresh(id));
+            }
             add("서재 파일","Pencil","이름 바꾸기    ⇧ R",Action::Rename);
             add("서재 파일","Trash2","삭제 기록 정리",Action::Cleanup);
             if self.browser.selection.active.is_some() {
@@ -98,6 +104,8 @@ impl Desk {
             Action::Go(to)=>self.go(to,w,cx),
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>cx.open_url(url),
+            Action::Libraries=>self.library_setup(w,cx),
+            Action::Refresh(id)=>self.refresh_selected(id,w,cx),
             Action::Rename=>self.rename_selection(w,cx),
             Action::Move(series)=>{
                 if let Some(&entry)=self.browser.selection.active.and_then(|i|self.browser.entries.get(i)) {

@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-fn item(
+pub(crate) fn item(
     id: usize,
     name: &'static str,
     text: impl Into<String>,
@@ -67,6 +67,9 @@ impl Desk {
         let c = self.c;
         let menu = self.menu;
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
+            Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
+            Menu::Root(_)=>("라이브러리",289.,false,480.),
+            Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => ("테마 색상", 248., false, 374.),
             Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
@@ -195,6 +198,9 @@ impl Desk {
         let mut body = col().flex_none().w_full().gap(px(2.));
         let sep = || hairline(c.line).my(px(5.));
         match menu {
+            Menu::Registry=>return self.registry_screen(cx),
+            Menu::Root(id)=>return self.root_options(id,cx),
+            Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
             Menu::Commands=>return self.command_screen(cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
@@ -309,6 +315,9 @@ impl Desk {
                     }));
             }
             Menu::Libraries => {
+                if lib.shared.is_some() {
+                    body=body.child(item(120_000,"Settings","라이브러리 설정",false,c,cx,Self::library_setup));
+                }
                 if let Some(snap) = &lib.snapshot {
                     for (ix, format) in ["PDF", "EPUB"].into_iter().enumerate() {
                         body = body.child(item(
@@ -420,6 +429,10 @@ impl Desk {
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
                     if lib.shared.is_some() {
+                        if lib.roots.contains(&id) {
+                            body=body.child(item(101_007,"LibraryBig","라이브러리 관리 및 갱신",false,c,cx,
+                                move|s,w,cx|s.root_actions(id,w,cx)));
+                        }
                         if !lib.roots.contains(&id) {
                             body=body.child(item(101_004,"FolderInput","라이브러리로 이동",false,c,cx,
                                 move|s,w,cx|s.move_target(Entry::Folder(id),false,w,cx)));
@@ -958,7 +971,9 @@ impl Desk {
                     return body.child(hint("현재 등록된 서재에서 찾을 수 없는 항목입니다.",c));
                 }
                 if self.lib.shared.is_some() {
-                    body=body.child(item(101_001,"Pencil","이름 바꾸기    ⇧ R",false,c,cx,
+                    body=body.child(item(101_006,"RefreshCw","선택한 파일 강제 업데이트",false,c,cx,
+                        move|s,w,cx|s.refresh_selected(id,w,cx)))
+                        .child(item(101_001,"Pencil","이름 바꾸기    ⇧ R",false,c,cx,
                         move|s,w,cx|s.rename_target(Entry::Book(id),true,w,cx)))
                         .child(item(101_002,"RotateCcw","최근 변경 취소    ⌘ Z",false,c,cx,Self::undo_files))
                         .child(item(101_004,"FolderInput","라이브러리로 이동",false,c,cx,

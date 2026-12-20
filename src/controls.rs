@@ -513,6 +513,10 @@ impl Desk {
                 }
             }))
             .child(grow());
+        if let Some((id,text))=self.changed_folder() {
+            bar=bar.child(button(chip("RefreshCw",text,c),"disk-delta",c,cx,
+                move|s,w,cx|s.select_scan(id,false,w,cx)));
+        }
         if width > 735. {
             let start = self.left() + width - 340.;
             let limit = if b.view == View::Table { 100. } else { 150. };
