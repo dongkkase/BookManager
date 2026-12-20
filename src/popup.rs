@@ -629,11 +629,7 @@ impl Desk {
                 let b = &self.lib.books[id];
                 let folder = b.folder;
                 if menu == Menu::Book(id) {
-                    let summary = self
-                        .lib
-                        .summaries
-                        .get(&id)
-                        .cloned()
+                    let summary = self.lib.summary(id)
                         .unwrap_or_else(|| format!("{} · {}", self.lib.folders[folder].name, b.date()));
                     let mut details = col()
                         .flex_1()

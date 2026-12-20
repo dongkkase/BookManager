@@ -9,6 +9,7 @@ use serde::Deserialize;
 use unicode_normalization::{UnicodeNormalization, is_nfc, is_nfd};
 
 use crate::library::{Book, Collection, Library, Folder};
+use crate::metadata::Metadata;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -61,18 +62,22 @@ pub struct Snapshot {
     pub root: PathBuf,
     thumbnails: PathBuf,
     covers: Vec<Box<str>>,
+    pub metadata: Metadata,
+    pub counts: [usize; 2],
+    pub folder_wishes: Vec<usize>,
+    pub collection_folders: HashMap<usize, Vec<usize>>,
+}
+
+#[derive(Default)]
+pub struct Activity {
     pub days: BTreeMap<String, f64>,
     pub local_days: BTreeMap<String, f64>,
     pub completions: BTreeMap<String, usize>,
     pub goals: HashMap<String, [usize; 2]>,
     pub positions: HashMap<usize, String>,
-    pub series: HashMap<usize, Arc<str>>,
     pub daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_completed: HashMap<String, usize>,
-    pub counts: [usize; 2],
-    pub folder_wishes: Vec<usize>,
-    pub collection_folders: HashMap<usize, Vec<usize>>,
 }
 
 pub fn profile() -> PathBuf {
@@ -115,7 +120,7 @@ pub fn open_immutable(path: &Path) -> Result<Connection> {
 }
 
 // Keep the stored file spelling. Only deduplicate equivalent folder paths in the index.
-fn key(path: &Path) -> PathBuf {
+pub(crate) fn key(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     if is_nfd(&s) { path.to_owned() } else { PathBuf::from(s.nfd().collect::<String>()) }
 }
@@ -143,17 +148,19 @@ fn folder(lib: &mut Library, index: &mut Folders, dir: &Path) -> Option<usize> {
     if let Some(&id) = index.get(&path) {
         return Some(id);
     }
-    let mut cursor = path.as_path();
+    let mut cursor = dir;
     let mut missing = Vec::new();
-    while !index.contains_key(cursor) {
-        missing.push(cursor);
+    let mut normalized = path;
+    while !index.contains_key(&normalized) {
+        missing.push((cursor, normalized));
         cursor = cursor.parent()?;
+        normalized = key(cursor);
     }
-    let mut parent = index[cursor];
-    for path in missing.into_iter().rev() {
+    let mut parent = index[&normalized];
+    for (path, normalized) in missing.into_iter().rev() {
         let name = display(path.file_name()?.to_str()?);
         let id = lib.add_folder(name, path.to_path_buf(), String::new(), Some(parent));
-        index.insert(path.to_path_buf(), id);
+        index.insert(normalized, id);
         parent = id;
     }
     Some(parent)
@@ -161,8 +168,8 @@ fn folder(lib: &mut Library, index: &mut Folders, dir: &Path) -> Option<usize> {
 
 fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Result<Folders> {
     let mut index = Folders::new();
-    for path in &prefs.libraries {
-        let path = key(path);
+    for source in &prefs.libraries {
+        let path = key(source);
         if !path.is_absolute() || index.contains_key(&path) {
             continue;
         }
@@ -174,7 +181,7 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
         } else {
             display(alias)
         };
-        let id = lib.add_folder(title, path.clone(), display(group), None);
+        let id = lib.add_folder(title, source.clone(), display(group), None);
         index.insert(path, id);
     }
     ensure!(!lib.roots.is_empty(), "등록된 라이브러리가 없습니다.");
@@ -183,13 +190,13 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
     while let Some(row) = rows.next()? {
         folder(lib, &mut index, Path::new(row.get_ref(0)?.as_str()?));
     }
-    for path in prefs.folder_favorites.iter().chain(&prefs.favorites) {
-        let path = key(path);
+    for source in prefs.folder_favorites.iter().chain(&prefs.favorites) {
+        let path = key(source);
         if path.is_absolute() {
             let id = *index.entry(path.clone()).or_insert_with(|| {
                 let id = lib.folders.len();
                 let name = display(path.file_name().unwrap_or_default().to_string_lossy().as_ref());
-                lib.folders.push(Folder { path, name, ..Default::default() });
+                lib.folders.push(Folder { path: source.clone(), name, ..Default::default() });
                 id
             });
             if !lib.favorites.contains(&id) {
@@ -229,12 +236,14 @@ impl Snapshot {
         lib.books.try_reserve_exact(count)?;
         snapshot.covers.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
-        let series = if db.column_exists(None, "files", "series")? { "coalesce(series,'')" } else { "''" };
+        let columns = Metadata::columns(&db)?;
+        let mut labels = HashMap::new();
+        snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
             "SELECT path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
-                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''), {series} FROM files"))?;
+                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''), {columns} FROM files"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
@@ -251,9 +260,7 @@ impl Snapshot {
                 "EPUB" => snapshot.counts[1] += 1,
                 _ => (),
             }
-            if !text(12).trim().is_empty() {
-                snapshot.series.insert(lib.books.len(), pool(&mut strings, text(12).trim()));
-            }
+            snapshot.metadata.push(&mut labels, |i| text(12 + i));
             lib.books.push(Book {
                 title,
                 author: display(text(2)),
@@ -264,36 +271,33 @@ impl Snapshot {
                 size: row.get::<_, i64>(6).unwrap_or(0).max(0) as u64,
                 modified: row.get(7).unwrap_or_default(),
                 pages: row.get(8).unwrap_or_default(),
-                rating: row.get::<_, f64>(9).unwrap_or_default().round().clamp(0., 10.) as u8,
+                rating: (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8,
                 incomplete: row.get::<_, i32>(10).unwrap_or_default() == 0,
                 percent: 0,
                 marks: 0,
                 want: false,
                 cover: None,
-                file: Some(PathBuf::from(filename)),
+                file: Some(if path.parent() == Some(&lib.folders[dir].path) { PathBuf::from(filename) } else { path.to_owned() }),
             });
             let name = Path::new(text(11)).file_name().and_then(|f| f.to_str()).unwrap_or_default();
             snapshot.covers.push(name.into());
         }
+        drop(labels);
+        drop(strings);
         for idx in 0..lib.folders.len() {
             let mut children = std::mem::take(&mut lib.folders[idx].children);
             children.sort_by(|a, b| lib.folders[*a].name.cmp(&lib.folders[*b].name));
             lib.folders[idx].children = children;
         }
         lib.index();
-        snapshot.load_activity(&db, &dirs, &mut lib)?;
+        lib.directory_ids = dirs;
+        snapshot.load_activity(&db, &mut lib)?;
         lib.snapshot = Some(snapshot);
         Ok(lib)
     }
 
-    fn load_activity(&mut self, db: &Connection, dirs: &Folders, lib: &mut Library) -> Result<()> {
-        let item = |lib: &Library, path: &str| -> Option<usize> {
-            let path = Path::new(path);
-            let parent = path.parent()?;
-            let dir = dirs.get(parent).or_else(|| dirs.get(&key(parent)))?;
-            let file = Path::new(path.file_name()?);
-            lib.folders[*dir].direct.iter().find(|&&id| lib.books[id].file.as_deref() == Some(file)).copied()
-        };
+    fn load_activity(&mut self, db: &Connection, lib: &mut Library) -> Result<()> {
+        let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
         let mut query = db.prepare(
             "SELECT file_path, status, page_index, page_count, scroll_percent,
              position_seconds, duration_seconds, locator_json FROM reading_states
@@ -328,7 +332,7 @@ impl Snapshot {
             } else {
                 b.format.to_string()
             };
-            self.positions.insert(id, position);
+            lib.activity.positions.insert(id, position);
             lib.recent.push(id);
             if b.percent == 100 {
                 lib.finished.push(id);
@@ -360,7 +364,7 @@ impl Snapshot {
             while let Some(member) = rows.next()? {
                 let path = member.get_ref(0)?.as_str()?;
                 if member.get::<_, bool>(1)? {
-                    if let Some(&id) = dirs.get(&key(Path::new(path))) {
+                    if let Some(id) = lib.directory(Path::new(path)) {
                         set.folders.push(lib.folders[id].name.clone());
                         folders.push(id);
                     }
@@ -380,18 +384,18 @@ impl Snapshot {
             }
         }
         let mut query = db.prepare("SELECT date,sum(seconds) FROM reading_daily_activity GROUP BY date")?;
-        self.days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        lib.activity.days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut query = db.prepare("SELECT date,path,sum(seconds) FROM reading_daily_activity GROUP BY date,path")?;
         let mut days = query.query([])?;
         while let Some(r) = days.next()? {
             if let Some(id) = item(lib, r.get_ref(1)?.as_str()?) {
-                self.daily.entry(r.get(0)?).or_default().push((id, r.get(2)?));
+                lib.activity.daily.entry(r.get(0)?).or_default().push((id, r.get(2)?));
             }
         }
         let mut query = db.prepare("SELECT date,count(*) FROM reading_completions GROUP BY date")?;
-        self.completions = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        lib.activity.completions = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut query = db.prepare("SELECT month,books,minutes FROM reading_monthly_goals")?;
-        self.goals = query.query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
+        lib.activity.goals = query.query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
             .collect::<rusqlite::Result<_>>()?;
         let seed = Local::now().date_naive().to_string().bytes().fold(0usize, |n, c| n * 11 + c as usize);
         let mut seen = HashSet::new();
@@ -413,7 +417,9 @@ impl Snapshot {
         }
         Ok(())
     }
+}
 
+impl Activity {
     pub fn minutes(&self, date: &str) -> usize {
         let seconds = self.days.get(date).copied().unwrap_or_default()
             + self.local_days.get(date).copied().unwrap_or_default();
@@ -429,12 +435,17 @@ impl Snapshot {
         sorted.sort_by_key(|&(id, time)| (std::cmp::Reverse(time), id));
         sorted
     }
+}
 
+impl Snapshot {
     pub fn reading_state(root: &Path, path: &Path) -> Result<Option<serde_json::Value>> {
         let db = open(root)?;
+        let path = path.to_string_lossy();
         Ok(db.query_row(
             "SELECT page_index,page_count,scroll_percent,locator_json,last_read_at,position_seconds,duration_seconds FROM reading_states
-             WHERE file_path=?1 AND deleted_at='' AND status!='unread'", [path.to_string_lossy().as_ref()],
+             WHERE file_path IN (?1,?2,?3) AND deleted_at='' AND status!='unread'
+             ORDER BY (file_path=?1) DESC, last_read_at DESC LIMIT 1",
+            rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>()],
             |r| {
                 let locator: serde_json::Value = serde_json::from_str(r.get_ref(3)?.as_str().unwrap_or("")).unwrap_or_default();
                 let timestamp = chrono::DateTime::parse_from_rfc3339(r.get_ref(4)?.as_str().unwrap_or("")).ok();
@@ -455,7 +466,7 @@ impl Snapshot {
 impl Library {
     pub fn position(&self, id: usize) -> String {
         let book = &self.books[id];
-        self.snapshot.as_ref().and_then(|s| s.positions.get(&id)).cloned()
+        self.activity.positions.get(&id).cloned()
             .unwrap_or_else(|| format!("{} / {}p", book.page(), book.pages))
     }
 

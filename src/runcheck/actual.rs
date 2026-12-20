@@ -19,11 +19,8 @@ fn notify(data: serde_json::Value) {
 pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
     let selected: Selection = serde_json::from_slice(&std::fs::read(manifest).expect("selection")).unwrap();
     let (pdf, epub, root) = win.update(cx, |s, w, cx| {
-        let file = |path: &PathBuf| {
-            let folder = s.lib.folders.iter().find(|d| Some(d.path.as_path()) == path.parent()).expect("folder");
-            *folder.direct.iter().find(|&&id| s.lib.path(id).as_ref() == Some(path)).expect("book")
-        };
-        let root = selected.root.as_ref().map(|p| s.lib.folders.iter().position(|f| &f.path == p).expect("root"));
+        let file = |path: &PathBuf| s.lib.lookup(path).expect("book");
+        let root = selected.root.as_ref().map(|p| s.lib.directory(p).expect("root"));
         s.browser.view = View::Grid;
         s.browser.sort = Sort::Title;
         s.browser.descending = false;

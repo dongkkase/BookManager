@@ -3,7 +3,6 @@ use super::*;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
-use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -118,25 +117,19 @@ impl Workspace {
     pub fn apply(&self, lib: &mut Library) {
         if !lib.local { return; }
         for (path, &state) in &self.favorites {
-            let id = lib.folders.iter().position(|d| &d.path == path).or_else(|| {
-                let key: String = path.to_string_lossy().nfd().collect();
-                lib.folders.iter().position(|d| d.path.to_string_lossy().nfd().eq(key.chars()))
-            });
-            let Some(id) = id else { continue };
+            let Some(id) = lib.directory(path) else { continue };
             lib.favorites.retain(|&i| i != id);
             if state { lib.favorites.push(id); }
         }
         for (path, &state) in &self.wishes {
-            let Some(id) = reader::storage::lookup(lib, &path.to_string_lossy()) else { continue };
+            let Some(id) = lib.lookup(path) else { continue };
             lib.books[id].want = state;
             lib.wanted.retain(|&i| i != id);
             if state { lib.wanted.push(id); }
         }
         lib.searches.clone_from(&self.searches);
-        if let Some(s) = &mut lib.snapshot {
-            for (month, &[count, hours]) in &self.goals {
-                s.goals.insert(month.clone(), [count.min(999), hours.min(999) * 60]);
-            }
+        for (month, &[count, hours]) in &self.goals {
+            lib.activity.goals.insert(month.clone(), [count.min(999), hours.min(999) * 60]);
         }
     }
 }
@@ -281,7 +274,25 @@ mod tests {
         assert_eq!(fs::read(lib.path(lib.wanted[0]).unwrap()).unwrap(), b"unchanged");
         assert_eq!(lib.searches, ["테스트"]);
         assert_eq!(state.goals["2026-12"], [1, 3]);
+        assert_eq!(lib.activity.goals["2026-12"], [1, 180]);
         assert!(state.use_folders);
+    }
+
+    #[test]
+    fn local_lookup_does_not_replace_the_filesystem_spelling() {
+        use unicode_normalization::UnicodeNormalization;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("정리");
+        fs::create_dir(&root).unwrap();
+        let book = root.join("여행.txt");
+        fs::write(&book, b"sample").unwrap();
+        let lib = Library::local(vec![dir.path().to_owned()]).unwrap();
+        let actual = lib.path(0).unwrap();
+        let nfd: String = actual.to_string_lossy().nfd().collect();
+        let nfc: String = nfd.nfc().collect();
+        assert_eq!(lib.lookup(nfd.as_ref()), Some(0));
+        assert_eq!(lib.lookup(nfc.as_ref()), Some(0));
+        assert_eq!(fs::read(actual).unwrap(), b"sample");
     }
 
     #[test]

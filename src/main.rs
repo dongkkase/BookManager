@@ -1,6 +1,7 @@
 mod art;
 mod audio;
 mod volumes;
+mod metadata;
 mod import;
 mod profile;
 mod settings;
@@ -847,6 +848,7 @@ fn main() -> anyhow::Result<()> {
             "elapsed_ms": started.elapsed().as_millis(),
             "roots": lib.roots.len(), "folders": lib.folders.len(), "files": lib.books.len(),
             "indexed": lib.roots.iter().map(|&id| lib.folders[id].count).sum::<usize>(),
+            "metadata_strings": lib.snapshot.as_ref().map(|s| s.metadata.shared_strings()),
             "pdf": lib.books.iter().filter(|b| &*b.format=="PDF").count(),
             "epub": lib.books.iter().filter(|b| &*b.format=="EPUB").count(),
             "readable_extensions": lib.books.iter().filter(|b| b.file.as_deref().is_some_and(reading::supported)).count(),

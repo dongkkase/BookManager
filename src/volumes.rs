@@ -63,7 +63,7 @@ fn inputs(lib: &Library) -> Vec<Input> {
         if !stem.bytes().any(|b| b.is_ascii_digit()) { return None; }
         Some(Input {
             id, folder: b.folder, stem: stem.to_owned(),
-            series: lib.snapshot.as_ref().and_then(|s| s.series.get(&id)).cloned(),
+            series: lib.snapshot.as_ref().and_then(|s| s.metadata.get(id, crate::metadata::Field::Series)).cloned(),
         })
     }).collect()
 }

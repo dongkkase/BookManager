@@ -94,6 +94,7 @@ pub struct Book {
     pub modified: i64,
     pub pages: u32,
     pub percent: u8,
+    /// Rating in tenths, where 85 is displayed as 8.5 out of 10.
     pub rating: u8,
     pub marks: u8,
     pub want: bool,
@@ -102,6 +103,9 @@ pub struct Book {
     pub file: Option<PathBuf>,
 }
 impl Book {
+    pub fn rating_label(&self) -> String {
+        if self.rating == 0 { "-".into() } else { (f32::from(self.rating) / 10.).to_string() }
+    }
     pub fn date(&self) -> String {
         DateTime::from_timestamp(self.modified, 0)
             .unwrap_or_default()
@@ -168,6 +172,8 @@ pub struct Library {
     pub authors: Vec<(String, usize)>,
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
+    pub activity: crate::snapshot::Activity,
+    pub directory_ids: HashMap<PathBuf, usize>,
     pub unavailable: usize,
     pub gaps: Option<std::collections::BTreeMap<usize, crate::volumes::Gap>>,
     pub detecting_gaps: bool,
@@ -357,7 +363,7 @@ impl Library {
                     pages: sample.pages,
                     percent: sample.percent,
                     marks: sample.marks,
-                    rating: sample.rating,
+                    rating: sample.rating.min(10) * 10,
                     want: sample.want,
                     incomplete: sample.incomplete,
                     cover: Some(sample.cover),
@@ -441,7 +447,7 @@ impl Library {
                 "id":id,"author":b.author,"title":b.title,"format": &*b.format,"genre": &*b.genre,
                 "publisher": &*b.publisher,"folder":self.folders[b.folder].name,"pages":b.pages,
                 "percent":b.percent,"modified":b.date(),"mb":(b.size as f64/1048576.*10.).round()/10.,
-                "rating":b.rating,"marks":b.marks,"incomplete":b.incomplete,"want":b.want,"cover":b.cover.unwrap_or(id%24)
+                "rating":b.rating/10,"marks":b.marks,"incomplete":b.incomplete,"want":b.want,"cover":b.cover.unwrap_or(id%24)
             });
             writeln!(out, "{fields}")?;
         }
@@ -461,6 +467,19 @@ impl Library {
     pub fn path(&self, id: usize) -> Option<PathBuf> {
         let book = self.books.get(id)?;
         Some(self.folders[book.folder].path.join(book.file.as_ref()?))
+    }
+    pub fn directory(&self, path: &Path) -> Option<usize> {
+        self.directory_ids.get(path).or_else(|| self.directory_ids.get(&crate::snapshot::key(path))).copied()
+    }
+    pub fn lookup(&self, path: &Path) -> Option<usize> {
+        let dir = &self.folders[self.directory(path.parent()?)?];
+        let name = path.file_name()?;
+        let file = |id: usize| self.books[id].file.as_deref().and_then(Path::file_name);
+        dir.direct.iter().copied().find(|&id| file(id) == Some(name)).or_else(|| {
+            let key: String = name.to_str()?.nfd().collect();
+            dir.direct.iter().copied().find(|&id| file(id).and_then(|n| n.to_str())
+                .is_some_and(|f| f.nfd().eq(key.chars())))
+        })
     }
     pub fn local(roots: Vec<PathBuf>) -> anyhow::Result<Self> {
         let mut lib = Self { local: true, ..Default::default() };
@@ -539,6 +558,8 @@ impl Library {
             dir += 1;
         }
         lib.index();
+        lib.directory_ids = lib.folders.iter().enumerate()
+            .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();
         lib.added = (0..lib.books.len()).collect();
         lib.added.sort_by_key(|&id| std::cmp::Reverse(lib.books[id].modified));
         lib.updated = lib.added.iter().copied().take(1000).collect();

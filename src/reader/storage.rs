@@ -7,7 +7,6 @@ use crate::library::{Library, Note};
 use crate::snapshot::profile;
 use chrono::Local;
 use rusqlite::{Connection, OptionalExtension, params};
-use unicode_normalization::UnicodeNormalization;
 
 fn connect() -> Result<Connection> {
     let dir = profile();
@@ -147,20 +146,6 @@ impl Drop for Writer {
     fn drop(&mut self) {self.finish();}
 }
 
-pub(crate) fn lookup(lib: &Library, book: &str) -> Option<usize> {
-    let path = Path::new(book);
-    let folder = path.parent()?;
-    let dir = lib.folders.iter().find(|f| f.path == folder).or_else(|| {
-        let normalized: String = folder.to_string_lossy().nfd().collect();
-        lib.folders.iter().find(|f| f.path.to_string_lossy().nfd().eq(normalized.chars()))
-    })?;
-    let name = path.file_name()?.to_str()?;
-    dir.direct.iter().find(|&&id| {
-        lib.books[id].file.as_deref().and_then(Path::file_name).and_then(|n| n.to_str())
-            .is_some_and(|f| f == name || f.nfd().eq(name.nfd()))
-    }).copied()
-}
-
 pub fn apply(lib: &mut Library) -> Result<()> {
     if !lib.local || !profile().join("Reader.sqlite").is_file() {
         return Ok(());
@@ -184,7 +169,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
         b.marks = 0;
     }
     while let Some(row) = rows.next()? {
-        let Some(id) = lookup(lib, row.get_ref(0)?.as_str()?) else { continue };
+        let Some(id) = lib.lookup(Path::new(row.get_ref(0)?.as_str()?)) else { continue };
         let b = &mut lib.books[id];
         let v: Value = serde_json::from_str(row.get_ref(2)?.as_str()?).unwrap_or_default();
         match row.get_ref(1)?.as_str()? {
@@ -194,17 +179,13 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                     let duration = v["durationSeconds"].as_f64().unwrap_or_default();
                     b.percent = if v["completed"] == true { 100 }
                         else { (seconds * 100. / duration.max(1.)).round().clamp(1., 99.) as u8 };
-                    if let Some(s) = &mut lib.snapshot {
-                        s.positions.insert(id, format!("{} / {}", crate::audio::clock(seconds), crate::audio::clock(duration)));
-                    }
+                    lib.activity.positions.insert(id, format!("{} / {}", crate::audio::clock(seconds), crate::audio::clock(duration)));
                 } else if count == 0 {
                     continue;
                 } else {
                     let page = v["pageIndex"].as_u64().unwrap_or_default().min(count - 1);
                     b.pages = count.min(u32::MAX as u64) as u32;
-                    if let Some(s) = &mut lib.snapshot {
-                        s.positions.insert(id, format!("{} / {}p", page + 1, count));
-                    }
+                    lib.activity.positions.insert(id, format!("{} / {}p", page + 1, count));
                     b.percent = if v["completed"] == true || (v["completed"].is_null() && page + 1 == count) { 100 }
                         else { ((page + 1) as f64 * 100. / count as f64).round().clamp(1., 99.) as u8 };
                 }
@@ -244,20 +225,23 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     let mut query = db.prepare("SELECT date,book,seconds FROM activity")?;
     let mut active = query.query([])?;
     while let Some(r) = active.next()? {
-        if let Some(id) = lookup(lib, r.get_ref(1)?.as_str()?) {
+        if let Some(id) = lib.lookup(Path::new(r.get_ref(1)?.as_str()?)) {
             local.entry(r.get(0)?).or_default().push((id, r.get(2)?));
         }
     }
-    if let Some(snapshot) = &mut lib.snapshot {
-        snapshot.local_daily = local;
-        if db.table_exists(None, "completed")? {
-            let mut query = db.prepare("SELECT date,count(*) FROM completed GROUP BY date")?;
-            snapshot.local_completed = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?;
+    lib.activity.local_days = local.iter().map(|(day, items)| {
+        (day.clone(), items.iter().map(|item| item.1).sum())
+    }).collect();
+    lib.activity.local_daily = local;
+    lib.activity.local_completed.clear();
+    if db.table_exists(None, "completed")? {
+        let mut query = db.prepare("SELECT date,book FROM completed")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            if lib.lookup(Path::new(row.get_ref(1)?.as_str()?)).is_some() {
+                *lib.activity.local_completed.entry(row.get(0)?).or_default() += 1;
+            }
         }
-        let mut query = db.prepare("SELECT date, sum(seconds) FROM activity GROUP BY date")?;
-        snapshot.local_days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
     }
     Ok(())
 }

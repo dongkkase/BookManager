@@ -11,14 +11,14 @@ impl Desk {
         self.year = year;
         self.month = month;
         self.day = day;
-        if let Some(s) = &self.lib.snapshot {
-            let [books, minutes] = s.goals.get(&format!("{year:04}-{month:02}")).copied().unwrap_or_default();
+        if self.lib.local {
+            let [books, minutes] = self.lib.activity.goals.get(&format!("{year:04}-{month:02}")).copied().unwrap_or_default();
             self.goals = [books, minutes.div_ceil(60)];
         }
     }
 
     pub fn today(&mut self) {
-        if self.lib.snapshot.is_some() {
+        if self.lib.local {
             let now = Local::now().date_naive();
             self.calendar_date(now.year(), now.month() as usize, now.day() as usize);
         } else {
@@ -28,9 +28,9 @@ impl Desk {
     }
 
     pub fn remember_goal(&mut self) {
-        if let Some(s) = &mut self.lib.snapshot {
+        if self.lib.local {
             let month = format!("{:04}-{:02}", self.year, self.month);
-            s.goals.insert(month.clone(), [self.goals[0], self.goals[1] * 60]);
+            self.lib.activity.goals.insert(month.clone(), [self.goals[0], self.goals[1] * 60]);
             self.workspace.goals.insert(month, self.goals);
             self.workspace.changed = true;
         }
@@ -255,7 +255,7 @@ impl Desk {
             .mt(px(20.))
             .child(self.journey(hero_w, height, cx))
             .child(self.recommendations(rec_w, height, w, cx));
-        let mut body = col()
+        let body = col()
             .w(px(width))
             .flex_none()
             .pt(px(24.))
@@ -263,13 +263,10 @@ impl Desk {
             .child(top)
             .child(lead)
             .child(self.totals(width, cx).mt(px(gap)))
-            .child(self.shelf(0, width, gap, w, cx).mt(px(31.)));
-        if !self.lib.local || self.lib.snapshot.is_some() {
-            body = body
-                .child(self.keepsakes(width, gap, cx).mt(px(29.)))
-                .child(self.shelf(1, width, gap, w, cx).mt(px(30.)))
-                .child(self.journal(width, gap, cx).mt(px(30.)));
-        }
+            .child(self.shelf(0, width, gap, w, cx).mt(px(31.)))
+            .child(self.keepsakes(width, gap, cx).mt(px(29.)))
+            .child(self.shelf(1, width, gap, w, cx).mt(px(30.)))
+            .child(self.journal(width, gap, cx).mt(px(30.)));
         col()
             .relative()
             .h_full()
@@ -499,11 +496,7 @@ impl Desk {
             cx,
             move |s, w, cx| s.read(id, w, cx),
         );
-        let summary = self
-            .lib
-            .summaries
-            .get(&id)
-            .cloned()
+        let summary = self.lib.summary(id)
             .unwrap_or_else(|| format!("{} · {}", self.lib.folders[b.folder].name, bytes(b.size)));
         let info = col()
             .flex_1()
@@ -701,7 +694,7 @@ impl Desk {
                 },
             ))
         };
-        let snapshot = self.lib.snapshot.as_ref();
+        let snapshot = self.lib.local.then_some(&self.lib.activity);
         let today = if snapshot.is_some() { Local::now().date_naive() } else { NaiveDate::from_ymd_opt(2026, 12, 17).unwrap() };
         let date = |i: usize| today - chrono::Duration::days(13 - i as i64);
         let minutes = |i: usize| snapshot.map_or_else(|| MINUTES[i + 3], |s| s.minutes(&date(i).to_string()));
@@ -808,7 +801,7 @@ impl Desk {
         let count = (next - first).num_days() as usize;
         let start = first.weekday().num_days_from_sunday() as usize;
         let date = |day| format!("{year:04}-{month:02}-{day:02}");
-        let snapshot = self.lib.snapshot.as_ref();
+        let snapshot = self.lib.local.then_some(&self.lib.activity);
         let selected = self.day.clamp(1, count);
         let time = |i: usize| {
             if let Some(s) = snapshot {

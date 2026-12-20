@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{DateTime, Local};
+use crate::metadata::Field;
 
 impl Desk {
     fn detail_length(&self) -> f32 {
@@ -366,7 +367,7 @@ impl Desk {
                                 .bottom(px(7.))
                                 .gap(px(3.))
                                 .child(icon("StarFill", 11., 0xfad052))
-                                .child(label(b.rating.to_string(), 10., 650., 0xfad052)),
+                                .child(label(b.rating_label(), 10., 650., 0xfad052)),
                         );
                     }
                 }
@@ -472,11 +473,13 @@ impl Desk {
             } else {
                 format!("{} · {} · {}", book.author, book.publisher, book.genre)
             };
-            let mut counts = if book.pages > 0 { format!("{}p", book.pages) } else { bytes(book.size) };
+            let mut counts = self.lib.duration(i).unwrap_or_else(|| {
+                if book.pages > 0 { format!("{}p", book.pages) } else { bytes(book.size) }
+            });
             if book.rating > 0 {
-                counts.push_str(&format!(" · ★  {}", book.rating));
+                counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
-            let summary = self.lib.summaries.get(&i).cloned().unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
+            let summary = self.lib.summary(i).unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
             details = details
                 .child(line(desc, 11., 520., c.muted))
                 .child(line(counts, 11., 550., c.muted))
@@ -547,7 +550,9 @@ impl Desk {
         let c = self.c;
         let mut header =
             row().w_full().h(px(35.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.edge));
-        let texts = ["", "", "커버", "중복 검사", "해상도", "용량", "생성일", "시리즈", "파일명", "제목"];
+        let texts = ["", "", "커버", if self.lib.local { "시리즈번호" } else { "중복 검사" }, "해상도", "용량",
+            if self.lib.local { "수정일" } else { "생성일" }, "시리즈", "파일명",
+            if self.browser.route == Route::Missing { "누락 권·화" } else { "제목" }];
         for (i, width) in self.columns() {
             let mut node =
                 row().h(px(29.)).w(px(width)).flex_none().gap(px(3.)).pl(px(5.)).overflow_hidden().child(icon(
@@ -619,13 +624,25 @@ impl Desk {
                     }
                 }
                 2 => field = field.justify_center().child(self.picture(entry, cover, cover * 1.5, false, false)),
+                3 | 4 => {
+                    if let Entry::Book(id) = entry {
+                        let value = if i == 3 { self.lib.volume(id) } else { self.lib.field(id, Field::Resolution) };
+                        field = field.child(line(value.to_owned(), 11., 540., muted));
+                    }
+                }
                 5 => field = field.justify_end().child(line(bytes(entry.size(&self.lib)), 11., 520., muted)),
                 6 => {
                     if entry.date(&self.lib) > 0 {
                         field = field.child(line(format_date(entry.date(&self.lib), false), 10.5, 510., muted));
                     }
                 }
-                7 => field = field.child(line(self.display_title(entry), 11.5, 550., muted)),
+                7 => {
+                    let series = match entry {
+                        Entry::Book(id) if self.gap(entry).is_none() => self.lib.series_title(id).to_owned(),
+                        _ => self.display_title(entry),
+                    };
+                    field = field.child(line(series, 11.5, 550., muted));
+                }
                 8 => {
                     field = field.child(line(
                         book.map(|b| b.name()).unwrap_or_else(|| entry.title(&self.lib).to_owned()),
@@ -795,18 +812,28 @@ impl Desk {
         sections = sections.gap(px(18.)).child(head.gap(px(17.)).child(poster).child(text));
         if let Entry::Book(i) = entry {
             let b = &self.lib.books[i];
+            let value = |field| self.lib.field(i, field).to_owned();
+            let comic = matches!(&*b.format, "CBZ" | "ZIP" | "CB7" | "7Z" | "RAR" | "CBR");
+            let duration = self.lib.duration(i);
+            let audio = duration.is_some() || b.file.as_deref().is_some_and(audio::supports);
             let fields = [
-                ("FileText", "시리즈번호", "-".into()),
+                if audio { ("Headphones", "앨범", value(Field::Album)) }
+                    else { ("FileText", "시리즈번호", self.lib.volume(i).to_owned()) },
                 ("User", "작가", b.author.clone()),
                 ("Library", "출판사", b.publisher.to_string()),
-                ("CalendarDays", "발행일", "-".into()),
-                ("Tags", "ISBN", "-".into()),
-                ("Languages", "언어 코드", "-".into()),
-                ("Star", "평점", if b.rating == 0 { "-".into() } else { b.rating.to_string() }),
+                ("CalendarDays", "발행일", value(Field::Published)),
+                if comic { ("BookOpen", "전체 권수", value(Field::VolumeCount)) }
+                    else if audio { ("FileText", "코덱", value(Field::Codec)) }
+                    else { ("Tags", "ISBN", value(Field::Isbn)) },
+                if comic { ("Tags", "연령 등급", value(Field::AgeRating)) }
+                    else { ("Languages", "언어 코드", value(Field::Language)) },
+                ("Star", "평점", b.rating_label()),
                 (
                     "Clock3",
-                    "예상 독서 시간",
-                    if b.pages > 0 {
+                    if audio { "재생 시간" } else { "예상 독서 시간" },
+                    if audio {
+                        duration.unwrap_or_default()
+                    } else if b.pages > 0 {
                         let m = b.pages.div_ceil(3);
                         if m >= 60 { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{m}분") }
                     } else {
@@ -844,7 +871,8 @@ impl Desk {
                 if !side {
                     sections = sections.child(rule(c.line, height));
                 }
-                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summaries.get(&i).cloned()).unwrap_or_else(|| "-".into());
+                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summary(i)).unwrap_or_else(|| "-".into());
+                let tags = self.lib.field(i, Field::Tags);
                 sections = sections.child(
                     col()
                         .when(!side, |e| e.flex_1())
@@ -857,6 +885,7 @@ impl Desk {
                             650.,
                             c.gold,
                         )))
+                        .when(!tags.is_empty() && gap.is_none(), |n| n.child(line(tags.to_owned(), 11., 590., c.accent)))
                         .child(div().text_size(px(12.)).text_color(rgb(c.muted)).child(desc)),
                 );
             }
