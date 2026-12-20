@@ -100,6 +100,7 @@ impl Desk {
         let result=match event {
             Signal::Quick(q)=>{t.quick=Some(*q);cx.notify();return;}
             Signal::Paste(range,copy)=>s.paste(range.clone(),copy).map(|_|true),
+            Signal::Scale(at,value,limit)=>s.scale_picture(*at,*value,*limit).map(|_|true),
             Signal::Resize(at,col,width)=>s.resize_column(*at,*col,*width).map(|_|true),
             Signal::Element(at,op)=>{s.select=t.body.read(cx).range();s.move_element(*at,*op).map(|_|true)}
             Signal::Revision(v)=>s.input(v).map(|_|true),

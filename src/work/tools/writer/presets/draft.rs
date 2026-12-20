@@ -81,6 +81,7 @@ impl Desk {
                 s.draft_command(action,m.body.read(cx).range(),m.formats.as_ref())
             }
             Signal::Paste(range,copy)=>s.paste(range.clone(),copy),
+            Signal::Scale(at,value,limit)=>s.scale_picture(*at,*value,*limit),
             Signal::Resize(at,col,width)=>s.resize_column(*at,*col,*width),
             Signal::Element(at,op)=>{s.select=m.body.read(cx).range();s.move_element(*at,*op)}
             Signal::Revision(v)=>s.input(v),

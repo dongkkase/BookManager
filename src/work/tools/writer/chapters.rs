@@ -158,6 +158,7 @@ impl Desk {
         if let Some(node)=ch.content.at(&row_at.path) && let Some(asset)=s.project().asset(node.attr("assetId")) {
             panel=panel.child(muted("선택한 자료",c)).child(line(asset.name.clone(),12.5,630.,c.ink).w_full());
         }
+        if row_at.node.kind=="image" {panel=panel.child(self.picture_details(&row_at.node,cx));}
         if ch.in_toc {panel=panel.child(label("목차에 표시할 이름",12.,570.,c.muted)).child(outline(c).w_full().child(t.toc.clone()));}
         let i=s.i;
         panel.child(hairline(c.line).my(px(5.)))

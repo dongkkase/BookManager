@@ -181,9 +181,62 @@ impl Group {
 }
 
 impl Band {
+    // Keep a floated figure and its neighbouring paragraphs in a single
+    // scroll unit. Narrow views and nested containers keep document order.
+    fn beside(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Option<Self> {
+        let page=editor.page.as_ref()?;
+        if width<px(345.) {return None;}
+        let index=page.flow.index(at);
+        let rows=&page.flow.rows;
+        let mut first=index;
+        while first>0 && rows[first].path.len()==1 && rows[first].node.kind=="paragraph" {
+            if index-first>=12 {return None;}
+            first-=1;
+        }
+        let src=&rows[first];
+        if src.node.kind!="image" || src.path.len()!=1 {return None;}
+        let left=match src.node.attr("textWrap") {"left"=>true,"right"=>false,_=>return None};
+        let mut photo=Part::new(editor,src.start,width,w);
+        let object=photo.object.as_ref()?;
+        let extent=object.width;
+        let gap=px(16.);
+        let rest=width-extent-gap;
+        if rest<px(145.) {return None;}
+        let edge=if left {rest+gap*0.5} else {extent+gap*0.5};
+        let x=if left {px(0.)} else {extent+gap};
+        photo.dx=if left {rest+gap} else {px(0.)};
+        photo.clip=Some(if left {(edge,width)} else {(px(0.),edge)});
+        let goal=photo.height;
+        let mut y=px(0.);
+        let mut parts=vec![photo];
+        for item in rows.iter().skip(first+1).take(12) {
+            if y>=goal || item.node.kind!="paragraph" || item.path.len()!=1 || item.end-item.start>8192 {break;}
+            let mut offset=item.start;
+            loop {
+                let mut part=Part::new(editor,offset,rest,w);
+                part.top+=y;
+                part.dx+=x;
+                part.clip=Some(if left {(px(0.),edge)} else {(edge,width)});
+                y=part.top+part.height;
+                let next=part.next;
+                parts.push(part);
+                let Some(start)=next.filter(|&n|n<=item.end && n>offset) else {break;};
+                offset=start;
+            }
+        }
+        if parts.len()==1 || at>parts.last()?.end {return None;}
+        let height=goal.max(y);
+        let frame=|range,left,right|Frame{range,bounds:Bounds::new(point(left,px(0.)),size(right-left,height)),
+            header:false,bg:None,column:None,width:right-left};
+        let frames=vec![frame(src.start..src.end,if left {edge} else {px(0.)},if left {width} else {edge}),
+            frame(parts[1].start..parts.last()?.end,if left {px(0.)} else {edge},if left {edge} else {width})];
+        Some(Self{top:px(0.),start:src.start,next:parts.last()?.next,height,parts,frames})
+    }
+
     pub fn new(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
         if let Some(page)=&editor.page && let Some(group)=Group::new(page,at,width)
             && let Some(band)=group.layout(page,editor,width,w) {return band;}
+        if let Some(band)=Self::beside(editor,at,width,w) {return band;}
         let p=Part::new(editor,at,width,w);
         Self{start:p.start,next:p.next,top:px(0.),height:p.top+p.height,parts:vec![p],frames:vec![]}
     }

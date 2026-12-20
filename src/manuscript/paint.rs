@@ -144,6 +144,7 @@ impl Element for Area {
         if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {
             w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),layout.step_at(selection.start))),style.color));
         }
+        picture::paint(self.editor.read(cx),layout,c,w);
         reorder::markers(handles,layout,c,w,cx);
         if resizing {
             let x=w.mouse_position().x;
@@ -152,6 +153,11 @@ impl Element for Area {
         if layout.bar.size.height>px(0.) {w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84)));}
         self.editor.update(cx,|s,cx|{
             if s.sync && (layout.fraction-s.layout.fraction).abs()>f64::EPSILON {cx.emit(Signal::Scroll(layout.fraction));}
+            if s.page.is_some() && let Some(p)=layout.parts.iter().find(|p|p.start==s.range().start && p.object.as_ref().is_some_and(|o|o.image.is_some())) {
+                let changed=s.layout.parts.iter().find(|old|old.start==p.start).is_none_or(|old|old.top!=p.top || old.dx!=p.dx ||
+                    old.height!=p.height || old.object.as_ref().is_none_or(|o|o.image.is_none()));
+                if changed || s.layout.bounds!=bounds {cx.notify();}
+            }
             if s.floating && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
                 s.layout.anchor.dy!=layout.anchor.dy) {cx.notify();}
             s.request_images(layout,w,cx);

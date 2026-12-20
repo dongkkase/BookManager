@@ -20,6 +20,7 @@ mod table;
 mod elements;
 mod presets;
 mod inspector;
+mod illustration;
 mod assets;
 mod plain;
 mod changes;
@@ -96,6 +97,7 @@ pub(super) struct Editor {
     matrix:table::Matrix,
     presets:presets::Manager,
     inspector:inspector::Inspector,
+    illustration:illustration::Form,
     inline:elements::Inlines,
     quick:Option<crate::manuscript::Quick>,
     blank:Option<crate::writer::blank::Plan>,
@@ -140,6 +142,7 @@ impl Editor {
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
+            illustration:illustration::Form::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
@@ -154,6 +157,7 @@ impl Editor {
         self.session=None;
         self.presets.reset(w,cx);
         self.inspector.reset(w,cx);
+        self.illustration.clear();
         self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();

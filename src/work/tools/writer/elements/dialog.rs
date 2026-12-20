@@ -41,6 +41,7 @@ impl Desk {
                 "image"=>"이미지","table"=>"표","columns"=>"다단","audio"=>"오디오","media"=>"미디어",_=>"구분선",
             };
             line=line.child(label(kind,12.5,640.,c.good));
+            if n.kind=="image" {line=line.child(self.picture_controls(n,true,cx));}
             if n.kind=="table" {
                 line=line.child(button(toggle(true,"표와 셀 편집",c),"write-edit-table",c,cx,|s,w,cx|s.writer_table(true,w,cx)));
             }

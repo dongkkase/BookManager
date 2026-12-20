@@ -26,6 +26,7 @@ impl Manuscript {
             return;
         }
         if self.composing() {self.unmark_text(w,cx);}
+        if self.select_picture(e.position,w,cx) {return;}
         if let Some(f)=self.table_edge(e.position) {
             self.drag=Some(Drag::Column{at:f.range.start,col:f.column.unwrap_or_default(),start:e.position.x,width:f.width});
             return;
@@ -47,13 +48,13 @@ impl Manuscript {
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
         if !e.dragging() {
             self.drag=None;
-            let edge=self.table_edge(e.position).is_some();
+            let edge=self.table_edge(e.position).is_some() || self.handle_at(e.position);
             if edge!=self.at_divider {self.at_divider=edge;cx.notify();}
             return;
         }
         match self.drag {
             Some(Drag::Bar(offset))=>self.slide(e.position.y,offset,cx),
-            Some(Drag::Column{..})=>cx.notify(),
+            Some(Drag::Column{..}|Drag::Image(_))=>cx.notify(),
             Some(Drag::Block(mut drag))=>{drag.pos=e.position;self.drag=Some(Drag::Block(drag));cx.notify();}
             Some(Drag::Text(anchor))=>{
                 self.doc.select(anchor,self.layout.hit(e.position));
@@ -65,6 +66,7 @@ impl Manuscript {
     }
     pub(super) fn release(&mut self,e:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
         let drag=self.drag.take();
+        if let Some(Drag::Image(grip))=drag {grip.release(e.position.x,cx);}
         if let Some(Drag::Block(moving))=drag {self.end_move(moving,e.position,cx);}
         if let Some(Drag::Column{at,col,start,width})=drag {
             if f32::from(start-e.position.x).abs()>2. {

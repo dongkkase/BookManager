@@ -21,6 +21,7 @@ pub(crate) mod selection;
 pub(crate) mod table;
 pub(crate) mod elements;
 pub(crate) mod presets;
+pub(crate) mod illustration;
 mod structure;
 pub(crate) mod history;
 mod validation;

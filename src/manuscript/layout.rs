@@ -71,7 +71,7 @@ impl Part {
                 .unwrap_or_default().into_iter().next().unwrap_or_default()
         };
         let (used,height)=if let Some(obj)=&fmt.object {
-            let caption=if obj.image.is_some() && !obj.caption.is_empty() {px(23.)} else {px(0.)};
+            let caption=if obj.image.is_some() {px(29.)} else {px(0.)};
             (obj.width,obj.height+caption)
         } else if let Some(p)=&rich {(fmt.width,p.height(fmt.step))}
         else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};

@@ -104,7 +104,7 @@ impl Desk {
 
     pub(super) fn writer_drop(&self,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
-        div().id("writer-page").size_full().child(self.studio().body.clone())
+        div().id("writer-page").relative().size_full().child(self.studio().body.clone()).children(self.image_caption(cx))
             .drag_over::<Item>(move|d,_,_,_|d.bg(rgb(c.tint)))
             .on_drop(cx.listener(|s,element:&Item,w,cx|{
                 cx.stop_propagation();

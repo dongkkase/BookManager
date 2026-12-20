@@ -1,0 +1,204 @@
+use super::*;
+use crate::{publication::artwork::Candidate,writer::illustration::{self,Change}};
+
+mod panel;
+
+#[derive(Clone)]
+struct Selected {
+    owner:String,
+    chapter:String,
+    path:Vec<usize>,
+    node:Arc<Node>,
+}
+
+impl Selected {
+    fn matches(&self,s:&Session)->bool {
+        self.owner==s.work.id && self.chapter==s.current().id && s.current().content.at(&self.path).is_some_and(|n|Arc::ptr_eq(n,&self.node))
+    }
+}
+
+pub(super) struct Form {
+    fields:[Entity<TextInput>;3],
+    current:Option<Selected>,
+    last:Option<(usize,Instant)>,
+    error:String,
+}
+
+impl Form {
+    pub fn new(cx:&mut Context<Desk>)->Self {
+        let fields=std::array::from_fn(|i|{
+            let input=cx.new(|cx|TextInput::new(["이미지를 설명해 보세요","대체 텍스트","너비"][i],cx));
+            cx.observe(&input,move|view,v,cx|{
+                if view.work.tools.current==Tool::Writer && v.read(cx).marked_range.is_none() {
+                    let value=v.read(cx).content.clone();
+                    view.illustration_text(i,&value,cx);
+                }
+            }).detach();
+            input
+        });
+        Self{fields,current:None,last:None,error:String::new()}
+    }
+
+    pub fn clear(&mut self) {self.current=None;self.last=None;self.error.clear();}
+
+    pub fn sync(&mut self,s:&Session,at:usize,w:&mut Window,cx:&mut Context<Desk>) {
+        let row=s.flow.row(at);
+        if row.node.kind!="image" {self.clear();return;}
+        if self.current.as_ref().is_some_and(|sel|sel.matches(s) && sel.path==row.path) {return;}
+        self.clear();
+        let n=&row.node;
+        self.current=Some(Selected{owner:s.work.id.clone(),chapter:s.current().id.clone(),path:row.path.clone(),node:n.clone()});
+        let width=n.attrs["width"].to_string();
+        for (f,value) in self.fields.iter().zip([n.attr("caption"),n.attr("alt"),&width]) {
+            if f.read(cx).content.as_ref()!=value {f.update(cx,|v,cx|v.set(value,w,cx));}
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn scale_picture(&mut self,at:usize,width:f32,paper:f32)->Result<()> {
+        let mut root=self.current().content.clone();
+        let row=self.flow.row(at);
+        let px=row.node.attr("widthUnit")=="px";
+        let w=if px {width} else {(width*100./paper).clamp(1.,100.)};
+        illustration::apply(&mut root,&row.path,paper.into(),Change::Width(w.into(),px))?;
+        self.edited(root,row.start..row.end)
+    }
+
+    fn accept_picture(&mut self,selected:&Selected,image:Candidate)->Result<()> {
+        ensure!(selected.matches(self),"편집하던 이미지가 변경됐습니다. 원본을 유지합니다.");
+        let mut book=self.work.book.clone();
+        let source=book.project.asset(selected.node.attr("assetId")).context("원본 자료가 없습니다.")?;
+        let base=source.name.rsplit_once('.').map_or(source.name.as_str(),|(s,_)|s);
+        let name=format!("{} 편집.png",base.chars().take(256).collect::<String>());
+        let next=book.add(&name,image.bytes()?)?;
+        let mut root=self.current().content.clone();
+        illustration::apply(&mut root,&selected.path,1.,Change::Replace(next))?;
+        let range=self.flow.locate_path(&selected.path).context("편집 중인 그림의 위치를 확인하세요.")?;
+        self.edited(root,range)?;
+        self.work.book.project.assets=book.project.assets;
+        self.work.book.resources=book.resources;
+        Ok(())
+    }
+}
+
+impl Desk {
+    fn illustration_text(&mut self,i:usize,raw:&str,cx:&mut Context<Self>) {
+        let t=self.studio_mut();
+        let f=&mut t.illustration;
+        let (Some(s),Some(selected))=(&mut t.session,f.current.as_mut()) else {return;};
+        if !selected.matches(s) {return;}
+        let current=&selected.node;
+        let value=match i {
+            0 if current.attr("caption")!=raw=>Change::Caption(raw.into()),
+            1 if current.attr("alt")!=raw=>Change::Alt(raw.into()),
+            2=>{
+                let n=raw.trim().parse::<f64>().unwrap_or_default();
+                if Some(n)==current.attrs["width"].as_f64() {f.error.clear();cx.notify();return;}
+                Change::Width(n,current.attr("widthUnit")=="px")
+            }
+            _=>return,
+        };
+        let mut root=s.current().content.clone();
+        let body=t.body.read(cx);
+        let r=body.range();
+        let join=f.last.is_some_and(|(prev,time)|prev==i && time.elapsed()<Duration::from_millis(750));
+        let result=illustration::apply(&mut root,&selected.path,body.paper_width(),value)
+            .and_then(|_|s.replace_body(root,r.clone(),r,join));
+        match result {
+            Ok(())=>{
+                f.error.clear();
+                f.last=Some((i,Instant::now()));
+                s.last_type=None;
+                if let Some(n)=s.current().content.at(&selected.path) {selected.node=n.clone();}
+                t.changed();
+            }
+            Err(e)=>f.error=e.to_string(),
+        }
+        cx.notify();
+    }
+
+    fn image_setting(&mut self,action:Change,w:&mut Window,cx:&mut Context<Self>) {
+        let width=self.studio().body.read(cx).paper_width();
+        self.writer_edit(w,cx,move |s,r|{
+            let mut root=s.current().content.clone();
+            let row=s.flow.row(r.start);
+            illustration::apply(&mut root,&row.path,width,action)?;
+            s.edited(root,row.start..row.end)
+        });
+    }
+
+    fn edit_illustration(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let t=self.studio();
+        let (Some(s),Some(selected))=(&t.session,t.illustration.current.clone()) else {return;};
+        if !selected.matches(s) {return;}
+        let id=selected.node.attr("assetId");
+        let Some(data)=s.work.book.resources.get(id).cloned() else {self.message("이미지 자료가 없습니다.",cx);return;};
+        self.run_job("그림 불러오기",w,cx,move|p|{
+            let input=Candidate::new(&data)?;
+            ensure!(p.finish(),"중단");
+            Ok(input)
+        },move|d,result,w,cx|{
+            d.edit_picture(result,true,w,cx,move|d,edited,w,cx|{
+                d.writer_edit(w,cx,|s,_|s.accept_picture(&selected,edited));
+            });
+        });
+    }
+
+    pub(super) fn illustration_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        let t=self.studio();
+        if self.menu!=Menu::None || t.illustration.current.is_none() {return false;}
+        let Some(input)=t.illustration.fields.iter().find(|f|f.focus_handle(cx).is_focused(w)) else {return false;};
+        if input.read(cx).marked_range.is_some() {return true;}
+        let k=&event.keystroke;
+        let cmd=k.modifiers.platform || k.modifiers.control;
+        match k.key.as_str() {
+            "s" if cmd=>return false,
+            "z"|"y" if cmd=>self.writer_history(k.modifiers.shift || k.key=="y",false,w,cx),
+            "enter"|"escape"=>{
+                t.body.focus_handle(cx).focus(w,cx);
+                self.studio_mut().illustration.clear();
+            }
+            _=>return true,
+        }
+        cx.stop_propagation();
+        true
+    }
+}
+
+#[cfg(feature="visual-checks")]
+impl Desk {
+    pub(super) fn figure_report(&self)->serde_json::Value {
+        let t=self.studio();
+        let Some(s)=&t.session else {return json!(null);};
+        let nodes=s.flow.rows.iter().filter(|r|r.node.kind=="image").map(|r|&r.node).collect::<Vec<_>>();
+        let Some(n)=nodes.first() else {return json!(null);};
+        json!({"count":nodes.len(),"same":nodes.last().is_some_and(|other|other.attr("assetId")==n.attr("assetId")),
+            "width":n.attrs["width"],"unit":n.attr("widthUnit"),"wrap":n.attr("textWrap"),
+            "caption":!n.attr("caption").is_empty(),"alt":!n.attr("alt").is_empty(),"decorative":n.attrs["decorative"]==true})
+    }
+
+    pub(super) fn figure_probe(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
+        match op {
+            "pic-first"=>self.writer_edit(w,cx,|s,_|s.insert_assets(0,&[s.project().assets[0].id.clone()])),
+            "pic-select"=>{
+                let t=self.studio();
+                let row=&t.session.as_ref().unwrap().flow.rows[0];
+                t.body.update(cx,|m,cx|m.show(row.start..row.end,false,w,cx));
+            }
+            "pic-caption"=>{
+                let f=&self.studio().illustration.fields;
+                for (input,text) in [(&f[0],"그림 1. 바람의 방향"),(&f[1],"두 개의 바람개비")] {
+                    input.update(cx,|v,cx|v.set(text,w,cx));
+                }
+            }
+            "pic-wrap"=>self.image_setting(Change::Wrap("right"),w,cx),
+            "pic-unit"=>self.image_setting(Change::Unit(true),w,cx),
+            "pic-drag"=>self.writer_edit(w,cx,|s,r|s.scale_picture(r.start,212.,640.)),
+            "pic-decoration"=>self.image_setting(Change::Decorative(true),w,cx),
+            "pic-editor"=>self.edit_illustration(w,cx),
+            "pic-save"=>self.writer_target(folder.join("Picture.bmepub"),true,w,cx),
+            _=>panic!("unknown figure command"),
+        }
+    }
+}

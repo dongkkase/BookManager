@@ -10,6 +10,7 @@ mod document;
 mod layout;
 mod paint;
 mod paper;
+mod picture;
 mod typeset;
 mod ime;
 mod actions;
@@ -42,13 +43,13 @@ pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear}
 pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
-    Resize(usize,usize,usize),
+    Resize(usize,usize,usize),Scale(usize,f32,f32),
     Element(usize,crate::writer::elements::Change),
 }
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
-enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move)}
+enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip)}
 
 pub(crate) struct Manuscript {
     focus:FocusHandle,
