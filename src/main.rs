@@ -3,6 +3,7 @@ mod instance;
 mod startup;
 mod placement;
 mod shutdown;
+mod tray;
 mod open_files;
 mod cleaner;
 mod work;
@@ -218,6 +219,7 @@ struct Desk {
     frozen_snapshot: bool,
     splash: Option<startup::Splash>,
     exit:shutdown::Exit,
+    tray:Option<tray::Handle>,
     tracking_reader: bool,
     checking_changes: bool,
     change_warning: bool,
@@ -360,6 +362,7 @@ impl Desk {
             frozen_snapshot: false,
             splash: None,
             exit:shutdown::Exit::default(),
+            tray:None,
             tracking_reader: false,
             checking_changes: false,
             change_warning: false,
@@ -472,6 +475,7 @@ impl Desk {
         view.track_windows(window,cx);
         if automated && cx.try_global::<placement::Positions>().is_some(){Self::watch_settings(cx);}
         if !automated {
+            Self::prepare_tray(window,cx);
             #[cfg(windows)]
             view.watch_app_commands(window,cx);
             let weak=cx.weak_entity();

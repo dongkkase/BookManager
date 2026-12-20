@@ -80,7 +80,7 @@ impl Desk {
 
     pub(crate) fn request_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.exit.active(){return;}
-        if !self.automated {cx.activate(true);w.activate_window();}
+        if !self.automated {tray::reveal(w,cx,false);}
         if !self.exit_busy(cx){self.check_editors(w,cx);return;}
         self.exit.begin();
         self.exit.previous=w.focused(cx);

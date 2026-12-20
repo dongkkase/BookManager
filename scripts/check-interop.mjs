@@ -1808,6 +1808,9 @@ async function verify() {
             }
             const { checkWebLibrary } = await import('../scripts/check-web-library.mjs');
             assert.equal((await run('service-web')).started,3);
+            const restored = await step('tray-cycle');
+            assert.equal(restored.work.sharing.started,3);
+            await check(401);
             await checkWebLibrary({webPort,source,folder,root,library,archived,config:config()});
             assert.equal((await run('service-web-off')).started,2);
             assert.equal((await run('service-opds-off')).started,1);

@@ -62,6 +62,11 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    #[cfg(all(feature="visual-checks",any(target_os="macos",windows)))]
+                    "tray-cycle"|"closing-tray" if organize=>{
+                        s.exercise_tray(operation=="closing-tray",w,cx,move|w,cx|ready(operation,w,cx,None));
+                        return;
+                    }
                     #[cfg(feature="visual-checks")]
                     op if organize && op.starts_with("closing-")=>{
                         let stroke=s.exercise_exit(&op["closing-".len()..],w,cx);

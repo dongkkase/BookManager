@@ -81,7 +81,7 @@ pub(super) async fn receive(win:WindowHandle<Desk>,incoming:async_channel::Recei
     while let Ok(mut paths)=incoming.recv().await {
         if paths.is_empty(){
             if win.update(cx,|_,w,cx|{
-                if !automated {cx.activate(true);w.activate_window();}
+                if !automated {tray::reveal(w,cx,false);}
             }).is_err(){break;}
             if automated {println!("BM_HANDOFF focus");}
             continue;
@@ -91,13 +91,13 @@ pub(super) async fn receive(win:WindowHandle<Desk>,incoming:async_channel::Recei
             paths.extend(extra);
         }
         if !automated && win.update(cx,|s,w,cx|{
-            if s.splash.is_none() && !s.can_open_request() {cx.activate(true);w.activate_window();}
+            if s.splash.is_none() && !s.can_open_request() {tray::reveal(w,cx,false);}
         }).is_err() {return;}
         let batch=cx.background_executor().spawn(async move{Batch::resolve(paths)}).await;
         if !batch.folders.is_empty() || batch.books.is_empty() {
             if !ready(win,cx).await {return;}
             if win.update(cx,|s,w,cx|{
-                if !automated {cx.activate(true);w.activate_window();}
+                if !automated {tray::reveal(w,cx,false);}
                 if !batch.folders.is_empty(){s.load(batch.folders,w,cx);}
                 else if batch.invalid {s.message("지원하는 도서 파일이나 서재 폴더를 선택해 주세요.",cx);}
             }).is_err(){return;}

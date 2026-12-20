@@ -467,6 +467,11 @@ fn exit_confirmation_stays_open_on_cancel_reentry_and_timeout_then_drains_before
         p.clone()
     };
     check("start","idle");
+    #[cfg(any(target_os="macos",windows))]
+    {
+        assert_eq!(check("tray","no")["cancelled"],false);
+        check("escape","idle");
+    }
     let ticket=check("cmd-w","no")["ticket"].clone();
     assert_eq!(check("duplicate","no")["ticket"],ticket);
     assert_eq!(check("enter","idle")["cancelled"],false);
