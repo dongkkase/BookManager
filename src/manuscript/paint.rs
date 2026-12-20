@@ -17,7 +17,8 @@ impl Layout {
             if y<self.bounds.top() {y+=px((f32::from(self.bounds.top()-y)/step).floor()*step);}
             while y<=y1 && y<self.bounds.bottom() {
                 let left=if y==y0 {self.left+a.x} else {self.left+part.dx};
-                let right=if y==y1 && range.end<=part.end {self.left+b.x} else {self.bounds.right()-px(10.)};
+                let edge=part.clip.map_or(self.bounds.right()-px(10.),|(_,max)|self.left+max-px(2.));
+                let right=if y==y1 && range.end<=part.end {self.left+b.x} else {edge};
                 let h=if underline {2.} else {part.object.as_ref().map_or(step,|o|f32::from(o.height))};
                 w.paint_quad(fill(Bounds::new(point(left,if underline {y+px(step-h)} else {y}),size((right-left).max(px(2.)),px(h))),rgba(color)));
                 y+=part.step;
@@ -54,6 +55,7 @@ impl Element for Area {
         let editor=self.editor.read(cx);
         let focused=editor.focus.is_focused(w) && !editor.locked;
         let selection=editor.range();
+        let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let plain=editor.page.is_none();
         let matches=editor.matches.clone();
         let issues=editor.issues.clone();
@@ -64,6 +66,13 @@ impl Element for Area {
         if !editor.locked {w.handle_input(&editor.focus,ElementInputHandler::new(bounds,self.editor.clone()),cx);}
         let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(7.)).max(px(1.)),bounds.size.height));
         if plain {w.paint_quad(fill(gutter,rgb(c.soft)));}
+        for frame in &layout.frames {
+            let Some(_)=frame.column else {continue;};
+            let active=frame.range.contains(&selection.start) || frame.range.end==selection.start;
+            let bg=frame.bg.unwrap_or(if frame.header {c.soft} else {c.card});
+            let border=if active {c.good} else {c.line};
+            w.paint_quad(gpui::quad(frame.bounds,px(0.),rgb(bg),px(if active {1.5} else {0.75}),rgb(border),Default::default()));
+        }
         for part in &layout.parts {
             let origin=point(layout.left+part.dx,part.top);
             if let Some(rich)=&part.rich {rich.paint(origin,part.step,true,w,cx);}
@@ -113,6 +122,10 @@ impl Element for Area {
         }
         if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {
             w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),layout.step_at(selection.start))),style.color));
+        }
+        if resizing {
+            let x=w.mouse_position().x;
+            w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));
         }
         if layout.bar.size.height>px(0.) {w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84)));}
         self.editor.update(cx,|s,cx|{

@@ -1,6 +1,11 @@
 use super::*;
 
 impl Manuscript {
+    fn table_edge(&self,pos:Point<Pixels>)->Option<&layout::Frame> {
+        if self.locked {return None;}
+        self.layout.frames.iter().find(|f|f.column.is_some() && pos.y>=f.bounds.top() && pos.y<=f.bounds.bottom()
+            && f32::from(f.bounds.right()-pos.x).abs()<=4.)
+    }
     fn slide(&mut self,y:Pixels,offset:Pixels,cx:&mut Context<Self>) {
         let h=(self.layout.bounds.size.height-self.layout.bar.size.height).max(px(1.));
         let f=(y-self.layout.bounds.top()-offset)/h;
@@ -21,6 +26,10 @@ impl Manuscript {
             return;
         }
         if self.composing() {self.unmark_text(w,cx);}
+        if let Some(f)=self.table_edge(e.position) {
+            self.drag=Some(Drag::Column{at:f.range.start,col:f.column.unwrap_or_default(),start:e.position.x,width:f.width});
+            return;
+        }
         let at=self.doc.clip(self.layout.hit(e.position));
         let gutter=e.position.x<self.layout.left-px(5.);
         if e.click_count>=2 || gutter {
@@ -34,9 +43,15 @@ impl Manuscript {
         self.moved(false,w,cx);
     }
     pub(super) fn motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
-        if !e.dragging() {self.drag=None;return;}
+        if !e.dragging() {
+            self.drag=None;
+            let edge=self.table_edge(e.position).is_some();
+            if edge!=self.at_divider {self.at_divider=edge;cx.notify();}
+            return;
+        }
         match self.drag {
             Some(Drag::Bar(offset))=>self.slide(e.position.y,offset,cx),
+            Some(Drag::Column{..})=>cx.notify(),
             Some(Drag::Text(anchor))=>{
                 self.doc.select(anchor,self.layout.hit(e.position));
                 self.moved(false,w,cx);
@@ -45,8 +60,16 @@ impl Manuscript {
         }
         cx.stop_propagation();
     }
-    pub(super) fn release(&mut self,_:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
-        if let Some(Drag::Text(_))=self.drag.take() {
+    pub(super) fn release(&mut self,e:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
+        let drag=self.drag.take();
+        if let Some(Drag::Column{at,col,start,width})=drag {
+            if f32::from(start-e.position.x).abs()>2. {
+                let value=f32::from(width+e.position.x-start).round().clamp(24.,10000.) as usize;
+                cx.emit(Signal::Resize(at,col,value));
+            }
+            cx.notify();
+        }
+        if let Some(Drag::Text(_))=drag {
             self.floating=!self.locked && !self.range().is_empty();
             cx.notify();
         }

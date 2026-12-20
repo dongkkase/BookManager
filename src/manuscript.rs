@@ -41,11 +41,12 @@ pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear}
 pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
+    Resize(usize,usize,usize),
 }
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
-enum Drag {Text(usize),Bar(Pixels)}
+enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels}}
 
 pub(crate) struct Manuscript {
     focus:FocusHandle,
@@ -63,6 +64,7 @@ pub(crate) struct Manuscript {
     dark:bool,
     author:bool,
     escape_tab:bool,
+    at_divider:bool,
     page:Option<paper::Page>,
     paired:Option<(char,char)>,
 }
@@ -75,7 +77,7 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,escape_tab:false,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
@@ -226,7 +228,7 @@ impl Manuscript {
 
 impl Render for Manuscript {
     fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
-        div().relative().size_full().overflow_hidden().cursor(CursorStyle::IBeam)
+        div().relative().size_full().overflow_hidden().cursor(if self.at_divider {CursorStyle::ResizeLeftRight} else {CursorStyle::IBeam})
             .track_focus(&self.focus).key_context("Manuscript")
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left,cx.listener(Self::press))

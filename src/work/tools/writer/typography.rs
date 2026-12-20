@@ -1,7 +1,7 @@
 use super::*;
 use format::Style;
 use crate::manuscript::Quick;
-mod color;
+pub(super) mod color;
 mod panel;
 
 #[derive(Clone,Copy,PartialEq,Debug)]
@@ -57,6 +57,7 @@ impl Desk {
         let cmd=m.platform || m.control;
         let t=self.studio();
         if !t.body.focus_handle(cx).is_focused(w) || t.body.read(cx).composing() {return false;}
+        if key=="tab" && !cmd && !m.alt && self.cell_tab(m.shift,w,cx) {return true;}
         let block=match key {
             "tab" if !cmd && !m.alt=>Block::Tab(m.shift),
             "["|"]" if cmd && !m.alt=>Block::Indent(if key=="]" {1} else {-1}),

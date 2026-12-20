@@ -1,0 +1,193 @@
+//! A band is one line of blocks with shared vertical extent. Spanning cells
+//! join adjacent rows so a scroll anchor never splits a merged cell.
+use super::*;
+use crate::writer::{Node,table::Grid};
+use std::sync::Arc;
+
+pub(in crate::manuscript) struct Frame {
+    pub bounds:Bounds<Pixels>,
+    pub range:Range<usize>,
+    pub header:bool,
+    pub bg:Option<u32>,
+    pub column:Option<usize>,
+    pub width:Pixels,
+}
+
+pub(super) struct Band {
+    pub start:usize,
+    pub next:Option<usize>,
+    pub top:Pixels,
+    pub height:Pixels,
+    pub parts:Vec<Part>,
+    pub frames:Vec<Frame>,
+}
+
+struct Group {
+    rows:usize,
+    widths:Vec<usize>,
+    pieces:Vec<Region>,
+    table:bool,
+}
+
+struct Region {
+    node:Arc<Node>,
+    path:Vec<usize>,
+    row:usize,
+    col:usize,
+    h:usize,
+    w:usize,
+}
+
+struct Boxed {
+    parts:Vec<Part>,
+    region:Region,
+    rect:Frame,
+    pad:Pixels,
+    height:Pixels,
+}
+
+impl Group {
+    fn new(page:&paper::Page,at:usize,width:Pixels)->Option<Self> {
+        let path=&page.flow.row(at).path;
+        for d in 1..path.len() {
+            let node=page.root.at(&path[..d])?;
+            match node.kind.as_str() {
+                "table"=>{
+                    let grid=Grid::read(node).ok()?;
+                    let mut top=path[d];
+                    let mut bottom=top+1;
+                    loop {
+                        let prev=(top,bottom);
+                        for cell in &grid.cells {
+                            if cell.row<bottom && cell.row+cell.h>top {
+                                top=top.min(cell.row);
+                                bottom=bottom.max(cell.row+cell.h);
+                            }
+                        }
+                        if prev==(top,bottom) {break;}
+                    }
+                    let pieces=grid.cells.into_iter().filter(|v|(top..bottom).contains(&v.row)).map(|v|{
+                        let mut loc=path[..d].to_vec();
+                        loc.extend([v.row,v.slot]);
+                        Region{node:v.node,path:loc,row:v.row-top,col:v.col,h:v.h,w:v.w}
+                    }).collect();
+                    return Some(Self{rows:bottom-top,pieces,widths:grid.widths,table:true});
+                }
+                "columns"=>{
+                    let n=node.content.len();
+                    if width<px(155.*n as f32) {return None;}
+                    let pieces=node.content.iter().enumerate().map(|(i,v)|{
+                        let mut loc=path[..d].to_vec();
+                        loc.push(i);
+                        Region{node:v.clone(),path:loc,row:0,col:i,w:1,h:1}
+                    }).collect();
+                    return Some(Self{rows:1,widths:vec![0;n],pieces,table:false});
+                }
+                _=>{}
+            }
+        }
+        None
+    }
+
+    fn columns(&self,width:Pixels)->Vec<Pixels> {
+        let n=self.widths.len();
+        let total=f32::from(width);
+        let fixed=self.widths.iter().sum::<usize>() as f32;
+        let auto=self.widths.iter().filter(|&&v|v==0).count().max(1) as f32;
+        let base=((total-fixed)/auto).max(30.);
+        let values=self.widths.iter().map(|&v|if v==0 {base} else {v as f32}).collect::<Vec<_>>();
+        let minimum=24f32.min(total/n as f32);
+        let scale=(total-minimum*n as f32)/values.iter().map(|v|(v-minimum).max(0.)).sum::<f32>().max(1.);
+        let mut starts=vec![px(0.)];
+        let mut x=0.;
+        for value in values {
+            x+=minimum+(value-minimum).max(0.)*scale;
+            starts.push(px(x.round()));
+        }
+        starts[n]=width;
+        starts
+    }
+
+    fn layout(self,page:&paper::Page,editor:&Manuscript,width:Pixels,w:&mut Window)->Option<Band> {
+        let xs=self.columns(width);
+        let mut ys=vec![px(28.);self.rows];
+        let mut boxes=vec![];
+        let mut total=0;
+        let mut lengths=0;
+        for region in self.pieces {
+            let r=&region;
+            let rows=&page.flow.rows;
+            let begin=rows.partition_point(|n|n.path<r.path);
+            let end=begin+rows[begin..].partition_point(|n|n.path.starts_with(&r.path));
+            if end<=begin {return None;}
+            total+=end-begin;
+            let range=rows[begin].start..rows[end-1].end;
+            lengths+=range.len();
+            if total>1024 || lengths>200000 {return None;}
+            let cell_width=xs[r.col+r.w]-xs[r.col];
+            let pad=if self.table {px(r.node.attrs["cellPadding"].as_f64().unwrap_or(6.) as f32+1.)} else {px(9.)};
+            let pad=pad.min(cell_width*0.25);
+            let inner=(cell_width-pad*2.).max(px(1.));
+            let mut at=range.start;
+            let mut parts=vec![];
+            let mut y=px(0.);
+            loop {
+                let mut part=Part::new(editor,at,inner,w);
+                part.top=y;
+                part.dx+=xs[r.col]+pad;
+                part.clip=Some((xs[r.col],xs[r.col+r.w]));
+                y+=part.height;
+                let next=part.next;
+                parts.push(part);
+                let Some(n)=next.filter(|&n|n<=range.end && n>at) else {break;};
+                at=n;
+            }
+            if self.table && let Some(last)=parts.last_mut() {
+                let extra=(last.height-last.content_height).max(px(0.));
+                last.height-=extra;
+                y-=extra;
+            }
+            if r.h==1 {ys[r.row]=ys[r.row].max(y+pad*2.);}
+            let rect=Frame{bounds:Bounds::new(point(xs[r.col],px(0.)),size(cell_width,px(0.))),range,
+                bg:r.node.attr("backgroundColor").strip_prefix('#').and_then(|s|u32::from_str_radix(s,16).ok()),
+                header:r.node.kind=="tableHeader",column:self.table.then_some(r.col+r.w-1),width:xs[r.col+r.w]-xs[r.col+r.w-1]};
+            boxes.push(Boxed{parts,region,rect,pad,height:y});
+        }
+        for b in &boxes {
+            let r=&b.region;
+            if r.h==1 {continue;}
+            let have=ys[r.row..r.row+r.h].iter().copied().fold(px(0.),|a,b|a+b);
+            let short=(b.height+b.pad*2.-have).max(px(0.));
+            ys[r.row+r.h-1]+=short;
+        }
+        let mut starts=vec![px(0.)];
+        for v in ys {starts.push(*starts.last()?+v);}
+        let mut parts=vec![];
+        let mut frames=vec![];
+        for mut b in boxes {
+            let r=&b.region;
+            let y=starts[r.row];
+            let height=starts[r.row+r.h]-y;
+            let align=match r.node.attr("verticalAlign") {"middle"=>0.5,"bottom"=>1.,_=>0.};
+            let baseline=y+b.pad+(height-b.height-b.pad*2.).max(px(0.))*align;
+            b.rect.bounds.origin.y=y;
+            b.rect.bounds.size.height=height;
+            frames.push(b.rect);
+            for mut part in b.parts {part.top+=baseline;parts.push(part);}
+        }
+        Some(Band{start:parts.first()?.start,next:parts.last()?.next,top:px(0.),height:*starts.last()?,parts,frames})
+    }
+}
+
+impl Band {
+    pub fn new(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
+        if let Some(page)=&editor.page && let Some(group)=Group::new(page,at,width)
+            && let Some(band)=group.layout(page,editor,width,w) {return band;}
+        let p=Part::new(editor,at,width,w);
+        Self{start:p.start,next:p.next,top:px(0.),height:p.height,parts:vec![p],frames:vec![]}
+    }
+    pub fn before(&self,text:&Rope)->Option<usize> {self.parts.first()?.before(text)}
+    pub fn position(&self,at:usize)->Point<Pixels> {
+        self.parts.iter().find(|p|p.contains(at)).map_or_else(Point::default,|p|point(px(0.),p.top)+p.position(at))
+    }
+}

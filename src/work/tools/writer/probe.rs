@@ -4,6 +4,8 @@ impl Desk {
     pub(in crate::work::tools) fn writer_report(&self,cx:&App)->serde_json::Value {
         let t=self.studio();
         let doc=t.session.as_ref();
+        let cells=doc.and_then(|s|s.flow.table(&s.current().content,&t.body.read(cx).range()).ok())
+            .map(|g|[g.grid.rows,g.grid.columns,g.grid.cells.len(),g.area.top,g.area.left]);
         json!({"recent":t.records.len(),"menu":format!("{:?}",self.menu),
             "dialog":format!("{:?}",t.dialog),"open":doc.is_some(),"index":doc.map(|s|s.i),
             "chapters":doc.map(|s|s.project().chapters.len()),"assets":doc.map(|s|s.project().assets.len()),
@@ -14,6 +16,7 @@ impl Desk {
             "selected":t.find.live().is_some_and(|r|r.at(&t.body.read(cx).range()).is_some()),
             "block":doc.and_then(|s|s.current().content.content.first().map(|n|n.kind.as_str())),
             "hitTest":t.body.read(cx).position_check(),
+            "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -84,6 +87,29 @@ impl Desk {
             }
             "assets"=>self.register_writer_assets(vec![folder.join("sample.png"),folder.join("First 3.txt"),folder.join("sample.png")],None,w,cx),
             "place"=>self.writer_edit(w,cx,|s,_|s.insert_assets(s.flow.text.len_bytes(),&[s.project().assets[0].id.clone()])),
+            "table"=>self.writer_table(false,w,cx),
+            "cells"=>self.writer_table(true,w,cx),
+            "combine"=>{
+                for field in &self.studio().matrix.fields[2..4] {field.update(cx,|f,cx|f.set("2",w,cx));}
+                self.edit_table(table::Operation::Action(crate::writer::table::Action::Merge),w,cx);
+            }
+            "divide"=>{
+                self.writer_table(true,w,cx);
+                self.edit_table(table::Operation::Action(crate::writer::table::Action::Split),w,cx);
+            }
+            "tint"=>{
+                self.writer_table(true,w,cx);
+                self.studio().matrix.fields[4].update(cx,|f,cx|f.set("#f7d",w,cx));
+                self.edit_table(table::Operation::Style,w,cx);
+            }
+            "width"=>self.writer_edit(w,cx,|s,r|s.resize_column(r.start,0,165)),
+            "table-end"=>{
+                let t=self.studio();
+                let s=t.session.as_ref().unwrap();
+                let at=s.flow.rows.iter().rev().find(|r|r.path.len()>=4).unwrap().start;
+                t.body.update(cx,|m,cx|m.show(at..at,false,w,cx));
+                t.body.focus_handle(cx).focus(w,cx);
+            }
             "undo"=>self.writer_history(false,false,w,cx),
             "redo"=>self.writer_history(true,false,w,cx),
             "save"=>self.writer_target(file,true,w,cx),

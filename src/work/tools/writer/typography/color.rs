@@ -5,7 +5,7 @@ use serde_json::Value;
 pub(super) const BASIC:[u32;20]=[0x000000,0x444444,0x777777,0xaaaaaa,0xdddddd,0xffffff,0x9f1239,0xdc2626,
     0xea580c,0xd97706,0xa16207,0x4d7c0f,0x15803d,0x0f766e,0x0891b2,0x2563eb,0x4338ca,0x7e22ce,0xa21caf,0xbe185d];
 
-pub(super) fn hex(value:&str)->Option<String> {
+pub(in crate::work::tools::writer) fn hex(value:&str)->Option<String> {
     let s=value.trim();
     let s=s.strip_prefix('#').unwrap_or(s);
     if !s.bytes().all(|v|v.is_ascii_hexdigit()) {return None;}

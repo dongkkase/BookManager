@@ -1,5 +1,8 @@
 use super::*;
 use std::collections::VecDeque;
+mod band;
+use band::Band;
+pub(super) use band::Frame;
 
 pub(super) const STEP:f32=23.;
 const CHUNK:usize=1024;
@@ -25,6 +28,8 @@ pub(super) struct Part {
     pub number:Option<usize>,
     pub top:Pixels,
     pub height:Pixels,
+    pub content_height:Pixels,
+    pub clip:Option<(Pixels,Pixels)>,
     pub shape:WrappedLine,
     pub rich:Option<typeset::Typeset>,
     pub dx:Pixels,
@@ -71,7 +76,7 @@ impl Part {
         } else if let Some(p)=&rich {(fmt.width,p.height(fmt.step))}
         else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
         let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
-        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
+        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,content_height:height,clip:None,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
     }
     fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)
@@ -95,6 +100,7 @@ impl Part {
 #[derive(Default)]
 pub(super) struct Layout {
     pub parts:VecDeque<Part>,
+    pub frames:Vec<Frame>,
     pub bounds:Bounds<Pixels>,
     pub left:Pixels,
     pub anchor:Anchor,
@@ -133,18 +139,18 @@ impl Layout {
             Jump::None=>{}
         }
         if let Some((at,_))=snap {anchor.at=at;}
-        let mut first=Part::new(editor,anchor.at,width,w);
+        let mut first=Band::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
         anchor.dy=anchor.dy.max(-height*8.);
         if editor.delta>px(0.) {anchor.dy=anchor.dy.min(first.height+height*8.);}
         while anchor.dy>=first.height {
             let Some(next)=first.next else {break;};
             anchor.dy-=first.height;
-            first=Part::new(editor,next,width,w);
+            first=Band::new(editor,next,width,w);
         }
         while anchor.dy<px(0.) {
             let Some(at)=first.before(text) else {anchor.dy=px(0.);break;};
-            first=Part::new(editor,at,width,w);
+            first=Band::new(editor,at,width,w);
             anchor.dy+=first.height;
         }
         first.top=bounds.top()-anchor.dy;
@@ -161,7 +167,7 @@ impl Layout {
                 }
                 break;
             };
-            let mut next=Part::new(editor,at,width,w);
+            let mut next=Band::new(editor,at,width,w);
             next.top=y;
             parts.push_back(next);
         }
@@ -171,7 +177,7 @@ impl Layout {
                 if dy>px(0.) {for part in &mut parts {part.top-=dy;}}
                 break;
             };
-            let mut before=Part::new(editor,at,width,w);
+            let mut before=Band::new(editor,at,width,w);
             before.top=parts[0].top-before.height;
             parts.push_front(before);
         }
@@ -189,7 +195,16 @@ impl Layout {
         let f=if last>=1. && first>0. {1.} else {first};
         let bar=Bounds::new(point(bounds.right()-px(7.),bounds.top()+(height-h)*f as f32),
             size(px(5.),if first==0. && last>=1. {px(0.)} else {h}));
-        Self{parts,bounds,left,anchor,bar,fraction:f,revision:doc.revision}
+        let mut frames=vec![];
+        let mut visible=VecDeque::new();
+        for band in parts {
+            for mut part in band.parts {part.top+=band.top;visible.push_back(part);}
+            for mut frame in band.frames {
+                frame.bounds.origin+=point(left,band.top);
+                frames.push(frame);
+            }
+        }
+        Self{parts:visible,frames,bounds,left,anchor,bar,fraction:f,revision:doc.revision}
     }
 
     pub fn step_at(&self,at:usize)->Pixels {
@@ -200,7 +215,10 @@ impl Layout {
         Some(point(self.left,part.top)+part.position(at))
     }
     pub fn hit(&self,pos:Point<Pixels>)->usize {
-        let Some(part)=self.parts.iter().find(|p|p.top+p.height>pos.y) else {
+        let frame=self.frames.iter().find(|f|f.bounds.contains(&pos));
+        let Some(part)=self.parts.iter().find(|p|p.top+p.height>pos.y &&
+            frame.is_none_or(|f|f.range.contains(&p.start) || p.start==f.range.end)) else {
+            if let Some(f)=frame {return f.range.end;}
             return self.parts.back().map_or(0,|p|p.end);
         };
         let rel=point(pos.x-self.left-part.dx,(pos.y-part.top).max(px(0.)));

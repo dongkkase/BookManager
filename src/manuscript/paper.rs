@@ -9,8 +9,8 @@ mod fonts;
 
 pub(super) struct Page {
     source:String,
-    root:Arc<Node>,
-    flow:Arc<Flow>,
+    pub(super) root:Arc<Node>,
+    pub(super) flow:Arc<Flow>,
     style:Value,
     sources:HashMap<String,Arc<[u8]>>,
     names:HashMap<String,String>,
@@ -190,13 +190,13 @@ impl Page {
         for (i,&slot) in row.path.iter().enumerate().skip(1) {
             let Some(parent)=self.root.at(&row.path[..i]) else {break;};
             let kind=parent.kind.as_str();
-            if matches!(kind,"orderedList"|"bulletList"|"blockquote"|"tableRow"|"columns") {
+            if matches!(kind,"orderedList"|"bulletList"|"blockquote") {
                 indent+=size*1.8;
                 if span.start==row.start && row.path.get(i+1).copied().unwrap_or_default()==0 {
                     marker=match kind {
                         "orderedList"=>format!("{}.",slot+parent.attrs["start"].as_u64().unwrap_or(1) as usize),
                         "bulletList"=>"•".into(),"blockquote"=>"│".into(),
-                        "tableRow"=>format!("{}│",slot+1),_=>format!("{}단",slot+1),
+                        _=>String::new(),
                     };
                 }
             }

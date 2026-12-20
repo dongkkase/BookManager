@@ -74,6 +74,8 @@ impl Desk {
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
             Dialog::Typography(tab)=>self.apply_typeface(tab,w,cx),
+            Dialog::Table(false)=>self.add_table(None,w,cx),
+            Dialog::Table(true)=>self.edit_table(table::Operation::Style,w,cx),
             Dialog::Blank=>self.apply_blank(w,cx),
             Dialog::Plain=>self.apply_writer_text(w,cx),
             Dialog::Leave=>self.accept_writer_exit(w,cx),
@@ -95,6 +97,8 @@ impl Desk {
             Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
             Dialog::Blank=>("빈 줄 삭제",502.,true,281.),
             Dialog::Typography(_)=>("본문 서식",576.,true,480.),
+            Dialog::Table(false)=>("표 삽입",513.,true,357.),
+            Dialog::Table(true)=>("표와 셀 편집",543.,true,503.),
             Dialog::Plain=>("TXT 파일 불러오기",710.,true,600.),
             Dialog::Leave=>("프로젝트 닫기",465.,true,240.),
             Dialog::Remove(_)=>("최근 작업 정리",460.,true,210.),
@@ -132,6 +136,7 @@ impl Desk {
         let mut cancel=true;
         match t.dialog {
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
+            Dialog::Table(edit)=>return self.table_dialog(edit,cx),
             Dialog::Imported=>{
                 cancel=false;
                 confirm="편집 시작";

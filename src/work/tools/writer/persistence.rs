@@ -8,6 +8,7 @@ fn safe_name(title:&str)->String {
 impl Desk {
     pub(in crate::work::tools) fn writer_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
+        if self.menu!=Menu::Writer || self.studio().dialog!=Dialog::Table(true) {self.studio_mut().matrix.layout=None;}
         if self.menu!=Menu::Writer {
             let t=self.studio_mut();
             if !t.leaving {t.exit=None;}

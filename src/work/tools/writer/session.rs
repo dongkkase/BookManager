@@ -100,6 +100,7 @@ impl Desk {
         let result=match event {
             Signal::Quick(q)=>{t.quick=Some(*q);cx.notify();return;}
             Signal::Paste(range,copy)=>s.paste(range.clone(),copy).map(|_|true),
+            Signal::Resize(at,col,width)=>s.resize_column(*at,*col,*width).map(|_|true),
             Signal::Revision(v)=>s.input(v).map(|_|true),
             Signal::History(redo)=>s.history(*redo,false),
             Signal::Limit=>Err(anyhow::anyhow!("편집 가능한 장 크기를 넘습니다.")),

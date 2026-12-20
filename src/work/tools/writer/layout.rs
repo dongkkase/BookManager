@@ -52,6 +52,7 @@ impl Desk {
             }));
         }
         commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
+            .child(button(toggle(false,"표 삽입",c),"write-table",c,cx,|s,w,cx|s.writer_table(false,w,cx)))
             .child(button(toggle(false,"빈 줄 삭제",c),"write-blank",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)));
         let mut tools=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(page,label)) in [(typography::Page::Paragraph,"문단 ▾"),(typography::Page::Font,"글꼴 ▾"),
@@ -76,7 +77,7 @@ impl Desk {
         let range=t.body.read(cx).range();
         let len=s.flow.text.len_bytes();
         let selected=if range.is_empty() || range.end>len {String::new()} else {
-            format!("  ·  {}자 선택",number(s.flow.text.byte_slice(range).len_chars()))
+            format!("  ·  {}자 선택",number(s.flow.text.byte_slice(range.clone()).len_chars()))
         };
         let info=row().h(px(35.)).w_full().gap(px(6.)).px(px(10.)).flex_none()
             .child(button(square("ChevronLeft",c).when(i==0,|v|v.opacity(0.4)),"write-prev",c,cx,
@@ -88,6 +89,10 @@ impl Desk {
             .child(label(format!("{}자{selected}",number(s.flow.text.len_chars())),12.,530.,c.muted));
         col().flex_1().h_full().min_w_0().items_center().px(px(12.)).pb(px(12.))
             .child(info)
+            .when(crate::writer::table::parent(&s.current().content,&s.flow.row(range.start).path).is_some(),|d|d.child(
+                row().w_full().flex_wrap().pb(px(5.)).gap(px(8.))
+                    .child(button(toggle(true,"표와 셀 편집",c),"write-edit-table",c,cx,|s,w,cx|s.writer_table(true,w,cx)))
+                    .child(muted("Tab으로 다음 셀, Shift+Tab으로 이전 셀로 이동합니다.",c))))
             .child(card(c).w_full().max_w(px(980.)).flex_1().min_h_0().p(px(13.)).overflow_hidden().child(self.writer_drop(cx)))
     }
 
