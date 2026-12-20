@@ -13,7 +13,7 @@ pub struct Details {
     author: String,
     genre: String,
     publisher: String,
-    rating: u8,
+    pub(super) rating: u8,
     incomplete: bool,
 }
 
@@ -44,7 +44,7 @@ fn rating(input: &str) -> Result<u8> {
 }
 
 impl Details {
-    fn original(lib: &Library, id: usize) -> Self {
+    pub(super) fn original(lib: &Library, id: usize) -> Self {
         lib.original_details.get(&id).cloned().unwrap_or_else(|| Self::from(&lib.books[id]))
     }
 
@@ -66,6 +66,11 @@ impl Details {
     }
 
     fn save(&self, root: &Path, revision: i64, path: &Path, base: &Self) -> Result<()> {
+        self.save_with(root, revision, path, base, || Ok(()))
+    }
+
+    pub(super) fn save_with(&self, root: &Path, revision: i64, path: &Path, base: &Self,
+        install: impl FnOnce() -> Result<()>) -> Result<()> {
         let key = super::path_key(path)?;
         super::write(root, revision, |tx| {
             if self == base {
@@ -79,7 +84,7 @@ impl Details {
                     (self.rating != base.rating).then_some(self.rating),
                 ])?;
             }
-            Ok(())
+            install()
         })
     }
 
@@ -113,7 +118,7 @@ impl Details {
         })
     }
 
-    fn install(self, lib: &mut Library, id: usize) {
+    pub(super) fn install(self, lib: &mut Library, id: usize) {
         let original = Self::original(lib, id);
         if self == original { lib.original_details.remove(&id); } else { lib.original_details.insert(id, original); }
         let book = &mut lib.books[id];
@@ -167,6 +172,28 @@ fn update_authors(lib: &mut Library, browser: &mut Browser) {
 }
 
 impl Desk {
+    pub(super) fn catalog_updated(&mut self, id: usize, edited: Details, w: &mut Window, cx: &mut Context<Self>) {
+        let author_changed = edited.author != self.lib.books[id].author;
+        self.lib.catalog_revision += 1;
+        edited.install(&mut self.lib, id);
+        self.find.invalidate(&mut self.browser);
+        if self.lib.shared.is_some() {
+            self.lib.updated.retain(|&i| i != id);
+            self.lib.updated.insert(0, id);
+            self.lib.activity.dates[2].insert(id,chrono::Utc::now().timestamp_millis());
+            self.lib.updated.truncate(1000);
+        }
+        if author_changed { update_authors(&mut self.lib, &mut self.browser); }
+        if self.browser.route != Route::Dashboard {
+            self.refresh(w, cx);
+            if let Some(i) = self.browser.entries.iter().position(|e| *e == Entry::Book(id)) {
+                self.choose(i, false, false, w, cx);
+                self.grid = self.measure_grid();
+                self.reveal(i, ScrollStrategy::Center);
+            }
+        }
+    }
+
     pub(crate) fn edit_book(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || self.lib.path(id).is_none() { return; }
         self.pop(Menu::EditBook(id), w, cx);
@@ -219,25 +246,7 @@ impl Desk {
                 match result {
                     Err(e) => s.message(format!("도서 정보 저장 실패 · {e}"), cx),
                     Ok(edited) => {
-                        let author_changed = edited.author != s.lib.books[id].author;
-                        s.lib.catalog_revision += 1;
-                        edited.install(&mut s.lib, id);
-                        s.find.invalidate(&mut s.browser);
-                        if s.lib.shared.is_some() {
-                            s.lib.updated.retain(|&i| i != id);
-                            s.lib.updated.insert(0, id);
-                            s.lib.activity.dates[2].insert(id,chrono::Utc::now().timestamp_millis());
-                            s.lib.updated.truncate(1000);
-                        }
-                        if author_changed { update_authors(&mut s.lib, &mut s.browser); }
-                        if s.browser.route != Route::Dashboard {
-                            s.refresh(w, cx);
-                            if let Some(i) = s.browser.entries.iter().position(|e| *e == Entry::Book(id)) {
-                                s.choose(i, false, false, w, cx);
-                                s.grid = s.measure_grid();
-                                s.reveal(i, ScrollStrategy::Center);
-                            }
-                        }
+                        s.catalog_updated(id,edited,w,cx);
                         s.message("이 서재에 도서 정보를 저장했습니다.", cx);
                     }
                 }

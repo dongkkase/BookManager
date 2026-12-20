@@ -170,6 +170,27 @@ async function verify() {
         const id = overview.collections[0].id;
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
         console.log('서재 · 서지 정보와 평점, 컬렉션, 읽고 싶은 책을 두 프로세스에서 확인했습니다.');
+        const originalEpub = readFileSync(epub);
+        await step('organize-rating-linked');
+        await step('organize-rating-half');
+        await step('organize-rating-cancel');
+        assert.ok(readFileSync(epub).equals(originalEpub));
+        await step('organize-rating-linked');
+        await step('organize-rating-half');
+        await step('organize-enter');
+        const rated = await library.getFileInfo(epub);
+        assert.equal(Number(rated.rating), 7);
+        assert.equal(rated.rating_override, '');
+        assert.equal(Number(rated.size), statSync(epub).size);
+        assert.ok(!readFileSync(epub).equals(originalEpub));
+        const backupDir = join(folder, 'bak');
+        assert.ok(readdirSync(backupDir).some(name => readFileSync(join(backupDir, name)).equals(originalEpub)));
+        const { analyzeMetadataInputs } = await import('../backup/legacy2/electron/tasks/metadataTask.js');
+        const analyzed = await analyzeMetadataInputs([epub], {
+            libraryDb: library, includeCovers: false, includeCachedMetadata: false, includeLibraryOptions: false,
+        });
+        assert.equal(Number(analyzed.items[0].metadata.CommunityRating), 7);
+        console.log('평점 · 취소, 원본 백업, EPUB의 OPF와 공유 DB를 기존 앱 코드로 확인했습니다.');
         await lists('delete', { id });
         await library.upsertReadingState(pdf, {
             pageIndex: 0, status: 'reading', locator: { kind: 'page', pageIndex: 0, scrollPercent: 0 },

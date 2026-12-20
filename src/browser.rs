@@ -92,10 +92,29 @@ impl Entry {
             Self::Book(i) => Some(i),
             Self::Note(i) => lib.notes.get(i).map(|n| n.0),
             Self::Folder(i) => lib.folders[i].sample.first().copied(),
-            Self::Collection(i) => lib.collections[i].files.first().copied(),
+            Self::Collection(i) => lib.collections[i].files.first().copied()
+                .or_else(||lib.collections[i].folders.iter().find_map(|&dir|lib.folders.get(dir)?.sample.first().copied())),
             Self::Author(_) => None,
         }
     }
+    pub(crate) fn cover_candidates(self,lib:&Library) -> Vec<usize> {
+        use crate::library::COVER_CANDIDATES;
+        match self {
+            Self::Folder(i) => lib.folders[i].sample.clone(),
+            Self::Collection(i) => {
+                let collection = &lib.collections[i];
+                let mut ids = Vec::with_capacity(COVER_CANDIDATES);
+                for &id in collection.files.iter().chain(collection.folders.iter()
+                    .filter_map(|&i|lib.folders.get(i)).flat_map(|dir|dir.sample.iter())) {
+                    if !ids.contains(&id) {ids.push(id);}
+                    if ids.len()==COVER_CANDIDATES {break;}
+                }
+                ids
+            }
+            _ => self.sample(lib).into_iter().collect(),
+        }
+    }
+
     pub fn info(self, lib: &Library) -> String {
         match self {
             Self::Book(i) => lib.books[i].credit(),

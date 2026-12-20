@@ -183,6 +183,37 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn selected_media_and_folder_layers_clear_stale_info_and_cancel_rating() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
+    let data=include_bytes!("../examples/books/02 바다를 걷는 시간.epub");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,data).unwrap();
+    fs::write(books.join("a-missing.epub"),b"bad image").unwrap();
+    fs::write(books.join("third.epub"),data).unwrap();
+    fs::write(books.join("fourth.epub"),data).unwrap();
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"organize":true}).to_string()).unwrap();
+    let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    assert_eq!(app.operation("organize-info-pdf")["inspector"]["pdf"],true);
+    assert_eq!(app.operation("organize-info-epub")["inspector"]["pdf"],false);
+    let folder=app.operation("organize-info-folder");
+    assert_eq!(folder["layers"],3);
+    assert_eq!(folder["inspector"]["folder"],json!([5,0,5,5]));
+    app.operation("organize-info-side");
+    assert_eq!(app.operation("organize-info-expand")["inspector"]["expanded"],true);
+    assert_eq!(app.operation("organize-rating")["rating"],0);
+    assert_eq!(app.operation("organize-rating-half")["rating"],7);
+    assert!(app.operation("organize-rating-cancel")["rating"].is_null());
+    assert_eq!(fs::read(epub).unwrap(),data);
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn daily_changes_are_staged_and_cancelable() {
     let home=tempfile::tempdir().unwrap();
     let books=home.path().canonicalize().unwrap().join("books");

@@ -8,6 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod lists;
 mod details;
+pub(crate) mod rating;
 pub use details::Details;
 pub use lists::Picker;
 

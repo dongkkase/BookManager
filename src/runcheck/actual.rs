@@ -137,9 +137,12 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
 fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<Instant>) {
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
+        s.inspect_selection(cx);
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
+            || s.inspector.loading
+            || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
             || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()
@@ -175,6 +178,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
                 "visibleNotes":s.notes_count(),
+                "inspector":s.inspector.probe(),
+                "layers":s.browser.selection.active.and_then(|i|s.browser.entries.get(i)).map(|&e|s.loaded_covers(e).len()),
+                "rating":if let Menu::Rating(_)=s.menu {Some(s.rating.score)} else {None},
                 "poster":s.preview.probe(),
                 "daily":[s.lib.suggestions.len(),s.suggestion,s.daily.filtered(),s.menu==Menu::Recommendations],
                 "journal":if stage=="organize-journal" || stage=="organize-month" { Some(s.journal_probe()) } else { None },
@@ -196,6 +202,42 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        "organize-info-pdf" => s.pop(Menu::Book(pdf),w,cx),
+        "organize-info-epub" => s.pop(Menu::Book(epub),w,cx),
+        "organize-info-folder" => {
+            s.go(Route::Libraries,w,cx);
+            s.detail=true;
+            s.choose(0,false,false,w,cx);
+        }
+        "organize-info-side" => {
+            s.go(Route::All,w,cx);
+            s.detail=true;
+            s.right_detail=true;
+            s.choose(s.browser.entries.iter().position(|e|*e==Entry::Book(pdf)).unwrap(),false,false,w,cx);
+        }
+        "organize-info-expand" => s.inspector.expanded=true,
+        "organize-rating" => {
+            s.rate_book(epub,w,cx);
+            s.rating.edit_file = false;
+        }
+        #[cfg(feature = "visual-checks")]
+        "organize-rating-linked" => {
+            let args = std::env::args().collect::<Vec<_>>();
+            assert!(super::shared_fixture(&args).unwrap());
+            let root = profile::root();
+            let dir = root.parent().unwrap().join("books");
+            let path = s.lib.path(epub).unwrap();
+            assert_eq!(path.canonicalize().unwrap().parent(),Some(dir.as_path()));
+            assert!(s.lib.shared.is_some());
+            s.rate_book(epub,w,cx);
+            assert!(s.rating.edit_file);
+        }
+        "organize-rating-half" => {
+            assert_eq!(s.menu, Menu::Rating(epub));
+            s.rating_key(epub,"7",w,cx);
+            assert_eq!(s.rating.score, 7);
+        }
+        "organize-rating-cancel" => s.rating_key(epub,"escape",w,cx),
         "organize-cover"=>s.preview_cover(s.lib.suggestions[s.suggestion],cover::Source::Daily,w,cx),
         "organize-cover-shelf"=>{
             let index=s.browser.entries.iter().position(|item|item.book(&s.lib).is_some_and(|i|s.has_picture(i))).unwrap();

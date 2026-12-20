@@ -45,6 +45,7 @@ struct Preferences {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub struct Browse {
+    pub backup_on: Option<bool>,
     pub folder_left_panel_width: Option<f32>,
     pub folder_detail_panel_width: Option<f32>,
     pub folder_detail_panel_height: Option<f32>,

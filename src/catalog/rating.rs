@@ -1,0 +1,237 @@
+use super::Details;
+use crate::{
+    Desk, Menu, import::{Identity, identity}, metadata::Field, profile,
+    publication::{self, replace::{Replacement, check}}, shared::{Shared, file_key, mark_metadata}, style::*,
+};
+use anyhow::{Context as _, Result, ensure};
+use gpui::{prelude::*, *};
+use rusqlite::{Connection, params};
+use std::{path::{Path,PathBuf}, time::Instant};
+
+#[derive(Clone, PartialEq, Debug)]
+struct Record {
+    key: String,
+    values: [String;4],
+}
+
+#[derive(Clone)]
+pub(crate) struct Source {
+    file: Identity,
+    db: Option<Record>,
+}
+
+fn record(db: &Connection, path: &Path) -> Result<Record> {
+    let key = file_key(db,path)?.context("등록된 도서가 아닙니다.")?;
+    let values = db.query_row("SELECT CAST(coalesce(rating,'') AS TEXT),CAST(coalesce(rating_override,'') AS TEXT),
+        CAST(coalesce(size,'') AS TEXT),CAST(coalesce(mtime,'') AS TEXT) FROM files WHERE path=?1",
+        [&key], |r|Ok([r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?]))?;
+    Ok(Record { key, values })
+}
+
+impl Source {
+    pub(crate) fn read(path: &Path, link: Option<&Shared>, initial: u8) -> Result<Self> {
+        let file = identity(path)?.context("책 파일이 없습니다. 파일 위치를 확인해 주세요.")?;
+        let db = if let Some(link) = link {
+            let row = record(&link.read()?,path)?;
+            let text = if row.values[1].is_empty() { &row.values[0] } else { &row.values[1] };
+            let rating = text.parse::<f64>().unwrap_or_default();
+            ensure!((rating * 10.).round().clamp(0.,100.) as u8 == initial,
+                "다른 창에서 평점을 변경했습니다. F5로 다시 확인하세요.");
+            Some(row)
+        } else { None };
+        Ok(Self { file, db })
+    }
+
+    pub(crate) fn save(&self, path: &Path, score: u8, backup: bool, edit_file: bool, link: Option<&Shared>,
+        local: impl FnOnce(&mut dyn FnMut() -> Result<()>) -> Result<()>) -> Result<(Option<Identity>, Option<String>)> {
+        ensure!((1..=10).contains(&score), "1점부터 10점까지 선택하세요.");
+        check(path,&self.file)?;
+        let mut reason = None;
+        let mut stage = if edit_file && publication::can_rate(path) {
+            match Replacement::prepare(path, &self.file, backup, |source,dest|publication::write_rating(source,dest,score)) {
+                Ok(stage) => Some(stage),
+                Err(error) => {
+                    check(path,&self.file)?;
+                    reason = Some(error.to_string());
+                    None
+                }
+            }
+        } else { None };
+        let mut install = || -> Result<Option<Identity>> {
+            if let Some(update) = &mut stage { return Ok(Some(update.install()?)); }
+            check(path,&self.file)?;
+            Ok(None)
+        };
+        let result = if let Some(link) = link {
+            link.write(|tx|{
+                let current = record(tx,path)?;
+                ensure!(Some(&current) == self.db.as_ref(), "다른 창에서 도서 정보를 변경했습니다. F5로 다시 확인하세요.");
+                let changed = install()?;
+                let score = score.to_string();
+                let count = if let Some(file) = changed.as_ref() {
+                    tx.execute("UPDATE files SET rating=?1,rating_override='',size=?2,mtime=?3 WHERE path=?4",
+                        params![score,file.size,file.modified_time(),current.key])?
+                } else {
+                    tx.execute("UPDATE files SET rating=?1,rating_override=?1 WHERE path=?2",params![score,current.key])?
+                };
+                ensure!(count == 1, "등록된 도서를 찾지 못했습니다.");
+                mark_metadata(tx,&current.key)?;
+                Ok(changed)
+            })
+        } else {
+            ensure!(self.db.is_none(), "서재 연결이 바뀌었습니다.");
+            let mut changed = None;
+            local(&mut || {changed = install()?; Ok(())}).map(|_|changed)
+        };
+        let changed = match result {
+            Ok(changed) => changed,
+            Err(error) => {
+                if let Some(stage) = &mut stage { stage.restore()?; }
+                return Err(error);
+            }
+        };
+        if let Some(stage) = stage { stage.complete(); }
+        Ok((changed, reason))
+    }
+}
+
+#[derive(Default)]
+pub struct Draft {
+    pub score: u8,
+    pub hover: u8,
+    flash: Option<Instant>,
+    pub edit_file: bool,
+    backup: bool,
+    generation: usize,
+    source: Option<Source>,
+    error: Option<String>,
+}
+
+impl Draft {
+    pub fn waiting(&self) -> bool { self.source.is_none() && self.error.is_none() }
+}
+
+impl Desk {
+    pub fn rate_book(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog { return; }
+        let Some(path) = self.lib.path(id) else {return;};
+        let initial = self.lib.books[id].rating;
+        let score = if initial == 0 { 0 } else { ((initial+5)/10).clamp(1,10) };
+        let generation = self.rating.generation.wrapping_add(1);
+        self.rating = Draft {
+            score, generation, edit_file: publication::can_rate(&path) && (self.lib.shared.is_some() || self.lib.snapshot.is_none()),
+            backup: self.lib.snapshot.as_ref().and_then(|s|s.display.browse.backup_on).unwrap_or(true),
+            ..Default::default()
+        };
+        self.pop(Menu::Rating(id),w,cx);
+        self.request_cover(id,w,cx);
+        self.rating_source(id,path,initial,cx);
+    }
+
+    fn rating_source(&mut self,id:usize,path:PathBuf,initial:u8,cx:&mut Context<Self>) {
+        let generation = self.rating.generation;
+        let link = self.lib.shared.clone();
+        self.rating.error = None;
+        let task = cx.background_spawn(async move { Source::read(&path,link.as_ref(),initial) });
+        cx.spawn(async move |view,cx| {
+            let result = task.await;
+            let _ = view.update(cx,|s,cx|{
+                if s.menu != Menu::Rating(id) || s.rating.generation != generation { return; }
+                match result {
+                    Ok(source) => s.rating.source = Some(source),
+                    Err(e) => s.rating.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub fn rating_key(&mut self,id:usize,key:&str,w:&mut Window,cx:&mut Context<Self>) {
+        if self.saving_catalog {return;}
+        let current = self.rating.score;
+        self.rating.hover = 0;
+        match key {
+            "escape" => { self.menu = Menu::None; self.focus.focus(w,cx); }
+            "enter" => self.save_rating(id,w,cx),
+            "right"|"up" => self.select_rating((current+1).min(10)),
+            "left"|"down" => self.select_rating(current.saturating_sub(1).max(1)),
+            "home" => self.select_rating(1),
+            "end"|"0" => self.select_rating(10),
+            n => if let Ok(score @ 1..=9) = n.parse() { self.select_rating(score); },
+        }
+        cx.notify();
+    }
+
+    fn select_rating(&mut self, score:u8) {
+        if !self.saving_catalog {
+            self.rating.score = score;
+            self.rating.flash = Some(Instant::now());
+        }
+    }
+
+    fn install_rated_file(&mut self,id:usize,file:Identity) {
+        let book = &mut self.lib.books[id];
+        let old = book.size;
+        book.size = file.size;
+        book.modified = file.modified_seconds();
+        let mut next = Some(book.folder);
+        while let Some(dir) = next.and_then(|i|self.lib.folders.get_mut(i)) {
+            dir.bytes = dir.bytes.saturating_sub(old).saturating_add(file.size);
+            dir.latest = dir.latest.max(book.modified);
+            dir.disk_size = Default::default();
+            next = dir.parent;
+        }
+    }
+
+    pub fn save_rating(&mut self,id:usize,w:&mut Window,cx:&mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.menu != Menu::Rating(id) {return;}
+        let Some(path) = self.lib.path(id) else {return;};
+        let Some(source) = self.rating.source.clone() else {
+            if self.rating.error.is_some() { self.rating_source(id,path,self.lib.books[id].rating,cx); }
+            return;
+        };
+        let score = self.rating.score;
+        if !(1..=10).contains(&score) { return; }
+        let mut edited = Details::from(&self.lib.books[id]);
+        edited.rating = score*10;
+        let base = Details::original(&self.lib,id);
+        let revision = self.lib.catalog_revision;
+        let link = self.lib.shared.clone();
+        let edit_file = self.rating.edit_file;
+        let backup = self.rating.backup;
+        self.saving_catalog = true;
+        self.rating.error = None;
+        self.rating.hover = 0;
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            let result = source.save(&path,score,backup,edit_file,link.as_ref(),|install|
+                edited.save_with(&profile::root(),revision,&path,&base,install))?;
+            Ok::<_,anyhow::Error>((edited,result))
+        });
+        cx.spawn_in(w,async move |view,cx| {
+            let result = task.await;
+            let _ = view.update_in(cx,|s,w,cx|{
+                s.saving_catalog = false;
+                match result {
+                    Err(e) => s.rating.error = Some(format!("평점 저장 실패 · {e}")),
+                    Ok((edited,(changed,reason))) => {
+                        s.menu = Menu::None;
+                        s.focus.focus(w,cx);
+                        let status = if let Some(file) = changed {
+                            s.install_rated_file(id,file);
+                            if backup { "파일과 DB에 평점을 저장하고 bak에 원본을 보관했습니다.".into() }
+                            else { "파일과 DB에 평점을 저장했습니다.".into() }
+                        } else if let Some(reason) = reason {
+                            format!("DB에만 저장했습니다 · {reason}")
+                        } else { "서재 DB에 평점을 저장했습니다.".into() };
+                        s.catalog_updated(id,edited,w,cx);
+                        s.message(status,cx);
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+}
+
+mod dialog;

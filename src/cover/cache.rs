@@ -40,7 +40,7 @@ impl Source {
     fn new(lib:&Library,id:usize)->Self {
         let b=&lib.books[id];
         let saved=lib.snapshot.as_ref().and_then(|s|s.cover(id));
-        let file=if matches!(&*b.format,"ZIP"|"CBZ"|"EPUB"|"PDF") {lib.path(id)} else {None};
+        let file=if art::native_cover_format(&b.format) {lib.path(id)} else {None};
         Self {saved,file,overridden:lib.overridden_covers.contains(&id),size:b.size,mtime:b.modified}
     }
 
@@ -63,6 +63,26 @@ impl Source {
 }
 
 impl Desk {
+    pub fn loaded_covers(&self,entry:Entry) -> Vec<usize> {
+        entry.cover_candidates(&self.lib).into_iter().filter(|&id|self.has_picture(id)).take(3).collect()
+    }
+
+    pub fn request_entry_covers(&mut self,entry:Entry,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.lib.local {return;}
+        if let Some(id) = entry.book(&self.lib) {
+            self.request_cover(id,w,cx);
+            return;
+        }
+        let mut remaining = 3;
+        for id in entry.cover_candidates(&self.lib) {
+            if self.pictures.get(&id).is_some_and(Option::is_none)
+                || !self.cover_candidate(id) { continue; }
+            self.request_cover(id,w,cx);
+            remaining -= 1;
+            if remaining == 0 {break;}
+        }
+    }
+
     pub fn request_cover(&mut self,id:usize,window:&mut Window,cx:&mut Context<Self>) {
         if !self.lib.local {return;}
         let concurrency=if self.lib.snapshot.is_some() {10} else {3};

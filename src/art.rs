@@ -65,6 +65,44 @@ impl Art {
 }
 
 // A local cover is an optional preview. Never extract to disk or follow archive paths.
+pub fn native_cover_format(format:&str) -> bool {
+    matches!(format,"ZIP"|"CBZ"|"EPUB"|"PDF"|"CB7"|"7Z"|"AAC"|"AIF"|"AIFF"|"FLAC"|"M4A"|"M4B"
+        |"MP3"|"OGA"|"OGG"|"OPUS"|"WAV"|"WAVE"|"APE")
+}
+
+fn sound_cover(path:&Path,large:bool) -> Option<Picture> {
+    use lofty::{prelude::TaggedFileExt, picture::PictureType, probe::Probe, config::ParseOptions};
+    let file = Probe::open(path).ok()?.guess_file_type().ok()?
+        .options(ParseOptions::new().read_properties(false)).read().ok()?;
+    let image = file.tags().iter().flat_map(|tag|tag.pictures()).filter(|p|p.data().len()<=12<<20)
+        .min_by_key(|p|p.pic_type()!=PictureType::CoverFront)?;
+    decode_cover(image.data().to_vec(),large)
+}
+
+fn seven_cover(file:File,large:bool) -> Option<Picture> {
+    use sevenz_rust2::{ArchiveReader,Password};
+    let mut reader = ArchiveReader::new_with_memory_limit(file,Password::empty(),32*1024).ok()?;
+    reader.set_thread_count(1);
+    let archive = reader.archive();
+    if archive.files.len()>15000 {return None;}
+    let mut candidates = archive.files.iter().enumerate().filter_map(|(i,f)|{
+        let name = f.name.replace('\\',"/").to_lowercase();
+        let base = name.rsplit('/').next()?;
+        (!base.starts_with('.') && !f.is_directory && !f.is_anti_item && f.size<=12<<20 && !archive.is_file_encrypted(i)
+            && !name.contains("__macosx") && [".png",".jpg",".jpeg",".webp"].iter().any(|ext|base.ends_with(ext)))
+            .then(|| (i,!base.starts_with("cover."),name.clone()))
+    }).collect::<Vec<_>>();
+    candidates.sort_by(|a,b|a.1.cmp(&b.1).then_with(||leaf::comic::natural(&a.2,&b.2)));
+    let index=candidates.first()?.0;
+    let block=archive.stream_map.file_block_index.get(index)?;
+    let total = archive.files.iter().take(index+1).enumerate()
+        .filter(|(i,_)|archive.stream_map.file_block_index.get(*i)==Some(block))
+        .fold(0u64,|n,(_,f)|n.saturating_add(f.size));
+    if total > 48<<20 {return None;}
+    let name=archive.files[index].name.clone();
+    decode_cover(reader.read_file(&name).ok()?,large)
+}
+
 pub fn local_cover(path: &Path) -> Option<Picture> {
     std::panic::catch_unwind(|| preview(path,false)).ok().flatten()
 }
@@ -99,8 +137,13 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
     const MAX: u64 = 12 * 1024 * 1024;
     let (actual, info) = leaf::book_file::locate(path).ok()?;
     if !info.is_file() { return None; }
-    let file = File::open(actual).ok()?;
     let ext = path.extension()?.to_str()?;
+    let format = ext.to_ascii_uppercase();
+    if !matches!(format.as_str(),"CBZ"|"ZIP"|"EPUB"|"PDF"|"7Z"|"CB7") {
+        return if native_cover_format(&format) && info.len() <= 256<<20 {sound_cover(&actual,large)} else {None};
+    }
+    let file = File::open(actual).ok()?;
+    if matches!(format.as_str(),"7Z"|"CB7") {return seven_cover(file,large);}
     if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true,large); }
     let epub = ext.eq_ignore_ascii_case("epub");
     let mut archive = zip::ZipArchive::new(file).ok()?;

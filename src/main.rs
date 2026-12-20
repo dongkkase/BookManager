@@ -4,7 +4,9 @@ mod volumes;
 mod duplicates;
 mod file_check;
 mod find;
+mod inspect;
 mod metadata;
+mod publication;
 mod daily;
 mod cover;
 mod notes;
@@ -67,6 +69,7 @@ enum Menu {
     Search,
     Book(usize),
     EditBook(usize),
+    Rating(usize),
     Context(usize),
     PickCollection,
     Collection(usize),
@@ -164,6 +167,8 @@ struct Desk {
     picker: catalog::Picker,
     form_error: Option<String>,
     saving_catalog: bool,
+    rating: catalog::rating::Draft,
+    inspector: inspect::Inspector,
     width: f32,
     height: f32,
     sidebar: f32,
@@ -287,6 +292,8 @@ impl Desk {
             picker: catalog::Picker::default(),
             form_error: None,
             saving_catalog: false,
+            rating: Default::default(),
+            inspector: Default::default(),
             home_scroll: ScrollHandle::new(),
             tree_cursor: None,
             tree_scroll: UniformListScrollHandle::new(),
@@ -766,6 +773,11 @@ impl Desk {
             cx.notify();
             return;
         }
+        if let Menu::Rating(id) = self.menu {
+            self.rating_key(id,key,w,cx);
+            cx.stop_propagation();
+            return;
+        }
         if let Menu::EditBook(id) = self.menu {
             if self.fields.iter().any(|input| input.read(cx).marked_range.is_some()) { return; }
             match key {
@@ -927,6 +939,7 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_children(cx);
+        self.inspect_selection(cx);
         self.drive_search(cx);
         self.remember_settings(cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {

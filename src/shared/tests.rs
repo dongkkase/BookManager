@@ -67,6 +67,58 @@ fn sandbox(source: Option<&Path>) -> Result<Fixture> {
 }
 
 #[test]
+fn rating_edit_checks_file_and_db_and_rolls_back_on_commit_failure() -> Result<()> {
+    use crate::catalog::rating::Source;
+    let Fixture { _folder, link, book } = sandbox(None)?;
+    fs::create_dir(book.parent().unwrap())?;
+    let data = fs::read("examples/books/02 바다를 걷는 시간.epub")?;
+    fs::write(&book,&data)?;
+    let score = |source:&Source,rating| source.save(&book,rating,false,true,Some(&link),|_|unreachable!());
+    let source = Source::read(&book,Some(&link),0)?;
+    link.write(|tx|{
+        tx.execute("UPDATE files SET rating='5'",[])?;
+        Ok(())
+    })?;
+    assert!(score(&source,8).is_err());
+    assert_eq!(fs::read(&book)?,data);
+    assert!(Source::read(&book,Some(&link),0).is_err());
+    let source = Source::read(&book,Some(&link),50)?;
+    link.write(|tx|{
+        tx.execute_batch("CREATE TABLE required(id INTEGER PRIMARY KEY);
+            CREATE TABLE dependent(id INTEGER REFERENCES required(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER UPDATE ON files BEGIN INSERT INTO dependent VALUES(1); END;")?;
+        Ok(())
+    })?;
+    assert!(score(&source,7).is_err());
+    assert_eq!(fs::read(&book)?,data);
+    assert_eq!(link.read()?.query_row("SELECT rating FROM files",[],|r|r.get::<_,String>(0))?,"5");
+    link.write(|tx|{
+        tx.execute_batch("DROP TRIGGER fail_commit")?;
+        Ok(())
+    })?;
+    let source = Source::read(&book,Some(&link),50)?;
+    let (changed,reason) = score(&source,9)?;
+    assert!(reason.is_none());
+    assert_eq!(changed.as_ref(),crate::import::identity(&book)?.as_ref());
+    assert_ne!(fs::read(&book)?,data);
+    let db = link.read()?;
+    let row = db.query_row("SELECT rating,rating_override,size FROM files",[], |r|
+        Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u64>(2)?)))?;
+    assert_eq!(row,("9".into(),"".into(),book.metadata()?.len()));
+    assert_eq!(link.load()?.books[0].rating,90);
+    let source = Source::read(&book,Some(&link),90)?;
+    fs::write(&book,b"broken")?;
+    assert!(score(&source,6).is_err());
+    let source = Source::read(&book,Some(&link),90)?;
+    let (changed,reason) = score(&source,6)?;
+    assert!(changed.is_none() && reason.is_some());
+    assert_eq!(fs::read(&book)?,b"broken");
+    assert_eq!(db.query_row("SELECT rating_override FROM files",[],|r|r.get::<_,String>(0))?,"6");
+    assert_eq!(link.load()?.books[0].rating,60);
+    Ok(())
+}
+
+#[test]
 fn standalone_wal_database_opens_read_only_and_sees_live_changes() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let dir = temp.path().canonicalize()?;

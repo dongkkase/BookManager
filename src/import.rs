@@ -15,6 +15,10 @@ pub(crate) struct Identity {
 }
 
 impl Identity {
+    pub(crate) fn modified_time(&self) -> f64 {
+        self.time.duration_since(SystemTime::UNIX_EPOCH).map_or(0., |d|d.as_secs_f64())
+    }
+
     pub(crate) fn modified_seconds(&self) -> i64 {
         self.time.duration_since(SystemTime::UNIX_EPOCH).map_or(0,|d|d.as_secs() as i64)
     }
@@ -76,7 +80,7 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
         "width", "height", "x", "y", "viewer_x", "viewer_y", "viewer_width", "viewer_height"] {
         if let Some(n) = raw[key].as_i64() { out[key] = json!(n); }
     }
-    for key in ["is_maximized", "viewer_is_maximized"] {
+    for key in ["is_maximized", "viewer_is_maximized", "backup_on"] {
         if let Some(b) = raw[key].as_bool() { out[key] = json!(b); }
     }
     for key in ["thumbnail", "tile", "table"] {

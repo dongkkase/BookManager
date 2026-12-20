@@ -84,7 +84,8 @@ impl Desk {
             Menu::More => ("보기 설정", 270., false, 580.),
             Menu::Columns => ("컬럼과 레이아웃", 602., true, 682.),
             Menu::Search => ("최근 검색어", 358., false, 357.),
-            Menu::Book(_) => ("도서 정보", 536., true, 574.),
+            Menu::Book(_) => ("도서 정보", 536., true, 678.),
+            Menu::Rating(_) => ("평점 편집", 424., true, 508.),
             Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
             Menu::PickCollection => ("컬렉션에 담기", 391., true, 473.),
             Menu::Collection(_) => ("컬렉션 관리", 362., true, 281.),
@@ -118,7 +119,7 @@ impl Desk {
             (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.)
         };
         let close = button(square("X", c), "close", c, cx, |s, w, cx| {
-            if s.find.index.busy() { return; }
+            if s.find.index.busy() || s.saving_catalog { return; }
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
@@ -129,7 +130,7 @@ impl Desk {
             .pl(px(9.))
             .child(label(title, 14., 690., c.ink))
             .child(grow())
-            .when(!self.find.index.busy(), |n| n.child(close));
+            .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
         let content = self.options(menu, cx);
         let popup = card(c)
             .rounded(px(13.))
@@ -163,7 +164,7 @@ impl Desk {
                 div().absolute().size_full().occlude().when(modal, |n| n.bg(rgba(0x0a162844))).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|s, _, w, cx| {
-                        if s.find.index.busy() { cx.stop_propagation(); return; }
+                        if s.find.index.busy() || s.saving_catalog { cx.stop_propagation(); return; }
                         s.menu = Menu::None;
                         s.focus.focus(w, cx);
                         cx.stop_propagation();
@@ -739,6 +740,7 @@ impl Desk {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
+            Menu::Rating(id) => return self.rating_dialog(id,cx),
             Menu::EditBook(id) => {
                 body = body.p(px(8.)).gap(px(10.))
                     .child(line(self.lib.books[id].name(), 12., 540., c.muted));
@@ -931,6 +933,24 @@ impl Desk {
                                 .child(details),
                         )
                         .child(hairline(c.line));
+                    let mut actions=row().w_full().p(px(8.)).gap(px(7.));
+                    if let Some(path)=self.lib.path(id) {
+                        if reading::supported(&path) {
+                            actions=actions.child(button(chip(if audio::supports(&path) {"Headphones"} else {"BookOpen"},
+                                if b.percent>0 && b.percent<100 {"이어 읽기"} else {"열기"},c),"info-read",c,cx,
+                                move |s,w,cx| {s.menu=Menu::None; s.read(id,w,cx);}));
+                        }
+                        if id<self.lib.registered().len() {
+                            actions=actions.child(button(chip("Star","평점 편집",c),"info-rate",c,cx,
+                                move |s,w,cx|s.rate_book(id,w,cx)))
+                                .child(button(chip("Pencil","도서 정보 편집",c),"info-edit",c,cx,
+                                    move |s,w,cx|s.edit_book(id,w,cx)));
+                        }
+                    }
+                    return body.child(actions.child(grow())
+                        .child(button(chip("EllipsisVertical","더보기",c),"info-context",c,cx,
+                            move |s,w,cx|s.pop(Menu::Context(id),w,cx))))
+                        .child(self.about_book(id,true,cx).px(px(10.)));
                 } else {
                     body = body.child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)
@@ -972,7 +992,9 @@ impl Desk {
                         move |s, w, cx| s.show_book_folder(candidate, w, cx)));
                 }
                 if let Some(file) = self.lib.path(id) {
-                    body = body.child(item(7, "Pencil", "도서 정보 편집", false, c, cx,
+                    body = body.child(item(14, "Star", "평점 편집", false, c, cx,
+                        move |s, w, cx| s.rate_book(id,w,cx)))
+                    .child(item(7, "Pencil", "도서 정보 편집", false, c, cx,
                         move |s, w, cx| s.edit_book(id, w, cx)))
                     .child(item(6, "Layers", "컬렉션에 추가·제외", false, c, cx,
                         move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
@@ -997,13 +1019,6 @@ impl Desk {
                         cx.write_to_clipboard(ClipboardItem::new_string(s.lib.books[id].title.clone()));
                         s.message("제목을 복사했습니다.", cx);
                     }));
-                if menu == Menu::Book(id) {
-                    body = body.child(hint(
-                        if self.lib.shared.is_some() { "읽기 위치와 완독 기록은 기존 BookManager와 공유합니다." }
-                        else if self.lib.local { "독서 기록은 이 앱의 데이터 폴더에 저장됩니다." } else { "예제 서재에 있는 가상의 책입니다." },
-                        c,
-                    ));
-                }
             }
             Menu::Help => {
                 for (action, keys) in [

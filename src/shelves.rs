@@ -325,9 +325,7 @@ impl Desk {
         out = out.gap(px(gap));
         for ix in y * g.cols..((y + 1) * g.cols).min(self.browser.entries.len()) {
             let entry = self.browser.entries[ix];
-            if let Some(id) = entry.sample(&self.lib) {
-                self.request_cover(id, w, cx);
-            }
+            self.request_entry_covers(entry,w,cx);
             let active = self.browser.selection.indices.contains(&ix);
             let child = match view {
                 View::Grid => self.thumbnail(entry, cell, g.cover, active),
@@ -449,39 +447,36 @@ impl Desk {
                 }
             }
         } else {
-            let samples = match entry {
-                Entry::Folder(i) => self.lib.folders[i].sample.clone(),
-                Entry::Collection(i) => self.lib.collections[i].files.iter().take(3).copied().collect(),
-                _ => Vec::new(),
-            };
-            if self.lib.local
-                && matches!(entry, Entry::Folder(_))
-                && !samples.iter().any(|id| self.pictures.get(id).is_some_and(Option::is_some))
-            {
+            let samples = self.loaded_covers(entry);
+            if self.lib.local && matches!(entry, Entry::Folder(_)) && samples.is_empty() {
                 return pic.child(self.file_art(width, height, true));
             }
             if samples.is_empty() {
                 pic = pic.child(center().size_full().bg(rgb(c.tint)).rounded(px(6.)).child(icon(
-                    if matches!(entry, Entry::Author(_)) { "User" } else { "Folder" },
+                    if matches!(entry, Entry::Author(_)) { "User" }
+                        else if matches!(entry,Entry::Collection(_)) { "Layers" } else { "Folder" },
                     width * 0.47,
                     c.accent,
                 )));
             } else {
+                let offset = (width*0.063).clamp(1.,8.);
+                let inset = offset * samples.len().saturating_sub(1) as f32;
                 for (i, id) in samples.into_iter().enumerate().rev() {
                     pic = pic.child(
-                        self.book_cover(id, width * 0.95, height * 0.98, 4.)
+                        self.book_cover(id, width-inset, height-inset, 4.)
                             .absolute()
-                            .left(px(i as f32 * 3.))
-                            .top(px(i as f32 * 2.))
+                            .left(px(i as f32 * offset))
+                            .top(px(inset-i as f32 * offset))
+                            .shadow(shadow(0x121f3230,2.,4.))
                             .border_1()
                             .border_color(rgb(c.bg)),
                     );
                 }
                 pic = pic.child(
-                    center().absolute().left(px(5.)).top(px(5.)).size(px(26.)).rounded(px(5.)).bg(rgb(c.card)).child(
+                    center().absolute().left(px(3.)).top(px(3.)).size(px(26f32.min(width*0.65))).rounded(px(5.)).bg(rgb(c.card)).child(
                         icon(
                             if matches!(entry, Entry::Collection(_)) { "Layers" } else { "FolderFill" },
-                            19.,
+                            19f32.min(width*0.52),
                             c.accent,
                         ),
                     ),
@@ -696,10 +691,10 @@ impl Desk {
             .overflow_hidden()
             .when(side, |e| e.h_full().w(px(size)).border_l_1().border_color(rgb(c.line)))
             .when(!side, |e| e.h(px(size)).w_full());
-        if let Some(entry) = selected {
-            if let Some(id) = entry.sample(&self.lib) {
-                self.request_cover(id, w, cx);
-            }
+        if self.browser.selection.indices.len()>1 {
+            pane = pane.child(self.selection_information(side,cx));
+        } else if let Some(entry) = selected {
+            self.request_entry_covers(entry,w,cx);
             pane = pane.child(self.detail_body(entry, size, side, cx));
         } else {
             let art = col()
@@ -772,6 +767,8 @@ impl Desk {
                 cx,
                 move |s, w, cx| s.show_entry(entry, w, cx),
             ))
+            .when_some(entry.book(&self.lib).filter(|_|gap.is_none()),|n,id|
+                n.child(button(square("Info",c).bg(rgb(c.card)),"detail-info",c,cx,move |s,w,cx|s.pop(Menu::Book(id),w,cx))))
             .child(button(square("EllipsisVertical", c).bg(rgb(c.card)), "detail-more", c, cx, Self::show_context));
         let mut text = col()
             .w(px(if side { width - 38. } else { 215. }))
@@ -783,7 +780,9 @@ impl Desk {
                     .gap(px(6.))
                     .child(line(
                         entry.note(&self.lib).map(|n| n.label()).or_else(|| gap.map(|g| g.label()))
-                            .or_else(|| book.map(|b| b.author.clone())).unwrap_or_else(|| entry.info(&self.lib)),
+                            .or_else(|| book.map(|b| b.author.clone()))
+                            .or_else(||if let Entry::Folder(id)=entry {Some(format!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
+                            .unwrap_or_else(|| entry.info(&self.lib)),
                         12.,
                         640.,
                         c.accent,
@@ -833,29 +832,35 @@ impl Desk {
                 .child(div().text_size(px(14.)).line_height(px(22.)).text_color(rgb(c.ink)).child(note.text.clone())));
         } else if let Entry::Book(i) = entry {
             let b = &self.lib.books[i];
-            let value = |field| self.lib.field(i, field).to_owned();
+            let value = |key,field| self.item_value(i,key,field);
             let comic = matches!(&*b.format, "CBZ" | "ZIP" | "CB7" | "7Z" | "RAR" | "CBR");
-            let duration = self.lib.duration(i);
-            let audio = duration.is_some() || b.file.as_deref().is_some_and(audio::supports);
+            let duration = self.lib.duration(i).or_else(||self.inspector.get(entry,"duration_seconds")
+                .parse::<f64>().ok().filter(|v|v.is_finite() && *v>0.).map(audio::clock));
+            let audio = inspect::audio_format(&b.format.to_ascii_lowercase());
+            let fallback = |text:&str,key| if text.is_empty() {self.inspector.get(entry,key).to_owned()} else {text.to_owned()};
+            let pages = if b.pages>0 {b.pages} else {self.inspector.get(entry,"page_count").parse().unwrap_or_default()};
             let fields = [
-                if audio { ("Headphones", "앨범", value(Field::Album)) }
-                    else { ("FileText", "시리즈번호", self.lib.volume(i).to_owned()) },
-                ("User", "작가", b.author.clone()),
-                ("Library", "출판사", b.publisher.to_string()),
-                ("CalendarDays", "발행일", value(Field::Published)),
-                if comic { ("BookOpen", "전체 권수", value(Field::VolumeCount)) }
-                    else if audio { ("FileText", "코덱", value(Field::Codec)) }
-                    else { ("Tags", "ISBN", value(Field::Isbn)) },
-                if comic { ("Tags", "연령 등급", value(Field::AgeRating)) }
-                    else { ("Languages", "언어 코드", value(Field::Language)) },
+                if audio { ("Headphones", "앨범", value("album",Field::Album)) }
+                    else if &*b.format=="PDF" { ("FileText","PDF 버전",self.inspector.get(entry,"pdf_version").to_owned()) }
+                    else { ("FileText", "시리즈번호", fallback(self.lib.volume(i),"number")) },
+                ("User", if audio {"아티스트"} else if comic {"제작진"} else {"작가"},
+                    if comic && !self.lib.field(i,Field::Creators).is_empty() {value("creators",Field::Creators)} else {fallback(&b.author,"writer")}),
+                ("Library", "출판사", fallback(&b.publisher,"publisher")),
+                ("CalendarDays", "발행일", value("publish_date",Field::Published)),
+                if comic { ("BookOpen", "전체 권수", value("volume_count",Field::VolumeCount)) }
+                    else if audio { ("FileText", "코덱", value("codec",Field::Codec)) }
+                    else { ("Tags", "ISBN", value("isbn",Field::Isbn)) },
+                if comic { ("Tags", "연령 등급", value("age_rating",Field::AgeRating)) }
+                    else if audio { ("User","작곡가",self.inspector.get(entry,"composer").to_owned()) }
+                    else { ("Languages", "언어 코드", value("language",Field::Language)) },
                 ("Star", "평점", b.rating_label()),
                 (
                     "Clock3",
                     if audio { "재생 시간" } else { "예상 독서 시간" },
                     if audio {
                         duration.unwrap_or_default()
-                    } else if b.pages > 0 {
-                        let m = b.pages.div_ceil(3);
+                    } else if pages > 0 {
+                        let m = pages.div_ceil(3);
                         if m >= 60 { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{m}분") }
                     } else {
                         "-".into()
@@ -867,9 +872,9 @@ impl Desk {
                 for group in fields.chunks(if side { 1 } else { 2 }) {
                     let mut each = row().h(px(34.)).flex_none().gap(px(9.)).border_b_1().border_color(rgb(c.line));
                     for (icon_name, name, value) in group {
-                        each = each.child(
-                            row()
+                        let field = row()
                                 .flex_1()
+                                .min_w_0()
                                 .gap(px(7.))
                                 .child(icon(icon_name, 12., c.muted))
                                 .child(line(*name, 11., 560., c.muted).w(px(67.)))
@@ -877,9 +882,14 @@ impl Desk {
                                     if value.is_empty() { "-".to_owned() } else { value.to_owned() },
                                     11.5,
                                     630.,
-                                    if *name == "작가" { c.accent } else { c.ink },
-                                )),
-                        );
+                                    if matches!(*name,"작가"|"평점") { c.accent } else { c.ink },
+                                ));
+                        if *name == "평점" && self.lib.path(i).is_some() {
+                            each = each.child(button(field.rounded(px(6.)), "detail-rating", c, cx,
+                                move |s,w,cx|s.rate_book(i,w,cx)));
+                        } else {
+                            each = each.child(field);
+                        }
                     }
                     stats = stats.child(each);
                 }
@@ -892,7 +902,9 @@ impl Desk {
                 if !side {
                     sections = sections.child(rule(c.line, height));
                 }
-                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summary(i)).unwrap_or_else(|| "-".into());
+                let desc = gap.map(|g| g.label()).or_else(|| self.lib.summary(i))
+                    .or_else(||Some(self.inspector.get(entry,"summary").to_owned()).filter(|v|!v.is_empty()))
+                    .unwrap_or_else(|| "-".into());
                 let tags = self.lib.field(i, Field::Tags);
                 sections = sections.child(
                     col()
@@ -907,23 +919,18 @@ impl Desk {
                             c.gold,
                         )))
                         .when(!tags.is_empty() && gap.is_none(), |n| n.child(line(tags.to_owned(), 11., 590., c.accent)))
-                        .child(div().text_size(px(12.)).text_color(rgb(c.muted)).child(desc)),
+                        .child(self.description(desc,"inspect-description",cx)),
                 );
             }
         } else if let Entry::Folder(i) = entry {
-            let dir = &self.lib.folders[i];
-            sections = sections.child(
-                col().gap(px(7.)).child(line(dir.path.to_string_lossy().into_owned(), 13., 650., c.ink)).child(line(
-                    format!("하위 폴더 {}개 · 도서 {}권", number(dir.children.len()), number(dir.count)),
-                    12.,
-                    550.,
-                    c.muted,
-                )),
-            );
+            sections=sections.child(self.folder_information(i,side));
         }
-        col().size_full().child(
-            col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(19.)).py(px(16.)).child(sections),
-        )
+        let mut content=col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(19.)).py(px(16.))
+            .child(sections.flex_none());
+        if let Entry::Book(i)=entry && gap.is_none() {
+            content=content.child(self.about_book(i,false,cx));
+        }
+        col().size_full().child(content)
     }
 }
 

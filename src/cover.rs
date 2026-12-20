@@ -140,7 +140,7 @@ impl Desk {
         let b=&self.lib.books[id];
         if b.cover.is_some() {return true;}
         if let Some(v)=self.pictures.get(&id) {return v.is_some();}
-        self.lib.snapshot.as_ref().map_or_else(||matches!(b.format.as_ref(),"PDF"|"EPUB"|"CBZ"|"ZIP"),|s|s.has_cover(id))
+        self.lib.snapshot.as_ref().is_some_and(|s|s.has_cover(id)) || art::native_cover_format(&b.format)
     }
 
     pub fn preview_cover(&mut self,id:usize,source:Source,w:&mut Window,cx:&mut Context<Self>) {

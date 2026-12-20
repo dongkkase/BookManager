@@ -9,6 +9,7 @@ use serde::Deserialize;
 use unicode_normalization::UnicodeNormalization;
 
 pub const COUNT: usize = 128_640;
+pub const COVER_CANDIDATES: usize = 12;
 pub const INITIALS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 pub const SEED: &str = include_str!("../assets/library.json");
 pub const EXTENSIONS: &[&str] = &[
@@ -399,7 +400,7 @@ impl Library {
             dir.bytes = dir.bytes.saturating_add(b.size);
             dir.latest = dir.latest.max(b.modified);
             dir.count += 1;
-            if dir.sample.len() < 3 {
+            if dir.sample.len() < COVER_CANDIDATES {
                 dir.sample.push(id);
             }
             if b.want {
@@ -420,7 +421,7 @@ impl Library {
                 parent.bytes = parent.bytes.saturating_add(dir.bytes);
                 parent.count += dir.count;
                 parent.latest = parent.latest.max(dir.latest);
-                parent.sample.extend(dir.sample.iter().take(3 - parent.sample.len()));
+                parent.sample.extend(dir.sample.iter().take(COVER_CANDIDATES - parent.sample.len()));
             }
         }
     }
