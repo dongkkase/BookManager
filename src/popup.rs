@@ -92,6 +92,7 @@ impl Desk {
             Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => ("테마 색상", 248., false, 374.),
+            Menu::Update => ("업데이트 확인", 458., true, 260.),
             Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
             Menu::Commands => ("전체 메뉴", 548., true, 618.),
             Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
@@ -1113,6 +1114,7 @@ impl Desk {
                         s.message("제목을 복사했습니다.", cx);
                     }));
             }
+            Menu::Update => body=body.child(self.update_view(cx)),
             Menu::Help => {
                 for (action, keys) in [
                     ("라이브러리 폴더 열기", "⌘ O  또는  폴더 끌어놓기"),

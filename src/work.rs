@@ -14,6 +14,7 @@ pub(crate) mod bitmap;
 mod jobs;
 mod sharing;
 mod releases;
+pub(crate) mod update;
 pub(crate) mod renamer;
 mod panel;
 mod heading;
@@ -245,6 +246,10 @@ impl Work {
     }
 
     pub fn folder(&self)->bool {self.tab==Tab::Folder}
+
+    pub(super) fn metadata_draft(&self)->bool {
+        self.queues[2].files.iter().any(|f|f.meta.as_ref().is_some_and(|d|d.dirty(&f.fields)))
+    }
 }
 
 impl Desk {

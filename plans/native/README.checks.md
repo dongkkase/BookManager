@@ -52,7 +52,7 @@
 | <a id="nav-09"></a>[NAV-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L42) | P0 | 대상 확장자와 혼합 드롭 | [003](README.screens.md#s003) [025](README.screens.md#s025) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) | 부분 | 지원 | 폴더는 첫 도서와 폴더를 구분해 열고 제외 내역에서 취소 가능. 작업별 확장자·중첩 압축·파일 재검사, 메타데이터 부모 폴더 선택과 쓰기 검증 |
 | <a id="nav-10"></a>[NAV-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L43) | P0 | 경로 정규화와 중첩 드롭 | [025](README.screens.md#s025) [093](README.screens.md#s093) [094](README.screens.md#s094) [056](README.screens.md#s056) | 부분 | 지원 | 파일명 도구는 입력 표기를 보존. 전송 대상별 한글·Windows·UNC·확장 경로 중복 제거와 경로 검사 중 다른 드롭·표지·평점·종료 시 결과 폐기 |
 | <a id="nav-11"></a>[NAV-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L44) | P1 | 작업 중 서버 표시 | [001](README.screens.md#s001) [123](README.screens.md#s123) | 없음 | 지원 | 다른 탭에서도 실제 리스너별 실행 이름·주소 표시, 중지한 서비스만 제거. 좁은 화면은 개수와 주소 말풍선 |
-| <a id="nav-12"></a>[NAV-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L45) | P1 | 버전·언어·매뉴얼·지원 | [001](README.screens.md#s001) [129](README.screens.md#s129) [143](README.screens.md#s143) | 부분 | 부분 | 상단 언어 즉시 저장과 환경 설정, 전체 메뉴의 매뉴얼·신고·후원·리디브 연결. 버전 상태는 후속 작업 |
+| <a id="nav-12"></a>[NAV-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L45) | P1 | 버전·언어·매뉴얼·지원 | [001](README.screens.md#s001) [129](README.screens.md#s129) [143](README.screens.md#s143) | 부분 | 부분 | 버전 버튼과 설치 확인, 언어, Wiki·Discord·후원·Readive 연결. 도움말의 지원 링크와 좁은 창의 진입점은 추가 작업 |
 | <a id="nav-13"></a>[NAV-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L46) | P0 | 전체 메뉴가 본문의 링크 키를 선점 | [001](README.screens.md#s001) [101](README.screens.md#s101) [142](README.screens.md#s142) | 없음 | 지원 | 편집 본문에서 기본키+K로 링크, 한글 조합·검색·소스·대화상자·잠금과 반복 키에서 전체 메뉴 차단 |
 
 ## <a id="lock"></a>LOCK · 진행·잠금·취소
@@ -564,7 +564,7 @@
 
 ## <a id="rel"></a>REL · 업데이트와 도움말
 
-[work/releases](../../src/work/releases.rs) · [work/releases/feed](../../src/work/releases/feed.rs) · [work/releases/markup](../../src/work/releases/markup.rs) · [work/releases/scroll](../../src/work/releases/scroll.rs) · [work/releases/view](../../src/work/releases/view.rs) · [work/releases/pictures](../../src/work/releases/pictures.rs) · [launch](../../src/launch.rs) · [popup](../../src/popup.rs)
+[work/releases](../../src/work/releases.rs) · [work/releases/feed](../../src/work/releases/feed.rs) · [work/releases/markup](../../src/work/releases/markup.rs) · [work/releases/scroll](../../src/work/releases/scroll.rs) · [work/releases/view](../../src/work/releases/view.rs) · [work/releases/pictures](../../src/work/releases/pictures.rs) · [launch](../../src/launch.rs) · [popup](../../src/popup.rs) · [work/releases/approval](../../src/work/releases/approval.rs) · [work/update](../../src/work/update.rs) · [work/update/format](../../src/work/update/format.rs) · [work/update/package](../../src/work/update/package.rs) · [work/update/transfer](../../src/work/update/transfer.rs) · [work/update/handoff](../../src/work/update/handoff.rs) · [work/update/handoff/platform](../../src/work/update/handoff/platform.rs) · [shutdown](../../src/shutdown.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -573,9 +573,9 @@
 | <a id="rel-03"></a>[REL-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L421) | P1 | 버전 목록과 본문 연동 | [140](README.screens.md#s140) | 없음 | 지원 | 연속 본문과 버전 목록 동기화, 동작 줄이기·직접 스크롤, 이미지 로드 후 위치 복원 |
 | <a id="rel-04"></a>[REL-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L422) | P1 | Markdown·이미지·외부 링크 | [140](README.screens.md#s140) | 없음 | 지원 | 목록·강조·코드·링크·크기 지정 이미지. 이미지 실패 시 원문 링크와 외부 열기 실패 안내 |
 | <a id="rel-05"></a>[REL-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L423) | P2 | 소개 항목에서 화면으로 이동 | [140](README.screens.md#s140) | 없음 | 지원 | 연결 가능한 본문 제목의 작업 탭으로 이동. 첨부 원문과 외부 링크 별도 처리 |
-| <a id="rel-06"></a>[REL-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L424) | P0 | 업데이트 가능 여부와 확인 대화상자 | [140](README.screens.md#s140) [141](README.screens.md#s141) | 없음 | 없음 | — |
-| <a id="rel-07"></a>[REL-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L425) | P0 | 설치 가능 환경과 오류 | [141](README.screens.md#s141) | 없음 | 없음 | — |
-| <a id="rel-08"></a>[REL-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L426) | P0 | 실제 진행 정보와 종료 시점 | [141](README.screens.md#s141) | 없음 | 없음 | — |
+| <a id="rel-06"></a>[REL-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L424) | P0 | 업데이트 가능 여부와 확인 대화상자 | [140](README.screens.md#s140) [141](README.screens.md#s141) | 없음 | 지원 | 정식 버전 숫자 비교, 기본 거절과 취소, 배포 페이지·설치 승인 분리, 확인 도중 목록이 변경되면 중단 |
+| <a id="rel-07"></a>[REL-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L425) | P0 | 설치 가능 환경과 오류 | [141](README.screens.md#s141) | 없음 | 지원 | 설치 위치와 쓰기 권한, 네이티브 파일명·주소·서명·용량·압축 및 앱 식별자 검사. 공개 키가 없는 개발판은 자동 설치 차단 |
+| <a id="rel-08"></a>[REL-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L426) | P0 | 실제 진행 정보와 종료 시점 | [141](README.screens.md#s141) | 없음 | 지원 | 실제 수신 바이트와 단계 표시, 취소와 저장·서버 종료 확인 후 교체 요청. 실제 OS별 설치는 별도 배포 검증 필요 |
 | <a id="rel-09"></a>[REL-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L427) | P1 | 단축키 안내와 플랫폼 전환 | [142](README.screens.md#s142) | 부분 | 부분 | 서재·뷰어 기본 키 안내 |
 | <a id="rel-10"></a>[REL-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L428) | P1 | 사용방법·버그 신고 및 건의 | [143](README.screens.md#s143) | 부분 | 부분 | 간단한 사용법 |
 | <a id="rel-11"></a>[REL-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L429) | P2 | FAQ와 문의 예시 | [143](README.screens.md#s143) | 없음 | 없음 | — |

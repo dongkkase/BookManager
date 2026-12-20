@@ -5,6 +5,7 @@ use chrono::Utc;
 use feed::{Feed,Problem,Request};
 use std::rc::Rc;
 
+mod approval;
 mod feed;
 mod markup;
 mod pictures;
@@ -16,6 +17,7 @@ mod probe;
 #[derive(Default)]
 pub(super) struct Releases {
     feed:Feed,
+    approval:approval::Approval,
     enabled:bool,
     initialized:bool,
     saving:bool,
@@ -101,6 +103,10 @@ impl Desk {
     }
 
     pub(crate) fn release_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if self.work.releases.approval.pending.is_some() && !self.exit.active()
+            && self.menu!=Menu::TxtConfirm && !self.work.tools.waiting_for_quit(self.menu) {
+            self.disarm_update();
+        }
         let tab=self.work.tab==Tab::Releases;
         let visible=tab && self.menu==Menu::None && !self.transfer_locked();
         let r=&mut self.work.releases;

@@ -131,7 +131,7 @@ impl Desk {
         let summary=row().w_full().flex_none().px(px(16.)).py(px(12.)).gap(px(9.)).bg(rgb(c.card)).rounded(px(12.))
             .border_1().border_color(rgb(c.line))
             .child(center().size(px(36.)).rounded(px(9.)).bg(rgb(c.tint)).child(icon("BookOpen",20.,c.accent)))
-            .child(line("BookManager",16.,720.,c.ink)).child(label(env!("CARGO_PKG_VERSION"),13.,610.,c.muted))
+            .child(line("BookManager",16.,720.,c.ink)).child(self.version_button(false,cx))
             .child(grow()).when(feed.cached,|n|n.child(line("저장된 목록",12.,530.,c.muted)))
             .when(feed.busy,|n|n.child(line("확인 중…",12.,530.,c.muted)))
             .child(self.release_reload(cx))

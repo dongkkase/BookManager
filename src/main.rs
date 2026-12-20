@@ -180,6 +180,7 @@ enum Menu {
     ReadingStatus,
     ForgetReading,
     ClearHistory,
+    Update,
     About,
 }
 #[derive(Clone, Copy)]
@@ -858,6 +859,7 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
         if self.menu==Menu::DropReport {
             if !event.is_held && !event.prefer_character_input && matches!(key,"enter"|"escape") {
                 self.finish_drop_report(key=="enter",w,cx);
@@ -1200,7 +1202,7 @@ impl Desk {
                 cx.listener(|s,_,w,cx| s.navigate_mouse(true, w, cx)))
             .on_mouse_move(cx.listener(Self::dragging))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, w, cx| {s.drag=None;s.cancel_lift(w,cx);cx.notify();}))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
             .child(self.header(w,cx));
@@ -1285,6 +1287,7 @@ fn file_url(value: &str) -> Option<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--bookmanager-update-worker"] {return work::update::worker();}
     if args == ["--content-worker"] { return find::serve(); }
     #[cfg(feature="visual-checks")]
     if args == ["--startup-fixture"] {return profile::migration::verify_fixture();}
@@ -1293,6 +1296,10 @@ fn main() -> anyhow::Result<()> {
     if args == ["--writer-search-worker"] {return writer::search::serve();}
     if args == ["--text-search-worker"] {return cleaner::search::serve();}
     if args.iter().any(|a| a == "--version" || a == "-V") {
+        if args==["--version","--update-format"]{
+            if let Some(identity)=work::update::release_identity(){print!("{identity}");}
+            return Ok(());
+        }
         println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
@@ -1336,6 +1343,7 @@ fn main() -> anyhow::Result<()> {
     let fixture = runcheck::shared_fixture(&args)?;
     let window_check=placement::test_window(&args)?;
     let frozen = use_copy || (automated && !fixture);
+    let update_restored=args==["--update-restored"];
     let demo = args.iter().any(|a| a == "--demo");
     let handoff_check=cfg!(feature="visual-checks") && args.iter().any(|a|a=="--handoff-check");
     if handoff_check {
@@ -1542,6 +1550,7 @@ fn main() -> anyhow::Result<()> {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
                     desk.frozen_snapshot = frozen;
                     desk.start_releases(!demo && !use_copy && !invalid_settings,cx);
+                    if update_restored {desk.message("새 버전을 시작하지 못해 이전 앱으로 돌아왔습니다.",cx);}
                     if pending || error.is_some() {
                         if let Some(v)=language {
                             interface::sync(&v.language,&v.font_family,v.font_scale,cx);

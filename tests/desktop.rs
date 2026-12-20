@@ -503,6 +503,50 @@ fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn updates_default_to_no_reject_a_changed_offer_and_block_unpacked_builds(){
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let mut run=|op:&str|app.operation(&format!("organize-{op}"))["work"]["releases"]["update"].clone();
+    run("work-news-seed");
+    run("work-news-focus");
+    let dialog=run("work-news-version");
+    assert_eq!(dialog["shown"],true);
+    assert_eq!(dialog["yes"],false);
+    assert_eq!(dialog["selected"],"0.10.0");
+    let no=run("enter");
+    assert_eq!(no["shown"],false);
+    assert_eq!(no["attempted"],0);
+    run("work-news-version");
+    assert_eq!(run("tab")["yes"],true);
+    assert_eq!(run("key-escape")["shown"],false);
+    run("work-news-version");
+    run("tab");
+    run("work-news-empty");
+    let invalid=run("enter");
+    assert_eq!(invalid["error"],"Stale");
+    assert_eq!(invalid["attempted"],0);
+    assert_eq!(invalid["yes"],false);
+    run("key-escape");
+    assert!(run("work-news-version")["selected"].is_null());
+    assert_eq!(run("enter")["shown"],false);
+    run("work-news-restore");
+    run("work-news-version");
+    run("tab");
+    let blocked=run("enter");
+    assert_eq!(blocked["error"],"Development");
+    assert_eq!(blocked["attempted"],1);
+    assert_eq!(blocked["armed"],false);
+    run("key-escape");
+    assert_eq!(run("work-news-folder")["shown"],false);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn folder_drops_reject_unknown_paths_and_stop_behind_open_dialogs(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

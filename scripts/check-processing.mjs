@@ -35,6 +35,8 @@ export async function checkProcessing({source,folder,config,step,root}) {
         hardware_acceleration:true,renamer_archive_compression:'auto',renamer_default_cap_opt:false,renamer_default_exif_opt:false});
     try {
         const beforeDrop=await run('work-log-org');
+        // FileDrop does not switch GPUI out of keyboard modality.
+        await run('key-escape');
         await run('gesture-over-sharing');
         await new Promise(resolve=>setTimeout(resolve,420));
         const rejected=await run('gesture-end-sharing');

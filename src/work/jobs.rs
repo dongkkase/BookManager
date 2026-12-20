@@ -10,6 +10,7 @@ struct Notice {
     total:usize,
     stopped:bool,
     finishing:bool,
+    bytes:bool,
 }
 
 #[derive(Clone,Default)]
@@ -21,11 +22,21 @@ pub(crate) struct Progress {
 impl Progress {
     pub fn mark(&self,phase:&str,current:&str,done:usize,total:usize) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
+        state.bytes=false;
         state.phase.clear();
         state.phase.push_str(phase);
         state.current.clear();
         state.current.extend(current.chars().take(256));
         state.done=done;
+        state.total=total;
+    }
+
+    pub(super) fn download(&self,received:usize,total:usize) {
+        let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
+        state.phase="업데이트 다운로드".into();
+        state.current=format!("{:.1} / {:.1} MiB",received as f64/1048576.,total as f64/1048576.);
+        state.bytes=true;
+        state.done=received;
         state.total=total;
     }
 
@@ -120,6 +131,7 @@ impl Desk {
         let status=job.signal.notice.lock().unwrap_or_else(|e|e.into_inner()).clone();
         let fraction=if status.total==0 {0.} else {(status.done as f32/status.total as f32).min(1.)};
         let detail=if status.stopped {"중단을 기다리고 있습니다…".into()}
+            else if status.bytes {format!("{:.0}%",fraction*100.)}
             else if status.total>0 {format!("{} / {}  ·  {:.0}%",number(status.done),number(status.total),fraction*100.)}
             else if status.done>0 {format!("{}개 확인",number(status.done))} else {"준비 중…".into()};
         let mut track=div().relative().w(px(350.)).h(px(7.)).bg(rgb(c.soft)).rounded_full().overflow_hidden();
@@ -134,7 +146,7 @@ impl Desk {
         let mut body=card(c).w(px(428.)).flex().flex_col().items_center().gap(px(14.)).p(px(26.))
             .shadow(shadow(0x00000036,10.,36.)).child(icon("FolderSync",30.,c.accent))
             .child(label(job.title,17.,710.,c.ink))
-            .child(row().w(px(350.)).gap(px(6.)).child(line(status.phase,12.,580.,c.muted))
+            .child(row().w(px(350.)).gap(px(6.)).child(line(interface::tr(&status.phase).to_owned(),12.,580.,c.muted))
                 .child(grow()).child(label(detail,12.,600.,c.accent))).child(track)
             .child(line(status.current,12.,520.,c.muted).w(px(350.)).text_center());
         if !status.finishing && !status.stopped {

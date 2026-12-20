@@ -20,7 +20,7 @@ impl Desk {
         let r=&self.work.releases;
         let scroll=&r.scroll;
         let now=&r.feed;
-        json!({"count":now.notes.len(),"read":now.seen.len(),"unread":now.unread.len(),"fresh":now.highlight.len(),
+        json!({"update":self.update_report(),"count":now.notes.len(),"read":now.seen.len(),"unread":now.unread.len(),"fresh":now.highlight.len(),
             "active":scroll.selected,"position":f32::from(-scroll.body.offset().y),"limit":f32::from(scroll.body.max_offset().y),
             "busy":now.busy,"cached":now.cached,"error":now.error.is_some(),
             "sections":now.notes.first().map(|n|n.article.destinations.iter().map(|t|t.id()).collect::<Vec<_>>()),
@@ -46,6 +46,7 @@ impl Desk {
                 let scroll=&mut self.work.releases.scroll;
                 scroll.jump(match op{"last"=>5,"second"=>1,_=>0},w,cx);
             }
+            "version"=>self.ask_update(w,cx),
             "pending"=>{assert!(self.work.releases.feed.begin(Request::Manual,Instant::now()).is_some());}
             "offline"|"empty"|"restore"=>{
                 let feed=&mut self.work.releases.feed;

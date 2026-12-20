@@ -26,6 +26,7 @@ pub(super) struct Note {
     pub source:Option<String>,
     pub preview:bool,
     pub article:Article,
+    pub offer:Option<super::update::Offer>,
 }
 
 impl Note {
@@ -81,7 +82,8 @@ pub(super) fn parse(bytes:&[u8])->Page{
         }).map(String::from);
         let body=string(&["body"]);
         if body.len()>256*1024 {return Err(Problem::Invalid);}
-        notes.push(Note{id,name:name.chars().take(280).collect(),tag:tag.chars().take(100).collect(),
+        let offer=super::update::Offer::read(row,tag,name,&id);
+        notes.push(Note{offer,id,name:name.chars().take(280).collect(),tag:tag.chars().take(100).collect(),
             date:if published.is_some(){raw.chars().take(10).collect()}else{String::new()},
             published,source,preview:row["prerelease"].as_bool()==Some(true),article:markup::parse(body)});
     }

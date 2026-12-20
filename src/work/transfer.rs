@@ -16,6 +16,7 @@ pub(super) struct Transfer {
     start:Option<(Point<Pixels>,usize)>,
     files:Vec<PathBuf>,
     external:bool,
+    keyboard_drop:Option<ExternalPaths>,
     hovering:Option<Tab>,
     epoch:u64,
     deadline:Option<Instant>,
@@ -74,6 +75,7 @@ impl Transfer {
         self.files.clear();
         self.start=None;
         self.external=false;
+        self.keyboard_drop=None;
         self.hovering=None;
         self.deadline=None;
         self.epoch=self.epoch.wrapping_add(1);
@@ -182,11 +184,34 @@ impl Desk {
     }
 
     pub fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
+        // GPUI converts OS drops to mouse inputs after checking input modality.
+        // After a key, even an in-window release can route to on_mouse_up_out.
+        let tr=&mut self.work.transfer;
+        if w.last_input_was_keyboard() && tr.keyboard_drop.as_ref().is_none_or(|old|old.paths()!=e.drag(cx).paths()) {
+            tr.keyboard_drop=Some(e.drag(cx).clone());
+        }
         if self.menu!=Menu::None || self.transfer_locked() {return;}
         let tr=&mut self.work.transfer;
         tr.point=e.event.position;
         tr.external=true;
         self.schedule_hover(w,cx);
+        cx.notify();
+    }
+
+    pub(crate) fn release_outside(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>){
+        let p=e.position;
+        let viewport=w.viewport_size();
+        if w.last_input_was_keyboard() && cx.has_active_drag()
+            && p.x>=px(0.) && p.y>=px(0.) && p.x<viewport.width && p.y<viewport.height
+            && let Some(paths)=self.work.transfer.keyboard_drop.take()
+        {
+            cx.stop_active_drag(w);
+            cx.stop_propagation();
+            self.external_drop(paths.paths(),w,cx);
+            return;
+        }
+        self.drag=None;
+        self.cancel_lift(w,cx);
         cx.notify();
     }
 
@@ -282,7 +307,7 @@ impl Desk {
     pub fn transfer_layer(&mut self,cx:&mut Context<Self>)->Option<Div> {
         if self.menu!=Menu::MetadataScope {self.work.incoming=None;}
         let tr=&mut self.work.transfer;
-        if tr.external && !cx.has_active_drag() {tr.reset();}
+        if (tr.external || tr.keyboard_drop.is_some()) && !cx.has_active_drag() {tr.reset();}
         if tr.area.is_some() {return self.area_layer();}
         let c=self.c;
         let mut overlay=div().absolute().size_full().left_0().top_0();

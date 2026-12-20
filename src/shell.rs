@@ -507,7 +507,10 @@ impl Desk {
                     .child(icon("Server",14.,c.good)).child(label(text,11.,620.,c.good));
                 n.child(explain(button(item,"active-servers",c,cx,Self::open_services),tip,c))
             })
-            .when(space>=610.,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
+            .when(space>=580.,|n|n.child(self.version_button(true,cx)))
+            .when(space>=700.,|n|n.child(explain(button(row().h(px(25.)).px(px(6.)).gap(px(6.)).rounded(px(5.))
+                .child(icon("MessageCircle",14.,c.muted)).child(label("버그 신고 및 건의",11.,600.,c.muted)),
+                "status-support",c,cx,|s,_,cx|s.open_help_link("https://discord.gg/DRVUbPewaV",cx)),"Discord",c)));
         for (i, (name, title, menu, min)) in [
             ("Keyboard", "단축키", Menu::Help, 940.),
             ("BookOpen", "사용방법", Menu::Help, 770.),
@@ -531,7 +534,7 @@ impl Desk {
                 ("footer", i),
                 c,
                 cx,
-                move |s, w, cx| s.pop(menu, w, cx),
+                move |s, w, cx|if i==1{s.open_help_link("https://github.com/dongkkase/BookManager/wiki",cx);}else{s.pop(menu,w,cx);},
             ));
         }
         if audio {bottom.child(self.audio_bar(cx))}

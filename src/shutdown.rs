@@ -91,6 +91,7 @@ impl Desk {
     }
 
     fn dismiss_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        self.disarm_update();
         self.exit.stage=Stage::Idle;
         telemetry::quitting(false);
         if let Some(handle)=self.exit.previous.take(){handle.focus(w,cx);}
@@ -158,6 +159,11 @@ impl Desk {
         if self.finish_audio(cx).is_err(){
             self.dismiss_exit(w,cx);
             self.message("오디오북 재생 종료를 확인하지 못했습니다. 독서 기록을 확인하세요.",cx);
+            return;
+        }
+        if !self.apply_update_on_exit() {
+            self.dismiss_exit(w,cx);
+            self.message("교체 절차를 시작하지 못했습니다. 현재 앱을 유지합니다.",cx);
             return;
         }
         narration::manage::close(cx);

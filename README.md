@@ -48,6 +48,8 @@ macOS 메뉴 막대나 Windows 알림 영역의 BookManager 아이콘을 클릭�
 
 일반 실행 시 시작할 때와 30분마다 GitHub의 공개 릴리스 목록을 확인합니다. 마지막 조회 후 5분이 지나 창으로 돌아오면 다시 확인합니다. 본문을 열면 가까운 GitHub 이미지만 불러옵니다. 서재 경로와 도서 정보는 요청에 포함하지 않습니다. 연결이 끊기면 마지막으로 저장된 목록을 볼 수 있습니다. F5로 다시 확인할 수 있습니다.
 
+현재 버전을 누르면 설치 또는 배포 페이지 열기를 확인합니다. 처음에는 **아니요**가 선택됩니다. 직접 설치하려면 앱과 같은 운영체제·프로세서용 서명된 Rust 패키지가 필요합니다. 개발 실행과 공개 키 없는 빌드에서는 자동 설치할 수 없습니다. [배포 패키지 구성과 검증](plans/native/README.updating.md)을 참고하세요.
+
 ## 환경 설정
 
 - 오른쪽 위 톱니바퀴 또는 `⌘/Ctrl+,`로 엽니다. 탭과 검색 API의 하위 메뉴는 방향키와 Home·End로 이동합니다. Tab으로 항목을 선택하고 Enter로 바꿉니다.
@@ -246,6 +248,6 @@ npm run build:mac
 
 [기존 앱과의 비교](plans/native/README.md)에서 [기능·UX 373개](plans/native/README.checks.md)와 [화면 143개](plans/native/README.screens.md)의 지원 범위, 기존 앱 진입 경로와 남은 차이를 확인할 수 있습니다.
 
-기본 앱은 한국어·영어·일본어로 서재 탐색과 열람을 제공합니다. 일부 도구와 오류 안내는 한국어로 표시됩니다. 이식 현황은 [기능 비교표](plans/native/README.checks.md)에서 확인하세요. 기존 자동 업데이트는 [Electron 개편판](backup/legacy2)에서 이용하세요. [프로젝트 홈페이지](docs)와 [배포 버전 정보](version.json)는 기존 공개판을 유지합니다.
+기본 앱은 한국어·영어·일본어로 서재 탐색과 열람을 제공합니다. 일부 도구와 오류 안내는 한국어로 표시됩니다. 이식 현황은 [기능 비교표](plans/native/README.checks.md)에서 확인하세요. [Electron 개편판](backup/legacy2)과 Rust 앱은 서로 다른 업데이트 파일을 사용합니다. [프로젝트 홈페이지](docs)와 [배포 버전 정보](version.json)는 기존 공개판을 유지합니다.
 
 [MIT 라이선스](LICENSE) · [Rust 구성 요소 고지](THIRD_PARTY_NOTICES.md) · [Electron 구성 요소 고지](backup/legacy2/THIRD_PARTY_NOTICES.md)

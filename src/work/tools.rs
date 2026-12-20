@@ -82,6 +82,8 @@ impl Bench {
             writer:Box::new(writer::Editor::new(cx))}
     }
 
+    pub(super) fn waiting_for_quit(&self,menu:Menu)->bool {self.writer.closing_for_quit(menu)}
+
     pub(super) fn waiting(&self)->bool {self.covers.busy() || self.epub.loading() || self.cleaner.waiting() || self.writer.waiting()}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {

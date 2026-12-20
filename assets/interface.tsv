@@ -1208,3 +1208,31 @@ GitHub에서 보기	View on GitHub	GitHub で見る
 업데이트 목록을 불러오고 있습니다…	Loading updates…	更新情報を取得しています…
 업데이트 목록을 표시할 수 없습니다.	Updates are unavailable.	更新情報を表示できません。
 아직 공개된 릴리스가 없습니다.	No releases have been published yet.	公開されたリリースはまだありません。
+이 운영체제나 프로세서에서는 직접 설치를 지원하지 않습니다.	In-app updates are unavailable for this system or processor.	このOSまたはプロセッサーではアプリ内更新に対応していません。
+개발 실행 환경에서는 설치할 수 없습니다. 설치된 BookManager에서 다시 확인하세요.	Updates cannot be installed from a development build. Try the installed BookManager app.	開発環境では更新をインストールできません。インストール済みのBookManagerで再度ご確認ください。
+이 버전에 맞는 Rust 앱 패키지와 서명이 없습니다. GitHub에서 배포 내용을 확인하세요.	A signed Rust package is unavailable for this version. Check the release on GitHub.	このバージョンに適した署名付きRustパッケージがありません。GitHubで配布内容をご確認ください。
+공식 배포 파일의 주소와 일치하지 않아 다운로드를 중지했습니다.	Download stopped because the URL did not match the official release.	公式配布ファイルのURLと一致しないため、ダウンロードを中止しました。
+설치된 앱의 위치를 확인할 수 없습니다. 앱을 원래 이름과 위치에서 다시 실행하세요.	Cannot find the installed app. Restore its original name and location, then try again.	インストール先を確認できません。元の名前と場所でアプリを再起動してください。
+앱 폴더에 쓸 수 없습니다. 쓰기 권한과 디스크 여유 공간을 확인하세요.	Cannot write to the application folder. Check permissions and free space.	アプリフォルダーに書き込めません。権限と空き容量をご確認ください。
+업데이트 파일을 받지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도하세요.	Cannot download the update. Check your connection and try again.	更新ファイルを取得できません。ネットワーク接続を確認し、再度お試しください。
+배포 파일의 크기가 다르거나 지원 범위를 초과했습니다.	The download size is incorrect or exceeds the supported limit.	ファイルのサイズが異なるか、上限を超えています。
+배포 파일의 서명이나 내용이 일치하지 않습니다. 새 목록을 조회하세요.	The signature or file contents do not match. Refresh the release list.	署名またはファイルの内容が一致しません。一覧を更新してください。
+이 빌드에는 배포 서명을 확인할 공개 키가 없습니다. GitHub에서 배포 내용을 확인하세요.	This build has no public key for verifying updates. Check the release on GitHub.	このビルドには署名を確認する公開鍵がありません。GitHubで配布内容をご確認ください。
+압축을 해제하지 못했거나 패키지에 앱이 없습니다.	The package could not be unpacked or contains no application.	解凍できないか、パッケージにアプリが含まれていません。
+BookManager의 앱 식별자나 버전, 프로세서 종류가 일치하지 않습니다.	The BookManager app ID, version, or processor does not match.	BookManagerのアプリID、バージョン、またはプロセッサーが一致しません。
+교체 절차를 시작하지 못했습니다. 현재 앱을 유지합니다.	The update could not start. The current app will be kept.	更新を開始できません。現在のアプリを維持します。
+업데이트 정보가 바뀌었습니다. 최신 목록에서 다시 확인하세요.	The update has changed. Check the latest list again.	更新情報が変わりました。最新の一覧で再度ご確認ください。
+업데이트 준비를 취소했습니다.	Update preparation canceled.	更新の準備をキャンセルしました。
+새 버전을 시작하지 못해 이전 앱으로 돌아왔습니다.	The new version did not start. The previous app has been restored.	新しいバージョンが起動しなかったため、以前のアプリに戻りました。
+업데이트 확인	Check for updates	更新を確認
+업데이트 가능  {} → {}	Update available  {} → {}	更新あり  {} → {}
+현재 버전  {}	Current version  {}	現在のバージョン  {}
+업데이트 준비	Preparing update	更新を準備中
+설치 위치 확인	Checking installation folder	インストール先を確認中
+배포 서명 확인	Verifying release signature	配布署名を確認中
+업데이트 다운로드	Downloading update	更新をダウンロード中
+패키지 확인 및 압축 해제	Verifying and unpacking	パッケージを確認して解凍中
+업데이트를 설치할까요? 파일을 확인한 뒤 앱을 종료하고 새 버전으로 다시 엽니다.	Install the update? BookManager will verify the package, close, and reopen with the new version.	更新をインストールしますか？ ファイルの確認後にアプリを終了し、新しいバージョンで再起動します。
+GitHub에서 BookManager 배포 페이지를 열까요?	Open the BookManager releases page on GitHub?	GitHubでBookManagerのリリースページを開きますか？
+목록 새로고침	Refresh list	一覧を更新
+저장하지 않은 메타데이터가 있습니다. 편집을 마친 뒤 업데이트를 다시 확인하세요.	There is unsaved metadata. Finish editing before checking for updates again.	未保存のメタデータがあります。編集を終えてから更新を再度ご確認ください。
