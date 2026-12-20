@@ -106,23 +106,27 @@ impl Desk {
                 .child(label(hint,12.,560.,c.ink).whitespace_normal())))
     }
 
-    fn invoke_control(&mut self,button:&Button,edge:Edge,action:&buttons::Action,w:&mut Window,cx:&mut Context<Self>) {
+    fn invoke_control(&mut self,button:&Button,edge:Option<Edge>,action:&buttons::Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.exit.active() || self.work_busy() || self.saving_catalog || self.find.index.busy() {return;}
         let menu=self.menu;
         let origin=self.popup_origin;
         let route=self.browser.route;
         let tab=self.work.tab;
         action(self,w,cx);
+        let mouse=edge.is_none();
+        if mouse && self.menu==Menu::None && button.focus.is_focused(w) {
+            self.focus.focus(w,cx);
+        }
         if self.menu!=menu {
             if self.menu==Menu::None {
-                if self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
+                if (!mouse || button.name()=="close") && self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
                     self.restore_control(matches!(button.name(),"close"|"cancel-details"|"cancel-layout"),w,cx);
                 }
                 if self.menu==Menu::None {self.keys.history.clear();}
             } else {
                 if menu==Menu::None {self.keys.history.clear();}
                 if self.menu.dropdown() {
-                    self.keys.edge=edge;
+                    self.keys.edge=edge.unwrap_or_default();
                     if let Some(bounds)=button.bounds.get() {
                         self.popup_origin=point(bounds.left()+px(10.),bounds.bottom()-px(10.));
                     }
@@ -169,6 +173,10 @@ impl Desk {
         }
         if self.keys.shown==Some(self.menu) {return;}
         let menu=self.menu;
+        if menu==Menu::None && (self.keys.options().active(w).is_some() ||
+            self.keys.dialog.as_ref().is_some_and(|d|d.contains(w,cx))) {
+            self.focus.focus(w,cx);
+        }
         self.keys.shown=Some(menu);
         self.keys.scroll=ScrollHandle::new();
         self.keys.inner=ScrollHandle::new();

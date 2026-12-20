@@ -183,12 +183,12 @@ pub(crate) fn click(
             };
             w.prevent_default();
             cx.stop_propagation();
-            if !e.is_held {desk.invoke_control(&keyboard,edge,&*invoke,w,cx);}
+            if !e.is_held {desk.invoke_control(&keyboard,Some(edge),&*invoke,w,cx);}
         }))
         .on_click(cx.listener(move |desk,e:&ClickEvent,w,cx| {
             cx.stop_propagation();
             if !matches!(e,ClickEvent::Keyboard(_)) {
-                desk.invoke_control(&button,Edge::Selected,&*action,w,cx);
+                desk.invoke_control(&button,None,&*action,w,cx);
             }
         }))
 }

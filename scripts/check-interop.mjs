@@ -245,12 +245,14 @@ async function verify() {
         console.log('검사 · 다른 폴더의 새 후보, 0건과 복원, 결과 비우기와 취소, 색인과 디스크의 누락 권수를 확인했습니다.');
         await step('organize-work-books');
         assert.deepEqual((await step('organize-files-move')).moves, [2, 0, 0]);
-        await step('organize-files-move-apply');
+        const afterMove = await step('organize-files-move-apply');
+        assert.equal(afterMove.shelfFocus, true, '이동 대화상자를 닫고 서재에 초점 복귀');
+        assert.equal(afterMove.renderedFocus, true);
         const moved = [pdf, epub].map(file => join(folder, 'books', file.split('/').at(-1)));
         assert.ok(moved.every(path => existsSync(path)) && !existsSync(epub) && !existsSync(pdf));
         assert.equal((await lists('membership', { id, paths: moved })).memberCount, 2);
         assert.equal(db.prepare('SELECT direct_file_count FROM library_folders WHERE folder_path=?').get(join(folder, 'books')).direct_file_count, 2);
-        await step('organize-key-undo');
+        assert.equal((await step('organize-key-undo')).work.menu, 'Rename');
         await step('organize-files-undo');
         assert.ok(!existsSync(join(folder, 'books')) && existsSync(pdf) && existsSync(epub));
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);

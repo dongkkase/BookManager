@@ -320,6 +320,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let ime=serde_json::Value::Null;
             notify(json!({
                 "ime":ime,"controls":controls,
+                "shelfFocus":s.focus.is_focused(w),"renderedFocus":w.focused(cx).is_some_and(|h|h.is_rendered(w)),
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
                 "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
                 "route":format!("{:?}",s.browser.route),

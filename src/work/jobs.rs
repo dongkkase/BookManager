@@ -165,7 +165,9 @@ impl Desk {
             self.message("진행 중인 작업이 끝난 뒤 다시 시도하세요.",cx);
             return;
         }
-        let previous=w.focused(cx);
+        // The task dismisses the menu. Its focus handles belong to the old
+        // dispatch tree and must not be restored after the catalog reload.
+        let previous=if self.menu==Menu::None {w.focused(cx)} else {None};
         self.cancel_lift(w,cx);
         self.focus.focus(w,cx);
         self.menu=Menu::None;
