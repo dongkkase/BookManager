@@ -137,12 +137,12 @@ impl Reader {
             Fit::Actual=>1.,
         }*(self.prefs.zoom.clamp(10,500) as f32/100.);
         Size{w:(intrinsic.w*scale+0.001).floor().clamp(2.,12000.),
-            h:(intrinsic.h*scale+0.001).floor().clamp(2.,12000.)}
+            h:(intrinsic.h*scale+0.001).floor().clamp(2.,if self.scrolling() {1_000_000.}else{12000.})}
     }
 
     fn place(&self,index:usize,x:f32,y:f32,size:Size)->Place {
         let (w,h)=Size{w:size.w*self.scale,h:size.h*self.scale}.raster();
-        let key=Key{index,w:w.max(2),h:h.max(2),small:false,generation:self.generation};
+        let key=Key{index,w:w.max(2),h:h.max(2),small:false,band:None,generation:self.generation};
         Place{index,key,rect:Rect{x:x.round(),y:y.round(),w:size.w,h:size.h}}
     }
 
@@ -156,7 +156,9 @@ impl Reader {
                 let s=self.page_size(i);
                 if y>area.h+12. {break;}
                 let x=(area.w-10.-s.w)*0.5+self.pan.0;
-                result.push(self.place(i,x,y,s));
+                if !self.strips(i,Rect{x,y,w:s.w,h:s.h},area.h,&mut result) {
+                    result.push(self.place(i,x,y,s));
+                }
                 y+=s.h;
                 if result.len()>=12 {break;}
             }
@@ -189,7 +191,7 @@ impl Reader {
     pub(super) fn thumbnail(&self,index:usize)->Key {
         let size=self.meta.sizes[index].fit(Size{w:if self.spread(){51.}else{65.},h:70.});
         Key{index,w:(size.w*self.scale).round().max(2.) as u32,h:(size.h*self.scale).round().max(2.) as u32,
-            generation:self.generation,small:true}
+            generation:self.generation,band:None,small:true}
     }
 
     pub(super) fn inset(&self)->(f32,f32) {
@@ -234,6 +236,9 @@ impl Reader {
         if self.voice.state().0 {self.stop_reading();}
         self.scroller.stop();
         self.cancel_motion(w,cx);
+        let index=index.min(self.count()-1);
+        self.facing.deferred=(self.scrolling() && self.session.kind=="comic" && !self.facing.known.contains(&index))
+            .then_some((index,fraction.clamp(0.,1.)));
         self.page=self.first_of(index);
         self.scroll=0.;
         self.restore_scroll(fraction);
@@ -272,6 +277,7 @@ impl Reader {
         self.pan=(0.,0.);
         self.scroll=0.;
         self.facing.menu=None;
+        self.facing.deferred=None;
         self.index_pairs();
         self.page=self.first_of(self.page);
         self.follow_tray();
@@ -304,6 +310,7 @@ impl Reader {
         self.tick+=1;
         let mut wanted=vec![];
         let mut add=|key:Key|{if !wanted.contains(&key){wanted.push(key);}};
+        if let Some((target,_))=self.facing.deferred {add(self.thumbnail(target));}
         for p in self.places(self.page) {add(p.key);}
         if let Some(a)=&self.animation {
             for p in self.places(a.target) {add(p.key);}

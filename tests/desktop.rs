@@ -654,3 +654,53 @@ fn pdf_auto_pairs_respect_rotation_and_the_preceding_page() {
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn webtoon_keeps_the_visible_rows_sharp_through_zoom_jump_and_reopen() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let comic=books.join("tall.cbz");
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
+    let mut writer=zip::ZipWriter::new(File::create(&comic).unwrap());
+    let mut image=Cursor::new(Vec::new());
+    image::RgbaImage::from_fn(384,20_001,|x,y|image::Rgba([x as u8,(y/2048*21) as u8,128,255]))
+        .write_to(&mut image,image::ImageFormat::Png).unwrap();
+    writer.start_file("1.png",zip::write::SimpleFileOptions::default()).unwrap();
+    writer.write_all(image.get_ref()).unwrap();
+    writer.finish().unwrap();
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest=home.path().join("tiles.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"samples":{"sample-tall":comic}}).to_string()).unwrap();
+    let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    app.operation("sample-tall");
+    app.operation("auto-mode");
+    let start=app.operation("status");
+    assert_eq!(start["comic"]["bands"][0],0);
+    let middle=app.operation("scroll-thumb");
+    let bands=middle["comic"]["bands"].as_array().unwrap();
+    assert!((1..=8).contains(&bands.len()));
+    assert!(bands[0].as_u64().unwrap()>0);
+    assert_eq!(middle["page"]["broken"],0);
+    assert_eq!(app.operation("bookmark")["marks"],1);
+    let enlarged=app.operation("zoom-pointer");
+    assert!(enlarged["scrollY"].as_f64().unwrap()>middle["scrollY"].as_f64().unwrap());
+    let bottom=app.operation("scroll-end");
+    assert_eq!(bottom["comic"]["bands"].as_array().unwrap().last(),Some(&json!(9*2048)));
+    assert_eq!(bottom["page"]["broken"],0);
+    let previous=app.operation("first-bookmark");
+    let ratio=|v:&Value|v["scrollY"].as_f64().unwrap()/v["scrollMax"].as_f64().unwrap();
+    assert!((ratio(&previous)-ratio(&middle)).abs()<0.025);
+    app.operation("close");
+    let resumed=app.operation("sample-tall");
+    assert_eq!(resumed["comic"]["webtoon"],true);
+    assert!((ratio(&resumed)-ratio(&previous)).abs()<0.025);
+    assert_eq!(resumed["page"]["broken"],0);
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}

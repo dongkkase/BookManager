@@ -4,6 +4,9 @@ use super::*;
 #[derive(Default)]
 pub(super) struct State {
     pub names:Vec<String>,
+    pub tiled:HashSet<usize>,
+    pub known:HashSet<usize>,
+    pub deferred:Option<(usize,f32)>,
     pub menu:Option<(usize,f32,f32)>,
     pub manual:bool,
     pub reference:Option<Size>,
@@ -81,7 +84,6 @@ impl Reader {
         self.facing.menu=None;
         self.index_pairs();
         self.jump(i,w,cx);
-        self.save();
         cx.notify();
     }
 

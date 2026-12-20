@@ -31,6 +31,7 @@ mod interactions;
 mod positions;
 mod preferences;
 mod facing;
+mod strips;
 mod sound;
 mod lookup;
 use lookup::Lookup;
@@ -154,6 +155,14 @@ struct Mark {
     marker_color: Option<usize>,
     #[serde(flatten)]
     extra: serde_json::Map<String,Value>,
+}
+
+impl Mark {
+    fn target(&self)->(usize,f32) {
+        let ratio=self.extra.get("comicScrollPosition").and_then(|p|p["offsetRatio"].as_f64())
+            .unwrap_or_default().clamp(0.,1.) as f32;
+        (self.page_index,ratio)
+    }
 }
 
 pub struct Session {
@@ -305,7 +314,7 @@ pub fn command(operation:&str,cx:&mut App) {
     }
 }
 
-pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result<()> {
+pub fn show(Opened(session,bytes):Opened,automated:bool,cx:&mut App)->Result<()> {
     let proof=session.proof;
     preview::close_slot(proof,cx);
     let screen=cx.primary_display().context("사용 가능한 화면이 없습니다.")?.visible_bounds().size;
@@ -313,14 +322,6 @@ pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result
     let height=if automated {900.}else{(f32::from(screen.height)-76.).clamp(480.,900.)};
     let mut bounds=Bounds::centered(None,size(px(width),px(height)),cx);
     bounds.origin=point(px(f32::from(bounds.origin.x).floor()),px(f32::from(bounds.origin.y).floor()));
-    if automated && session.prefs.mode!=Flow::Scroll {
-        // Match the clean original renderer's measurement profile. Real readers
-        // start in two-page mode to make the requested animation easy to try.
-        session.prefs.mode=Flow::Single;
-        session.prefs.effect=Effect::None;
-        session.prefs.tray=true;
-        session.prefs.fit=Fit::Full;
-    }
     let id=preview::serial(proof).fetch_add(1,Ordering::Relaxed);
     if proof {preview::pending(true);}
     let win=cx.open_window(WindowOptions {
@@ -532,20 +533,25 @@ impl Reader {
                     self.facing.resume=Some((i,fraction));
                 }
                 let requested = self.session.requested_mark.take().and_then(|ix| {
-                    self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(|mark| mark.page_index)
+                    self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(Mark::target)
                 });
-                if let Some(page) = requested { self.jump(page, w, cx); }
+                if let Some((page,offset)) = requested { self.jump_at(page,offset,w,cx); }
                 else if let Some(percent)=global_scroll {
                     let (page,local)=self.scroll_target(percent);
                     self.jump_at(page,local,w,cx);
                 } else { self.jump_at(i,fraction,w,cx); }
             }
-            Event::Measured(index, size) if index < self.count() => {
+            Event::Measured(index, size, tiled) if index < self.count() => {
+                self.facing.known.insert(index);
+                if tiled {self.facing.tiled.insert(index);}
                 let fraction = self.scroll_fraction();
                 Arc::make_mut(&mut self.meta.sizes)[index] = size;
                 self.facing.measured(size);
                 if self.scrolling() {
                     self.update_scroll_metrics(fraction);
+                    if let Some((target,offset))=self.facing.deferred && index==target {
+                        self.jump_at(target,offset,w,cx);
+                    }
                 } else if self.spread() && size.w>size.h {
                     self.index_pairs();
                     self.page=self.first_of(self.page);
@@ -567,7 +573,10 @@ impl Reader {
             }
             Event::Cue(token,epoch,bytes)=>self.embedded_audio(token,epoch,bytes,w,cx),
             Event::Artwork(id,picture)=>self.artwork_ready(id,picture,w,cx),
-            Event::Failed(key) if key.generation==self.generation=>{self.invalid.insert(key);}
+            Event::Failed(key) if key.generation==self.generation=>{
+                if self.facing.deferred.is_some_and(|(target,_)|target==key.index) {self.facing.deferred=None;}
+                self.invalid.insert(key);
+            }
             Event::Found(id,hits,done) if id==self.query_id=>{
                 self.results.extend(hits);
                 self.finding = !done;
@@ -581,6 +590,8 @@ impl Reader {
 
     fn save(&mut self) {
         if self.session.proof || self.count()==0 || self.saved || self.reflowing || self.fatal {return;}
+        if self.facing.deferred.is_some() || (self.session.kind=="comic" && self.prefs.mode==Flow::Auto
+            && self.facing.decided.is_none()) {return;}
         let page=self.page;
         let complete=if self.scrolling() {self.scroll_position()+1.>=self.scroll_limit()}
             else {self.end_of(page)+1==self.count()};

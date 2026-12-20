@@ -48,11 +48,20 @@ impl Reader {
             }
             "immersive"=>Some(Action::Immersive(true)),
             "zoom"=>Some(Action::Zoom(10)),
+            "zoom-pointer"=>{
+                self.zoom_at(30,self.stage().w*0.42,self.stage().h*0.63,w,cx);
+                None
+            }
+            "scroll-end"=>{
+                self.jump_at(self.count().saturating_sub(1),1.,w,cx);
+                None
+            }
             "fit"=>Some(Action::Fit(Fit::Full)),
             "toc"=>Some(Action::Panel(Panel::Contents)),
             "settings"=>Some(Action::Panel(Panel::Settings)),
             "search"=>Some(Action::Panel(Panel::Find)),
             "bookmark"=>Some(Action::Bookmark),
+            "first-bookmark"=>Some(Action::SelectMark(false,0)),
             "bookmarks"=>Some(Action::Panel(Panel::Bookmarks)),
             "pin"=>Some(Action::Toolbar),
             "escape"=>Some(Action::Dismiss),
@@ -146,7 +155,7 @@ impl Reader {
 
     pub(super) fn probe_render(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(check)=self.check.as_ref() else {return;};
-        if check.waiting || self.facing.pending.is_some() {return;}
+        if check.waiting || self.facing.pending.is_some() || self.facing.deferred.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
         let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
         let pending = self.animation.as_ref().is_some_and(|a| {
@@ -209,7 +218,8 @@ impl Reader {
             "spread":self.spread(),"scroll":self.scrolling(),"reader":if epub {pages.len()}else{0},
             "prefs":{"mode":self.prefs.mode,"cover":self.prefs.cover_alone,"fit":self.has_fit_choices(),
                 "zoom":self.prefs.zoom,"effect":self.prefs.effect,"active":if self.scrolling(){Effect::None}else{self.prefs.page_effect(self.spread())}},
-            "comic":{"single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
+            "comic":{"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
+                "single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
                 "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
                 "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>()},
             "canvas":if epub {0}else{pages.len()},"frames":0,

@@ -140,9 +140,13 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
         .map(str::to_owned).unwrap_or_else(|| format!("{date}/{page}/{index}"));
     let color = crate::notes::marker(item["color"].as_str().unwrap_or_default());
     let marker_color = item["markerColor"].as_str().map(crate::notes::marker);
+    let mut extra=serde_json::Map::new();
+    if field=="bookmarks" && let Some(offset)=item["comicScrollPosition"]["offsetRatio"].as_f64() {
+        extra.insert("comicScrollPosition".into(),serde_json::json!({"pageIndex":page,"offsetRatio":offset.clamp(0.,1.)}));
+    }
     Some((id.clone(), Mark {
         page_index: page, loc: None, start: 0, end: 0, text, color, created_at: date,
-        source_id: Some(id), marker_color, extra: Default::default(),
+        source_id: Some(id), marker_color, extra,
         imported: Some(super::relocate::Hint::new(&item["epubPosition"], field == "bookmarks")),
     }))
 }
@@ -329,6 +333,11 @@ impl Batch {
                 if new == 1 && saved.insert(key.clone()) {
                     marks.push(serde_json::to_value(mark)?);
                 } else if new == 0 {
+                    if let Some(offset)=mark.extra.get("comicScrollPosition")
+                        && let Some(old)=marks.iter_mut().find(|old|old["sourceId"]==key && old["comicScrollPosition"].is_null()) {
+                        old["comicScrollPosition"]=offset.clone();
+                        upgraded=true;
+                    }
                     // Earlier native imports folded all styles into five colors.
                     // Upgrade a single unambiguous match without changing its anchor.
                     let mut matching = marks.iter_mut().filter(|old| old["imported"].is_object()

@@ -171,6 +171,7 @@ impl Reader {
 
     fn write_scroll(&mut self, value: f64, w: &mut Window, cx: &mut Context<Self>) {
         if self.count() == 0 || self.reflowing { return; }
+        self.facing.deferred=None;
         let previous = self.page;
         (self.page, self.scroll) = self.scroller.locate(value.clamp(0., self.scroll_limit()));
         if self.page != previous {
@@ -226,6 +227,31 @@ impl Reader {
         let next = self.scroller.tick(self.scroll_position(), self.scroll_limit(), velocity, self.reduce(cx), Instant::now());
         self.write_scroll(next, w, cx);
         if self.scroller.previous.is_some() { w.request_animation_frame(); }
+    }
+
+    pub(super) fn zoom_at(&mut self,delta:i32,x:f32,y:f32,w:&mut Window,cx:&mut Context<Self>) {
+        use super::input::Action;
+        if self.session.reflowable() || self.reflowing || self.count()==0 {
+            self.action(Action::Zoom(delta),w,cx);
+            return;
+        }
+        let row=self.places(self.page).into_iter().find(|p|p.rect.contains(x,y));
+        let local=if self.scrolling() {
+            let (index,inside)=self.scroller.locate(self.scroll_position()+(y-self.scroll_padding()) as f64);
+            Some((index,inside/self.page_size(index).h.max(1.)))
+        } else {None};
+        self.action(Action::Zoom(delta),w,cx);
+        if let Some((index,fraction))=local {
+            let top=self.scroller.position(index,fraction*self.page_size(index).h);
+            self.write_scroll(top-(y-self.scroll_padding()) as f64,w,cx);
+        }
+        if let Some(before)=row && let Some(after)=self.places(self.page).iter().find(|p|p.index==before.index) {
+            let dx=x-after.rect.x-(x-before.rect.x)*after.rect.w/before.rect.w;
+            let dy=if local.is_some() {0.}else{y-after.rect.y-(y-before.rect.y)*after.rect.h/before.rect.h};
+            self.pan_by(dx,dy);
+        }
+        self.save();
+        cx.notify();
     }
 
     pub(super) fn reposition(&mut self, delta: f32, x: f32, w: &mut Window, cx: &mut Context<Self>) {

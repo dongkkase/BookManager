@@ -14,6 +14,11 @@ pub(super) enum Action {
     ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
 }
 
+fn swipe(dx:f32,dy:f32,elapsed:Duration,rtl:bool)->Option<i32> {
+    if elapsed>Duration::from_millis(900) || dx.abs()<64. || dx.abs()<=dy.abs()*1.35 {return None;}
+    Some(if (dx<0.)^rtl {1}else{-1})
+}
+
 impl Reader {
     pub(super) fn action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.interaction.modal() && !matches!(action,Action::Interact(_)) {return;}
@@ -131,7 +136,7 @@ impl Reader {
             }
             Action::SelectMark(highlight,i)=>{
                 let list=if highlight {&self.session.highlights}else{&self.session.marks};
-                if let Some(m)=list.get(i) {self.jump(m.page_index,w,cx);}
+                if let Some((page,local))=list.get(i).map(Mark::target) {self.jump_at(page,local,w,cx);}
             }
             Action::RemoveMark(highlight,i)=>{
                 let list=if highlight {&mut self.session.highlights}else{&mut self.session.marks};
@@ -217,8 +222,12 @@ impl Reader {
         } else {
             let text=self.text_at(self.page).map(|s|s.value.trim().chars().take(42).collect::<String>())
                 .filter(|s|!s.is_empty()).unwrap_or_else(||format!("{}쪽",self.page+1));
+            let mut extra=serde_json::Map::new();
+            if self.session.kind=="comic" && self.scrolling() {
+                extra.insert("comicScrollPosition".into(),json!({"pageIndex":self.page,"offsetRatio":self.scroll_fraction()}));
+            }
             self.session.marks.push(Mark{page_index:self.page,loc:self.loc(self.page),start:0,end:0,
-                text,color:0,created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra:Default::default()});
+                text,color:0,created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra});
             self.session.marks.sort_by_key(|m|m.page_index);
             self.message("북마크를 추가했습니다.",cx);
         }
@@ -470,7 +479,7 @@ impl Reader {
                 }
             }
         }
-        self.drag=Some(if e.modifiers.alt {Drag::Pan(x,y)}else{Drag::Tap(x,y)});
+        self.drag=Some(if e.modifiers.alt {Drag::Pan(x,y)}else{Drag::Tap(x,y,Instant::now())});
         cx.notify();
     }
 
@@ -539,8 +548,15 @@ impl Reader {
                 self.reposition(py-y,x-px,w,cx);
                 self.drag=Some(Drag::Pan(x,y));
             }
-            Some(Drag::Tap(px,py))=>{
-                self.drag=Some(if (px-x).abs()+(py-y).abs()>6. {Drag::Pan(x,y)}else{Drag::Tap(px,py)});
+            Some(Drag::Tap(px,py,began))=>{
+                let area=self.stage();
+                let visible=self.places(self.page);
+                let width=visible.iter().map(|p|p.rect.w).sum::<f32>();
+                let pan=self.scrolling() || width>area.w-48. || visible.iter().any(|p|p.rect.h>area.h-48.);
+                if pan && (px-x).abs()+(py-y).abs()>6. {
+                    self.reposition(py-y,x-px,w,cx);
+                    self.drag=Some(Drag::Pan(x,y));
+                } else {self.drag=Some(Drag::Tap(px,py,began));}
             }
             None=>{}
         }
@@ -566,8 +582,14 @@ impl Reader {
                 self.panel=Panel::Selection(Lookup::Menu);
                 cx.notify();
             }
-            Some(Drag::Tap(x,_)) if x<self.viewport.w*0.38 || x>self.viewport.w*0.62=>{
-                self.navigate(if (x<self.viewport.w*0.5)^self.prefs.rtl {-1}else{1},w,cx);
+            Some(Drag::Tap(x,y,began))=>{
+                let dx=f32::from(e.position.x)-x;
+                let dy=f32::from(e.position.y)-self.top()-y;
+                if !self.scrolling() && let Some(step)=swipe(dx,dy,began.elapsed(),self.prefs.rtl) {
+                    self.navigate(step,w,cx);
+                } else if dx.abs()+dy.abs()<=6. && (x<self.viewport.w*0.38 || x>self.viewport.w*0.62) {
+                    self.navigate(if (x<self.viewport.w*0.5)^self.prefs.rtl {-1}else{1},w,cx);
+                }
             }
             _=>{}
         }
@@ -592,7 +614,9 @@ impl Reader {
         let delta=e.delta.pixel_delta(px(42.));
         let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
         if e.modifiers.platform || e.modifiers.control {
-            self.action(Action::Zoom(if dy>0. {10}else{-10}),w,cx);
+            if dy!=0. {
+                self.zoom_at(if dy>0. {10}else{-10},e.position.x.into(),f32::from(e.position.y)-self.top(),w,cx);
+            }
             return;
         }
         if self.scrolling() {
@@ -602,7 +626,9 @@ impl Reader {
             else {self.scroller.stop();cx.notify();}
             return;
         }
-        if self.places(self.page).iter().any(|p|p.rect.h>self.stage().h-24.) {
+        let places=self.places(self.page);
+        if places.iter().any(|p|p.rect.h>self.stage().h-24.)
+            || (dx.abs()>dy.abs() && places.iter().map(|p|p.rect.w).sum::<f32>()>self.stage().w-24.) {
             self.reposition(-dy,dx,w,cx);
             return;
         }
@@ -612,5 +638,21 @@ impl Reader {
             self.last_wheel=Some(Instant::now());
             self.navigate(if d<0. {1}else{-1},w,cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipe_rejects_short_slow_and_diagonal_motion() {
+        let quick=Duration::from_millis(140);
+        assert_eq!(swipe(-63.,0.,quick,false),None);
+        assert_eq!(swipe(-64.,0.,quick,false),Some(1));
+        assert_eq!(swipe(-112.,-95.,quick,false),None);
+        assert_eq!(swipe(113.,-80.,quick,false),Some(-1));
+        assert_eq!(swipe(113.,0.,quick,true),Some(1));
+        assert_eq!(swipe(300.,0.,Duration::from_millis(901),true),None);
     }
 }

@@ -13,6 +13,7 @@ pub struct Key {
     pub h:u32,
     pub generation:u64,
     pub small:bool,
+    pub band:Option<u32>,
 }
 
 pub enum Task {
@@ -36,7 +37,8 @@ pub struct Hit {
 pub enum Event {
     Ready(u64,Meta,leaf::Positions),
     Located(bool, Vec<super::relocate::Located>),
-    Measured(usize, Size),
+    Measured(usize, Size, bool),
+    Superseded,
     Painted(Key,Picture,Arc<Text>),
     Failed(Key),
     Artwork(u64,Option<(Picture,String)>),
@@ -180,13 +182,23 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             if key.generation!=generation {continue;}
             let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{
                 if let Some(size) = doc.measure(key.index)? {
-                    return Ok(Event::Measured(key.index, size));
+                    return Ok(Event::Measured(key.index,size,doc.tiled(key.index)));
                 }
-                let bitmap=doc.render(key.index,Size{w:key.w as f32,h:key.h as f32})?;
+                let bounds=Size{w:key.w as f32,h:key.h as f32};
+                let bitmap=if let Some(start)=key.band {
+                    let stop=||events.is_closed() || !rx.is_empty();
+                    let Some(image)=doc.band(key.index,start,bounds,&stop)? else {return Ok(Event::Superseded);};
+                    image
+                } else {doc.render(key.index,bounds)?};
                 let text=if key.small {Arc::new(Text::default())} else {doc.text(key.index).unwrap_or_default()};
                 Ok(Event::Painted(key,texture(bitmap),text))
             }));
             let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
+            if matches!(result,Event::Superseded) {
+                if events.is_closed() {break;}
+                queue.push_front(key);
+                continue;
+            }
             if matches!(result, Event::Measured(..)) { queue.clear(); }
             if events.send_blocking(result).is_err(){break;}
         } else if let Some((token,epoch,page,id,source))=cue.take() {

@@ -16,10 +16,13 @@ use unicode_normalization::UnicodeNormalization;
 #[path="comic/webtoon.rs"]
 mod webtoon;
 pub use webtoon::detect_webtoon;
+#[path="comic/bands.rs"]
+mod bands;
+pub use bands::BAND;
 
 const MAX_FILES: usize = 65_536;
 const MAX_ENTRY: u64 = 192 * 1024 * 1024;
-const BYTE_BUDGET: usize = 24 * 1024 * 1024;
+const BYTE_BUDGET: usize = 64 * 1024 * 1024;
 const PIXEL_LIMIT: u64 = 128_000_000;
 const INITIAL: Size = Size { w: 720., h: 1024. };
 
@@ -35,6 +38,7 @@ struct Page {
     name: String,
     order: String,
     measured: bool,
+    tiled:bool,
 }
 
 fn is_text(name: &str) -> bool {
@@ -89,6 +93,7 @@ pub struct Document {
     stamp: (u64, Option<SystemTime>),
     archive: Archive,
     pages: Vec<Page>,
+    scan:Option<bands::Scan>,
     meta: Meta,
     bytes: VecDeque<(usize, Arc<Vec<u8>>)>,
 }
@@ -143,7 +148,7 @@ impl Document {
         let mut add = |id, name: &str| {
             if eligible(name) {
                 pages.push(Page {
-                    id, name: name.to_owned(), measured: false,
+                    id, name: name.to_owned(), measured: false, tiled:false,
                     order: order_key(name),
                 });
             }
@@ -201,7 +206,7 @@ impl Document {
             locators: Arc::from([]), added_cover: false,
         };
         let mut doc = Self {
-            file, stamp: (info.len(), info.modified().ok()), archive, pages, meta, bytes: VecDeque::new(),
+            file, stamp: (info.len(), info.modified().ok()), archive, pages, meta, scan:None, bytes: VecDeque::new(),
         };
         if !text_only { return Ok(Content::Images(Box::new(doc))); }
         ensure!(doc.pages.len() <= 1000, "압축 문서의 텍스트 파일이 너무 많습니다.");
@@ -281,9 +286,15 @@ impl Source for Document {
             crate::epub::svg_size(&data).context("SVG 이미지를 확인하세요.")?
         } else {dimensions(&data)?};
         self.pages[index].measured = true;
-        if self.meta.sizes[index] == actual { return Ok(None); }
+        self.pages[index].tiled=bands::eligible(&data,actual);
         Arc::make_mut(&mut self.meta.sizes)[index] = actual;
         Ok(Some(actual))
+    }
+
+    fn tiled(&self,index:usize)->bool {self.pages.get(index).is_some_and(|p|p.tiled)}
+
+    fn band(&mut self,index:usize,start:u32,bounds:Size,stop:&dyn Fn()->bool)->Result<Option<Raster>> {
+        self.read_band(index,start,bounds,stop)
     }
 
     fn text(&mut self, index: usize) -> Result<Arc<Text>> {

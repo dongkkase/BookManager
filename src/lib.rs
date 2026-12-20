@@ -164,6 +164,10 @@ pub trait Source {
     fn positions(&self)->Positions {Positions::default()}
     fn meta(&self) -> Meta;
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
+    fn tiled(&self,_index:usize)->bool {false}
+    fn band(&mut self,_index:usize,_start:u32,_bounds:Size,_stop:&dyn Fn()->bool)->Result<Option<Raster>> {
+        anyhow::bail!("분할 표시를 지원하지 않는 페이지입니다.")
+    }
     fn text(&mut self, index: usize) -> Result<Arc<Text>>;
     fn search_text(&mut self, index: usize) -> Result<Arc<Text>> { self.text(index) }
     fn toggle(&mut self,_page:usize,_id:u64) {}

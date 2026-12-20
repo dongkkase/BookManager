@@ -237,7 +237,7 @@ impl Reader {
     fn sheet(&self,p:Place)->Div {
         let r=p.rect;
         let tile=self.cache.get(&p.key).or_else(||self.cache.iter()
-            .filter(|(k,_)|k.index==p.index && !k.small).max_by_key(|(_,v)|v.used).map(|(_,t)|t));
+            .filter(|(k,_)|k.index==p.index && k.band==p.key.band && !k.small).max_by_key(|(_,v)|v.used).map(|(_,t)|t));
         let mut sheet=at(r.x,r.y,r.w,r.h);
         if self.invalid.contains(&p.key) {
             sheet=sheet.child(center().size_full().bg(rgb(0x202020))
