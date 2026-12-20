@@ -192,6 +192,19 @@ impl Desk {
                     .child(label("내 서재를 불러오고 있습니다", 21., 710., c.ink))
                     .child(label("처음 가져올 때는 도서 수에 따라 시간이 걸립니다.", 14., 520., c.muted)));
             }
+            if !self.lib.offline.is_empty() {
+                return center().flex_1().h_full().child(
+                    col().w(px((self.width - self.left() - 48.).clamp(302., 540.))).gap(px(15.))
+                        .child(icon("Folder", 32., c.accent))
+                        .child(label("저장한 서재 폴더에 연결할 수 없습니다", 21., 710., c.ink))
+                        .child(line(self.lib.offline[0].to_string_lossy().into_owned(), 13., 570., c.muted))
+                        .child(label("드라이브나 네트워크 연결을 확인한 뒤 다시 시도하세요.", 13., 530., c.muted))
+                        .child(row().gap(px(10.))
+                            .child(button(chip("RefreshCw", "다시 연결", c), "reconnect", c, cx, Self::rescan))
+                            .child(button(chip("LibraryBig", "라이브러리 관리", c), "manage-offline", c, cx,
+                                |s, w, cx| s.pop(Menu::Libraries, w, cx))))
+                );
+            }
             return center().flex_1().h_full().child(
                 col().w(px((self.width - self.left() - 48.).clamp(302., 610.))).gap(px(17.))
                     .child(row().gap(px(8.)).child(icon("LibraryBig", 18., c.accent))

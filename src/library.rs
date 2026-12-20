@@ -202,6 +202,7 @@ pub struct Library {
     pub activity: crate::snapshot::Activity,
     pub directory_ids: HashMap<PathBuf, usize>,
     pub unavailable: usize,
+    pub offline: Vec<PathBuf>,
     pub gaps: Option<std::collections::BTreeMap<usize, crate::volumes::Gap>>,
     pub detecting_gaps: bool,
 }
@@ -521,9 +522,27 @@ impl Library {
         })
     }
     pub fn local(roots: Vec<PathBuf>) -> anyhow::Result<Self> {
+        let lib = Self::restore(roots)?;
+        anyhow::ensure!(!lib.roots.is_empty(), "읽을 수 있는 폴더를 선택해 주세요.");
+        Ok(lib)
+    }
+
+    pub fn connections(&self) -> Vec<PathBuf> {
+        self.roots.iter().map(|&id| self.folders[id].path.clone()).chain(self.offline.iter().cloned()).collect()
+    }
+
+    pub fn restore(roots: Vec<PathBuf>) -> anyhow::Result<Self> {
         let mut lib = Self { local: true, ..Default::default() };
-        let mut paths =
-            roots.into_iter().filter_map(|p| p.canonicalize().ok()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+        let mut paths = vec![];
+        for path in roots {
+            if let Ok(canonical) = path.canonicalize() && canonical.is_dir() {
+                paths.push(canonical);
+            } else if path.is_absolute() {
+                lib.offline.push(path);
+            }
+        }
+        lib.offline.sort();
+        lib.offline.dedup();
         paths.sort();
         paths.dedup();
         let mut accepted = Vec::<PathBuf>::new();
@@ -535,7 +554,6 @@ impl Library {
             lib.add_folder(name, path.clone(), "로컬 폴더".into(), None);
             accepted.push(path);
         }
-        anyhow::ensure!(!lib.roots.is_empty(), "읽을 수 있는 폴더를 선택해 주세요.");
         let mut dir = 0;
         while dir < lib.folders.len() {
             let folder = lib.folders[dir].path.clone();

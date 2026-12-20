@@ -329,6 +329,17 @@ impl Desk {
                     }
                     body = body.child(sep());
                 }
+                if !lib.offline.is_empty() {
+                    body = body.child(item(lib.roots.len() + 9, "RefreshCw",
+                        format!("연결되지 않은 폴더 {}개 다시 확인", lib.offline.len()), false, c, cx, Self::rescan));
+                    for (i, path) in lib.offline.iter().enumerate() {
+                        let path = path.clone();
+                        body = body.child(item(lib.roots.len() + 20 + i, "FolderX",
+                            format!("연결 해제 · {}", path.display()), false, c, cx,
+                            move |s, w, cx| s.detach_path(path.clone(), w, cx)));
+                    }
+                    body = body.child(sep());
+                }
                 for (i, &id) in lib.roots.iter().enumerate() {
                     let d = &lib.folders[id];
                     body = body.child(item(

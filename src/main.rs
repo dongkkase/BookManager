@@ -240,9 +240,15 @@ impl Desk {
         };
         view.today();
         view.restore_display(cx);
+        let initial = view.workspace.resume(&view.lib);
+        if initial != Route::Dashboard {
+            view.browser.visit(initial, &view.lib, false);
+            if let Route::Folder(id) = initial { view.reveal_folder(id); }
+            if initial == Route::Missing { view.find_volumes(window, cx); }
+        }
         if view.lib.catalog_revision < 0 { view.message(catalog::READ_ERROR, cx); }
-        if view.lib.local && view.lib.snapshot.is_none() && !view.lib.roots.is_empty() {
-            view.browser.visit(Route::Folder(view.lib.roots[0]), &view.lib, false);
+        if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
+            view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
         if !automated {
             Self::watch_settings(cx);
@@ -437,7 +443,7 @@ impl Desk {
     }
     fn load(&mut self, mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if !paths.is_empty() && self.lib.local && self.lib.snapshot.is_none() {
-            paths.extend(self.lib.roots.iter().map(|&i| self.lib.folders[i].path.clone()));
+            paths.extend(self.lib.connections());
         }
         self.replace_catalog(paths, false, window, cx);
     }
@@ -449,8 +455,11 @@ impl Desk {
     }
     fn detach_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.pending || self.saving_catalog || self.lib.snapshot.is_some() || !self.lib.roots.contains(&id) { return; }
-        let remaining: Vec<_> = self.lib.roots.iter().filter(|&&i| i != id)
-            .map(|&i| self.lib.folders[i].path.clone()).collect();
+        self.detach_path(self.lib.folders[id].path.clone(), w, cx);
+    }
+    fn detach_path(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.lib.snapshot.is_some() { return; }
+        let remaining: Vec<_> = self.lib.connections().into_iter().filter(|p| *p != path).collect();
         if remaining.is_empty() {
             let mut lib = Library::empty();
             if let Err(e) = catalog::load(&mut lib, &profile::root(), true) {
@@ -477,7 +486,7 @@ impl Desk {
             } else if use_copy {
                 snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("서재 사본을 찾을 수 없습니다."))?)
             } else if local {
-                Library::local(paths)
+                Library::restore(paths)
             } else {
                 Ok(Library::demo())
             }?;
@@ -515,25 +524,33 @@ impl Desk {
         self.shelves = [0, 0];
         self.quote = 0;
         let local = lib.local && lib.snapshot.is_none();
+        let added = if local && !startup {
+            lib.roots.iter().copied().find(|&i| !self.workspace.folders.contains(&lib.folders[i].path))
+        } else {
+            None
+        };
         if !startup && lib.local {
             self.workspace.use_folders = local;
             if local {
-                self.workspace.folders = lib.roots.iter().map(|&i| lib.folders[i].path.clone()).collect();
+                self.workspace.folders = lib.connections();
             }
             self.workspace.changed = true;
         }
         self.workspace.apply(&mut lib);
-        let to = if local && !lib.roots.is_empty() { Route::Folder(lib.roots[0]) } else { Route::Dashboard };
+        let saved = self.workspace.resume(&lib);
+        let to = added.map_or(saved, Route::Folder);
         self.lib = lib;
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(cx);
         self.tree_scroll = ScrollHandle::new();
-        self.go(to, w, cx);
+        self.visit(to, false, w, cx);
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if imported {
             self.message(format!("내 서재에 {}권을 가져왔습니다.", number(self.lib.books.len())), cx);
+        } else if !self.lib.offline.is_empty() {
+            self.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
             self.message(format!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
         }
@@ -542,10 +559,10 @@ impl Desk {
         if self.lib.snapshot.is_some() {
             self.replace_catalog(vec![], true, w, cx);
         } else if self.lib.local {
-            if self.lib.roots.is_empty() {
+            if self.lib.roots.is_empty() && self.lib.offline.is_empty() {
                 self.pop(Menu::Libraries, w, cx);
             } else {
-                self.replace_catalog(self.lib.roots.iter().map(|i| self.lib.folders[*i].path.clone()).collect(), false, w, cx);
+                self.replace_catalog(self.lib.connections(), false, w, cx);
             }
         } else {
             self.refresh(w, cx);
@@ -915,7 +932,7 @@ fn main() -> anyhow::Result<()> {
         } else if use_copy {
             snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("가져온 서재가 없습니다. 먼저 --import-library를 실행하세요."))?)?
         } else if let Some(roots) = saved {
-            if roots.is_empty() { Library::empty() } else { Library::local(roots)? }
+            Library::restore(roots)?
         } else if open_home {
             import::open_or_import()?.unwrap_or_else(Library::empty)
         } else if paths.is_empty() {

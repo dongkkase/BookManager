@@ -52,6 +52,46 @@ struct Display {
     recursive: bool,
 }
 
+const PAGES: &[(&str, Route)] = &[
+    ("dashboard", Route::Dashboard), ("all", Route::All), ("libraries", Route::Libraries),
+    ("favorites", Route::Favorites), ("collections", Route::Collections), ("recent", Route::Recent),
+    ("added", Route::Added), ("updated", Route::Updated), ("want", Route::Want),
+    ("finished", Route::Finished), ("reading", Route::Reading), ("authors", Route::Authors),
+    ("notes", Route::Notes), ("missing", Route::Missing),
+];
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Location {
+    Page(String),
+    Folder(PathBuf),
+    Collection(String),
+    Author(String),
+}
+
+impl Location {
+    fn capture(route: Route, lib: &Library) -> Option<Self> {
+        Some(match route {
+            Route::Folder(i) => Self::Folder(lib.folders.get(i)?.path.clone()),
+            Route::Collection(i) => Self::Collection(lib.collections.get(i)?.key.clone()),
+            Route::Author(i) => Self::Author(lib.authors.get(i)?.0.clone()),
+            _ => Self::Page(PAGES.iter().find(|(_, r)| *r == route)?.0.to_owned()),
+        })
+    }
+
+    fn resolve(&self, lib: &Library) -> Option<Route> {
+        match self {
+            Self::Page(page) => PAGES.iter().find(|(name, _)| name == page).map(|(_, r)| *r),
+            Self::Folder(path) => lib.directory(path)
+                .filter(|i| lib.folders[*i].parent.is_some() || lib.roots.contains(i)).map(Route::Folder),
+            Self::Collection(key) => Some(lib.collections.iter().position(|list| list.key == *key)
+                .map_or(Route::Collections, Route::Collection)),
+            Self::Author(name) => Some(lib.authors.binary_search_by(|(author, _)| author.cmp(name))
+                .map_or(Route::Authors, Route::Author)),
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
@@ -63,6 +103,10 @@ pub struct Workspace {
     pub wishes: BTreeMap<PathBuf, bool>,
     pub goals: BTreeMap<String, [usize; 2]>,
     searches: Vec<String>,
+    // Keep separate locations for local folders and the imported catalog.
+    locations: [Option<Location>; 2],
+    #[serde(skip)]
+    last_route: Option<Route>,
     #[serde(skip)]
     pub changed: bool,
     #[serde(skip)]
@@ -81,6 +125,35 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 impl Workspace {
+    pub fn resume(&mut self, lib: &Library) -> Route {
+        let default = if lib.local && lib.snapshot.is_none() {
+            lib.roots.first().copied().map_or(Route::Dashboard, Route::Folder)
+        } else {
+            Route::Dashboard
+        };
+        let route = if lib.local && !lib.roots.is_empty() {
+            self.locations[usize::from(lib.snapshot.is_some())].as_ref()
+                .and_then(|place| place.resolve(lib)).unwrap_or(default)
+        } else {
+            default
+        };
+        // An unplugged volume can make only the current folder unavailable.
+        // Showing the fallback must not overwrite the last saved location.
+        self.last_route = Some(route);
+        route
+    }
+
+    fn remember_route(&mut self, route: Route, lib: &Library) {
+        if self.last_route == Some(route) || !lib.local || lib.roots.is_empty() { return; }
+        self.last_route = Some(route);
+        let place = Location::capture(route, lib);
+        let key = usize::from(lib.snapshot.is_some());
+        if self.locations[key] != place {
+            self.locations[key] = place;
+            self.changed = true;
+        }
+    }
+
     pub fn open(root: &Path) -> Result<Self> {
         ensure!(!root.is_symlink() && root.is_absolute(), "잘못된 설정 폴더입니다.");
         let path = root.join("workspace.json");
@@ -196,6 +269,7 @@ impl Desk {
 
     fn capture_settings(&mut self) {
         if self.automated || !self.lib.local || self.pending || self.workspace.target.is_none() { return; }
+        self.workspace.remember_route(self.browser.route, &self.lib);
         let display = Display {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
@@ -247,7 +321,77 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{Library, Workspace, fs};
+    use super::{Library, Location, PAGES, Route, Workspace, fs};
+
+    #[test]
+    fn unavailable_roots_and_last_subfolder_survive_save_rescan_and_reconnect() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let profile = base.join("profile");
+        let external = base.join("external");
+        let unplugged = base.join("unplugged");
+        let other = base.join("other");
+        let shelf = external.join("기록");
+        fs::create_dir_all(&shelf).unwrap();
+        fs::create_dir(&other).unwrap();
+        fs::write(shelf.join("책.txt"), "book").unwrap();
+        let mut state = Workspace::open(&profile).unwrap();
+        let lib = Library::local(vec![external.clone(), other]).unwrap();
+        state.use_folders = true;
+        state.folders = lib.connections();
+        state.remember_route(Route::Folder(lib.directory(&shelf).unwrap()), &lib);
+        state.save().unwrap();
+        fs::rename(&external, &unplugged).unwrap();
+        let mut state = Workspace::open(&profile).unwrap();
+        let offline = Library::restore(state.folders.clone()).unwrap();
+        assert_eq!(offline.offline, std::slice::from_ref(&external));
+        assert_eq!(offline.roots.len(), 1);
+        let route = state.resume(&offline);
+        state.remember_route(route, &offline);
+        let mut roots = offline.connections();
+        let third = base.join("added");
+        fs::create_dir(&third).unwrap();
+        roots.push(third);
+        state.folders = Library::restore(roots).unwrap().connections();
+        state.changed = true;
+        state.save().unwrap();
+        let only_offline = Library::restore(vec![external.clone()]).unwrap();
+        assert_eq!(state.resume(&only_offline), Route::Dashboard);
+        fs::rename(&unplugged, &external).unwrap();
+        let mut state = Workspace::open(&profile).unwrap();
+        let restored = Library::restore(state.folders.clone()).unwrap();
+        assert_eq!(restored.roots.len(), 3);
+        assert_eq!(restored.books.len(), 1);
+        assert_eq!(state.resume(&restored), Route::Folder(restored.directory(&shelf).unwrap()));
+    }
+
+    #[test]
+    fn page_collection_and_author_locations_use_stable_keys_and_distinct_sources() {
+        let mut lib = Library::local(vec![std::env::current_dir().unwrap().join("examples/books")]).unwrap();
+        let mut state = Workspace::default();
+        for &(_, route) in PAGES {
+            let saved = Location::capture(route, &lib).unwrap();
+            assert_eq!(saved.resolve(&lib), Some(route));
+        }
+        lib.collections = ["legacy:1", "local:2"].map(|key| crate::library::Collection {
+            name: "중복".into(), key: key.into(), ..Default::default()
+        }).to_vec();
+        state.remember_route(Route::Collection(1), &lib);
+        lib.collections.swap(1, 0);
+        assert_eq!(state.resume(&lib), Route::Collection(0));
+        lib.snapshot = Some(Default::default());
+        assert_eq!(state.resume(&lib), Route::Dashboard);
+        lib.authors = vec![("가".into(), 1), ("다".into(), 1)];
+        state.remember_route(Route::Author(1), &lib);
+        lib.authors.remove(0);
+        assert_eq!(state.resume(&lib), Route::Author(0));
+        lib.authors.clear();
+        assert_eq!(state.resume(&lib), Route::Authors);
+        lib.snapshot = None;
+        assert_eq!(state.resume(&lib), Route::Collection(0));
+        lib.collections.clear();
+        assert_eq!(state.resume(&lib), Route::Collections);
+    }
 
     #[test]
     fn local_changes_survive_rescan_and_renumbering_without_editing_books() {

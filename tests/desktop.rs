@@ -206,6 +206,16 @@ fn native_collections_persist_across_restarts() {
     app.operation("organize-confirm");
     assert_eq!(app.operation("organize-delete")["stats"][2], 0);
     assert_eq!(app.operation("all")["count"], 2);
+    let unplugged = home.path().join("unplugged");
+    fs::rename(&books, &unplugged).unwrap();
+    let offline = app.operation("organize-rescan");
+    assert_eq!(offline["offline"], 1);
+    assert_eq!(offline["stats"][0], 0);
+    fs::rename(&unplugged, &books).unwrap();
+    let online = app.operation("organize-rescan");
+    assert_eq!(online["offline"], 0);
+    assert_eq!(online["stats"][0], 2);
+    assert_eq!(online["stats"][3], 1);
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
     assert_eq!(fs::read(pdf).unwrap(), include_bytes!("../examples/books/01 Coast.pdf"));
