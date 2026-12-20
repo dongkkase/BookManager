@@ -43,8 +43,8 @@ impl Reader {
     }
 
     fn effect(&self,cx:&App)->Effect {
-        if self.reduce(cx) || self.prefs.mode==Flow::Scroll {return Effect::None;}
-        self.prefs.effect
+        if self.reduce(cx) || self.scrolling() {return Effect::None;}
+        self.prefs.page_effect(self.spread())
     }
 
     pub(super) fn cancel_motion(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -143,7 +143,7 @@ impl Reader {
     }
 
     pub(super) fn curl_allowed(&self)->bool {
-        self.prefs.effect==Effect::Page && self.prefs.mode!=Flow::Scroll && self.animation.is_none()
+        self.prefs.page_effect(self.spread())==Effect::Page && !self.scrolling() && self.animation.is_none()
             && !self.places(self.page).is_empty()
     }
 

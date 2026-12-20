@@ -30,43 +30,40 @@ impl Preferences {
     }
 
     fn spread(&self,v:Size)->bool {
-        self.mode==Flow::Spread || (self.mode==Flow::Auto && v.w>v.h*1.16)
+        self.mode==Flow::Spread || (self.mode==Flow::Auto && v.w>0. && v.h>0. && v.w>v.h)
     }
 
-    fn paper_size(&self,view:Size,toolbar:bool)->Size {
-        if self.mode==Flow::Scroll {
-            let available=(view.w-10.).max(180.);
-            let width=match self.fit {
-                Fit::Width=>available,
-                Fit::Height=>available.min((view.h-51.).max(180.)),
-                Fit::Actual=>900.,
-                Fit::Full=>available.min(900.),
-            };
-            let h=(view.h-if toolbar {51.}else{0.}-if self.tray {116.}else{0.}).max(180.);
-            return Size{w:width,h};
-        }
-        let h=(view.h-if toolbar {51.}else{0.}-42.-28.).max(180.);
-        let n=if self.spread(view) {2.}else{1.};
-        let w=(view.w-28.)/n;
+    fn content(&self,view:Size,toolbar:bool)->Size {
+        let top=if toolbar {51.}else{0.};
+        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else{42.};
+        Size{w:view.w,h:(view.h-top-bottom).max(120.)}
+    }
+
+    fn paper_size(&self,view:Size,toolbar:bool,epub:bool)->Size {
+        let v=self.content(view,toolbar);
+        let spread=self.spread(v);
+        let columns=if spread {2.}else{1.};
         let ratio=PAPER[self.paper.min(PAPER.len()-1)].1;
-        if ratio<=0. {
-            Size{w:(w-10.).min(if n==1. {900.}else{680.}),h}
-        } else {
-            let h=h.min(w/ratio);
-            Size{w:h*ratio,h}
+        if self.mode==Flow::Scroll || ratio<=0. {
+            let available=(((v.w-28.).max(280.)-if spread {0.}else{10.})/columns).max(220.);
+            let w=if epub && self.fit==Fit::Width {available}else{available.min(if spread {680.}else{900.})};
+            return Size{w,h:(v.h-28.).max(260.)};
         }
+        let available=(v.w-28.).max(1.)/columns;
+        let h=(v.h-28.).max(1.).min(available/ratio);
+        Size{w:h*ratio,h}
     }
 
-    pub(super) fn layout(&self,view:Size,toolbar:bool)->Layout {
-        let paper=self.paper_size(view,toolbar);
-        let zoom=self.zoom.clamp(40,350) as f32/100.;
+    pub(super) fn layout(&self,view:Size,toolbar:bool,epub:bool)->Layout {
+        let paper=self.paper_size(view,toolbar,epub);
+        let zoom=self.zoom.clamp(10,500) as f32/100.;
         let (_,bg,ink)=THEMES[self.theme.min(THEMES.len()-1)];
         Layout{
-            width:(paper.w/zoom).floor().max(120.),height:(paper.h/zoom).floor().max(160.),
+            width:(paper.w/zoom).floor().clamp(80.,8192.),height:(paper.h/zoom).floor().clamp(100.,8192.),
             pad_x:self.pad_x.clamp(0,80) as f32/zoom,pad_y:self.pad_y.clamp(0,80) as f32/zoom,
             optimized:self.optimized,tint:self.theme!=0,sans:self.optimized && self.sans,
-            font_size:if self.optimized {self.font.clamp(12,42) as f32}else{16.},
-            leading:if self.optimized {self.leading.clamp(100,240) as f32*0.01}else{1.2},
+            font_size:if self.optimized {self.text.scale.map_or(self.font.clamp(8,42) as f32,|n|n.clamp(50,200) as f32*0.16)}else{16.},
+            leading:if self.optimized {self.leading.clamp(100,300) as f32*0.01}else{1.2},
             paper:bg,ink,
         }
     }
@@ -85,7 +82,10 @@ impl Reader {
         let footer=if self.scrolling() {0.}else{42.};
         Size{w:self.viewport.w,h:(self.viewport.h-self.top()-footer-if self.prefs.tray {116.}else{0.}).max(120.)}
     }
-    pub(super) fn spread(&self)->bool {self.prefs.spread(self.viewport)}
+    pub(super) fn spread(&self)->bool {self.prefs.spread(self.prefs.content(self.viewport,self.toolbar))}
+    pub(super) fn has_fit_choices(&self)->bool {
+        !self.session.reflowable() || (self.session.kind=="epub" && (self.scrolling() || self.prefs.paper==PAPER.len()-1))
+    }
 
     pub(super) fn pdf_flipbook(&self) -> bool {
         !self.session.reflowable() && self.spread() && self.prefs.effect==Effect::Page
@@ -116,7 +116,7 @@ impl Reader {
         let area=self.stage();
         if self.session.reflowable() {
             // The thumbnail tray scales the finished sheet, not its text columns.
-            let sheet=self.prefs.paper_size(self.viewport,self.toolbar);
+            let sheet=self.prefs.paper_size(self.viewport,self.toolbar,self.session.kind=="epub");
             let k=if self.prefs.mode==Flow::Scroll {1.}else{((area.h-28.)/sheet.h).clamp(0.1,1.)};
             return Size{w:(sheet.w*k).round(),h:(sheet.h*k).round()};
         }
@@ -128,7 +128,7 @@ impl Reader {
             Fit::Height=>max_h/intrinsic.h,
             Fit::Full=>(max_w/intrinsic.w).min(max_h/intrinsic.h),
             Fit::Actual=>1.,
-        }*(self.prefs.zoom.clamp(40,350) as f32/100.);
+        }*(self.prefs.zoom.clamp(10,500) as f32/100.);
         Size{w:(intrinsic.w*scale+0.001).floor().clamp(2.,12000.),
             h:(intrinsic.h*scale+0.001).floor().clamp(2.,12000.)}
     }
@@ -257,7 +257,7 @@ impl Reader {
 
     pub(super) fn rebuild_layout(&mut self,toggle:Option<(usize,u64)>,w:&mut Window,cx:&mut Context<Self>) {
         self.stop_reading();
-        let next=self.prefs.layout(self.viewport,self.toolbar);
+        let next=self.prefs.layout(self.viewport,self.toolbar,self.session.kind=="epub");
         let fraction=self.restore_fraction.unwrap_or_else(||self.scroll_fraction());
         self.scroller.stop();
         self.scroller.menu=None;
@@ -357,5 +357,54 @@ impl Reader {
 
     pub(super) fn text_at(&self,i:usize)->Option<Arc<Text>> {
         self.cache.iter().find(|(k,_)|k.index==i && !k.small && k.generation==self.generation).map(|(_,t)|t.text.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_only_chooses_a_pair_in_landscape_and_manual_choices_win() {
+        let mut p=Preferences::for_kind("epub");
+        assert_eq!(p.mode,Flow::Single);
+        for mode in [Flow::Single,Flow::Auto,Flow::Spread,Flow::Scroll] {
+            p.set_mode(mode);
+            for (w,h) in [(0.,0.),(799.,800.),(800.,800.),(801.,800.),(1580.,710.)] {
+                assert_eq!(p.spread(Size{w,h}),mode==Flow::Spread || (mode==Flow::Auto && w>h));
+            }
+        }
+    }
+
+    #[test]
+    fn paper_ratios_viewport_caps_and_fit_width_match_the_book_viewer() {
+        let mut p=Preferences::for_kind("epub");
+        let window=Size{w:1638.,h:893.};
+        for mode in [Flow::Single,Flow::Spread] {
+            p.set_mode(mode);
+            for (paper,(_,ratio)) in PAPER.into_iter().enumerate().take(11) {
+                p.paper=paper;
+                let size=p.paper_size(window,true,true);
+                assert!((size.w/size.h-ratio).abs()<0.001);
+                assert!(size.h<=772. && size.w<=805.);
+            }
+        }
+        p.paper=11;
+        assert_eq!(p.paper_size(window,true,true).w,680.);
+        p.fit=Fit::Width;
+        assert_eq!(p.paper_size(window,true,true).w,805.);
+        assert_eq!(p.paper_size(window,true,false).w,680.);
+        p.set_mode(Flow::Single);
+        assert_eq!(p.paper_size(window,true,true).w,1600.);
+        p.set_mode(Flow::Scroll);
+        p.paper=0;
+        assert_eq!(p.paper_size(window,true,true).w,1600.);
+        p.fit=Fit::Full;
+        assert_eq!(p.paper_size(window,true,true).w,900.);
+        for zoom in [10,25,100,350,500] {
+            p.zoom=zoom;
+            let l=p.layout(window,true,true);
+            assert!((80.0..=8192.).contains(&l.width) && (100.0..=8192.).contains(&l.height));
+        }
     }
 }

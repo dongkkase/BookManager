@@ -127,9 +127,21 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
         let opened = app.operation(command);
         assert!(opened["pages"].as_u64().unwrap() > 2);
         assert_eq!(opened["page"]["broken"], 0);
+        assert_eq!(opened["prefs"]["mode"], "Single");
+        assert_eq!(opened["prefs"]["fit"], matches!(command, "pdf" | "sample-cbz"));
+        assert_eq!(app.operation("zoom")["prefs"]["zoom"], if command == "sample-cbz" {105} else {110});
+        assert_eq!(app.operation("zoom-reset")["prefs"]["zoom"],100);
+        if command == "epub" {
+            assert_eq!(app.operation("paper-screen")["prefs"]["fit"],true);
+            assert_eq!(app.operation("paper-default")["prefs"]["fit"],false);
+        }
         app.operation("first");
+        assert_eq!(app.operation("auto-mode")["spread"],true);
+        assert_eq!(app.operation("turn-page")["prefs"]["mode"],"Auto");
+        assert_eq!(app.operation("single")["prefs"]["effect"],"Slide");
         assert_eq!(app.operation("turn-page")["spread"], true);
-        assert_eq!(app.operation("curl-next")["saved"], 2);
+        let next = if command == "sample-cbz" { 1 } else { 2 };
+        assert_eq!(app.operation("curl-next")["saved"], next);
         assert_eq!(app.operation("curl-previous")["saved"], 0);
         app.operation("reduce");
         assert_eq!(app.operation("curl-next")["movement"]["count"], 0);

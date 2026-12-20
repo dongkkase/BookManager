@@ -78,7 +78,7 @@ impl Reader {
             .child(tool(cx,"prev","ChevronLeft",Action::Move(-dir),false,if dir>0 {prev}else{next}))
             .child(tool(cx,"next","ChevronRight",Action::Move(dir),false,if dir>0 {next}else{prev}))
             .when(!small,|n|n.child(tool(cx,"last","next_page",Action::Page(count.saturating_sub(1)),false,next))));
-        if !epub || self.scrolling() {
+        if self.has_fit_choices() {
             let mut fit=cluster();
             for (name,f) in [("fit_width_or_height",Fit::Width),("fit_height",Fit::Height),
                 ("show_full_size",Fit::Full),("fit_to_page",Fit::Actual)] {

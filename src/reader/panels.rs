@@ -110,7 +110,7 @@ impl Reader {
             .pl(px(17.)).pr(px(26.)).py(px(16.)).gap(px(10.))
             .child(self.header(cx,"뷰어 설정"))
             .child(title("기본 보기"));
-        if !epub {
+        if self.has_fit_choices() {
             list=list.child(subtitle("페이지 맞춤"))
                 .child(choices(cx,"fit-mode",&[
                     ("가로 맞춤","fit_width_or_height",p.fit==Fit::Width,Action::Fit(Fit::Width)),
@@ -172,11 +172,18 @@ impl Reader {
             .child(choices(cx,"direction",&[
                 ("왼쪽에서 오른쪽","",!p.rtl,if p.rtl {Action::Direction}else{Action::Mode(p.mode)}),
                 ("오른쪽에서 왼쪽","",p.rtl,if p.rtl {Action::Mode(p.mode)}else{Action::Direction}),
-            ])).child(subtitle("표지 표시"))
-            .child(choices(cx,"cover",&[
-                ("두장보기에 포함","",!p.cover_alone,if p.cover_alone {Action::Cover}else{Action::Mode(p.mode)}),
-                ("단독 표시","",p.cover_alone,if p.cover_alone {Action::Mode(p.mode)}else{Action::Cover}),
+            ])).child(subtitle("방향키 동작"))
+            .child(choices(cx,"arrow-keys",&[
+                ("읽기 방향에 맞춤","",!p.arrows_ltr,Action::Arrows(false)),
+                ("왼쪽에서 오른쪽","",p.arrows_ltr,Action::Arrows(true)),
             ]));
+        if self.session.kind=="comic" {
+            list=list.child(subtitle("표지 표시"))
+                .child(choices(cx,"cover",&[
+                    ("두장보기에 포함","",!p.cover_alone,if p.cover_alone {Action::Cover}else{Action::Mode(p.mode)}),
+                    ("단독 표시","",p.cover_alone,if p.cover_alone {Action::Mode(p.mode)}else{Action::Cover}),
+                ]));
+        }
         if epub {
             list=list.child(subtitle("테마")).child(self.theme_choices(cx))
                 .child(stepper(cx,"pad-h","좌우 여백",format!("{} px",p.pad_x),Action::Padding(true,-4),Action::Padding(true,4)))

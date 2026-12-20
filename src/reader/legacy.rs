@@ -122,6 +122,7 @@ pub struct Counts {
 #[derive(Default)]
 pub struct Batch {
     pub counts: Counts,
+    formats:Vec<(&'static str,super::Preferences)>,
     positions:BTreeMap<String,Value>,
     items: BTreeMap<(String, &'static str), Vec<(String, Mark)>>,
 }
@@ -148,6 +149,7 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
 #[derive(Default)]
 pub struct Records {
     skipped: usize,
+    formats:Vec<(&'static str,super::Preferences)>,
     positions:Vec<(PathBuf,Value)>,
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
     links: crate::sidebar::Arrangement,
@@ -162,6 +164,10 @@ fn collect(db: &mut DB) -> Result<Records> {
     let profiles=crate::authors::store::Profiles::imported(preference(db,crate::authors::store::MANUAL),
         preference(db,crate::authors::store::AUTO));
     let mut data = Records { links, daily, profiles, ..Default::default() };
+    for kind in ["epub","text","pdf","comic"] {
+        let value=preference(db,&format!("bookmanager-viewer-prefs:{kind}"));
+        if value.is_object() {data.formats.push((kind,super::Preferences::imported(kind,&value)));}
+    }
     let mut iter = db.new_iter()?;
     let mut size = 0usize;
     for origin in ORIGINS {
@@ -202,7 +208,7 @@ fn collect(db: &mut DB) -> Result<Records> {
 
 impl Records {
     pub fn for_library(self, lib: &Library) -> Batch {
-        let mut batch = Batch::default();
+        let mut batch = Batch{formats:self.formats,..Default::default()};
         batch.counts.skipped = self.skipped;
         for (path,position) in self.positions {
             let Some(id)=lib.lookup(&path) else {continue;};
@@ -282,6 +288,10 @@ impl Batch {
             book TEXT NOT NULL, field TEXT NOT NULL, source_id TEXT NOT NULL,
             PRIMARY KEY(book,field,source_id))")?;
         let now = chrono::Local::now().timestamp_millis();
+        for (kind,prefs) in self.formats {
+            tx.execute("INSERT OR IGNORE INTO storage(book,field,json,updated) VALUES('',?1,?2,?3)",
+                params![format!("prefs:{kind}"),serde_json::to_string(&prefs)?,now])?;
+        }
         for (key,state) in self.positions {
             tx.execute("INSERT INTO storage(book,field,json,updated) VALUES(?1,'legacy-position',?2,?3)
                 ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated
@@ -330,7 +340,7 @@ impl Batch {
     }
 
     pub fn save(self) -> Result<Counts> {
-        if self.items.is_empty() && self.positions.is_empty() { return Ok(self.counts); }
+        if self.items.is_empty() && self.positions.is_empty() && self.formats.is_empty() { return Ok(self.counts); }
         let lock = storage::annotation_lock()?;
         lock.try_lock().context("뷰어를 닫은 뒤 주석을 가져오세요.")?;
         let mut db = storage::connect()?;
@@ -404,6 +414,10 @@ mod tests {
         put("file://", "other", &path, quote.clone());
         put("file://","state",&path,json!({"pageIndex":1,"pageCount":4,"updatedAt":120,"extra":"omit"}));
         put(ORIGINS[2],"state",&path,json!({"pageIndex":2,"pageCount":4,"updatedAt":320,"extra":"omit"}));
+        for kind in ["pdf","epub"] {
+            source.put(&storage_key("file://",&format!("bookmanager-viewer-prefs:{kind}"),true),
+                &strings(r#"{"flowMode":"auto","zoom":135,"extra":"omit"}"#,true)).unwrap();
+        }
         source.put(&storage_key("file://",crate::sidebar::ORDER,true),&strings(r#"["authors","collections"]"#,true)).unwrap();
         source.put(&storage_key("file://",crate::sidebar::VISIBLE,false),&strings(r#"{"collections":false}"#,false)).unwrap();
         source.flush().unwrap();
@@ -428,7 +442,14 @@ mod tests {
         let key: String = lib.path(0).unwrap().to_string_lossy().nfd().collect();
         let native = json!([{"text":"보존","pageIndex":1,"color":2,"loc":null,"start":0,"end":6,"createdAt":"today"}]);
         db.execute("INSERT INTO storage VALUES(?1,'highlights',?2,0)", params![key, native.to_string()]).unwrap();
+        db.execute("INSERT INTO storage VALUES('','prefs:pdf','{}',12)",[]).unwrap();
         assert_eq!(batch.merge(&mut db).unwrap().inserted, 2);
+        let pdf:String=db.query_row("SELECT json FROM storage WHERE field='prefs:pdf'",[],|r|r.get(0)).unwrap();
+        assert_eq!(pdf,"{}");
+        let epub:String=db.query_row("SELECT json FROM storage WHERE field='prefs:epub'",[],|r|r.get(0)).unwrap();
+        let prefs:super::super::Preferences=serde_json::from_str(&epub).unwrap();
+        assert_eq!((prefs.mode,prefs.zoom),(super::super::Flow::Auto,135));
+        assert!(!epub.contains("omit"));
         let position:String=db.query_row("SELECT json FROM storage WHERE field='legacy-position'",[],|r|r.get(0)).unwrap();
         let state:Value=serde_json::from_str(&position).unwrap();
         assert!(state.get("extra").is_none() && state["pageIndex"]==2 && state["updatedAt"]==320);
@@ -473,6 +494,12 @@ mod tests {
         let library=crate::snapshot::Snapshot::load(root.clone())?;
         let db=crate::snapshot::open(&root)?;
         let batch=records.for_library(&library);
+        println!("format preferences={}",batch.formats.len());
+        for (_,prefs) in &batch.formats {
+            let encoded=serde_json::to_vec(prefs)?;
+            let returned:super::super::Preferences=serde_json::from_slice(&encoded)?;
+            ensure!(serde_json::to_vec(&returned)?==encoded,"보기 설정을 복원할 수 없습니다.");
+        }
         let mut exact=0;
         let mut newer=0;
         let mut same=0;

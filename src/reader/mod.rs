@@ -29,6 +29,7 @@ mod relocate;
 mod input;
 mod interactions;
 mod positions;
+mod preferences;
 mod sound;
 mod lookup;
 use lookup::Lookup;
@@ -86,11 +87,11 @@ pub fn kind(path:&Path)->Option<&'static str> {
 }
 
 #[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
-enum Flow {Auto,Single,#[default] Spread,Scroll}
+enum Flow {Auto,#[default] Single,Spread,Scroll}
 #[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 enum Fit {Width,Height,#[default] Full,Actual}
 #[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
-enum Effect {None,Slide,Fade,#[default] Page}
+enum Effect {#[default] None,Slide,Fade,Page}
 
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(default)]
@@ -100,7 +101,10 @@ struct Preferences {
     effect:Effect,
     zoom:i32,
     rtl:bool,
+    arrows_ltr:bool,
     cover_alone:bool,
+    alternate:Option<preferences::Sheet>,
+    text:preferences::TextStyle,
     tray:bool,
     optimized:bool,
     theme:usize,
@@ -123,7 +127,8 @@ struct Preferences {
 
 impl Default for Preferences {
     fn default()->Self {
-        Self{mode:Flow::Spread,fit:Fit::Full,effect:Effect::Page,zoom:100,rtl:false,
+        Self{mode:Flow::Single,fit:Fit::Full,effect:Effect::None,zoom:100,rtl:false,
+            arrows_ltr:false,alternate:None,text:Default::default(),
             cover_alone:false,tray:true,optimized:false,theme:0,paper:0,font:16,leading:140,
             pad_x:40,pad_y:40,sans:true,background:0,immersive:false,speech_rate:100,speed:600,
             smooth:false,wheel:0,keyboard:85,auto_seconds:20,audio:None}
@@ -246,7 +251,7 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
     let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
     let mut session=Session{proof:false,paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
         requested_mark: None, _reading_lock: Some(lock),
-        prefs:Preferences::default(),marks:vec![],highlights:vec![],motion:"full".into()};
+        prefs:Preferences::for_kind(kind),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
         if session.shared.is_none() {
             session.resume=Snapshot::reading_state(root,&path)?.unwrap_or_default();
@@ -429,7 +434,7 @@ impl Reader {
         let dims=w.viewport_size();
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         let prefs=session.prefs.clone();
-        let layout=prefs.layout(viewport,true);
+        let layout=prefs.layout(viewport,true,session.kind=="epub");
         let (sender,events)=worker::start(bytes,layout,relocate::queries(&session),
             if automated {Some(Default::default())}else{prefs.audio});
         let writer=storage::Writer::new(&session);

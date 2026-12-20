@@ -1487,6 +1487,16 @@ async function verify() {
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
             const voice = async op => (await run('press-voice-' + op)).press.viewer;
+            // The silent sink finishes after 750 ms. A fast GPUI surface
+            // can render 30 checks before that timer has elapsed.
+            const untilVoice = async (state, waiting) => {
+                const deadline = performance.now() + 5000;
+                while (waiting(state) && performance.now() < deadline) {
+                    await new Promise(resolve => setTimeout(resolve, 30));
+                    state = await voice('check');
+                }
+                return state;
+            };
             await run('home');
             await run('new');
             await run('type');
@@ -1530,8 +1540,7 @@ async function verify() {
             assert.ok((await voice('space')).voice.state[1]);
             assert.ok((await voice('held')).voice.state[1]);
             await voice('space');
-            let advanced = play;
-            for (let i=0; i<30 && advanced.page===play.page; ++i) advanced = await voice('check');
+            const advanced = await untilVoice(play, state => state.page === play.page);
             assert.ok(advanced.page > play.voice.to);
             assert.ok(!(await voice('stop')).voice.state[0]);
             const cancelled = await voice('cancel');
@@ -1543,13 +1552,12 @@ async function verify() {
             await voice('open');
             const pair = await voice('space');
             assert.equal(pair.voice.to,pair.voice.from+1);
-            let nextPair = pair;
-            for (let i=0; i<30 && nextPair.page===pair.page; ++i) nextPair = await voice('check');
+            const nextPair = await untilVoice(pair, state => state.page === pair.page);
             assert.equal(nextPair.page,pair.voice.to+1);
             await voice('stop');
             let selection = await voice('sentence');
             assert.ok(selection.voice.state[0]);
-            for (let i=0; i<30 && selection.voice.state[0]; ++i) selection = await voice('check');
+            selection = await untilVoice(selection, state => state.voice.state[0]);
             assert.ok(!selection.voice.state[0] && selection.page===nextPair.page);
             await run('press-return');
         }
