@@ -111,6 +111,8 @@ impl Desk {
                 "서재를 검색하고 있습니다."
             } else if missing && self.lib.detecting_gaps {
                 "서재의 시리즈와 권·화 번호를 확인하고 있습니다."
+            } else if missing && self.volumes.warning.is_some() {
+                self.volumes.warning.unwrap_or_default()
             } else if !self.browser.groups.is_empty() {
                 "모든 그룹이 접혀 있습니다."
             } else if self.browser.filter_on() {
@@ -387,6 +389,10 @@ impl Desk {
                     tags = tags.child(pill().child(icon("BookmarkFill", 10., 0xf5cb43)));
                 }
                 pic = pic.child(tags);
+                if let Some(&hits)=self.lib.duplicate_counts.get(&id).filter(|&&v|v>0) {
+                    pic=pic.child(pill().absolute().left(px(4.)).bottom(px(if selected && show_count && b.rating>0 {27.} else {7.})).bg(rgb(0x855006))
+                        .child(label(format!("후보 {}",number(hits)),10.,700.,0xffffff)));
+                }
                 if self.show_progress && b.percent > 0 {
                     pic = pic.child(
                         percentage(
@@ -531,6 +537,7 @@ impl Desk {
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
+            if let Some(&n)=self.lib.duplicate_counts.get(&i) {counts.push_str(&format!(" · 중복 후보 {}건",number(n)));}
             let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
                 .unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
             details = details

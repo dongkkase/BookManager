@@ -78,7 +78,7 @@ impl Entry {
 }
 
 impl Browser {
-    fn update_stats(&mut self, lib: &Library) {
+    pub(crate) fn update_stats(&mut self, lib: &Library) {
         let at = |i| self.entries.get(i).copied();
         let active = self.selection.active.and_then(at);
         let anchor = self.selection.anchor.and_then(at);

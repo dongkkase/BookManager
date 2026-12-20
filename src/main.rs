@@ -107,6 +107,7 @@ enum Menu {
     CopyNote,
     ImportNotes,
     Duplicates,
+    ClearDuplicates,
     FileCheck,
     Goal,
     ReadingStatus,
@@ -157,6 +158,8 @@ struct Desk {
     annotation_batch: Option<reader::legacy::Batch>,
     importing_notes: bool,
     duplicates: Option<duplicates::Dialog>,
+    tracking:duplicates::Tracking,
+    volumes:volumes::Detection,
     file_check: file_check::Dialog,
     art: Art,
     browser: Browser,
@@ -293,6 +296,8 @@ impl Desk {
             annotation_batch: None,
             importing_notes: false,
             duplicates: None,
+            tracking:duplicates::Tracking::default(),
+            volumes:volumes::Detection::default(),
             file_check: file_check::Dialog::default(),
             art,
             browser,
@@ -373,6 +378,7 @@ impl Desk {
             painted: false,
         };
         view.restore_tab();
+        view.schedule_volumes(window,cx);
         view.today();
         view.restore_display(cx);
         let initial = view.workspace.resume(&view.lib);
@@ -507,7 +513,10 @@ impl Desk {
             Entry::Author(i) => self.go(Route::Author(i), w, cx),
             Entry::Note(ix) => self.read_note(ix, w, cx),
             Entry::Book(i) if self.gap(item).is_some() => {
-                self.go(Route::Folder(self.lib.books[i].folder), w, cx);
+                let dir=self.lib.books[i].folder;
+                if let Some(j)=self.lib.directory(&self.lib.folders[dir].path) {
+                    self.go(Route::Folder(j),w,cx);
+                } else if let Some(path)=self.lib.path(i) {cx.reveal_path(&path);}
             }
             Entry::Book(i) => self.read(i, w, cx),
         }
@@ -676,10 +685,12 @@ impl Desk {
             None
         };
         if imported || lib.snapshot.is_none() { self.frozen_snapshot = false; }
+        self.stop_volumes();
         self.generation += 1;
         self.portraits.reset(w,cx);
         self.find = find::Search::default();
         self.duplicates = None;
+        self.tracking.invalidate();
         self.file_check = file_check::Dialog::default();
         self.annotation_batch = None;
         self.importing_notes = false;
@@ -711,6 +722,7 @@ impl Desk {
         self.workspace.apply(&mut lib);
         let saved = self.workspace.resume(&lib);
         self.lib = lib;
+        self.schedule_volumes(w,cx);
         if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
@@ -1011,6 +1023,7 @@ impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_children(cx);
         self.inspect_selection(cx);
+        self.listing_matches(cx);
         self.drive_search(cx);
         self.remember_settings(cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {

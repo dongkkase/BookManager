@@ -85,8 +85,12 @@ impl Desk {
         } else if let Route::Collection(i) = route && self.lib.local {
             bar = bar.child(button(action("Layers", "컬렉션 관리"), "manage-list", c, cx,
                 move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
-        } else if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
-            bar = bar.child(button(action("Copy", "목록 복사"), "copy-gaps", c, cx, Self::copy_gaps));
+        } else if route == Route::Missing && self.lib.local {
+            if !self.browser.entries.is_empty() {
+                bar = bar.child(button(action("Copy", "목록 복사"), "copy-gaps", c, cx, Self::copy_gaps));
+            }
+            bar=bar.child(button(if self.lib.detecting_gaps {action("X","검사 중단")} else {action("RefreshCw","다시 검사")},
+                "manual-gap-check",c,cx,Self::recheck_volumes));
         } else if matches!(route, Route::Checked(_)) {
             bar = bar.child(button(action("FolderSearch", "검사 결과"), "files-return", c, cx,
                 |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
@@ -267,6 +271,9 @@ impl Desk {
                     .child(label(format, 11., 570., if active { c.accent } else { c.muted }));
                 bar = bar.child(button(node, ("format", i), c, cx, move |s, w, cx| s.filter_format(format, w, cx)));
             }
+        }
+        if self.lib.local && width>705. {
+            bar=bar.child(self.match_toggle(width<1110.,cx));
         }
         bar = bar.child(grow());
         if width > 730. {

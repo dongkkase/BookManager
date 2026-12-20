@@ -41,6 +41,7 @@ impl Desk {
         };
         if self.lib.shared.is_some() && self.work.folder() {
             add("라이브러리","LibraryBig","라이브러리 설정",Action::Libraries);
+            add("검사","Trash2","저장한 중복 검사 결과 비우기",Action::Popup(Menu::ClearDuplicates));
             if let Some(id)=self.browser.selection.active.and_then(|i|self.browser.entries.get(i)?.book(&self.lib)) {
                 add("서재 파일","RefreshCw","선택한 파일 강제 업데이트",Action::Refresh(id));
             }

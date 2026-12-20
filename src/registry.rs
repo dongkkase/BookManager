@@ -223,6 +223,8 @@ impl Desk {
             Scope::Library{metadata:true,..}=>"메타데이터 최적화",
             Scope::Library{..}=>"라이브러리 갱신",
         };
+        self.stop_volumes();
+        self.tracking.invalidate();
         self.run_job(title,w,cx,move|progress|{
             let result=link.scan(scope,&progress);
             let message=match result {

@@ -107,7 +107,7 @@ impl Desk {
             body=body.child(button(row().w_full().h(px(30.)).rounded(px(6.)).child(line(button_text,12.,640.,c.accent)),
                 ("open-book-link",usize::from(dialog)),c,cx,move |_,_,cx|cx.open_url(&link)));
         }
-        let duplicates=self.lib.duplicate_counts.get(&id).map(|v|format!("동일 파일명 {}건",number(*v))).unwrap_or_else(||"중복 검사".to_owned());
+        let duplicates=self.lib.duplicate_counts.get(&id).map(|v|format!("중복 후보 {}건",number(*v))).unwrap_or_else(||"중복 검사".to_owned());
         body.child(button(row().w_full().gap(px(6.)).h(px(32.)).rounded(px(6.)).child(icon("FolderSearch",14.,c.accent))
             .child(label(duplicates,12.,610.,c.accent)),("inspect-duplicates",usize::from(dialog)),c,cx,
             move |s,w,cx|s.duplicate_dialog(Some(id),w,cx)))

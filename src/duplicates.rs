@@ -1,10 +1,13 @@
 //! A manual name check for the visible list or the selected books. Only
-//! directory entries and matching file sizes are read. No catalog writes.
+//! directory entries and file sizes are read. Results are saved on request.
 use super::*;
 use scan::{Progress, Report};
 use std::{path::Path, sync::{Arc, atomic::Ordering::Relaxed}};
 use unicode_normalization::UnicodeNormalization;
 
+mod cache;
+mod tracking;
+pub use tracking::Tracking;
 mod compare;
 mod scan;
 
@@ -15,7 +18,9 @@ pub struct Dialog {
     targets: Vec<usize>,
     roots: Vec<(PathBuf, bool)>,
     progress: Option<Arc<Progress>>,
-    result: Option<Report>,
+    result: Option<Arc<Report>>,
+    warning:Option<String>,
+    stored:bool,
     subject: usize,
     offset: usize,
 }
@@ -45,6 +50,8 @@ impl Dialog {
     fn reset(&mut self) {
         self.cancel();
         self.result = None;
+        self.warning=None;
+        self.stored=false;
         self.subject = 0;
         self.offset = 0;
     }
@@ -67,6 +74,14 @@ impl Desk {
         let mut dialog = Dialog::default();
         dialog.targets = targets;
         dialog.roots = self.lib.connections().into_iter().map(|path| (path, true)).collect();
+        if let Some(id)=target && let Some(result)=self.tracking.last.as_ref()
+            && let Some(slot)=result.subjects.iter().position(|item|item.id==id) {
+            dialog.subject=slot;
+            dialog.result=Some(result.clone());
+            dialog.targets=result.verified.iter().map(|(i,_)|*i).collect();
+            dialog.roots.clone_from(&self.tracking.roots);
+            dialog.stored=self.tracking.stored;
+        }
         self.duplicates = Some(dialog);
         self.menu = Menu::Duplicates;
         self.focus.focus(w, cx);
@@ -83,7 +98,7 @@ impl Desk {
         dialog.progress = Some(flag.clone());
         let scanner = flag.clone();
         let tick = flag.clone();
-        let task = cx.background_spawn(async move { scan::check(targets, roots, &scanner) });
+        let task = cx.background_spawn(async move {scan::check(targets, roots, &scanner).map(Arc::new)});
         cx.spawn_in(w, async move |view, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -101,11 +116,9 @@ impl Desk {
                 let Some(d) = &mut s.duplicates else { return };
                 if s.menu != Menu::Duplicates || !d.running(&flag) { return; }
                 d.progress = None;
-                if let Some(found) = &report {
-                    s.lib.duplicate_counts = found.subjects.iter()
-                        .map(|item| (item.id, found.matches(item).count())).collect();
-                }
-                d.result = report;
+                d.result=report.clone();
+                let roots=d.roots.clone();
+                if let Some(found)=report {s.apply_matches(found,roots,false);}
                 cx.notify();
             });
         }).detach();
@@ -152,9 +165,23 @@ impl Desk {
                     if let Some(d) = &mut s.duplicates && let Some((_, on)) = d.roots.get_mut(i) { *on = !*on; }
                 }));
             }
+            if self.lib.shared.is_some() {
+                body=body.child(row().gap(px(6.)).child(button(chip("Database","저장 결과 열기",c),"dup-from-db",c,cx,Self::load_matches))
+                    .child(button(outline(c).child(label("저장 결과 비우기",12.,590.,c.ink)),"dup-clear",c,cx,|s,w,cx|s.pop(Menu::ClearDuplicates,w,cx))));
+            }
+            if let Some(text)=d.warning.as_ref() {body=body.child(line(text.clone(),12.,560.,c.gold));}
             return body;
         };
         let n = report.subjects.len();
+        if self.lib.shared.is_some() {
+            let mut actions=row().w_full().gap(px(8.));
+            if d.stored {
+                actions=actions.child(line("저장한 결과 · 현재 연결된 파일만 표시",11.5,600.,c.muted));
+            } else if report.unavailable==0 && !report.verified.is_empty() && d.roots.iter().all(|v|v.1) {
+                actions=actions.child(button(chip("Database","결과 저장",c),"dup-persist",c,cx,Self::save_matches));
+            }
+            body=body.child(actions.child(grow()).child(button(chip("X","검사 해제",c),"dup-off",c,cx,Self::stop_matching)));
+        }
         body = body.child(line(format!("파일 {}개 확인  ·  후보가 있는 도서 {}권  ·  파일명 기준 추정치",
             number(report.checked), number(n)), 12., 550., c.muted));
         if report.unavailable > 0 || report.skipped > 0 {

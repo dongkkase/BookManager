@@ -106,6 +106,7 @@ impl Desk {
             Menu::NoteExport => ("주석 내보내기",340.,true,253.),
             Menu::CopyNote => ("문장 직접 복사",484.,true,233.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
+            Menu::ClearDuplicates=>("저장한 중복 검사 결과를 비울까요?",431.,true,212.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
             Menu::Context(_) => ("도서 작업", 267., false, 569.),
@@ -822,6 +823,7 @@ impl Desk {
                     .child(item(1, "X", "취소", false, c, cx, |_, _, _| {}));
                 }
             }
+            Menu::ClearDuplicates=>return self.confirm_clear_duplicates(cx),
             Menu::Duplicates => return self.duplicate_options(cx),
             Menu::FileCheck => return self.file_options(cx),
             Menu::ImportNotes => {

@@ -22,23 +22,24 @@ impl Progress {
 pub(super) struct File {
     pub path: PathBuf,
     pub size: u64,
-    source: Option<usize>,
+    pub source: Option<usize>,
 }
 
 pub(super) struct Subject {
     pub id: usize,
     pub size: u64,
-    group: usize,
+    pub group: usize,
 }
 
 #[derive(Default)]
 pub(super) struct Report {
     pub subjects: Vec<Subject>,
+    pub verified: Vec<(usize,PathBuf)>,
     pub unavailable: usize,
     pub checked: usize,
     pub skipped: usize,
-    files: Vec<File>,
-    hits: Vec<Vec<(usize, u16)>>,
+    pub files: Vec<File>,
+    pub hits: Vec<Vec<(usize, u16)>>,
 }
 
 impl Report {
@@ -50,7 +51,7 @@ impl Report {
     }
 }
 
-fn key(path: &Path) -> PathBuf {
+pub(super) fn key(path: &Path) -> PathBuf {
     #[cfg(windows)]
     { PathBuf::from(path.to_string_lossy().to_lowercase()) }
     #[cfg(target_os = "macos")]
@@ -84,7 +85,7 @@ impl Queries {
         for (id, path) in targets {
             progress.check()?;
             let Some(name) = stem(&path) else { continue };
-            if !valid(&path) { continue; }
+            if !valid(&path) || !path.symlink_metadata().is_ok_and(|m|m.is_file()) { continue; }
             let units = title(name);
             if units.len() < 2 { continue; }
             let std::collections::hash_map::Entry::Vacant(source) = index.sources.entry(key(&path)) else { continue };
@@ -139,12 +140,21 @@ pub(super) fn check(
     let requested = targets.len();
     let mut index = Queries::build(targets, progress)?;
     report.skipped = requested - index.ids.len();
-    if index.ids.is_empty() { return Some(report); }
+    if index.ids.is_empty() {
+        for root in roots {
+            progress.check()?;
+            if !root.symlink_metadata().is_ok_and(|m|m.is_dir()) || fs::read_dir(&root).is_err() {
+                report.unavailable+=1;
+            }
+        }
+        return Some(report);
+    }
     report.hits.resize_with(index.names.len(), Vec::new);
     let mut visited = HashSet::new();
     while let Some(dir) = roots.pop() {
         progress.check()?;
         if !visited.insert(key(&dir)) { continue; }
+        if !dir.symlink_metadata().is_ok_and(|m|m.is_dir()) {report.unavailable+=1;continue;}
         let Ok(entries) = fs::read_dir(&dir) else {
             report.unavailable += 1;
             continue;
@@ -195,9 +205,10 @@ pub(super) fn check(
     for (id, group, path) in index.ids {
         progress.check()?;
         let mut subject = Subject { id, group, size: 0 };
-        if report.matches(&subject).next().is_none() { continue; }
-        match fs::symlink_metadata(path) {
+        if report.matches(&subject).next().is_none() {report.verified.push((id,path));continue;}
+        match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_file() => {
+                report.verified.push((id,path));
                 subject.size = meta.len();
                 report.subjects.push(subject);
             }
@@ -273,7 +284,8 @@ mod tests {
         let flag = Progress::default();
         let report = check(targets.clone(), roots.clone(), &flag).unwrap();
         assert_eq!(report.unavailable, 1);
-        assert!(report.subjects.is_empty());
+        assert_eq!(report.skipped,1);
+        assert!(report.verified.is_empty() && report.subjects.is_empty());
         flag.cancelled.store(true, Relaxed);
         assert!(check(targets, roots, &flag).is_none());
     }

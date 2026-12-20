@@ -156,7 +156,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         s.inspect_selection(cx);
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
-            || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
+            || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
@@ -173,7 +173,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         }
         let processed = s.pictures.len();
         cx.on_next_frame(w, move |s, w, cx| {
-            if !s.loads.is_empty() || processed != s.pictures.len() {
+            if s.checking_matches() || !s.loads.is_empty() || processed != s.pictures.len() {
                 ready(stage, w, cx, Some(listed));
                 return;
             }
@@ -213,6 +213,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
                 "offline": s.lib.offline.len(),
+                "matched":[s.lib.duplicate_counts.len(),s.lib.duplicate_counts.values().sum::<usize>()],
                 "duplicates": s.duplicates.as_ref().and_then(duplicates::Dialog::counts),
                 "availability": s.lib.checked.as_ref().map(|r| &r.counts),
                 "count": if home {s.lib.registered().len()} else {s.browser.entries.len()},
@@ -509,6 +510,13 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-files" => s.pop(Menu::FileCheck, w, cx),
         "organize-verify" => s.check_files(w, cx),
         "organize-browse" => s.browse_check(w, cx),
+        "organize-dup-save"=>s.save_matches(w,cx),
+        "organize-dup-off"=>s.stop_matching(w,cx),
+        "organize-dup-auto"=>{s.go(Route::All,w,cx);s.auto_matches(w,cx);}
+        "organize-dup-load"=>{s.go(Route::All,w,cx);s.duplicate_dialog(None,w,cx);s.load_matches(w,cx);}
+        "organize-dup-clear"=>s.pop(Menu::ClearDuplicates,w,cx),
+        "organize-dup-delete"=>s.clear_matches(w,cx),
+        "organize-gap-recheck"=>s.recheck_volumes(w,cx),
         "organize-duplicate" => s.duplicate_dialog(Some(pdf), w, cx),
         "organize-compare" => s.check_duplicates(w, cx),
         "organize-check-list" => {

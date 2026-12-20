@@ -1,4 +1,6 @@
-//! Find internal gaps from the catalog only. No drive scans or file operations.
+//! Detect missing volumes from the registered index or a user-requested disk pass.
+mod scope;
+pub use scope::Detection;
 use super::{Desk, Entry, Library, Route};
 use gpui::{AppContext, ClipboardItem, Context, Window};
 use regex::Regex;
@@ -69,8 +71,13 @@ fn inputs(lib: &Library) -> Vec<Input> {
 }
 
 fn find(files: Vec<Input>, folders: Vec<String>) -> BTreeMap<usize, Gap> {
+    find_interruptible(files,folders,||false)
+}
+
+fn find_interruptible(files:Vec<Input>,folders:Vec<String>,cancelled:impl Fn()->bool)->BTreeMap<usize,Gap> {
     let mut sets = HashMap::<(String, char), (String, BTreeMap<u32, usize>)>::new();
     for file in files {
+        if cancelled() {return BTreeMap::new();}
         let stem = file.stem.nfc().collect::<String>();
         let Some((mut title, unit, start, end)) = parse(&stem) else { continue };
         if let Some(series) = file.series { title = series.nfc().collect(); }
@@ -82,6 +89,7 @@ fn find(files: Vec<Input>, folders: Vec<String>) -> BTreeMap<usize, Gap> {
     }
     let mut result = BTreeMap::new();
     for ((_, unit), (title, numbers)) in sets {
+        if cancelled() {return BTreeMap::new();}
         let (&first, &id) = numbers.first_key_value().unwrap();
         let (&last, _) = numbers.last_key_value().unwrap();
         if last - first >= 150 || last - first < 2 { continue; }
@@ -115,25 +123,6 @@ impl Desk {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
             self.message("현재 표시된 누락 목록을 복사했습니다.", cx);
         }
-    }
-
-    pub fn find_volumes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.lib.local || self.lib.gaps.is_some() || self.lib.detecting_gaps { return; }
-        self.lib.detecting_gaps = true;
-        let files = inputs(&self.lib);
-        let folders = self.lib.folders.iter().map(|f| f.name.clone()).collect();
-        let generation = self.generation;
-        let task = cx.background_spawn(async move { find(files, folders) });
-        cx.spawn_in(window, async move |desk, cx| {
-            let result = task.await;
-            let _ = desk.update_in(cx, |s, w, cx| {
-                if s.generation != generation { return; }
-                s.lib.gaps = Some(result);
-                s.lib.detecting_gaps = false;
-                if s.browser.route == Route::Missing { s.refresh(w, cx); }
-                cx.notify();
-            });
-        }).detach();
     }
 }
 

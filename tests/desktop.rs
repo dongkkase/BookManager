@@ -345,6 +345,10 @@ fn duplicate_dialog_checks_selected_books_and_refreshes_the_live_directory() {
     fs::write(&candidate, "metadata only").unwrap();
     assert_eq!(app.operation("organize-compare")["duplicates"], json!([1, 1, 3]));
     assert_eq!(app.operation("organize-check-list")["duplicates"], json!([2, 1, 3]));
+    assert_eq!(app.operation("organize-key-escape")["matched"],json!([2,1]));
+    assert_eq!(app.operation("organize-dup-auto")["matched"],json!([2,1]));
+    assert_eq!(app.operation("organize-dup-off")["matched"],json!([0,0]));
+    assert_eq!(app.operation("organize-check-list")["duplicates"], json!([2, 1, 3]));
     assert_eq!(fs::read_to_string(&candidate).unwrap(), "metadata only");
     fs::remove_file(candidate).unwrap();
     assert_eq!(app.operation("organize-compare")["duplicates"], json!([2, 0, 2]));
