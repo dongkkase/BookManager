@@ -340,6 +340,33 @@ impl Reader {
 
 impl Render for Reader {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+        use crate::{recovery,style::Colors,telemetry::{Area,Format}};
+        if !self.recovery.failed{
+            if let Some(view)=recovery::attempt(||{
+                #[cfg(feature="visual-checks")]
+                self.recovery.check();
+                self.render_body(w,cx).into_any_element()
+            }){return view;}
+            self.recovery.fail(Area::Viewer,Some(Format::book(self.session.path())));
+            self.focus.focus(w,cx);
+        }
+        recovery::panel(Area::Viewer,Colors::new(false,0),cx,Self::handle_failure)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|s,e:&gpui::KeyDownEvent,w,cx|{
+                if !e.is_held && matches!(e.keystroke.key.as_str(),"enter"|"escape"){
+                    s.handle_failure(e.keystroke.key=="enter",w,cx);
+                }
+            })).into_any_element()
+    }
+}
+
+impl Reader {
+    fn handle_failure(&mut self,retry:bool,w:&mut Window,cx:&mut Context<Self>){
+        if retry{self.recovery.failed=false;cx.notify();}
+        else {self.finish();w.remove_window();}
+    }
+
+    fn render_body(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
         let dims=w.viewport_size();
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         if self.viewport!=viewport || self.scale!=w.scale_factor() {

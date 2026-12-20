@@ -167,7 +167,8 @@ impl Desk {
             for (n,(i,data,settings)) in items.into_iter().enumerate() {
                 if p.stopped() {break;}
                 p.mark("최적화 · 검증",&filename(&data.path),n,total);
-                let result=data.save(&settings,backup,&link,&p);
+                let result=crate::telemetry::Activity::start(crate::telemetry::Feature::Optimize,Some(crate::telemetry::Format::Epub))
+                    .result(data.save(&settings,backup,&link,&p),p.stopped());
                 if p.stopped() && result.is_err() {break;}
                 results.push((i,result));
             }

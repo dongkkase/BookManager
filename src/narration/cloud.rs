@@ -56,6 +56,8 @@ pub(crate) fn serve()->Result<()> {
             setup(&message).map(|service|{account=Some(service);vec![]})
         };
         let (code,reply)=match result {
+            // Success code 2 distinguishes audio that actually used tts-1.
+            Ok(audio) if account.as_ref().is_some_and(|service|service.fallback)=>(2,audio),
             Ok(audio)=>(0,audio),
             Err(e)=>(1,e.to_string().into_bytes()),
         };
@@ -63,7 +65,7 @@ pub(crate) fn serve()->Result<()> {
         output.write_all(&[code])?;
         output.write_all(&reply)?;
         output.flush()?;
-        if code!=0 {break;}
+        if code==1 {break;}
     }
     Ok(())
 }
@@ -80,11 +82,11 @@ impl Remote {
         Ok(s)
     }
 
-    pub fn call(&mut self,query:&[u8])->Result<Vec<u8>> {
+    pub fn call(&mut self,query:&[u8])->Result<(Vec<u8>,bool)> {
         let mut res=self.0.exchange(query,1+MAX_MP3)?;
         ensure!(!res.is_empty(),"음성 요청에 대한 응답이 비었습니다.");
-        ensure!(res[0]==0,"{}",String::from_utf8_lossy(&res[1..]));
-        res.remove(0);
-        Ok(res)
+        ensure!(matches!(res[0],0|2),"{}",String::from_utf8_lossy(&res[1..]));
+        let fallback=res.remove(0)==2;
+        Ok((res,fallback))
     }
 }

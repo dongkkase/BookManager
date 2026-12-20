@@ -210,7 +210,17 @@ impl Desk {
             1=>pane=pane.child(help("압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.",c)),
             2=>pane=pane.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
             3=>pane=pane.child(help("형식별로 외부 뷰어를 선택합니다. 경로를 비워 두면 내장 뷰어로 열립니다.",c)),
-            6=>pane=pane.child(help("책 제목, 본문, 파일 경로와 검색어를 포함하지 않습니다. 두 앱이 설정을 공유합니다. 현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",c)),
+            6=>{
+                let state=match crate::telemetry::connected(){
+                    [false,false]=>"현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",
+                    [true,false]=>"오류 보고 서비스만 연결되어 있습니다.",
+                    [false,true]=>"사용 통계 서비스만 연결되어 있습니다.",
+                    [true,true]=>"오류 보고와 사용 통계 서비스가 연결되어 있습니다.",
+                };
+                pane=pane.child(help("두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.",c))
+                    .child(help("사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.",c))
+                    .child(help(state,c));
+            }
             7=>pane=pane.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
             _=>{}
         }

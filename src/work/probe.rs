@@ -8,6 +8,7 @@ impl Desk {
             "prefs":self.preferences_probe(),
             "setup":self.setup_probe(),
             "closing":self.exit_probe(),
+            "recovery":[self.recovery.failed,crate::reader::failed_surface(cx)],
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
             "forward":self.probe_forward(),

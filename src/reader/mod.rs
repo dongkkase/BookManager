@@ -74,7 +74,33 @@ pub(crate) fn exercise_quit(cx:&mut App){
     }).unwrap();
 }
 
+pub(crate) fn focused_format(cx:&mut App)->Option<crate::telemetry::Format>{
+    let (_,reader)=ACTIVE.get()?;
+    reader.update(cx,|s,w,_|w.is_window_active().then(||crate::telemetry::Format::book(s.session.path()))).ok()?
+}
+
 pub fn active()->bool {ACTIVE.get().is_some()}
+#[cfg(feature="visual-checks")]
+pub(crate) fn failed_surface(cx:&App)->Option<(bool,usize)>{
+    let reader=ACTIVE.get()?.1.read(cx).ok()?;
+    Some((reader.recovery.failed,reader.page))
+}
+
+#[cfg(feature="visual-checks")]
+pub(crate) fn exercise_failure(retry:bool,cx:&mut App){
+    let window=ACTIVE.get().unwrap().1;
+    if retry{
+        cx.update_window(window.into(),|_,w,cx|{
+            w.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(),cx);
+        }).unwrap();
+    }else{
+        window.update(cx,|s,_,cx|{
+            assert!(s.automated);
+            s.recovery.inject=true;
+            cx.notify();
+        }).unwrap();
+    }
+}
 pub(crate) fn opening()->bool {OPENING.get().is_some()}
 pub(crate) fn raise(cx:&mut App,automated:bool)->bool{
     ACTIVE.get().is_some_and(|(_,handle)|handle.update(cx,|_,w,cx|{
@@ -433,6 +459,7 @@ struct Reader {
     desired:Vec<Key>,
     tick:u64,
     fatal:bool,
+    recovery:crate::recovery::Screen,
     scroll:f32,
     scroller:scroll::State,
     restore_fraction:Option<f32>,
@@ -514,7 +541,7 @@ impl Reader {
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
-            tick:0,fatal:false,scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
+            tick:0,fatal:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),tray_start:0,drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
@@ -616,7 +643,13 @@ impl Reader {
                 if done && self.found.is_some_and(|i|i>=self.results.len()) {self.found=None;}
             }
             Event::Transcript(id,layout,page,text) if layout==self.generation=>self.transcript(id,page,text,w,cx),
-            Event::Error=>{self.stop_reading();self.fatal=true; self.reflowing=false;}
+            Event::Error=>{
+                if !self.fatal && !self.session.proof{
+                    use crate::telemetry::{self,Area,Fault,Format};
+                    telemetry::fault(Area::Viewer,Fault::Open,Some(Format::book(self.session.path())));
+                }
+                self.stop_reading();self.fatal=true;self.reflowing=false;
+            }
             _=>return,
         }
         cx.notify();

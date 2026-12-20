@@ -449,6 +449,30 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn rendering_errors_are_isolated_between_windows_and_retry_preserves_the_open_book(){
+    let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=tmp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let folder=home.join("books");
+    let manifest=home.join("test.json");
+    let mut app=App::launch(&home,&["--window-check","--folder",folder.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    let listing=app.operation("root");
+    app.operation("pdf");
+    for (op,main,viewer) in [("fault-main",true,false),("fault-main-retry",false,false),
+        ("fault-viewer",false,true),("fault-viewer-retry",false,false)]{
+        let state=app.operation(op);
+        assert_eq!(state["work"]["recovery"],json!([main,[viewer,0]]),"{op}");
+        assert_eq!(state["route"],listing["route"]);
+        assert_eq!(state["count"],listing["count"]);
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn exit_confirmation_stays_open_on_cancel_reentry_and_timeout_then_drains_before_closing(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();

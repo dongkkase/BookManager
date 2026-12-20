@@ -92,6 +92,7 @@ impl Desk {
 
     fn dismiss_exit(&mut self,w:&mut Window,cx:&mut Context<Self>){
         self.exit.stage=Stage::Idle;
+        telemetry::quitting(false);
         if let Some(handle)=self.exit.previous.take(){handle.focus(w,cx);}
         cx.notify();
     }
@@ -129,6 +130,7 @@ impl Desk {
     fn check_editors(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx){return;}
         self.exit.stage=Stage::Stopping;
+        telemetry::quitting(true);
         self.open_request=self.open_request.wrapping_add(1);
         cx.notify();
         let Some(stop)=self.take_service_shutdown() else{

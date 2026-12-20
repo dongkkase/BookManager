@@ -38,6 +38,7 @@ struct Pass {
     queued:usize,
     held:Option<Packet>,
     played:bool,
+    reported:Option<bool>,
     player:Option<Arc<Player>>,
     speech:speech::Speech,
     grace:Option<Instant>,
@@ -75,7 +76,7 @@ impl Pass {
                     "시스템에서 선택한 낭독 음성을 사용할 수 없습니다.");
                 self.grace=Some(Instant::now()+Duration::from_millis(175));
             }
-            Audio::Samples(player,pcm,rate,channels)=>{
+            Audio::Samples(player,pcm,rate,channels,_)=>{
                 anyhow::ensure!(!silent,"검증 중에는 소리를 출력하지 않습니다.");
                 player.set_speed(o.rate as f32);
                 player.append(SamplesBuffer::new(channels.try_into()?,rate.try_into()?,pcm));
@@ -184,7 +185,7 @@ impl Reader {
         self.scroller.stop();
         let stream=Stream::new(o.clone(),self.automated,self.session.shared.clone(),self.voice.history.clone())?;
         let mut pass=Pass{stream,current:self.page,mode,advance:o.auto_advance && mode==Mode::Read,
-            paused:false,next:Some(from),direction,waiting:false,queued:0,held:None,played:false,
+            paused:false,next:Some(from),direction,waiting:false,queued:0,held:None,played:false,reported:None,
             player:None,speech:Default::default(),grace:None,silent_until:None};
         if let Some(text)=text {
             anyhow::ensure!(text.chars().any(char::is_alphanumeric),"선택한 부분에 읽을 수 있는 글이 없습니다.");
@@ -234,7 +235,16 @@ impl Reader {
                 pass.held=Some(packet);
                 return Ok(true);
             }
+            let model=match &packet.audio{
+                Audio::Silent=>None,
+                Audio::Text(_)=>Some(false),
+                Audio::Samples(_,_,_,_,fallback)=>Some(*fallback),
+            };
             pass.play(packet.audio,&self.voice.settings,&self.voice.voices,self.automated)?;
+            if let Some(fallback)=model && pass.reported!=model{
+                pass.reported=model;
+                crate::telemetry::speech(crate::telemetry::Format::book(self.session.path()),self.voice.settings.engine,fallback);
+            }
             if packet.last {
                 pass.queued=pass.queued.saturating_sub(1);
                 self.read_more(&mut pass)?;

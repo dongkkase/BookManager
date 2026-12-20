@@ -34,6 +34,7 @@ fn retry_only_unsupported_model_or_voice_and_preserve_the_selected_key()->Result
     let fake=Mock{calls:Default::default(),status:400};
     let mut service=Service::init(false,"voice-test","marin")?;
     assert_eq!(service.synthesize("첫 문장",&fake)?,[1,2,3]);
+    assert!(service.fallback);
     let calls=fake.calls.borrow();
     assert_eq!(calls[0],json!({"input":"첫 문장","model":"gpt-4o-mini-tts","voice":"marin","response_format":"mp3","speed":1}));
     assert_eq!(calls[1]["voice"],"alloy");

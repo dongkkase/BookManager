@@ -59,6 +59,14 @@ impl Desk {
         if self.work.tools.current!=launch.tool {
             self.clear_tool_workspace(w,cx);
             self.work.tools.current=launch.tool;
+            match launch.tool {
+                Tool::Cleaner=>crate::telemetry::tool("text-cleaner"),
+                Tool::Writer=>crate::telemetry::tool("epub-editor"),
+                Tool::Names=>crate::telemetry::tool("filename-optimizer"),
+                Tool::Cover=>crate::telemetry::tool("cover-editor"),
+                Tool::Epub=>crate::telemetry::tool("epub-optimizer"),
+                _=>{}
+            }
         }
         if launch.tool.cbz() {self.tag_intake(launch,w,cx);return;}
         if launch.tool==Tool::Cleaner {self.cleaner_intake(launch.paths,w,cx);return;}

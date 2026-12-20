@@ -4,6 +4,8 @@ mod startup;
 mod placement;
 mod shutdown;
 mod tray;
+mod telemetry;
+mod recovery;
 mod open_files;
 mod cleaner;
 mod work;
@@ -220,6 +222,7 @@ struct Desk {
     splash: Option<startup::Splash>,
     exit:shutdown::Exit,
     tray:Option<tray::Handle>,
+    recovery:recovery::Screen,
     tracking_reader: bool,
     checking_changes: bool,
     change_warning: bool,
@@ -363,6 +366,7 @@ impl Desk {
             splash: None,
             exit:shutdown::Exit::default(),
             tray:None,
+            recovery:Default::default(),
             tracking_reader: false,
             checking_changes: false,
             change_warning: false,
@@ -531,6 +535,14 @@ impl Desk {
     }
     fn go(&mut self, to: Route, w: &mut Window, cx: &mut Context<Self>) {
         self.return_folder(w,cx);
+        if self.browser.route!=to {
+            match to{
+                Route::Dashboard=>telemetry::menu("dashboard"),
+                Route::Authors=>telemetry::menu("authors"),
+                Route::Notes=>telemetry::menu("annotations"),
+                _=>{}
+            }
+        }
         self.visit(to, true, w, cx);
     }
     fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -1119,6 +1131,21 @@ impl Desk {
 
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.recovery.failed{
+            if let Some(view)=recovery::attempt(||{
+                #[cfg(feature="visual-checks")]
+                self.recovery.check();
+                self.render_body(w,cx).into_any_element()
+            }){return view;}
+            self.recovery.fail(telemetry::Area::Main,None);
+            self.focus.focus(w,cx);
+        }
+        self.failure_view(w,cx)
+    }
+}
+
+impl Desk {
+    fn render_body(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
         if let Some(splash)=&self.splash {return self.startup_view(splash,cx);}
         self.measure_children(cx);
         self.inspect_selection(cx);
@@ -1426,6 +1453,7 @@ fn main() -> anyhow::Result<()> {
     let older=if restore_windows && open_home && !workspace.use_folders {
         placement::previous().unwrap_or_default()
     }else{serde_json::Value::Null};
+    if !automated && !demo && !use_copy && !invalid_settings {telemetry::install();}
     let app = gpui_platform::application().with_assets(Icons::load());
     if !automated {
         let reopen=requests.clone();
@@ -1436,7 +1464,7 @@ fn main() -> anyhow::Result<()> {
         if !paths.is_empty() { requests.try_send(paths).ok(); }
     });
     app.run(move |cx: &mut App| {
-        cx.on_app_quit(move |_|{drop(session.take());async {}}).detach();
+        cx.on_app_quit(move |_|{telemetry::finish();drop(session.take());async {}}).detach();
         cx.set_global(settings::Motion::default());
         TextInput::bind(cx);
         cx.text_system()
@@ -1534,6 +1562,7 @@ fn main() -> anyhow::Result<()> {
             };
             cx.update(|cx| {
                 if !automated || window_check {shutdown::bind(win,cx);}
+                if !automated{telemetry::watch(win,cx);}
                 if automated {
                     runcheck::start(win, &args, cx);
                 } else if focus_main {

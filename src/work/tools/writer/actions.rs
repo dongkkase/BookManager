@@ -69,7 +69,8 @@ impl Desk {
             let mut report=None;
             let mut work=match source {
                 Source::Epub(path)=>{
-                    let (book,issues)=crate::writer::incoming::read(&path,lang,&p)?;
+                    let (book,issues)=crate::telemetry::Activity::start(crate::telemetry::Feature::Import,Some(crate::telemetry::Format::Epub))
+                        .result(crate::writer::incoming::read(&path,lang,&p),p.stopped())?;
                     report=Some(issues);
                     Recovery::new(book)
                 }

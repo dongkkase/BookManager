@@ -51,6 +51,7 @@ pub(super) struct Service {
     token:String,
     refresh:Option<Instant>,
     voice:String,
+    pub(super) fallback:bool,
 }
 
 impl Service {
@@ -58,15 +59,15 @@ impl Service {
         use crate::narration::options::{GOOGLE,OPENAI};
         if google {
             ensure!(GOOGLE.contains(&voice),"Google 낭독 언어를 선택하세요.");
-            Ok(Self{google:Some(Google::parse(credential)?),token:String::new(),refresh:None,voice:voice.into()})
+            Ok(Self{fallback:false,google:Some(Google::parse(credential)?),token:String::new(),refresh:None,voice:voice.into()})
         } else {
             ensure!(OPENAI.contains(&voice),"OpenAI 음성을 선택하세요.");
             auth::openai(credential)?;
-            Ok(Self{google:None,token:credential.into(),refresh:None,voice:voice.into()})
+            Ok(Self{fallback:false,google:None,token:credential.into(),refresh:None,voice:voice.into()})
         }
     }
 
-    fn open_ai(&self,text:&str,client:&impl Client)->Result<Vec<u8>> {
+    fn open_ai(&mut self,text:&str,client:&impl Client)->Result<Vec<u8>> {
         ensure!(text.encode_utf16().count()<=4096,"낭독할 문장이 너무 깁니다.");
         let mut body=json!({"input":text,"model":"gpt-4o-mini-tts","voice":self.voice,"response_format":"mp3","speed":1});
         let send=|payload:&Value|client.post(OPENAI_URL,Some(&self.token),&serde_json::to_vec(payload)?);
@@ -75,6 +76,7 @@ impl Service {
             let invalid=serde_json::from_slice::<Value>(&data).ok()
                 .and_then(|v|v["error"]["message"].as_str().map(str::to_ascii_lowercase)).unwrap_or_default();
             if ["model","voice","unsupported","not found","invalid"].iter().any(|s|invalid.contains(s)) {
+                self.fallback=true;
                 body["model"]=json!("tts-1");
                 if !matches!(self.voice.as_str(),"alloy"|"ash"|"coral"|"echo"|"fable"|"onyx"|"nova"|"sage"|"shimmer") {
                     body["voice"]=json!("alloy");
@@ -88,6 +90,7 @@ impl Service {
     }
 
     pub fn synthesize(&mut self,text:&str,client:&impl Client)->Result<Vec<u8>> {
+        self.fallback=false;
         ensure!(!text.trim().is_empty(),"읽을 문장이 없습니다.");
         let Some(google)=&self.google else {return self.open_ai(text,client);};
         ensure!(text.len()<=5000,"낭독할 문장이 너무 깁니다.");

@@ -280,6 +280,7 @@ impl Desk {
         self.menu=Menu::None;
         self.focus.focus(w,cx);
         self.drag=None;
+        if self.work.tab!=tab{crate::telemetry::menu(tab.id());}
         self.work.tab=tab;
         if !self.automated && self.workspace.tab_id.as_deref()!=Some(tab.id()) {
             self.workspace.tab_id=Some(tab.id().into());

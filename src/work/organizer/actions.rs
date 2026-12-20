@@ -142,7 +142,8 @@ impl Desk {
         self.work.organizer.result=None;
         self.work.organizer.invalidate();
         self.run_job("압축 평탄화",w,cx,
-            move |p|engine::run(items,&opts,&link,&profile::root(),&p),
+            move |p|crate::telemetry::Activity::start(crate::telemetry::Feature::Organizer,None)
+                .result(engine::run(items,&opts,&link,&profile::root(),&p),p.stopped()),
             |s,result,w,cx|{
                 let changed=result.skipped<s.work.queues[0].checked;
                 s.work.queues[0].remove(false);

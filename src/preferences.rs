@@ -181,6 +181,7 @@ impl Desk {
             current.viewer_paths=self.workspace.native_preferences.as_ref()
                 .map(|v|v.viewer_paths.clone()).unwrap_or_default();
         }
+        if self.lib.shared.is_some() || self.workspace.use_folders{telemetry::restore(&current);}
         self.prefs.saved=current.clone();
         self.prefs.draft=current;
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
@@ -188,6 +189,7 @@ impl Desk {
 
     pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.saving {return;}
+        if !self.prefs.opened{telemetry::menu("settings");}
         let revision=self.prefs.revision.wrapping_add(1);
         let next=Panel{opened:true,revision,saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             data:profile::root(),..Default::default()};
@@ -236,6 +238,7 @@ impl Desk {
                 p.loading=false;
                 match result {
                     Ok((config,data))=>{
+                        telemetry::restore(&config);
                         p.saved=config.clone();
                         p.draft=config;
                         p.data=data;
@@ -307,6 +310,7 @@ impl Desk {
 
     fn submit_preferences(&mut self,submitted:Values,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
+        telemetry::submit(&submitted);
         p.saving=true;
         p.error=None;
         p.status=None;
@@ -335,6 +339,7 @@ impl Desk {
         let associate=std::mem::take(&mut p.associations.saving) && result.is_ok();
         match result {
             Ok(saved)=>{
+                telemetry::saved(&saved);
                 let restart=submitted.hardware_acceleration!=p.saved.hardware_acceleration;
                 let reset=submitted.requires_reset(&p.saved) && saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
@@ -354,6 +359,9 @@ impl Desk {
                 }
             }
             Err(e)=>{
+                if let Some(code)=telemetry::Fault::classify(&e,telemetry::Fault::Settings){
+                    telemetry::fault(telemetry::Area::Main,code,None);
+                }
                 p.preview_language=false;
                 p.error=Some(format!("{} {}",interface::tr("설정을 저장하지 못했습니다."),interface::tr(&e.to_string())));
             }

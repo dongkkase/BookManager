@@ -218,6 +218,7 @@ impl Desk {
         if !cx.global::<settings::Motion>().reduced(cx) {
             self.daily.motion=Some(shuffle::Motion::new(self));
         }
+        crate::telemetry::recommendation();
         self.start_daily(Request::Shuffle,w,cx);
     }
 

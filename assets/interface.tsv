@@ -1160,3 +1160,14 @@ BookManager 종료	Quit BookManager	BookManagerを終了
 종료 취소	Cancel quit	終了をキャンセル
 아니오	No	いいえ
 BookManager 열기	Open BookManager	BookManager を開く
+뷰어 화면을 표시하지 못했습니다.	Unable to display the reader.	ビューアーを表示できませんでした。
+BookManager 화면을 표시하지 못했습니다.	Unable to display BookManager.	BookManagerの画面を表示できませんでした。
+다시 시도해도 열리지 않으면 뷰어를 닫고 서재에서 책을 다시 열어 주세요.	If that happens again, close the reader and reopen the book from your library.	再試行しても開けない場合は、ビューアーを閉じて本棚からもう一度開いてください。
+다시 시도해도 문제가 계속되면 작업을 확인한 뒤 앱을 다시 열어 주세요.	If the issue persists, check your work and reopen the app.	問題が続く場合は作業内容を確認し、アプリを開き直してください。
+뷰어 닫기	Close reader	ビューアーを閉じる
+현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.	No reporting service is connected in this Rust build.	このRust版には送信先が設定されていません。
+오류 보고 서비스만 연결되어 있습니다.	Only error reporting is connected.	エラー報告のみ接続されています。
+사용 통계 서비스만 연결되어 있습니다.	Only usage statistics are connected.	利用統計のみ接続されています。
+오류 보고와 사용 통계 서비스가 연결되어 있습니다.	Error reporting and usage statistics are connected.	エラー報告と利用統計の送信先が設定されています。
+두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.	Both apps share these settings. Book titles, text, file paths, searches, API keys and raw errors are excluded.	両アプリで設定を共有します。書名、本文、ファイルパス、検索語、APIキー、エラーの原文は送信しません。
+사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.	Usage statistics include a random installation ID. Turning them off and applying removes the Rust ID and clears queued statistics.	利用統計にはランダムなインストールIDを含みます。オフにして適用するとRust版のIDと送信待ちの統計を削除します。

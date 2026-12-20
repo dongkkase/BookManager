@@ -9,6 +9,7 @@ pub(super) struct Samples {
     pub data:Arc<[f32]>,
     pub rate:u32,
     pub channels:u16,
+    pub fallback:bool,
 }
 
 #[derive(Clone,Copy,PartialEq)]
@@ -54,7 +55,7 @@ mod tests {
     #[test]
     fn eviction_preserves_recent_visits_and_voice_is_part_of_the_key()->Result<()> {
         let h=History::default();
-        let add=|i|h.store(Key::new(&(i,"M1")).unwrap(),vec![Samples{data:Arc::from([1.]),rate:44100,channels:1}]);
+        let add=|i|h.store(Key::new(&(i,"M1")).unwrap(),vec![Samples{data:Arc::from([1.]),rate:44100,channels:1,fallback:false}]);
         for i in 0..4 {add(i);}
         assert!(h.get(Key::new(&(0,"F1"))?).is_none());
         assert!(h.get(Key::new(&(0,"M1"))?).is_some());

@@ -86,7 +86,15 @@ impl Desk {
         let opts=self.work.rename.opts.clone();
         self.work.metadata.result=None;
         self.clear_previews(w,cx);
-        self.run_job("메타데이터 저장",w,cx,move |p|Ok(run(files,&opts,&link,&p)),|s,(report,done),w,cx|{
+        self.run_job("메타데이터 저장",w,cx,move |p|{
+            use crate::telemetry::{Activity,Feature,Outcome,Fault};
+            let event=Activity::start(Feature::Metadata,None);
+            let (report,done)=run(files,&opts,&link,&p);
+            if p.stopped() || report.cancelled>0 {event.end(Outcome::Cancelled,None);}
+            else if report.failed>0 {event.end(Outcome::Failed,Some(Fault::Operation));}
+            else {event.end(Outcome::Completed,None);}
+            Ok((report,done))
+        },|s,(report,done),w,cx|{
             for item in done {
                 if let Some(file)=s.work.queues[2].files.get_mut(item.index).filter(|f|f.path==item.path) {
                     file.stamp=item.stamp;

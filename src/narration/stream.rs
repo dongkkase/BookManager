@@ -15,7 +15,7 @@ pub(crate) struct Page {
 
 pub(crate) enum Audio {
     Text(String),
-    Samples(Arc<Player>,Vec<f32>,u32,u16),
+    Samples(Arc<Player>,Vec<f32>,u32,u16,bool),
     Silent,
 }
 
@@ -125,14 +125,14 @@ impl Renderer {
                     ensure!(neural::model::installed(&super::model_dir()),"Supertonic 3 모델 설치를 확인하세요.");
                     self.worker=Some(Session::start(stop.clone())?);
                 }
-                Samples{data:self.worker.as_mut().unwrap().render(&local[i])?.into(),rate:neural::RATE as u32,channels:1}
+                Samples{data:self.worker.as_mut().unwrap().render(&local[i])?.into(),rate:neural::RATE as u32,channels:1,fallback:false}
             } else {
                 if self.remote.is_none() {self.remote=Some(cloud::Remote::open(o,&credential,stop.clone())?);}
-                let mp3=self.remote.as_mut().unwrap().call(remote[i].as_bytes())?;
-                decode(mp3)?
+                let (mp3,fallback)=self.remote.as_mut().unwrap().call(remote[i].as_bytes())?;
+                decode(mp3,fallback)?
             };
             samples+=clip.data.len();
-            send(Audio::Samples(self.speaker()?,clip.data.to_vec(),clip.rate,clip.channels),i+1==count)?;
+            send(Audio::Samples(self.speaker()?,clip.data.to_vec(),clip.rate,clip.channels,clip.fallback),i+1==count)?;
             if hit.is_none() && samples<=12<<20 {saved.push(clip);}
             else {saved.clear();}
         }
@@ -141,14 +141,14 @@ impl Renderer {
     }
 }
 
-fn decode(bytes:Vec<u8>)->Result<Samples> {
+fn decode(bytes:Vec<u8>,fallback:bool)->Result<Samples> {
     let decoder=Decoder::try_from(std::io::Cursor::new(bytes)).context("수신한 음성을 재생할 수 없습니다.")?;
     let channels=decoder.channels().get();
     let rate=decoder.sample_rate().get();
     ensure!((8000..=96000).contains(&rate) && (1..=2).contains(&channels),"오디오 형식을 확인하세요.");
     let data:Vec<_>=decoder.take((16<<20)+1).collect();
     ensure!(!data.is_empty() && data.len()<=16<<20 && data.iter().all(|s|s.is_finite()),"오디오의 길이나 형식을 확인하세요.");
-    Ok(Samples{data:data.into(),rate,channels})
+    Ok(Samples{data:data.into(),rate,channels,fallback})
 }
 
 #[cfg(test)]

@@ -92,7 +92,10 @@ impl Desk {
         }).detach();
         let worker=cx.background_spawn(async move {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(||operation(signal)))
-                .unwrap_or_else(|_|Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요.")))
+                .unwrap_or_else(|_|{
+                    crate::telemetry::fault(crate::telemetry::Area::Main,crate::telemetry::Fault::Worker,None);
+                    Err(anyhow::anyhow!("작업을 완료하지 못했습니다. 파일 상태를 확인하세요."))
+                })
         });
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;

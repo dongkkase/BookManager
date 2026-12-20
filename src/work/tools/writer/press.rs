@@ -151,7 +151,8 @@ impl Desk {
         let book=s.work.book.clone();
         let link=self.lib.shared.clone();
         self.run_job("EPUB 3 내보내기",w,cx,move|p|{
-            book.export(&target,&p)?;
+            crate::telemetry::Activity::start(crate::telemetry::Feature::Export,Some(crate::telemetry::Format::Epub))
+                .result(book.export(&target,&p),p.stopped())?;
             let update=if let Some(link)=link {
                 let path=crate::snapshot::key(&target.path);
                 let belongs=link.registrations().map(|roots|roots.iter().any(|r|path.starts_with(crate::snapshot::key(&r.path))));

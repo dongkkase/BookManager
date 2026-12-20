@@ -62,6 +62,21 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    #[cfg(feature="visual-checks")]
+                    "fault-viewer"|"fault-viewer-retry"|"fault-main"|"fault-main-retry" if organize && s.lib.shared.is_none()=>{
+                        assert!(s.automated && cx.try_global::<crate::placement::Positions>().is_some());
+                        let retry=operation.ends_with("-retry");
+                        if operation.starts_with("fault-viewer"){reader::exercise_failure(retry,cx);}
+                        else if retry{
+                            let desk=cx.entity();
+                            w.on_next_frame(move|w,cx|{
+                                w.dispatch_keystroke(Keystroke::parse("enter").unwrap(),cx);
+                                desk.update(cx,|_,cx|ready(operation,w,cx,None));
+                            });
+                            cx.notify();
+                            return;
+                        }else{s.recovery.inject=true;}
+                    }
                     #[cfg(all(feature="visual-checks",any(target_os="macos",windows)))]
                     "tray-cycle"|"closing-tray" if organize=>{
                         s.exercise_tray(operation=="closing-tray",w,cx,move|w,cx|ready(operation,w,cx,None));
@@ -213,6 +228,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         s.work_tick(w,cx);
         #[cfg(feature="visual-checks")]
         if crate::narration::manage::waiting(cx) {ready(stage,w,cx,first);return;}
+        #[cfg(feature="visual-checks")]
+        if stage=="fault-viewer" && reader::failed_surface(cx).is_some_and(|s|!s.0){
+            ready(stage,w,cx,first);
+            return;
+        }
         let home = s.browser.route == Route::Dashboard;
         #[cfg(feature="visual-checks")]
         let busy=s.waiting_exit_probe(&stage);

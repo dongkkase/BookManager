@@ -256,6 +256,8 @@ impl Desk {
         }
         let external=if internal {None}else{self.external_viewer(&path)};
         let dispatch=external.is_some();
+        let event=(!dispatch).then(||crate::telemetry::Activity::start(crate::telemetry::Feature::Viewer,
+            Some(crate::telemetry::Format::book(&path))));
         if dispatch && (self.saving_catalog || self.pending) {
             self.message("서재 작업이 끝난 뒤 다시 열어 주세요.",cx);
             return;
@@ -298,12 +300,13 @@ impl Desk {
             let _ = view.update_in(cx, |s, w, cx| {
                 if dispatch {s.saving_catalog=false;cx.notify();}
                 if request != s.open_request {
+                    if let Some(event)=event {event.end(crate::telemetry::Outcome::Cancelled,None);}
                     return;
                 }
                 s.open_request += 1;
                 s.preparing_book=false;
                 s.opening_book = false;
-                match result.and_then(|session| match session {
+                let result=result.and_then(|session| match session {
                     Prepared::Reader(book) => reader::show(*book, s.automated, cx).map(|()| s.track_reader(w, cx)),
                     Prepared::Audio(audio) => s.start_audio(*audio, w, cx),
                     Prepared::External{shared,recorded}=>{
@@ -313,7 +316,8 @@ impl Desk {
                         else {s.message(notice.to_owned(),cx);}
                         Ok(())
                     }
-                }) {
+                });
+                match if let Some(event)=event{event.result(result,false)}else{result} {
                     Ok(()) => {},
                     Err(err) => {
                         if s.automated && !dispatch {

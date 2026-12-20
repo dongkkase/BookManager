@@ -256,7 +256,10 @@ impl Desk {
             if self.automated && !options.address.is_loopback() {m.fail("검사에서는 이 컴퓨터에서만 연결할 수 있습니다.");return;}
             m.busy=Some(kind);
             let log=m.tx.clone();
-            let job=cx.background_spawn(async move {Server::start(link,kind,&options,log)});
+            let job=cx.background_spawn(async move {
+                crate::telemetry::Activity::start(crate::telemetry::Feature::Sharing,None)
+                    .result(Server::start(link,kind,&options,log),false)
+            });
             cx.spawn(async move|s,cx|{
                 let result=job.await;
                 let _=s.update(cx,|s,cx|{

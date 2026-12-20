@@ -87,7 +87,8 @@ impl Desk {
         self.work.rename.editing=None;
         self.clear_previews(w,cx);
         self.run_job("내부 파일명 변경",w,cx,
-            move|p|engine::run(files,&opts,&link,&profile::root(),&p),
+            move|p|crate::telemetry::Activity::start(crate::telemetry::Feature::Renamer,None)
+                .result(engine::run(files,&opts,&link,&profile::root(),&p),p.stopped()),
             |s,mut result,w,cx|{
                 let queue=&mut s.work.queues[1];
                 let changed=!result.changed.is_empty();

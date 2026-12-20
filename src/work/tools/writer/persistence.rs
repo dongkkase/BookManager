@@ -129,7 +129,8 @@ impl Desk {
         let book=s.work.book.clone();
         let revision=book.project.revision;
         self.run_job("프로젝트를 저장하고 있습니다",w,cx,move|p|{
-            let hash=book.save(&target,&p)?;
+            let hash=crate::telemetry::Activity::start(crate::telemetry::Feature::Save,None)
+                .result(book.save(&target,&p),p.stopped())?;
             Ok((target.path,hash))
         },move|s,(path,hash),_,cx|{
             let t=s.studio_mut();

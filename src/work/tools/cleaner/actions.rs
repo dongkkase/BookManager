@@ -153,7 +153,8 @@ impl Desk {
         self.txt_mut().searches[1].abort();
         self.run_job("UTF-8 BOM으로 저장하고 있습니다",w,cx,move|p|{
             p.mark("원본과 결과 검증",&filename(&file.path),0,1);
-            file.save(&text,backup,&link,&p)
+            crate::telemetry::Activity::start(crate::telemetry::Feature::Cleaner,Some(crate::telemetry::Format::Text))
+                .result(file.save(&text,backup,&link,&p),p.stopped())
         },move|s,saved:txt::Saved,w,cx|{
             let t=s.txt_mut();
             let Some(session)=&mut t.session else {return;};
