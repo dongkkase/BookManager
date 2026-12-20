@@ -24,12 +24,18 @@ pub(super) fn directory(current:&Path)->Result<Vec<PathBuf>> {
 
 fn codec(path:&Path)->Option<String> {
     use symphonia::{default::{get_codecs,get_probe},core::{io::MediaSourceStream,probe::Hint}};
-    let stream=MediaSourceStream::new(Box::new(leaf::book_file::open(path).ok()?),Default::default());
+    if matches!(crate::publication::extension(path).as_str(),"amr"|"3gp")
+        && let Some(codec)=leaf::audiobook::amr_codec(path){return Some(codec.into());}
+    let file=leaf::book_file::open(path).ok()?;
+    let stream=MediaSourceStream::new(Box::new(file),Default::default());
     let mut hint=Hint::new();
     if let Some(ext)=path.extension().and_then(|v|v.to_str()) {hint.with_extension(ext);}
     let detected=get_probe().format(&hint,stream,&Default::default(),&Default::default()).ok()?;
-    detected.format.tracks().iter().find_map(|t|get_codecs().get_codec(t.codec_params.codec))
-        .map(|c|c.short_name.to_ascii_uppercase())
+    detected.format.tracks().iter().find_map(|t|{
+        let codec=t.codec_params.codec;
+        if codec==symphonia::core::codecs::CODEC_TYPE_OPUS {return Some("OPUS".into());}
+        get_codecs().get_codec(codec).map(|c|c.short_name.to_ascii_uppercase())
+    })
 }
 
 fn artwork(path:&Path)->Option<(Picture,Picture)> {

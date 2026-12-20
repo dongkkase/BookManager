@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub mod book_file;
+#[path = "audio/decoder.rs"]
+pub mod audiobook;
 #[path = "narration/neural/mod.rs"]
 pub mod neural;
 

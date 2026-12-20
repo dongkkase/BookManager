@@ -919,3 +919,53 @@ fn audiobook_tracks_shortcuts_sleep_bookmarks_and_resume_without_device() {
     writeln!(again.0.stdin.as_mut().unwrap(),"quit").unwrap();
     again.finished();
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn audiobook_extended_formats_list_seek_and_resume_without_device() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let mut files=vec![books.join("전화.amr"),books.join("음성.AMR")];
+    let mut nb=amr_nb::Encoder::default();
+    let mut wb=amr_wb::Encoder::default();
+    let narrow=(0..200).map(|_|nb.encode(amr_nb::Mode::from_index(4).unwrap(),&[1;160])).collect::<Vec<_>>();
+    let wide=(0..200).map(|_|wb.encode(amr_wb::Mode::from_index(6).unwrap(),&[2;320])).collect::<Vec<_>>();
+    fs::write(&files[0],amr_nb::rfc4867::write_storage(&narrow).unwrap()).unwrap();
+    fs::write(&files[1],amr_wb::rfc4867::write_storage(&wide).unwrap()).unwrap();
+    if let Some(dir)=std::env::var_os("BM_AUDIO_FIXTURES") {
+        for name in ["book.aac","book.3gp","book.caf","book.webm","book.opus","mono.ogg","book.oga","vorbis.webm"] {
+            fs::copy(Path::new(&dir).join(name),books.join(name)).unwrap();
+            files.push(books.join(name));
+        }
+    }
+    let mut samples=json!({});
+    for (i,file) in files.iter().enumerate(){samples[format!("sample-{i}")]=json!(file);}
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"samples":samples}).to_string()).unwrap();
+    for attempt in 0..2 {
+        let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+        assert_eq!(app.operation("")["stage"],"dashboard");
+        for (i,file) in files.iter().enumerate(){
+            let opened=app.operation(&format!("sample-{i}"));
+            assert!(opened["duration"].as_f64().is_some_and(|d|(3.85..4.15).contains(&d)),"{file:?} {opened}");
+            assert_eq!(opened["paused"],true);
+            if attempt==0 {
+                let info=app.operation("audio-info");
+                assert_eq!(info["tracks"],files.len(),"{file:?} {info}");
+                assert_eq!(info["codec"],true,"{file:?} {info}");
+                app.operation("audio-key-escape");
+                assert_eq!(app.operation("audio-ms-1250")["position"],1.25);
+            }else{
+                assert_eq!(opened["position"],1.25,"{file:?} {opened}");
+            }
+            assert_eq!(app.operation("audio-close")["stage"],"audio-close");
+        }
+        writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+        app.finished();
+    }
+}

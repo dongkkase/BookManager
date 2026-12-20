@@ -16,8 +16,7 @@ mod folder;
 mod panel;
 
 pub fn audio_format(ext:&str)->bool {
-    matches!(ext,"mp3"|"aac"|"aif"|"aiff"|"flac"|"m4a"|"m4b"|"oga"|"ogg"|"opus"|"wav"|"wave"
-        |"amr"|"ape"|"mka"|"webm"|"3gp")
+    crate::audio::EXTENSIONS.contains(&ext) || matches!(ext,"ape"|"mka")
 }
 
 fn extension(path:&Path)->String {

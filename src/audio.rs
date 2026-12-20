@@ -4,9 +4,9 @@ pub(crate) mod cues;
 pub(crate) mod embedded;
 use anyhow::{Context as _, Result, ensure};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
+use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use serde_json::{Value, json};
-use std::{fs::File, io::BufReader, path::Path, thread};
+use std::{fs::File, path::Path, thread};
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) mod state;
@@ -22,11 +22,14 @@ use state::{SKIPS,SPEEDS,Sleep,Status};
 use transport::{Command,Transport};
 use std::sync::Arc;
 
-type Stream = Decoder<BufReader<File>>;
+use leaf::audiobook::{Stream,open as stream};
+
+pub(crate) const EXTENSIONS:&[&str]=&[
+    "3gp","aac","aif","aiff","amr","caf","flac","m4a","m4b","mp3","oga","ogg","opus","wav","wave","webm",
+];
 
 pub fn supports(path: &Path) -> bool {
-    matches!(path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str(),
-        "mp3" | "m4a" | "m4b" | "wav" | "wave" | "flac" | "ogg" | "oga" | "aif" | "aiff")
+    EXTENSIONS.contains(&crate::publication::extension(path).as_str())
 }
 
 pub fn clock(seconds: f64) -> String {
@@ -43,16 +46,6 @@ pub struct Prepared {
     decoder: Stream,
     lock: File,
     progress: Option<shared::Progress>,
-}
-
-fn stream(path: &Path, seconds: f64) -> Result<Stream> {
-    let file = leaf::book_file::open(path).context("오디오 파일을 찾을 수 없습니다.")?;
-    ensure!(file.metadata()?.is_file(), "오디오 파일을 선택해 주세요.");
-    let mut source = Decoder::try_from(file).context("지원하지 않거나 손상된 오디오입니다.")?;
-    if seconds > 0. {
-        source.try_seek(Duration::try_from_secs_f64(seconds)?).context("이 파일은 해당 위치로 이동할 수 없습니다.")?;
-    }
-    Ok(source)
 }
 
 pub fn prepare(path: PathBuf, mut queue: Vec<PathBuf>, snapshot: Option<PathBuf>,
@@ -330,7 +323,7 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{File, Source, clock, stream};
+    use super::{File, clock, stream};
     use std::io::Write;
 
     #[test]

@@ -25,10 +25,11 @@
             <array>
                 <string>pdf</string><string>epub</string><string>cbz</string><string>zip</string>
                 <string>txt</string><string>text</string><string>log</string><string>md</string>
-                <string>7z</string><string>cb7</string>
+                <string>7z</string><string>cb7</string><string>rar</string><string>cbr</string>
                 <string>mp3</string><string>m4a</string><string>m4b</string><string>flac</string>
                 <string>wav</string><string>wave</string><string>ogg</string><string>oga</string>
-                <string>aif</string><string>aiff</string>
+                <string>aif</string><string>aiff</string><string>aac</string><string>caf</string>
+                <string>amr</string><string>3gp</string><string>opus</string><string>webm</string>
             </array>
         </dict>
     </array>

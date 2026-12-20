@@ -14,6 +14,21 @@ pub fn set(fields:&mut Fields, key:&'static str, text:&str) {
 }
 
 fn audio(path:&Path, fields:&mut Fields) -> Result<()> {
+    let tags=audio_tags(path,fields);
+    if (tags.is_err() || !fields.contains_key("duration_seconds")) && crate::audio::supports(path)
+        && let Ok(source)=leaf::audiobook::open(path,0.) {
+        set(fields,"container",&super::extension(path).to_ascii_uppercase());
+        set(fields,"channels",&source.channels().get().to_string());
+        set(fields,"sample_rate",&source.sample_rate().get().to_string());
+        if let Some(length)=source.total_duration().filter(|d|!d.is_zero()) {
+            set(fields,"duration_seconds",&length.as_secs_f64().to_string());
+        }
+        return Ok(());
+    }
+    tags
+}
+
+fn audio_tags(path:&Path, fields:&mut Fields) -> Result<()> {
     use lofty::{config::ParseOptions,prelude::*,probe::Probe};
     let file=Probe::open(path)?.guess_file_type()?.options(ParseOptions::new().read_cover_art(false)).read()?;
     let props=file.properties();

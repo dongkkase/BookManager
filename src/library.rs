@@ -14,7 +14,7 @@ pub const INITIALS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌ�
 pub const SEED: &str = include_str!("../assets/library.json");
 pub const EXTENSIONS: &[&str] = &[
     "epub", "pdf", "txt", "text", "log", "md", "cbz", "zip", "rar", "cbr", "7z", "cb7", "m4b", "m4a", "mp3", "aac",
-    "aif", "aiff", "amr", "ape", "flac", "mka", "oga", "ogg", "opus", "wav", "wave", "webm", "3gp",
+    "aif", "aiff", "amr", "ape", "caf", "flac", "mka", "oga", "ogg", "opus", "wav", "wave", "webm", "3gp",
 ];
 
 #[derive(Deserialize)]
