@@ -1,1021 +1,354 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>리디브(Readive) – 만화·전자책·오디오북 리더</title>
-    <meta name="description" content="기기나 도서 서버에서 만화·전자책·오디오북을 가져와 저자와 시리즈로 찾으세요. Premium에서는 EPUB·TXT를 역할별 낭독 TTS로 듣거나 글의 분위기에 맞는 AI 배경음악을 들을 수 있습니다.">
-    <meta name="robots" content="index, follow">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title data-copy="title">Readive — Ebooks, comics and audiobooks on the go</title>
+    <meta name="description" content="Read ebooks and comics or listen to audiobooks on your phone or tablet. Pick up where you left off, even offline.">
+    <meta name="theme-color" content="#fcf9f2">
     <link rel="canonical" href="https://dongkkase.github.io/BookManager/readive/">
-    <link rel="alternate" hreflang="ko" href="https://dongkkase.github.io/BookManager/readive/">
-    <link rel="alternate" hreflang="en" href="https://dongkkase.github.io/BookManager/readive/en/">
     <link rel="alternate" hreflang="x-default" href="https://dongkkase.github.io/BookManager/readive/">
+    <link rel="alternate" hreflang="en" href="https://dongkkase.github.io/BookManager/readive/?lang=en">
+    <link rel="alternate" hreflang="ko" href="https://dongkkase.github.io/BookManager/readive/?lang=ko">
+    <link rel="alternate" hreflang="ja" href="https://dongkkase.github.io/BookManager/readive/?lang=ja">
+    <link rel="alternate" hreflang="zh-Hans" href="https://dongkkase.github.io/BookManager/readive/?lang=zh-Hans">
+    <link rel="alternate" hreflang="zh-Hant" href="https://dongkkase.github.io/BookManager/readive/?lang=zh-Hant">
+    <link rel="alternate" hreflang="fr" href="https://dongkkase.github.io/BookManager/readive/?lang=fr">
+    <link rel="alternate" hreflang="de" href="https://dongkkase.github.io/BookManager/readive/?lang=de">
+    <link rel="alternate" hreflang="es" href="https://dongkkase.github.io/BookManager/readive/?lang=es">
+    <link rel="alternate" hreflang="pt-BR" href="https://dongkkase.github.io/BookManager/readive/?lang=pt-BR">
+    <link rel="alternate" hreflang="it" href="https://dongkkase.github.io/BookManager/readive/?lang=it">
+    <link rel="alternate" hreflang="ru" href="https://dongkkase.github.io/BookManager/readive/?lang=ru">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="리디브(Readive) – 만화·전자책·오디오북 리더">
-    <meta property="og:description" content="기기나 도서 서버에서 만화·전자책·오디오북을 가져와 저자와 시리즈로 찾으세요. Premium에서는 EPUB·TXT를 역할별 낭독 TTS로 듣거나 글의 분위기에 맞는 AI 배경음악을 들을 수 있습니다.">
+    <meta property="og:title" content="Readive — Ebooks, comics and audiobooks on the go">
+    <meta property="og:description" content="Read ebooks and comics or listen to audiobooks on your phone or tablet. Pick up where you left off, even offline.">
     <meta property="og:url" content="https://dongkkase.github.io/BookManager/readive/">
-    <meta property="og:image" content="https://dongkkase.github.io/BookManager/readive/screenshots/ko/overview.webp">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="800">
-    <meta property="og:image:alt" content="전자책 본문, 만화 페이지와 오디오북 재생 화면을 나란히 보여주는 리디브">
+    <meta property="og:image" content="https://dongkkase.github.io/BookManager/readive/home/tour.jpg">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="리디브(Readive) – 만화·전자책·오디오북 리더">
-    <meta name="twitter:description" content="기기나 도서 서버에서 만화·전자책·오디오북을 가져와 저자와 시리즈로 찾으세요. Premium에서는 EPUB·TXT를 역할별 낭독 TTS로 듣거나 글의 분위기에 맞는 AI 배경음악을 들을 수 있습니다.">
-    <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/readive/screenshots/ko/overview.webp">
-    <meta name="google-site-verification" content="BShb_UilpkZWFODyIwqkR_yTxuZsxWCVNburEvD3D1E" />
+    <meta name="twitter:title" content="Readive — Ebooks, comics and audiobooks on the go">
+    <meta name="twitter:description" content="Read ebooks and comics or listen to audiobooks on your phone or tablet. Pick up where you left off, even offline.">
+    <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/readive/home/tour.jpg">
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
         "@type": "MobileApplication",
         "@id": "https://dongkkase.github.io/BookManager/readive/#software",
         "name": "Readive",
-        "alternateName": "리디브",
         "url": "https://dongkkase.github.io/BookManager/readive/",
-        "description": "기기나 도서 서버에서 만화·전자책·오디오북을 가져와 저자와 시리즈로 찾으세요. Premium에서는 EPUB·TXT를 역할별 낭독 TTS로 듣거나 글의 분위기에 맞는 AI 배경음악을 들을 수 있습니다.",
-        "applicationCategory": "ReferenceApplication",
-        "operatingSystem": ["iOS", "iPadOS", "Android"],
+        "applicationCategory": "BooksApplication",
+        "operatingSystem": "iOS, iPadOS, Android",
+        "description": "Read ebooks and comics or listen to audiobooks on your phone or tablet. Pick up where you left off, even offline.",
         "image": "https://dongkkase.github.io/BookManager/readive/app.png",
-        "screenshot": "https://dongkkase.github.io/BookManager/readive/screenshots/ko/overview.webp",
+        "screenshot": "https://dongkkase.github.io/BookManager/readive/home/tour.jpg",
         "downloadUrl": [
             "https://apps.apple.com/app/apple-store/id6796676237?pt=822806&ct=bookmanager&mt=8",
-            "https://play.google.com/store/apps/details?id=com.devmore.readive"
+            "https://play.google.com/store/apps/details?id=com.devmore.readive&referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager"
+        ],
+        "inLanguage": [
+            "en",
+            "ko",
+            "ja",
+            "zh-Hans",
+            "zh-Hant",
+            "fr",
+            "de",
+            "es",
+            "pt-BR",
+            "ru"
         ],
         "offers": {
             "@type": "Offer",
-            "price": "0",
-            "priceCurrency": "KRW",
-            "description": "무료 다운로드 · 선택형 Premium 구매",
-            "url": "https://apps.apple.com/app/apple-store/id6796676237?pt=822806&ct=bookmanager&mt=8"
+            "price": 0,
+            "priceCurrency": "USD"
         }
     }
     </script>
-    <link rel="icon" type="image/x-icon" href="app.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="app.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="app.png">
-    <link rel="apple-touch-icon" href="app.png">    
-    <script>document.documentElement.classList.add('js');</script>
-    <link rel="stylesheet" href="device-gallery.css">
-    <script defer src="device-gallery.js"></script>
-    <style>
-        :root {
-            color-scheme: dark;
-            --bg: #101214;
-            --panel: #1a1d20;
-            --panel-strong: #22262a;
-            --text: #eef3f7;
-            --muted: #aeb8c2;
-            --line: #333941;
-            --accent: #4aa3df;
-            --accent-strong: #1f7dbc;
-            --green: #55c28d;
-            --yellow: #e2b84d;
-        }
-
-        * {
-            box-sizing: border-box;
-            word-break: auto-phrase;
-        }
-
-        body {
-            margin: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif;
-            line-height: 1.6;
-            color: var(--text);
-            background: var(--bg);
-        }
-
-        a {
-            color: inherit;
-        }
-
-        .site-top-nav {
-            position: fixed;
-            top: 14px;
-            right: 14px;
-            z-index: 10;
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        .site-top-link {
-            min-height: 32px;
-            padding: 8px 12px;
-            border: 1px solid rgba(238, 243, 247, 0.26);
-            border-radius: 999px;
-            background: rgba(16, 18, 20, 0.65);
-            color: rgba(238, 243, 247, 0.86);
-            text-decoration: none;
-            font-size: 0.86rem;
-            font-weight: 700;
-            backdrop-filter: blur(8px);
-        }
-
-        .site-top-link:hover,
-        .site-top-link:focus-visible {
-            border-color: var(--accent);
-            color: #ffffff;
-            outline: none;
-        }
-
-        .site-top-link[aria-current="page"] {
-            border-color: var(--accent);
-            background: rgba(31, 125, 188, 0.24);
-            color: #ffffff;
-        }
-
-        .hero-preview {
-            padding: clamp(10px, 2vw, 24px);
-            border: 1px solid var(--line);
-            border-radius: 12px;
-            background: #101820;
-        }
-
-        .hero-media {
-            width: min(100%, 920px);
-            margin: 0 auto;
-        }
-
-        .hero-frames {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            overflow: hidden;
-            border-radius: 6px;
-        }
-
-        .hero-slide {
-            grid-area: 1 / 1;
-            opacity: 0;
-            transition: opacity 0.45s ease;
-            pointer-events: none;
-        }
-
-        .hero-slide.is-active {
-            opacity: 1;
-        }
-
-        .hero-slide img {
-            display: block;
-            width: 100%;
-            height: auto;
-        }
-
-        .hero-media-controls {
-            display: none;
-            justify-content: center;
-            align-items: center;
-            gap: 16px;
-            margin-top: 12px;
-        }
-
-        .js .hero-media-controls {
-            display: flex;
-        }
-
-        .hero-slide-nav,
-        .hero-slide-dot {
-            display: grid;
-            place-items: center;
-            padding: 0;
-            cursor: pointer;
-        }
-
-        .hero-slide-nav {
-            width: 40px;
-            height: 40px;
-            border: 1px solid var(--line);
-            border-radius: 50%;
-            background: var(--panel);
-            color: var(--text);
-            font-size: 1.6rem;
-            line-height: 1;
-        }
-
-        .hero-slide-nav:hover,
-        .hero-slide-nav:focus-visible {
-            background: var(--accent-strong);
-        }
-
-        .hero-slide-dots {
-            display: flex;
-        }
-
-        .hero-slide-dot {
-            width: 24px;
-            height: 36px;
-            border: 0;
-            background: transparent;
-        }
-
-        .hero-slide-dot::before {
-            content: "";
-            width: 8px;
-            height: 8px;
-            border-radius: 999px;
-            background: var(--muted);
-        }
-
-        .hero-slide-dot.is-active::before {
-            width: 18px;
-            background: var(--accent);
-        }
-
-        .actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 26px;
-        }
-
-        .button {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 42px;
-            padding: 0 18px;
-            border: 1px solid var(--line);
-            border-radius: 6px;
-            color: var(--text);
-            background: var(--panel-strong);
-            font-weight: 700;
-            text-decoration: none;
-        }
-
-        .button-icon {
-            display: block;
-            width: 1.2em;
-            height: 1.2em;
-            margin-right: 8px;
-        }
-
-        .button.primary {
-            border-color: var(--accent);
-            background: var(--accent-strong);
-        }
-
-        a.button:hover,
-        a.button:focus-visible {
-            border-color: var(--accent);
-            background: #27516d;
-        }
-
-        .button.pending {
-            color: var(--muted);
-            background: rgba(26, 29, 32, 0.72);
-        }
-
-        main {
-            padding: 56px clamp(20px, 6vw, 72px) 72px;
-        }
-
-        section {
-            max-width: 1120px;
-            margin: 0 auto 56px;
-            scroll-margin-top: 92px;
-        }
-
-        h2 {
-            margin: 0 0 14px;
-            font-size: clamp(1.5rem, 3vw, 2rem);
-        }
-
-        .section-lead {
-            max-width: 950px;
-            margin: 0 0 22px;
-            color: var(--muted);
-            font-size: 1.05rem;
-        }
-
-
-        .preview-header,
-        .preview-caption {
-            max-width: 1120px;
-            margin: 0 auto;
-        }
-
-        .preview-caption {
-            display: flex;
-            justify-content: space-between;
-            align-items: start;
-            gap: 24px;
-            margin-top: 22px;
-        }
-
-        .preview-caption h3 {
-            margin: 0 0 6px;
-            font-size: 1.1rem;
-        }
-
-        .preview-caption p {
-            margin: 0;
-            color: var(--muted);
-        }
-
-        .preview-playback {
-            display: none;
-            flex: 0 0 auto;
-            align-items: center;
-            gap: 12px;
-            color: var(--muted);
-        }
-
-        .js .preview-playback {
-            display: flex;
-        }
-
-        .preview-pause {
-            min-height: 36px;
-            padding: 6px 12px;
-            border: 1px solid var(--line);
-            border-radius: 6px;
-            color: var(--text);
-            background: var(--panel);
-            font: inherit;
-            font-size: 0.88rem;
-            cursor: pointer;
-        }
-
-        .preview-pause:focus-visible,
-        .hero-slide-dot:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 4px;
-        }
-
-        .feature-grid + .note,
-        .split + .note {
-            margin-top: 18px;
-        }
-
-        .section-label {
-            display: inline-block;
-            margin: 0 0 12px;
-            color: var(--green);
-            font-size: 0.88rem;
-            font-weight: 700;
-        }
-
-        .download-panel {
-            padding: clamp(24px, 4vw, 44px);
-            border: 1px solid var(--accent-strong);
-            border-radius: 8px;
-            background: linear-gradient(135deg, #172c3b, var(--panel));
-        }
-
-        .faq-item {
-            padding: 18px 22px;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--panel);
-        }
-
-        .faq-item + .faq-item {
-            margin-top: 12px;
-        }
-
-        .faq-item summary {
-            font-weight: 700;
-            cursor: pointer;
-        }
-
-        .faq-item p {
-            margin: 14px 0 0;
-            color: var(--muted);
-        }
-
-        .footer-links {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px 24px;
-            margin-top: 14px;
-        }
-
-        .split,
-        .feature-grid,
-        .screen-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 14px;
-        }
-
-        .feature,
-        .list-panel,
-        .screen-card {
-            min-height: 120px;
-            padding: 20px;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--panel);
-            color: var(--muted);
-        }
-
-        .feature h3,
-        .list-panel h3,
-        .screen-card h3 {
-            margin: 0 0 10px;
-            color: var(--text);
-            font-size: 1.05rem;
-        }
-
-        .feature p,
-        .list-panel p,
-        .screen-card p {
-            margin: 0;
-            color: var(--muted);
-        }
-
-        .screen-media {
-            margin-top: 12px;
-            border-radius: 8px;
-            border: 1px solid #2f353b;
-            overflow: hidden;
-            background: #0b0d0f;
-        }
-
-        .screen-media img {
-            display: block;
-            width: 100%;
-            height: auto;
-            object-fit: cover;
-        }
-
-        ul {
-            margin: 0;
-            padding-left: 20px;
-            color: var(--muted);
-        }
-
-        li + li {
-            margin-top: 6px;
-        }
-
-        .note {
-            color: var(--muted);
-            border-left: 3px solid var(--yellow);
-            padding-left: 14px;
-        }
-
-        footer {
-            padding: 28px clamp(20px, 6vw, 72px);
-            color: var(--muted);
-            border-top: 1px solid var(--line);
-        }
-
-        @media (max-width: 760px) {
-            .site-top-nav {
-                top: 10px;
-                right: 10px;
-                left: 10px;
-                justify-content: flex-end;
-            }
-
-            .site-top-link {
-                font-size: 0.8rem;
-                padding: 6px 10px;
-            }
-
-            .hero-media-controls {
-                gap: 4px;
-            }
-
-            .button {
-                width: 100%;
-            }
-
-            .split,
-            .feature-grid {
-                grid-template-columns: minmax(0, 1fr);
-            }
-
-            .preview-caption {
-                flex-direction: column;
-                gap: 14px;
-            }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            .hero-slide {
-                transition: none;
-            }
-        }
-    </style>
-    <link rel="stylesheet" href="../intro-hero.css">
-    <link rel="stylesheet" href="../intro-motion.css">
-    <script defer src="../vendor/motion-mini.js"></script>
-    <script defer src="../intro-motion.js"></script>
+    <link rel="icon" type="image/png" href="app.png">
+    <link rel="apple-touch-icon" href="app.png">
+    <link rel="stylesheet" href="../home/site.css?v=2">
+    <link rel="stylesheet" href="../home/motion.css">
+    <link rel="stylesheet" href="home/readive.css">
+    <script src="../home/motion.js"></script>
+    <script src="../vendor/motion-mini.js" defer></script>
+    <script src="../home/preferences.js?v=4" defer></script>
+    <script src="home/locales.js" defer></script>
+    <script src="home/turns.js" defer></script>
+    <script src="home/readive.js" defer></script>
+    <script src="../home/screens.js?v=4" defer></script>
+    <script src="home/tour.js" defer></script>
 </head>
-<body>
-    <nav class="site-top-nav" aria-label="프로젝트 소개 페이지">
-        <a class="site-top-link" href="../">BookManager</a>
-        <a class="site-top-link" href="./" aria-current="page">Readive</a>
-        <a class="site-top-link" href="#features">주요 기능</a>
-        <a class="site-top-link" href="#guides">사용 가이드</a>
-        <a class="site-top-link" href="#download">다운로드</a>
-        <a class="site-top-link" href="en/" lang="en" hreflang="en" aria-label="View this page in English">English</a>
-    </nav>
+<body id="top">
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="outside" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+        <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+        <symbol id="world" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></symbol>
+        <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8.6v6.8l5.6-3.4z" fill="currentColor" stroke-width="1.4"/></symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+        <symbol id="books" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><path d="M8 6h4v14H7M3 8h5m-5 8h5"/><path d="m13 5 4.3-1 4.2 15-4.4 1zM16 16l4.4-1.2"/></symbol>
+        <symbol id="panels" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></symbol>
+        <symbol id="edit" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5M18 3a2.2 2.2 0 0 1 3 3L11 16l-4 1 1-4zM16 5l3 3"/></symbol>
+        <symbol id="comic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 14 21 9M12 3v8.5M10 12l-2 9"/></symbol>
+        <symbol id="book" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/></symbol>
+        <symbol id="headphones" viewBox="0 0 24 24"><path d="M3 15v-3a9 9 0 0 1 18 0v3"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/></symbol>
+        <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    </svg>
 
-    <header class="hero">
-        <div class="hero-layout">
-            <div class="hero-inner">
-                <p class="eyebrow">iPhone · iPad · Android</p>
-                <h1>Readive <small>(리디브)</small></h1>
-                <p class="hero-message">만화·전자책·오디오북을<br>한 보관함에서</p>
-                <p class="lead">기기나 NAS에서 책을 가져오세요. Premium에서는 EPUB·TXT를 역할별 낭독으로 듣거나, 장면에 어울리는 AI 배경음악을 들으며 읽을 수 있습니다.</p>
-            </div>
-            <img class="hero-artwork" src="screenshots/ko/overview.webp" width="1200" height="800" alt="전자책 본문, 만화 페이지와 오디오북 재생 화면을 나란히 보여주는 리디브" fetchpriority="high">
-            <div class="hero-extra">
-                <div class="actions">
-                    <a class="button primary" href="https://apps.apple.com/app/apple-store/id6796676237?pt=822806&ct=bookmanager&mt=8" target="_blank" rel="noopener noreferrer" aria-label="App Store에서 iPhone 및 iPad용 Readive 다운로드">
-                        <img class="button-icon" src="../icon_apple.svg" alt="" aria-hidden="true">
-                        iPhone · iPad 다운로드
-                    </a>
-                    <a class="button primary"
-                        href="https://play.google.com/store/apps/details?id=com.devmore.readive&amp;referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="Google Play에서 Android용 Readive 다운로드">
-                        <img class="button-icon" src="../icon_googleplay.svg" alt="" aria-hidden="true">
-                        Android 다운로드
-                    </a>
-                    <a class="button" href="#preview">앱 화면 살펴보기</a>
-                </div>
-                <div class="support-badges" aria-label="이용 방식 및 지원 언어">
-                    <span class="support-badge">무료 시작 · 선택형 Premium</span>
-                    <span class="support-badge">저장한 책은 오프라인으로</span>
-                    <span class="support-badge">한국어 포함 10개 언어</span>
-                </div>
-            </div>
+    <a class="skip" href="#start" data-copy="skip">Skip to content</a>
+    <header class="wrap header">
+        <a class="brand" href="#top"><img src="app.png" width="40" height="40" alt="">Readive</a>
+        <nav id="navigation">
+            <a href="#features" data-copy="features">Features</a>
+            <a href="#guides" data-copy="guides">Guides</a>
+            <a href="#faq" data-copy="faq">FAQ</a>
+            <a href="../" data-language-link>BookManager <svg aria-hidden="true"><use href="#outside"/></svg></a>
+        </nav>
+        <div class="utilities">
+            <label class="language">
+                <svg aria-hidden="true"><use href="#world"/></svg>
+                <span id="selected-language" aria-hidden="true">English</span>
+                <svg class="caret" aria-hidden="true"><use href="#chevron"/></svg>
+                <select id="language" autocomplete="off" data-label="language" aria-label="Language">
+                    <option value="auto" data-copy="auto">Automatic</option>
+                    <option value="en" lang="en">English</option>
+                    <option value="ko" lang="ko">한국어</option>
+                    <option value="ja" lang="ja">日本語</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                    <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+                    <option value="fr" lang="fr">Français</option>
+                    <option value="de" lang="de">Deutsch</option>
+                    <option value="es" lang="es">Español</option>
+                    <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                    <option value="it" lang="it">Italiano</option>
+                    <option value="ru" lang="ru">Русский</option>
+                </select>
+            </label>
+            <a class="button outline live" href="https://discord.gg/DRVUbPewaV">
+                <img src="../icon_discord.svg" width="20" height="20" alt="">Discord
+            </a>
+            <button class="mobile-toggle" aria-controls="navigation" aria-expanded="false" data-label="menu" aria-label="Menu">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
         </div>
     </header>
 
     <main>
-        <section id="features" aria-labelledby="features-title">
-            <h2 id="features-title">책 찾기와 이어 읽기</h2>
-            <p class="section-lead">기기에 저장한 책은 오프라인에서도 열 수 있습니다. 지금 읽기에서 읽던 책을 다시 열거나, 보관함에서 다음 책을 골라 보세요.</p>
-            <div class="feature-grid">
-                <article class="feature">
-                    <h3>내 기기와 원격 보관함</h3>
-                    <p>도서 서버나 NAS에서 가져온 책은 내 기기 보관함에서 저자와 시리즈로 찾을 수 있습니다. 다음에 읽을 책은 컬렉션에 모아 두세요.</p>
-                </article>
-                <article class="feature">
-                    <h3>웹툰부터 오디오북까지</h3>
-                    <p>만화는 펼침 보기로, 웹툰은 세로 스크롤로 읽으세요. EPUB·TXT는 읽어주기를 켤 수 있고 오디오북은 듣던 지점부터 재생합니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>AI 배경음악 · 실험 기능</h3>
-                    <p>EPUB·TXT를 읽을 때 글의 분위기에 맞는 곡을 골라 재생합니다. Premium에서 분석 모델과 음악을 미리 내려받으면 오프라인에서도 들을 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>오늘의 추천 · 실험 기능</h3>
-                    <p>다음에 읽을 책이 망설여지면 오늘의 추천을 열어 보세요. 내 기기에 있는 읽지 않은 단권과 시리즈 첫 권 중에서 한 권을 골라 줍니다.</p>
-                </article>
+        <section id="start" class="wrap hero" aria-labelledby="headline">
+            <div class="intro">
+                <h1 id="headline">
+                    <span data-copy="heading">Your library,</span>
+                    <em data-copy="accent">in your pocket.</em>
+                </h1>
+                <p id="pitch" data-copy="pitch">Read ebooks and comics or listen to audiobooks on your phone or tablet. Pick up where you left off, even offline.</p>
+                <div class="actions">
+                    <div class="get-app">
+                        <a class="button primary" id="download" href="#get" data-download>
+                            <svg aria-hidden="true"><use href="#down"/></svg>
+                            <img id="os-icon" width="23" height="23" alt="" hidden>
+                            <span data-copy="download">Download</span>
+                        </a>
+                        <button id="choose-os" aria-haspopup="dialog" aria-controls="stores" data-label="choose" aria-label="Choose a store" hidden>
+                            <svg aria-hidden="true"><use href="#chevron"/></svg>
+                        </button>
+                    </div>
+                    <a class="button outline" id="watch" href="home/tour.mp4" aria-haspopup="dialog">
+                        <svg aria-hidden="true"><use href="#play"/></svg>
+                        <span data-copy="watch">Watch 2-min tour</span>
+                    </a>
+                </div>
+                <p class="availability">
+                    <a href="#cost" data-copy="free">Free with optional Premium</a>
+                    <span aria-hidden="true">·</span> <span>iOS &amp; Android</span>
+                </p>
+            </div>
+            <div class="illustration" aria-hidden="true">
+                <img src="home/reading-cat.webp" srcset="home/reading-cat-small.webp 780w, home/reading-cat.webp 1296w"
+                    sizes="(max-width: 760px) 94vw, (max-width: 1320px) 48vw, 650px" width="1296" height="864" fetchpriority="high" alt="">
+                <i></i><i></i><i></i>
             </div>
         </section>
 
-        <section id="preview" class="preview-section" aria-labelledby="preview-title">
-            <div class="preview-header">
-                <h2 id="preview-title">리디브 앱 화면</h2>
-                <p class="section-lead">기기를 선택해 폰, 태블릿, 폴드에서 보관함과 독서 화면이 어떻게 달라지는지 비교해 보세요.</p>
+        <section class="wrap preview" id="features" aria-labelledby="preview">
+            <h2 id="preview" class="sr-only" data-copy="views">App screenshots</h2>
+            <div class="views" role="group" data-label="features" aria-label="Features">
+                <button data-view="now" aria-pressed="true"><svg aria-hidden="true"><use href="#book"/></svg><span data-copy="now">Now Reading</span></button>
+                <button data-view="library" aria-pressed="false"><svg aria-hidden="true"><use href="#books"/></svg><span data-copy="library">Library</span></button>
+                <button data-view="comic" aria-pressed="false"><svg aria-hidden="true"><use href="#comic"/></svg><span data-copy="comic">Comics</span></button>
+                <button data-view="reader" aria-pressed="false"><svg aria-hidden="true"><use href="#edit"/></svg><span data-copy="reader">Ebooks</span></button>
+                <button data-view="audio" aria-pressed="false"><svg aria-hidden="true"><use href="#headphones"/></svg><span data-copy="audio">Audiobooks</span></button>
+                <button data-view="history" aria-pressed="false"><svg aria-hidden="true"><use href="#panels"/></svg><span data-copy="history">History</span></button>
             </div>
-            <div class="hero-preview" data-device-view="phone">
-                <div class="device-tabs" role="tablist" aria-label="미리 볼 기기" hidden>
-                    <button type="button" role="tab" id="tab-phone" data-device="phone" aria-selected="true" aria-controls="device-preview">폰</button>
-                    <button type="button" role="tab" id="tab-tablet" data-device="tablet" aria-selected="false" aria-controls="device-preview" tabindex="-1">태블릿</button>
-                    <button type="button" role="tab" id="tab-fold" data-device="fold" aria-selected="false" aria-controls="device-preview" tabindex="-1">폴드</button>
+            <figure>
+                <div class="device-options" role="group" data-label="device" aria-label="Device">
+                    <button data-device="phone" aria-pressed="true">iPhone</button>
+                    <button data-device="pad" aria-pressed="false">iPad</button>
+                    <button data-device="duo" aria-pressed="false">iPhone Duo</button>
                 </div>
-                <div class="hero-media" id="device-preview" role="tabpanel" aria-labelledby="tab-phone" tabindex="0">
-                    <div class="fold-options" role="group" aria-label="폴드 화면" hidden>
-                        <button type="button" data-fold-view="unfolded" aria-pressed="true">펼친 화면</button>
-                        <button type="button" data-fold-view="folded" aria-pressed="false">접은 화면</button>
-                    </div>
-                    <div class="hero-frames">
-                        <picture class="hero-slide is-active" data-hero-slide data-title="지금 읽기" data-description="계속 읽기에서 최근 열었던 책을 고르면 마지막으로 읽던 곳이 열립니다." aria-hidden="false">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/01-home.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/01-home.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/01-home-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/01-home.webp" width="720" height="1564" alt="Readive의 계속 읽기와 내 기기 책 목록" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="만화 읽기" data-description="종이 만화는 페이지를 넘기고, 세로로 긴 웹툰은 아래로 스크롤해 읽으세요." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/02-comics.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/02-comics.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/02-comics-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/02-comics.webp" width="720" height="1564" alt="Readive의 만화책 읽기 화면과 페이지 조작 도구" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="전자책 읽기" data-description="EPUB의 글자 크기와 줄 간격, 여백을 화면에 맞춰 조절하세요." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/03-ebooks.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/03-ebooks.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/03-ebooks-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/03-ebooks.webp" width="720" height="1564" alt="종이색 배경으로 표시한 Readive의 EPUB 본문" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="보관함" data-description="표지로 책을 고르거나 제목과 파일명으로 검색하세요." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/04-library.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/04-library.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/04-library-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/04-library.webp" width="720" height="1564" alt="Readive 보관함에 표지 격자로 정리된 개인 도서 파일" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="낭독 몰입 모드" data-description="EPUB과 TXT를 들으면서 지금 읽는 구절을 화면에서 따라갈 수 있습니다." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/05-read-aloud.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/05-read-aloud.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/05-read-aloud-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/05-read-aloud.webp" width="720" height="1564" alt="현재 읽는 문장을 강조하고 음성 재생을 조절하는 TTS 몰입 모드" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="오디오북" data-description="마지막으로 듣던 지점에서 재생하고 속도와 수면 타이머를 조절하세요." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/06-audiobooks.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/06-audiobooks.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/06-audiobooks-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/06-audiobooks.webp" width="720" height="1564" alt="오디오북 표지, 재생 위치와 속도 및 취침 타이머 조작 화면" loading="lazy">
-                        </picture>
-                        <picture class="hero-slide" data-hero-slide data-title="독서 캘린더" data-description="달력에서 날짜를 고르면 그날 읽은 책과 독서 시간을 확인할 수 있습니다." aria-hidden="true">
-                            <source data-view="tablet" media="not all" srcset="screenshots/ko/tablet/07-calendar.webp" width="1440" height="1080">
-                            <source data-view="unfolded" media="not all" srcset="screenshots/ko/07-calendar.webp" width="1426" height="1003">
-                            <source data-view="folded" media="not all" srcset="screenshots/ko/07-calendar-mobile.webp" width="699" height="1017">
-                            <img src="screenshots/ko/phone/07-calendar.webp" width="720" height="1564" alt="읽은 책 표지가 날짜별로 표시되는 Readive 독서 캘린더" loading="lazy">
-                        </picture>
-                    </div>
-                    <div class="hero-media-controls">
-                        <button class="hero-slide-nav" type="button" data-hero-prev aria-label="이전 화면">‹</button>
-                        <div class="hero-slide-dots" aria-label="화면 선택">
-                            <button class="hero-slide-dot is-active" type="button" data-hero-dot data-hero-index="0" aria-label="지금 읽기 화면 보기" aria-current="true"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="1" aria-label="만화 읽기 화면 보기" aria-current="false"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="2" aria-label="전자책 읽기 화면 보기" aria-current="false"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="3" aria-label="보관함 화면 보기" aria-current="false"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="4" aria-label="낭독 몰입 모드 화면 보기" aria-current="false"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="5" aria-label="오디오북 화면 보기" aria-current="false"></button>
-                            <button class="hero-slide-dot" type="button" data-hero-dot data-hero-index="6" aria-label="독서 캘린더 화면 보기" aria-current="false"></button>
-                        </div>
-                        <button class="hero-slide-nav" type="button" data-hero-next aria-label="다음 화면">›</button>
-                    </div>
+                <div class="devices" data-active="phone" data-form="fold">
+                    <a class="device phone" data-screen data-fit data-focus=".5 .35" data-shot="phone" data-name="iPhone" href="home/screens/en-phone-dark.webp">
+                        <img width="1320" height="2868" src="home/screens/en-phone-dark.webp" alt="iPhone · Now Reading" loading="lazy">
+                        <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                    </a>
+                    <a class="device pad" data-screen data-fit data-focus=".5 .35" data-shot="pad" data-name="iPad" href="home/screens/en-pad-light.webp">
+                        <img width="2752" height="2064" src="home/screens/en-pad-light.webp" alt="iPad · Now Reading" loading="lazy">
+                        <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                    </a>
+                    <a class="device duo" data-screen data-fit data-focus=".5 .35" data-shot="duo" data-name="iPhone Duo" href="home/screens/en-fold-dancheong.webp">
+                        <img width="1398" height="2034" src="home/screens/en-fold-dancheong.webp" alt="iPhone Duo · Now Reading" loading="lazy">
+                        <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
+                    </a>
                 </div>
-            </div>
-            <div class="preview-caption">
+                <div class="forms" role="group" aria-label="iPhone Duo">
+                    <span aria-hidden="true">iPhone Duo</span>
+                    <button data-form="duo" aria-pressed="false" data-copy="openDuo">Unfolded</button>
+                    <button data-form="fold" aria-pressed="true" data-copy="closedDuo">Folded</button>
+                </div>
+                <figcaption>
+                    <div aria-live="polite" aria-atomic="true">
+                        <p data-copy="nowInfo">Tap a cover to return to your last page. Try a different theme below.</p>
+                        <p data-copy="libraryInfo" hidden>Browse your covers or search by title, author or series.</p>
+                        <p data-copy="comicInfo" hidden>Swipe sideways to turn the page. Tap the screen to enlarge it.</p>
+                        <p data-copy="readerInfo" hidden>Adjust the type and margins, bookmark a page or have the text read aloud.</p>
+                        <p data-copy="audioInfo" hidden>Resume a chapter, change playback speed and set a sleep timer.</p>
+                        <p data-copy="historyInfo" hidden>Open the calendar to see what you read on any day.</p>
+                    </div>
+                    <div id="page-turns" hidden>
+                        <button type="button" data-label="pageBack" aria-label="Previous view" aria-disabled="true"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+                        <span aria-live="polite" aria-atomic="true">1 / 2</span>
+                        <button type="button" data-label="pageNext" aria-label="Next view"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+                    </div>
+                    <div class="themes" role="group" data-label="theme" aria-label="Theme">
+                        <button data-theme="mixed" aria-pressed="true"><i></i><span data-copy="mixed">All themes</span></button>
+                        <button data-theme="light" aria-pressed="false"><i></i><span data-copy="light">Light</span></button>
+                        <button data-theme="dark" aria-pressed="false"><i></i><span data-copy="dark">Dark</span></button>
+                        <button data-theme="dancheong" aria-pressed="false"><i></i><span data-copy="dancheong">Dancheong</span></button>
+                        <button data-theme="eInk" aria-pressed="false"><i></i><span data-copy="eInk">E-Ink</span></button>
+                    </div>
+                    <small data-copy="preview">Screens from the BookManager demo library. Some themes require Premium.</small>
+                </figcaption>
+            </figure>
+        </section>
+
+        <section class="formats" aria-labelledby="formats-title">
+            <div class="wrap collection">
+                <div class="jackets" aria-hidden="true">
+                    <img src="../home/night.webp" alt="" width="298" height="441" loading="lazy">
+                    <img src="../home/oranges.webp" alt="" width="287" height="441" loading="lazy">
+                    <img src="../home/stars.webp" alt="" width="298" height="440" loading="lazy">
+                </div>
                 <div>
-                    <h3 data-hero-caption-title>지금 읽기</h3>
-                    <p data-hero-caption-description>계속 읽기에서 최근 열었던 책을 고르면 마지막으로 읽던 곳이 열립니다.</p>
+                    <h2 id="formats-title" data-copy="formats">Bring your own books.</h2>
+                    <p data-copy="files">Import files from your device or connect to a computer, NAS or cloud storage. Download a book once to read it on the go.</p>
+                    <dl>
+                        <div><dt data-copy="comic">Comics</dt><dd>CBZ, ZIP, CBR, RAR, CB7, 7Z, CBT, TAR</dd></div>
+                        <div><dt data-copy="reader">Ebooks</dt><dd>EPUB, PDF, TXT, Markdown</dd></div>
+                        <div><dt data-copy="audio">Audiobooks</dt><dd>MP3, M4A, M4B, FLAC</dd></div>
+                        <div><dt data-copy="servers">Servers</dt><dd>SMB, WebDAV, FTP, SFTP, OPDS</dd></div>
+                    </dl>
+                    <a href="../" data-language-link class="text-link"><span data-copy="organize">Organize your library on a computer with BookManager</span><svg aria-hidden="true"><use href="#outside"/></svg></a>
                 </div>
-                <div class="preview-playback">
-                    <span data-hero-count>1 / 7</span>
-                    <button class="preview-pause" type="button" data-hero-pause>자동 넘김 멈추기</button>
-                </div>
             </div>
         </section>
 
-        <section id="guides" aria-labelledby="guides-title">
-            <h2 id="guides-title">책 가져오기부터 이어 읽기까지</h2>
-            <p class="section-lead">처음 사용하는 분을 위해 책을 넣고, 읽고 듣고, PC의 서재와 연결하는 순서를 정리했습니다.</p>
-            <div class="feature-grid">
-                <article class="feature">
-                    <h3><a href="guides/import-books.html">기기·NAS의 책 가져오기</a></h3>
-                    <p>기기 파일, PC, NAS와 클라우드에서 책을 가져오고 오프라인으로 읽을 준비를 합니다.</p>
-                </article>
-                <article class="feature">
-                    <h3><a href="guides/epub-tts.html">EPUB·TXT 읽고 듣기</a></h3>
-                    <p>글자와 여백을 조절하고 TTS로 본문을 듣는 방법, 기본 기능과 Premium의 차이를 살펴봅니다.</p>
-                </article>
-                <article class="feature">
-                    <h3><a href="guides/bookmanager-connection.html">BookManager와 연결하기</a></h3>
-                    <p>QR 코드로 PC와 연결해 책을 가져오고, 읽던 위치를 이어가는 방법을 안내합니다.</p>
-                </article>
-            </div>
-        </section>
+        <div class="wrap help">
+            <section id="guides" aria-labelledby="guides-title">
+                <h2 id="guides-title" data-copy="guides">Guides</h2>
+                <p data-copy="guideIntro">Start with a file you already have.</p>
+                <a href="guides/import-books.html" data-language-link><span data-copy="import">Import books from your device or NAS</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+                <a href="guides/epub-tts.html" data-language-link><span data-copy="listen">Read an EPUB or listen to it aloud</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+                <a href="guides/bookmanager-connection.html" data-language-link><span data-copy="pair">Connect to BookManager with a QR code</span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            </section>
+            <section id="faq" aria-labelledby="faq-title">
+                <h2 id="faq-title" data-copy="faq">FAQ</h2>
+                <details id="cost">
+                    <summary data-copy="costQ">Is Readive free?</summary>
+                    <p data-copy="costA">You can import, read and listen for free. Premium removes ads and adds more themes, fonts, character voices and detailed reading statistics.</p>
+                </details>
+                <details id="account">
+                    <summary data-copy="accountQ">Do I need an account or BookManager?</summary>
+                    <p data-copy="accountA">No. Open your own files without signing up. BookManager is optional. You may need to sign in to your cloud storage or NAS.</p>
+                </details>
+                <details id="source">
+                    <summary data-copy="sourceQ">Where can I find a book to try?</summary>
+                    <p data-copy="sourceA">Open the web search in Library to find ebooks on Project Gutenberg and audiobooks on LibriVox. Check the terms for each title.</p>
+                </details>
+                <details id="offline">
+                    <summary data-copy="offlineQ">Can I read offline?</summary>
+                    <p data-copy="offlineA">Yes. Save the file to your device before going offline. Browsing a server and syncing reading history require a connection.</p>
+                </details>
+                <details id="sync">
+                    <summary data-copy="syncQ">Can I continue on another device?</summary>
+                    <p data-copy="syncA">With the same account, sync progress via iCloud between iPhone and iPad or via Google Drive between Android devices. Import the book file on each device.</p>
+                </details>
+            </section>
+        </div>
 
-        <section aria-labelledby="sources-title">
-            <h2 id="sources-title">기기·PC·원격 저장소에서 가져오기</h2>
-            <p class="section-lead">기기에 있는 파일을 열거나 평소 쓰는 서버에서 책을 가져오세요. 보관함에 내려받은 책은 오프라인에서도 읽을 수 있고, 검색과 컬렉션으로 다시 찾을 수 있습니다.</p>
-            <div class="split">
-                <article class="list-panel">
-                    <h3>기기 파일과 PC에서 가져오기</h3>
-                    <ul>
-                        <li>기기에서 파일을 고르거나 다른 앱의 EPUB·PDF·TXT·만화를 리디브로 열기</li>
-                        <li>같은 네트워크의 PC 웹 브라우저에서 Readive로 업로드</li>
-                        <li>Mac에서는 Finder의 USB 파일 공유로 iPhone·iPad에 책과 폴더 복사</li>
-                    </ul>
-                </article>
-                <article class="list-panel">
-                    <h3>도서 서버와 원격 저장소</h3>
-                    <ul>
-                        <li>Kavita·Komga·YACReader Library·OPDS 카탈로그에서 책을 찾고 스트리밍하거나 기기로 가져오기</li>
-                        <li><strong>SMB·FTP·SFTP</strong>로 NAS나 파일 서버의 폴더를 둘러보고 책을 내려받기</li>
-                        <li><strong>WebDAV</strong> 폴더를 읽기 전용으로 탐색하고 선택한 파일 가져오기</li>
-                        <li><strong>Dropbox·OneDrive</strong> 계정을 연결해 클라우드 폴더에서 책 가져오기</li>
-                    </ul>
-                </article>
-            </div>
-        </section>
-
-        <section aria-labelledby="reading-title">
-            <h2 id="reading-title">만화·웹툰과 전자책 읽기</h2>
-            <p class="section-lead">책의 형식과 화면 크기에 맞춰 읽는 방식을 선택하세요. 휴대전화의 한 손 독서부터 태블릿의 펼침 보기까지, 취향에 맞게 조절할 수 있습니다.</p>
-            <div class="feature-grid">
-                <article class="feature">
-                    <h3>만화·웹툰 자동 보기</h3>
-                    <p>자동 보기에서 세로로 긴 웹툰은 스크롤로 읽고, 일반 만화는 화면에 맞춰 한 쪽 또는 두 쪽으로 봅니다. 이미지 필터는 현재 페이지에서 원본과 비교할 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>EPUB·TXT의 글자와 여백</h3>
-                    <p>글자 크기, 줄 간격, 여백과 배경을 내 눈에 편하게 맞추세요. 라이트·다크·E-Ink 테마를 기본으로 사용할 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>다시 찾고 싶은 부분 남기기</h3>
-                    <p>EPUB·TXT에서는 문장에 색을 입혀 저장하세요. 하이라이트 화면에서 책·색상·날짜로 좁혀 찾고, 선택한 문장이 있는 페이지로 돌아갈 수 있습니다.</p>
-                </article>
-            </div>
-        </section>
-
-        <section aria-labelledby="audio-title">
-            <h2 id="audio-title">오디오북, 역할별 낭독과 AI 독서 배경음악</h2>
-            <p class="section-lead">오디오북은 마지막으로 듣던 지점에서 이어 들으세요. EPUB·TXT에서는 글을 소리 내어 읽어주는 목소리와 독서 중에 흐르는 배경음악을 따로 고를 수 있습니다.</p>
-            <div class="split">
-                <article class="list-panel">
-                    <h3>오디오북과 CarPlay</h3>
-                    <ul>
-                        <li>화면을 잠그거나 다른 앱을 사용해도 백그라운드 재생</li>
-                        <li>재생 속도와 앞뒤 이동 간격 조절</li>
-                        <li>재생 위치 저장과 시간 북마크로 이어듣기</li>
-                        <li>수면 타이머로 원하는 시간에 재생 멈추기</li>
-                        <li>iPhone의 CarPlay에서 폴더별 오디오북을 찾거나 EPUB·TXT 낭독 재생</li>
-                    </ul>
-                </article>
-                <article class="list-panel">
-                    <h3>기본 음성과 역할별 낭독(TTS)</h3>
-                    <ul>
-                        <li>기기 기본 음성으로 EPUB·TXT를 무료로 듣고, 몰입 모드에서 현재 구절 따라 읽기</li>
-                        <li>Premium 음성 모델을 내려받아 10가지 목소리로 오프라인 낭독</li>
-                        <li>일반 문장, 대사, 속마음마다 목소리와 읽는 속도, 구절 사이의 쉼 조절</li>
-                    </ul>
-                </article>
-                <article class="list-panel">
-                    <h3>AI 독서 배경음악 · 실험 기능</h3>
-                    <ul>
-                        <li>Premium에서 분석 모델과 음원 168곡을 내려받아 EPUB·TXT를 읽을 때 재생</li>
-                        <li>현재 읽는 대목에 맞춰 곡을 자동으로 바꾸거나 원하는 분위기와 장르를 직접 선택</li>
-                        <li>낭독 중에는 음악이 작게 흐르고, 낭독을 일시정지하면 음악도 함께 멈춤</li>
-                    </ul>
-                </article>
-            </div>
-        </section>
-
-        <section aria-labelledby="records-title">
-            <h2 id="records-title">독서 캘린더와 기기 간 기록 동기화</h2>
-            <p class="section-lead">짧게 읽은 시간도 기록으로 남습니다. 최근 읽은 책과 북마크를 모아 보고, 같은 플랫폼의 다른 기기에서도 읽던 위치를 이어가세요.</p>
-            <div class="feature-grid">
-                <article class="feature">
-                    <h3>계속 읽기와 북마크</h3>
-                    <p>최근 읽던 책을 홈에서 다시 열고, 책과 오디오북에 남긴 북마크를 모아 확인하세요.</p>
-                </article>
-                <article class="feature">
-                    <h3>날짜별로 읽은 책</h3>
-                    <p>독서 캘린더에는 책 표지가 날짜별로 표시됩니다. 궁금한 날을 누르면 그날 읽은 책과 독서 시간을 확인할 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>휴대전화와 태블릿에서 이어가기</h3>
-                    <p>동기화를 켜면 같은 계정·같은 플랫폼의 기기끼리 보관함 정보, 읽던 위치, 북마크와 독서 기록을 공유할 수 있습니다.</p>
-                </article>
-            </div>
-            <p class="note">iPhone·iPad는 iCloud, Android 기기는 Google Drive로 기록을 동기화합니다. iOS와 Android 사이의 동기화는 지원하지 않으며, 책 원본은 각 기기에 별도로 가져와야 합니다.</p>
-        </section>
-
-        <section aria-labelledby="bookmanager-title">
-            <p class="section-label">BookManager 연동</p>
-            <h2 id="bookmanager-title">PC에서 정리한 서재를 Readive로</h2>
-            <p class="section-lead">PC에서 BookManager로 정리한 책을 가져오면 표지와 책 정보도 리디브에서 볼 수 있습니다. 연동한 책은 읽던 위치에서 이어 읽으세요.</p>
-            <div class="split">
-                <article class="list-panel">
-                    <h3>QR로 연결하고, 읽을 책 고르기</h3>
-                    <p>두 기기가 같은 로컬 네트워크나 Tailscale에 연결되어 있으면 BookManager의 QR 코드를 스캔하거나 PC의 IP 주소와 포트를 입력하세요. PC에서 연결을 승인하면 공유 라이브러리를 둘러볼 수 있습니다.</p>
-                </article>
-                <article class="list-panel">
-                    <h3>PC의 책을 가져오고, 읽던 위치 이어가기</h3>
-                    <p>Readive에서 파일·폴더를 가져오거나 PC에서 보낸 책을 확인해 수락합니다. 연결된 책은 읽던 위치와 읽기 상태, 별점을 동기화할 수 있습니다.</p>
-                </article>
-            </div>
-            <p class="note">연동 중에는 PC의 BookManager와 모바일의 Readive가 실행 중이어야 합니다. Readive는 BookManager 없이도 기기 파일과 원격 저장소로 사용할 수 있습니다.</p>
-            <div class="actions">
-                <a class="button" href="../">BookManager 알아보기</a>
-                <a class="button" href="guides/bookmanager-connection.html">연결 방법 보기</a>
-            </div>
-        </section>
-
-        <section aria-labelledby="formats-title">
-            <h2 id="formats-title">지원 파일 형식과 메타데이터</h2>
-            <p class="section-lead">파일에 담긴 메타데이터로 책을 찾을 수 있습니다. 내 기기 보관함에서 작가나 시리즈명을 검색하거나, 장르와 출판사 조건을 함께 골라 목록을 좁혀 보세요.</p>
-            <div class="feature-grid">
-                <article class="feature">
-                    <h3>만화책·이미지</h3>
-                    <p>CBZ, ZIP, CBR, RAR, CB7, 7Z, CBT, TAR와 이미지 파일을 엽니다. 만화 압축 파일에 ComicInfo.xml이 있으면 시리즈와 권수, 글·그림 작가, 줄거리를 확인할 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>전자책·문서</h3>
-                    <p>EPUB, PDF, TXT, Markdown을 읽을 수 있습니다. EPUB에서는 저자·출판사·ISBN을, PDF에서는 문서에 저장된 저자·주제·키워드를 확인할 수 있습니다.</p>
-                </article>
-                <article class="feature">
-                    <h3>오디오북</h3>
-                    <p>MP3, M4A, M4B, FLAC 등을 재생합니다. 오디오 정보에서 재생 시간과 함께 파일 태그에 담긴 앨범, 아티스트, 트랙 번호를 볼 수 있습니다.</p>
-                </article>
-            </div>
-            <p class="note">압축 만화는 단일 볼륨 파일을 지원합니다. 암호가 걸린 ZIP·RAR·7z는 책을 열 때 비밀번호를 입력하세요.</p>
-        </section>
-
-        <section aria-labelledby="premium-title">
-            <h2 id="premium-title">기본 기능과 Readive Premium</h2>
-            <p class="section-lead">기기로 책을 가져와 읽고 듣는 기능은 무료입니다. 추가 글꼴과 음성, 자세한 독서 통계는 Premium에서 이용할 수 있습니다.</p>
-            <div class="split">
-                <article class="list-panel">
-                    <h3>기본 기능</h3>
-                    <ul>
-                        <li>파일 가져오기, 보관함 관리와 원격 저장소 연결</li>
-                        <li>만화·전자책·오디오북 감상과 기기 기본 음성 TTS</li>
-                        <li>라이트·다크·E-Ink 테마와 기본 글꼴</li>
-                        <li>북마크, 읽던 위치, 기본 독서 통계와 기록 동기화</li>
-                    </ul>
-                </article>
-                <article class="list-panel">
-                    <h3>Readive Premium</h3>
-                    <ul>
-                        <li>앱 내 광고 제거</li>
-                        <li>단청 라이트·다크 등 추가 테마, 추가 글꼴과 내 글꼴 가져오기</li>
-                        <li>10가지 목소리로 듣는 역할별 낭독</li>
-                        <li>글의 분위기에 맞춰 재생하는 AI 독서 배경음악(실험 기능)</li>
-                        <li>보관함 자세히 보기와 썸네일 표시 개수 확대</li>
-                        <li>누적·월간·연간 독서 인사이트</li>
-                    </ul>
-                </article>
-            </div>
-            <p class="note">Premium 구매 옵션은 월간 구독, 연간 구독, 평생 이용권입니다. 이용 가능한 상품과 가격은 앱의 Premium 화면에서 확인하세요.</p>
-        </section>
-
-        <section aria-labelledby="faq-title">
-            <h2 id="faq-title">시작하기 전에 궁금한 점</h2>
-            <details class="faq-item">
-                <summary>가져올 책이 없으면 어떻게 시작하나요?</summary>
-                <p>보관함의 웹에서 찾기(실험 기능)를 열어 보세요. Project Gutenberg의 전자책과 LibriVox의 오디오북을 찾아 내려받을 수 있습니다. 작품별 이용 조건은 각 출처에서 확인하세요.</p>
-            </details>
-            <details class="faq-item">
-                <summary>회원가입이나 BookManager가 꼭 필요한가요?</summary>
-                <p>Readive 자체 회원가입 없이 기기의 파일을 가져와 사용할 수 있습니다. NAS나 클라우드 연결에는 해당 저장소의 계정이 필요할 수 있습니다. BookManager 연동은 PC 라이브러리를 함께 사용하는 선택 기능입니다.</p>
-            </details>
-            <details class="faq-item">
-                <summary>인터넷 없이 읽고 들을 수 있나요?</summary>
-                <p>기기에 저장한 책과 오디오북은 오프라인에서도 열 수 있습니다. Premium 역할별 낭독은 음성 모델을, AI 독서 배경음악은 분석 모델과 음원을 미리 내려받으면 인터넷 없이 사용할 수 있습니다. 원격 저장소 탐색과 독서 기록 동기화에는 네트워크 연결이 필요합니다.</p>
-            </details>
-            <details class="faq-item">
-                <summary>다른 기기에도 책 파일이 자동으로 복사되나요?</summary>
-                <p>클라우드 동기화는 보관함 정보와 독서 기록을 연결합니다. 책 원본 파일은 각 기기에 별도로 가져와야 하며, 같은 계정의 iPhone·iPad끼리 또는 Android 기기끼리 사용할 수 있습니다.</p>
-            </details>
-        </section>
-
-        <section id="download" class="download-panel" aria-labelledby="download-title">
-            <h2 id="download-title">지금 읽고 싶은 책 한 권부터</h2>
-            <p class="section-lead">Readive를 설치하고 기기의 책 파일을 가져오세요. 내 방식으로 읽고 듣는 서재가 시작됩니다.</p>
-            <div class="actions">
-                <a class="button primary" href="https://apps.apple.com/app/apple-store/id6796676237?pt=822806&ct=bookmanager&mt=8" target="_blank" rel="noopener noreferrer" aria-label="App Store에서 iPhone 및 iPad용 Readive 다운로드">
-                    <img class="button-icon" src="../icon_apple.svg" alt="" aria-hidden="true">
-                    iPhone · iPad 다운로드
-                </a>
-                <a class="button primary"
-                    href="https://play.google.com/store/apps/details?id=com.devmore.readive&amp;referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Google Play에서 Android용 Readive 다운로드">
-                    <img class="button-icon" src="../icon_googleplay.svg" alt="" aria-hidden="true">
-                    Android 다운로드
-                </a>
-                <a class="button" href="https://discord.gg/DRVUbPewaV" target="_blank" rel="noopener noreferrer">디스코드에서 소식 보기</a>
+        <section class="wrap download-panel" id="get" aria-labelledby="get-title">
+            <img src="app.png" width="68" height="68" alt="">
+            <h2 id="get-title" data-copy="get">Get Readive</h2>
+            <div class="store-links">
+                <a class="button" href="https://apps.apple.com/app/apple-store/id6796676237?pt=822806&amp;ct=bookmanager&amp;mt=8"><img src="../icon_apple.svg" width="24" height="24" alt="">App Store</a>
+                <a class="button" href="https://play.google.com/store/apps/details?id=com.devmore.readive&amp;referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager"><img src="../icon_googleplay.svg" width="24" height="24" alt="">Google Play</a>
             </div>
         </section>
     </main>
 
-    <footer>
-        <span>Readive · 내 파일로 채우는 모바일 서재 · Developed by dongkkase</span>
-        <nav class="footer-links" aria-label="프로젝트 및 도움말">
-            <a href="../">BookManager</a>
-            <a href="#guides">사용 가이드</a>
-            <a href="https://discord.gg/DRVUbPewaV" target="_blank" rel="noopener noreferrer">디스코드 커뮤니티</a>
-            <a href="https://devmore.io/readive/legal/privacy.html">개인정보처리방침</a>
-            <a href="https://devmore.io/readive/legal/terms.html">이용약관</a>
-        </nav>
+    <footer class="wrap">
+        <a class="brand" href="#top"><img src="app.png" width="34" height="34" alt="">Readive</a>
+        <a href="https://devmore.io/readive/legal/privacy.html" data-copy="privacy">Privacy policy</a>
+        <a href="https://devmore.io/readive/legal/terms.html" data-copy="terms">Terms of use</a>
+        <a href="https://discord.gg/DRVUbPewaV">Discord</a>
+        <a href="../" data-language-link>BookManager</a>
+        <a href="#get" class="text-link" data-download><span data-copy="download">Download</span><svg aria-hidden="true"><use href="#down"/></svg></a>
     </footer>
-    <script>
-        const heroSlides = [...document.querySelectorAll('[data-hero-slide]')];
-        const heroDots = [...document.querySelectorAll('[data-hero-dot]')];
-        const heroPrevButton = document.querySelector('[data-hero-prev]');
-        const heroNextButton = document.querySelector('[data-hero-next]');
-        const heroPauseButton = document.querySelector('[data-hero-pause]');
-        const heroCaptionTitle = document.querySelector('[data-hero-caption-title]');
-        const heroCaptionDescription = document.querySelector('[data-hero-caption-description]');
-        const heroCount = document.querySelector('[data-hero-count]');
-        const heroPreview = document.querySelector('.hero-preview');
-        let heroSlideIndex = 0;
-        let heroSlideTimer = null;
-        const heroMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-        let heroAutoPlayPaused = heroMotionPreference.matches;
-        let heroPausedByUser = false;
 
-        function setHeroSlide(nextIndex) {
-            if (heroSlides.length === 0) {
-                return;
-            }
-
-            const normalizedIndex = (nextIndex + heroSlides.length) % heroSlides.length;
-            heroSlideIndex = normalizedIndex;
-
-            heroSlides.forEach((slide, index) => {
-                const isActive = index === heroSlideIndex;
-                slide.classList.toggle('is-active', isActive);
-                slide.setAttribute('aria-hidden', isActive ? 'false' : 'true');
-            });
-
-            heroDots.forEach((dot, index) => {
-                const isActive = index === heroSlideIndex;
-                dot.classList.toggle('is-active', isActive);
-                dot.setAttribute('aria-current', isActive ? 'true' : 'false');
-            });
-
-            const currentSlide = heroSlides[heroSlideIndex];
-            if (currentSlide) {
-                if (heroCaptionTitle) heroCaptionTitle.textContent = currentSlide.dataset.title;
-                if (heroCaptionDescription) heroCaptionDescription.textContent = currentSlide.dataset.description;
-                if (heroCount) heroCount.textContent = `${heroSlideIndex + 1} / ${heroSlides.length}`;
-            }
-        }
-
-        function showNextHeroSlide() {
-            setHeroSlide(heroSlideIndex + 1);
-        }
-
-        function startHeroSlideAutoPlay() {
-            stopHeroSlideAutoPlay();
-            if (heroAutoPlayPaused || document.hidden || heroSlides.length < 2
-                || heroPreview?.matches(':hover') || heroPreview?.contains(document.activeElement)) {
-                return;
-            }
-            heroSlideTimer = window.setInterval(showNextHeroSlide, 5000);
-        }
-
-        function stopHeroSlideAutoPlay() {
-            if (heroSlideTimer !== null) {
-                clearInterval(heroSlideTimer);
-                heroSlideTimer = null;
-            }
-        }
-
-        function updateHeroPauseButton() {
-            if (heroPauseButton) {
-                heroPauseButton.textContent = heroAutoPlayPaused ? '자동 넘김 시작' : '자동 넘김 멈추기';
-            }
-        }
-
-        heroPauseButton?.addEventListener('click', () => {
-            heroAutoPlayPaused = !heroAutoPlayPaused;
-            heroPausedByUser = heroAutoPlayPaused;
-            updateHeroPauseButton();
-            startHeroSlideAutoPlay();
-        });
-
-        heroPreview?.addEventListener('pointerenter', stopHeroSlideAutoPlay);
-        heroPreview?.addEventListener('pointerleave', startHeroSlideAutoPlay);
-        heroPreview?.addEventListener('focusin', stopHeroSlideAutoPlay);
-        heroPreview?.addEventListener('focusout', () => requestAnimationFrame(startHeroSlideAutoPlay));
-
-        heroPrevButton?.addEventListener('click', () => {
-            setHeroSlide(heroSlideIndex - 1);
-            startHeroSlideAutoPlay();
-        });
-
-        heroNextButton?.addEventListener('click', () => {
-            setHeroSlide(heroSlideIndex + 1);
-            startHeroSlideAutoPlay();
-        });
-
-        heroDots.forEach(dot => {
-            dot.addEventListener('click', () => {
-                const index = parseInt(dot.getAttribute('data-hero-index'), 10);
-                if (Number.isNaN(index)) {
-                    return;
-                }
-                setHeroSlide(index);
-                startHeroSlideAutoPlay();
-            });
-        });
-
-        if (heroSlides.length > 0) {
-            updateHeroPauseButton();
-            setHeroSlide(0);
-            startHeroSlideAutoPlay();
-
-            heroMotionPreference.addEventListener('change', () => {
-                heroAutoPlayPaused = heroPausedByUser || heroMotionPreference.matches;
-                updateHeroPauseButton();
-                startHeroSlideAutoPlay();
-            });
-
-            document.addEventListener('visibilitychange', () => {
-                if (document.hidden) {
-                    stopHeroSlideAutoPlay();
-                } else {
-                    startHeroSlideAutoPlay();
-                }
-            });
-        }
-    </script>
+    <dialog id="stores" aria-labelledby="stores-title">
+        <div class="media-bar">
+            <strong id="stores-title" data-copy="get">Get Readive</strong>
+            <form method="dialog"><button data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+        </div>
+        <p class="scan" data-copy="scan">Scan a code with your phone or choose a store.</p>
+        <div class="codes">
+            <a id="apple" href="https://apps.apple.com/app/apple-store/id6796676237?pt=822806&amp;ct=bookmanager&amp;mt=8">
+                <img class="qr" src="home/apple-qr.png" width="180" height="180" alt="" loading="lazy">
+                <span><img src="../icon_apple.svg" width="20" height="20" alt="">App Store</span>
+                <small>iPhone · iPad</small>
+            </a>
+            <a id="google" href="https://play.google.com/store/apps/details?id=com.devmore.readive&amp;referrer=utm_source%3Dbookmanager%26utm_medium%3Dreferral%26utm_campaign%3Dbookmanager">
+                <img class="qr" src="home/google-qr.png" width="180" height="180" alt="" loading="lazy">
+                <span><img src="../icon_googleplay.svg" width="20" height="20" alt="">Google Play</span>
+                <small>Android</small>
+            </a>
+        </div>
+    </dialog>
+    <dialog id="tour" class="media" aria-labelledby="tour-title">
+        <div class="media-bar">
+            <strong id="tour-title" data-copy="watch">Watch 2-min tour</strong>
+            <span lang="en">EN · <span lang="ko">한국어</span></span>
+            <form method="dialog"><button data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+        </div>
+        <div id="player"></div>
+        <div class="alternatives" hidden>
+            <button id="local-video" data-copy="localVideo">Play without YouTube</button>
+            <a id="youtube-link" target="_blank" rel="noopener">YouTube <svg aria-hidden="true"><use href="#outside"/></svg></a>
+        </div>
+    </dialog>
+    <dialog id="full-screen" class="media" aria-labelledby="view-title">
+        <div class="media-bar">
+            <strong id="view-title"></strong>
+            <div id="large-turns" hidden>
+                <button type="button" data-label="pageBack" aria-label="Previous view" aria-disabled="true"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+                <button type="button" data-label="pageNext" aria-label="Next view"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            </div>
+            <button id="magnify" aria-pressed="false" aria-label="Enlarge screenshot" data-label="expand">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
+            </button>
+            <form method="dialog"><button data-label="close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+        </div>
+        <div id="pan" tabindex="0" role="region" aria-labelledby="view-title">
+            <img id="large-screen" alt="">
+        </div>
+    </dialog>
 </body>
 </html>

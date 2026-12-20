@@ -71,7 +71,6 @@
         const messages = homeTranslations[lang] || english;
         for (const el of copy) el.textContent = messages[el.dataset.copy];
         for (const el of labels) el.setAttribute('aria-label', messages[el.dataset.label]);
-        for (const link of all('[data-readive]')) link.href = lang === 'ko' ? 'readive/' : 'readive/en/';
         for (const meta of all('meta[name="description"], meta[property="og:description"]')) meta.content = messages.pitch;
         document.querySelector('meta[property="og:title"]').content = document.title;
         const canonical = new URL('https://dongkkase.github.io/BookManager/');

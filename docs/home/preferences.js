@@ -20,7 +20,7 @@ const homePreferences = (() => {
         ]
     };
 
-    function locale(tag, zone) {
+    function locale(tag, zone, extra = {}) {
         const [base, ...parts] = String(tag).toLowerCase().split(/[-_]/);
         if (base === 'zh') {
             if (parts.includes('hant')) return 'zh-Hant';
@@ -30,13 +30,14 @@ const homePreferences = (() => {
             return 'zh-Hans';
         }
         if (base === 'pt') return 'pt-BR';
-        return ['en', 'ko', 'ja', 'fr', 'de', 'es', 'it'].includes(base) ? base : null;
+        return ['en', 'ko', 'ja', 'fr', 'de', 'es', 'it', ...Object.keys(extra)].includes(base) ? base : null;
     }
 
-    function automatic(languages, zone) {
-        const preferred = languages.map(tag => locale(tag, zone)).find(Boolean);
+    function automatic(languages, zone, extra = {}) {
+        const regions = { ...zones, ...extra };
+        const preferred = languages.map(tag => locale(tag, zone, extra)).find(Boolean);
         if (preferred && preferred !== 'en') return preferred;
-        return Object.keys(zones).find(key => zones[key].includes(zone)) || 'en';
+        return Object.keys(regions).find(key => regions[key].includes(zone)) || 'en';
     }
 
     function platform(browser) {
@@ -48,13 +49,15 @@ const homePreferences = (() => {
         return null;
     }
 
-    function bindLanguage(render) {
+    function bindLanguage(render, extra = {}) {
+        const normalize = tag => locale(tag, undefined, extra);
         const key = 'bookmanager.site.language';
         const select = document.getElementById('language');
         const names = new Map([...select.options].map(option => [option.value, option.textContent]));
         const auto = automatic(
             navigator.languages?.length ? navigator.languages : [navigator.language],
-            Intl.DateTimeFormat().resolvedOptions().timeZone
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+            extra
         );
 
         function localizedURL(href, choice) {
@@ -80,7 +83,7 @@ const homePreferences = (() => {
 
         function savedLanguage() {
             try {
-                return locale(localStorage.getItem(key));
+                return normalize(localStorage.getItem(key));
             } catch {
                 return null;
             }
@@ -99,14 +102,14 @@ const homePreferences = (() => {
         // A fresh shared link takes priority. Back/forward should honor a newer choice.
         const previous = history.state?.savedSiteLanguage;
         const changed = previous !== undefined && previous !== saved;
-        const requested = locale(new URL(location.href).searchParams.get('lang'));
+        const requested = normalize(new URL(location.href).searchParams.get('lang'));
         change((!changed && requested) || saved || 'auto', changed);
         select.addEventListener('change', () => {
             const choice = select.value;
             try {
                 if (choice === 'auto') localStorage.removeItem(key);
                 else localStorage.setItem(key, choice);
-                saved = locale(choice);
+                saved = normalize(choice);
             } catch {
                 // The explicit choice travels with links even in private browsing.
             }

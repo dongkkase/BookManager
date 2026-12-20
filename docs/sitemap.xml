@@ -8,9 +8,53 @@
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/readive/</loc>
-        <lastmod>2026-11-05</lastmod>
+        <lastmod>2026-12-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.8</priority>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=en</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=ko</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=ja</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=zh-Hans</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=zh-Hant</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=fr</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=de</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=es</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=pt-BR</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=it</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/?lang=ru</loc>
+        <lastmod>2026-12-20</lastmod>
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/guides/split-comic-archives.html</loc>
@@ -146,15 +190,147 @@
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html</loc>
-        <lastmod>2026-09-21</lastmod>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=en</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=ko</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=ja</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=zh-Hans</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=zh-Hant</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=fr</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=de</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=es</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=pt-BR</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=it</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/import-books.html?lang=ru</loc>
+        <lastmod>2026-12-20</lastmod>
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html</loc>
-        <lastmod>2026-09-21</lastmod>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=en</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=ko</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=ja</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=zh-Hans</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=zh-Hant</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=fr</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=de</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=es</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=pt-BR</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=it</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/epub-tts.html?lang=ru</loc>
+        <lastmod>2026-12-20</lastmod>
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html</loc>
-        <lastmod>2026-09-21</lastmod>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=en</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=ko</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=ja</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=zh-Hans</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=zh-Hant</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=fr</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=de</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=es</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=pt-BR</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=it</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/readive/guides/bookmanager-connection.html?lang=ru</loc>
+        <lastmod>2026-12-20</lastmod>
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/?lang=en</loc>
@@ -197,11 +373,5 @@
     <url>
         <loc>https://dongkkase.github.io/BookManager/?lang=it</loc>
         <lastmod>2026-12-20</lastmod>
-    </url>
-    <url>
-        <loc>https://dongkkase.github.io/BookManager/readive/en/</loc>
-        <lastmod>2026-11-05</lastmod>
-        <changefreq>weekly</changefreq>
-        <priority>0.8</priority>
     </url>
 </urlset>

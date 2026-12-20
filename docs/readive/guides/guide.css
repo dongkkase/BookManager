@@ -1,0 +1,66 @@
+.guide { --max-width: 1120px; }
+.guide .header { border-bottom: 1px solid var(--rule); }
+.guide-title { padding-block: clamp(40px, 5.4vw, 76px) 46px; }
+.guide-title a svg { transform: rotate(180deg); }
+:root .guide #headline {
+    font-size: clamp(2rem, 4vw, 3.7rem);
+    letter-spacing: -.04em;
+    max-width: 960px;
+    margin-block: 17px;
+    line-height: 1.19;
+    text-align: left;
+}
+
+.guide #pitch { margin: 0; max-width: 810px; font-size: 1.14rem; }
+.walkthrough {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32%;
+    column-gap: clamp(40px, 7vw, 106px);
+    padding-bottom: 68px;
+}
+
+.walkthrough figure {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    justify-items: center;
+    align-self: start;
+    position: sticky;
+    top: 36px;
+}
+
+.guide .device { position: relative; inset: auto; width: min(91%, 37svh); }
+.steps { grid-column: 1; grid-row: 1; counter-reset: step; }
+.steps section { border-top: 1px solid var(--rule); padding-block: 29px 36px; }
+.steps h2 {
+    display: flex;
+    gap: 13px;
+    line-height: 1.25;
+    align-items: baseline;
+    font-size: clamp(1.6rem, 2.2vw, 2.18rem);
+    letter-spacing: -.035em;
+    margin-bottom: 14px;
+}
+
+.steps h2::before {
+    font: 670 .78em/1 var(--serif);
+    color: var(--orange);
+    counter-increment: step;
+    content: counter(step, decimal-leading-zero);
+    font-variant-numeric: tabular-nums;
+}
+
+.steps p { line-height: 1.79; font-size: 1.055rem; color: var(--text); }
+.steps p + p { margin-top: 15px; }
+.next-steps { margin-bottom: clamp(44px, 6vw, 82px); }
+.next-steps h2 { font-size: clamp(1.7rem, 3vw, 2.6rem); margin-bottom: 8px; }
+
+@media (max-width: 760px) {
+    .guide-title { padding-block: 30px; }
+    .guide #pitch, .steps p { font-size: 1rem; }
+    .walkthrough { grid-template-columns: 1fr; padding-bottom: 28px; }
+    .walkthrough figure { grid-row: 1; grid-column: 1; position: static; margin-bottom: 38px; }
+    .steps { grid-row: 2; }
+    .steps section { padding-block: 22px 26px; }
+    .guide .device { width: min(63%, 218px); --rim: 7px; }
+}

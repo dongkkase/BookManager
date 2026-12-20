@@ -50,7 +50,7 @@
             [focusX, focusY] = (link.dataset.focus || '0 0').split(' ').map(Number);
             updateImage();
             dialog.showModal();
-            setZoom(pan.clientWidth < 900);
+            setZoom(pan.clientWidth < 900 && !link.hasAttribute('data-fit'));
         });
     }
 })();
