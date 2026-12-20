@@ -44,6 +44,11 @@ fn exchange(source:&Rope,query:&Query,input:impl Write,output:impl Read)->Result
 }
 
 pub(crate) fn execute(source:&Rope,query:&Query,cancel:&AtomicBool)->Result<Reply> {
+    isolated("--text-search-worker",cancel,|input,output|exchange(source,query,input,output))
+}
+
+pub(crate) fn isolated<T:Send>(arg:&'static str,cancel:&AtomicBool,
+    exchange:impl FnOnce(std::process::ChildStdin,std::process::ChildStdout)->Result<T>+Send)->Result<T> {
     ensure!(!cancel.load(Ordering::Acquire),"검색 취소");
     let mut command=Command::new(std::env::current_exe()?);
     #[cfg(windows)]
@@ -51,13 +56,13 @@ pub(crate) fn execute(source:&Rope,query:&Query,cancel:&AtomicBool)->Result<Repl
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    let mut child=command.arg("--text-search-worker").stdin(Stdio::piped()).stdout(Stdio::piped())
+    let mut child=command.arg(arg).stdin(Stdio::piped()).stdout(Stdio::piped())
         .stderr(Stdio::null()).spawn().context("검색 작업을 시작하지 못했습니다.")?;
     let input=child.stdin.take().unwrap();
     let output=child.stdout.take().unwrap();
     let start=Instant::now();
     std::thread::scope(|scope|{
-        let pipe=scope.spawn(move||exchange(source,query,input,output));
+        let pipe=scope.spawn(move||exchange(input,output));
         loop {
             let state=child.try_wait();
             if let Ok(Some(status))=state {

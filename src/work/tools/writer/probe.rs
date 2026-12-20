@@ -10,6 +10,8 @@ impl Desk {
             "dirty":doc.is_some_and(|s|s.work.dirty()),"saved":doc.is_some_and(|s|s.work.saved_hash.is_some()),
             "plain":t.import.file.as_ref().and_then(|i|i.preview.as_ref().ok()).map(|v|v.count()),
             "issues":t.report.as_ref().map(|r|r.issues.len()),"pending":doc.is_some_and(|s|s.work.pending()),"error":!t.error.is_empty(),
+            "found":t.find.live().map(|r|r.total),"blanks":t.blank.as_ref().map(|p|p.removed),
+            "selected":t.find.live().is_some_and(|r|r.at(&t.body.read(cx).range()).is_some()),
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -23,6 +25,19 @@ impl Desk {
             "short"=>{assert!(self.drop_writer_text(&[folder.join("First 3.txt")],w,cx));}
             "cursor"=>self.studio_mut().import.cursor=true,
             "sym"=>self.show_symbols(false,w,cx),
+            "find"=>{
+                self.writer_find_open(true,w,cx);
+                let f=&mut self.studio_mut().find;
+                f.regex=true;
+                f.whole=true;
+                f.term.update(cx,|v,cx|v.set("오늘도 (작은)",w,cx));
+                f.fill.update(cx,|v,cx|v.set("내일도 $1",w,cx));
+            }
+            "prev"=>self.writer_find_move(false,w,cx),
+            "one"=>self.writer_replace(false,w,cx),
+            "all"=>self.writer_replace(true,w,cx),
+            "sundo"=>self.writer_history(false,true,w,cx),
+            "blanks"=>self.inspect_blank(true,w,cx),
             "dismiss"=>self.close_writer_prompt(w,cx),
             "new"=>self.writer_new("blank",w,cx),
             "open"=>self.active_tool_files(vec![file],true,w,cx),
@@ -45,6 +60,7 @@ impl Desk {
             }
             "add"=>self.writer_chapter(chapters::Change::Add,w,cx),
             "first"=>self.writer_choose(0,w,cx),
+            "last"=>self.writer_choose(self.studio().session.as_ref().unwrap().project().chapters.len()-1,w,cx),
             "merge"=>self.writer_prompt(Dialog::Merge,w,cx),
             "back"=>self.writer_leave(Exit::Home,w,cx),
             "yes"=>self.apply_writer_prompt(w,cx),

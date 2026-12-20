@@ -12,6 +12,7 @@ impl Desk {
             let t=self.studio_mut();
             if !t.leaving {t.exit=None;}
             t.target=None;
+            t.blank=None;
             t.import=plain::Import::default();
         }
         if self.saving_catalog || self.pending || self.find.index.busy() {return;}
@@ -20,6 +21,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        self.writer_search_tick(w,cx);
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};
         if t.writing || s.composing {return;}

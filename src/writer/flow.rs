@@ -78,7 +78,7 @@ fn walk(node:&Arc<Node>,path:&mut Vec<usize>,rows:&mut Vec<Row>,text:&mut RopeBu
     }
 }
 
-fn append(content:&mut Vec<Arc<Node>>,node:Arc<Node>) {
+pub(super) fn append(content:&mut Vec<Arc<Node>>,node:Arc<Node>) {
     if node.kind=="text" {
         if node.text.is_empty() {return;}
         if let Some(last)=content.last_mut() && last.kind=="text" && last.marks==node.marks && last.attrs==node.attrs

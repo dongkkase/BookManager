@@ -7,6 +7,7 @@ use std::ops::Range;
 pub(crate) enum Scope {
     Text(String),
     Structure,
+    Book,
     Css(Option<String>),
 }
 
@@ -31,7 +32,7 @@ impl Point {
             Scope::Text(_)=>Data::Body(current.content.clone()),
             Scope::Css(Some(_))=>Data::Css(current.css.clone()),
             Scope::Css(None)=>Data::Css(p.common_css.clone()),
-            Scope::Structure=>Data::Chapters(p.chapters.clone()),
+            Scope::Structure|Scope::Book=>Data::Chapters(p.chapters.clone()),
         };
         Self{chapter:current.id.clone(),selection,data}
     }
@@ -76,7 +77,7 @@ impl Point {
     }
 }
 
-struct Action {before:Point,after:Point}
+struct Action {before:Point,after:Point,serial:u64}
 #[derive(Default)]
 struct Stack {past:Vec<Action>,future:Vec<Action>}
 
@@ -84,27 +85,41 @@ struct Stack {past:Vec<Action>,future:Vec<Action>}
 pub(crate) struct History {
     stacks:HashMap<Scope,Stack>,
     selected:Option<Scope>,
+    serial:u64,
 }
 
 impl History {
-    pub fn selected(&self,chapter:&str)->Scope {
+    pub fn selected(&self,chapter:&str,redo:bool)->Scope {
         match &self.selected {
             Some(Scope::Structure)=>Scope::Structure,
             Some(Scope::Css(None))=>Scope::Css(None),
             Some(Scope::Css(Some(id))) if id==chapter=>Scope::Css(Some(id.clone())),
-            _=>Scope::Text(chapter.into()),
+            _=>{
+                let text=Scope::Text(chapter.into());
+                let serial=|scope:&Scope|self.stacks.get(scope).and_then(|s|if redo {s.future.last()} else {s.past.last()}).map(|a|a.serial);
+                match (serial(&text),serial(&Scope::Book)) {
+                    (None,Some(_))=>Scope::Book,
+                    (Some(a),Some(b)) if (a>b)==redo=>Scope::Book,
+                    _=>text,
+                }
+            }
         }
     }
+    pub fn chapter(&mut self,id:&str) {
+        self.focus(Scope::Text(id.to_owned()));
+    }
+
     pub fn focus(&mut self,s:Scope) {self.selected=Some(s);}
 
     pub fn push(&mut self,scope:Scope,before:Point,after:Point,join:bool) {
+        self.serial+=1;
         self.focus(scope.clone());
-        let limit=if scope==Scope::Structure {40} else {140};
+        let limit=if matches!(scope,Scope::Structure|Scope::Book) {40} else {140};
         let stack=self.stacks.entry(scope).or_default();
         if join && stack.future.is_empty() && let Some(last)=stack.past.last_mut() {
             last.after=after;
         } else {
-            stack.past.push(Action{before,after});
+            stack.past.push(Action{before,after,serial:self.serial});
             if stack.past.len()>limit {stack.past.remove(0);}
         }
         stack.future.clear();

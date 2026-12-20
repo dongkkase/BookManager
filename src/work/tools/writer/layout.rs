@@ -51,6 +51,8 @@ impl Desk {
                 body.update(cx,|m,cx|m.wrap(pair,false,w,cx));
             }));
         }
+        commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
+            .child(button(toggle(false,"빈 줄 삭제",c),"write-blank",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)));
         let mut tools=row().w_full().gap(px(4.)).h(px(36.)).flex_none().px(px(10.));
         for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
             if matches!(j,4|9|13) {tools=tools.child(rule(c.line,18.).mx(px(2.)));}
@@ -106,6 +108,7 @@ impl Desk {
         }
         let mut layout=col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line));
         if !t.focus {layout=layout.child(self.writer_tools(s,cx)).child(hairline(c.line));}
+        if t.find.open {layout=layout.child(self.writer_find_bar(cx));}
         if !t.error.is_empty() {layout=layout.child(muted(&t.error,c).px(px(12.)));}
         else if !t.status.is_empty() {layout=layout.child(muted(&t.status,c).px(px(12.)));}
         layout.child(main)

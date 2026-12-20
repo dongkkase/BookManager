@@ -4,7 +4,7 @@ use super::*;
 use regress::{Match,Regex as Expression};
 use std::sync::atomic::{AtomicBool,Ordering};
 mod worker;
-pub(crate) use worker::{execute,serve};
+pub(crate) use worker::{execute,serve,isolated};
 const MAX_RESULTS:usize=100_000;
 
 #[derive(Default,Debug,Clone,Serialize,Deserialize,PartialEq,Eq)]
@@ -63,44 +63,55 @@ fn append(out:&mut String,data:&str)->Result<()> {
     Ok(())
 }
 
-fn expand(value:&str,found:&Match,source:&str)->Result<String> {
+pub(crate) enum Part<'a> {Text(&'a str),Original(Range<usize>)}
+
+/// The manuscript editor copies ranges directly so that captures retain links
+/// and inline formatting. The plain text editor copies the corresponding slice.
+pub(crate) fn expand_parts(value:&str,found:&Match,source:&str,mut emit:impl FnMut(Part<'_>)->Result<()>)->Result<()> {
     static TOKEN:LazyLock<Regex>=LazyLock::new(||Regex::new(r"\\([nrt\\])|\$(\$|&|\x60|'|[0-9]{1,2}|<[^>]+>)").unwrap());
-    let mut out=String::new();
     let mut start=0;
-    let capture=|n|found.group(n).map_or("",|span|&source[span]);
+    let capture=|n|found.group(n).map_or(Part::Text(""),Part::Original);
     for token in TOKEN.captures_iter(value) {
         let span=token.get(0).unwrap().range();
-        append(&mut out,&value[start..span.start])?;
+        emit(Part::Text(&value[start..span.start]))?;
         start=span.end;
         if let Some(code)=token.get(1) {
-            append(&mut out,match code.as_str() {"n"=>"\n","t"=>"\t","r"=>"\r",_=>"\\"})?;
+            emit(Part::Text(match code.as_str() {"n"=>"\n","t"=>"\t","r"=>"\r",_=>"\\"}))?;
             continue;
         }
         let key=&token[2];
-        let text=match key {
-            "$"=>"$","&"=>capture(0),"\x60"=>&source[..found.range.start],"'"=>&source[found.range.end..],
+        let part=match key {
+            "$"=>Part::Text("$"),"&"=>capture(0),"\x60"=>Part::Original(0..found.range.start),
+            "'"=>Part::Original(found.range.end..source.len()),
             s if s.starts_with('<')=>{
-                if found.named_groups().next().is_none() {&value[span]}
-                else {found.named_group(&s[1..s.len()-1]).map_or("",|v|&source[v])}
+                if found.named_groups().next().is_none() {Part::Text(&value[span])}
+                else {found.named_group(&s[1..s.len()-1]).map_or(Part::Text(""),Part::Original)}
             }
             digits=>{
                 let index=digits.parse::<usize>()?;
                 let first=(digits.as_bytes()[0]-b'0') as usize;
                 if (1..=found.captures.len()).contains(&index) {capture(index)}
                 else if digits.len()==2 && (1..=found.captures.len()).contains(&first) {
-                    append(&mut out,capture(first))?;
-                    &digits[1..]
-                } else {&value[span]}
+                    emit(capture(first))?;
+                    Part::Text(&digits[1..])
+                } else {Part::Text(&value[span])}
             }
         };
-        append(&mut out,text)?;
+        emit(part)?;
     }
-    append(&mut out,&value[start..])?;
+    emit(Part::Text(&value[start..]))
+}
+
+fn expand(value:&str,found:&Match,source:&str)->Result<String> {
+    let mut out=String::new();
+    expand_parts(value,found,source,|part|append(&mut out,match part {
+        Part::Text(s)=>s,Part::Original(r)=>&source[r],
+    }))?;
     Ok(out)
 }
 
 impl Query {
-    fn expression(&self)->Result<Expression> {
+    pub(crate) fn expression(&self)->Result<Expression> {
         ensure!(self.query.len()<=64<<10,"검색어가 너무 깁니다.");
         let mut pattern=String::new();
         if self.regex {pattern.clone_from(&self.query);}

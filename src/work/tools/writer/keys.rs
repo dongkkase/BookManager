@@ -7,6 +7,7 @@ impl Desk {
         let cmd=k.modifiers.platform || k.modifiers.control;
         let shift=k.modifiers.shift;
         let alt=k.modifiers.alt;
+        if self.menu==Menu::None && self.studio().session.as_ref().is_some_and(|s|!s.composing) && self.writer_find_key(event,w,cx) {return true;}
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {

@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 mod model;
 pub(crate) mod plain;
+pub(crate) mod blank;
+pub(crate) mod search;
 pub(crate) mod incoming;
 mod flow;
 mod structure;

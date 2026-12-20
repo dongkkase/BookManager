@@ -16,6 +16,8 @@ mod layout;
 mod format;
 mod assets;
 mod plain;
+mod changes;
+mod find;
 mod home;
 mod chapters;
 mod dialogs;
@@ -33,6 +35,7 @@ enum Dialog {
     Overwrite,
     Css(bool),
     Plain,
+    Blank,
     Imported,
 }
 
@@ -76,6 +79,8 @@ pub(super) struct Editor {
     dialog:Dialog,
     import:plain::Import,
     report:Option<crate::writer::incoming::Report>,
+    find:find::Find,
+    blank:Option<crate::writer::blank::Plan>,
     target:Option<Target>,
     merge_end:usize,
     headings:bool,
@@ -115,11 +120,11 @@ impl Editor {
         }
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
-            dialog:Dialog::Leave,import:plain::Import::default(),report:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
+            dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
-    pub(super) fn waiting(&self)->bool {self.writing || self.leaving || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
+    pub(super) fn waiting(&self)->bool {self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
         for record in &mut self.records {if let Some(path)=&mut record.saved_path {map.update(path);}}
@@ -135,6 +140,8 @@ impl Editor {
         self.target=None;
         self.import=plain::Import::default();
         self.report=None;
+        self.blank=None;
+        self.find.stop();
         self.leaving=false;
         self.error.clear();
         self.status.clear();

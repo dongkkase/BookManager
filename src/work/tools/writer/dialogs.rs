@@ -73,6 +73,7 @@ impl Desk {
 
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
+            Dialog::Blank=>self.apply_blank(w,cx),
             Dialog::Plain=>self.apply_writer_text(w,cx),
             Dialog::Leave=>self.accept_writer_exit(w,cx),
             Dialog::Remove(i)=>{self.close_writer_prompt(w,cx);self.manage_writer(i,false,w,cx);}
@@ -91,6 +92,7 @@ impl Desk {
     pub(crate) fn writer_modal(&self)->(&'static str,f32,bool,f32) {
         match self.studio().dialog {
             Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
+            Dialog::Blank=>("빈 줄 삭제",502.,true,281.),
             Dialog::Plain=>("TXT 파일 불러오기",710.,true,600.),
             Dialog::Leave=>("프로젝트 닫기",465.,true,240.),
             Dialog::Remove(_)=>("최근 작업 정리",460.,true,210.),
@@ -147,6 +149,10 @@ impl Desk {
                     form=form.child(list);
                 }
             }
+            Dialog::Blank=>{
+                form=form.child(self.blank_dialog(cx));
+                if t.blank.as_ref().is_some_and(|p|p.removed>0) {confirm="삭제";} else {cancel=false;}
+            }
             Dialog::Plain=>{
                 form=form.child(self.writer_text_body(cx));
                 confirm="본문으로 가져오기";
@@ -190,7 +196,7 @@ impl Desk {
                 let cmd=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};
                 for (name,keys) in [("프로젝트 열기","Mod + O"),("TXT 불러오기","Mod + Alt + O"),("장 나누기 / 합치기","Mod + Enter / Mod + Alt + Shift + M"),("저장 / 다른 이름으로","Mod + S / Mod + Shift + S"),
                     ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
-                    ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),
+                    ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),("본문 찾기 / 바꾸기","Mod + F / Mod + H"),("이전 / 다음 결과","Shift + Enter / Enter"),
                     ("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
                     form=form.child(row().w_full().child(label(name,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",cmd),c)));
                 }

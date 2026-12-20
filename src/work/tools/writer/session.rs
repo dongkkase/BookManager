@@ -38,7 +38,7 @@ impl Session {
     }
 
     pub(super) fn history(&mut self,redo:bool,structure:bool)->Result<bool> {
-        let scope=if structure {Scope::Structure} else {self.history.selected(&self.current().id)};
+        let scope=if structure {Scope::Structure} else {self.history.selected(&self.current().id,redo)};
         let Some((i,selection))=self.history.step(&mut self.work.book.project,&scope,redo)? else {return Ok(false);};
         self.bump();
         self.choose(i,Some(selection));
@@ -142,7 +142,7 @@ impl Desk {
         if i>=s.project().chapters.len() || s.i==i {return;}
         s.selections.insert(s.current().id.clone(),t.body.read(cx).range());
         s.choose(i,None);
-        s.history.focus(Scope::Text(s.current().id.clone()));
+        s.history.chapter(&s.work.book.project.chapters[s.i].id);
         t.body.focus_handle(cx).focus(w,cx);
         self.writer_sync(w,cx);
         cx.notify();

@@ -1216,6 +1216,7 @@ fn file_url(value: &str) -> Option<PathBuf> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--content-worker"] { return find::serve(); }
+    if args == ["--writer-search-worker"] {return writer::search::serve();}
     if args == ["--text-search-worker"] {return cleaner::search::serve();}
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
