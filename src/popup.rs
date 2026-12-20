@@ -65,6 +65,7 @@ impl Desk {
             Menu::RemoveCollection(_) => ("컬렉션 변경 확인", 398., true, 254.),
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
+            Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::Context(_) => ("도서 작업", 260., false, 385.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::Section => ("모아보기", 244., false, 289.),
@@ -162,6 +163,14 @@ impl Desk {
                         .child(item(i, name, to.title(lib), to == b.route, c, cx, move |s, w, cx| s.go(to, w, cx)));
                 }
                 if menu == Menu::Commands {
+                    if lib.local && !lib.books.is_empty() {
+                        let all = self.browser.route == Route::Dashboard;
+                        if all || b.entries.iter().any(|e| e.book(lib).is_some()) {
+                            body = body.child(item(16, "FolderSearch",
+                                if all { "전체 도서 중복 검사" } else { "현재 목록 중복 검사" },
+                                false, c, cx, |s, w, cx| s.duplicate_dialog(None, w, cx)));
+                        }
+                    }
                     body = body
                         .child(sep())
                         .child(item(
@@ -740,6 +749,7 @@ impl Desk {
                     .child(item(1, "X", "취소", false, c, cx, |_, _, _| {}));
                 }
             }
+            Menu::Duplicates => return self.duplicate_options(cx),
             Menu::ImportNotes => {
                 let Some(batch) = &self.annotation_batch else {
                     return body.child(hint("현재 서재와 기존 주석을 대조하고 있습니다.", c));
@@ -838,6 +848,8 @@ impl Desk {
                         move |s, w, cx| s.edit_book(id, w, cx)))
                     .child(item(6, "Layers", "컬렉션에 추가·제외", false, c, cx,
                         move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
+                    .child(item(8, "FolderSearch", "선택 도서 중복 검사", false, c, cx,
+                        move |s, w, cx| s.duplicate_dialog(Some(id), w, cx)))
                     .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
                         cx.reveal_path(&file)
                     }));

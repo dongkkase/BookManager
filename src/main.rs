@@ -1,6 +1,7 @@
 mod art;
 mod audio;
 mod volumes;
+mod duplicates;
 mod metadata;
 mod import;
 mod profile;
@@ -66,6 +67,7 @@ enum Menu {
     Recommendations,
     Note(usize),
     ImportNotes,
+    Duplicates,
     Goal,
     About,
 }
@@ -97,6 +99,7 @@ struct Desk {
     opening_book: bool,
     annotation_batch: Option<reader::legacy::Batch>,
     importing_notes: bool,
+    duplicates: Option<duplicates::Dialog>,
     art: Art,
     browser: Browser,
     home_scroll: ScrollHandle,
@@ -185,6 +188,7 @@ impl Desk {
             opening_book: false,
             annotation_batch: None,
             importing_notes: false,
+            duplicates: None,
             art,
             browser,
             focus,
@@ -510,6 +514,7 @@ impl Desk {
     fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = false;
         self.generation += 1;
+        self.duplicates = None;
         self.annotation_batch = None;
         self.importing_notes = false;
         self.open_request += 1;
@@ -781,6 +786,7 @@ impl Render for Desk {
             self.picker = catalog::Picker::default();
         }
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
+        if self.menu != Menu::Duplicates { self.duplicates = None; }
         let c = self.c;
         self.painted = true;
         let size_before = (self.width, self.height);

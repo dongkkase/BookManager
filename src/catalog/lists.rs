@@ -11,7 +11,7 @@ pub struct Picker {
 }
 
 impl Picker {
-    fn selected(target: Entry, b: &Browser, lib: &Library) -> Vec<Entry> {
+    pub(crate) fn selected(target: Entry, b: &Browser, lib: &Library) -> Vec<Entry> {
         let mut entries = vec![];
         let mut selected = HashSet::new();
         let item = |e: Entry| e.book(lib).map(Entry::Book).unwrap_or(e);
