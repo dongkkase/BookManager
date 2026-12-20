@@ -9,6 +9,16 @@ impl Desk {
     }
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
+        if let Some(accept)=self.prefs.associations.confirm {
+            match k {
+                "escape"=>self.prefs.associations.confirm=None,
+                "left"|"right"|"tab"=>self.prefs.associations.confirm=Some(!accept),
+                "enter"|"space" if accept=>self.confirm_associations(w,cx),
+                "enter"|"space"=>self.prefs.associations.confirm=None,
+                _=>{}
+            }
+            return;
+        }
         let p=&mut self.prefs;
         if let Some(accept)=p.confirm_reset {
             match k {
@@ -48,7 +58,7 @@ impl Desk {
             let at=order.iter().position(|&v|v==p.focus).unwrap_or_default();
             let next=if shift {(at+order.len()-1)%order.len()}else{(at+1)%order.len()};
             p.focus=order[next];
-            if let Focus::Body(i)=p.focus {p.scroll.scroll_to_item(i);}
+            if let Focus::Body(i)=p.focus {self.scroll_preference(i);}
             return;
         }
         if let Focus::Body(i)=p.focus {

@@ -1043,3 +1043,35 @@ Finder에서 보기	Show in Finder	Finder に表示
 외부 뷰어가 책을 열지 못했습니다.	The external viewer could not open this book.	外部ビューアでこの本を開けませんでした。
 외부 뷰어에서 열었습니다.	Opened in the external viewer.	外部ビューアで開きました。
 외부 뷰어로 열었지만 읽기 기록은 저장하지 못했습니다.	Opened in the external viewer. Reading history could not be saved.	外部ビューアで開きましたが、読書履歴を保存できませんでした。
+만화	Comics	コミック
+기본 앱 후보를 등록했습니다. Windows 설정에서 기본 앱을 선택하세요.	Registered as an option. Choose your default app in Windows Settings.	候補に登録しました。Windows の設定で既定のアプリを選択してください。
+파일 연결을 적용했습니다.	File associations updated.	ファイルの関連付けを適用しました。
+연결하지 못한 형식 {}개 · {}	Could not associate {} formats · {}	関連付けできなかった形式 {} 件 · {}
+기본 앱으로 사용 중인 형식은 유지했습니다. {}	Kept current defaults for {}.	既定のアプリとして使用中の形式は保持しました。{}
+이 환경에서는 파일 연결을 지원하지 않습니다.	File associations are unavailable in this environment.	この環境ではファイルの関連付けを利用できません。
+뷰어 경로를 저장했습니다. 파일 연결 결과는 위에서 확인하세요.	Viewer paths saved. See the association results above.	ビューアーのパスを保存しました。上の関連付け結果をご確認ください。
+설정에서 돌아올 때 다시 확인합니다.	Status will refresh when you return from Settings.	設定から戻ったときに状態を再確認します。
+Windows 기본 앱 설정을 열 수 없습니다.	Could not open Windows Default Apps.	Windows の既定のアプリ設定を開けません。
+연결할 확장자를 하나 이상 선택하세요.	Select at least one file extension.	関連付ける拡張子を 1 つ以上選択してください。
+다른 앱	Other app	他のアプリ
+연결 없음	None	未設定
+지원 불가	Unavailable	非対応
+등록됨	Registered	登録済み
+상태 새로고침	Refresh status	状態を更新
+BookManager로 연결	Associate with BookManager	BookManager に関連付け
+Windows 기본 앱 설정 열기	Open Windows Default Apps	Windows の既定のアプリ設定を開く
+파일 연결	File associations	ファイルの関連付け
+체크는 연결할 대상이고 배지는 현재 기본 앱입니다. 연결을 실행하면 위 뷰어 경로도 저장됩니다.	Check the formats to associate. Badges show current defaults. Applying associations also saves the viewer paths above.	チェックは関連付けの対象、バッジは現在の既定アプリです。適用時に上のビューアーのパスも保存します。
+Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Select BookManager Rust as your default app in Windows Settings.	Windows の設定で BookManager Rust を既定のアプリに選択してください。
+파일 연결을 확인하고 있습니다.	Checking file associations…	ファイルの関連付けを確認しています。
+파일 연결을 적용할까요?	Apply file associations?	ファイルの関連付けを適用しますか？
+선택한 형식을 기본 앱 후보로 등록합니다. 해제한 후보 중 현재 기본 앱은 유지됩니다.	Register as an option for the selected formats. Current defaults will be kept, even for unchecked formats.	選択した形式を既定アプリの候補に登録します。選択を外しても現在の既定アプリは維持されます。
+선택한 형식의 기본 앱을 BookManager로 바꿉니다. 같은 파일 유형으로 분류되는 확장자도 함께 바뀔 수 있습니다.	Make BookManager the default for the selected formats. Other extensions that share a file type may change too.	選択した形式の既定アプリを BookManager に変更します。同じファイルタイプの拡張子も変更される場合があります。
+현재 기본 앱 유지 · {}	Keep current defaults · {}	現在の既定アプリを維持 · {}
+뷰어 경로를 먼저 저장합니다. 이후 환경 설정을 취소해도 저장한 경로와 파일 연결은 유지됩니다.	Viewer paths will be saved first. Canceling preferences later will keep the saved paths and associations.	先にビューアーのパスを保存します。後で環境設定をキャンセルしても、保存したパスと関連付けは維持されます。
+연결 적용	Apply associations	関連付けを適用
+파일 연결은 macOS 12 이상에서 사용할 수 있습니다.	File associations require macOS 12 or later.	ファイルの関連付けは macOS 12 以降で利用できます。
+기본 앱으로 연결하려면 빌드한 BookManager.app을 실행하세요.	Launch the built BookManager.app to set it as your default.	既定のアプリに設定するにはビルドした BookManager.app を起動してください。
+다른 등록 정보가 있습니다.	A different registration already exists.	別の登録情報があります。
+잘못된 등록 값입니다.	Invalid registration value.	登録値が無効です。
+프로그램 경로를 확인하세요.	Check the application path.	アプリのパスを確認してください。

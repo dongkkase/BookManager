@@ -1834,6 +1834,11 @@ async function verify() {
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkViewers({run,source,folder,config,db,library});
         }
+        {
+            const { checkAssociations } = await import('../scripts/check-associations.mjs');
+            const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
+            await checkAssociations({run,source,config});
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

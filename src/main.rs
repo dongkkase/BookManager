@@ -469,6 +469,7 @@ impl Desk {
             }).unwrap_or(true));
             cx.observe_window_activation(window,|s,w,cx|{
                 if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
+                else {s.association_return(cx);}
             }).detach();
             Self::watch_settings(cx);
             Self::watch_library(window,cx);

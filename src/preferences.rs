@@ -9,6 +9,7 @@ mod view;
 mod keys;
 mod language;
 mod viewers;
+mod associations;
 mod notices;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -42,7 +43,7 @@ enum List {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Viewer(usize),Reader,Api,Voice,
+    Show(List),Play,Listen,Data,Native,Screen,Library,Viewer(usize),Association(associations::Action),Reader,Api,Voice,
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -57,6 +58,7 @@ pub(crate) struct Panel {
     ready:bool,
     confirm_reset:Option<bool>,
     choosing_viewer:bool,
+    associations:associations::State,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -77,7 +79,8 @@ pub(crate) struct Panel {
 
 impl Panel {
     fn dirty(&self)->bool {self.draft!=self.saved}
-    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading}
+    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading
+        && !self.associations.busy && self.associations.confirm.is_none()}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
         self.focus=Focus::Pages;
@@ -102,7 +105,8 @@ impl Panel {
                 all
             }
             2=>vec![Library],
-            3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader]).collect(),
+            3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader])
+                .chain(self.associations.actions().map(Association)).collect(),
             4=>vec![Api],
             5=>vec![Voice],
             6=>vec![Errors,Usage],
@@ -164,7 +168,7 @@ impl Desk {
     pub(crate) fn pass_skipped(&self)->bool {self.prefs.saved.pass_skip_meta}
 
     pub(crate) fn preference_waiting(&self)->bool {
-        (self.prefs.opened && self.prefs.loading) || self.prefs.saving
+        (self.prefs.opened && (self.prefs.loading || self.prefs.associations.busy)) || self.prefs.saving
     }
 
     pub(crate) fn restore_preferences(&mut self){
@@ -184,15 +188,22 @@ impl Desk {
     pub(crate) fn begin_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if self.prefs.saving {return;}
         let revision=self.prefs.revision.wrapping_add(1);
-        self.prefs=Panel{opened:true,revision,saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
+        let next=Panel{opened:true,revision,saved:self.prefs.saved.clone(),draft:self.prefs.saved.clone(),
             data:profile::root(),..Default::default()};
+        #[cfg(feature="visual-checks")]
+        let next={
+            let mut panel=next;
+            if self.automated {panel.associations.previous(&mut self.prefs.associations);}
+            panel
+        };
+        self.prefs=next;
         self.menu=Menu::Preferences;
         self.focus.focus(w,cx);
         self.read_preferences(cx);
     }
 
     fn read_preferences(&mut self,cx:&mut Context<Self>){
-        if self.prefs.saving {return;}
+        if self.prefs.saving || self.prefs.associations.busy {return;}
         let waiting=self.archive_preferences_pending();
         let p=&mut self.prefs;
         p.waiting_archive=waiting;
@@ -242,6 +253,7 @@ impl Desk {
         let lang=if p.opened && p.preview_language {&p.draft.language}else{&p.saved.language};
         interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
         if !self.prefs.opened {return;}
+        self.ensure_associations(cx);
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
             self.read_preferences(cx);
         }
@@ -260,7 +272,7 @@ impl Desk {
 
     fn close_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if p.saving{return;}
+        if p.saving || p.associations.busy{return;}
         p.selected=None;
         p.opened=false;
         p.preview=None;
@@ -289,13 +301,16 @@ impl Desk {
             cx.notify();
             return;
         }
+        self.submit_preferences(self.prefs.draft.clone(),w,cx);
+    }
+
+    fn submit_preferences(&mut self,submitted:Values,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         p.saving=true;
         p.error=None;
         p.status=None;
         p.selected=None;
         let old=p.saved.clone();
-        let submitted=p.draft.clone();
         if let Some(link)=self.lib.shared.clone(){
             let task=cx.background_spawn(async move{
                 let output=link.apply_preferences(&old,&submitted);
@@ -316,6 +331,7 @@ impl Desk {
         let p=&mut self.prefs;
         p.saving=false;
         let p_was_open=p.opened;
+        let associate=std::mem::take(&mut p.associations.saving) && result.is_ok();
         match result {
             Ok(saved)=>{
                 let restart=submitted.hardware_acceleration!=p.saved.hardware_acceleration;
@@ -341,6 +357,7 @@ impl Desk {
                 p.error=Some(format!("{} {}",interface::tr("설정을 저장하지 못했습니다."),interface::tr(&e.to_string())));
             }
         }
+        if associate {self.apply_associations(cx);}
         if !p_was_open {
             if let Some(e)=self.prefs.error.take(){self.message(e,cx);}
             self.prefs.draft=self.prefs.saved.clone();
@@ -364,7 +381,7 @@ impl Desk {
 
     fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if !p.ready || p.loading || p.confirm_reset.is_some(){return;}
+        if !p.ready || p.loading || p.confirm_reset.is_some() || p.associations.confirm.is_some(){return;}
         if let Some(i)=p.actions().iter().position(|v|*v==action){p.focus=Focus::Body(i);}
         let v=&mut p.draft;
         use PrefAction::*;
@@ -378,6 +395,7 @@ impl Desk {
             }
             Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
+            Association(command)=>{self.association_action(command,cx);return;}
             Viewer(index)=>{
                 if delta<0 {self.clear_viewer(index);}
                 else {self.pick_viewer(index,w,cx);}

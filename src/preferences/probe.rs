@@ -12,6 +12,8 @@ impl Desk {
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
             "viewerDraft":launch::viewer::TYPES.map(|t|p.draft.viewer_paths.contains_key(t)),
             "viewerSaved":launch::viewer::TYPES.map(|t|p.saved.viewer_paths.contains_key(t)),
+            "associations":p.associations.report(),"scrollY":f32::from(p.scroll.offset().y),
+            "scrollMax":f32::from(p.scroll.max_offset().y),"paneHeight":f32::from(p.scroll.bounds().size.height),
             "reset":p.confirm_reset,"counts":self.task_counts(),"pass":p.draft.pass_skip_meta,
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
@@ -49,7 +51,8 @@ impl Desk {
             }
             "data"=>self.preference_action(PrefAction::Data,1,w,cx),
             "platform"=>self.preference_action(PrefAction::Native,1,w,cx),
-            "reader"=>self.prefs.set_page(3),
+            "reader"=>{self.prefs.set_page(3);self.ensure_associations(cx);}
+            op if op.starts_with("assoc-")=>self.exercise_association(&op[6..],w,cx),
             "viewer-comic"|"viewer-epub"|"viewer-pdf"|"viewer-text"=>{
                 let index=launch::viewer::TYPES.iter().position(|&t|t==&op[7..]).unwrap();
                 let path=profile::root().parent().unwrap().join(format!("{} Reader.app",launch::viewer::TYPES[index]));

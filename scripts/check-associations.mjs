@@ -1,0 +1,120 @@
+// Only the linked visual-checks binary implements the simulated OS operations.
+import assert from 'node:assert/strict';
+import { basename, dirname, join } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+
+export async function checkAssociations({run,source,config}) {
+    const dir=dirname(source);
+    assert.ok(basename(dir).startsWith('bm-interop-') && basename(source)==='catalog');
+    const old=config();
+    const write=value=>writeFileSync(join(source,'config.json'),JSON.stringify(value));
+    const app=join(dir,'pdf Reader.app');
+    if (!existsSync(app)) {
+        mkdirSync(join(app,'Contents/MacOS'),{recursive:true});
+        writeFileSync(join(app,'Contents/Info.plist'),'mock');
+    }
+    const open=async()=>{
+        await run('open');
+        return (await run('reader')).associations;
+    };
+    const exec=async command=>(await run('assoc-'+command)).associations;
+    const confirm=async()=>{
+        assert.equal((await exec('apply')).confirm,false);
+        assert.equal((await run('right')).associations.confirm,true);
+        return run('enter');
+    };
+    write({...old,viewer_paths:{custom:'untouched'},pass_skip_meta:false});
+    try {
+        const initial=await open();
+        assert.equal(initial.ready,true);
+        assert.equal(initial.available,27);
+        assert.deepEqual(initial.selected,['pdf']);
+        assert.deepEqual(initial.defaults,['pdf']);
+        const top=await run('assoc-top');
+        assert.ok(top.scrollMax>100 && top.paneHeight>100 && top.paneHeight<=700,JSON.stringify(top));
+        assert.ok(top.scrollY<-100,JSON.stringify(top));
+        assert.equal((await exec('all')).selected.length,27);
+        assert.equal((await exec('none')).selected.length,0);
+        assert.equal((await exec('cb7')).selected.length,0);
+        const empty=await exec('apply');
+        assert.equal(empty.applies,0);
+        assert.equal(empty.error,true);
+        assert.equal(empty.confirm,null);
+        assert.deepEqual((await exec('refresh')).selected,['pdf']);
+        await exec('zip');
+        assert.equal((await exec('apply')).confirm,false);
+        await exec('review');
+        await run('escape');
+        const bottom=await run('assoc-bottom');
+        assert.equal(bottom.associations.applies,0);
+        assert.ok(Math.abs(bottom.scrollY+bottom.scrollMax)<2,JSON.stringify(bottom));
+        await run('cancel');
+        assert.deepEqual(config().viewer_paths,{custom:'untouched'});
+        await open();
+        await run('processing');
+        await run('pass');
+        await run('reader');
+        await run('viewer-pdf');
+        await exec('zip');
+        write({...config(),viewer_paths:{pdf:'concurrent',custom:'untouched'}});
+        const conflict=await confirm();
+        assert.equal(conflict.error,true);
+        assert.equal(conflict.associations.applies,0);
+        assert.equal(config().viewer_paths.pdf,'concurrent');
+        await run('cancel');
+        await open();
+        await run('processing');
+        await run('pass');
+        await run('reader');
+        await run('viewer-pdf');
+        await exec('zip');
+        await exec('rar');
+        await exec('failure');
+        await exec('bottom');
+        const partial=await confirm();
+        assert.equal(partial.error,false);
+        assert.equal(partial.associations.error,true);
+        assert.equal(partial.associations.applies,1);
+        assert.deepEqual(partial.associations.defaults,['pdf','zip']);
+        assert.equal(partial.pass,true);
+        assert.equal(partial.dirty,true);
+        assert.equal(config().pass_skip_meta,false);
+        assert.equal(config().viewer_paths.pdf,app);
+        assert.equal(config().viewer_paths.custom,'untouched');
+        await exec('result');
+        await run('cancel');
+        assert.deepEqual((await open()).selected,['pdf','zip']);
+        assert.equal(config().viewer_paths.pdf,app);
+        assert.equal(config().pass_skip_meta,false);
+        const win=await exec('windows');
+        assert.equal(win.windows,true);
+        assert.deepEqual(win.defaults,['pdf']);
+        assert.deepEqual(win.selected,['epub']);
+        await exec('none');
+        await exec('zip');
+        await exec('bottom');
+        const applied=(await confirm()).associations;
+        assert.equal(applied.error,false);
+        assert.deepEqual(applied.registered,['pdf','zip']);
+        assert.deepEqual(applied.defaults,['pdf']);
+        const settings=await exec('system');
+        assert.equal(settings.settings,1);
+        assert.equal(settings.returning,true);
+        assert.deepEqual(settings.defaults,['pdf']);
+        const back=await exec('return');
+        assert.equal(back.queries,settings.queries+1);
+        assert.deepEqual(back.defaults,['pdf','zip']);
+        await exec('none');
+        const again=await exec('return');
+        assert.deepEqual(again.selected,[]);
+        assert.equal(again.queries,back.queries);
+        const unsupported=await exec('disabled');
+        assert.equal(unsupported.disabled,true);
+        assert.equal((await exec('apply')).applies,1);
+        await exec('mac');
+        await run('cancel');
+        console.log('파일 연결 · 선택, 저장 충돌, 부분 실패, 기본 앱 유지, 시스템 복귀 및 재조회 확인');
+    } finally {
+        write(old);
+    }
+}

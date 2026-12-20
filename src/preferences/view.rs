@@ -41,6 +41,7 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
+        Association(_)=>("파일 연결",""),
         Viewer(i)=>(launch::viewer::TITLES[i],""),
         Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
         Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
@@ -200,7 +201,7 @@ impl Desk {
         let p=&self.prefs;
         let c=self.c;
         let compact=self.width<820.;
-        let mut pane=col().flex_1().gap(px(12.)).p(px(if compact {14.}else{23.}));
+        let mut pane=col().flex_1().when(!compact,|n|n.h_full()).gap(px(12.)).p(px(if compact {14.}else{23.}));
         let (symbol,title)=PAGES[p.page];
         pane=pane.child(row().flex_none().gap(px(9.)).child(icon(symbol,18.,c.accent)).child(label(title,18.,690.,c.ink)));
         if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
@@ -216,8 +217,10 @@ impl Desk {
         let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
             .track_scroll(&p.scroll).overflow_y_scroll();
         for (i,action) in p.actions().into_iter().enumerate(){
+            if matches!(action,PrefAction::Association(_)){break;}
             content=content.child(self.preference_row(i,action,cx));
         }
+        if p.page==3 {content=content.children(self.association_rows(cx));}
         pane.child(content)
     }
 
@@ -271,6 +274,7 @@ impl Desk {
         let dialog=card(c).overflow_hidden().w(px((self.width-40.).clamp(300.,990.))).h(px((self.height-40.).clamp(325.,735.)))
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
         let mut mask=center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(dialog);
+        if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}
         mask
