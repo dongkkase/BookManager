@@ -118,7 +118,7 @@ pub(super) fn list_href(id:&str,collection:&str)->String {
     href
 }
 
-fn dates(db:&Connection,scope:&Scope)->Result<std::collections::HashMap<PathBuf,String>> {
+pub(super) fn dates(db:&Connection,scope:&Scope)->Result<std::collections::HashMap<PathBuf,String>> {
     let mut result=std::collections::HashMap::new();
     let mut query=db.prepare("SELECT file_path,last_read_at FROM reading_states
         WHERE coalesce(deleted_at,'')='' AND last_read_at!='' ORDER BY last_read_at DESC")?;

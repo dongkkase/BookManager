@@ -26,6 +26,7 @@ impl Device {
         Self{id:string(raw,"id").into(),name:string(raw,"name").into(),last_seen:string(raw,"lastSeenAt").into(),
             grant:string(raw,"tokenHash").into()}
     }
+    pub(super) fn same(&self,other:&Self)->bool {self.id==other.id && equal(&self.grant,&other.grant)}
     pub(super) fn index(&self,state:&Value)->Result<usize> {
         Ok(array(&state["devices"]).iter().position(|d|d["id"]==self.id &&
             equal(string(d,"tokenHash"),&self.grant)).ok_or(Fault(401,"unauthorized"))?)
@@ -84,6 +85,7 @@ impl Server {
         let mut pair=self.inner.pair()?;
         remove(&self.inner.db,device)?;
         pair.forget(&device.id);
+        self.inner.catalog.readers.close_device(&device.id);
         Ok(())
     }
 }
@@ -112,6 +114,7 @@ impl Session {
             Ok(())
         })?;
         pair.forget(id);
+        self.catalog.readers.close_device(id);
         let _=self.events.try_send("Readive 기기를 등록했습니다.");
         Ok(json!({"serverId":self.db.server_id,"serverName":self.name,"deviceId":id,"token":bearer}))
     }

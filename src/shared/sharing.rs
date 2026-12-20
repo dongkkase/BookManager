@@ -11,6 +11,22 @@ impl Shared {
         Ok(root.join("readive-link"))
     }
 
+    pub(crate) fn readive_folders(&self)->Result<(Scope,Vec<PathBuf>)> {
+        let configured={
+            let settings=self.settings()?;
+            let v=&settings.value;
+            if v["library_entries"].is_array(){v["library_entries"].clone()}else{v["libraries"].clone()}
+        };
+        let entries=configured.as_array().map_or(&[][..],Vec::as_slice);
+        ensure!(entries.len()<=500,"라이브러리 폴더가 너무 많습니다.");
+        let paths=entries.iter().filter_map(|v|v.as_str().or_else(||v["path"].as_str()))
+            .map(PathBuf::from).filter(|p|p.is_absolute()).collect();
+        let mut private=vec![self.0.source.clone(),profile::root()];
+        private.extend(profile::legacy_user_data());
+        private.extend(profile::previous());
+        Ok((Scope::new(&serde_json::json!({"libraries":configured}),&private),paths))
+    }
+
     pub(crate) fn readive_options(&self)->Result<OverviewSettings> {
         Ok(OverviewSettings::read(&self.settings()?.value))
     }
@@ -61,6 +77,16 @@ impl Shared {
 }
 
 impl Shared {
+    pub(crate) fn readive_thumbnail(&self,requested:&Path)->Result<(PathBuf,fs::File)> {
+        self.verify_paths()?;
+        let name=requested.parent().and_then(Path::file_name).and_then(|s|s.to_str());
+        ensure!(matches!(name,Some("thumbnails"|"text-thumbnails")));
+        let folder=self.0.source.join(name.unwrap_or_default());
+        let path=folder.join(requested.file_name().context("표지를 확인하세요.")?);
+        let images=Scope::new(&serde_json::json!({"libraries":[folder]}),&[]);
+        images.open(&path)
+    }
+
     pub(crate) fn shared_cover(&self,requested:&Path)->Result<fs::File> {
         self.verify_paths()?;
         let folder=self.0.source.join("thumbnails");

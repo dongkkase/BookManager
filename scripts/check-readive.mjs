@@ -13,7 +13,7 @@ import { createSelfSignedCertificate } from '../backup/legacy2/electron/servers/
 const hash = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
 
-export async function checkReadive({source,port,config,run}) {
+export async function checkReadive({source,port,config,run,folder,library,root}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source) === 'catalog');
     const home = join(source,'readive-link');
     assert.ok(!existsSync(home));
@@ -123,6 +123,8 @@ export async function checkReadive({source,port,config,run}) {
     const { token } = await txn(200,'pair',pair);
     await txn(401,'pair',pair);
     await check(d=>d.devices===2);
+    const { checkRemoteCatalog } = await import('./check-remote-catalog.mjs');
+    await checkRemoteCatalog({source,folder,root,library,original,home,txn,config,token});
     assert.ok((await control('revoke')).confirm);
     assert.ok(!(await control('cancel')).confirm);
     assert.deepEqual((await txn(200,'jobs',undefined,token)).jobs.map(j=>j.id),[state.jobs[1].id]);

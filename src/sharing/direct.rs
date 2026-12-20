@@ -25,6 +25,11 @@ mod identity;
 mod pair;
 mod store;
 mod devices;
+mod files;
+mod browse;
+mod preview;
+mod readers;
+mod stream;
 
 use pair::Pairing;
 use store::Store;
@@ -62,6 +67,8 @@ fn only(v:&Value,allowed:&[&str])->bool {
 
 struct Session {
     db:Store,
+    link:Shared,
+    catalog:browse::Catalog,
     name:String,
     net:Network,
     port:u16,
@@ -93,6 +100,7 @@ impl Server {
         let (qr,logo)=identity::qr(&context,&secret)?;
         let (tx,events)=crossbeam_channel::bounded(128);
         let inner=Arc::new(Session{active:AtomicBool::new(false),db,name,net:network,port,
+            link:link.clone(),catalog:browse::Catalog::new()?,
             pairing:Mutex::new(Pairing::new(context,&secret)),events:tx});
         let service=inner.clone();
         let listener=net::Listener::start(inner.net.ip,port,Some(tls),Arc::new(move|req,addr|service.serve(req,addr)))?;
@@ -130,7 +138,7 @@ impl Session {
         Ok(())
     }
 
-    fn serve(&self,req:Query,addr:SocketAddr)->Reply {
+    fn serve(self:&Arc<Self>,req:Query,addr:SocketAddr)->Reply {
         let mut response=self.dispatch(&req,addr).unwrap_or_else(|error|{
             let &Fault(status,code)=error.downcast_ref::<Fault>().unwrap_or(&Fault(500,"internal_error"));
             if status>=500 {let _=self.events.try_send("Readive 요청을 처리하지 못했습니다.");}
@@ -141,7 +149,7 @@ impl Session {
         response
     }
 
-    fn dispatch(&self,req:&Query,addr:SocketAddr)->Result<Reply> {
+    fn dispatch(self:&Arc<Self>,req:&Query,addr:SocketAddr)->Result<Reply> {
         let SocketAddr::V4(source)=addr else{return Err(Fault(403,"lan_only").into());};
         guard!(self.net.permits(*source.ip()),403,"lan_only");
         self.live()?;
@@ -170,6 +178,8 @@ impl Session {
         let device=self.authenticate(req)?;
         match (method,path) {
             ("GET","jobs")=>respond(self.jobs(&device)?),
+            (_,p) if p=="libraries" || p.starts_with("libraries/") || p.starts_with("readers/")=>
+                self.browse(req,&device,path,&body),
             _=>Err(Fault(404,"not_found").into()),
         }
     }
