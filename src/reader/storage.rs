@@ -38,7 +38,8 @@ pub(super) fn connect() -> Result<Connection> {
     Ok(db)
 }
 
-pub fn restore(session:&mut Session)->Result<()> {
+pub fn restore(session:&mut Session)->Result<Value> {
+    let mut archived=Value::Null;
     let db=connect()?;
     let mut q=db.prepare("SELECT field,json FROM storage WHERE book=?1 OR (book='' AND field=?2)")?;
     let mut rows=q.query(params![session.key(),format!("prefs:{}",session.kind)])?;
@@ -48,10 +49,12 @@ pub fn restore(session:&mut Session)->Result<()> {
             "state"=>session.resume=serde_json::from_str(json)?,
             "bookmarks"=>session.marks=serde_json::from_str(json)?,
             "highlights"=>session.highlights=serde_json::from_str(json)?,
-            _=>session.prefs=serde_json::from_str(json).unwrap_or_default(),
+            "legacy-position"=>archived=serde_json::from_str(json).unwrap_or_default(),
+            key if key.starts_with("prefs:")=>session.prefs=serde_json::from_str(json).unwrap_or_default(),
+            _=>{}
         }
     }
-    Ok(())
+    Ok(archived)
 }
 
 #[derive(Clone)]

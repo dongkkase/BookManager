@@ -263,6 +263,19 @@ impl Source for Document {
         Ok(Arc::new(Text { value: page.value.clone(), ..Text::default() }))
     }
 
+    fn positions(&self)->crate::Positions {
+        let paths=self.package.spine.iter().map(|s|s.path.clone()).collect();
+        let mut section=None;
+        let mut units=0u32;
+        let utf16=self.pages.iter().map(|page|{
+            if section!=Some(page.loc.0) {section=Some(page.loc.0);units=0;}
+            let start=units;
+            units+=page.value.encode_utf16().count() as u32;
+            start
+        }).collect();
+        crate::Positions{paths,utf16}
+    }
+
     fn toggle(&mut self,page:usize,id:u64) {
         if self.pages.get(page).is_some_and(|p|p.toggles.iter().any(|(_,t)|t.id==id)) && !self.changed.insert(id) {
             self.changed.remove(&id);

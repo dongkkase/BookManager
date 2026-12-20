@@ -169,6 +169,16 @@ impl PlainText {
 }
 
 impl Source for PlainText {
+    fn positions(&self)->crate::Positions {
+        let (mut before,mut units)=(0,0);
+        let utf16=self.meta.locators.iter().map(|&(_,offset)|{
+            units+=self.text[before..offset].encode_utf16().count() as u32;
+            before=offset;
+            units
+        }).collect();
+        crate::Positions{utf16,paths:vec![]}
+    }
+
     fn meta(&self) -> Meta { self.meta.clone() }
 
     fn text(&mut self, index: usize) -> Result<Arc<Text>> {

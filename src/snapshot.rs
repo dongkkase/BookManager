@@ -532,10 +532,13 @@ impl Snapshot {
 
     pub(crate) fn state_from(db: &Connection, path: &Path) -> Result<Option<serde_json::Value>> {
         let path = path.to_string_lossy();
+        let stamp=if db.column_exists(None,"reading_states","updated_at")? {
+            "COALESCE(NULLIF(updated_at,''),last_read_at)"
+        } else {"last_read_at"};
         Ok(db.query_row(
-            "SELECT page_index,page_count,scroll_percent,locator_json,last_read_at,position_seconds,duration_seconds,status FROM reading_states
+            &format!("SELECT page_index,page_count,scroll_percent,locator_json,{stamp},position_seconds,duration_seconds,status FROM reading_states
              WHERE file_path IN (?1,?2,?3) AND deleted_at='' AND status!='unread'
-             ORDER BY (file_path=?1) DESC, last_read_at DESC LIMIT 1",
+             ORDER BY (file_path=?1) DESC, {stamp} DESC LIMIT 1"),
             rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>()],
             |r| {
                 let locator: serde_json::Value = serde_json::from_str(r.get_ref(3)?.as_str().unwrap_or("")).unwrap_or_default();

@@ -154,7 +154,14 @@ impl Raster {
     }
 }
 
+#[derive(Default)]
+pub struct Positions {
+    pub paths:Vec<String>,
+    pub utf16:Vec<u32>,
+}
+
 pub trait Source {
+    fn positions(&self)->Positions {Positions::default()}
     fn meta(&self) -> Meta;
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
     fn text(&mut self, index: usize) -> Result<Arc<Text>>;

@@ -128,7 +128,7 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 | `Scan.sqlite` | 전체 갱신에서 실제로 사라진 것을 확인한 도서의 이전 경로·크기·수정 시각. Rust 목록에서 숨기고 재갱신 시 복구합니다. |
 | `Changes.sqlite` | 파일·폴더의 최근 30회 이름 변경과 이동 이력, 실행 취소에 필요한 파일 정보 |
 | `Authors.sqlite` | 저자 소개와 직접 저장한 사진, 자동 정보와 수동 선택. 기존 앱의 프로필과 사진은 읽기만 합니다. |
-| `Reader.sqlite` | 책갈피, 강조, 뷰어 설정과 로컬 독서 기록. 공유 중에는 기존 DB의 읽기 위치를 우선합니다. 기존 Rust 비교판의 기록이 있고 새 기록이 없으면 최초 가져오기 때 복사합니다. |
+| `Reader.sqlite` | 책갈피, 강조, 뷰어 설정과 로컬 독서 기록. 공유 중에는 기존 DB와 책별 위치 중 최근 기록을 사용합니다. 기존 Rust 비교판의 기록이 있고 새 기록이 없으면 최초 가져오기 때 복사합니다. |
 | `Reader.pre-annotations.sqlite` | 기존 앱의 주석을 처음 가져오기 직전의 Rust 독서 기록 백업 |
 | `Catalog.sqlite` | 로컬 폴더와 별도 사본에서 편집한 도서 정보, 컬렉션과 읽고 싶은 책·폴더의 변경 사항. 현재 서재에 없는 경로도 보관하므로 다시 연결하면 복원됩니다. |
 | `workspace.json` | 화면 설정, 서재별 마지막 위치, 로컬 폴더 연결, 즐겨찾기, 검색어, 월간 목표 |
@@ -153,8 +153,9 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 
 서재 DB와 별도로 저장되는 기록입니다. 기본 실행과 F5에서 새 문서 주석을 확인합니다. 직접 가져오려면 뷰어 창을 닫고 **주석 → 가져오기**에서 도서와 기록 수를 확인한 뒤 ‘새 주석만 가져오기’를 누르세요. 화면에서는 현재 서재, 위의 npm 명령에서는 가져온 서재 사본을 대상으로 합니다.
 
-- [가져오기 코드](src/reader/legacy.rs)는 기존 앱의 Local Storage를 메모리에 복사하고 BookManager의 책갈피와 강조 키만 조회합니다. 등록된 PDF, EPUB, 텍스트와 만화의 기록만 처리합니다. 다른 프로필은 `BM_LEGACY_ANNOTATIONS`에 기존 BookManager의 `Local Storage/leveldb` 절대 경로를 지정해야 합니다.
+- [가져오기 코드](src/reader/legacy.rs)는 기존 앱의 Local Storage를 메모리에 복사하고 BookManager의 책갈피·강조·책별 위치를 조회합니다. 등록된 PDF, EPUB, 텍스트와 만화의 기록만 처리합니다. 다른 프로필은 `BM_LEGACY_ANNOTATIONS`에 기존 BookManager의 `Local Storage/leveldb` 절대 경로를 지정해야 합니다.
 - 새 항목은 전용 `Reader.sqlite`에 추가합니다. 원본 앱의 변경과 삭제는 자동 동기화하지 않습니다. 같은 항목을 다시 가져와도 중복되거나 Rust 앱에서 지운 기록이 되살아나지 않습니다.
+- 읽기 위치와 시간은 두 앱이 같은 서재 DB를 사용합니다. EPUB은 장 경로와 장 안의 글자 위치, TXT는 본문의 글자 위치, PDF와 만화는 쪽과 스크롤 위치를 기록합니다. 기존 앱이 별도로 저장한 문장과 진행률도 복원에 사용합니다. 두 뷰어에서 줄바꿈과 공백 처리가 다르면 가까운 쪽이 열릴 수 있습니다. 기존 앱의 Local Storage에는 쓰지 않습니다.
 - EPUB과 텍스트는 처음 열 때 [본문에서 저장 문장 찾기](src/reader/relocate.rs)를 수행합니다. 같은 문장이 반복되거나 본문이 바뀌면 정확도가 떨어질 수 있습니다. 문장을 찾지 못하면 저장된 쪽 번호를 기준으로 엽니다.
 
 ## 빌드와 검증

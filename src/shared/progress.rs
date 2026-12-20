@@ -109,6 +109,7 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
     let position = if action == Some(Update::Read) { duration }
         else { state["positionSeconds"].as_f64().unwrap_or(0.).max(0.) };
     let fraction = if complete { 1. } else if kind == "audio" && duration > 0. { (position / duration).min(1.) }
+        else if action.is_none() && let Some(percent)=state["scrollPercent"].as_f64() { (percent/100.).clamp(0.,1.) }
         else { page as f64 / (total - 1).max(1) as f64 };
     let mut locator = if kind == "audio" {
         json!({"kind":"audio-time","positionSeconds":position})
@@ -117,6 +118,18 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
     } else {
         json!({"kind":"page","pageIndex":page,"scrollPercent":fraction*100.})
     };
+    // Other BookManager and Readive clients can seek to the same UTF-16
+    // position, even when their page count differs from the native layout.
+    if action.is_none() && let Some(offset)=state["locator"]["sourceOffset"].as_u64().filter(|v|*v<=u32::MAX as u64) {
+        if kind=="text" && state["locator"]["kind"]=="text-offset" {
+            locator=json!({"kind":"text-offset","sourceOffset":offset,"normalizedPosition":fraction});
+        } else if kind=="epub" && state["locator"]["kind"]=="epub-text"
+            && let Some(path)=state["locator"]["sectionHref"].as_str()
+            && !path.is_empty() && !path.contains(['\0',':','\\']) && !path.starts_with('/')
+            && !path.split('/').any(|s|s=="..") && path.encode_utf16().count()<=2048 {
+            locator=json!({"kind":"epub-text","sourceOffset":offset,"sectionHref":path,"normalizedPosition":fraction});
+        }
+    }
     for attr in ["nativeAnchor", "nativeAddedCover", "nativeScrollFraction"] {
         if let Some(value) = state.get(attr) { locator[attr] = value.clone(); }
     }
@@ -155,6 +168,8 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
 }
 
 impl Progress {
+    pub fn no_record(&self)->bool {self.version.is_none()}
+
     pub fn begin(link: &Shared, path: &Path) -> Result<Option<(Self, Value)>> {
         let config = import::settings(&link.0.source.join("config.json"),&link.0.source)?;
         let normalized = snapshot::key(path);

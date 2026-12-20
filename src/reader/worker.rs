@@ -34,7 +34,7 @@ pub struct Hit {
 }
 
 pub enum Event {
-    Ready(u64,Meta),
+    Ready(u64,Meta,leaf::Positions),
     Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size),
     Painted(Key,Picture,Arc<Text>),
@@ -125,7 +125,7 @@ impl Search {
 
 fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Event>,
     reflow:impl Fn(&mut D,Layout)->Result<()>)->Result<()> {
-    if events.send_blocking(Event::Ready(0,doc.meta())).is_err(){return Ok(());}
+    if events.send_blocking(Event::Ready(0,doc.meta(),doc.positions())).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
     let mut search:Option<Search>=None;
@@ -175,7 +175,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         }
         if let Some(s)=layout {
             reflow(&mut doc,s)?;
-            if events.send_blocking(Event::Ready(generation,doc.meta())).is_err(){break;}
+            if events.send_blocking(Event::Ready(generation,doc.meta(),doc.positions())).is_err(){break;}
         } else if let Some(key)=queue.pop_front() {
             if key.generation!=generation {continue;}
             let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{

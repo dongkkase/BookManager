@@ -154,8 +154,20 @@ async function verify() {
         await step('close');
         const [location] = await library.listReadingStatesByPaths([epub]);
         assert.equal(location.format, 'epub');
-        assert.equal(location.locator.kind, 'normalized');
+        assert.equal(location.locator.kind, 'epub-text');
         assert.ok(location.locator.nativeAnchor);
+        assert.ok(Number.isFinite(location.locator.normalizedPosition));
+        const { sectionHref, sourceOffset } = location.locator;
+        assert.ok(sectionHref && !sectionHref.startsWith('/') && Number.isSafeInteger(sourceOffset));
+        const { resolveReadiveResumePage, mergeReadiveResumeState } =
+            await import('../backup/legacy2/src/readiveViewerResume.js');
+        const restored = mergeReadiveResumeState({ updatedAt: 1 }, location);
+        // A layout with another page count should follow the chapter and
+        // JavaScript string offset before falling back to a percentage.
+        const epubPages = [{ name: 'title.xhtml', text: '' },
+            { name: sectionHref, text: '가'.repeat(sourceOffset) },
+            { name: sectionHref, text: '이어 읽기' }, { name: 'end.xhtml', text: '' }];
+        assert.equal(resolveReadiveResumePage(restored, { type: 'epub', pageCount: 4, epubPages }), 2);
         await step('organize-finish');
         assert.equal((await library.listReadingStatesByPaths([epub]))[0].status, 'completed');
         assert.ok(db.prepare('SELECT COUNT(*) AS n FROM reading_completions WHERE path=?').get(epub).n === 1);

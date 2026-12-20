@@ -948,3 +948,31 @@ fn unrelated_test_libraries_do_not_hold_each_others_settings_lock()->Result<()> 
     assert!(second.link.settings()?.value["other"]==true);
     Ok(())
 }
+
+#[test]
+fn portable_epub_and_text_positions_survive_reopen_without_leaking_an_absolute_path() -> Result<()> {
+    let Fixture{link,book,_folder}=sandbox(None)?;
+    let mut progress=Progress::begin(&link,&book)?.unwrap().0;
+    let mut state=json!({"pageCount":12,"pageIndex":1,"scrollPercent":53.125,"nativeAnchor":[2,1234],
+        "locator":{"kind":"epub-text","sourceOffset":511,"sectionHref":"OPS/책.xhtml"}});
+    progress.save("epub",&state,0.)?;
+    let (_,opened)=Progress::begin(&link,&book)?.unwrap();
+    assert_eq!(opened["locator"]["sourceOffset"],511);
+    assert_eq!(opened["locator"]["sectionHref"],"OPS/책.xhtml");
+    assert_eq!(opened["locator"]["normalizedPosition"],0.53125);
+    assert_eq!(opened["scrollPercent"],53.125);
+    assert_eq!(opened["nativeAnchor"],json!([2,1234]));
+    for path in ["../user", "/book.epub", "file:///book.epub", "C:\\book"] {
+        state["locator"]["sectionHref"]=json!(path);
+        progress.save("epub",&state,0.)?;
+        let (_,opened)=Progress::begin(&link,&book)?.unwrap();
+        assert_eq!(opened["locator"]["kind"],"normalized");
+        assert!(opened["locator"].get("sectionHref").is_none());
+    }
+    state["locator"]=json!({"kind":"text-offset","sourceOffset":4922});
+    progress.save("text",&state,0.)?;
+    let (_,opened)=Progress::begin(&link,&book)?.unwrap();
+    assert_eq!(opened["locator"]["sourceOffset"],4922);
+    assert_eq!(opened["locator"]["kind"],"text-offset");
+    Ok(())
+}

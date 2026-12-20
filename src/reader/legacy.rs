@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, HashSet}, fs, io::{Read, Write}, path::{Path, 
 use unicode_normalization::UnicodeNormalization;
 
 const ORIGINS: [&str; 3] = ["file://", "http://127.0.0.1:5173", "http://localhost:5173"];
-const FIELDS: [&str; 2] = ["bookmarks", "highlights"];
+const FIELDS: [&str; 4] = ["bookmarks", "highlights", "state", "external-state"];
 const MEMORY_DB: &str = "bookmanager-reader-copy";
 const LIMIT: u64 = 128 * 1024 * 1024;
 
@@ -122,6 +122,7 @@ pub struct Counts {
 #[derive(Default)]
 pub struct Batch {
     pub counts: Counts,
+    positions:BTreeMap<String,Value>,
     items: BTreeMap<(String, &'static str), Vec<(String, Mark)>>,
 }
 
@@ -147,6 +148,7 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
 #[derive(Default)]
 pub struct Records {
     skipped: usize,
+    positions:Vec<(PathBuf,Value)>,
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
     links: crate::sidebar::Arrangement,
     daily: crate::daily::Saved,
@@ -171,11 +173,21 @@ fn collect(db: &mut DB) -> Result<Records> {
                 while let Some((key, value)) = iter.current() {
                     if !key.starts_with(&header) { break; }
                     iter.advance();
-                    size = size.saturating_add(value.len()).saturating_add(key.len());
-                    ensure!(size <= 32 * 1024 * 1024, "가져올 주석이 너무 많습니다.");
+                    let navigation=matches!(field,"state"|"external-state");
+                    if !navigation {
+                        size = size.saturating_add(value.len()).saturating_add(key.len());
+                        ensure!(size <= 32 * 1024 * 1024, "가져올 주석이 너무 많습니다.");
+                    } else if value.len()>128*1024 || data.positions.len()>=20_000 {continue;}
                     let parsed = string(&key[start..]).and_then(|s| s.split_once(':').map(|p| PathBuf::from(p.1)));
                     let Some(path) = parsed.filter(|p| p.is_absolute() && !p.components()
                         .any(|c| c == std::path::Component::ParentDir)) else { continue };
+                    if navigation {
+                        if let Some(state)=string(&value).and_then(|v|serde_json::from_str(&v).ok())
+                            .and_then(|v|super::positions::archive(&v)) {
+                            data.positions.push((path,state));
+                        }
+                        continue;
+                    }
                     let Some(items) = string(&value).and_then(|v| serde_json::from_str::<Vec<Value>>(&v).ok()) else {
                         data.skipped += 1;
                         continue;
@@ -192,6 +204,13 @@ impl Records {
     pub fn for_library(self, lib: &Library) -> Batch {
         let mut batch = Batch::default();
         batch.counts.skipped = self.skipped;
+        for (path,position) in self.positions {
+            let Some(id)=lib.lookup(&path) else {continue;};
+            let Some(file)=lib.path(id).filter(|p|super::kind(p).is_some()) else {continue;};
+            let book=file.to_string_lossy().nfd().collect();
+            let slot=batch.positions.entry(book).or_default();
+            if position["updatedAt"].as_i64()>slot["updatedAt"].as_i64() {*slot=position;}
+        }
         let mut books = HashSet::new();
         let mut seen = HashSet::new();
         for (path, field, items) in self.rows {
@@ -263,6 +282,12 @@ impl Batch {
             book TEXT NOT NULL, field TEXT NOT NULL, source_id TEXT NOT NULL,
             PRIMARY KEY(book,field,source_id))")?;
         let now = chrono::Local::now().timestamp_millis();
+        for (key,state) in self.positions {
+            tx.execute("INSERT INTO storage(book,field,json,updated) VALUES(?1,'legacy-position',?2,?3)
+                ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated
+                WHERE excluded.updated>storage.updated",
+                params![key,state.to_string(),state["updatedAt"].as_i64().unwrap_or_default()])?;
+        }
         for ((book, field), items) in self.items {
             let previous: Option<String> = tx.query_row("SELECT json FROM storage WHERE book=?1 AND field=?2",
                 params![book, field], |row| row.get(0)).optional()?;
@@ -305,7 +330,7 @@ impl Batch {
     }
 
     pub fn save(self) -> Result<Counts> {
-        if self.items.is_empty() { return Ok(self.counts); }
+        if self.items.is_empty() && self.positions.is_empty() { return Ok(self.counts); }
         let lock = storage::annotation_lock()?;
         lock.try_lock().context("뷰어를 닫은 뒤 주석을 가져오세요.")?;
         let mut db = storage::connect()?;
@@ -377,6 +402,8 @@ mod tests {
         put("https://example.org", "highlights", &path, json!([{"text":"제외"}]));
         put("file://", "highlights", &books.join("outside.epub"), quote.clone());
         put("file://", "other", &path, quote.clone());
+        put("file://","state",&path,json!({"pageIndex":1,"pageCount":4,"updatedAt":120,"extra":"omit"}));
+        put(ORIGINS[2],"state",&path,json!({"pageIndex":2,"pageCount":4,"updatedAt":320,"extra":"omit"}));
         source.put(&storage_key("file://",crate::sidebar::ORDER,true),&strings(r#"["authors","collections"]"#,true)).unwrap();
         source.put(&storage_key("file://",crate::sidebar::VISIBLE,false),&strings(r#"{"collections":false}"#,false)).unwrap();
         source.flush().unwrap();
@@ -402,6 +429,9 @@ mod tests {
         let native = json!([{"text":"보존","pageIndex":1,"color":2,"loc":null,"start":0,"end":6,"createdAt":"today"}]);
         db.execute("INSERT INTO storage VALUES(?1,'highlights',?2,0)", params![key, native.to_string()]).unwrap();
         assert_eq!(batch.merge(&mut db).unwrap().inserted, 2);
+        let position:String=db.query_row("SELECT json FROM storage WHERE field='legacy-position'",[],|r|r.get(0)).unwrap();
+        let state:Value=serde_json::from_str(&position).unwrap();
+        assert!(state.get("extra").is_none() && state["pageIndex"]==2 && state["updatedAt"]==320);
         let saved: String = db.query_row("SELECT json FROM storage WHERE field='highlights'", [], |r| r.get(0)).unwrap();
         let data: Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(data[0], native[0]);
@@ -425,6 +455,36 @@ mod tests {
         preserve_before_import(&db, &dir).unwrap();
         let backup = crate::snapshot::open_immutable(&dir.join("Reader.pre-annotations.sqlite")).unwrap();
         assert_eq!(backup.query_row("SELECT item FROM prior", [], |r| r.get::<_, usize>(0)).unwrap(), 10);
+    }
+
+    #[test]
+    #[ignore = "aggregate checks on a private catalog copy and a read-only settings snapshot"]
+    fn preview_imported_positions()->Result<()> {
+        let root=PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").context("BM_AUDIT_SNAPSHOT")?);
+        let dir=PathBuf::from(std::env::var_os("BM_LEGACY_ANNOTATIONS").context("BM_LEGACY_ANNOTATIONS")?);
+        let stamps=inventory(&dir)?;
+        let mut copy=copy_in_memory(&dir)?;
+        let records=collect(&mut copy)?;
+        for kind in ["epub","text","pdf","comic"] {
+            let item=preference(&mut copy,&format!("bookmanager-viewer-prefs:{kind}"));
+            let keys=|v:&Value|v.as_object().map_or(0,|o|o.len());
+            println!("{kind}: settings={}, text={}, scroll={}",keys(&item),keys(&item["readerSettings"]),keys(&item["scrollSettings"]));
+        }
+        let library=crate::snapshot::Snapshot::load(root.clone())?;
+        let db=crate::snapshot::open(&root)?;
+        let batch=records.for_library(&library);
+        let mut exact=0;
+        let mut newer=0;
+        let mut same=0;
+        for (name,state) in &batch.positions {
+            exact+=usize::from(state["epubPosition"]["textQuote"].is_string());
+            let Some(saved)=crate::snapshot::Snapshot::state_from(&db,Path::new(name))? else {continue;};
+            same+=usize::from(saved["pageIndex"]==state["pageIndex"]);
+            newer+=usize::from(state["updatedAt"].as_i64()>saved["updatedAt"].as_i64());
+        }
+        println!("file positions={} quote={} newer={} same page={}",batch.positions.len(),exact,newer,same);
+        ensure!(inventory(&dir)?==stamps,"원본이 변경되어 검사 중단");
+        Ok(())
     }
 
     #[test]

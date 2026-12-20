@@ -41,13 +41,22 @@ fn keep(c: char) -> bool {
 
 pub(super) fn queries(session: &Session) -> Vec<Query> {
     if !session.reflowable() { return vec![]; }
-    session.marks.iter().chain(&session.highlights).enumerate().filter_map(|(index, mark)| {
+    let mut queries:Vec<_>=session.marks.iter().chain(&session.highlights).enumerate().filter_map(|(index, mark)| {
         let hint = mark.imported.as_ref().filter(|_| mark.loc.is_none())?;
         let text = hint.quote.as_deref().unwrap_or(&mark.text);
         let needle: String = text.nfc().filter(|&ch| keep(ch)).collect();
         if needle.is_empty() || needle.len() > 128 * 1024 { return None; }
         Some(Query { index, page: mark.page_index, hint: hint.clone(), needle })
-    }).collect()
+    }).collect();
+    if session.kind=="epub" && session.resume["nativeAnchor"].is_null() {
+        let hint=Hint::new(&session.resume["epubPosition"],true);
+        let needle=hint.quote.as_deref().unwrap_or_default().nfc().filter(|&c|keep(c)).collect::<String>();
+        if !needle.is_empty() {
+            let page=session.resume["pageIndex"].as_u64().unwrap_or_default() as usize;
+            queries.push(Query{index:usize::MAX,page,hint,needle});
+        }
+    }
+    queries
 }
 
 pub(super) struct Located {
@@ -143,6 +152,10 @@ pub(super) fn find(doc: &mut impl Source, queries: Vec<Query>, closed: impl Fn()
 
 pub(super) fn install(session: &mut Session, found: Vec<Located>) {
     for hit in found {
+        if hit.index==usize::MAX {
+            if !hit.score.0 {session.resume["nativeAnchor"]=serde_json::json!(hit.loc);}
+            continue;
+        }
         let Some(mark) = session.marks.iter_mut().chain(&mut session.highlights).nth(hit.index) else { continue };
         mark.loc = Some(hit.loc);
         mark.start = hit.start;

@@ -28,6 +28,7 @@ pub(crate) mod legacy;
 mod relocate;
 mod input;
 mod interactions;
+mod positions;
 mod sound;
 mod lookup;
 use lookup::Lookup;
@@ -253,12 +254,14 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
         let config:Value=serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
         if let Some(mode)=config["motion_preference"].as_str(){session.motion=mode.to_owned();}
     }
-    storage::restore(&mut session)?;
+    let archived=storage::restore(&mut session)?;
     if let Some(link) = &session.shared
         && let Some((progress, state)) = crate::shared::Progress::begin(link, &path)? {
         session.resume = state;
         session.progress = Some(progress);
     }
+    let allow_missing=session.progress.as_ref().is_some_and(crate::shared::Progress::no_record);
+    positions::merge(&mut session.resume,archived,allow_missing);
     if kind == "text" { session.prefs.optimized = true; }
     Ok(Opened(session,bytes))
 }
@@ -383,6 +386,7 @@ struct Reader {
     scale:f32,
     page:usize,
     meta:Meta,
+    positions:leaf::Positions,
     sender:crossbeam_channel::Sender<Task>,
     layout:Layout,
     generation:u64,
@@ -468,7 +472,7 @@ impl Reader {
         Self{session,prefs,writer,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
-            page:0,meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
+            page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),tray_start:0,drag:None,animation:None,
@@ -486,16 +490,25 @@ impl Reader {
                 self.session.map_cover(cover);
                 relocate::install(&mut self.session, matches);
             }
-            Event::Ready(id,meta) if id==self.generation=>{
+            Event::Ready(id,meta,locations) if id==self.generation=>{
                 self.meta=meta;
+                self.positions=locations;
                 self.reflowing=false;
                 self.session.map_cover(self.meta.added_cover);
                 let resume=&self.session.resume;
                 let anchor=self.anchor.take().or_else(||serde_json::from_value(resume["nativeAnchor"].clone()).ok());
+                let global_scroll=(self.scrolling() && anchor.is_none() && self.restore_fraction.is_none()
+                    && resume["nativeScrollFraction"].is_null() && resume["locator"]["comicScrollPosition"].is_null())
+                    .then(||positions::scroll(resume,self.session.reflowable())).flatten();
                 let i=if let Some(loc)=anchor.filter(|_|self.session.reflowable()) {
                     self.meta.resolve(loc)
-                } else if let Some(f)=resume["locator"]["normalizedPosition"].as_f64().filter(|_|self.session.reflowable()) {
-                    (f.clamp(0.,1.)*self.count().saturating_sub(1) as f64) as usize
+                } else if let Some(page)=positions::resolve(&self.meta,&self.positions,&resume["locator"]) {
+                    page
+                } else if let Some(page)=positions::chapter(&self.meta,&self.positions,&resume["epubPosition"]) {
+                    page
+                } else if let Some(f)=positions::ratio(resume)
+                    && (self.session.reflowable() || !positions::has_page(resume)) {
+                    (f*self.count().saturating_sub(1) as f64) as usize
                 } else {resume["pageIndex"].as_u64().unwrap_or(0) as usize};
                 for m in self.session.marks.iter_mut().chain(&mut self.session.highlights) {
                     if let Some(loc)=m.loc {m.page_index=self.meta.resolve(loc);}
@@ -509,7 +522,10 @@ impl Reader {
                     self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(|mark| mark.page_index)
                 });
                 if let Some(page) = requested { self.jump(page, w, cx); }
-                else { self.jump_at(i,fraction,w,cx); }
+                else if let Some(percent)=global_scroll {
+                    let (page,local)=self.scroll_target(percent);
+                    self.jump_at(page,local,w,cx);
+                } else { self.jump_at(i,fraction,w,cx); }
             }
             Event::Measured(index, size) if index < self.count() => {
                 let fraction = self.scroll_fraction();
@@ -547,9 +563,11 @@ impl Reader {
         let page=self.page;
         let complete=if self.scrolling() {self.scroll_position()+1.>=self.scroll_limit()}
             else {self.end_of(page)+1==self.count()};
-        let state=json!({"pageIndex":page,"pageCount":self.count(),"completed":complete,
+        let mut state=json!({"pageIndex":page,"pageCount":self.count(),"completed":complete,
             "nativeAddedCover":self.meta.added_cover,"nativeAnchor":self.loc(page),"nativeScrollFraction":self.scroll_fraction(),
             "updatedAt":chrono::Local::now().timestamp_millis()});
+        if self.scrolling() {state["scrollPercent"]=json!(self.scroll_percent()*100.);}
+        if let Some(loc)=positions::portable(&self.meta,&self.positions,page) {state["locator"]=loc;}
         let elapsed=self.last_active.elapsed().as_secs_f64();
         self.last_active=Instant::now();
         self.writer.save(storage::Record{state,prefs:self.prefs.clone(),marks:self.session.marks.clone(),

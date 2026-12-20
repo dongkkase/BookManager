@@ -125,6 +125,12 @@ impl Reader {
         }
     }
 
+    pub(super) fn scroll_target(&self,ratio:f64)->(usize,f32) {
+        if self.count()==0 {return (0,0.);}
+        let (page,local)=self.scroller.locate(ratio.clamp(0.,1.)*self.scroll_limit());
+        (page,local/self.page_size(page).h.max(1.))
+    }
+
     pub(super) fn restore_scroll(&mut self, fraction: f32) {
         if !self.scrolling() || self.page >= self.count() || self.reflowing { return; }
         let local = fraction.clamp(0., 1.) * self.page_size(self.page).h;
