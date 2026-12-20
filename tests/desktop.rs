@@ -183,6 +183,59 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn daily_changes_are_staged_and_cancelable() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    fs::write(books.join("다음 이야기 02권.epub"),include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"organize":true}).to_string()).unwrap();
+    let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    assert_eq!(app.operation("")["daily"],json!([2,0,false,false]));
+    for (op,index) in [("",0),("-back",0),("-next",1),("-next",1),("-back",0)] {
+        let state=app.operation(&format!("organize-cover{op}"));
+        assert_eq!(state["poster"],json!([index,2,1]));
+        assert_eq!(state["daily"][1],index);
+    }
+    assert!(app.operation("organize-cover-close")["poster"].is_null());
+    app.operation("all");
+    assert_eq!(app.operation("organize-cover-shelf")["poster"],json!([0,3,1]));
+    let in_shelf=app.operation("organize-cover-next");
+    assert_eq!(in_shelf["daily"][1],0);
+    assert_eq!(in_shelf["poster"],json!([1,3,1]));
+    app.operation("organize-cover-close");
+    app.operation("organize-daily");
+    let mut run=|op:&str|app.operation(&format!("organize-daily-{op}"))["daily"].clone();
+    assert_eq!(run("next"),json!([2,1,false,false]));
+    assert_eq!(run("stop"),json!([2,1,false,false]));
+    assert_eq!(run("settings"),json!([2,1,false,true]));
+    run("filter");
+    assert_eq!(run("cancel"),json!([2,1,false,false]));
+    run("settings");
+    run("filter");
+    assert_eq!(run("apply"),json!([1,0,true,false]));
+    run("settings");
+    run("exclude");
+    assert_eq!(run("apply"),json!([0,0,true,false]));
+    run("settings");
+    run("restore");
+    assert_eq!(run("apply"),json!([1,0,true,false]));
+    run("settings");
+    run("reset");
+    assert_eq!(run("apply"),json!([2,0,false,false]));
+    assert_eq!(run("shuffle"),json!([2,0,false,false]));
+    run("reduced");
+    assert_eq!(run("shuffle"),json!([2,0,false,false]));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn annotations_filter_by_book_style_and_color_and_delete_only_on_confirmation() {
     let home = tempfile::tempdir().unwrap();
     let books = home.path().canonicalize().unwrap().join("books");

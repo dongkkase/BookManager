@@ -14,6 +14,12 @@ pub(crate) struct Identity {
     inode: (u64, u64, i64, i64),
 }
 
+impl Identity {
+    pub(crate) fn modified_seconds(&self) -> i64 {
+        self.time.duration_since(SystemTime::UNIX_EPOCH).map_or(0,|d|d.as_secs() as i64)
+    }
+}
+
 pub(crate) fn identity(file: &Path) -> Result<Option<Identity>> {
     let attr = match file.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),

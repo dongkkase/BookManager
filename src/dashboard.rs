@@ -234,6 +234,7 @@ impl Desk {
     }
 
     pub fn home(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.prepare_daily(w,cx);
         if self.lib.local && self.lib.roots.is_empty() {
             let c = self.c;
             if self.pending {
@@ -499,15 +500,18 @@ impl Desk {
         let c = self.c;
         let light = which == 0;
         let color = if light { 0xffffff } else { c.muted };
-        let change = move |s: &mut Desk, index: usize| match which {
+        let change = move |s: &mut Desk, index: usize, w:&mut Window, cx:&mut Context<Self>| match which {
             0 => s.hero = index,
-            _ => s.suggestion = index,
+            _ => {
+                s.change_daily(index,cx);
+                s.daily.focus.focus(w,cx);
+            }
         };
         let mut line = row().gap(px(if light { 4. } else { 6. })).h(px(26.)).child(click(
             center().size(px(24.)).child(icon("ChevronLeft", 14., color)),
             ("prev", which),
             cx,
-            move |s, _, _| change(s, (at + n - 1) % n),
+            move |s, w, cx| change(s, (at + n - 1) % n,w,cx),
         ));
         for i in 0..n {
             let node = center().h(px(20.)).px(px(1.)).child(
@@ -524,16 +528,16 @@ impl Desk {
                 .when(at == i, |d| d.w(px(17.)))
                 .when(light && i != at, |d| d.opacity(0.46)),
             );
-            line = line.child(click(node, ("page-dot", which * 100 + i), cx, move |s, _, _| change(s, i)));
+            line = line.child(click(node, ("page-dot", which * 100 + i), cx, move |s, w, cx| change(s, i,w,cx)));
         }
         line.child(click(
             center().size(px(24.)).child(icon("ChevronRight", 14., color)),
             ("next", which),
             cx,
-            move |s, _, _| change(s, (at + 1) % n),
+            move |s, w, cx| change(s, (at + 1) % n,w,cx),
         ))
     }
-    fn recommendations(&mut self, width: f32, height: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn recommendations(&mut self, width: f32, height: f32, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = self.lib.suggestions.len();
         let wide = width > 351.;
@@ -546,15 +550,14 @@ impl Desk {
             .child(icon("Sparkles", 16., c.accent))
             .child(label("오늘의 추천", 17., 720., c.ink))
             .child(grow())
-            .child(button(square("SlidersHorizontal", c).w(px(24.)), "rec-settings", c, cx, |s, w, cx| {
-                s.pop(Menu::Recommendations, w, cx)
+            .child(button(square("SlidersHorizontal", c).w(px(24.)).when(self.daily.filtered(),|n|n.bg(rgb(c.tint))), "rec-settings", c, cx, |s, w, cx| {
+                s.open_preferences(w,cx)
             }))
-            .child(button(chip("Shuffle", "새로운 추천", c), "shuffle", c, cx, move |s, _, _| {
-                if n > 0 {
-                    s.suggestion = (s.suggestion + 1) % n;
-                }
-            }));
-        let mut panel = card(c)
+            .child(button(chip("Shuffle", "새로운 추천", c).when(self.daily.loading(),|d|d.opacity(0.5)),
+                "shuffle", c, cx, Self::shuffle_daily));
+        let mut panel = card(c).id("today-recommendation").track_focus(&self.daily.focus)
+            .on_hover(cx.listener(|s,hover:&bool,_,_|s.daily.hover(*hover)))
+            .when(self.daily.focus.is_focused(w),|d|d.border_color(rgb(c.accent)))
             .w(px(width))
             .h(px(height))
             .px(px(pad))
@@ -563,17 +566,22 @@ impl Desk {
             .bg(linear_gradient(135., linear_color_stop(rgb(c.card), 0.), linear_color_stop(rgb(c.panel), 1.)))
             .child(title);
         let Some(&id) = self.lib.suggestions.get(self.suggestion) else {
-            return panel.child(center().flex_1().child(label("표시할 도서가 없습니다.", 13., 550., c.muted)));
+            let text=if self.daily.loading() {"미독 도서를 찾고 있습니다…"} else {"추천할 미독 첫 권이나 단독권이 없습니다."};
+            return panel.child(center().flex_1().child(col().items_center().gap(px(12.)).child(label(text,13.,550.,c.muted))
+                .when(!self.daily.loading(),|node|node.child(button(chip("SlidersHorizontal","추천 취향 조절",c),
+                    "edit-empty-recommendations",c,cx,Self::open_preferences)))));
         };
         self.request_cover(id, w, cx);
+        for index in 0..n {
+            self.request_cover(self.lib.suggestions[index],w,cx);
+        }
         let b = &self.lib.books[id];
         let h = (height - 114.).min(200.);
-        let pic = click(
-            self.book_cover(id, h / 1.5, h, 7.).shadow(shadow(0x061d3d24, 4., 12.)),
-            "rec-book",
-            cx,
-            move |s, w, cx| s.read(id, w, cx),
-        );
+        let poster=self.book_cover(id,h/1.5,h,7.).relative().shadow(shadow(0x061d3d24,4.,12.))
+            .child(self.daily.anchor()).child(self.preview.anchor());
+        let pic=if self.has_picture(id) {
+            click(poster,"rec-book",cx,move|s,w,cx|s.preview_cover(id,cover::Source::Daily,w,cx)).into_any_element()
+        } else {poster.into_any_element()};
         let summary = self.lib.summary(id)
             .unwrap_or_else(|| format!("{} · {}", self.lib.folders[b.folder].name, bytes(b.size)));
         let info = col()
@@ -608,7 +616,7 @@ impl Desk {
                 "play",
                 c,
                 cx,
-                |s, _, _| s.autoplay = !s.autoplay,
+                |s, w, cx| {s.autoplay = !s.autoplay;s.focus.focus(w,cx);},
             ),
         ))
     }

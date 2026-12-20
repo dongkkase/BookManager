@@ -72,7 +72,6 @@ impl Desk {
             Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
             Menu::Commands => ("전체 메뉴", 332., false, 435.),
             Menu::Settings => ("화면 설정", 319., false, 425.),
-            Menu::Recommendations => ("오늘의 추천", 257., false, 237.),
             Menu::Sort => ("정렬", 225., false, 378.),
             Menu::Group => ("그룹화", 206., false, 212.),
             Menu::GroupList => ("그룹 이동", 432., true, 506.),
@@ -356,26 +355,6 @@ impl Desk {
                         s.sidebar_open = true;
                         s.sections = [true; 3];
                     }));
-            }
-            Menu::Recommendations => {
-                body = body.child(item(0, "Play", "12초마다 자동 넘김", self.autoplay, c, cx, |s, _, _| {
-                    s.autoplay = !s.autoplay
-                }));
-                if let Some(&id) = lib.suggestions.get(self.suggestion) {
-                    body = body
-                        .child(item(
-                            1,
-                            "Bookmark",
-                            "읽고 싶은 책",
-                            lib.books[id].want,
-                            c,
-                            cx,
-                            move |s, w, cx| s.toggle_want(id, w, cx),
-                        ))
-                        .child(item(2, "Info", "책 정보", false, c, cx, move |s, w, cx| {
-                            s.pop(Menu::Book(id), w, cx)
-                        }));
-                }
             }
             Menu::Libraries => {
                 if let Some(snap) = &lib.snapshot {
@@ -947,7 +926,8 @@ impl Desk {
                                 .w_full()
                                 .gap(px(19.))
                                 .p(px(13.))
-                                .child(self.book_cover(id, 119., 179., 7.).shadow(shadow(0x102a3d22, 4., 9.)))
+                                .child(click(self.book_cover(id,119.,179.,7.).relative().shadow(shadow(0x102a3d22,4.,9.))
+                                    .child(self.preview.anchor()),"info-cover",cx,move|s,w,cx|s.preview_cover(id,cover::Source::Book,w,cx)))
                                 .child(details),
                         )
                         .child(hairline(c.line));

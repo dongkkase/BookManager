@@ -399,6 +399,7 @@ fn disposable_full_catalog_round_trip() -> Result<()> {
     let original = PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").context("BM_AUDIT_SNAPSHOT")?);
     let fixture = sandbox(Some(&original))?;
     let lib = fixture.link.load()?;
+    crate::daily::audit(&lib);
     let db = fixture.link.read()?;
     let mut q = db.prepare("SELECT file_path FROM reading_states WHERE deleted_at='' ORDER BY last_read_at DESC, updated_at DESC LIMIT 50")?;
     let expected = q.query_map([], |r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;

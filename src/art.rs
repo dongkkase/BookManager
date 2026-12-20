@@ -66,10 +66,14 @@ impl Art {
 
 // A local cover is an optional preview. Never extract to disk or follow archive paths.
 pub fn local_cover(path: &Path) -> Option<Picture> {
-    std::panic::catch_unwind(|| preview(path)).ok().flatten()
+    std::panic::catch_unwind(|| preview(path,false)).ok().flatten()
 }
 
-fn native_page(mut file: File, pdf: bool) -> Option<Picture> {
+pub fn full_cover(path: &Path) -> Option<Picture> {
+    std::panic::catch_unwind(|| preview(path,true)).ok().flatten()
+}
+
+fn native_page(mut file: File, pdf: bool, large:bool) -> Option<Picture> {
     use leaf::{Size, Source};
     let limit = if pdf { 16 * 1024 * 1024 } else { 4 * 1024 * 1024 };
     if file.metadata().ok()?.len() > limit { return None; }
@@ -77,7 +81,7 @@ fn native_page(mut file: File, pdf: bool) -> Option<Picture> {
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > limit { return None; }
-    let bounds = Size { w: 300., h: 450. };
+    let bounds = if large {Size {w:1080.,h:1620.}} else {Size { w: 300., h: 450. }};
     let page = if pdf {
         let pdf = leaf::pdf::Pdf::new(bytes).ok()?;
         let mut source = leaf::pdf::Document::new(&pdf).ok()?;
@@ -90,14 +94,14 @@ fn native_page(mut file: File, pdf: bool) -> Option<Picture> {
     Some(Arc::new(RenderImage::new([Frame::new(raster)])))
 }
 
-fn preview(path: &Path) -> Option<Picture> {
+fn preview(path: &Path, large:bool) -> Option<Picture> {
     use unicode_normalization::UnicodeNormalization;
     const MAX: u64 = 12 * 1024 * 1024;
     let (actual, info) = leaf::book_file::locate(path).ok()?;
     if !info.is_file() { return None; }
     let file = File::open(actual).ok()?;
     let ext = path.extension()?.to_str()?;
-    if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true); }
+    if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true,large); }
     let epub = ext.eq_ignore_ascii_case("epub");
     let mut archive = zip::ZipArchive::new(file).ok()?;
     if archive.len() > 15_000 {
@@ -129,7 +133,7 @@ fn preview(path: &Path) -> Option<Picture> {
         })
         .min();
     if epub && choice.as_ref().is_none_or(|(rank, _, _)| *rank == 3) {
-        return native_page(archive.into_inner(), false);
+        return native_page(archive.into_inner(), false,large);
     }
     let ix = choice?.2;
     let entry = archive.by_index(ix).ok()?;
@@ -141,7 +145,13 @@ fn preview(path: &Path) -> Option<Picture> {
     if data.len() as u64 > MAX {
         return None;
     }
-    decode_cover(data)
+    decode_cover(data,large)
+}
+
+pub fn full_bitmap(path:&Path)->Option<Picture> {
+    let info=path.symlink_metadata().ok()?;
+    if !info.is_file() || info.len()>12*1024*1024 {return None;}
+    decode_cover(std::fs::read(path).ok()?,true)
 }
 
 pub fn thumbnail(path: &Path) -> Option<Picture> {
@@ -149,10 +159,10 @@ pub fn thumbnail(path: &Path) -> Option<Picture> {
     if !info.is_file() || info.len() > 8 * 1024 * 1024 {
         return None;
     }
-    decode_cover(std::fs::read(path).ok()?)
+    decode_cover(std::fs::read(path).ok()?,false)
 }
 
-fn decode_cover(data: Vec<u8>) -> Option<Picture> {
+fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
     let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -160,6 +170,7 @@ fn decode_cover(data: Vec<u8>) -> Option<Picture> {
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
     let raster = reader.decode().ok()?;
-    let scaled = if raster.width() > 360 || raster.height() > 540 { raster.thumbnail(360, 540) } else { raster };
+    let (width,height)=if large {(1400,2000)} else {(360,540)};
+    let scaled = if raster.width() > width || raster.height() > height { raster.thumbnail(width,height) } else { raster };
     Some(texture(scaled.into_rgba8()))
 }

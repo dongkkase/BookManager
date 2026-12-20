@@ -748,8 +748,11 @@ impl Desk {
         let title = self.display_title(entry);
         let gap = self.gap(entry);
         let poster =
-            click(self.picture(entry, height * 0.67, height, false, false), "detail-pic", cx, move |s, w, cx| {
-                s.show_entry(entry, w, cx)
+            click(self.picture(entry, height * 0.67, height, false, false).child(self.preview.anchor()),
+                "detail-pic", cx, move |s, w, cx| {
+                if let Some(id)=entry.book(&s.lib) {
+                    s.preview_cover(id,cover::Source::Shelf,w,cx);
+                } else { s.show_entry(entry,w,cx); }
             });
         let action = row()
             .gap(px(6.))

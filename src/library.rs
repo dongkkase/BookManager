@@ -215,6 +215,9 @@ pub struct Library {
     pub finished: Vec<usize>,
     pub reading: Vec<usize>,
     pub suggestions: Vec<usize>,
+    pub initial_daily: crate::daily::Saved,
+    pub explicit_volume: HashSet<usize>,
+    pub overridden_covers: HashSet<usize>,
     pub summaries: HashMap<usize, String>,
     pub collections: Vec<Collection>,
     pub catalog_revision: i64,
@@ -749,7 +752,6 @@ impl Library {
             .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();
         lib.local_dates();
         lib.latest_books();
-        lib.suggestions = lib.added.iter().copied().take(8).collect();
         Ok(lib)
     }
 }

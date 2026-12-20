@@ -71,7 +71,7 @@
 
 ## <a id="dash"></a>DASH · 대시보드
 
-[dashboard](../../src/dashboard.rs) · [dashboard/continue_reading](../../src/dashboard/continue_reading.rs) · [dashboard/journal](../../src/dashboard/journal.rs) · [notes/feed](../../src/notes/feed.rs) · [snapshot/statistics](../../src/snapshot/statistics.rs) · [shared/progress](../../src/shared/progress.rs)
+[dashboard](../../src/dashboard.rs) · [dashboard/continue_reading](../../src/dashboard/continue_reading.rs) · [dashboard/journal](../../src/dashboard/journal.rs) · [notes/feed](../../src/notes/feed.rs) · [snapshot/statistics](../../src/snapshot/statistics.rs) · [shared/progress](../../src/shared/progress.rs) · [daily](../../src/daily.rs) · [daily/volume](../../src/daily/volume.rs) · [daily/picker](../../src/daily/picker.rs) · [daily/preferences](../../src/daily/preferences.rs) · [daily/shuffle](../../src/daily/shuffle.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -80,11 +80,11 @@
 | <a id="dash-03"></a>[DASH-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L61) | P1 | 요약 숫자와 이동 | [002](README.screens.md#s002) [034](README.screens.md#s034) [036](README.screens.md#s036) | 지원 | 지원 | 합계와 목록 간 이동 |
 | <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 전체 서재 추가일·수정일 기준 최신순, 완독일 기준 각 12권과 페이지 경계 |
 | <a id="dash-05"></a>[DASH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L63) | P1 | 내가 남긴 문장 | [002](README.screens.md#s002) [042](README.screens.md#s042) | 지원 | 지원 | 남긴 문장에서 다른 문장·책 위치로 이동, 원문 복사와 수동 대안 |
-| <a id="dash-06"></a>[DASH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L64) | P1 | 하루 추천 후보 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 부분 | 부분 | 날짜와 폴더 중복만 반영 |
-| <a id="dash-07"></a>[DASH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L65) | P1 | 추천 자동 전환 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 부분 | 12초 전환과 재생 정지 |
-| <a id="dash-08"></a>[DASH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L66) | P1 | 추천 취향과 제외 복원 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 없음 | 없음 | — |
-| <a id="dash-09"></a>[DASH-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L67) | P1 | 새로운 추천 애니메이션 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 부분 | 다음 후보 순환, 효과 없음 |
-| <a id="dash-10"></a>[DASH-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L68) | P1 | 추천 표지에서 좌우 탐색 | [002](README.screens.md#s002) [047](README.screens.md#s047) [028](README.screens.md#s028) | 없음 | 없음 | — |
+| <a id="dash-06"></a>[DASH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L64) | P1 | 하루 추천 후보 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 부분 | 지원 | 미독 첫 권·단권 최대 8권, 권차·날짜·당일 선택 경로·로컬 자정 복원 |
+| <a id="dash-07"></a>[DASH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L65) | P1 | 추천 자동 전환 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 지원 | 7초 자동 전환과 일시 정지, 호버·포커스·표시·동작 줄이기 확인 |
+| <a id="dash-08"></a>[DASH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L66) | P1 | 추천 취향과 제외 복원 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 없음 | 지원 | 라이브러리·장르·형식 선택 및 책·시리즈 제외, 복원·취소·저장 |
+| <a id="dash-09"></a>[DASH-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L67) | P1 | 새로운 추천 애니메이션 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 지원 | 후보 확인·표지 전환·착지 후 적용, 중간 취소와 동작 줄이기 |
+| <a id="dash-10"></a>[DASH-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L68) | P1 | 추천 표지에서 좌우 탐색 | [002](README.screens.md#s002) [047](README.screens.md#s047) [028](README.screens.md#s028) | 없음 | 지원 | 표지가 있는 추천만 탐색하고 마지막 위치로 복귀 |
 | <a id="dash-11"></a>[DASH-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L69) | P1 | 월별 달력과 선택 일자 | [043](README.screens.md#s043) [045](README.screens.md#s045) | 지원 | 지원 | 달력·방향키·일별 도서와 완독, 서재 밖 기록과 Readive 합계 |
 | <a id="dash-12"></a>[DASH-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L70) | P1 | 월간 목표 입력과 복구 | [044](README.screens.md#s044) [045](README.screens.md#s045) | 부분 | 지원 | 0~1,000권·0~744시간 입력, 분 단위 DB 저장·충돌 시 편집 유지 |
 | <a id="dash-13"></a>[DASH-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L71) | P1 | 통계 기간과 집계 설명 | [002](README.screens.md#s002) [043](README.screens.md#s043) [045](README.screens.md#s045) | 부분 | 지원 | 주간 비교·월별 그래프·일평균·기록 시작과 동기화 안내 |
@@ -177,7 +177,7 @@
 
 ## <a id="item"></a>ITEM · 상세와 표지
 
-[shelves](../../src/shelves.rs) · [metadata](../../src/metadata.rs)
+[shelves](../../src/shelves.rs) · [metadata](../../src/metadata.rs) · [art](../../src/art.rs) · [cover](../../src/cover.rs) · [cover/raster](../../src/cover/raster.rs) · [cover/cache](../../src/cover/cache.rs) · [cover/view](../../src/cover/view.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -187,9 +187,9 @@
 | <a id="item-04"></a>[ITEM-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L131) | P1 | PDF·오디오 상세 분기 | [004](README.screens.md#s004) [112](README.screens.md#s112) [113](README.screens.md#s113) | 부분 | 부분 | 기본 PDF·오디오 필드만 |
 | <a id="item-05"></a>[ITEM-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L132) | P1 | 폴더 상세 집계 | [009](README.screens.md#s009) [010](README.screens.md#s010) | 지원 | 지원 | 하위 집계 |
 | <a id="item-06"></a>[ITEM-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L133) | P1 | 폴더 안 표지 겹침 | [003](README.screens.md#s003) [009](README.screens.md#s009) [010](README.screens.md#s010) [012](README.screens.md#s012) [037](README.screens.md#s037) | 부분 | 부분 | 미리보기 일부 |
-| <a id="item-07"></a>[ITEM-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L134) | P1 | 표지 요청과 무효화 | [003](README.screens.md#s003) [004](README.screens.md#s004) [009](README.screens.md#s009) [028](README.screens.md#s028) | 부분 | 부분 | 로드 대기열과 전환 시 무효화 |
-| <a id="item-08"></a>[ITEM-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L135) | P1 | 표지 가장자리의 앰비언트 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 없음 | — |
-| <a id="item-09"></a>[ITEM-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L136) | P1 | 확대 탐색과 닫기 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 없음 | — |
+| <a id="item-07"></a>[ITEM-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L134) | P1 | 표지 요청과 무효화 | [003](README.screens.md#s003) [004](README.screens.md#s004) [009](README.screens.md#s009) [028](README.screens.md#s028) | 부분 | 부분 | 화면 범위만 로드하고 기존 표지와 책 파일 변경을 재검사. 형식별 미리보기 제한 |
+| <a id="item-08"></a>[ITEM-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L135) | P1 | 표지 가장자리의 앰비언트 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 지원 | 가장자리 4%를 방향별 55%로 확장한 조명과 투명 이미지 대체 |
+| <a id="item-09"></a>[ITEM-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L136) | P1 | 확대 탐색과 닫기 | [028](README.screens.md#s028) [047](README.screens.md#s047) | 없음 | 지원 | 원점 확대와 닫기, 포인터 기울기·방향키·카드/상세 복귀 |
 | <a id="item-10"></a>[ITEM-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L137) | P1 | 반별 단위 평점 편집 | [004](README.screens.md#s004) [023](README.screens.md#s023) [056](README.screens.md#s056) | 부분 | 부분 | 숫자로 10점 입력 |
 | <a id="item-11"></a>[ITEM-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L138) | P0 | 파일과 DB의 평점 저장 차이 | [004](README.screens.md#s004) [056](README.screens.md#s056) | 부분 | 부분 | 공유 DB 평점·수정일을 함께 갱신. 원본 파일 반영 없음 |
 | <a id="item-12"></a>[ITEM-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L139) | P1 | 표지와 상세의 읽기 상태 | [003](README.screens.md#s003) [004](README.screens.md#s004) [011](README.screens.md#s011) [012](README.screens.md#s012) [033](README.screens.md#s033) [039](README.screens.md#s039) | 지원 | 지원 | 진도·완독 상태 표시 |

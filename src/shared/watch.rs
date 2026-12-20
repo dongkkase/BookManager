@@ -58,6 +58,7 @@ impl Desk {
                 match result {
                     Ok(Some(mut lib)) => {
                         lib.sidebar_links = s.lib.sidebar_links.clone();
+                        lib.initial_daily = s.lib.initial_daily.clone();
                         lib.annotations_deferred = s.lib.annotations_deferred;
                         let position = s.home_scroll.offset();
                         let (year,month,day) = (s.year,s.month,s.day);
@@ -82,12 +83,14 @@ impl Desk {
 
     pub fn watch_library(window: &mut Window, cx: &mut ViewContext<Self>) {
         cx.observe_window_activation(window,|s,w,cx| {
-            if w.is_window_active() { s.refresh_if_changed(w,cx); }
+            if w.is_window_active() { s.refresh_if_changed(w,cx);s.recheck_covers(w,cx);s.validate_daily(w,cx); }
         }).detach();
         cx.spawn_in(window,async move |desk,cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(60)).await;
                 if desk.update_in(cx,|s,w,cx| {
+                    s.recheck_covers(w,cx);
+                    s.validate_daily(w,cx);
                     if s.lib.shared.is_some() { s.refresh_if_changed(w,cx); }
                     else if w.is_window_active() && s.menu == Menu::None && s.lib.local && !s.pending {
                         s.expire_periods(cx);

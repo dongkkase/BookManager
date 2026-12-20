@@ -256,6 +256,10 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
 }
 
 impl Snapshot {
+    pub fn has_cover(&self,id:usize)->bool {
+        self.thumbnails.is_absolute() && self.covers.get(id).is_some_and(|s|!s.is_empty())
+    }
+
     pub fn cover(&self, id: usize) -> Option<PathBuf> {
         let name = self.covers.get(id)?;
         if name.is_empty() || !self.thumbnails.is_absolute() {
@@ -295,6 +299,14 @@ impl Snapshot {
         snapshot.covers.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
         let columns = Metadata::columns(db)?;
+        let has_override = if db.column_exists(None,"files","metadata_override")? { "COALESCE(metadata_override,0)" } else { "0" };
+        let mut declared = vec![has_override.to_owned()];
+        for field in ["metadata","full_meta"] {
+            if db.column_exists(None,"files",field)? {
+                declared.push(format!("CASE WHEN has_metadata=0 AND json_valid({field}) THEN coalesce(json_extract({field},'$.Volume'),'')<>'' ELSE 0 END"));
+            }
+        }
+        let declared = declared.join(" OR ");
         let mut labels = HashMap::new();
         snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
@@ -302,7 +314,7 @@ impl Snapshot {
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
                 cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''),
-                (SELECT added_at FROM reading_file_activity WHERE path=files.path), {columns} FROM files"))?;
+                (SELECT added_at FROM reading_file_activity WHERE path=files.path), ({declared}), COALESCE(cover_override_path,'')<>'', {columns} FROM files"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
@@ -319,7 +331,11 @@ impl Snapshot {
                 "EPUB" => snapshot.counts[1] += 1,
                 _ => (),
             }
-            snapshot.metadata.push(&mut labels, |i| text(13 + i));
+            if row.get::<_,i64>(13).unwrap_or(0)!=0 && row.get::<_,i32>(10).unwrap_or_default()==0 {
+                lib.explicit_volume.insert(lib.books.len());
+            }
+            if row.get::<_,bool>(14).unwrap_or(false) {lib.overridden_covers.insert(lib.books.len());}
+            snapshot.metadata.push(&mut labels, |i| text(15 + i));
             let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
             lib.activity.added_at.push(added);
             lib.books.push(Book {
@@ -493,30 +509,9 @@ impl Snapshot {
                 lib.collections.push(set);
             }
         }
-        self.recommend(lib);
         Ok(())
     }
 
-    fn recommend(&self, lib: &mut Library) {
-        let seed = Local::now().date_naive().to_string().bytes().fold(0usize, |n, c| n * 11 + c as usize);
-        let mut seen = HashSet::new();
-        let n = lib.registered().len();
-        for i in 0..n {
-            let id = (seed + i * 7919) % n;
-            let book = &lib.books[id];
-            if book.percent == 0 && matches!(&*book.format, "PDF" | "EPUB")
-                && !self.covers[id].is_empty() && seen.insert(book.folder)
-            {
-                lib.suggestions.push(id);
-                if lib.suggestions.len() == 12 {
-                    break;
-                }
-            }
-        }
-        if lib.suggestions.is_empty() {
-            lib.suggestions.extend(lib.added.iter().copied().take(8));
-        }
-    }
 }
 
 impl Snapshot {

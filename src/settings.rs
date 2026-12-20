@@ -137,6 +137,7 @@ pub struct Workspace {
     pub path_history: Option<Vec<PathBuf>>,
     pub layouts: Option<columns::Layouts>,
     pub sidebar_links: Option<sidebar::Arrangement>,
+    pub daily: [Option<daily::Saved>;2],
     // Keep separate locations for local folders and the imported catalog.
     locations: [Option<Location>; 2],
     #[serde(skip)]
@@ -206,6 +207,19 @@ impl Workspace {
         saved.previous = bytes;
         saved.target = Some(path);
         Ok(saved)
+    }
+
+    pub fn save_daily(&mut self, index:usize, saved:daily::Saved, temporary:bool) -> Result<()> {
+        ensure!(temporary || self.target.is_some(),"설정 파일을 확인할 수 없습니다. 저장 폴더와 권한을 확인하세요.");
+        let old=self.daily[index].replace(saved);
+        let dirty=self.changed;
+        self.changed=true;
+        if let Err(e)=self.save() {
+            self.daily[index]=old;
+            self.changed=dirty;
+            return Err(e);
+        }
+        Ok(())
     }
 
     fn save(&mut self) -> Result<()> {
@@ -424,6 +438,23 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{Library, Location, PAGES, Route, Workspace, fs};
+
+    #[test]
+    fn saved_recommendations_reopen_and_guard_against_another_writer() {
+        let temp=tempfile::tempdir().unwrap();
+        let profile=temp.path().canonicalize().unwrap().join("app");
+        let mut first=Workspace::open(&profile).unwrap();
+        let mut second=Workspace::open(&profile).unwrap();
+        let mut saved=crate::daily::Saved::default();
+        saved.preferences.formats.push("epub".into());
+        saved.custom=true;
+        first.save_daily(1,saved.clone(),false).unwrap();
+        assert!(second.save_daily(1,crate::daily::Saved::default(),false).is_err());
+        assert!(second.daily[1].is_none());
+        let next=Workspace::open(&profile).unwrap();
+        assert!(next.daily[0].is_none());
+        assert_eq!(next.daily[1],Some(saved));
+    }
 
     #[test]
     fn unavailable_roots_and_last_subfolder_survive_save_rescan_and_reconnect() {

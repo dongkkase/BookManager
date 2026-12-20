@@ -135,12 +135,14 @@ pub struct Records {
     skipped: usize,
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
     links: crate::sidebar::Arrangement,
+    daily: crate::daily::Saved,
 }
 
 fn collect(db: &mut DB) -> Result<Records> {
     let links = crate::sidebar::Arrangement::imported(&preference(db,crate::sidebar::ORDER),
         &preference(db,crate::sidebar::VISIBLE));
-    let mut data = Records { links, ..Default::default() };
+    let daily = crate::daily::Saved::imported(preference(db,crate::daily::PREFERENCES),preference(db,crate::daily::RECORD));
+    let mut data = Records { links, daily, ..Default::default() };
     let mut iter = db.new_iter()?;
     let mut size = 0usize;
     for origin in ORIGINS {
@@ -206,6 +208,7 @@ pub fn sync(lib: &mut Library) {
     if profile::annotation_source().is_none() || !lib.local { return; }
     if scan().and_then(|mut records| {
         lib.sidebar_links = std::mem::take(&mut records.links);
+        lib.initial_daily = std::mem::take(&mut records.daily);
         let batch = records.for_library(lib);
         lib.annotation_errors = batch.counts.skipped;
         batch.save()

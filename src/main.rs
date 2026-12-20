@@ -5,6 +5,8 @@ mod duplicates;
 mod file_check;
 mod find;
 mod metadata;
+mod daily;
+mod cover;
 mod notes;
 mod import;
 mod profile;
@@ -77,6 +79,8 @@ enum Menu {
     Section,
     Columns,
     Recommendations,
+    Redraw,
+    Cover,
     Note(usize),
     DeleteNote(usize),
     NoteBooks,
@@ -184,6 +188,8 @@ struct Desk {
     hero: usize,
     checking_recent: usize,
     suggestion: usize,
+    daily: daily::Daily,
+    preview: cover::Preview,
     autoplay: bool,
     shelves: [usize; 2],
     journal_details: bool,
@@ -199,7 +205,7 @@ struct Desk {
     measurement: columns::disk::Measurement,
     pictures: HashMap<usize, Option<Picture>>,
     loads: HashSet<usize>,
-    cache_order: VecDeque<usize>,
+    cover_cache: cover::Cache,
     visible: std::ops::Range<usize>,
     painted: bool,
 }
@@ -312,6 +318,8 @@ impl Desk {
             hero: 0,
             checking_recent: 0,
             suggestion: 0,
+            daily: daily::Daily::new(cx),
+            preview: cover::Preview::default(),
             autoplay,
             shelves: [0, 0],
             journal_details: false,
@@ -327,7 +335,7 @@ impl Desk {
             measurement: columns::disk::Measurement::default(),
             pictures: HashMap::new(),
             loads: HashSet::new(),
-            cache_order: VecDeque::new(),
+            cover_cache: cover::Cache::default(),
             visible: 0..0,
             painted: false,
         };
@@ -347,29 +355,7 @@ impl Desk {
         if !automated {
             Self::watch_settings(cx);
             Self::watch_library(window,cx);
-            cx.spawn_in(window, async |view, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_secs(12)).await;
-                    if view
-                        .update_in(cx, |s, window, cx| {
-                            if s.autoplay
-                                && !cx.global::<settings::Motion>().reduced(cx)
-                                && window.is_window_active()
-                                && s.browser.route == Route::Dashboard
-                                && s.menu == Menu::None
-                                && !s.lib.suggestions.is_empty()
-                            {
-                                s.suggestion = (s.suggestion + 1) % s.lib.suggestions.len();
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
+            Self::watch_daily(window,cx);
         }
         view
     }
@@ -648,9 +634,10 @@ impl Desk {
         for image in self.pictures.drain().filter_map(|(_, v)| v) {
             cx.drop_image(image, Some(w));
         }
-        self.cache_order.clear();
+        self.cover_cache=cover::Cache::default();
         self.hero = 0;
         self.suggestion = 0;
+        self.daily = daily::Daily::new(cx);
         self.shelves = [0, 0];
         self.notebook.reload(&self.lib,&lib);
         let local = lib.local && lib.snapshot.is_none();
@@ -703,47 +690,6 @@ impl Desk {
             self.message("가상 서재를 새로 고쳤습니다.", cx);
         }
     }
-    fn request_cover(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let concurrency = if self.lib.snapshot.is_some() { 10 } else { 3 };
-        if !self.lib.local || self.loads.len() >= concurrency || self.loads.contains(&id) || self.pictures.contains_key(&id) {
-            return;
-        }
-        let book = &self.lib.books[id];
-        let cover = self.lib.snapshot.as_ref().and_then(|s| s.cover(id));
-        let path = if self.lib.snapshot.is_none() && matches!(&*book.format, "ZIP" | "CBZ" | "EPUB" | "PDF") {
-            self.lib.path(id)
-        } else {
-            None
-        };
-        if cover.is_none() && path.is_none() {
-            return;
-        }
-        self.loads.insert(id);
-        let generation = self.generation;
-        let task = cx.background_spawn(async move {
-            cover.as_deref().and_then(art::thumbnail).or_else(|| path.as_deref().and_then(art::local_cover))
-        });
-        cx.spawn_in(window, async move |view, cx| {
-            let image = task.await;
-            let _ = view.update_in(cx, |s, w, cx| {
-                if generation != s.generation {
-                    return;
-                }
-                s.loads.remove(&id);
-                s.pictures.insert(id, image);
-                s.cache_order.push_back(id);
-                while s.cache_order.len() > 160 {
-                    if let Some(old) = s.cache_order.pop_front()
-                        && let Some(Some(image)) = s.pictures.remove(&old)
-                    {
-                        cx.drop_image(image, Some(w));
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
@@ -758,6 +704,19 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.menu==Menu::Cover {
+            if !cmd && !mods.alt && !mods.shift {
+                match key {
+                    "left"|"up"=>self.step_cover(-1,w,cx),
+                    "right"|"down"=>self.step_cover(1,w,cx),
+                    "escape"=>self.close_cover(w,cx),
+                    _=>{}
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self.daily_key(key,w,cx) {return;}
         if self.note_key(key,cmd,mods.alt,w,cx) { return; }
         if self.menu == Menu::Section && self.link_key(key,mods.shift,cx) { return; }
         if self.search_option(key,w,cx) { return; }
@@ -979,6 +938,9 @@ impl Render for Desk {
         if !matches!(self.menu,Menu::DeleteNote(_)) { self.notebook.clear_deletion(); }
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
+        self.cover_cache.begin();
+        self.reset_closed_daily();
+        if self.menu!=Menu::Cover {self.end_cover(w,cx);}
         let c = self.c;
         self.painted = true;
         let size_before = (self.width, self.height);
@@ -1048,7 +1010,13 @@ impl Render for Desk {
                 ),
             );
         }
-        if self.menu != Menu::None {
+        if self.menu==Menu::Cover {
+            root=root.child(self.cover_view(w,cx));
+        } else if self.menu==Menu::Redraw {
+            root=root.child(self.shuffle_view(w,cx));
+        } else if self.menu==Menu::Recommendations {
+            root=root.child(self.recommendation_preferences(cx));
+        } else if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
         }
         if self.saving_catalog {

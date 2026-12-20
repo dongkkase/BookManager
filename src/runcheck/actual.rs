@@ -138,7 +138,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         let home = s.browser.route == Route::Dashboard;
-        if !s.painted || s.pending || (home && s.lib.activity.checking) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
+        if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -175,6 +175,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
                 "visibleNotes":s.notes_count(),
+                "poster":s.preview.probe(),
+                "daily":[s.lib.suggestions.len(),s.suggestion,s.daily.filtered(),s.menu==Menu::Recommendations],
                 "journal":if stage=="organize-journal" || stage=="organize-month" { Some(s.journal_probe()) } else { None },
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
@@ -194,6 +196,16 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        "organize-cover"=>s.preview_cover(s.lib.suggestions[s.suggestion],cover::Source::Daily,w,cx),
+        "organize-cover-shelf"=>{
+            let index=s.browser.entries.iter().position(|item|item.book(&s.lib).is_some_and(|i|s.has_picture(i))).unwrap();
+            s.choose(index,false,false,w,cx);
+            s.preview_cover(s.browser.entries[index].book(&s.lib).unwrap(),cover::Source::Shelf,w,cx);
+        }
+        "organize-cover-next"=>s.step_cover(1,w,cx),
+        "organize-cover-back"=>s.step_cover(-1,w,cx),
+        "organize-cover-close"=>s.close_cover(w,cx),
+        op if op.starts_with("organize-daily") => s.probe_daily(op,w,cx),
         op if op.starts_with("organize-notes") => s.probe_notes(op,w,cx),
         "organize-journal" | "organize-month" => {
             s.go(Route::Dashboard,w,cx);
