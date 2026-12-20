@@ -27,11 +27,12 @@ const COLUMNS: [&str; 14] = [
     "summary", "tags", "duration_seconds", "codec", "album", "volume_count", "age_rating",
 ];
 
-type Record = [u32; COLUMNS.len()];
-
 #[derive(Default)]
 pub struct Metadata {
-    records: Vec<Record>,
+    // Only rows after the 65,535th distinct label need wide indices. Keep
+    // the existing prefix intact when a larger catalog crosses that boundary.
+    records: Vec<[u16; COLUMNS.len()]>,
+    wide: Vec<[u32; COLUMNS.len()]>,
     labels: Vec<Arc<str>>,
 }
 
@@ -65,11 +66,20 @@ impl Metadata {
             self.labels.push(if is_nfc(raw) { label } else { raw.nfc().collect::<String>().into() });
             *key = index;
         }
-        self.records.push(record);
+        if self.labels.len() <= u16::MAX as usize {
+            self.records.push(record.map(|key| key as u16));
+        } else {
+            self.wide.push(record);
+        }
     }
 
     pub fn get(&self, id: usize, field: Field) -> Option<&Arc<str>> {
-        let index = self.records.get(id)?[field as usize].checked_sub(1)?;
+        let key = if let Some(row) = self.records.get(id) {
+            u32::from(row[field as usize])
+        } else {
+            self.wide.get(id - self.records.len())?[field as usize]
+        };
+        let index = key.checked_sub(1)?;
         self.labels.get(index as usize)
     }
 
@@ -115,6 +125,21 @@ mod tests {
         for (rating, label) in [(0, "-"), (85, "8.5"), (90, "9"), (100, "10")] {
             book.rating = rating;
             assert_eq!(book.rating_label(), label);
+        }
+    }
+
+    #[test]
+    fn large_label_tables_preserve_rows_across_the_index_boundary() {
+        let mut table = Metadata::default();
+        let mut lookup = HashMap::new();
+        table.labels.resize(u16::MAX as usize - 1, Arc::from("shared"));
+        for value in ["작은 색인", "큰 색인", "작은 색인"] {
+            table.push(&mut lookup, |i| if i == 0 { value } else { "" });
+        }
+        assert_eq!((table.records.len(), table.wide.len()), (1, 2));
+        for (id, title) in ["작은 색인", "큰 색인", "작은 색인"].into_iter().enumerate() {
+            assert_eq!(&**table.get(id, Field::Series).unwrap(), title);
+            assert!(table.get(id, Field::Album).is_none());
         }
     }
 

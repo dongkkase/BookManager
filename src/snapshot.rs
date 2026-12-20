@@ -102,6 +102,38 @@ pub fn open(root: &Path) -> Result<Connection> {
     open_immutable(&root.join("library.db"))
 }
 
+// The full catalog scan can stall on thousands of small reads from a new
+// APFS clone. Hint sequential ranges to the OS while SQLite reads the copy.
+// The caller owns the only strong token and drops it when the scan ends.
+#[cfg(target_os = "macos")]
+fn read_ahead(path: &Path) -> Option<Arc<()>> {
+    use std::{fs::OpenOptions, mem::MaybeUninit, os::{fd::AsRawFd, unix::fs::OpenOptionsExt}};
+    const CHUNK: u64 = 8 * 1024 * 1024;
+    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || !meta.permissions().readonly() || meta.len() < 4 * CHUNK { return None; }
+    let mut fs = MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: This descriptor remains open and fstatfs fills the result on success.
+    if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 { return None; }
+    // SAFETY: The preceding fstatfs call succeeded.
+    if unsafe { fs.assume_init() }.f_flags & libc::MNT_LOCAL as u32 == 0 { return None; }
+    let limit = meta.len().min(1024 * 1024 * 1024);
+    let alive = Arc::new(());
+    let active = Arc::downgrade(&alive);
+    std::thread::Builder::new().name("catalog-read-ahead".into()).spawn(move || {
+        for pos in (0..limit).step_by(CHUNK as usize) {
+            if active.strong_count() == 0 { break; }
+            let range = libc::radvisory {
+                ra_offset: pos as libc::off_t, ra_count: CHUNK.min(limit - pos) as libc::c_int,
+            };
+            // SAFETY: F_RDADVISE reads a radvisory synchronously from this live
+            // pointer and does not take ownership of the file descriptor.
+            if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_RDADVISE, &range as *const _) } < 0 { break; }
+        }
+    }).ok()?;
+    Some(alive)
+}
+
 pub fn open_immutable(path: &Path) -> Result<Connection> {
     ensure!(path.is_file() && !path.is_symlink(), "서재 DB 사본을 찾을 수 없습니다.");
     let path = path.canonicalize()?;
@@ -217,6 +249,8 @@ impl Snapshot {
     pub fn load(root: PathBuf) -> Result<Library> {
         let prefs: Preferences = serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
         let db = open(&root)?;
+        #[cfg(target_os = "macos")]
+        let _read_ahead = read_ahead(&root.join("library.db"));
         let mut lib = Library { local: true, ..Library::default() };
         let mut dirs = init_folders(&db, &prefs, &mut lib)?;
         let settings = Display {
@@ -475,6 +509,24 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn read_ahead_ignores_small_writable_and_linked_files() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("library.db");
+        let file = std::fs::File::create(&db).unwrap();
+        file.set_permissions(std::fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(read_ahead(&db).is_none());
+        file.set_permissions(std::fs::Permissions::from_mode(0o600)).unwrap();
+        file.set_len(32 * 1024 * 1024).unwrap();
+        assert!(read_ahead(&db).is_none());
+        file.set_permissions(std::fs::Permissions::from_mode(0o400)).unwrap();
+        let link = dir.path().join("shortcut");
+        symlink(db, &link).unwrap();
+        assert!(read_ahead(&link).is_none());
+    }
 
     #[test]
     fn folder_matching_keeps_korean_display_form() {

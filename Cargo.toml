@@ -51,6 +51,7 @@ sevenz-rust2 = { version = "0.28", default-features = false, features = ["compre
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 memmap2 = "0.9"
 raw-window-handle = "0.6.2"
 objc2 = "0.6"
