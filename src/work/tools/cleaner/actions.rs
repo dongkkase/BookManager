@@ -78,7 +78,7 @@ impl Desk {
         match next {
             Request::Close=>{
                 self.txt_mut().clear(w,cx);
-                w.remove_window();
+                self.request_exit(w,cx);
             }
             Request::Home=>self.txt_mut().clear(w,cx),
             Request::Open(path)=>{

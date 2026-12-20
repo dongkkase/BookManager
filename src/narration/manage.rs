@@ -285,7 +285,20 @@ pub(crate) fn state(cx:&App)->serde_json::Value {
         "valid":s.progress.valid,"corrupt":s.progress.corrupt,"busy":s.progress.busy})
 }
 
-#[cfg(feature="visual-checks")]
+pub(crate) fn stop_installation() {
+    installer::cancel();
+}
+
+pub(crate) fn close(cx:&mut App) {
+    if let Some(window)=LIVE.take() {
+        let _=window.update(cx,|_,w,_|w.remove_window());
+    }
+}
+
+pub(crate) fn working(cx:&App)->bool {
+    waiting(cx) || installer::busy()
+}
+
 pub(crate) fn waiting(cx:&App)->bool {
     OPENING.get() || LIVE.get().is_some_and(|window|window.read(cx).is_ok_and(|s|s.pending))
 }

@@ -163,7 +163,7 @@ impl Desk {
         let next=self.studio_mut().exit.take();
         self.studio_mut().clear(w,cx);
         match next {
-            Some(Exit::Quit)=>w.remove_window(),
+            Some(Exit::Quit)=>self.request_exit(w,cx),
             Some(Exit::Transfer(launch))=>self.enter_tool(launch,w,cx),
             _=>self.refresh_manuscripts(w,cx),
         }

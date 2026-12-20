@@ -281,7 +281,7 @@ impl Reader {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
-        if cmd && matches!(key,"w"|"q") {
+        if cmd && key=="w" {
             self.finish();
             w.remove_window();
             return;

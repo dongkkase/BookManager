@@ -39,6 +39,15 @@ impl Panel {
     }
 
     pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
+    pub(super) fn cancel_preparation(&self){
+        if let Some(dialog)=&self.shipment{dialog.cancel_preparation();}
+    }
+
+    pub(super) fn take_server(&mut self)->Option<Arc<Direct>>{
+        let server=self.server.take();
+        self.clear();
+        server
+    }
     pub fn running(&self)->bool {self.server.as_ref().is_some_and(|v|v.running())}
 
     fn set(&mut self,i:usize,text:&str,w:&mut Window,cx:&mut App) {

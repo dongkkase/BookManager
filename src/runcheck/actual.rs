@@ -40,12 +40,20 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                 buffer.trim().to_string()
             }).await;
             let end = operation.is_empty() || operation == "quit";
+            #[cfg(feature="visual-checks")]
+            let end=end || operation=="linked-final" || operation=="closing-exit";
             let _ = win.update(cx, |s, w, cx| {
                 match operation.as_str() {
                     "quit" | "" => {
                         reader::close(cx);
                         cx.quit();
                         return;
+                    }
+                    #[cfg(feature="visual-checks")]
+                    "linked-close"|"linked-final" if organize && s.lib.shared.is_some()=>{
+                        assert!(super::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+                        s.request_exit(w,cx);
+                        if end {return;}
                     }
                     "home" => s.go(Route::Dashboard, w, cx),
                     #[cfg(feature="visual-checks")]
@@ -54,6 +62,18 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    #[cfg(feature="visual-checks")]
+                    op if organize && op.starts_with("closing-")=>{
+                        let stroke=s.exercise_exit(&op["closing-".len()..],w,cx);
+                        if op=="closing-exit"{return;}
+                        let desk=cx.entity();
+                        w.on_next_frame(move|w,cx|{
+                            if let Some(key)=stroke {w.dispatch_keystroke(key,cx);}
+                            desk.update(cx,|_,cx|ready(operation,w,cx,None));
+                        });
+                        cx.notify();
+                        return;
+                    }
                     #[cfg(feature="visual-checks")]
                     op if organize && op.starts_with("navigation-")=>{
                         let events=s.navigation_probe(&op["navigation-".len()..],w,cx);
@@ -189,9 +209,13 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         #[cfg(feature="visual-checks")]
         if crate::narration::manage::waiting(cx) {ready(stage,w,cx,first);return;}
         let home = s.browser.route == Route::Dashboard;
+        #[cfg(feature="visual-checks")]
+        let busy=s.waiting_exit_probe(&stage);
+        #[cfg(not(feature="visual-checks"))]
+        let busy=s.work_busy();
         if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.preference_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy() || s.preview_waiting()
+            || s.preference_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)

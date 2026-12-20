@@ -1146,3 +1146,16 @@ BookManager 시작하기	Getting started with BookManager	BookManager をはじ�
 원본은 현재 위치에 유지됩니다. 새 폴더를 등록한 뒤 라이브러리 갱신으로 도서를 불러오세요.	Files stay in place. Refresh the library after adding a folder to find your books.	原本は移動しません。フォルダーを登録したらライブラリを更新してください。
 폴더 {}개의 등록을 해제합니다. 원본 파일과 독서 기록은 유지됩니다.	Remove {} folders. Original files and reading history will be preserved.	フォルダー{}件の登録を解除します。元のファイルと読書履歴は保持されます。
 원본은 현재 위치에 유지됩니다. 폴더를 추가하면 책과 표지를 자동으로 찾습니다.	Original files stay in place. Adding a folder automatically finds books and covers.	元のファイルは移動しません。フォルダーを追加すると本と表紙を自動的に検索します。
+BookManager 종료	Quit BookManager	BookManagerを終了
+30초 안에 작업이 끝나지 않아 종료를 취소했습니다. 작업 상태를 확인하세요.	The task did not finish within 30 seconds. BookManager will stay open. Please check its progress.	30秒以内に処理が終わらなかったため、終了を取り消しました。進捗状況を確認してください。
+공유 서버 종료를 확인하지 못했습니다. 서버 상태를 확인한 뒤 다시 시도하세요.	Could not confirm that the sharing server stopped. Check its status and try again.	共有サーバーの停止を確認できませんでした。状態を確認し、再度お試しください。
+오디오북 재생 종료를 확인하지 못했습니다. 독서 기록을 확인하세요.	Could not confirm that audiobook playback stopped. Check your reading history.	オーディオブックの再生停止を確認できませんでした。読書履歴を確認してください。
+종료 준비 중	Preparing to quit	終了の準備中
+작업이 끝날 때까지 기다리고 있습니다	Waiting for the task to finish	処理が完了するまで待機しています
+종료 확인	Quit BookManager?	終了の確認
+공유 서버와 뷰어를 닫고 독서 기록을 저장하고 있습니다.	Stopping the sharing servers, closing the reader and saving your progress.	共有サーバーとビューアーを閉じ、読書記録を保存しています。
+저장 중인 변경을 마친 뒤 종료합니다. 30초가 지나면 종료를 취소합니다.	BookManager will quit after saving changes. If this takes more than 30 seconds, the app will stay open.	変更の保存後に終了します。30秒を過ぎた場合は終了を取り消します。
+현재 작업이 진행 중입니다. 작업을 중단하고 BookManager를 종료하시겠습니까?	A task is running. Stop it and quit BookManager?	処理が進行中です。処理を中止してBookManagerを終了しますか？
+예	Yes	はい
+종료 취소	Cancel quit	終了をキャンセル
+아니오	No	いいえ

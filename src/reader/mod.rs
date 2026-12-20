@@ -65,6 +65,15 @@ thread_local! {
 }
 
 pub fn version()->u64 {VERSION.load(Ordering::Acquire)}
+#[cfg(feature="visual-checks")]
+pub(crate) fn exercise_quit(cx:&mut App){
+    let window=ACTIVE.get().unwrap().1;
+    let key=if cfg!(target_os="macos"){"cmd-q"}else{"ctrl-q"};
+    cx.update_window(window.into(),|_,w,cx|{
+        w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(),cx);
+    }).unwrap();
+}
+
 pub fn active()->bool {ACTIVE.get().is_some()}
 pub(crate) fn opening()->bool {OPENING.get().is_some()}
 pub(crate) fn raise(cx:&mut App,automated:bool)->bool{

@@ -61,7 +61,7 @@ impl Desk {
     }
 
     fn can_open_request(&self)->bool {
-        self.splash.is_none() && !self.opening_request() && !self.pending && !self.saving_catalog && !self.find.index.busy()
+        !self.exit.active() && self.splash.is_none() && !self.opening_request() && !self.pending && !self.saving_catalog && !self.find.index.busy()
             && !self.work_busy() && !self.preference_waiting() && self.menu==Menu::None
     }
 }

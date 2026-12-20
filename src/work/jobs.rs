@@ -70,7 +70,7 @@ impl Desk {
     pub(crate) fn run_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
-        if self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
+        if self.exit.draining() || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
             self.message("진행 중인 작업이 끝난 뒤 다시 시도하세요.",cx);
             return;
         }

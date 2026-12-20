@@ -55,6 +55,7 @@ impl Splash {
 }
 
 impl Desk {
+    pub(crate) fn startup_failed(&self)->bool {self.splash.as_ref().is_some_and(|p|p.failure.is_some())}
     #[cfg(feature="visual-checks")]
     pub(crate) fn startup_stage(&self)->u8{
         self.splash.as_ref().map_or(0,|p|if p.failure.is_some(){4}else{p.stage()})
@@ -127,9 +128,11 @@ impl Desk {
     pub(crate) fn startup_view(&self,splash:&Splash,cx:&Context<Self>)->Stateful<Div> {
         let failed=splash.failure.is_some();
         center().size_full().bg(rgb(self.c.bg)).id("startup").track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::exit_key))
             .on_key_down(cx.listener(move|_,event:&KeyDownEvent,_,cx|{
                 if failed && matches!(event.keystroke.key.as_str(),"enter"|"escape"){cx.quit();}
             }))
             .child(splash.panel(self.c,cx))
+            .when(self.exit.active(),|el|el.child(self.exit_overlay(cx)))
     }
 }

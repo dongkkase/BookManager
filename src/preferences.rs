@@ -166,6 +166,7 @@ impl Panel {
 
 impl Desk {
     pub(crate) fn pass_skipped(&self)->bool {self.prefs.saved.pass_skip_meta}
+    pub(crate) fn preference_writing(&self)->bool {self.prefs.saving}
 
     pub(crate) fn preference_waiting(&self)->bool {
         (self.prefs.opened && (self.prefs.loading || self.prefs.associations.busy)) || self.prefs.saving

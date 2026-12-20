@@ -185,7 +185,8 @@ impl Desk {
     }
 
     fn start_registered_folders(&mut self,mut paths:std::vec::IntoIter<PathBuf>,mut summary:Setup,w:&mut Window,cx:&mut Context<Self>){
-        let Some(root)=paths.next() else {
+        if self.exit.draining() {summary.stopped=true;}
+        let Some(root)=paths.next().filter(|_|!summary.stopped) else {
             self.rescan(w,cx);
             let message=if summary.stopped {
                 interface::tr("폴더 등록을 마쳤습니다. 중단된 폴더는 라이브러리 갱신에서 다시 시도하세요.").into()

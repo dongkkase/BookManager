@@ -337,6 +337,31 @@ impl Desk {
 impl Desk {
     pub(crate) fn service_count(&self)->usize {self.work.share.count()+usize::from(self.work.share.direct.running())}
 
+    pub(crate) fn service_writing(&self)->bool{
+        let service=&self.work.share;
+        service.saving || service.pending || service.busy.is_some() || service.direct.busy || service.direct.sending()
+    }
+
+    pub(crate) fn prepare_service_exit(&mut self,cx:&mut Context<Self>){
+        let service=&mut self.work.share;
+        service.launch=None;
+        service.direct.cancel_preparation();
+        if service.pending {self.save_services(cx);}
+    }
+
+    pub(crate) fn take_service_shutdown(&mut self)->Option<impl FnOnce()->bool+Send+'static+use<>>{
+        let service=&mut self.work.share;
+        let servers=std::mem::take(&mut service.started);
+        let direct=service.direct.take_server();
+        if servers.iter().all(Option::is_none) && direct.is_none(){return None;}
+        Some(move||{
+            let mut ok=true;
+            for server in servers.into_iter().flatten(){ok&=server.stop().is_ok();}
+            if let Some(server)=direct{ok&=server.stop().is_ok();}
+            ok
+        })
+    }
+
     pub(crate) fn open_services(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.select_tab(Tab::Sharing,w,cx);
     }

@@ -449,6 +449,50 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn exit_confirmation_stays_open_on_cancel_reentry_and_timeout_then_drains_before_closing(){
+    let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=tmp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let folder=home.join("books");
+    let manifest=home.join("test.json");
+    let mut app=App::launch(&home,&["--window-check","--folder",folder.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    app.operation("pdf");
+    let mut check=|op:&str,stage:&str|{
+        let response=app.operation(&format!("closing-{op}"));
+        let p=&response["work"]["closing"];
+        assert_eq!(p["stage"],stage,"{op} {p}");
+        assert_eq!(p["reader"],true);
+        assert_eq!(p["busy"],op!="release");
+        p.clone()
+    };
+    check("start","idle");
+    let ticket=check("cmd-w","no")["ticket"].clone();
+    assert_eq!(check("duplicate","no")["ticket"],ticket);
+    assert_eq!(check("enter","idle")["cancelled"],false);
+    check("menu","no");
+    check("tab","yes");
+    assert_eq!(check("escape","idle")["cancelled"],false);
+    check("duplicate","no");
+    check("left","yes");
+    check("enter","waiting");
+    assert_eq!(check("duplicate","waiting")["cancelled"],true);
+    assert_eq!(check("expire","idle")["cancelled"],true);
+    check("release","idle");
+    check("commit","idle");
+    check("voice","idle");
+    check("reader","no");
+    check("tab","yes");
+    check("enter","waiting");
+    assert_eq!(check("duplicate","waiting")["cancelled"],false);
+    writeln!(app.0.stdin.as_mut().unwrap(),"closing-exit").unwrap();
+    app.finished();
+    assert!(home.join("app/Reader.sqlite").is_file());
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn native_browser_navigation_pairs_events_without_skipping_clicks_or_entering_a_modal(){
     let tmp=tempfile::tempdir().unwrap();
     let launch=sample_books(tmp.path());

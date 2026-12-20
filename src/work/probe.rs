@@ -7,6 +7,7 @@ impl Desk {
             "sharing":self.sharing_probe(),
             "prefs":self.preferences_probe(),
             "setup":self.setup_probe(),
+            "closing":self.exit_probe(),
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
             "forward":self.probe_forward(),

@@ -83,6 +83,7 @@ impl Drop for Dialog {
 
 impl Dialog {
     pub(super) fn busy(&self)->bool {self.scanning || self.sending}
+    pub(super) fn cancel_preparation(&self){self.stop.store(true,Ordering::Release);}
 
     fn new(paths:Vec<PathBuf>)->Self {
         Self{paths,plan:None,scanning:false,stop:Arc::new(AtomicBool::new(false)),

@@ -139,6 +139,12 @@ impl Drop for Audio {
 }
 
 impl Desk {
+    pub(crate) fn finish_audio(&mut self,cx:&mut App)->Result<()>{
+        self.close_audio_window(cx);
+        if let Some(mut player)=self.audio.take(){player.stop()?;}
+        Ok(())
+    }
+
     pub fn start_audio(&mut self,mut prepared:Prepared,w:&mut Window,cx:&mut Context<Self>)->Result<()> {
         static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
         let id=NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);

@@ -39,6 +39,10 @@ pub(crate) fn status()->Status {
     s.clone()
 }
 
+pub(crate) fn busy()->bool {
+    INSTALL.lock().unwrap().as_ref().is_some_and(|task|task.status.busy)
+}
+
 pub(crate) fn cancel() {
     if let Some(t)=INSTALL.lock().unwrap().as_mut() && t.status.busy {
         t.cancel.store(true,Ordering::Relaxed);

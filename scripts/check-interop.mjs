@@ -842,6 +842,8 @@ async function verify() {
             await run('symbols');
             await escape();
             await run('edit');
+            assert.equal((await step('linked-close')).work.tools.cleaner.menu, 'TxtConfirm');
+            assert.ok((await escape()).dirty);
             assert.equal((await run('reset')).confirm, true);
             await escape();
             assert.equal((await run('double')).open, true);
@@ -934,6 +936,8 @@ async function verify() {
             assert.equal(blocks.find(n => n.type === 'columns').content.length, 2);
             assert.ok(blocks.findIndex(n => n.type === 'horizontalRule' && n.attrs.dividerStyle === 'stars') > blocks.findIndex(n => n.type === 'columns'));
             assert.equal((await run('add')).chapters, 2);
+            assert.equal((await step('linked-close')).work.tools.writer.dialog, 'Leave');
+            assert.equal((await step('organize-key-escape')).work.tools.writer.chapters, 2);
             assert.equal((await run('back')).dialog, 'Leave');
             assert.equal((await run('yes')).recent, 1);
             assert.equal((await run('resume')).chapters, 2);
@@ -1848,9 +1852,30 @@ async function verify() {
             const { checkFirstLibrary } = await import('../scripts/check-first-library.mjs');
             await checkFirstLibrary({step,source,folder,db,library});
         }
+        const probe = createServer();
+        probe.listen(0, '127.0.0.1');
+        await once(probe, 'listening');
+        const port = probe.address().port;
+        await new Promise(resolve => probe.close(resolve));
+        writeFileSync(join(source, 'config.json'), JSON.stringify({ ...config(), sharing_server_address: '127.0.0.1',
+            webdav_port: port, sharing_https_enabled: false, webdav_username: 'qa', webdav_password: 'local' }));
+        await step('organize-work-sharing');
+        assert.equal((await step('organize-work-service-run')).work.sharing.started, 1);
+        const response = await fetch('http://127.0.0.1:' + port + '/', { method: 'PROPFIND', signal: AbortSignal.timeout(3500) });
+        assert.equal(response.status, 401);
+        await response.text();
         const done = once(child, 'exit');
-        child.stdin.end('quit\n');
-        assert.equal((await done)[0], 0);
+        const deadline = setTimeout(() => child.kill(), 25000);
+        try {
+            child.stdin.end('linked-final\n');
+            assert.equal((await done)[0], 0);
+        } finally {
+            clearTimeout(deadline);
+        }
+        probe.listen(port, '127.0.0.1');
+        await once(probe, 'listening');
+        await new Promise(resolve => probe.close(resolve));
+        console.log('종료 · 두 편집기에서 종료 취소와 편집 유지, WebDAV 포트 반환을 확인했습니다.');
         assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
         assert.deepEqual(db.pragma('foreign_key_check'), []);
         assert.deepEqual(JSON.parse(readFileSync(join(source, 'config.json'))).libraries, [folder]);

@@ -2,6 +2,7 @@ mod art;
 mod instance;
 mod startup;
 mod placement;
+mod shutdown;
 mod open_files;
 mod cleaner;
 mod work;
@@ -216,6 +217,7 @@ struct Desk {
     automated: bool,
     frozen_snapshot: bool,
     splash: Option<startup::Splash>,
+    exit:shutdown::Exit,
     tracking_reader: bool,
     checking_changes: bool,
     change_warning: bool,
@@ -357,6 +359,7 @@ impl Desk {
             automated,
             frozen_snapshot: false,
             splash: None,
+            exit:shutdown::Exit::default(),
             tracking_reader: false,
             checking_changes: false,
             change_warning: false,
@@ -472,13 +475,11 @@ impl Desk {
             #[cfg(windows)]
             view.watch_app_commands(window,cx);
             let weak=cx.weak_entity();
-            window.on_window_should_close(cx,move |w,cx|weak.update(cx,|s,cx|{
-                if s.work_busy() || s.saving_catalog || s.find.index.busy() {
-                    s.message("작업을 중단하거나 완료한 뒤 닫아 주세요.",cx);
-                    return false;
-                }
-                !s.confirm_text_quit(w,cx) && !s.confirm_writer_quit(w,cx)
-            }).unwrap_or(true));
+            window.on_window_should_close(cx,move|w,cx|{
+                let weak=weak.clone();
+                w.defer(cx,move|w,cx|{let _=weak.update(cx,|s,cx|s.request_exit(w,cx));});
+                false
+            });
             cx.observe_window_activation(window,|s,w,cx|{
                 if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
                 else {s.association_return(cx);}
@@ -861,11 +862,6 @@ impl Desk {
         if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
         if cmd && key=="," && self.menu==Menu::None {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
-        if cmd && !mods.alt && matches!(key, "q" | "w") {
-            if self.saving_catalog || self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx) { return; }
-            w.remove_window();
-            return;
-        }
         if self.saving_catalog { return; }
         if self.find.index.busy() {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
@@ -1165,6 +1161,7 @@ impl Render for Desk {
             .relative()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::exit_key))
             .capture_key_down(cx.listener(Self::direct_capture))
             .capture_key_down(cx.listener(Self::writer_capture))
             .on_key_down(cx.listener(Self::key))
@@ -1234,6 +1231,7 @@ impl Render for Desk {
         if self.work_busy() {root=root.child(self.job_overlay(cx));}
         if let Some(layer)=self.delivery_view(cx) {root=root.child(layer);}
         if let Some(prompt)=self.direct_prompt(cx) {root=root.child(prompt);}
+        if self.exit.active(){root=root.child(self.exit_overlay(cx));}
         root
     }
 }
@@ -1531,6 +1529,7 @@ fn main() -> anyhow::Result<()> {
                 }
             };
             cx.update(|cx| {
+                if !automated || window_check {shutdown::bind(win,cx);}
                 if automated {
                     runcheck::start(win, &args, cx);
                 } else if focus_main {
