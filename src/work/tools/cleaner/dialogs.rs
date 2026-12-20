@@ -7,6 +7,7 @@ impl Desk {
     }
     pub(super) fn close_txt_dialog(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let menu=self.menu;
+        if self.close_writer_window(w,cx) {return;}
         self.dismiss_tool_menu(w,cx);
         self.txt_mut().pending=None;
         if menu==Menu::TxtFind {self.txt().find_focus.focus(w,cx);}

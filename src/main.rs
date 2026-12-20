@@ -33,6 +33,7 @@ mod catalog;
 mod dashboard;
 mod input;
 mod manuscript;
+mod writer;
 mod library;
 mod shelves;
 mod controls;
@@ -69,6 +70,7 @@ enum Menu {
     Commands,
     MetadataScope,
     ClearWork,
+    Writer,
     TxtConfirm,
     TxtFind,
     TxtSymbols(bool),
@@ -174,6 +176,7 @@ enum Drag {
     TreeThumb(f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
+    Chapter(usize,f32,usize),
     ToolWidth(f32,f32),
     ToolHeight(f32,f32),
     ColumnOrder(usize, f32, Option<usize>),
@@ -451,7 +454,7 @@ impl Desk {
                     s.message("작업을 중단하거나 완료한 뒤 닫아 주세요.",cx);
                     return false;
                 }
-                !s.confirm_text_quit(w,cx)
+                !s.confirm_text_quit(w,cx) && !s.confirm_writer_quit(w,cx)
             }).unwrap_or(true));
             cx.observe_window_activation(window,|s,w,cx|{
                 if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
@@ -825,7 +828,7 @@ impl Desk {
         }
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if cmd && matches!(key, "q" | "w") {
-            if self.saving_catalog || self.confirm_text_quit(w,cx) { return; }
+            if self.saving_catalog || self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx) { return; }
             w.remove_window();
             return;
         }

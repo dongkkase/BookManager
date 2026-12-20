@@ -843,6 +843,48 @@ async function verify() {
             await run('close');
             console.log('텍본 · 드롭 제한, 양쪽 찾기, 치환과 실행 취소, 한글 조합, 백업과 기존 DB를 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            assert.equal((await run('home')).recent, 0);
+            assert.equal((await run('new')).chapters, 1);
+            const text = '하늘을 걷는 밤\n창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.\n아침이 왔다.';
+            assert.equal((await run('type')).chars, text.length);
+            await run('bold');
+            await run('heading');
+            assert.equal((await run('split')).chapters, 2);
+            assert.equal((await run('first')).index, 0);
+            assert.equal((await run('merge')).dialog, 'Merge');
+            assert.equal((await run('yes')).chapters, 1);
+            assert.equal((await run('undo')).chapters, 2);
+            assert.equal((await run('redo')).chapters, 1);
+            assert.equal((await run('css')).dialog, 'Css(false)');
+            assert.ok((await run('yes')).css > 0);
+            assert.equal((await run('undo')).css, 0);
+            assert.ok((await run('redo')).css > 0);
+            assert.equal((await run('assets')).assets, 1);
+            await run('place');
+            assert.equal((await run('save')).saved, true);
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const project = await openProjectPackage(join(folder, 'Draft.bmepub'), join(temp, 'imported-assets'));
+            assert.equal(project.chapters.length, 1);
+            assert.equal(project.assets.length, 1);
+            const blocks = project.chapters[0].content.content;
+            assert.ok(blocks.some(n => n.type === 'image' && n.attrs.assetId === project.assets[0].id));
+            assert.ok(blocks.some(n => n.type === 'heading' && n.content?.some(t => t.text === '하늘' && t.marks?.some(m => m.type === 'bold'))));
+            assert.equal((await run('add')).chapters, 2);
+            assert.equal((await run('back')).dialog, 'Leave');
+            assert.equal((await run('yes')).recent, 1);
+            assert.equal((await run('resume')).chapters, 2);
+            await run('back');
+            await run('yes');
+            assert.equal((await run('copy')).recent, 2);
+            await run('remove');
+            assert.equal((await run('yes')).recent, 1);
+            assert.equal((await run('open')).chapters, 1);
+            await run('back');
+            await run('close');
+            console.log('EPUB 제작 · 본문, 분할·병합, CSS 이력, 이미지, 프로젝트 호환과 자동 복구를 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

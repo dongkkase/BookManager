@@ -31,6 +31,10 @@ impl Desk {
             return;
         }
         self.select_tab(Tab::Tools,w,cx);
+        if self.work.tools.current==Tool::Writer && self.work.tools.writer.active() {
+            self.writer_transfer(launch,w,cx);
+            return;
+        }
         if launch.tool.cbz() && self.work.tools.current.cbz() {
             self.tag_intake(launch,w,cx);
             return;
@@ -51,16 +55,17 @@ impl Desk {
         self.enter_tool(launch,w,cx);
     }
 
-    fn enter_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn enter_tool(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if self.work.tools.current!=launch.tool {
             self.clear_tool_workspace(w,cx);
             self.work.tools.current=launch.tool;
         }
         if launch.tool.cbz() {self.tag_intake(launch,w,cx);return;}
         if launch.tool==Tool::Cleaner {self.cleaner_intake(launch.paths,w,cx);return;}
+        if launch.tool==Tool::Writer {self.writer_intake(launch.paths,w,cx);return;}
         if launch.paths.is_empty() {cx.notify();return;}
         match launch.tool {
-            Tool::Home|Tool::AddTags|Tool::RemoveTags|Tool::Cleaner=>{},
+            Tool::Home|Tool::AddTags|Tool::RemoveTags|Tool::Cleaner|Tool::Writer=>{},
             Tool::Names=>self.optimizer_intake(launch,w,cx),
             Tool::Cover=>self.cover_intake(launch,w,cx),
             Tool::Epub=>self.epub_intake(launch,w,cx),
@@ -74,6 +79,7 @@ impl Desk {
         self.work.tools.tags.clear(w,cx);
         self.work.tools.epub.clear(w,cx);
         self.work.tools.cleaner.clear(w,cx);
+        self.work.tools.writer.clear(w,cx);
     }
 
     fn cover_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {

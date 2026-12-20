@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Clone,Copy)]
-enum Destination {Tab(Tab),Open(Tool),Later}
+enum Destination {Tab(Tab),Open(Tool)}
 
 #[derive(Clone,Copy)]
 struct Card {
@@ -13,9 +13,8 @@ struct Card {
 fn cards()->[Vec<Card>;3] {
     let tool=|v:Tool|Card{title:v.title(),icon:v.icon(),route:Destination::Open(v)};
     let link=|t:Tab|Card{title:t.name(),icon:t.icon(),route:Destination::Tab(t)};
-    let later=|title,icon|Card{title,icon,route:Destination::Later};
     [
-        vec![tool(Tool::Cleaner),later("EPUB 제작","BookOpen"),tool(Tool::Names)],
+        vec![tool(Tool::Cleaner),tool(Tool::Writer),tool(Tool::Names)],
         vec![link(Tab::Organizer),link(Tab::Renamer),tool(Tool::Cover),tool(Tool::Epub)],
         vec![tool(Tool::RemoveTags),tool(Tool::AddTags),link(Tab::Metadata)],
     ]
@@ -27,7 +26,6 @@ impl Desk {
         let side=(self.width*0.045).clamp(20.,80.);
         let mut body=col().w_full().gap(px(20.)).px(px(side)).py(px(32.));
         let mut groups=row().items_stretch().w_full().gap(px(16.));
-        let mut future=Vec::new();
         for (i,group) in cards().into_iter().enumerate() {
             let tone=[c.accent,c.good,c.gold][i];
             let header=["텍스트와 편집","압축과 이미지","문서 및 메타데이터"][i];
@@ -35,7 +33,6 @@ impl Desk {
                 .rounded(px(13.)).p(px(if self.width>1100. {22.} else {13.})).gap(px(5.))
                 .child(label(header,16.,690.,c.ink).mb(px(8.)));
             for (j,card) in group.into_iter().enumerate() {
-                if matches!(card.route,Destination::Later) {future.push(card.title);continue;}
                 let node=row().w_full().gap(px(10.)).h(px(58.)).px(px(9.)).rounded(px(9.))
                     .child(center().size(px(38.)).flex_none().rounded(px(10.)).bg(rgb(mix(c.card,tone,0.11))).child(icon(card.icon,18.,tone)))
                     .child(line(card.title,13.5,620.,c.ink).flex_1())
@@ -43,13 +40,12 @@ impl Desk {
                 content=content.child(button(node,("tool-entry",i*12+j),c,cx,move |s,w,cx|match card.route {
                     Destination::Tab(t)=>s.select_tab(t,w,cx),
                     Destination::Open(t)=>s.open_tool(t,Vec::new(),w,cx),
-                    Destination::Later=>{}
                 }));
             }
             groups=groups.child(content);
         }
-        future.extend(["텍스트 인코딩 변환","텍스트 분할·병합","TXT → EPUB","TXT → PDF","이미지 → PDF",
-            "이미지 크기 변경","AI 이미지 확대","PDF 분할·병합","PDF OCR"]);
+        let future=["텍스트 인코딩 변환","텍스트 분할·병합","TXT → EPUB","TXT → PDF","이미지 → PDF",
+            "이미지 크기 변경","AI 이미지 확대","PDF 분할·병합","PDF OCR"];
         let mut badges=row().flex_wrap().gap(px(8.)).w_full();
         for name in future {
             badges=badges.child(label(name,12.5,540.,c.muted).py(px(6.)).px(px(10.)).bg(rgb(c.soft)).rounded(px(7.)));

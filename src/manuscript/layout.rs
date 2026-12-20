@@ -26,6 +26,10 @@ pub(super) struct Part {
     pub top:Pixels,
     pub height:Pixels,
     pub shape:WrappedLine,
+    pub dx:Pixels,
+    pub step:Pixels,
+    pub marker:String,
+    pub object:Option<paper::Object>,
 }
 
 fn segment(text:&Rope,at:usize)->(usize,usize,Option<usize>,Option<usize>) {
@@ -42,17 +46,27 @@ fn segment(text:&Rope,at:usize)->(usize,usize,Option<usize>,Option<usize>) {
 }
 
 impl Part {
-    fn new(text:&Rope,at:usize,width:Pixels,w:&mut Window)->Self {
+    fn new(editor:&Manuscript,at:usize,width:Pixels,w:&mut Window)->Self {
+        let text=editor.text();
         let (start,end,next,number)=segment(text,at);
         let content:SharedString=text.byte_slice(start..end).to_string().into();
         let style=w.text_style();
         let run=TextRun{len:content.len(),font:style.font(),color:style.color,background_color:None,
             underline:None,strikethrough:None};
-        let font_size=style.font_size.to_pixels(w.rem_size());
-        let shape=w.text_system().shape_text(content,font_size,&[run],Some(width),None)
+        let fmt=if let Some(page)=&editor.page {
+            page.format(start..end,width,run)
+        } else {
+            paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),size:style.font_size.to_pixels(w.rem_size()),
+                runs:vec![run],marker:String::new(),object:None}
+        };
+        let shape=w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
             .unwrap_or_default().into_iter().next().unwrap_or_default();
-        let height=shape.size(px(STEP)).height.max(px(STEP));
-        Self{start,end,next,number,top:px(0.),height,shape}
+        let (used,height)=if let Some(obj)=&fmt.object {
+            let caption=if obj.image.is_some() && !obj.caption.is_empty() {px(23.)} else {px(0.)};
+            (obj.width,obj.height+caption)
+        } else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
+        let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
+        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,shape,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
     }
     fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)
@@ -62,7 +76,11 @@ impl Part {
         Some(text.char_to_byte(text.byte_to_char(self.start)-1))
     }
     pub fn position(&self,at:usize)->Point<Pixels> {
-        self.shape.position_for_index(at.saturating_sub(self.start).min(self.shape.len()),px(STEP)).unwrap_or_default()
+        if let Some(obj)=&self.object {
+            return point(self.dx+if at<=self.start {px(0.)} else {obj.width},px(0.));
+        }
+        let p=self.shape.position_for_index(at.saturating_sub(self.start).min(self.shape.len()),self.step).unwrap_or_default();
+        point(p.x+self.dx,p.y)
     }
 }
 
@@ -85,7 +103,7 @@ impl Layout {
         let mut anchor=editor.layout.anchor;
         anchor.at=doc.clip(anchor.at);
         anchor.dy+=editor.delta;
-        let left=bounds.left()+px(17.+text.len_lines().to_string().len().max(2) as f32*6.5);
+        let left=bounds.left()+if editor.page.is_some() {px(13.)} else {px(17.+text.len_lines().to_string().len().max(2) as f32*6.5)};
         let width=(bounds.right()-left-px(13.)).max(px(16.));
         let height=bounds.size.height.max(px(STEP));
         let mut snap=None;
@@ -107,18 +125,18 @@ impl Layout {
             Jump::None=>{}
         }
         if let Some((at,_))=snap {anchor.at=at;}
-        let mut first=Part::new(text,anchor.at,width,w);
+        let mut first=Part::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
         anchor.dy=anchor.dy.max(-height*8.);
         if editor.delta>px(0.) {anchor.dy=anchor.dy.min(first.height+height*8.);}
         while anchor.dy>=first.height {
             let Some(next)=first.next else {break;};
             anchor.dy-=first.height;
-            first=Part::new(text,next,width,w);
+            first=Part::new(editor,next,width,w);
         }
         while anchor.dy<px(0.) {
             let Some(at)=first.before(text) else {anchor.dy=px(0.);break;};
-            first=Part::new(text,at,width,w);
+            first=Part::new(editor,at,width,w);
             anchor.dy+=first.height;
         }
         first.top=bounds.top()-anchor.dy;
@@ -135,7 +153,7 @@ impl Layout {
                 }
                 break;
             };
-            let mut next=Part::new(text,at,width,w);
+            let mut next=Part::new(editor,at,width,w);
             next.top=y;
             parts.push_back(next);
         }
@@ -145,7 +163,7 @@ impl Layout {
                 if dy>px(0.) {for part in &mut parts {part.top-=dy;}}
                 break;
             };
-            let mut before=Part::new(text,at,width,w);
+            let mut before=Part::new(editor,at,width,w);
             before.top=parts[0].top-before.height;
             parts.push_front(before);
         }
@@ -166,6 +184,9 @@ impl Layout {
         Self{parts,bounds,left,anchor,bar,fraction:f,revision:doc.revision}
     }
 
+    pub fn step_at(&self,at:usize)->Pixels {
+        self.parts.iter().find(|p|p.contains(at)).map_or(px(STEP),|p|p.step)
+    }
     pub fn position(&self,at:usize)->Option<Point<Pixels>> {
         let part=self.parts.iter().find(|p|p.contains(at))?;
         Some(point(self.left,part.top)+part.position(at))
@@ -174,14 +195,16 @@ impl Layout {
         let Some(part)=self.parts.iter().find(|p|p.top+p.height>pos.y) else {
             return self.parts.back().map_or(0,|p|p.end);
         };
-        let rel=point(pos.x-self.left,(pos.y-part.top).max(px(0.)));
-        let offset=part.shape.closest_index_for_position(rel,px(STEP)).unwrap_or_else(|i|i);
+        let rel=point(pos.x-self.left-part.dx,(pos.y-part.top).max(px(0.)));
+        if let Some(obj)=&part.object {return if rel.x<obj.width*0.5 {part.start} else {part.end};}
+        if rel.y>=part.shape.size(part.step).height {return part.end;}
+        let offset=part.shape.closest_index_for_position(rel,part.step).unwrap_or_else(|i|i);
         (part.start+offset).min(part.end)
     }
     pub fn bounds_for(&self,range:Range<usize>)->Option<Bounds<Pixels>> {
         let a=self.position(range.start)?;
         let end=self.position(range.end).filter(|p|p.y==a.y).map_or(self.bounds.right(),|p|p.x);
-        Some(Bounds::from_corners(a,point(end.max(a.x+px(1.)),a.y+px(STEP))))
+        Some(Bounds::from_corners(a,point(end.max(a.x+px(1.)),a.y+self.step_at(range.start))))
     }
 }
 

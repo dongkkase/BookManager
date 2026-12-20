@@ -96,6 +96,7 @@ impl Desk {
             Menu::OrgConfirm=>("압축 평탄화 실행",538.,true,392.),
             Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
+            Menu::Writer=>self.writer_modal(),
             Menu::TxtConfirm=>("저장하지 않은 변경",470.,true,240.),
             Menu::TxtFind=>("찾기 및 바꾸기",760f32.min(self.width-32.),true,484.),
             Menu::TxtSymbols(emoji)=>(if emoji {"이모지 삽입"} else {"특수문자 삽입"},742f32.min(self.width-32.),true,625.),
@@ -177,7 +178,7 @@ impl Desk {
         };
         let close = button(square("X", c), "close", c, cx, |s, w, cx| {
             if s.find.index.busy() || s.saving_catalog { return; }
-            if s.close_discovery(w,cx) {return;}
+            if s.close_discovery(w,cx) || s.close_writer_window(w,cx) {return;}
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
@@ -223,7 +224,7 @@ impl Desk {
                     MouseButton::Left,
                     cx.listener(|s, _, w, cx| {
                         if s.find.index.busy() || s.saving_catalog { cx.stop_propagation(); return; }
-                        if s.close_discovery(w,cx) {cx.stop_propagation();return;}
+                        if s.close_discovery(w,cx) || s.close_writer_window(w,cx) {cx.stop_propagation();return;}
                         s.menu = Menu::None;
                         s.focus.focus(w, cx);
                         cx.stop_propagation();
@@ -256,6 +257,7 @@ impl Desk {
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
             Menu::OptimizeEdit(_)|Menu::OptimizeConfirm(_)|Menu::OptimizeClear|Menu::OptimizeLog(_)=>return self.optimizer_dialog(menu,cx),
+            Menu::Writer=>return self.writer_dialog(cx),
             Menu::TxtConfirm|Menu::TxtFind|Menu::TxtSymbols(_)|Menu::TxtPresets=>return self.cleaner_dialog(menu,cx),
             Menu::EpubLog|Menu::EpubSize(_)|Menu::EpubReview|Menu::EpubChoices(_)=>return self.epub_dialog(menu,cx),
             Menu::CbzLog(_)|Menu::CbzRecovery|Menu::CbzResolve(_)=>return self.cbz_dialog(menu,cx),

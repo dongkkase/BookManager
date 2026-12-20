@@ -1,0 +1,127 @@
+use super::*;
+
+fn safe_name(title:&str)->String {
+    let s=title.trim().chars().take(60).map(|c|if c.is_control() || "\\/:*?\"<>|".contains(c) {'_'} else {c}).collect::<String>();
+    if s.is_empty() {"새 책".into()} else {s}
+}
+
+impl Desk {
+    pub(in crate::work::tools) fn writer_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work.tools.current!=Tool::Writer || self.work_busy() {return;}
+        if self.menu!=Menu::Writer {
+            let t=self.studio_mut();
+            if !t.leaving {t.exit=None;}
+            t.target=None;
+        }
+        if self.saving_catalog || self.pending || self.find.index.busy() {return;}
+        if !self.studio().active() {
+            if !self.studio().loaded {self.refresh_manuscripts(w,cx);}
+            return;
+        }
+        self.writer_sync(w,cx);
+        let t=self.studio_mut();
+        let Some(s)=&t.session else {return;};
+        if t.writing || s.composing {return;}
+        if t.leaving && !s.work.pending() {self.writer_end(w,cx);return;}
+        let Some(at)=t.due else {return;};
+        let delay=at.saturating_duration_since(Instant::now());
+        if !delay.is_zero() && !t.leaving {
+            if t.timer {return;}
+            t.timer=true;
+            cx.spawn(async move |view,cx|{
+                cx.background_executor().timer(delay).await;
+                let _=view.update(cx,|s,cx|{s.studio_mut().timer=false;cx.notify();});
+            }).detach();
+            return;
+        }
+        t.writing=true;
+        t.due=None;
+        let mut work=s.work.clone();
+        let store=self.writer_store();
+        cx.spawn(async move|view,cx|{
+            let result=cx.background_spawn(async move {store.persist(&mut work,&||false).map(|_|work)}).await;
+            let _=view.update(cx,|s,cx|{
+                let t=s.studio_mut();
+                t.writing=false;
+                if let Some(session)=&mut t.session {
+                    match result {
+                        Ok(done)=>{
+                            session.work.accept_checkpoint(done);
+                            t.error.clear();
+                            if session.work.pending() && t.due.is_none() {t.due=Some(Instant::now());}
+                        }
+                        Err(e)=>{
+                            t.error=format!("자동 복구 기록 실패 · {e}");
+                            t.leaving=false;
+                            t.due=None;
+                            s.message("복구 기록을 남기지 못했습니다. 작업을 유지합니다. 프로젝트를 다른 이름으로 저장해 주세요.",cx);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn writer_save(&mut self,save_as:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(s)=&self.studio().session else {return;};
+        if let Some(path)=&s.work.saved_path && !save_as && s.work.saved_hash.is_some() {
+            self.writer_target(path.clone(),false,w,cx);
+            return;
+        }
+        if self.automated {return;}
+        let home=s.work.saved_path.as_deref().and_then(Path::parent).map(Path::to_path_buf)
+            .or_else(std::env::home_dir).unwrap_or_else(std::env::temp_dir);
+        let name=safe_name(s.project().meta("title"));
+        let owner=s.work.id.clone();
+        let choice=cx.prompt_for_new_path(&home,Some(&format!("{name}.bmepub")));
+        cx.spawn_in(w,async move|view,cx|{
+            if let Ok(Ok(Some(mut path)))=choice.await {
+                if intake::ext(&path)!="bmepub" {path.as_mut_os_string().push(".bmepub");}
+                let _=view.update_in(cx,|s,w,cx|{
+                    if s.studio().session.as_ref().is_some_and(|x|x.work.id==owner) && !s.work_busy() {
+                        s.writer_target(path,true,w,cx);
+                    }
+                });
+            }
+        }).detach();
+    }
+
+    pub(super) fn writer_target(&mut self,path:PathBuf,explicit:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated && !self.work_output_allowed([&path].into_iter(),cx) {return;}
+        let Some(s)=&self.studio().session else {return;};
+        let saved=if s.work.saved_path.as_deref()==Some(&path) {s.work.saved_hash.clone()} else {None};
+        self.run_job("프로젝트의 저장 위치를 확인하고 있습니다",w,cx,move|p|{
+            let target=Target::read(&path,&||p.stopped())?;
+            if let Some(expected)=saved {
+                ensure!(target.hash.as_ref()==Some(&expected),"저장 후 파일이 달라졌습니다. 다른 이름으로 저장하세요.");
+            } else {ensure!(explicit,"다른 이름으로 저장하세요.");}
+            Ok(target)
+        },move|s,target,w,cx|{
+            if explicit && target.stamp.is_some() {
+                s.studio_mut().target=Some(target);
+                s.writer_prompt(Dialog::Overwrite,w,cx);
+            } else {s.write_manuscript(target,w,cx);}
+        });
+    }
+
+    pub(super) fn write_manuscript(&mut self,target:Target,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(s)=&self.studio().session else {return;};
+        let book=s.work.book.clone();
+        let revision=book.project.revision;
+        self.run_job("프로젝트를 저장하고 있습니다",w,cx,move|p|{
+            let hash=book.save(&target,&p)?;
+            Ok((target.path,hash))
+        },move|s,(path,hash),_,cx|{
+            let t=s.studio_mut();
+            if let Some(session)=&mut t.session {
+                session.work.saved(path,hash);
+                session.work.saved_revision=revision as i64;
+                t.due=Some(Instant::now());
+                t.status="프로젝트를 저장했습니다.".into();
+                s.work_sound();
+            }
+            cx.notify();
+        });
+    }
+}

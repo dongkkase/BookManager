@@ -1,0 +1,151 @@
+use super::*;
+
+enum Source {
+    Blank(&'static str),
+    File(PathBuf),
+    Resume(Record),
+}
+
+impl Desk {
+    pub(in crate::work::tools) fn writer_intake(&mut self,mut paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
+        if paths.is_empty() {
+            self.refresh_manuscripts(w,cx);
+        } else if paths.len()==1 && intake::ext(&paths[0])=="bmepub" {
+            self.open_manuscript(Source::File(paths.remove(0)),w,cx);
+        } else {self.message("북매니저 프로젝트(.bmepub) 한 개를 선택하세요.",cx);}
+    }
+
+    pub(super) fn refresh_manuscripts(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let store=self.writer_store();
+        self.studio_mut().loaded=true;
+        self.run_job("이어 쓸 작업을 확인하고 있습니다",w,cx,move|_|store.list(),|s,(records,missing),_,cx|{
+            let t=s.studio_mut();
+            t.records=records;
+            t.missing=missing;
+            t.active_record=0;
+            cx.notify();
+        });
+    }
+
+    pub(super) fn pick_project(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.automated {return;}
+        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("프로젝트 열기".into())});
+        cx.spawn_in(w,async move |view,cx|{
+            if let Ok(Ok(Some(paths)))=choose.await {
+                let _=view.update_in(cx,|s,w,cx|{
+                    if s.work.tools.current==Tool::Writer && s.menu==Menu::None && !s.work_busy() {
+                        s.active_tool_files(paths,false,w,cx);
+                    }
+                });
+            }
+        }).detach();
+    }
+
+    pub(super) fn writer_new(&mut self,template:&'static str,w:&mut Window,cx:&mut Context<Self>) {
+        self.open_manuscript(Source::Blank(template),w,cx);
+    }
+    pub(super) fn writer_resume(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
+        if let Some(record)=self.studio().records.get(i) {self.open_manuscript(Source::Resume(record.clone()),w,cx);}
+    }
+
+    fn open_manuscript(&mut self,source:Source,w:&mut Window,cx:&mut Context<Self>) {
+        if self.studio().active() || self.work_busy() {return;}
+        let store=self.writer_store();
+        let lang=LANGUAGES[self.studio().locale];
+        self.run_job("EPUB 제작 프로젝트를 준비하고 있습니다",w,cx,move|p|{
+            let stop=||p.stopped();
+            let mut work=match source {
+                Source::Blank(template)=>Recovery::new(Book::new(template,lang)),
+                Source::File(path)=>Recovery::opened(&path,&stop)?,
+                Source::Resume(record)=>store.resume(&record,&stop)?,
+            };
+            p.mark("프로젝트 검증과 복구 기록","",1,2);
+            if work.pending() {store.persist(&mut work,&stop)?;}
+            Ok(Session::new(work))
+        },|s,session,w,cx|{
+            let narrow=s.width<980.;
+            let t=s.studio_mut();
+            t.session=Some(session);
+            t.scroll=UniformListScrollHandle::new();
+            t.left=(!narrow).then_some(Panel::Chapters);
+            t.right=(!narrow).then_some(Panel::Properties);
+            t.focus=false;
+            t.body.focus_handle(cx).focus(w,cx);
+            s.writer_sync(w,cx);
+            cx.notify();
+        });
+    }
+
+    pub(super) fn manage_writer(&mut self,i:usize,duplicate:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(record)=self.studio().records.get(i).cloned() else {return;};
+        if self.studio().active() || self.work_busy() {return;}
+        let store=self.writer_store();
+        let title=if duplicate {"복구 작업을 복제하고 있습니다"} else {"복구 작업을 정리하고 있습니다"};
+        self.run_job(title,w,cx,move|p|{
+            let id=if duplicate {Some(store.duplicate(&record,&||p.stopped())?)} else {
+                ensure!(p.finish(),"중단했습니다.");
+                store.remove(&record)?;
+                None
+            };
+            Ok((store.list()?,id))
+        },move|s,((records,missing),focus),w,cx|{
+            let t=s.studio_mut();
+            t.records=records;
+            t.missing=missing;
+            t.active_record=focus.and_then(|id|t.records.iter().position(|v|v.id==id)).unwrap_or_else(||i.min(t.records.len().saturating_sub(1)));
+            if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
+            cx.notify();
+        });
+    }
+
+    pub(in crate::work::tools) fn writer_transfer(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
+        if launch.tool==Tool::Writer {
+            if launch.paths.is_empty() {return;}
+            if !launch.paths.iter().any(|v|intake::ext(v)=="bmepub") {
+                let at=self.studio().body.read(cx).drop_at(w.mouse_position());
+                self.register_writer_assets(launch.paths,at,w,cx);
+                return;
+            }
+            if launch.paths.len()!=1 || intake::ext(&launch.paths[0])!="bmepub" {
+                self.message("작업 중에는 프로젝트를 한 개씩 열어 주세요.",cx);
+                return;
+            }
+        }
+        self.writer_leave(Exit::Transfer(launch),w,cx);
+    }
+
+    pub(super) fn writer_leave(&mut self,next:Exit,w:&mut Window,cx:&mut Context<Self>) {
+        let t=self.studio_mut();
+        let Some(s)=&mut t.session else {return;};
+        if t.leaving {return;}
+        if s.composing {t.body.update(cx,|d,cx|d.unmark_text(w,cx));}
+        t.exit=Some(next);
+        if s.work.dirty() || !t.error.is_empty() {self.writer_prompt(Dialog::Leave,w,cx);}
+        else {self.accept_writer_exit(w,cx);}
+    }
+
+    pub(super) fn accept_writer_exit(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.dismiss_tool_menu(w,cx);
+        let t=self.studio_mut();
+        t.leaving=true;
+        t.error.clear();
+        if let Some(s)=&t.session && s.work.pending() {t.due=Some(Instant::now());}
+        cx.notify();
+    }
+
+    pub(super) fn writer_end(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let next=self.studio_mut().exit.take();
+        self.studio_mut().clear(w,cx);
+        match next {
+            Some(Exit::Quit)=>w.remove_window(),
+            Some(Exit::Transfer(launch))=>self.enter_tool(launch,w,cx),
+            _=>self.refresh_manuscripts(w,cx),
+        }
+    }
+
+    pub(crate) fn confirm_writer_quit(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if !self.studio().active() {return false;}
+        self.writer_leave(Exit::Quit,w,cx);
+        true
+    }
+}

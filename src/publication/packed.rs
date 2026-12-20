@@ -9,7 +9,7 @@ use zip::ZipArchive;
 
 pub(crate) mod rewrite;
 pub(crate) mod tags;
-pub(super) mod epub;
+pub(crate) mod epub;
 
 pub const MAX_XML: u64 = 8 << 20;
 

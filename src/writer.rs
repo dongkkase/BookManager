@@ -1,0 +1,39 @@
+//! Native EPUB authoring. A .bmepub project, its working copy and the reader's
+//! published EPUB are separate documents. Opening one never writes to another.
+use anyhow::{Context,Result,bail,ensure};
+use serde::{Deserialize,Serialize};
+use serde_json::{Value,json};
+use std::{
+    collections::{HashMap,HashSet},
+    path::{Path,PathBuf},
+    sync::{Arc,LazyLock},
+};
+use uuid::Uuid;
+
+mod model;
+mod flow;
+mod structure;
+pub(crate) mod history;
+mod validation;
+mod media;
+mod package;
+mod recovery;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use model::*;
+pub(crate) use flow::{Flow,Position};
+pub(crate) use recovery::{Origin,Record,Recovery,Store};
+pub(crate) use package::Target;
+const DOCUMENT:usize=384<<20;
+const ASSETS:usize=128<<20;
+const SINGLE:usize=20<<20;
+pub(crate) const CHAPTERS:usize=2000;
+const MAX_NODES:usize=3_000_000;
+
+fn check(stop:&impl Fn()->bool)->Result<()> {
+    ensure!(!stop(),"작업을 중단했습니다.");
+    Ok(())
+}
+
+pub(crate) fn uid(prefix:&str)->String {format!("{prefix}_{}",Uuid::new_v4())}

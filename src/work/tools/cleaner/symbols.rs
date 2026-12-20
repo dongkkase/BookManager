@@ -96,7 +96,7 @@ impl Picker {
 }
 
 impl Desk {
-    pub(super) fn show_symbols(&mut self,emoji:bool,w:&mut Window,cx:&mut Context<Self>) {
+    pub(in crate::work::tools) fn show_symbols(&mut self,emoji:bool,w:&mut Window,cx:&mut Context<Self>) {
         self.pop(Menu::TxtSymbols(emoji),w,cx);
         let p=&mut self.txt_mut().symbols;
         p.field.update(cx,|f,cx|f.set("",w,cx));
@@ -114,10 +114,12 @@ impl Desk {
         let item=&TABLE.types[usize::from(p.emoji)][n];
         p.last=item.display.to_owned();
         p.selected=i;
-        self.txt_insert(item.value,None,w,cx);
+        if self.work.tools.current==Tool::Writer {
+            self.writer_insert_symbol(item.value,w,cx);
+        } else {self.txt_insert(item.value,None,w,cx);}
     }
 
-    pub(super) fn symbol_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+    pub(in crate::work::tools) fn symbol_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let p=&mut self.txt_mut().symbols;
         let more=p.results.len().saturating_sub(1);
         if p.field.read(cx).marked_range.is_some() {return true;}

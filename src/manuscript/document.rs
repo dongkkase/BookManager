@@ -88,6 +88,11 @@ impl Document {
     pub fn select(&mut self,anchor:usize,head:usize) {
         self.state.sel=Selection{anchor:self.clip(anchor),head:self.clip(head)};
     }
+    pub fn discard_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.weight=0;
+    }
     pub fn history(&mut self,redo:bool)->Option<Edit> {
         let snap=if redo {self.redo.pop()?} else {self.undo.pop_back()?};
         let prev=Snapshot{state:std::mem::replace(&mut self.state,snap.state),edit:snap.edit.inverse()};

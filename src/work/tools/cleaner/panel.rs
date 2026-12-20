@@ -110,7 +110,7 @@ impl Desk {
         let replace=i==1 && (big || t.replace);
         let mut top=row().w_full().gap(px(3.)).flex_none();
         if i==1 && !big {
-            top=top.child(button(square(if replace {"ChevronDown"} else {"ChevronRight"},c).w(px(20.)),
+            top=top.child(button(square(if replace {"ChevronDown"} else {"ChevronRight"},c).w(px(20.)).h(px(28.)),
                 "txt-expand",c,cx,|s,_,_|s.txt_mut().replace = !s.txt().replace));
         }
         top=top.child(outline(c).flex_1().min_w(px(34.)).px(px(6.)).gap(px(4.)).h(px(if big {36.} else {28.}))

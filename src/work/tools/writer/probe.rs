@@ -1,0 +1,57 @@
+use super::*;
+
+impl Desk {
+    pub(in crate::work::tools) fn writer_report(&self,cx:&App)->serde_json::Value {
+        let t=self.studio();
+        let doc=t.session.as_ref();
+        json!({"recent":t.records.len(),"menu":format!("{:?}",self.menu),
+            "dialog":format!("{:?}",t.dialog),"open":doc.is_some(),"index":doc.map(|s|s.i),
+            "chapters":doc.map(|s|s.project().chapters.len()),"assets":doc.map(|s|s.project().assets.len()),
+            "dirty":doc.is_some_and(|s|s.work.dirty()),"saved":doc.is_some_and(|s|s.work.saved_hash.is_some()),
+            "pending":doc.is_some_and(|s|s.work.pending()),"error":!t.error.is_empty(),
+            "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
+    }
+    pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
+        let file=folder.join("Draft.bmepub");
+        match op.trim_start_matches("organize-tool-writer-") {
+            "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
+            "new"=>self.writer_new("blank",w,cx),
+            "open"=>self.active_tool_files(vec![file],true,w,cx),
+            "resume"=>self.writer_resume(0,w,cx),
+            "type"=>self.studio().body.update(cx,|m,cx|{
+                m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx);
+                m.replace_and_mark_text_in_range(None,"하",None,w,cx);
+                m.replace_text_in_range(None,"하",w,cx);
+                m.insert("늘을 걷는 밤\n창을 열면 새벽이 보였다. 바다 건너에서 희미한 불빛이 떠올랐다.\n아침이 왔다.",w,cx);
+            }),
+            "bold"=>{
+                self.studio().body.update(cx,|m,cx|m.show(0.."하늘".len(),false,w,cx));
+                self.writer_format(format::Style::Mark("bold"),w,cx);
+            }
+            "heading"=>self.writer_format(format::Style::Heading(2),w,cx),
+            "split"=>{
+                let at="하늘을 걷는 밤\n".len();
+                self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
+                self.writer_chapter(chapters::Change::Split,w,cx);
+            }
+            "add"=>self.writer_chapter(chapters::Change::Add,w,cx),
+            "first"=>self.writer_choose(0,w,cx),
+            "merge"=>self.writer_prompt(Dialog::Merge,w,cx),
+            "back"=>self.writer_leave(Exit::Home,w,cx),
+            "yes"=>self.apply_writer_prompt(w,cx),
+            "css"=>{
+                self.writer_prompt(Dialog::Css(false),w,cx);
+                self.studio().css.update(cx,|m,cx|m.insert("p { line-height: 1.9; }",w,cx));
+            }
+            "assets"=>self.register_writer_assets(vec![folder.join("sample.png"),folder.join("First 3.txt"),folder.join("sample.png")],None,w,cx),
+            "place"=>self.writer_edit(w,cx,|s,_|s.insert_assets(s.flow.text.len_bytes(),&[s.project().assets[0].id.clone()])),
+            "undo"=>self.writer_history(false,false,w,cx),
+            "redo"=>self.writer_history(true,false,w,cx),
+            "save"=>self.writer_target(file,true,w,cx),
+            "copy"=>self.manage_writer(0,true,w,cx),
+            "remove"=>self.writer_prompt(Dialog::Remove(0),w,cx),
+            "close"=>self.tool_back(w,cx),
+            _=>panic!("unknown author command"),
+        }
+    }
+}

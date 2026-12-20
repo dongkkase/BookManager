@@ -12,14 +12,15 @@ impl Layout {
             let b=part.position(range.end);
             let y0=part.top+a.y;
             let y1=part.top+b.y;
+            let step=f32::from(part.step);
             let mut y=y0;
-            if y<self.bounds.top() {y+=px((f32::from(self.bounds.top()-y)/STEP).floor()*STEP);}
+            if y<self.bounds.top() {y+=px((f32::from(self.bounds.top()-y)/step).floor()*step);}
             while y<=y1 && y<self.bounds.bottom() {
-                let left=if y==y0 {self.left+a.x} else {self.left};
+                let left=if y==y0 {self.left+a.x} else {self.left+part.dx};
                 let right=if y==y1 && range.end<=part.end {self.left+b.x} else {self.bounds.right()-px(10.)};
-                let h=if underline {2.} else {STEP};
-                w.paint_quad(fill(Bounds::new(point(left,y+px(STEP-h)),size((right-left).max(px(2.)),px(h))),rgba(color)));
-                y+=px(STEP);
+                let h=if underline {2.} else {part.object.as_ref().map_or(step,|o|f32::from(o.height))};
+                w.paint_quad(fill(Bounds::new(point(left,if underline {y+px(step-h)} else {y}),size((right-left).max(px(2.)),px(h))),rgba(color)));
+                y+=part.step;
             }
         }
     }
@@ -53,36 +54,69 @@ impl Element for Area {
         let editor=self.editor.read(cx);
         let focused=editor.focus.is_focused(w) && !editor.locked;
         let selection=editor.range();
+        let plain=editor.page.is_none();
+        let matches=editor.matches.clone();
+        let issues=editor.issues.clone();
+        let marked=editor.doc.marked.clone();
         let style=w.text_style();
         let dark=style.color.l>0.55;
         let c=Colors::new(dark,5);
         if !editor.locked {w.handle_input(&editor.focus,ElementInputHandler::new(bounds,self.editor.clone()),cx);}
         let gutter=Bounds::new(bounds.origin,size((layout.left-bounds.left()-px(7.)).max(px(1.)),bounds.size.height));
-        w.paint_quad(fill(gutter,rgb(c.soft)));
-        layout.ranges(&editor.matches,0xf5b63766,false,w);
-        layout.ranges(&editor.issues,0xe9982ecc,true,w);
+        if plain {w.paint_quad(fill(gutter,rgb(c.soft)));}
+        for part in &layout.parts {
+            let origin=point(layout.left+part.dx,part.top);
+            let _=part.shape.paint_background(origin,part.step,TextAlign::Left,None,w,cx);
+            if let Some(o)=&part.object {
+                let area=Bounds::new(origin,size(o.width,o.height));
+                if let Some(img)=&o.image {
+                    let _=w.paint_image(area,area,Default::default(),img.clone(),0,false);
+                } else {w.paint_quad(fill(area,rgb(c.soft)));}
+                if !o.caption.is_empty() {
+                    let line=o.caption.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let max=(f32::from(o.width)/13.).max(1.) as usize;
+                    let text=line.chars().take(max).collect::<String>();
+                    let run=TextRun{len:text.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
+                        underline:None,strikethrough:None};
+                    let shaped=w.text_system().shape_line(text.into(),px(12.5),&[run],None);
+                    let top=if o.image.is_some() {area.bottom()} else {area.top()+(area.size.height-px(STEP))*0.5};
+                    let _=shaped.paint(point(area.left()+(area.size.width-shaped.width)*0.5,top),px(STEP),TextAlign::Left,None,w,cx);
+                }
+            }
+        }
+        layout.ranges(&matches,0xf5b63766,false,w);
+        layout.ranges(&issues,0xe9982ecc,true,w);
         if !selection.is_empty() {layout.tint(&selection,if focused {0x4a90e460} else {0x69a5dd42},false,w);}
-        if let Some(mark)=editor.doc.marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
+        if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
             if part.top>=bounds.bottom() {break;}
             if part.top+part.height<=bounds.top() {continue;}
-            if let Some(n)=part.number && part.top+px(STEP)>bounds.top() {
+            if plain && let Some(n)=part.number && part.top+px(STEP)>bounds.top() {
                 let number=n.to_string();
                 let run=TextRun{len:number.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
                     underline:None,strikethrough:None};
                 let shaped=w.text_system().shape_line(number.into(),px(10.5),&[run],None);
                 let _=shaped.paint(point(gutter.right()-px(5.)-shaped.width,part.top),px(STEP),TextAlign::Left,None,w,cx);
             }
-            let _=part.shape.paint(point(layout.left,part.top),px(STEP),TextAlign::Left,None,w,cx);
+            if !part.marker.is_empty() {
+                let run=TextRun{len:part.marker.len(),font:style.font(),color:rgb(c.muted).into(),background_color:None,
+                    underline:None,strikethrough:None};
+                let shaped=w.text_system().shape_line(part.marker.clone().into(),px(13.),&[run],None);
+                let _=shaped.paint(point(layout.left+part.dx-px(7.)-shaped.width,part.top),part.step,TextAlign::Left,None,w,cx);
+            }
+            if part.object.is_none() {
+                let _=part.shape.paint(point(layout.left+part.dx,part.top),part.step,TextAlign::Left,None,w,cx);
+            }
         }
         if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {
-            w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),px(STEP))),style.color));
+            w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),layout.step_at(selection.start))),style.color));
         }
         if layout.bar.size.height>px(0.) {w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84)));}
         self.editor.update(cx,|s,cx|{
             if s.sync && (layout.fraction-s.layout.fraction).abs()>f64::EPSILON {cx.emit(Signal::Scroll(layout.fraction));}
             if s.floating && (s.layout.bounds!=bounds || s.layout.anchor.at!=layout.anchor.at ||
                 s.layout.anchor.dy!=layout.anchor.dy) {cx.notify();}
+            s.request_images(layout,w,cx);
             s.sync=false;
             s.dark=dark;
             s.delta=px(0.);

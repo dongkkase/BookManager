@@ -1,0 +1,111 @@
+use super::*;
+
+impl Desk {
+    fn writer_top(&self,s:&Session,cx:&Context<Self>)->Div {
+        let t=self.studio();
+        let c=self.c;
+        let title=s.project().meta("title");
+        let dirty=s.work.dirty();
+        let state=if !t.error.is_empty() {"자동 복구 실패"}
+            else if t.writing {"기록 중…"}
+            else if s.work.pending() {"편집 중"}
+            else if dirty {"자동 복구 기록됨"}
+            else {"저장 완료"};
+        row().w_full().h(px(46.)).flex_none().px(px(9.)).gap(px(7.)).bg(rgb(c.card))
+            .child(button(square("ArrowLeft",c),"write-home",c,cx,|s,w,cx|s.writer_leave(Exit::Home,w,cx)))
+            .when(self.width>1010.,|d|d.child(label("EPUB 제작",13.,670.,c.muted)).child(rule(c.line,18.)))
+            .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {"제목 없는 책"} else {title}),14.,680.,c.ink).min_w_0().flex_1())
+            .child(label(state,11.5,570.,if t.error.is_empty() {c.muted} else {0xde6838}))
+            .child(button(toggle(t.focus,"집중",c),"write-focus",c,cx,|s,_,_|s.studio_mut().focus = !s.studio().focus))
+            .child(button(toggle(false,"단축키",c),"write-keys",c,cx,|s,w,cx|s.writer_prompt(Dialog::Shortcuts,w,cx)))
+            .child(button(toggle(false,"다른 이름으로",c),"write-save-as",c,cx,|s,w,cx|s.writer_save(true,w,cx)))
+            .child(click(center().gap(px(5.)).bg(rgb(0x19704e)).rounded(px(7.)).h(px(29.)).px(px(13.))
+                .child(icon("Save",14.,0xffffff)).child(label("저장",12.5,650.,0xffffff)),"write-save",cx,|s,w,cx|s.writer_save(false,w,cx))
+                .hover(|d|d.bg(rgb(0x145c41))))
+    }
+
+    fn writer_tools(&self,s:&Session,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let t=self.studio();
+        let at=t.body.read(cx).range().start;
+        let mut commands=row().w_full().gap(px(4.)).h(px(35.)).flex_none().px(px(10.));
+        for (j,(panel,name)) in [(Panel::Chapters,"책 구성"),(Panel::Elements,"요소"),(Panel::Assets,"자료"),(Panel::Properties,"속성")].into_iter().enumerate() {
+            let on = !t.focus && (t.left==Some(panel) || t.right==Some(panel));
+            commands=commands.child(button(toggle(on,name,c),("write-panel",j),c,cx,move|s,_,cx|s.writer_panel(panel,cx)));
+        }
+        commands=commands.child(rule(c.line,18.).mx(px(3.)))
+            .child(button(toggle(false,"↶",c),"write-undo",c,cx,|s,w,cx|s.writer_history(false,false,w,cx)))
+            .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
+            .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
+            .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
+        commands=commands.child(rule(c.line,18.).mx(px(3.)));
+        for (j,label) in ["특수문자","이모지"].into_iter().enumerate() {
+            commands=commands.child(button(toggle(false,label,c),("write-symbols",j),c,cx,move|s,w,cx|s.show_symbols(j==1,w,cx)));
+        }
+        for (j,pair) in crate::manuscript::QUOTES.into_iter().enumerate() {
+            commands=commands.child(button(toggle(false,format!("{}{}",pair.0,pair.1),c),("write-quote",j),c,cx,move|s,w,cx|{
+                let body=&s.studio().body;
+                body.focus_handle(cx).focus(w,cx);
+                body.update(cx,|m,cx|m.wrap(pair,false,w,cx));
+            }));
+        }
+        let mut tools=row().w_full().gap(px(4.)).h(px(36.)).flex_none().px(px(10.));
+        for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
+            if matches!(j,4|9|13) {tools=tools.child(rule(c.line,18.).mx(px(2.)));}
+            tools=tools.child(button(toggle(s.on(style,at),title,c),("writer-format",j),c,cx,
+                move|s,w,cx|s.writer_format(style,w,cx)));
+        }
+        col().w_full().flex_none().bg(rgb(c.card)).pb(px(4.))
+            .child(div().id("writer-command-bar").w_full().overflow_x_scroll().child(commands))
+            .child(div().id("writer-format-bar").w_full().overflow_x_scroll().child(tools))
+    }
+
+    fn writer_body(&self,s:&Session,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let t=self.studio();
+        let i=s.i;
+        let n=s.project().chapters.len();
+        let range=t.body.read(cx).range();
+        let len=s.flow.text.len_bytes();
+        let selected=if range.is_empty() || range.end>len {String::new()} else {
+            format!("  ·  {}자 선택",number(s.flow.text.byte_slice(range).len_chars()))
+        };
+        let info=row().h(px(35.)).w_full().gap(px(6.)).px(px(10.)).flex_none()
+            .child(button(square("ChevronLeft",c).when(i==0,|v|v.opacity(0.4)),"write-prev",c,cx,
+                move|s,w,cx|s.writer_choose(i.saturating_sub(1),w,cx)))
+            .child(label(format!("{} / {}",i+1,n),12.,600.,c.muted))
+            .child(button(square("ChevronRight",c).when(i+1>=n,|v|v.opacity(0.4)),"write-next",c,cx,
+                move|s,w,cx|s.writer_choose(i+1,w,cx)))
+            .child(line(s.current().name().to_owned(),13.,620.,c.ink).flex_1().min_w_0())
+            .child(label(format!("{}자{selected}",number(s.flow.text.len_chars())),12.,530.,c.muted));
+        col().flex_1().h_full().min_w_0().items_center().px(px(12.)).pb(px(12.))
+            .child(info)
+            .child(card(c).w_full().max_w(px(980.)).flex_1().min_h_0().p(px(13.)).overflow_hidden().child(self.writer_drop(cx)))
+    }
+
+    pub(in crate::work::tools) fn writer_workspace(&self,cx:&Context<Self>)->Div {
+        let t=self.studio();
+        let Some(s)=&t.session else {return self.writer_home(cx);};
+        let c=self.c;
+        let narrow=self.width<980.;
+        let mut main=row().w_full().flex_1().min_h_0().overflow_hidden();
+        if !t.focus && let Some(panel)=t.left {
+            let list=match panel {
+                Panel::Elements=>self.element_list(s,cx),
+                Panel::Assets=>self.writer_assets(s,cx),
+                _=>self.chapter_panel(s,cx),
+            };
+            main=main.child(col().w(px(215.)).h_full().flex_none().bg(rgb(c.card)).border_r_1().border_color(rgb(c.line)).child(list));
+        }
+        main=main.child(self.writer_body(s,cx));
+        if !t.focus && t.right.is_some() && (!narrow || t.left.is_none()) {
+            main=main.child(div().id("write-right").h_full().w(px(223.)).flex_none().bg(rgb(c.card)).border_l_1()
+                .border_color(rgb(c.line)).overflow_y_scroll().child(self.chapter_details(s,cx)));
+        }
+        let mut layout=col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line));
+        if !t.focus {layout=layout.child(self.writer_tools(s,cx)).child(hairline(c.line));}
+        if !t.error.is_empty() {layout=layout.child(muted(&t.error,c).px(px(12.)));}
+        else if !t.status.is_empty() {layout=layout.child(muted(&t.status,c).px(px(12.)));}
+        layout.child(main)
+    }
+}

@@ -1,0 +1,165 @@
+//! EPUB project window. Body input updates the active chapter in memory.
+//! Checkpoints and explicit package saves have separate lifetimes.
+use super::*;
+use crate::{
+    manuscript::{Manuscript,Revision,Signal},
+    writer::{Book,Chapter,Node,Mark,Flow,Origin,Record,Recovery,Store,Target,Project,history::{History,Point as SavedPoint,Scope}},
+};
+use anyhow::{Context as _,Result,bail,ensure};
+use serde_json::json;
+use std::ops::Range;
+
+mod session;
+mod actions;
+mod persistence;
+mod layout;
+mod format;
+mod assets;
+mod home;
+mod chapters;
+mod dialogs;
+mod keys;
+#[cfg(feature="visual-checks")]
+mod probe;
+
+#[derive(Default,Clone,Copy,PartialEq,Debug)]
+enum Dialog {
+    #[default] Leave,
+    Remove(usize),
+    Delete,
+    Merge,
+    Shortcuts,
+    Overwrite,
+    Css(bool),
+}
+
+enum Exit {Transfer(Launch),Home,Quit}
+#[derive(Clone,Copy,PartialEq)]
+enum Panel {Chapters,Elements,Assets,Properties}
+
+struct Session {
+    work:Recovery,
+    i:usize,
+    flow:Arc<Flow>,
+    painted:Option<u64>,
+    history:History,
+    selections:HashMap<String,Range<usize>>,
+    select:Range<usize>,
+    styles:Option<Vec<Mark>>,
+    composing:bool,
+    reload:bool,
+    last_type:Option<(usize,Instant)>,
+}
+
+const ROW:f32=41.;
+const LANGUAGES:[&str;3]=["ko","en","ja"];
+
+pub(super) struct Editor {
+    records:Vec<Record>,
+    missing:usize,
+    loaded:bool,
+    locale:usize,
+    active_record:usize,
+    recent_focus:[FocusHandle;20],
+    session:Option<Session>,
+    body:Entity<Manuscript>,
+    css:Entity<Manuscript>,
+    filter:Entity<TextInput>,
+    title:Entity<TextInput>,
+    toc:Entity<TextInput>,
+    input:Entity<TextInput>,
+    visible:Vec<usize>,
+    scroll:UniformListScrollHandle,
+    dialog:Dialog,
+    target:Option<Target>,
+    merge_end:usize,
+    headings:bool,
+    left:Option<Panel>,
+    right:Option<Panel>,
+    focus:bool,
+    exit:Option<Exit>,
+    leaving:bool,
+    writing:bool,
+    timer:bool,
+    due:Option<Instant>,
+    error:String,
+    status:String,
+}
+
+impl Editor {
+    pub(super) fn new(cx:&mut Context<Desk>)->Self {
+        let body=cx.new(Manuscript::author);
+        let css=cx.new(|cx|Manuscript::new(Default::default(),false,false,cx));
+        cx.subscribe(&body,|s,_,event,cx|s.writer_signal(event,cx)).detach();
+        cx.observe(&body,|s,_,cx|{if s.work.tools.current==Tool::Writer {cx.notify();}}).detach();
+        let mut field=|name:&str|{
+            let input=cx.new(|cx|TextInput::new(name,cx));
+            cx.observe(&input,|_,_,cx|cx.notify()).detach();
+            input
+        };
+        let filter=field("장 제목 검색");
+        let title=field("장 제목");
+        let toc=field("장 제목 사용");
+        let input=field("제목");
+        cx.observe(&filter,|s,_,cx|s.studio_mut().filter(cx)).detach();
+        for (is_title,field) in [(true,&title),(false,&toc)] {
+            cx.observe(field,move|s,f,cx|{
+                if s.work.tools.current!=Tool::Writer || f.read(cx).marked_range.is_some() {return;}
+                s.writer_title(is_title,f.read(cx).content.to_string(),cx);
+            }).detach();
+        }
+        Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
+            session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
+            dialog:Dialog::Leave,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
+            exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
+    }
+    pub(super) fn active(&self)->bool {self.session.is_some()}
+    pub(super) fn waiting(&self)->bool {self.writing || self.leaving || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
+    pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
+        if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
+        for record in &mut self.records {if let Some(path)=&mut record.saved_path {map.update(path);}}
+    }
+
+    pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.session=None;
+        self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
+        self.filter.update(cx,|v,cx|v.set("",w,cx));
+        self.visible.clear();
+        self.loaded=false;
+        self.exit=None;
+        self.target=None;
+        self.leaving=false;
+        self.error.clear();
+        self.status.clear();
+        self.due=None;
+    }
+    fn filter(&mut self,cx:&App) {
+        let Some(s)=&self.session else {return;};
+        let term=self.filter.read(cx).content.trim().to_lowercase();
+        self.visible=s.project().chapters.iter().enumerate()
+            .filter_map(|(i,c)|(term.is_empty() || c.name().to_lowercase().contains(&term)).then_some(i)).collect();
+        if let Some(n)=self.visible.iter().position(|&i|i==s.i) {self.scroll.scroll_to_item(n,ScrollStrategy::Nearest);}
+    }
+
+    fn changed(&mut self) {
+        self.error.clear();
+        self.status.clear();
+        self.due=Some(Instant::now()+Duration::from_millis(640));
+    }
+}
+
+impl Desk {
+    fn studio(&self)->&Editor {&self.work.tools.writer}
+    fn studio_mut(&mut self)->&mut Editor {&mut self.work.tools.writer}
+    fn writer_store(&self)->Store {Store::new(self.lib.local && !self.automated)}
+}
+
+fn muted(value:impl Into<String>,c:Colors)->Div {
+    div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.into())
+}
+
+fn toggle(on:bool,title:impl Into<SharedString>,c:Colors)->Div {
+    outline(c).px(px(8.)).h(px(27.)).rounded(px(6.))
+        .when(on,|d|d.bg(rgb(mix(c.good,c.card,0.89))).border_color(rgb(mix(c.good,c.card,0.56))))
+        .child(label(title,12.,600.,if on {c.good} else {c.ink}))
+}

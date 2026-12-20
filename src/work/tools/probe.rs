@@ -4,7 +4,7 @@ impl Desk {
     pub(in crate::work) fn tool_probe(&self,cx:&App)->serde_json::Value {
         let q=&self.work.queues[SLOT];
         serde_json::json!({"tool":format!("{:?}",self.work.tools.current),"count":q.files.len(),"checked":q.checked,
-            "cleaner":self.cleaner_report(cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(),"art":self.cover_status(),"editor":self.image_report()})
+            "writer":self.writer_report(cx),"cleaner":self.cleaner_report(cx),"compact":self.epub_report(),"optimizer":self.optimizer_report(),"tags":self.cbz_report(),"art":self.cover_status(),"editor":self.image_report()})
     }
 
     pub(crate) fn exercise_tools(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -12,6 +12,7 @@ impl Desk {
         let folder=profile::root().parent().unwrap().join("books");
         match op {
             "organize-tool-home"=>self.select_tab(Tab::Tools,w,cx),
+            key if key.starts_with("organize-tool-writer-")=>self.exercise_writer(op,folder,w,cx),
             key if key.starts_with("organize-tool-txt-")=>self.exercise_cleaner(op,folder,w,cx),
             key if key.starts_with("organize-tool-epub-")=>self.exercise_epub(op,folder,w,cx),
             key if key.starts_with("organize-tool-cbz-")=>self.exercise_cbz(op,folder,w,cx),

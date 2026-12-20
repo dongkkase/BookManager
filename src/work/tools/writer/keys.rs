@@ -1,0 +1,66 @@
+use super::*;
+
+impl Desk {
+    pub(in crate::work::tools) fn writer_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        let k=&event.keystroke;
+        let key=k.key.as_str();
+        let cmd=k.modifiers.platform || k.modifiers.control;
+        let shift=k.modifiers.shift;
+        let alt=k.modifiers.alt;
+        let t=self.studio();
+        if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
+        if self.menu==Menu::Writer {
+            if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() {return true;}
+            match key {
+                "escape"=>self.close_writer_prompt(w,cx),
+                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Merge))=>self.apply_writer_prompt(w,cx),
+                "tab" if !matches!(t.dialog,Dialog::Css(_))=>{}
+                _=>return true,
+            }
+        } else if self.menu!=Menu::None {return false;}
+        else if t.leaving {return true;}
+        else if key=="0" && alt {self.writer_prompt(Dialog::Shortcuts,w,cx);}
+        else if let Some(s)=&t.session {
+            let field=[&t.title,&t.toc,&t.filter].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
+            if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}
+            match key {
+                "s" if cmd && !event.is_held=>self.writer_save(shift,w,cx),
+                "o" if cmd && !event.is_held=>self.pick_project(w,cx),
+                "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),
+                _ if field.is_some()=>return true,
+                "k" if cmd=>return false,
+                "escape" if t.focus=>self.studio_mut().focus=false,
+                "f" if cmd && shift=>self.studio_mut().focus = !t.focus,
+                "b"|"i"|"u" if cmd=>{
+                    let kind=match key {"b"=>"bold","i"=>"italic",_=>"underline"};
+                    self.writer_format(format::Style::Mark(kind),w,cx);
+                }
+                "z"|"y" if cmd=>self.writer_history(shift || key=="y",false,w,cx),
+                "up"|"down" if alt && !cmd && !shift=>{
+                    let i=if key=="up" {s.i.saturating_sub(1)} else {s.i+1};
+                    self.writer_choose(i,w,cx);
+                }
+                _=>return true,
+            }
+        } else {
+            let i=t.active_record;
+            match key {
+                "o" if cmd=>self.pick_project(w,cx),
+                "k" if cmd=>return false,
+                "up"|"down"|"home"|"end" if !t.records.is_empty()=>{
+                    let max=t.records.len()-1;
+                    let next=match key {"home"=>0,"end"=>max,"up"=>i.saturating_sub(1),_=>(i+1).min(max)};
+                    let t=self.studio_mut();
+                    t.active_record=next;
+                    t.recent_focus[next].focus(w,cx);
+                }
+                "enter" if !event.is_held && !t.records.is_empty()=>self.writer_resume(i,w,cx),
+                "escape"=>self.tool_back(w,cx),
+                _=>return true,
+            }
+        }
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+}

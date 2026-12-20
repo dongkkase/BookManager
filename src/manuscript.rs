@@ -1,4 +1,4 @@
-//! Virtual, plain-text GPUI editor shared by the local file tools.
+//! Virtual GPUI editor shared by the local file tools.
 use gpui::{App,Bounds,ClipboardItem,Context,CursorStyle,Div,ElementId,ElementInputHandler,Entity,
     EntityInputHandler,EventEmitter,FocusHandle,Focusable,GlobalElementId,InspectorElementId,KeyDownEvent,LayoutId,
     MouseButton,MouseDownEvent,MouseMoveEvent,MouseUpEvent,Pixels,Point,ScrollEvent,SharedString,Style,TextAlign,
@@ -9,11 +9,13 @@ use crate::style::{Colors,row,center,label};
 mod document;
 mod layout;
 mod paint;
+mod paper;
 mod ime;
 mod actions;
 #[cfg(test)]
 mod tests;
-use document::{Document,Edit};
+use document::Document;
+pub(crate) use document::Edit;
 use layout::{Layout,Jump,STEP};
 
 pub(crate) const QUOTES:[(char,char);6]=[('"','"'),('\'','\''),('“','”'),('‘','’'),('「','」'),('『','』')];
@@ -25,7 +27,15 @@ fn pair(c:char)->Option<(char,char)> {
     }
 }
 
-pub(crate) enum Signal {Edited(Edit),Committed,Scroll(f64),Limit}
+pub(crate) struct Revision {
+    pub edit:Edit,
+    pub text:Rope,
+    pub range:Range<usize>,
+    pub composing:bool,
+    pub pair:Option<(char,char)>,
+}
+
+pub(crate) enum Signal {Edited(Edit),Revision(Revision),History(bool),Committed,Scroll(f64),Limit}
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
@@ -45,6 +55,9 @@ pub(crate) struct Manuscript {
     matches:Rc<Vec<Range<usize>>>,
     issues:Rc<Vec<Range<usize>>>,
     dark:bool,
+    author:bool,
+    page:Option<paper::Page>,
+    paired:Option<(char,char)>,
 }
 
 impl Focusable for Manuscript {
@@ -55,7 +68,22 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false}
+            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,page:None,paired:None}
+    }
+    pub fn author(cx:&mut Context<Self>)->Self {
+        Self{author:true,..Self::new(Rope::new(),false,false,cx)}
+    }
+    pub fn load(&mut self,text:Rope,selection:Range<usize>,w:&mut Window,cx:&mut Context<Self>) {
+        self.doc=Document::new(text,false);
+        self.layout=Rc::default();
+        self.paired=None;
+        self.matches=Rc::default();
+        self.issues=Rc::default();
+        self.show(selection,false,w,cx);
+        w.notify_text_input_changed(&self.focus);
+    }
+    pub fn drop_at(&self,point:Point<Pixels>)->Option<usize> {
+        self.layout.bounds.contains(&point).then(||self.doc.clip(self.layout.hit(point)))
     }
     pub fn text(&self)->&Rope {self.doc.text()}
     pub fn dirty(&self)->bool {self.doc.dirty()}
@@ -98,10 +126,15 @@ impl Manuscript {
         self.issues=Rc::default();
         self.moved(false,w,cx);
         w.notify_text_input_changed(&self.focus);
-        cx.emit(Signal::Edited(edit));
+        if self.author {
+            cx.emit(Signal::Revision(Revision{edit,text:self.doc.text().clone(),range:self.range(),composing:self.composing(),
+                pair:self.paired.take()}));
+            self.doc.discard_history();
+        } else {cx.emit(Signal::Edited(edit));}
     }
     pub fn history(&mut self,redo:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.locked || self.composing() {return;}
+        if self.author {cx.emit(Signal::History(redo));return;}
         if let Some(edit)=self.doc.history(redo) {self.changed(edit,w,cx);}
     }
     pub fn replace(&mut self,range:Range<usize>,text:&str,w:&mut Window,cx:&mut Context<Self>)->bool {
@@ -122,7 +155,10 @@ impl Manuscript {
     }
     pub fn wrap(&mut self,pair:(char,char),skip:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.locked || self.composing() {return;}
-        if let Some(edit)=self.doc.wrap(pair.0,pair.1,skip) {self.changed(edit,w,cx);}
+        if let Some(edit)=self.doc.wrap(pair.0,pair.1,skip) {
+            if self.author {self.paired=Some(pair);}
+            self.changed(edit,w,cx);
+        }
         else {self.moved(false,w,cx);}
     }
     pub fn insert(&mut self,text:&str,w:&mut Window,cx:&mut Context<Self>) {

@@ -75,8 +75,12 @@ impl Manuscript {
         }
         if let Some(at)=self.layout.position(pos) {
             let x=self.column.unwrap_or(at.x);
-            let jump=if key.starts_with("page") {(self.layout.bounds.size.height-px(STEP)).max(px(STEP))} else {px(STEP)};
-            let dest=self.layout.hit(point(x,at.y+px(STEP*0.5)+if down {jump} else {-jump}));
+            let step=self.layout.step_at(pos);
+            let jump=if key.starts_with("page") {(self.layout.bounds.size.height-step).max(step)} else {step};
+            let mut dest=self.layout.hit(point(x,at.y+step*0.5+if down {jump} else {-jump}));
+            if self.author && ((down && dest<=pos) || (!down && dest>=pos)) {
+                dest=if down {r.end} else {self.doc.step(r.start,false,false)};
+            }
             self.column=Some(x);
             return dest;
         }
@@ -107,6 +111,7 @@ impl Manuscript {
             (true,"'"|"\""|"quote") if !m.alt && !self.locked=>{
                 self.wrap(if m.shift || key=="\"" {('“','”')} else {('‘','’')},true,w,cx);
             }
+            (_,"up"|"down") if self.author && m.alt=>return,
             (_,"up"|"down"|"left"|"right"|"home"|"end"|"pageup"|"pagedown")=>{
                 let index=self.destination(key,m.shift,cmd,m.alt);
                 let goal=self.column;
@@ -123,6 +128,7 @@ impl Manuscript {
                 } else {range};
                 self.replace(span,"",w,cx);
             }
+            (false,"tab") if self.author=>return,
             (false,"enter"|"tab")=>{self.replace(range,if key=="enter" {"\n"} else {"\t"},w,cx);}
             (false,"escape") if self.floating=>{self.floating=false;cx.notify();}
             (false,_) if !m.alt && !self.locked && !range.is_empty()=>{

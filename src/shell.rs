@@ -591,6 +591,7 @@ impl Desk {
                 self.table.clamp(self.grid.width);
             }
             Drag::Shortcut(slot, start, _) => self.drag_link(slot,start,y),
+            Drag::Chapter(slot,start,_)=>self.drag_chapter(slot,start,y),
             Drag::Registration(slot,start,_,group)=>self.drag_registration(slot,start,y,group),
             Drag::Letters => self.letter_pointer(y, w, cx),
             Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).clamp(195., 520.)),
