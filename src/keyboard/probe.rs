@@ -2,7 +2,41 @@ use super::*;
 
 impl Desk {
     pub(crate) fn exercise_control(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) -> Option<Keystroke> {
-        assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+        assert!(self.automated);
+        if self.lib.shared.is_some() || self.lib.snapshot.is_some() {
+            assert!(crate::runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+            assert!(matches!(op,"home"|"end"|"down"|"up"|"enter"|"escape"|"menu-back"|"dashboard"|"all"|"ctrl-a"|"detail-epub"|"context-epub"));
+            if op=="enter" {
+                let id=self.keys.options().active(w).map(|b|&b.id);
+                assert!(matches!((self.menu,id),
+                    (Menu::Root(_),Some(ElementId::NamedInteger(_,8|9))) |
+                    (Menu::RootLists(_),Some(ElementId::NamedInteger(_,1))) |
+                    (Menu::RootTools(_),Some(ElementId::NamedInteger(_,0..=2))) |
+                    (Menu::DetailActions(_),Some(ElementId::NamedInteger(_,1|2|5)))
+                ));
+            }
+        }
+        if let Some(kind)=op.strip_prefix("context-") {
+            let ix=self.browser.entries.iter().position(|entry|match *entry {
+                Entry::Book(i)=>self.lib.path(i).is_some_and(|p|p.extension().is_some_and(|v|v==kind)),
+                Entry::Folder(_)=>kind=="folder",
+                _=>false,
+            }).unwrap();
+            self.context_row(ix,w,cx);
+            self.popup_origin=point(px(self.width-8.),px(self.height-8.));
+            return None;
+        }
+        if op=="detail-epub" {
+            let id=self.lib.books.iter().enumerate().find(|(i,_)|
+                self.lib.path(*i).is_some_and(|p|p.extension().is_some_and(|v|v=="epub"))).unwrap().0;
+            self.pop(Menu::DetailActions(id),w,cx);
+            return None;
+        }
+        if op=="menu-back" {
+            self.return_folder(w,cx);
+            return None;
+        }
+
         if let Some(name)=op.strip_prefix("focus-") {
             assert!(matches!(name,"filters"|"groups"|"sort"|"more"|"actions"|"detail-more"|"detail-info"|
                 "search-go"|"view-options"|"panel"|"menu"|"genres"|"new-list"|"choose-path"|"path-folders"));
@@ -96,12 +130,18 @@ impl Desk {
             r.top()>=viewport.top()-px(1.) && r.bottom()<=viewport.bottom()+px(1.));
         let menu=match self.menu {
             Menu::Format=>"format",Menu::None=>"none",Menu::Group=>"group",Menu::Filter=>"filter",Menu::Sort=>"sort",
-            Menu::More=>"more",Menu::Context(_)=>"context",Menu::Book(_)=>"book",Menu::Target=>"target",
+            Menu::More=>"more",Menu::Context(_)=>"context",Menu::DetailActions(_)=>"detail-actions",Menu::Book(_)=>"book",Menu::Target=>"target",
             Menu::SendTo(_)=>"send",Menu::Columns=>"columns",Menu::Genres=>"genres",Menu::GoTo=>"path",
+            Menu::ReadingStatus=>"progress",Menu::PickCollection=>"picker",Menu::Root(_)=>"root",Menu::RootLists(_)=>"root-lists",Menu::RootTools(_)=>"root-tools",Menu::Folders=>"folders",
             Menu::LibraryDisplay=>"library-panel",Menu::Search=>"queries",Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
         };
         let sidebar=serde_json::json!({
             "libraryRows":self.lib.roots.len(),
+            "picker":self.picker.entries.len(),
+            "progress":self.progress_targets.len(),
+            "actions":options.entries.iter().filter(|b|b.present()).map(|b|match &b.id {
+                ElementId::NamedInteger(id,i)=>format!("{id}-{i}"),_=>b.name().to_owned(),
+            }).collect::<Vec<_>>(),
             "settings":self.library_display(),
             "listViewport":f32::from(self.libs_scroll.bounds().size.height),
             "listExtent":f32::from(self.libs_scroll.max_offset().y),

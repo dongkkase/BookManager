@@ -61,18 +61,4 @@ impl Desk {
         col().size_full().min_h_0().bg(rgb(c.bg))
             .child(div().id("tool-catalog").size_full().overflow_y_scroll().child(body))
     }
-
-    pub(in crate::work) fn folder_tools(&self,mut body:Div,target:Entry,cx:&Context<Self>)->Div {
-        let c=self.c;
-        for (i,tool) in ACTIVE.into_iter().enumerate() {
-            if !tool.accepts_files() {continue;}
-            let item=row().h(px(34.)).w_full().rounded(px(7.)).px(px(9.)).gap(px(8.))
-                .child(icon(tool.icon(),15.,c.muted)).child(label(tool.title(),12.5,580.,c.ink));
-            body=body.child(button(item,("folder-tool",i),c,cx,move |s,w,cx|{
-                let paths=s.work_target_paths(target);
-                s.open_tool(tool,paths,w,cx);
-            }));
-        }
-        body
-    }
 }

@@ -110,6 +110,8 @@ async function verify() {
             await checkAppearance({source, step});
             const { checkRecents } = await import('../scripts/check-recents.mjs');
             await checkRecents({source, folder, step});
+            const { checkActionMenus } = await import('../scripts/check-action-menus.mjs');
+            await checkActionMenus({step});
         }
         assert.equal((await checkJournal()).seconds, 128);
         assert.equal((await step('organize-month')).journal.syncedSeconds, 70);
@@ -835,7 +837,7 @@ async function verify() {
             const run = async op => (await step('organize-tool-txt-' + op)).work.tools.cleaner;
             const escape = async () => (await step('organize-key-escape')).work.tools.cleaner;
             assert.equal((await run('home')).recent, 0);
-            let t = await run('open');
+            let t = await run('mixed');
             assert.ok(t.count >= 2 && t.dirty && t.backup && t.open && t.recent === 1);
             await run('row');
             assert.equal((await run('preset')).presets, 1);
@@ -855,7 +857,9 @@ async function verify() {
             assert.ok((await escape()).dirty);
             assert.equal((await run('reset')).confirm, true);
             await escape();
-            assert.equal((await run('double')).open, true);
+            const other = await run('double');
+            assert.ok(other.open && other.confirm && other.dirty);
+            assert.ok((await escape()).dirty);
             assert.equal(readFileSync(path, 'utf8'), original);
             assert.equal((await run('save')).dirty, false);
             const expected = '\ufeff한글\n' + original.replaceAll('\r\n', '\n').replace(/^ +/gm, '').replaceAll('  ', ' ').replaceAll('바다', '강물');

@@ -37,7 +37,8 @@ impl Edge {
 impl Menu {
     pub(crate) fn dropdown(self) -> bool {
         matches!(self,Self::Scope|Self::Target|Self::Filter|Self::Group|Self::Sort|Self::More|
-            Self::Context(_)|Self::SendTo(_)|Self::Format|Self::Folders|Self::Settings|Self::LibraryDisplay|Self::Root(_))
+            Self::Context(_)|Self::SendTo(_)|Self::Format|Self::Folders|Self::Settings|Self::LibraryDisplay|
+            Self::Root(_)|Self::RootLists(_)|Self::RootTools(_)|Self::DetailActions(_))
     }
 }
 
@@ -140,7 +141,7 @@ impl Desk {
                 if self.keys.history.last().is_some_and(|back|back.previous==self.menu) {
                     self.keys.history.pop();
                 } else if menu==Menu::None || (menu.dropdown() && (self.menu.dropdown() || self.menu.common_dialog())) ||
-                    (matches!(menu,Menu::Book(_)) && matches!(self.menu,Menu::Context(_)|Menu::EditBook(_))) {
+                    (matches!(menu,Menu::Book(_)) && matches!(self.menu,Menu::Context(_)|Menu::DetailActions(_)|Menu::EditBook(_))) {
                     self.keys.history.push(Back {id:button.id.clone(),bounds:button.bounds.get(),previous:menu,origin});
                 }
             }

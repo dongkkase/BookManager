@@ -15,7 +15,8 @@ impl Desk {
         match op.trim_start_matches("organize-tool-txt-") {
             "home"=>self.open_tool(Tool::Cleaner,vec![],w,cx),
             "open"=>self.open_tool(Tool::Cleaner,vec![path],w,cx),
-            "double"=>self.active_tool_files(vec![path,folder.join("First 3.txt")],true,w,cx),
+            "double"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],true,w,cx),
+            "mixed"=>self.active_tool_files(vec![folder.join("Fifth.pdf"),path,folder.join("First 3.txt")],false,w,cx),
             "preset"=>{
                 self.pop(Menu::TxtPresets,w,cx);
                 self.txt().name.update(cx,|v,cx|v.set("문단 정리",w,cx));

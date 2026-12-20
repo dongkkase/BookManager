@@ -41,11 +41,13 @@ impl Desk {
 
     pub(in crate::work::tools) fn cleaner_intake(&mut self,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
         if paths.is_empty() {cx.notify();return;}
-        if paths.len()!=1 || intake::ext(&paths[0])!="txt" {
+        let others=paths.len()-1;
+        let Some(path)=paths.into_iter().find(|path|intake::ext(path)=="txt") else {
             self.message("TXT 파일 한 개만 선택하세요.",cx);
             return;
-        }
-        self.request_txt(Request::Open(paths.into_iter().next().unwrap()),w,cx);
+        };
+        self.request_txt(Request::Open(path),w,cx);
+        if others>0 {self.message(crate::interface::translated!("첫 TXT 파일을 열고 나머지 {}개는 제외했습니다.",number(others)),cx);}
     }
 
     pub(super) fn choose_txt(&mut self,w:&mut Window,cx:&mut Context<Self>) {

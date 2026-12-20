@@ -3691,3 +3691,10 @@ Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 
 파일 수	File count	ファイル数
 업데이트 일시	Last updated	更新日時
 {}개 표시	Show {}	{} 件を表示
+목록에 추가·제외  ›	Add to or remove from lists  ›	リストに追加・除外  ›
+목록에 추가·제외	Add to or remove from lists	リストに追加・除外
+파일 도구  ›	File tools  ›	ファイルツール  ›
+이 도구에서 사용할 수 있는 파일이 없습니다.	No compatible files for this tool.	このツールに対応するファイルがありません。
+선택한 한 권만 열고 나머지 {}개는 제외했습니다.	Opened the selected book and skipped {} other items.	選択した1冊だけを開き、他の{}件は除外しました。
+이 도구에서 지원하지 않는 항목 {}개를 제외했습니다.	Skipped {} items this tool does not support.	このツールに対応しない{}件を除外しました。
+첫 TXT 파일을 열고 나머지 {}개는 제외했습니다.	Opened the first TXT file and skipped {} other items.	最初のTXTファイルを開き、他の{}件は除外しました。

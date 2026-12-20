@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::VecDeque;
 mod catalog;
+mod targets;
 mod covers;
 mod optimizer;
 mod tags;

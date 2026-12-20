@@ -24,6 +24,8 @@ impl Desk {
                 s.choose_library(w,cx);
             }))
             .child(item(4,"Pencil","이름과 그룹 편집",false,c,cx,move|s,w,cx|s.edit_libraries(Some(id),false,w,cx)))
+            .child(item(8,"Layers","목록에 추가·제외  ›",false,c,cx,move|s,w,cx|s.pop(Menu::RootLists(id),w,cx)))
+            .child(item(9,"Wrench","파일 도구  ›",false,c,cx,move|s,w,cx|s.pop(Menu::RootTools(id),w,cx)))
             .child(item(5,"Tags","메타데이터 관리에 추가",false,c,cx,move|s,w,cx|s.receive_work(work::Tab::Metadata,vec![path.clone()],false,w,cx)))
             .child(item(6,"Monitor","파일 위치 보기",false,c,cx,move|s,_,cx|cx.reveal_path(&s.lib.folders[id].path)))
             .child(hairline(c.line).my(px(4.)))

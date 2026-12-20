@@ -327,6 +327,16 @@ impl Desk {
         self.refresh(w, cx);
     }
 
+    pub(crate) fn context_row(&mut self,ix:usize,w:&mut Window,cx:&mut Context<Self>) {
+        if ix>=self.browser.entries.len() {return;}
+        if self.browser.selection.indices.contains(&ix) {
+            self.browser.selection.active=Some(ix);
+        } else {
+            self.choose(ix,false,false,w,cx);
+        }
+        self.show_context(w,cx);
+    }
+
     pub fn show_context(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.browser.selection.active.map(|ix| self.browser.entries[ix]) {
             Some(Entry::Book(i)) => self.pop(Menu::Context(i), w, cx),

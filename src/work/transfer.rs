@@ -134,6 +134,9 @@ impl Desk {
     }
 
     pub fn work_destinations(&self,mut body:Div,target:Entry,cx:&Context<Self>)->Div {
+        if !matches!(target,Entry::Folder(_)) && self.browser.route.reading_list() {
+            return self.folder_tools(body,target,cx);
+        }
         let c=self.c;
         for (i,tab) in TARGETS.into_iter().enumerate() {
             body=body.child(button(row().h(px(34.)).rounded(px(7.)).px(px(9.)).gap(px(8.)).w_full()

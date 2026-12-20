@@ -343,12 +343,7 @@ impl Desk {
                     MouseButton::Right,
                     cx.listener(move |s, _, w, cx| {
                         cx.stop_propagation();
-                        if !s.browser.selection.indices.contains(&ix) {
-                            s.choose(ix, false, false, w, cx);
-                        } else {
-                            s.browser.selection.active = Some(ix);
-                        }
-                        s.show_context(w, cx);
+                        s.context_row(ix,w,cx);
                     }),
                 )
                 .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
@@ -785,7 +780,10 @@ impl Desk {
             ))
             .when_some(entry.book(&self.lib).filter(|_|gap.is_none()),|n,id|
                 n.child(button(square("Info",c).bg(rgb(c.card)),"detail-info",c,cx,move |s,w,cx|s.pop(Menu::Book(id),w,cx))))
-            .child(button(square("EllipsisVertical", c).bg(rgb(c.card)), "detail-more", c, cx, Self::show_context));
+            .child(button(square("EllipsisVertical", c).bg(rgb(c.card)), "detail-more", c, cx, move |s,w,cx| {
+                if let Entry::Book(id)=entry {s.pop(Menu::DetailActions(id),w,cx);}
+                else {s.show_context(w,cx);}
+            }));
         let mut text = col()
             .w(px(if side { width - 38. } else { 215. }))
             .flex_none()

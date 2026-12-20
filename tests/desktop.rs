@@ -542,16 +542,16 @@ fn dropdown_keyboard_traverses_dynamic_rows_scrolls_and_restores_its_trigger() {
     assert_eq!(run("book")["selection"],1);
     assert_eq!(run("focus-detail-more")["control"],"detail-more");
     let context=run("down");
-    assert_eq!(context["menu"],"context","{context}");
+    assert_eq!(context["menu"],"detail-actions","{context}");
     assert_eq!(context["cursor"],0);
     for key in ["f1","f2","f3","backspace"] {
         let lock=run(key);
-        assert_eq!(lock["menu"],"context","{lock}");
+        assert_eq!(lock["menu"],"detail-actions","{lock}");
         assert_eq!(lock["selection"],1);
         assert_eq!(lock["tab"],true);
     }
     assert_eq!(run("shift-tab")["control"],"detail-more");
-    assert_eq!(run("up")["menu"],"context");
+    assert_eq!(run("up")["menu"],"detail-actions");
     assert_eq!(run("escape")["control"],"detail-more");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
@@ -811,6 +811,63 @@ fn library_limits_keep_all_roots_reachable_and_display_options_survive_reopen() 
     app.operation("");
     let restored=key(&mut app,"library-panel");
     assert_eq!(restored["sidebar"]["settings"],json!({"count":5,"info":[false,false,false]}));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn context_targets_keep_the_clicked_scope_skip_disabled_items_and_send_the_whole_selection() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let folder=home.path().join("books");
+    fs::create_dir(folder.join("volumes")).unwrap();
+    fs::write(folder.join("volumes/note.txt"),"책").unwrap();
+    fs::write(folder.join("text.txt"),"첫 줄\n둘째 줄").unwrap();
+    for n in 0..100 {
+        fs::copy(folder.join("walk.epub"),folder.join(format!("part-{n}.epub"))).unwrap();
+    }
+    let mut app=launch();
+    app.operation("");
+    app.operation("root");
+    let mut key=|op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    key("book");
+    let outside=key("context-folder");
+    assert_eq!(outside["menu"],"folders");
+    assert_eq!(outside["selection"],1);
+    key("escape");
+    let all=key("ctrl-a")["selection"].as_u64().unwrap();
+    assert_eq!(all,104);
+    assert_eq!(key("context-folder")["selection"],all);
+    key("home");
+    assert_eq!(key("down")["row"],100003);
+    let folders=key("enter");
+    assert_eq!(folders["menu"],"send");
+    assert_eq!(folders["sidebar"]["actions"],json!(["task-send-0","task-send-1","task-send-2","folder-tool-0","folder-tool-1","folder-tool-2","folder-tool-3"]));
+    assert_eq!(key("escape")["menu"],"folders");
+    key("escape");
+    key("context-pdf");
+    let pdf=key("enter");
+    assert_eq!(pdf["sidebar"]["actions"],json!(["task-send-0","task-send-1","task-send-2","folder-tool-0","folder-tool-1"]));
+    assert!(pdf["inView"]==true);
+    assert_eq!(key("escape")["menu"],"context");
+    key("escape");
+    key("context-txt");
+    assert_eq!(key("enter")["sidebar"]["actions"],json!(["task-send-0","task-send-1","task-send-2","folder-tool-0","folder-tool-1","folder-tool-5","folder-tool-6"]));
+    key("escape");
+    key("escape");
+    let context=key("context-epub");
+    assert_eq!(context["selection"],all);
+    let epub=key("enter");
+    assert_eq!(epub["sidebar"]["actions"],json!(["task-send-0","task-send-1","task-send-2","folder-tool-0","folder-tool-1","folder-tool-4","folder-tool-6"]));
+    key("end");
+    assert_eq!(key("up")["row"],4);
+    let sent=app.operation("organize-keys-enter");
+    assert_eq!(sent["work"]["tools"]["tool"],"Epub");
+    assert_eq!(sent["work"]["tools"]["compact"]["count"],101);
+    let back=app.operation("organize-keys-menu-back");
+    assert_eq!(back["controls"]["selection"],all);
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }

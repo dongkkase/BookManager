@@ -97,7 +97,10 @@ impl Desk {
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
             Menu::Language=>("언어",216.,false,196.),
             Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
-            Menu::Root(_)=>("라이브러리",289.,false,480.),
+            Menu::Root(_)=>("라이브러리",289.,false,534.),
+            Menu::RootLists(_)=>("목록에 추가·제외",273.,false,205.),
+            Menu::RootTools(_)=>("파일 도구",273.,false,236.),
+            Menu::DetailActions(_)=>("도서 작업",273.,false,365.),
             Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => return self.appearance_menu(cx),
@@ -294,6 +297,9 @@ impl Desk {
             Menu::Registry=>return self.registry_screen(cx),
             Menu::Language=>return self.language_options(cx),
             Menu::Root(id)=>return self.root_options(id,cx),
+            Menu::RootLists(id)=>return self.single_lists(Entry::Folder(id),cx),
+            Menu::RootTools(id)=>return self.root_tool_options(id,cx),
+            Menu::DetailActions(id)=>return self.detail_actions(id,cx),
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::LibraryDisplay=>return self.display_options(cx),
             Menu::Section => return self.link_options(cx),
@@ -560,7 +566,7 @@ impl Desk {
                                 move |s, w, cx| s.detach_folder(id, w, cx)));
                         }
                     }
-                    body = body.child(sep());
+                    body = body.child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::rescan)).child(sep());
                     for (idx, &child) in dir.children.iter().enumerate() {
                         body = body.child(item(
                             idx + 8,
@@ -780,6 +786,46 @@ impl Desk {
 }
 
 impl Desk {
+    // Sidebar roots and a book's details are independent of the list selection.
+    fn single_lists(&self,target:Entry,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let wanted=match target {
+            Entry::Folder(id)=>self.lib.folder_wishes.contains(&id),
+            Entry::Book(id)=>self.lib.books[id].want,
+            _=>return col(),
+        };
+        col().w_full().gap(px(2.)).flex_none()
+            .child(line(target.title(&self.lib).to_owned(),13.,650.,c.ink).mx(px(9.)).my(px(5.)))
+            .child(item(0,if wanted {"BookmarkFill"} else {"Bookmark"},
+                if wanted {"읽고 싶은 책에서 제외"} else {"읽고 싶은 책에 추가"},false,c,cx,
+                move|s,w,cx|s.save_wish_entries(vec![target],!wanted,w,cx)))
+            .child(item(1,"Layers","컬렉션에 추가·제외",false,c,cx,move |s,w,cx| {
+                if !s.lib.local || s.pending || s.saving_catalog {return;}
+                s.picker=catalog::Picker::from_entries(vec![target],&s.lib);
+                s.pop(Menu::PickCollection,w,cx);
+            }))
+    }
+
+    fn detail_actions(&self,id:usize,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let mut body=self.single_lists(Entry::Book(id),cx);
+        let Some(path)=self.lib.path(id) else {return body;};
+        if self.lib.shared.is_some() && reading::supported(&path) {
+            body=body.child(hairline(c.line).my(px(4.)))
+                .child(item(2,"BookMarked","읽기 상태 변경",false,c,cx,move|s,w,cx| {
+                    if s.pending || s.saving_catalog {return;}
+                    s.progress_targets=vec![id];
+                    s.pop(Menu::ReadingStatus,w,cx);
+                }));
+        }
+        if id>=self.lib.registered().len() {return body;}
+        body=body.child(hairline(c.line).my(px(4.)))
+            .child(item(3,"Star","평점 편집",false,c,cx,move|s,w,cx|s.rate_book(id,w,cx)))
+            .child(item(4,"Tags","메타데이터 관리에 추가",false,c,cx,move|s,w,cx|
+                s.receive_work(work::Tab::Metadata,vec![path.clone()],false,w,cx)));
+        self.detail_cover_action(body,id,cx)
+    }
+
     fn wish_options(&self, mut body: Div, target: Entry, cx: &Context<Self>) -> Div {
         let c = self.c;
         let (existing, total) = self.wish_count(target);
@@ -1013,7 +1059,7 @@ impl Desk {
                     }
                     return body.child(actions.child(grow())
                         .child(button(chip("EllipsisVertical","더보기",c),"info-context",c,cx,
-                            move |s,w,cx|s.pop(Menu::Context(id),w,cx))))
+                            move |s,w,cx|s.pop(Menu::DetailActions(id),w,cx))))
                         .child(self.about_book(id,true,cx).px(px(10.)));
                 } else {
                     if self.lib.local && self.lib.path(id).is_some() {
@@ -1063,7 +1109,9 @@ impl Desk {
                     }
                     return body.child(hint("현재 등록된 서재에서 찾을 수 없는 항목입니다.",c));
                 }
-                if self.lib.shared.is_some() {
+                let selected_folders=self.browser.selection.indices.iter()
+                    .any(|&i|matches!(self.browser.entries.get(i),Some(Entry::Folder(_))));
+                if self.lib.shared.is_some() && !self.browser.route.reading_list() && !selected_folders {
                     body=body.child(item(101_006,"RefreshCw","선택한 파일 강제 업데이트",false,c,cx,
                         move|s,w,cx|s.refresh_selected(id,w,cx)))
                         .child(item(101_001,"Pencil","이름 바꾸기    ⇧ R",false,c,cx,
@@ -1108,6 +1156,12 @@ impl Desk {
                         cx.write_to_clipboard(ClipboardItem::new_string(s.lib.books[id].title.clone()));
                         s.notice(notice::Tone::Success,"제목을 복사했습니다.", cx);
                     }));
+                if self.browser.route!=Route::Dashboard {
+                    body=body.child(hairline(c.line).my(px(4.)))
+                        .child(item(101_018,"SquareCheck","전체 선택    ⌘ A",false,c,cx,|s,_,_|s.browser.all(&s.lib)))
+                        .child(item(101_019,"ArrowLeftRight","선택 반전    ⌘ I",false,c,cx,|s,_,_|s.browser.invert(&s.lib)))
+                        .child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::rescan));
+                }
             }
             Menu::Update => body=body.child(self.update_view(cx)),
             Menu::ReadingStatus => {

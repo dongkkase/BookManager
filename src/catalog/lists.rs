@@ -30,7 +30,10 @@ impl Picker {
     }
 
     fn new(target: Entry, b: &Browser, lib: &Library) -> Self {
-        let entries = Self::selected(target, b, lib);
+        Self::from_entries(Self::selected(target, b, lib), lib)
+    }
+
+    pub(crate) fn from_entries(entries: Vec<Entry>, lib: &Library) -> Self {
         let selected = entries.iter().copied().collect::<HashSet<_>>();
         let matches = lib.collections.iter().map(|list| {
             list.files.iter().filter(|&&id| selected.contains(&Entry::Book(id))).count()
@@ -79,9 +82,13 @@ impl Desk {
     }
 
     pub(crate) fn save_wishes(&mut self, target: Entry, include: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.save_wish_entries(Picker::selected(target, &self.browser, &self.lib), include, w, cx);
+    }
+
+    pub(crate) fn save_wish_entries(&mut self, entries: Vec<Entry>, include: bool, w: &mut Window, cx: &mut Context<Self>) {
         let mut change = ListChange::new("wishlist".into());
         let folders: HashSet<_> = self.lib.folder_wishes.iter().copied().collect();
-        change.entries = Picker::selected(target, &self.browser, &self.lib);
+        change.entries = entries;
         change.entries.retain(|entry| match entry {
             Entry::Book(i) => self.lib.books[*i].want != include,
             Entry::Folder(i) => folders.contains(i) != include,

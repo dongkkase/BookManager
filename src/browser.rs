@@ -131,6 +131,10 @@ impl Entry {
     }
 }
 impl Route {
+    pub(crate) fn reading_list(self)->bool {
+        !matches!(self,Self::Folder(_)|Self::All|Self::Libraries|Self::Missing|Self::Checked(_))
+    }
+
     pub fn title(self, lib: &Library) -> &str {
         match self {
             Self::All => crate::interface::tr("전체 도서"),

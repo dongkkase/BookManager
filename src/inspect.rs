@@ -119,7 +119,7 @@ impl Inspector {
 impl Desk {
     pub fn inspect_selection(&mut self,cx:&mut Context<Self>) {
         let active = match self.menu {
-            Menu::Book(i)|Menu::Rating(i)|Menu::EditBook(i)|Menu::Context(i)=>Some(Entry::Book(i)),
+            Menu::Book(i)|Menu::Rating(i)|Menu::EditBook(i)|Menu::Context(i)|Menu::DetailActions(i)=>Some(Entry::Book(i)),
             _ if self.detail && !matches!(self.browser.route,Route::Dashboard|Route::Notes)
                 && self.browser.selection.indices.len()<=1 =>self.browser.selection.active
                     .and_then(|i|self.browser.entries.get(i).copied()),
