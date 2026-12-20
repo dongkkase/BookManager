@@ -84,7 +84,7 @@ pub fn decode(bytes:&[u8])->Result<DynamicImage> {
     Ok(DynamicImage::from_decoder(decoder)?)
 }
 
-fn encode(img:DynamicImage,format:ImageFormat,quality:u8,metadata:Option<&[u8]>)->Result<Vec<u8>> {
+pub(crate) fn encode(img:DynamicImage,format:ImageFormat,quality:u8,metadata:Option<&[u8]>)->Result<Vec<u8>> {
     fn keep<E:ImageEncoder>(mut encoder:E,original:Option<&[u8]>)->Result<E> {
         if let Some(bytes)=original {
             let mut decoder=ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;

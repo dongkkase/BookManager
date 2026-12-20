@@ -14,7 +14,7 @@ pub fn unpack(input: &[u8], limit: usize) -> Option<Vec<u8>> {
     let directory = 44 + n as usize * 20;
     let header = 12 + n as usize * 16;
     let total = u32_at(input, 16)?;
-    if !(1..=256).contains(&n) || directory > input.len() || !(header..=limit).contains(&total) {
+    if !(1..=4095).contains(&n) || directory > input.len() || !(header..=limit).contains(&total) {
         return None;
     }
     let mut output = vec![0; header];
@@ -24,15 +24,21 @@ pub fn unpack(input: &[u8], limit: usize) -> Option<Vec<u8>> {
     for (index, value) in [n, search, power, 16*n-search].into_iter().enumerate() {
         output[4+index*2..6+index*2].copy_from_slice(&value.to_be_bytes());
     }
-    for (index, row) in input[44..directory].as_chunks::<20>().0.iter().enumerate() {
+    // WOFF directory order is alphabetical. Physical SFNT order follows the
+    // table offsets, which matter for the original checksum adjustment.
+    let mut order=input[44..directory].as_chunks::<20>().0.iter().enumerate().collect::<Vec<_>>();
+    order.sort_unstable_by_key(|(_,row)|u32_at(*row,4));
+    let mut end=directory;
+    for (index,row) in order {
         let offset = u32_at(row, 4)?;
         let compressed = u32_at(row, 8)?;
         let original = u32_at(row, 12)?;
         let start = output.len();
-        if compressed > original || offset < directory || original > total-start {
+        if compressed > original || offset < end || original > total-start {
             return None;
         }
-        let data = input.get(offset..offset.checked_add(compressed)?)?;
+        end=offset.checked_add(compressed)?;
+        let data = input.get(offset..end)?;
         let record = &mut output[12+index*16..28+index*16];
         record[..4].copy_from_slice(&row[..4]);
         record[4..8].copy_from_slice(&row[16..20]);

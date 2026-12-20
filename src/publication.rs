@@ -4,6 +4,7 @@ pub(crate) mod artwork;
 pub(crate) mod metadata;
 mod markup;
 pub(crate) mod packed;
+pub(crate) mod optimize;
 mod pdf;
 mod seven;
 mod sound;

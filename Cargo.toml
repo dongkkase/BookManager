@@ -38,6 +38,7 @@ hayro = "0.10"
 lopdf = { version = "0.48", default-features = false }
 lofty = "0.26"
 roxmltree = "0.21"
+cssparser = "0.35"
 ttf-parser = "0.25"
 resvg = "0.49"
 tiny-skia = "0.12"

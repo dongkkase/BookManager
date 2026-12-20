@@ -5,6 +5,7 @@ use chrono::{Local, TimeZone};
 
 mod scanning;
 mod metadata_save;
+mod compact;
 
 struct Fixture {
     _folder: tempfile::TempDir,

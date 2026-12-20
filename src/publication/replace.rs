@@ -24,6 +24,12 @@ pub(crate) struct Replacement {
 impl Replacement {
     pub fn prepare(path: &Path, before: &Identity, backup: bool,
         edit: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<Self> {
+        Self::prepare_if(path,before,backup,|src,dest|{edit(src,dest)?;Ok(true)})?
+            .context("변경 자료가 없습니다.")
+    }
+
+    pub fn prepare_if(path:&Path,before:&Identity,backup:bool,
+        edit:impl FnOnce(&Path,&Path)->Result<bool>)->Result<Option<Self>> {
         ensure!(path.is_absolute(), "도서 경로가 올바르지 않습니다.");
         if super::extension(path)=="cbz" {
             let marker=super::packed::tags::marker(path)?;
@@ -44,7 +50,7 @@ impl Replacement {
         let dir = path.parent().context("저장할 폴더를 찾지 못했습니다.")?;
         let suffix = path.extension().and_then(|s| s.to_str()).context("확장자를 찾지 못했습니다.")?;
         let pending = Builder::new().prefix(".bookmanager-edit-").suffix(&format!(".{suffix}")).tempfile_in(dir)?;
-        edit(path, pending.path())?;
+        if !edit(path, pending.path())? {return Ok(None);}
         let changed = identity(pending.path())?.context("변경된 파일을 찾을 수 없습니다.")?;
         ensure!(changed.size > 0, "결과 파일이 비어 있습니다.");
         fs::set_permissions(pending.path(), stat.permissions())?;
@@ -63,21 +69,48 @@ impl Replacement {
         rollback.as_file().set_modified(stat.modified()?)?;
         rollback.as_file().sync_all()?;
         check(path, before)?;
-        Ok(Self {
+        Ok(Some(Self {
             path: path.to_owned(), before: before.clone(), pending: Some(pending), rollback: Some(rollback),
             installed: None, keep: backup,
             #[cfg(unix)]
             _lock: source,
-        })
+        }))
     }
+
+    pub fn numbered_backup(&mut self)->Result<Option<PathBuf>> {
+        if !self.keep {return Ok(None);}
+        let mut file=self.rollback.take().context("백업을 확인할 수 없습니다.")?;
+        let parent=file.path().parent().context("백업 위치를 확인할 수 없습니다.")?.to_owned();
+        let stem=self.path.file_stem().unwrap_or_default().to_string_lossy();
+        let suffix=self.path.extension().unwrap_or_default().to_string_lossy();
+        for i in 0..10_000 {
+            let name=if i==0 {format!("{stem}.{suffix}")} else {format!("{stem}_{i}.{suffix}")};
+            let path=parent.join(name);
+            match file.persist_noclobber(&path) {
+                Ok(handle)=>{
+                    self.rollback=Some(NamedTempFile::from_parts(handle,tempfile::TempPath::try_from_path(&path)?));
+                    return Ok(Some(path));
+                }
+                Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>file=e.file,
+                Err(e)=>return Err(e.error.into()),
+            }
+        }
+        anyhow::bail!("같은 이름의 백업이 너무 많습니다.")
+    }
+
+    pub fn rollback_path(&self)->Result<&Path> {
+        self.rollback.as_ref().map(|file|file.path()).context("복구할 파일이 없습니다.")
+    }
+
+    pub fn attempted(&self)->bool {self.pending.is_none()}
 
     pub(crate) fn backup_path(&self)->Option<PathBuf> {
         self.rollback.as_ref().filter(|_|self.keep).map(|v|v.path().to_path_buf())
     }
 
     pub fn install(&mut self) -> Result<Identity> {
-        let temp = self.pending.take().context("이미 처리된 파일입니다.")?;
         check(&self.path, &self.before)?;
+        let temp = self.pending.take().context("이미 처리된 파일입니다.")?;
         let file = temp.persist(&self.path).map_err(|e|e.error).context("원본 교체 실패")?;
         let current = identity(&self.path);
         if let Ok(Some(after)) = current {

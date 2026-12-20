@@ -36,7 +36,7 @@ impl Desk {
             return;
         }
         if self.work.tools.current!=launch.tool && (!self.work.queues[SLOT].files.is_empty()
-            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx)) {
+            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx) || self.work.tools.epub.count()>0) {
             self.work.tools.leave=Some(launch);
             self.pop(Menu::ToolLeave,w,cx);
             return;
@@ -61,6 +61,7 @@ impl Desk {
             Tool::Home|Tool::AddTags|Tool::RemoveTags=>{},
             Tool::Names=>self.optimizer_intake(launch,w,cx),
             Tool::Cover=>self.cover_intake(launch,w,cx),
+            Tool::Epub=>self.epub_intake(launch,w,cx),
         }
     }
 
@@ -69,6 +70,7 @@ impl Desk {
         self.work.tools.covers.reset(w,cx);
         self.work.tools.optimizer.clear();
         self.work.tools.tags.clear(w,cx);
+        self.work.tools.epub.clear(w,cx);
     }
 
     fn cover_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
@@ -103,6 +105,7 @@ impl Desk {
     }
 
     pub(super) fn receive_choice(&mut self,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work.tools.current==Tool::Epub {self.receive_epub_paths(replace,w,cx);return;}
         if self.work.tools.current==Tool::Names {self.receive_name_paths(replace,w,cx);return;}
         let Some((batch,image))=self.work.tools.receive.take() else {return;};
         self.dismiss_tool_menu(w,cx);

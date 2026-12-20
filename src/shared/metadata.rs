@@ -14,6 +14,31 @@ pub(crate) mod tags;
 use crate::publication::artwork::Change;
 mod record;
 
+impl Shared {
+    pub(crate) fn install_optimized(&self,path:&Path,target:&Path,file:&mut Replacement,p:&Job)->Result<Identity> {
+        let result=self.write(|tx|{
+            ensure!(path.canonicalize()?==target && !p.stopped(),"작업이 중단되었거나 원본 경로가 달라졌습니다.");
+            let after=file.install()?;
+            let mut seen=std::collections::HashSet::new();
+            for location in [path,target] {
+                let Some(key)=file_key(tx,location)? else {continue;};
+                if !seen.insert(key.clone()) {continue;}
+                ensure!(tx.execute("UPDATE files SET size=?1,mtime=?2 WHERE path=?3",
+                    params![after.size,after.modified_time(),key])?==1,"서재의 파일 정보가 달라졌습니다.");
+                if paths::has(tx,"dup_target_index","full_path")? {
+                    tx.execute("UPDATE dup_target_index SET size=?1,mtime=?2 WHERE full_path IN (?3,?4,?5)",
+                        params![after.size,after.modified_time()*1000.,key,key.nfc().collect::<String>(),key.nfd().collect::<String>()])?;
+                }
+                mark_metadata(tx,&key)?;
+            }
+            check(target,&after)?;
+            Ok(after)
+        });
+        if result.is_err() {file.restore()?;}
+        result
+    }
+}
+
 pub(crate) fn catalog(db:&Connection,path:&Path,media:Media)->Result<Fields> {
     let mut fields=Fields::new();
     let row=record::row(db,path)?;

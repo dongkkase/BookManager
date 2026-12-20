@@ -9,6 +9,7 @@ pub use plain::PlainText;
 pub use plain::decode as decode_text;
 mod picture;
 mod woff;
+pub use woff::unpack as unpack_font;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "layout-audit")]

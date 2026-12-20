@@ -16,7 +16,7 @@ fn cards()->[Vec<Card>;3] {
     let later=|title,icon|Card{title,icon,route:Destination::Later};
     [
         vec![later("텍본 정리기","FileText"),later("EPUB 제작","BookOpen"),tool(Tool::Names)],
-        vec![link(Tab::Organizer),link(Tab::Renamer),tool(Tool::Cover),later("EPUB 용량 최적화","Package")],
+        vec![link(Tab::Organizer),link(Tab::Renamer),tool(Tool::Cover),tool(Tool::Epub)],
         vec![tool(Tool::RemoveTags),tool(Tool::AddTags),link(Tab::Metadata)],
     ]
 }

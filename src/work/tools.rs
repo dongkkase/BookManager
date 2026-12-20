@@ -6,6 +6,7 @@ mod catalog;
 mod covers;
 mod optimizer;
 mod tags;
+mod epub;
 mod receive;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -16,11 +17,12 @@ pub(super) enum Tool {
     Home,
     Names,
     Cover,
+    Epub,
     RemoveTags,
     AddTags,
 }
 
-pub(super) const ACTIVE:[Tool;4]=[Tool::Names,Tool::Cover,Tool::RemoveTags,Tool::AddTags];
+pub(super) const ACTIVE:[Tool;5]=[Tool::Names,Tool::Cover,Tool::Epub,Tool::RemoveTags,Tool::AddTags];
 const SLOT:usize=3;
 
 impl Tool {
@@ -31,12 +33,13 @@ impl Tool {
             Self::RemoveTags=>"장르/태그 일괄 제거",
             Self::AddTags=>"장르/태그 일괄 추가",
             Self::Cover=>"표지 추가 및 교체",
+            Self::Epub=>"EPUB 용량 최적화",
         }
     }
 
     pub(super) fn icon(self)->&'static str {
         match self {Self::Home=>"Wrench",Self::Names=>"FilePenLine",Self::Cover=>"Image",
-            Self::RemoveTags=>"Tags",Self::AddTags=>"Plus"}
+            Self::Epub=>"FileArchive",Self::RemoveTags=>"Tags",Self::AddTags=>"Plus"}
     }
 
     fn cbz(self)->bool {matches!(self,Self::RemoveTags|Self::AddTags)}
@@ -61,20 +64,22 @@ pub(super) struct Bench {
     covers:covers::Editor,
     optimizer:optimizer::Optimizer,
     tags:tags::Editor,
+    epub:epub::Editor,
 }
 
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{current:Tool::Home,leave:None,queue:VecDeque::new(),receive:None,width:0.,height:0.,
-            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx)}
+            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx),epub:epub::Editor::new(cx)}
     }
 
-    pub(super) fn waiting(&self)->bool {self.covers.busy()}
+    pub(super) fn waiting(&self)->bool {self.covers.busy() || self.epub.loading()}
 
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         self.covers.remap(map);
         self.optimizer.remap(map);
         self.tags.remap(map);
+        self.epub.remap(map);
     }
 }
 
@@ -85,6 +90,7 @@ impl Desk {
             Tool::Names=>self.optimizer_workspace(cx),
             Tool::RemoveTags|Tool::AddTags=>self.tag_workspace(cx),
             Tool::Cover=>self.cover_workspace(cx),
+            Tool::Epub=>self.epub_workspace(cx),
         }
     }
 
@@ -114,12 +120,13 @@ impl Desk {
 
     pub(super) fn tool_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu!=Menu::ToolLeave {self.work.tools.leave=None;}
-        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;self.work.tools.optimizer.offer=None;}
+        if self.menu!=Menu::ToolReceive {self.work.tools.receive=None;self.work.tools.optimizer.offer=None;self.work.tools.epub.offer=None;}
         if !self.work_busy() && !self.pending && !self.saving_catalog && !self.find.index.busy()
             && self.menu==Menu::None && let Some(launch)=self.work.tools.queue.pop_front() {
             self.launch_tool(launch,w,cx);
         }
         self.cover_tool_tick(w,cx);
+        self.epub_tool_tick(w,cx);
     }
 
     pub(crate) fn tool_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
@@ -140,6 +147,7 @@ impl Desk {
             Tool::Names=>self.optimizer_key(event,w,cx),
             Tool::RemoveTags|Tool::AddTags=>self.cbz_key(event,w,cx),
             Tool::Cover=>self.cover_tool_key(event,w,cx),
+            Tool::Epub=>self.epub_key(event,w,cx),
             Tool::Home=>self.menu==Menu::None && !(key=="k" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)),
         }
     }
@@ -153,7 +161,8 @@ impl Desk {
     pub(crate) fn tool_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let names=self.work.tools.current==Tool::Names;
-        let n=if names {self.work.tools.optimizer.paths.len()} else {self.work.queues[SLOT].files.len()};
+        let epub=self.work.tools.current==Tool::Epub;
+        let n=if epub {self.work.tools.epub.count()} else if names {self.work.tools.optimizer.paths.len()} else {self.work.queues[SLOT].files.len()};
         let cancel=button(outline(c).child(label("취소",13.,590.,c.muted)),"tool-cancel",c,cx,Self::dismiss_tool_menu);
         let mut body=col().w_full().gap(px(12.)).p(px(10.));
         if menu==Menu::ToolLeave {
@@ -163,7 +172,7 @@ impl Desk {
                 .child(button(chip("Check","닫기",c),"tool-leave",c,cx,Self::confirm_leave)));
         }
         if menu==Menu::ToolReceive {
-            let next=if names {self.work.tools.optimizer.offer.as_ref().map_or(0,Vec::len)} else {self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len())};
+            let next=if epub {self.work.tools.epub.offer.as_ref().map_or(0,Vec::len)} else if names {self.work.tools.optimizer.offer.as_ref().map_or(0,Vec::len)} else {self.work.tools.receive.as_ref().map_or(0,|v|v.0.items.len())};
             return body.child(label(format!("대상 {}개를 기존 목록에 추가할까요?",number(next)),14.,640.,c.ink))
                 .child(line(format!("현재 {}개 · 목록을 비워도 원본 파일은 유지됩니다.",number(n)),12.,510.,c.muted))
                 .child(row().w_full().gap(px(8.)).mt(px(10.)).child(grow()).child(cancel)

@@ -601,6 +601,7 @@ dependencies = [
  "base64",
  "chrono",
  "crossbeam-channel",
+ "cssparser",
  "encoding_rs",
  "flate2",
  "gpui",

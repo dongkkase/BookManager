@@ -743,6 +743,64 @@ async function verify() {
             await step('organize-tool-leave');
             console.log('장르·태그 · 선택과 미리보기 무효화, 추가·제거와 자동 번호, 원본·백업·XML·서재 보존을 확인했습니다.');
         }
+        {
+            const dir = join(folder, 'Optimize');
+            const extra = join(folder, 'Compare');
+            mkdirSync(dir);
+            mkdirSync(extra);
+            const files = ['책 1.epub','책 2.epub'].map(name => join(dir, name));
+            const z = new Zip();
+            const chapter = '<html><body><p>원래 본문</p><img src="inside.png"/></body></html>';
+            z.addFile('mimetype', Buffer.from('application/epub+zip'));
+            z.addFile('META-INF/container.xml', Buffer.from('<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'));
+            z.addFile('book.opf', Buffer.from('<package version="3.0"><manifest><item id="front" href="front.png" properties="cover-image" media-type="image/png"/><item id="body" href="body.xhtml" media-type="application/xhtml+xml"/><item id="image" href="inside.png" media-type="image/png"/><item id="extra" href="extra.png" media-type="image/png"/></manifest><spine><itemref idref="body"/></spine></package>'));
+            z.addFile('body.xhtml', Buffer.from(chapter));
+            z.addFile('front.png', cover);
+            z.addFile('inside.png', page);
+            z.addFile('extra.png', cover);
+            z.addZipComment('test note');
+            z.writeZip(files[0]);
+            const original = readFileSync(files[0]);
+            copyFileSync(files[0], files[1]);
+            for (let i=0; i<5; ++i) copyFileSync(files[0], join(extra, 'More ' + i + '.epub'));
+            const { size, mtimeMs } = statSync(files[0]);
+            await library.upsertFileInfo({ path: files[0], size, mtime: mtimeMs, title: '공유 제목', writer: '유지' });
+            const run = async op => (await step('organize-tool-epub-' + op)).work.tools.compact;
+            let s = await run('open');
+            assert.deepEqual([s.count,s.checked,s.ready,s.backup,s.rows], [2,2,2,true,7]);
+            assert.equal((await run('manual')).manual, true);
+            assert.ok((await run('remove')).max > 0);
+            await run('size');
+            assert.equal((await run('dimension')).exception, 256);
+            await run('copy');
+            assert.equal((await run('more')).ready, 7);
+            await run('compare');
+            assert.equal((await run('filter')).matches, 5);
+            assert.equal((await run('only')).checked, 5);
+            await run('clear-filter');
+            assert.equal((await run('drop')).count, 2);
+            s = await run('all');
+            assert.deepEqual([s.checked,s.exception],[2,256]);
+            s = await run('run');
+            assert.deepEqual([s.logs,s.ok,s.ready], [2,2,2]);
+            for (const [i,file] of files.entries()) {
+                const edited = new Zip(file);
+                assert.ok(statSync(file).size < size);
+                assert.deepEqual(readFileSync(join(dir,'bak','책 ' + (i+1) + '.epub')),original);
+                assert.equal(edited.readAsText('body.xhtml'), chapter);
+                assert.deepEqual(edited.readFile('front.png'),cover);
+                assert.equal(edited.readFile('inside.png').readUInt32BE(20), i ? 1330 : 256);
+                assert.equal(edited.getEntry('extra.png'), null);
+                assert.ok(!edited.readAsText('book.opf').includes('extra.png'));
+                assert.equal(edited.getZipComment(),'test note');
+            }
+            const row = db.prepare('SELECT title,writer,size FROM files WHERE path=?').get(library.normalizeFilePath(files[0]));
+            assert.deepEqual([row.title,row.writer,row.size], ['공유 제목','유지',statSync(files[0]).size]);
+            await run('close');
+            await step('organize-key-escape');
+            await step('organize-tool-leave');
+            console.log('EPUB 최적화 · 두 권의 설정과 예외, 비교·필터, 본문·표지·원본 백업과 공유 DB를 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);
