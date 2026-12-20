@@ -81,6 +81,7 @@ impl Manuscript {
         }
     }
     pub(super) fn wheel(&mut self,e:&ScrollEvent,_:&mut Window,cx:&mut Context<Self>) {
+        if self.navigation.is_some() && self.chapter_wheel(e,cx) {cx.stop_propagation();return;}
         self.delta-=e.delta.pixel_delta(px(48.)).y;
         self.sync=true;
         self.jump=Jump::None;

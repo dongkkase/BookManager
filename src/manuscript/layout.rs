@@ -19,6 +19,9 @@ pub(super) enum Jump {
     Reveal,
     Center,
     Fraction(f64),
+    ChapterEnd,
+    Position(usize,Pixels),
+    Bookmark(Anchor),
 }
 
 pub(super) struct Part {
@@ -60,7 +63,8 @@ impl Part {
         let run=TextRun{len:content.len(),font:style.font(),color:style.color,background_color:None,
             underline:None,strikethrough:None};
         let fmt=if let Some(page)=&editor.page {
-            page.format(start..end,width,run)
+            let scale=editor.chapter_zoom()/100.;
+            page.format(start..end,width*(1./scale),run).magnified(scale)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
                 runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
@@ -136,11 +140,15 @@ impl Layout {
                 let i=(text.len_chars() as f64*f.clamp(0.,1.)).round() as usize;
                 snap=Some((text.char_to_byte(i.min(text.len_chars())),px(0.)));
             }
+            Jump::ChapterEnd=>anchor.at=text.len_bytes(),
+            Jump::Position(index,y)=>snap=Some((doc.clip(index),y)),
+            Jump::Bookmark(saved)=>anchor=Anchor{at:doc.clip(saved.at),dy:saved.dy},
             Jump::None=>{}
         }
         if let Some((at,_))=snap {anchor.at=at;}
         let mut first=Band::new(editor,anchor.at,width,w);
         if let Some((at,y))=snap {anchor.dy=first.position(at).y-y;}
+        if matches!(editor.jump,Jump::ChapterEnd) {anchor.dy=first.height-height;}
         anchor.dy=anchor.dy.max(-height*8.);
         if editor.delta>px(0.) {anchor.dy=anchor.dy.min(first.height+height*8.);}
         while anchor.dy>=first.height {
@@ -190,7 +198,9 @@ impl Layout {
             (start as f64+(end-start) as f64*f64::from(((y-p.top)/p.height).clamp(0.,1.)))/(text.len_chars()+1) as f64
         };
         let first=fraction_at(bounds.top());
-        let last=fraction_at(bottom);
+        let last=if parts.back().is_some_and(|part|part.next.is_none() && part.top+part.height<=bottom+px(0.5)) {
+            1.
+        } else {fraction_at(bottom)};
         let h=(height*(last-first) as f32).max(px(25.)).min(height);
         let f=if last>=1. && first>0. {1.} else {first};
         let bar=Bounds::new(point(bounds.right()-px(7.),bounds.top()+(height-h)*f as f32),

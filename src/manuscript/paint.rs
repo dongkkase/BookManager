@@ -152,6 +152,10 @@ impl Element for Area {
         }
         if layout.bar.size.height>px(0.) {w.paint_quad(fill(layout.bar,rgba((c.muted<<8)|0x84)));}
         self.editor.update(cx,|s,cx|{
+            if s.navigation.is_some() {
+                let edges=|l:&Layout|(l.fraction==0.,l.fraction==1. || l.bar.size.height==px(0.));
+                if edges(layout)!=edges(&s.layout) {cx.notify();}
+            }
             if s.sync && (layout.fraction-s.layout.fraction).abs()>f64::EPSILON {cx.emit(Signal::Scroll(layout.fraction));}
             if s.page.is_some() && let Some(p)=layout.parts.iter().find(|p|p.start==s.range().start && p.object.as_ref().is_some_and(|o|o.image.is_some())) {
                 let changed=s.layout.parts.iter().find(|old|old.start==p.start).is_none_or(|old|old.top!=p.top || old.dx!=p.dx ||
@@ -164,7 +168,7 @@ impl Element for Area {
             s.sync=false;
             s.dark=dark;
             s.delta=px(0.);
-            s.jump=Jump::None;
+            if !matches!(s.jump,Jump::ChapterEnd) {s.jump=Jump::None;}
             s.layout=layout.clone();
             s.scroll_while_moving(w,cx);
         });

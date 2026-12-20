@@ -120,6 +120,10 @@ impl Desk {
     pub(super) fn writer_sync(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
+        if s.reload && t.displayed.as_ref()!=Some(&s.current().id)
+            && let Some(previous)=t.displayed.replace(s.current().id.clone()) {
+            t.positions.insert(previous,t.body.read(cx).chapter_position());
+        }
         if s.painted!=Some(s.project().revision) {
             t.body.update(cx,|m,cx|m.paper(&s.work.book,s.i,s.flow.clone(),cx));
             s.painted=Some(s.project().revision);
@@ -157,8 +161,11 @@ impl Desk {
         s.selections.insert(s.current().id.clone(),t.body.read(cx).range());
         s.choose(i,None);
         s.history.chapter(&s.work.book.project.chapters[s.i].id);
+        let position=t.positions.get(&s.current().id).copied();
+        t.zoom_menu=false;
         t.body.focus_handle(cx).focus(w,cx);
         self.writer_sync(w,cx);
+        if let Some(position)=position {self.studio().body.update(cx,|m,cx|m.restore_position(position,cx));}
         cx.notify();
     }
 

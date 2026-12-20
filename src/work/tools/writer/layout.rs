@@ -102,11 +102,14 @@ impl Desk {
             .child(button(square("ChevronRight",c).when(i+1>=n,|v|v.opacity(0.4)),"write-next",c,cx,
                 move|s,w,cx|s.writer_choose(i+1,w,cx)))
             .child(line(s.current().name().to_owned(),13.,620.,c.ink).flex_1().min_w_0())
-            .child(label(format!("{}자{selected}",number(s.flow.text.len_chars())),12.,530.,c.muted));
+            .child(label(format!("{}자{selected}",number(s.flow.text.len_chars())),12.,530.,c.muted))
+            .child(self.chapter_zoom_bar(cx));
         col().flex_1().h_full().min_w_0().items_center().px(px(12.)).pb(px(12.))
             .child(info)
+            .children(self.zoom_options(cx))
             .children(self.element_bar(s,&range,cx))
             .child(card(c).w_full().max_w(px(980.)).flex_1().min_h_0().p(px(13.)).overflow_hidden().child(self.writer_drop(cx)))
+            .children(self.edge_buttons(s,cx))
     }
 
     pub(in crate::work::tools) fn writer_workspace(&self,cx:&Context<Self>)->Div {

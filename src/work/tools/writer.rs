@@ -24,6 +24,7 @@ mod illustration;
 mod media;
 mod tts;
 mod sheets;
+mod zoom;
 mod press;
 mod assets;
 mod plain;
@@ -90,6 +91,9 @@ pub(super) struct Editor {
     recent_focus:[FocusHandle;20],
     session:Option<Session>,
     body:Entity<Manuscript>,
+    displayed:Option<String>,
+    positions:HashMap<String,crate::manuscript::ChapterPosition>,
+    zoom_menu:bool,
     css:Entity<Manuscript>,
     filter:Entity<TextInput>,
     title:Entity<TextInput>,
@@ -130,7 +134,7 @@ pub(super) struct Editor {
 
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
-        let body=cx.new(Manuscript::author);
+        let body=cx.new(Manuscript::chapter);
         let css=cx.new(Manuscript::stylesheet);
         cx.observe(&css,|_,_,cx|cx.notify()).detach();
         cx.subscribe(&body,|s,_,event,cx|s.writer_signal(event,cx)).detach();
@@ -152,7 +156,7 @@ impl Editor {
             }).detach();
         }
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
-            session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
+            session:None,displayed:None,positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
             illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),
@@ -175,7 +179,10 @@ impl Editor {
         self.voice.reset();
         self.sheets.clear();
         self.press.reset(w,cx);
-        self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
+        self.displayed=None;
+        self.positions.clear();
+        self.zoom_menu=false;
+        self.body.update(cx,|v,cx|{v.reset_chapter();v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();
         self.loaded=false;

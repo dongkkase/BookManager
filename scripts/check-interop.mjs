@@ -1354,6 +1354,39 @@ async function verify() {
             assert.equal(records(),before);
             console.log('원고 뷰어 · 두 번 연 최신 초안과 교정 창의 오류 차단, 원고 복귀, 공유 DB·로컬 주석과 진도 미기록을 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            await run('home');
+            await run('new');
+            const base = await run('long-body');
+            assert.equal(base.zoom,100);
+            const middle = await run('middle');
+            const wheel = await run('zoom-in');
+            assert.equal(wheel.zoom,120);
+            assert.ok(wheel.sample[2] && wheel.sample[0] === middle.sample[0] && Math.abs(wheel.sample[1]-middle.sample[1]) < 1,
+                JSON.stringify([middle.sample,wheel.sample]));
+            const wide = await run('zoom-wide');
+            assert.ok(wide.zoom === 200 && wide.sample[2] && wide.rev === base.rev && wide.head === base.head);
+            const restored = await run('zoom-reset');
+            assert.equal(restored.rev,base.rev);
+            await run('add');
+            await run('type');
+            const first = await run('first');
+            assert.equal(first.index,0);
+            assert.equal(first.top,restored.top);
+            assert.equal(first.sample[0],middle.sample[0]);
+            assert.ok(Math.abs(first.sample[1]-middle.sample[1]) < 1);
+            assert.deepEqual((await run('edge-end')).edge,[false,true]);
+            const next = await run('edge-next');
+            assert.ok(next.index === 1 && next.head === 0 && next.rev === first.rev);
+            const prev = await run('edge-prev');
+            assert.ok(prev.index === 0 && prev.head > 5000 && prev.rev === first.rev);
+            assert.deepEqual((await run('edge-start')).edge,[true,false]);
+            await run('back');
+            await run('yes');
+            await run('close');
+            console.log('원고 스크롤 · 190문단 확대와 복원, 다음 장 첫 위치와 이전 장 끝 위치, 원고의 수정 번호 보존을 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

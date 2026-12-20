@@ -8,6 +8,8 @@ use std::{ops::Range,rc::Rc};
 use crate::style::{Colors,row,center,label};
 mod document;
 mod code;
+mod chapter;
+pub(crate) use chapter::ChapterPosition;
 mod layout;
 mod paint;
 mod paper;
@@ -67,6 +69,7 @@ pub(crate) struct Manuscript {
     matches:Rc<Vec<Range<usize>>>,
     issues:Rc<Vec<Range<usize>>>,
     dark:bool,
+    navigation:Option<chapter::Navigation>,
     code:Option<crate::writer::css::Code>,
     author:bool,
     escape_tab:bool,
@@ -83,7 +86,7 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,code:None,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}

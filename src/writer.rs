@@ -31,6 +31,7 @@ pub(crate) mod soundtrack;
 pub(crate) mod tts;
 pub(crate) mod css;
 pub(crate) mod output;
+pub(crate) mod wheel;
 mod package;
 mod recovery;
 #[cfg(test)]
