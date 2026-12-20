@@ -1,0 +1,286 @@
+//! Bounded in-memory EPUB container. Hrefs are ZIP keys, never OS paths.
+use anyhow::{Context, Result, ensure};
+use percent_encoding::percent_decode_str;
+use std::collections::HashMap;
+use std::io::{Cursor, Read};
+use std::sync::Arc;
+use unicode_normalization::UnicodeNormalization;
+use zip::ZipArchive;
+
+pub struct Archive {
+    zip: ZipArchive<Cursor<Vec<u8>>>,
+    entries: HashMap<String,usize>,
+    folded: HashMap<String,Option<String>>,
+    remaining: usize,
+    package_path: String,
+}
+
+pub fn resolve(base: &str, raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.len()>4096 || raw.starts_with("//") {return None;}
+    let (file, fragment)=raw.split_once('#').unwrap_or((raw,""));
+    let file=file.split('?').next().unwrap_or("");
+    let name=percent_decode_str(file).decode_utf8().ok()?.replace('\\',"/");
+    if name.contains([':', '\0']) || name.starts_with("//") {return None;}
+    let mut result=vec![];
+    if !name.starts_with('/') {
+        result.extend(base.split('/').filter(|s|!s.is_empty()));
+        if !name.is_empty(){result.pop();}
+    }
+    for piece in name.split('/') {
+        match piece {
+            ""|"."=>{},
+            ".."=>{result.pop()?;}
+            _=>result.push(piece),
+        }
+    }
+    if result.is_empty(){return None;}
+    let mut key=result.join("/");
+    if !fragment.is_empty() {
+        key.push('#');
+        key.push_str(&percent_decode_str(fragment).decode_utf8_lossy());
+    }
+    Some(key.nfc().collect())
+}
+
+fn decode(bytes: &[u8]) -> String {
+    if let Some((enc, offset))=encoding_rs::Encoding::for_bom(bytes) {
+        return enc.decode(&bytes[offset..]).0.into_owned();
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(val)=>val.to_string(),
+        Err(_)=>encoding_rs::EUC_KR.decode(bytes).0.into_owned(),
+    }
+}
+
+impl Archive {
+    pub fn new(bytes: Vec<u8>) -> Result<Self> {
+        let mut zip=ZipArchive::new(Cursor::new(bytes))?;
+        ensure!(zip.len()<=32_768,"EPUB에 파일이 너무 많습니다.");
+        let mut entries=HashMap::new();
+        let mut folded=HashMap::new();
+        for i in 0..zip.len() {
+            let ent=zip.by_index_raw(i)?;
+            if ent.is_dir() || ent.name().len()>4096 {continue;}
+            let path=ent.name().replace('\\',"/");
+            let name:String=path.trim_start_matches("./").trim_start_matches('/').nfc().collect();
+            folded.entry(name.to_lowercase()).and_modify(|v: &mut Option<String>| {
+                if v.as_ref() != Some(&name) { *v = None; }
+            }).or_insert_with(|| Some(name.clone()));
+            entries.entry(name).or_insert(i);
+        }
+        Ok(Self{zip,entries,folded,remaining:256*1024*1024,package_path:String::new()})
+    }
+
+    // Prefer an exact ZIP entry. Only repair a case mismatch when unambiguous.
+    pub fn canonical(&self, path:&str) -> Option<&str> {
+        // An encoded %23 in a ZIP name is data. Check that exact name first.
+        if let Some((key,_)) = self.entries.get_key_value(path) { return Some(key); }
+        let name = path.split('#').next()?;
+        if let Some((key,_)) = self.entries.get_key_value(name) { return Some(key); }
+        self.folded.get(&name.to_lowercase())?.as_deref()
+    }
+
+    pub fn picture(&self, chapter:&str, src:&str) -> Option<String> {
+        self.picture_origin(chapter,src).map(|(path,_)|path)
+    }
+
+    pub fn picture_origin(&self, chapter:&str, src:&str) -> Option<(String,bool)> {
+        let target = resolve(chapter,src)?;
+        if let Some(found) = self.canonical(&target) { return Some((found.to_owned(),false)); }
+        // Some converted books use the OPF folder for all image URLs, even in
+        // nested chapters. Try that exact ZIP key without searching by filename.
+        let from_package = resolve(&self.package_path,src)?;
+        self.canonical(&from_package).map(|found|(found.to_owned(),true))
+    }
+
+    pub fn data(&mut self, path:&str, max:usize) -> Result<Vec<u8>> {
+        let key=self.canonical(path).context("책의 내부 리소스가 없습니다.")?;
+        let index=*self.entries.get(key).context("책의 내부 리소스가 없습니다.")?;
+        let file=self.zip.by_index(index)?;
+        let limit=max.min(self.remaining);
+        ensure!(file.size()<=limit as u64,"EPUB 내부 리소스가 제한 크기를 초과했습니다.");
+        let mut out=Vec::with_capacity(file.size() as usize);
+        file.take(limit as u64+1).read_to_end(&mut out)?;
+        ensure!(out.len()<=limit,"압축을 풀 수 없습니다.");
+        self.remaining-=out.len();
+        Ok(out)
+    }
+
+    pub fn string(&mut self,path:&str) -> Result<String> {
+        let bytes=self.data(path,8*1024*1024)?;
+        Ok(decode(&bytes))
+    }
+}
+
+pub struct Section {
+    pub path:String,
+    pub html:Arc<str>,
+    pub leading_bom:bool,
+}
+
+pub struct Package {
+    pub added_cover:bool,
+    pub toc:Vec<(String,String,u8)>,
+    pub spine:Vec<Section>,
+    pub archive:Archive,
+    pub styles:Vec<(String,Arc<str>)>,
+}
+
+fn nav_links(path:&str, doc:&str) -> Vec<(String,String,u8)> {
+    use scraper::{Html, Selector};
+    let html=Html::parse_document(doc);
+    let nav=Selector::parse("nav").unwrap();
+    let anchors=Selector::parse("a[href]").unwrap();
+    let headings=html.select(&nav).find(|n| n.attr("epub:type")==Some("toc") || n.attr("role")==Some("doc-toc"))
+        .or_else(||html.select(&nav).next()).unwrap_or_else(||html.root_element());
+    headings.select(&anchors).take(15_000).filter_map(|a|{
+        let key=resolve(path,a.attr("href")?)?;
+        let title=a.text().collect::<String>();
+        let title=title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let depth=a.ancestors().filter_map(scraper::ElementRef::wrap)
+            .filter(|el|matches!(el.value().name(),"ul"|"ol")).count().saturating_sub(1).min(12) as u8;
+        (!title.is_empty()).then(||(key,title.chars().take(256).collect(),depth))
+    }).collect()
+}
+
+fn ncx_links(path:&str,doc:&str) -> Vec<(String,String,u8)> {
+    let opts=roxmltree::ParsingOptions{allow_dtd:true,nodes_limit:200_000,..Default::default()};
+    let Ok(xml)=roxmltree::Document::parse_with_options(doc,opts) else {return vec![]};
+    xml.descendants().filter(|n| n.has_tag_name("navPoint")).take(15_000).filter_map(|el|{
+        let src=el.children().find(|n|n.has_tag_name("content"))?.attribute("src")?;
+        let title=el.descendants().find(|n|n.has_tag_name("text"))?.text()?.trim();
+        let depth=el.ancestors().skip(1).filter(|p|p.has_tag_name("navPoint")).count().min(12) as u8;
+        Some((resolve(path,src)?,title.chars().take(256).collect(),depth))
+    }).collect()
+}
+
+impl Package {
+    pub fn new(bytes:Vec<u8>) -> Result<Self> {
+        let mut archive=Archive::new(bytes)?;
+        let container=archive.string("META-INF/container.xml")?;
+        let xml=roxmltree::Document::parse(&container)?;
+        let opf=xml.descendants().find_map(|n|n.attribute("full-path"))
+            .and_then(|path|resolve("",path)).context("EPUB 목차 파일을 찾지 못했습니다.")?;
+        archive.package_path=opf.clone();
+        let package=archive.string(&opf)?;
+        let opts=roxmltree::ParsingOptions{allow_dtd:true,nodes_limit:200_000,..Default::default()};
+        let xml=roxmltree::Document::parse_with_options(&package,opts)?;
+        let cover_id=xml.descendants().find(|n|n.has_tag_name("meta") && n.attribute("name")==Some("cover"))
+            .and_then(|n|n.attribute("content"));
+        let mut cover=None;
+        let mut manifest=HashMap::new();
+        let mut paths=vec![];
+        let mut nav=None;
+        let mut ncx=None;
+        for item in xml.descendants().filter(|n|n.has_tag_name("item")) {
+            let Some(id)=item.attribute("id") else {continue};
+            let Some(path)=item.attribute("href").and_then(|p|resolve(&opf,p)) else {continue};
+            let mime=item.attribute("media-type").unwrap_or_default();
+            if item.attribute("properties").is_some_and(|p|p.split_whitespace().any(|v|v=="nav")) {
+                nav=Some(path.clone());
+            }
+            if mime.contains("ncx") || path.ends_with(".ncx") {ncx=Some(path.clone());}
+            let Some(actual) = archive.canonical(&path) else {continue};
+            if mime.starts_with("image/") && (cover_id==Some(id) ||
+                (cover.is_none() && item.attribute("properties").is_some_and(|p|p.split_whitespace().any(|v|v=="cover-image")))) {
+                cover=Some(actual.to_string());
+            }
+            if mime=="text/css" || actual.to_ascii_lowercase().ends_with(".css") {
+                paths.push(actual.to_owned());
+            }
+            manifest.insert(id,(actual.to_string(),mime));
+        }
+        let mut toc=vec![];
+        if let Some(path)=nav && let Ok(doc)=archive.string(&path) {toc=nav_links(&path,&doc);}
+        if toc.is_empty() && let Some(path)=ncx && let Ok(doc)=archive.string(&path) {toc=ncx_links(&path,&doc);}
+        let mut spine=vec![];
+        let mut total=0;
+        for item in xml.descendants().filter(|n|n.has_tag_name("itemref")) {
+            let Some((path,mime))=item.attribute("idref").and_then(|k|manifest.get(k)) else {continue};
+            let mut leading_bom = false;
+            let html=if mime.starts_with("image/") {
+                let src=path.replace('%',"%25").replace('#',"%23").replace('?',"%3F")
+                    .replace('&',"&amp;").replace('"',"&quot;");
+                format!("<body style=\"margin:0;text-align:center\"><img src=\"/{src}\"/></body>")
+            } else {
+                let bytes = archive.data(path,8*1024*1024)
+                    .context("본문을 읽지 못했습니다. 암호화되거나 손상된 EPUB인지 확인하세요.")?;
+                leading_bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
+                decode(&bytes)
+            };
+            total+=html.len();
+            ensure!(spine.len()<10000 && total<=48*1024*1024,"EPUB의 본문이 너무 큽니다.");
+            spine.push(Section{path:path.clone(),html:html.into(),leading_bom});
+        }
+        let mut added_cover=false;
+        if let Some(path)=cover {
+            let selector=scraper::Selector::parse("img[src],image,svg").unwrap();
+            let present=spine.iter().any(|section|{
+                if section.path==path {return true;}
+                if !section.html.as_bytes().windows(4).any(|s|s.eq_ignore_ascii_case(b"<img") ||
+                    s.eq_ignore_ascii_case(b"<svg") || s.eq_ignore_ascii_case(b"<ima")) { return false; }
+                let dom=scraper::Html::parse_document(&section.html);
+                dom.select(&selector).any(|node|node.value().attrs()
+                    .filter(|(key,_)|matches!(*key,"src"|"href"|"xlink:href"))
+                    .any(|(_,src)|archive.picture(&section.path,src).as_ref()==Some(&path)))
+            });
+            if !present {
+                let src=path.replace('%',"%25").replace('#',"%23").replace('?',"%3F")
+                    .replace('&',"&amp;").replace('"',"&quot;");
+                let html=format!(r#"<body style="margin:0"><img src="/{src}" style="display:block;width:100%;margin:auto"/></body>"#);
+                added_cover=true;
+                spine.insert(0,Section{path,html:html.into(),leading_bom:false});
+            }
+        }
+        ensure!(!spine.is_empty(),"표시할 장이 없습니다.");
+        let mut styles=vec![];
+        let mut style_size=0;
+        let mut distinct = std::collections::HashSet::<Arc<str>>::new();
+        // A few merged EPUBs repeat a manifest ID for several distinct linked stylesheets.
+        paths.extend(archive.entries.keys().filter(|name|name.to_ascii_lowercase().ends_with(".css")).cloned());
+        paths.sort();
+        paths.dedup();
+        // A long series can have a separate CSS path for every chapter. Limit
+        // decompressed and retained bytes independently of the number of paths.
+        let mut css_budget=32*1024*1024;
+        for path in paths {
+            if let Ok(bytes)=archive.data(&path,(8*1024*1024).min(css_budget)) {
+                css_budget-=bytes.len();
+                let mut data=decode(&bytes);
+                // The original reader injects CSS into a style element after
+                // removing @charset. An initial U+FEFF is part of its first token.
+                if bytes.starts_with(&[0xef,0xbb,0xbf]) {
+                    if data.trim_start().starts_with("@charset") && let Some((_,rest))=data.split_once(';') {
+                        data=rest.to_string();
+                    }
+                    data.insert(0,'\u{feff}');
+                }
+                let css = if let Some(existing) = distinct.get(data.as_str()) {
+                    existing.clone()
+                } else {
+                    style_size+=data.len();
+                    ensure!(style_size<8*1024*1024,"스타일시트가 너무 큽니다.");
+                    let css: Arc<str> = data.into();
+                    distinct.insert(css.clone());
+                    css
+                };
+                styles.push((path,css));
+            }
+        }
+        Ok(Self{archive,spine,toc,styles,added_cover})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resolves_inside_zip_only() {
+        assert_eq!(resolve("OPS/ch/doc.html","../img/a%20b.png?x#part").as_deref(),Some("OPS/img/a b.png#part"));
+        assert_eq!(resolve("OPS/ch.xhtml","#끝").as_deref(),Some("OPS/ch.xhtml#끝"));
+        for bad in ["../../secret","/%2e%2e/private","file:///tmp/123","//host/a","https%3A//site.example/a","javascript:foo"] {
+            assert_eq!(resolve("OPS/page",bad),None);
+        }
+    }
+}

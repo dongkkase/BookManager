@@ -1,0 +1,963 @@
+mod art;
+mod audio;
+mod import;
+mod profile;
+mod settings;
+mod snapshot;
+mod reader;
+mod reading;
+#[cfg(test)]
+mod checks;
+mod browser;
+mod dashboard;
+mod input;
+mod library;
+mod shelves;
+mod controls;
+mod shell;
+mod popup;
+mod style;
+mod runcheck;
+
+use gpui::*;
+use gpui::prelude::*;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use art::{Art, Icons, Picture};
+use browser::{Browser, Entry, Filter, Group, Route, Selection, Sort, View};
+use input::TextInput;
+use library::{Library, bytes, number};
+use style::*;
+use style::{outline, percentage};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Menu {
+    None,
+    Libraries,
+    Palette,
+    Help,
+    Commands,
+    Sort,
+    Group,
+    Filter,
+    Genres,
+    More,
+    Format,
+    Scope,
+    Search,
+    Book(usize),
+    Context(usize),
+    Settings,
+    Folders,
+    Section,
+    Layout,
+    Recommendations,
+    Note(usize),
+    Goal,
+    About,
+}
+#[derive(Clone, Copy)]
+enum Drag {
+    Sidebar,
+    Detail,
+    Zoom(f32),
+    GridThumb(f32),
+    HomeThumb(f32),
+    TreeThumb(f32),
+}
+#[derive(Clone, Copy, Default)]
+struct Grid {
+    cols: usize,
+    width: f32,
+    height: f32,
+    cover: f32,
+    step: f32,
+    origin: f32,
+}
+struct Desk {
+    lib: Library,
+    workspace: settings::Workspace,
+    audio: Option<audio::Audio>,
+    automated: bool,
+    tracking_reader: bool,
+    open_request: u64,
+    opening_book: bool,
+    art: Art,
+    browser: Browser,
+    home_scroll: ScrollHandle,
+    tree_scroll: ScrollHandle,
+    libs_scroll: ScrollHandle,
+    sidebar_scroll: ScrollHandle,
+    grid_scroll: UniformListScrollHandle,
+    grid: Grid,
+    focus: FocusHandle,
+    search: Entity<TextInput>,
+    jump: Entity<TextInput>,
+    width: f32,
+    height: f32,
+    sidebar: f32,
+    sidebar_open: bool,
+    sections: [bool; 3],
+    detail: bool,
+    right_detail: bool,
+    detail_size: f32,
+    thumb_size: f32,
+    show_initials: bool,
+    grid_offset: usize,
+    show_pages: bool,
+    show_progress: bool,
+    menu: Menu,
+    popup_origin: Point<Pixels>,
+    drag: Option<Drag>,
+    c: Colors,
+    accent: usize,
+    hero: usize,
+    suggestion: usize,
+    autoplay: bool,
+    quote: usize,
+    shelves: [usize; 2],
+    day: usize,
+    year: i32,
+    month: usize,
+    goals: [usize; 2],
+    status: Option<String>,
+    status_counter: usize,
+    pending: bool,
+    generation: usize,
+    pictures: HashMap<usize, Option<Picture>>,
+    loads: HashSet<usize>,
+    cache_order: VecDeque<usize>,
+    visible: std::ops::Range<usize>,
+    painted: bool,
+}
+impl Desk {
+    fn open_paths(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(book) = paths.iter().find(|p| reading::supported(p) && p.is_file()) {
+            self.open_file(book.clone(), paths.to_vec(), w, cx);
+        } else {
+            let folders = paths.iter().filter(|p| p.is_dir()).cloned().collect::<Vec<_>>();
+            if folders.is_empty() {
+                self.message("지원하는 도서 파일이나 서재 폴더를 선택해 주세요.", cx);
+            } else {
+                self.load(folders, w, cx);
+            }
+        }
+    }
+
+    fn new(mut lib: Library, art: Art, workspace: settings::Workspace, window: &mut Window, cx: &mut Context<Self>, automated: bool) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let search = cx.new(|cx| TextInput::new("제목, 파일명, 작가, 출판사 검색", cx));
+        let jump = cx.new(|cx| TextInput::new("1", cx));
+        workspace.apply(&mut lib);
+        let (browser, thumb_size) = Browser::for_library(&lib);
+        let autoplay = true;
+        let mut view = Self {
+            lib,
+            workspace,
+            audio: None,
+            automated,
+            tracking_reader: false,
+            open_request: 0,
+            opening_book: false,
+            art,
+            browser,
+            focus,
+            search,
+            jump,
+            home_scroll: ScrollHandle::new(),
+            tree_scroll: ScrollHandle::new(),
+            libs_scroll: ScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
+            grid_scroll: UniformListScrollHandle::new(),
+            grid: Grid::default(),
+            width: 1440.,
+            height: 960.,
+            sidebar: 224.,
+            sidebar_open: true,
+            sections: [true, true, true],
+            detail: true,
+            right_detail: false,
+            detail_size: 184.,
+            thumb_size,
+            show_initials: false,
+            grid_offset: 0,
+            show_progress: true,
+            show_pages: true,
+            menu: Menu::None,
+            popup_origin: Default::default(),
+            drag: None,
+            c: Colors::new(false, 0),
+            accent: 0,
+            hero: 0,
+            suggestion: 0,
+            autoplay,
+            quote: 0,
+            shelves: [0, 0],
+            day: 17,
+            year: 2026,
+            month: 12,
+            goals: [10, 20],
+            status: None,
+            status_counter: 0,
+            pending: false,
+            generation: 0,
+            pictures: HashMap::new(),
+            loads: HashSet::new(),
+            cache_order: VecDeque::new(),
+            visible: 0..0,
+            painted: false,
+        };
+        view.today();
+        view.restore_display(cx);
+        if view.lib.local && view.lib.snapshot.is_none() && !view.lib.roots.is_empty() {
+            view.browser.visit(Route::Folder(view.lib.roots[0]), &view.lib, false);
+        }
+        if !automated {
+            Self::watch_settings(cx);
+            cx.spawn_in(window, async |view, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(12)).await;
+                    if view
+                        .update_in(cx, |s, window, cx| {
+                            if s.autoplay
+                                && !cx.global::<settings::Motion>().reduced(cx)
+                                && window.is_window_active()
+                                && s.browser.route == Route::Dashboard
+                                && s.menu == Menu::None
+                                && !s.lib.suggestions.is_empty()
+                            {
+                                s.suggestion = (s.suggestion + 1) % s.lib.suggestions.len();
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        view
+    }
+    fn message(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.status = Some(text.into());
+        self.status_counter += 1;
+        let count = self.status_counter;
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _ = view.update(cx, |s, cx| {
+                if count == s.status_counter {
+                    s.status = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn left(&self) -> f32 {
+        if self.sidebar_open { self.sidebar.min((self.width * 0.4).max(175.)) } else { 0. }
+    }
+    fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = if self.menu == menu { Menu::None } else { menu };
+        self.popup_origin = w.mouse_position();
+        if !matches!(menu, Menu::Search) {
+            self.focus.focus(w, cx);
+        }
+        cx.notify();
+    }
+    fn go(&mut self, to: Route, w: &mut Window, cx: &mut Context<Self>) {
+        self.visit(to, true, w, cx);
+    }
+    fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Route::Folder(id) = to && self.lib.snapshot.is_some()
+            && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
+            self.load(vec![self.lib.folders[id].path.clone()], w, cx);
+            return;
+        }
+        self.browser.visit(to, &self.lib, push);
+        self.grid_offset = 0;
+        cx.on_next_frame(w, |_, _, cx| cx.notify());
+        self.grid_scroll = UniformListScrollHandle::new();
+        self.menu = Menu::None;
+        self.status = None;
+        self.focus.focus(w, cx);
+        self.search.update(cx, |field, cx| field.reset(w, cx));
+        self.jump.update(cx, |field, cx| field.reset(w, cx));
+        if to == Route::Dashboard {
+            self.home_scroll.set_offset(point(px(0.), px(0.)));
+        }
+        if let Route::Folder(id) = to {
+            self.reveal_folder(id);
+        }
+        if to == Route::All {
+            self.tree_scroll.scroll_to_bottom();
+        }
+        cx.notify();
+    }
+    fn history(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let target = if forward { self.browser.forward.pop() } else { self.browser.back.pop() };
+        if let Some(target) = target {
+            if forward {
+                self.browser.back.push(self.browser.route);
+            } else {
+                self.browser.forward.push(self.browser.route);
+            }
+            self.visit(target, false, w, cx);
+        }
+    }
+    fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.rebuild(&self.lib);
+        self.grid_offset = 0;
+        self.menu = Menu::None;
+        self.grid_scroll = UniformListScrollHandle::new();
+        self.jump.update(cx, |t, cx| t.reset(w, cx));
+        self.focus.focus(w, cx);
+        cx.notify();
+    }
+    fn choose(&mut self, i: usize, shift: bool, cmd: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.selection.choose(i, shift, cmd, &self.browser.entries, &self.lib);
+        self.focus.focus(w, cx);
+        self.menu = Menu::None;
+        cx.notify();
+    }
+    fn show_entry(&mut self, item: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        match item {
+            Entry::Folder(i) => self.go(Route::Folder(i), w, cx),
+            Entry::Collection(i) => self.go(Route::Collection(i), w, cx),
+            Entry::Author(i) => self.go(Route::Author(i), w, cx),
+            Entry::Book(i) => self.read(i, w, cx),
+        }
+    }
+    fn set_view(&mut self, view: View, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.view = view;
+        self.grid = self.measure_grid();
+        self.menu = Menu::None;
+        let active = self.browser.selection.active.unwrap_or_default();
+        self.grid_scroll = UniformListScrollHandle::new();
+        self.reveal(active, ScrollStrategy::Center);
+        self.focus.focus(w, cx);
+        cx.notify();
+    }
+    fn apply_search(&mut self, value: String, w: &mut Window, cx: &mut Context<Self>) {
+        let value = value.trim().to_owned();
+        if !value.is_empty() {
+            self.lib.searches.retain(|term| term != &value);
+            self.lib.searches.insert(0, value.clone());
+            self.lib.searches.truncate(12);
+        }
+        self.search.update(cx, |t, cx| t.set(&value, w, cx));
+        self.browser.query = value;
+        self.refresh(w, cx);
+    }
+    fn start_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.route == Route::Dashboard {
+            self.go(Route::All, w, cx);
+        }
+        self.menu = Menu::Search;
+        self.search.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+    fn toggle_want(&mut self, id: usize, cx: &mut Context<Self>) {
+        let b = &mut self.lib.books[id];
+        b.want = !b.want;
+        if b.want {
+            self.lib.wanted.insert(0, id);
+        } else {
+            self.lib.wanted.retain(|x| *x != id);
+        }
+        if let Some(path) = self.lib.path(id) {
+            self.workspace.wishes.insert(path, self.lib.books[id].want);
+            self.workspace.changed = true;
+        }
+        if self.browser.route == Route::Want || self.browser.filter == Filter::Wish {
+            self.browser.rebuild(&self.lib);
+        }
+        cx.notify();
+    }
+    fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {
+            return;
+        }
+        self.menu = Menu::None;
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("읽기 전용으로 열기".into()),
+        });
+        cx.spawn_in(window, async move |view, cx| match chosen.await {
+            Ok(Ok(Some(paths))) if !paths.is_empty() => {
+                let _ = view.update_in(cx, |s, w, cx| s.load(paths, w, cx));
+            }
+            Ok(Err(_)) => {
+                let _ = view.update(cx, |s, cx| s.message("폴더를 열 수 없습니다.", cx));
+            }
+            _ => (),
+        })
+        .detach();
+    }
+    fn load(&mut self, mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if !paths.is_empty() && self.lib.local && self.lib.snapshot.is_none() {
+            paths.extend(self.lib.roots.iter().map(|&i| self.lib.folders[i].path.clone()));
+        }
+        self.replace_catalog(paths, false, window, cx);
+    }
+    fn replace_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_catalog(paths, use_copy, false, window, cx);
+    }
+    fn import_catalog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_catalog(Vec::new(), true, true, window, cx);
+    }
+    fn detach_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.lib.snapshot.is_some() || !self.lib.roots.contains(&id) { return; }
+        let remaining: Vec<_> = self.lib.roots.iter().filter(|&&i| i != id)
+            .map(|&i| self.lib.folders[i].path.clone()).collect();
+        if remaining.is_empty() {
+            self.install_library(Library::empty(), false, false, w, cx);
+        } else {
+            self.replace_catalog(remaining, false, w, cx);
+        }
+    }
+    fn switch_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, import: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {
+            return;
+        }
+        self.menu = Menu::None;
+        self.pending = true;
+        self.status = None;
+        cx.notify();
+        let local = !paths.is_empty();
+        let task = cx.background_spawn(async move {
+            let mut lib = if import {
+                import::refresh()
+            } else if use_copy {
+                snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("서재 사본을 찾을 수 없습니다."))?)
+            } else if local {
+                Library::local(paths)
+            } else {
+                Ok(Library::demo())
+            }?;
+            reader::storage::apply(&mut lib)?;
+            Ok::<_, anyhow::Error>(lib)
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = task.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                s.pending = false;
+                match result {
+                    Err(err) => s.message(err.to_string(), cx),
+                    Ok(lib) => s.install_library(lib, import, false, w, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.pending = false;
+        self.generation += 1;
+        self.open_request += 1;
+        self.opening_book = false;
+        self.loads.clear();
+        for image in self.pictures.drain().filter_map(|(_, v)| v) {
+            cx.drop_image(image, Some(w));
+        }
+        self.cache_order.clear();
+        self.hero = 0;
+        self.suggestion = 0;
+        self.shelves = [0, 0];
+        self.quote = 0;
+        let local = lib.local && lib.snapshot.is_none();
+        if !startup && lib.local {
+            self.workspace.use_folders = local;
+            if local {
+                self.workspace.folders = lib.roots.iter().map(|&i| lib.folders[i].path.clone()).collect();
+            }
+            self.workspace.changed = true;
+        }
+        self.workspace.apply(&mut lib);
+        let to = if local && !lib.roots.is_empty() { Route::Folder(lib.roots[0]) } else { Route::Dashboard };
+        self.lib = lib;
+        self.today();
+        (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
+        self.restore_display(cx);
+        self.tree_scroll = ScrollHandle::new();
+        self.go(to, w, cx);
+        if imported {
+            self.message(format!("내 서재에 {}권을 가져왔습니다.", number(self.lib.books.len())), cx);
+        } else if self.lib.unavailable > 0 {
+            self.message(format!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
+        }
+    }
+    fn rescan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.lib.snapshot.is_some() {
+            self.replace_catalog(vec![], true, w, cx);
+        } else if self.lib.local {
+            if self.lib.roots.is_empty() {
+                self.pop(Menu::Libraries, w, cx);
+            } else {
+                self.replace_catalog(self.lib.roots.iter().map(|i| self.lib.folders[*i].path.clone()).collect(), false, w, cx);
+            }
+        } else {
+            self.refresh(w, cx);
+            self.message("가상 서재를 새로 고쳤습니다.", cx);
+        }
+    }
+    fn request_cover(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let concurrency = if self.lib.snapshot.is_some() { 10 } else { 3 };
+        if !self.lib.local || self.loads.len() >= concurrency || self.loads.contains(&id) || self.pictures.contains_key(&id) {
+            return;
+        }
+        let book = &self.lib.books[id];
+        let cover = self.lib.snapshot.as_ref().and_then(|s| s.cover(id));
+        let path = if self.lib.snapshot.is_none() && matches!(&*book.format, "ZIP" | "CBZ" | "EPUB") {
+            self.lib.path(id)
+        } else {
+            None
+        };
+        if cover.is_none() && path.is_none() {
+            return;
+        }
+        self.loads.insert(id);
+        let generation = self.generation;
+        let task = cx.background_spawn(async move {
+            cover.as_deref().and_then(art::thumbnail).or_else(|| path.as_deref().and_then(art::local_cover))
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let image = task.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if generation != s.generation {
+                    return;
+                }
+                s.loads.remove(&id);
+                s.pictures.insert(id, image);
+                s.cache_order.push_back(id);
+                while s.cache_order.len() > 160 {
+                    if let Some(old) = s.cache_order.pop_front()
+                        && let Some(Some(image)) = s.pictures.remove(&old)
+                    {
+                        cx.drop_image(image, Some(w));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let mods = event.keystroke.modifiers;
+        let cmd = mods.platform || mods.control;
+        if cmd && matches!(key, "q" | "w") {
+            w.remove_window();
+            return;
+        }
+        if key == "escape" && self.opening_book {
+            self.open_request += 1;
+            self.opening_book = false;
+            cx.notify();
+            return;
+        }
+        if cmd && key == "f" {
+            self.start_search(w, cx);
+            return;
+        }
+        if cmd && key == "k" {
+            self.pop(Menu::Commands, w, cx);
+            return;
+        }
+        if cmd && key == "o" {
+            if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) }
+            return;
+        }
+        let search = self.search.focus_handle(cx).is_focused(w);
+        let jump = self.jump.focus_handle(cx).is_focused(w);
+        if search || jump {
+            let field = if search { &self.search } else { &self.jump };
+            if field.read(cx).marked_range.is_some() {
+                return;
+            }
+            if key == "enter" {
+                let value = field.read(cx).content.to_string();
+                if search {
+                    self.apply_search(value, w, cx);
+                } else if let Ok(n) = value.replace(',', "").parse::<usize>() {
+                    self.jump_to(n.saturating_sub(1), w, cx);
+                }
+            } else if key == "escape" {
+                if search {
+                    self.search.update(cx, |t, cx| t.set(&self.browser.query, w, cx));
+                }
+                self.menu = Menu::None;
+                self.focus.focus(w, cx);
+            }
+            cx.notify();
+            return;
+        }
+        if key == "escape" {
+            if self.menu != Menu::None {
+                self.menu = Menu::None;
+            } else if !self.browser.selection.indices.is_empty() {
+                self.browser.selection = Selection::default();
+            } else if self.browser.filter_on() {
+                self.browser.reset_filters();
+                self.search.update(cx, |t, cx| t.reset(w, cx));
+                self.refresh(w, cx);
+            } else if self.browser.route != Route::Dashboard {
+                self.go(Route::Dashboard, w, cx);
+            }
+            cx.notify();
+            return;
+        }
+        if self.menu != Menu::None {
+            return;
+        }
+        match key {
+            "f5" => self.rescan(w, cx),
+            "left" if mods.alt || cmd => self.history(false, w, cx),
+            "right" if mods.alt || cmd => self.history(true, w, cx),
+            "up" if mods.alt || cmd => self.go(self.browser.route.parent(&self.lib), w, cx),
+            "1" | "2" | "3" => {
+                if self.browser.route == Route::Dashboard {
+                    self.go(Route::All, w, cx);
+                }
+                self.set_view(
+                    match key {
+                        "1" => View::Table,
+                        "2" => View::Tile,
+                        _ => View::Grid,
+                    },
+                    w,
+                    cx,
+                );
+            }
+            _ if self.browser.route == Route::Dashboard => {
+                if key == "home" {
+                    self.home_scroll.set_offset(point(px(0.), px(0.)));
+                }
+                if key == "end" {
+                    self.home_scroll.scroll_to_bottom();
+                }
+            }
+            "a" if cmd => self.browser.all(&self.lib),
+            "enter" | "space" => {
+                if let Some(i) = self.browser.selection.active {
+                    self.show_entry(self.browser.entries[i], w, cx);
+                }
+            }
+            "backspace" => self.history(false, w, cx),
+            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+                if !self.browser.entries.is_empty() =>
+            {
+                let last = self.browser.entries.len() - 1;
+                let active = self.browser.selection.active.unwrap_or(0);
+                let cols = self.grid.cols.max(1);
+                let step = ((self.grid.height / self.grid.step.max(1.)) as usize).max(1) * cols;
+                let next = match key {
+                    "home" => 0,
+                    "end" => last,
+                    "up" => active.saturating_sub(cols),
+                    "down" => active + cols,
+                    "left" => active.saturating_sub(1),
+                    "right" => active + 1,
+                    "pageup" => active.saturating_sub(step),
+                    _ => active + step,
+                }
+                .min(last);
+                self.choose(next, mods.shift, false, w, cx);
+                self.reveal(next, ScrollStrategy::Nearest);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+}
+
+impl Render for Desk {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.remember_settings(cx);
+        let c = self.c;
+        self.painted = true;
+        let size_before = (self.width, self.height);
+        self.width = f32::from(w.viewport_size().width);
+        self.height = f32::from(w.viewport_size().height);
+        if size_before != (self.width, self.height) {
+            cx.on_next_frame(w, |_, _, cx| cx.notify());
+        }
+        let mut root = col()
+            .id("bookmanager")
+            .size_full()
+            .bg(rgb(c.bg))
+            .text_color(rgb(c.ink))
+            .font_family("BM Reader 500")
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .font_weight(FontWeight(500.))
+            .relative()
+            .overflow_hidden()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_move(cx.listener(Self::dragging))
+            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = None))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = None))
+            .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
+                s.open_paths(paths.paths(), w, cx);
+            }))
+            .child(self.header(cx));
+        let mut content = row().w_full().flex_1().min_h_0().items_stretch();
+        if self.sidebar_open {
+            content = content.child(self.sidebar_view(cx));
+        }
+        if self.browser.route == Route::Dashboard {
+            content = content.child(self.home(w, cx));
+        } else {
+            content = content.child(self.library_view(w, cx));
+        }
+        root = root.child(content);
+        if self.audio.is_some() { root = root.child(self.audio_bar(cx)); }
+        root = root.child(self.footer(cx));
+        if let Some(text) =
+            if self.pending && !self.lib.roots.is_empty() {
+                Some("서재를 불러오고 있습니다…")
+            } else if self.opening_book {
+                Some("책을 열고 있습니다. 저장소 연결과 접근 권한을 확인해 주세요.    Esc  취소")
+            } else {
+                self.status.as_deref()
+            }
+        {
+            root = root.child(
+                center().absolute().bottom(px(if self.audio.is_some() { 121. } else { 70. })).left_0().right_0().child(
+                    center()
+                        .h(px(45.))
+                        .px(px(18.))
+                        .rounded(px(12.))
+                        .bg(rgb(c.ink))
+                        .shadow(shadow(0x0000002b, 4., 20.))
+                        .child(label(text.to_string(), 13., 620., c.bg)),
+                ),
+            );
+        }
+        if self.menu != Menu::None {
+            root = root.child(self.popup(w, cx));
+        }
+        root
+    }
+}
+
+fn file_url(value: &str) -> Option<PathBuf> {
+    let raw = value.strip_prefix("file://")?;
+    if !raw.starts_with('/') || raw.starts_with("//") || raw.contains(['?', '#'])
+        || raw.split('%').skip(1).any(|s| s.len() < 2 || !s.as_bytes()[..2].iter().all(u8::is_ascii_hexdigit)) {
+        return None;
+    }
+    let decoded = percent_encoding::percent_decode_str(raw).decode_utf8().ok()?;
+    if decoded.contains(['\0', '\\']) || decoded.starts_with("//") { return None; }
+    #[cfg(windows)]
+    let path = PathBuf::from(decoded.strip_prefix('/')?);
+    #[cfg(not(windows))]
+    let path = PathBuf::from(decoded.as_ref());
+    path.is_absolute().then_some(path)
+}
+
+fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("BookManager {} (Rust + GPUI)", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check | --version");
+        return Ok(());
+    }
+    for (i, flag) in args.iter().enumerate() {
+        if matches!(flag.as_str(), "--open" | "--folder" | "--reader-check" | "--real-benchmark" | "--snapshots") {
+            anyhow::ensure!(args.get(i + 1).is_some_and(|s| !s.is_empty() && !s.starts_with("--")),
+                "{flag} 다음에 경로를 지정하세요.");
+        }
+    }
+    if args.iter().any(|a| a == "--export-demo") {
+        Library::demo().export_demo()?;
+        return Ok(());
+    }
+    let automated = args.iter().any(|a| {
+        a == "--benchmark"
+            || a == "--snapshots"
+            || a == "--smoke"
+            || a == "--interaction-check"
+            || a == "--disk-check"
+            || a == "--reader-check"
+            || a == "--real-benchmark"
+    });
+    let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
+    let do_import = args.iter().any(|a| a == "--import-library");
+    let catalog_check = args.iter().any(|a| a == "--catalog-check");
+    let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
+    let demo = args.iter().any(|a| a == "--demo");
+    let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
+    if !automated {
+        files.extend(args.iter().take_while(|s| !s.starts_with('-')).map(PathBuf::from));
+        for file in &mut files {
+            if file.is_relative() { *file = std::env::current_dir()?.join(&*file); }
+        }
+    }
+    let open_home = !automated && !demo && paths.is_empty() && !use_copy;
+    let (workspace, invalid_settings) = if automated || demo {
+        (settings::Workspace::default(), false)
+    } else {
+        match settings::Workspace::open(&profile::root()) {
+            Ok(workspace) => (workspace, false),
+            Err(_) => (settings::Workspace::default(), true),
+        }
+    };
+    let saved = (open_home && workspace.use_folders).then(|| workspace.folders.clone());
+    let started = Instant::now();
+    let loader = std::thread::spawn(move || {
+        let mut lib = if do_import {
+            import::refresh()?
+        } else if use_copy {
+            snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("가져온 서재가 없습니다. 먼저 --import-library를 실행하세요."))?)?
+        } else if let Some(roots) = saved {
+            if roots.is_empty() { Library::empty() } else { Library::local(roots)? }
+        } else if open_home {
+            import::open_or_import()?.unwrap_or_else(Library::empty)
+        } else if paths.is_empty() {
+            Library::demo()
+        } else {
+            Library::local(paths)?
+        };
+        reader::storage::apply(&mut lib).map_err(|e| e.context("독서 기록을 반영할 수 없습니다."))?;
+        Ok::<_, anyhow::Error>(lib)
+    });
+    if catalog_check || do_import {
+        let mut lib = loader.join().expect("library")?;
+        workspace.apply(&mut lib);
+        anyhow::ensure!(lib.snapshot.is_some(), "서재 사본이 없습니다.");
+        println!("{}", serde_json::json!({
+            "elapsed_ms": started.elapsed().as_millis(),
+            "roots": lib.roots.len(), "folders": lib.folders.len(), "files": lib.books.len(),
+            "indexed": lib.roots.iter().map(|&id| lib.folders[id].count).sum::<usize>(),
+            "pdf": lib.books.iter().filter(|b| &*b.format=="PDF").count(),
+            "epub": lib.books.iter().filter(|b| &*b.format=="EPUB").count(),
+            "readable_extensions": lib.books.iter().filter(|b| b.file.as_deref().is_some_and(reading::supported)).count(),
+            "favorites":lib.favorites.len(), "recent":lib.recent.len(), "finished":lib.finished.len(),
+            "reading":lib.reading.len(), "collections":lib.collections.len(), "wanted":lib.wishes(),
+            "added":lib.added.len(), "updated":lib.updated.len()
+        }));
+        return Ok(());
+    }
+    let art = std::thread::spawn(Art::load);
+    let app = gpui_platform::application().with_assets(Icons::load());
+    let (requests, incoming) = async_channel::bounded(16);
+    if !files.is_empty() {
+        requests.try_send(files).ok();
+    }
+    app.on_open_urls(move |urls| {
+        let paths: Vec<_> = urls.iter().filter_map(|s| file_url(s)).collect();
+        if !paths.is_empty() { requests.try_send(paths).ok(); }
+    });
+    app.run(move |cx: &mut App| {
+        cx.set_global(settings::Motion::default());
+        TextInput::bind(cx);
+        cx.text_system()
+            .add_fonts(vec![
+                Cow::Borrowed(include_bytes!("../assets/Reader500.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/Reader600.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/Reader700.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/Reader800.ttf").as_slice()),
+            ])
+            .expect("Noto Sans KR");
+        let (lib, error, loading) = if !automated && !loader.is_finished() {
+            (Library::empty(), None, Some(loader))
+        } else {
+            match loader.join().expect("library") {
+                Ok(lib) => (lib, None, None),
+                Err(err) if !automated => (Library::empty(), Some(format!("서재 열기 실패 · {err}")), None),
+                Err(err) => {
+                    eprintln!("{err}");
+                    std::process::exit(1)
+                }
+            }
+        };
+        let pending = loading.is_some();
+        let art = art.join().expect("art");
+        let screen = cx.primary_display().unwrap().visible_bounds().size;
+        let dims = |name: &str, max: f32, limit: Pixels, extra: f32| {
+            std::env::var(name)
+                .ok()
+                .and_then(|n| n.parse::<f32>().ok())
+                .unwrap_or_else(|| if automated { max } else { (f32::from(limit) - extra).min(max) })
+        };
+        let width = dims("BM_WIDTH", 1440., screen.width, 52.);
+        let height = dims("BM_HEIGHT", 960., screen.height, 64.);
+        let mut bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+        bounds.origin.x = px(f32::from(bounds.origin.x).floor());
+        bounds.origin.y = px(f32::from(bounds.origin.y).floor());
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                reader::close(cx);
+                cx.quit()
+            }
+        })
+        .detach();
+        let win = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(790.), px(570.))),
+                focus: !automated,
+                inactive_frame_interval: if automated {
+                    None
+                } else {
+                    WindowOptions::default().inactive_frame_interval
+                },
+                ..Default::default()
+            },
+            move |w, cx| {
+                w.set_window_title("BookManager");
+                cx.new(move |cx| {
+                    let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
+                    desk.pending = pending;
+                    if invalid_settings { desk.message("저장한 설정을 읽지 못했습니다. 설정 파일을 보존합니다.", cx); }
+                    if let Some(message) = error { desk.message(message, cx); }
+                    desk
+                })
+            },
+        );
+        cx.spawn(async move |cx| {
+            let win = win.await.expect("main window");
+            cx.update(|cx| {
+                if automated {
+                    runcheck::start(win, &args, cx);
+                } else {
+                    cx.activate(true);
+                }
+            });
+            if !automated {
+                if let Some(worker) = loading {
+                    let result = cx.background_executor().spawn(async move {
+                        worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("서재를 불러오지 못했습니다.")))
+                    }).await;
+                    let _ = win.update(cx, |desk, w, cx| {
+                        desk.pending = false;
+                        match result {
+                            Ok(lib) => desk.install_library(lib, false, true, w, cx),
+                            Err(e) => desk.message(format!("서재 열기 실패 · {e}"), cx),
+                        }
+                    });
+                }
+                while let Ok(paths) = incoming.recv().await {
+                    if win.update(cx, |desk, w, cx| {
+                        w.activate_window();
+                        desk.open_paths(&paths, w, cx);
+                    }).is_err() { break; }
+                }
+            }
+        })
+        .detach();
+    });
+    Ok(())
+}

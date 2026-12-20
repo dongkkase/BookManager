@@ -1,0 +1,124 @@
+# User Custom
+.DS_Store
+.roo
+.vscode
+.bak
+/old_project
+/data
+.idea/
+
+# Local Markdown documents
+*.md
+!README.md
+!README.*.md
+!LICENSE
+!LICENSE.md
+!LICENSE.*.md
+!MIGRATION_DETAIL_CHECKLIST.md
+!THIRD_PARTY_NOTICES.md
+!탭-메뉴별-핵심-기능.md
+AGENTS.md
+/dev-docs/
+
+# Dependencies
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/
+
+# Build output and bundler caches
+build/
+dist/
+/dist-demo/
+dist-electron/
+out/
+release/
+.vite/
+.cache/
+.electron-builder-cache/
+
+# Testing
+coverage/
+.nyc_output/
+
+# Node Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Local application data and caches
+/BookManagerData/
+config.json
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+rename_history.json
+thumbnails/
+
+# Temporary and backup files
+/backup/legacy-3.20.0-561b821/
+temp_screenshot*.png
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# Local certificates and signing credentials
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.mobileprovision
+
+# Python caches used while comparing the legacy project
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local LLM Models & Weights
+*.gguf
+*.bin
+*.pt
+*.safetensors
+*.onnx
+models/
+weights/
+
+# OS Generated Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+.rooignore
+.clineignore
+
+tmp-*
+
+imgwork/
+
+# Generated native helpers
+/bin/mac/*/file-association-helper

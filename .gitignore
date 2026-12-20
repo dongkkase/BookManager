@@ -27,6 +27,9 @@ node_modules/
 .yarn/
 
 # Build output and bundler caches
+/target/
+/reports/
+*.app/
 build/
 dist/
 /dist-demo/
@@ -66,12 +69,22 @@ config.json
 *.db-shm
 *.db-wal
 *.sqlite
+*.sqlite-*
+*.sqlite3-*
 *.sqlite3
+preferences.json
+workspace.json
+.workspace-lock
+.import-lock
+Reader.sqlite*
+/.bookmanager/
+/snapshot-*/
 rename_history.json
 thumbnails/
 
 # Temporary and backup files
-/backup/legacy-3.20.0-561b821/
+/backup/*
+!/backup/legacy2/
 temp_screenshot*.png
 *.tmp
 *.temp

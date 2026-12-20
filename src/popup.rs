@@ -1,0 +1,781 @@
+use super::*;
+use std::collections::BTreeSet;
+
+fn item(
+    id: usize,
+    name: &'static str,
+    text: impl Into<String>,
+    on: bool,
+    c: Colors,
+    cx: &Context<Desk>,
+    action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
+) -> Stateful<Div> {
+    let ink = if on { c.accent } else { c.ink };
+    button(
+        row()
+            .w_full()
+            .flex_none()
+            .h(px(34.))
+            .gap(px(9.))
+            .px(px(9.))
+            .rounded(px(7.))
+            .when(on, |n| n.bg(rgb(c.tint)))
+            .child(icon(name, 15., if on { c.accent } else { c.muted }))
+            .child(line(text.into(), 12.5, if on { 640. } else { 530. }, ink))
+            .child(grow())
+            .when(on, |n| n.child(icon("Check", 14., c.accent))),
+        ("option", id),
+        c,
+        cx,
+        move |s, w, cx| {
+            s.menu = Menu::None;
+            s.focus.focus(w, cx);
+            action(s, w, cx);
+        },
+    )
+}
+fn hint(text: &'static str, c: Colors) -> Div {
+    div().w_full().flex_none().text_size(px(12.)).line_height(px(20.)).text_color(rgb(c.muted)).p(px(9.)).child(text)
+}
+impl Desk {
+    pub fn popup(&self, _: &mut Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let menu = self.menu;
+        let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
+            Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
+            Menu::Palette => ("테마 색상", 248., false, 374.),
+            Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
+            Menu::Commands => ("전체 메뉴", 332., false, 435.),
+            Menu::Settings => ("화면 설정", 319., false, 425.),
+            Menu::Recommendations => ("오늘의 추천", 257., false, 237.),
+            Menu::Sort => ("정렬", 225., false, 378.),
+            Menu::Group => ("그룹화", 206., false, 212.),
+            Menu::Genres => ("장르 태그", 239., false, 402.),
+            Menu::Filter => ("도서 필터", 248., false, 452.),
+            Menu::Scope => ("검색 범위", 232., false, 214.),
+            Menu::Format => ("파일 형식", 220., false, 422.),
+            Menu::Layout | Menu::More => ("보기 설정", 260., false, 424.),
+            Menu::Search => ("최근 검색어", 358., false, 357.),
+            Menu::Book(_) => ("도서 정보", 536., true, 470.),
+            Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
+            Menu::Context(_) => ("도서 작업", 260., false, 315.),
+            Menu::Folders => ("폴더 탐색", 302., false, 400.),
+            Menu::Section => ("모아보기", 244., false, 289.),
+            Menu::Goal => ("월간 목표", 345., true, 232.),
+            _ => ("BookManager · GPUI", 390., true, 245.),
+        };
+        let max_height = estimate.min(self.height - 55.);
+        let left =
+            if menu == Menu::Search { self.width - width - 117. } else { f32::from(self.popup_origin.x) - 10. };
+        let top = if menu == Menu::Search {
+            109.
+        } else {
+            (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.)
+        };
+        let close = button(square("X", c), "close", c, cx, |s, w, cx| {
+            s.menu = Menu::None;
+            s.focus.focus(w, cx);
+        });
+        let heading = row()
+            .h(px(41.))
+            .flex_none()
+            .w_full()
+            .pl(px(9.))
+            .child(label(title, 14., 690., c.ink))
+            .child(grow())
+            .child(close);
+        let content = self.options(menu, cx);
+        let popup = card(c)
+            .rounded(px(13.))
+            .w(px(width))
+            .p(px(8.))
+            .occlude()
+            .shadow(shadow(0x0b1e3434, 7., 24.))
+            .child(heading)
+            .child(hairline(c.line).mb(px(5.)))
+            .child(
+                col()
+                    .id(("menu-list", title.len()))
+                    .w_full()
+                    .max_h(px(max_height - 64.))
+                    .overflow_y_scroll()
+                    .child(content),
+            );
+        let mut area = center().absolute().left_0().top_0().size_full();
+        if menu == Menu::Search {
+            area = area.child(div().absolute().left_0().right_0().top(px(107.)).bottom_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, w, cx| {
+                    s.menu = Menu::None;
+                    s.focus.focus(w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ));
+        } else {
+            area = area.child(
+                div().absolute().size_full().occlude().when(modal, |n| n.bg(rgba(0x0a162844))).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|s, _, w, cx| {
+                        s.menu = Menu::None;
+                        s.focus.focus(w, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ),
+            );
+        }
+        if modal {
+            area.child(popup)
+        } else {
+            area.child(popup.absolute().left(px(left.clamp(10., self.width - width - 10.))).top(px(top)))
+        }
+    }
+
+    fn options(&self, menu: Menu, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let b = &self.browser;
+        let lib = &self.lib;
+        let mut body = col().flex_none().w_full().gap(px(2.));
+        let sep = || hairline(c.line).my(px(5.));
+        match menu {
+            Menu::Commands | Menu::Section => {
+                for (i, (name, to)) in [
+                    ("LayoutDashboard", Route::Dashboard),
+                    ("LibraryBig", Route::All),
+                    ("Folders", Route::Libraries),
+                    ("BookOpen", Route::Reading),
+                    ("BookCheck", Route::Finished),
+                    ("Bookmark", Route::Want),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    body = body
+                        .child(item(i, name, to.title(lib), to == b.route, c, cx, move |s, w, cx| s.go(to, w, cx)));
+                }
+                if menu == Menu::Commands {
+                    body = body
+                        .child(sep())
+                        .child(item(
+                            10,
+                            "Search",
+                            "검색                                     ⌘ F",
+                            false,
+                            c,
+                            cx,
+                            Self::start_search,
+                        ))
+                        .child(item(
+                            11,
+                            "FolderOpen",
+                            "로컬 폴더 열기                     ⌘ O",
+                            false,
+                            c,
+                            cx,
+                            Self::pick,
+                        ))
+                        .child(item(12, "Settings", "화면 설정", false, c, cx, |s, w, cx| {
+                            s.pop(Menu::Settings, w, cx)
+                        }))
+                        .child(item(13, "Keyboard", "단축키 및 사용방법", false, c, cx, |s, w, cx| {
+                            s.pop(Menu::Help, w, cx)
+                        }))
+                        .child(item(14, "BookOpen", "책 열기                         ⇧ ⌘ O", false, c, cx, Self::pick_book))
+                        .child(item(15, "Database", "서재 연결 관리", false, c, cx, |s, w, cx| {
+                            s.pop(Menu::Libraries, w, cx)
+                        }));
+                }
+            }
+            Menu::Palette => {
+                for (i, (name, _, _)) in ACCENTS.iter().enumerate() {
+                    let theme = Colors::new(c.dark, i);
+                    body = body.child(button(
+                        row()
+                            .w_full()
+                            .rounded(px(6.))
+                            .h(px(33.))
+                            .px(px(10.))
+                            .gap(px(12.))
+                            .child(dot(17., theme.accent))
+                            .child(label(*name, 13., 570., c.ink))
+                            .child(grow())
+                            .when(self.accent == i, |n| n.child(icon("Check", 14., theme.accent))),
+                        ("color", i),
+                        c,
+                        cx,
+                        move |s, _, _| {
+                            s.c = theme;
+                            s.accent = i;
+                            s.menu = Menu::None;
+                        },
+                    ));
+                }
+            }
+            Menu::Layout | Menu::More | Menu::Settings => {
+                if menu == Menu::Settings {
+                    body = body
+                        .child(item(0, "Moon", "다크 모드", c.dark, c, cx, |s, _, _| {
+                            s.c = Colors::new(!s.c.dark, s.accent)
+                        }))
+                        .child(item(1, "Palette", "테마 색상", false, c, cx, |s, w, cx| {
+                            s.pop(Menu::Palette, w, cx)
+                        }))
+                        .child(item(
+                            2,
+                            "PanelLeftOpen",
+                            "사이드바 표시",
+                            self.sidebar_open,
+                            c,
+                            cx,
+                            |s, _, _| s.sidebar_open = !s.sidebar_open,
+                        ))
+                        .child(item(3, "Play", "추천 도서 자동 넘김", self.autoplay, c, cx, |s, _, _| {
+                            s.autoplay = !s.autoplay
+                        }))
+                        .child(sep());
+                    for (index, (title, mode)) in [
+                        ("화면 효과 · 사용", settings::Motion::Full),
+                        ("화면 효과 · 시스템 설정", settings::Motion::System),
+                        ("화면 효과 · 동작 줄이기", settings::Motion::Reduced),
+                    ].into_iter().enumerate() {
+                        body = body.child(item(4 + index, "Layers", title, *cx.global::<settings::Motion>() == mode,
+                            c, cx, move |s, _, cx| s.set_motion(mode, cx)));
+                    }
+                    body = body.child(sep());
+                } else {
+                    for (i, (name, title, view)) in [
+                        ("List", "목록 보기     1", View::Table),
+                        ("Rows3", "타일 보기     2", View::Tile),
+                        ("Grid2X2", "표지 보기     3", View::Grid),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        body = body.child(item(i, name, title, view == b.view, c, cx, move |s, w, cx| {
+                            s.set_view(view, w, cx)
+                        }));
+                    }
+                    body = body.child(sep());
+                }
+                body = body
+                    .child(item(10, "PanelBottom", "상세 정보 표시", self.detail, c, cx, |s, _, _| {
+                        s.detail = !s.detail
+                    }))
+                    .child(item(
+                        11,
+                        "PanelRight",
+                        "오른쪽에 상세 정보",
+                        self.right_detail,
+                        c,
+                        cx,
+                        |s, _, _| s.toggle_right(),
+                    ))
+                    .child(item(12, "FileText", "표지에 페이지 수", self.show_pages, c, cx, |s, _, _| {
+                        s.show_pages = !s.show_pages
+                    }))
+                    .child(item(13, "BookOpen", "독서 진행률", self.show_progress, c, cx, |s, _, _| {
+                        s.show_progress = !s.show_progress
+                    }))
+                    .child(item(14, "RotateCcw", "화면 배치 초기화", false, c, cx, |s, _, _| {
+                        s.right_detail = false;
+                        s.detail = true;
+                        s.detail_size = 184.;
+                        s.thumb_size = 110.;
+                        s.sidebar = 224.;
+                        s.sidebar_open = true;
+                        s.sections = [true; 3];
+                    }));
+            }
+            Menu::Recommendations => {
+                body = body.child(item(0, "Play", "12초마다 자동 넘김", self.autoplay, c, cx, |s, _, _| {
+                    s.autoplay = !s.autoplay
+                }));
+                if let Some(&id) = lib.suggestions.get(self.suggestion) {
+                    body = body
+                        .child(item(
+                            1,
+                            "Bookmark",
+                            "읽고 싶은 책",
+                            lib.books[id].want,
+                            c,
+                            cx,
+                            move |s, _, cx| s.toggle_want(id, cx),
+                        ))
+                        .child(item(2, "Info", "책 정보", false, c, cx, move |s, w, cx| {
+                            s.pop(Menu::Book(id), w, cx)
+                        }));
+                }
+            }
+            Menu::Libraries => {
+                if let Some(snap) = &lib.snapshot {
+                    for (ix, format) in ["PDF", "EPUB"].into_iter().enumerate() {
+                        body = body.child(item(
+                            lib.roots.len() + 10 + ix, "BookOpen",
+                            format!("{format}만 보기    {}권", number(snap.counts[ix])),
+                            b.route == Route::All && b.formats.contains(format), c, cx, move |s, w, cx| {
+                                s.go(Route::All, w, cx);
+                                s.browser.formats.insert(format.to_owned());
+                                s.refresh(w, cx);
+                            },
+                        ));
+                    }
+                    body = body.child(sep());
+                }
+                for (i, &id) in lib.roots.iter().enumerate() {
+                    let d = &lib.folders[id];
+                    body = body.child(item(
+                        i,
+                        "Folder",
+                        format!("{}    {}권", d.name, number(d.count)),
+                        b.route == Route::Folder(id),
+                        c,
+                        cx,
+                        move |s, w, cx| s.go(Route::Folder(id), w, cx),
+                    ));
+                }
+                body = body
+                    .child(sep())
+                    .child(item(lib.roots.len(), "LibraryBig", "전체 도서", false, c, cx, |s, w, cx| {
+                        s.go(Route::All, w, cx)
+                    }))
+                    .child(item(
+                        lib.roots.len() + 1,
+                        "FolderPlus",
+                        if lib.snapshot.is_some() { "로컬 서재로 전환 · 폴더 선택" } else { "로컬 서재에 폴더 추가" },
+                        false,
+                        c,
+                        cx,
+                        Self::pick,
+                    ))
+                    .child(item(
+                        lib.roots.len() + 2,
+                        "RotateCcw",
+                        "예제 서재 둘러보기",
+                        !lib.local,
+                        c,
+                        cx,
+                        |s, w, cx| {
+                            if s.lib.local {
+                                s.load(vec![], w, cx);
+                            } else {
+                                s.go(Route::Dashboard, w, cx);
+                            }
+                        },
+                    ))
+                    .child(item(lib.roots.len() + 4, "BookOpen", "책 열기    ⇧ ⌘ O", false, c, cx, Self::pick_book))
+                    .when(!self.workspace.folders.is_empty(), |n| n.child(item(
+                        lib.roots.len() + 6, "Folders", "저장한 로컬 서재 열기",
+                        lib.local && lib.snapshot.is_none(), c, cx,
+                        |s, w, cx| s.replace_catalog(s.workspace.folders.clone(), false, w, cx),
+                    )))
+                    .when(snapshot::current().ok().flatten().is_some(), |n| n.child(item(
+                        lib.roots.len() + 3,
+                        "LibraryBig",
+                        "내 서재 사본 열기",
+                        lib.snapshot.is_some(),
+                        c,
+                        cx,
+                        |s, w, cx| s.replace_catalog(vec![], true, w, cx),
+                    )))
+                    .when(profile::source().is_some(), |n| n.child(item(
+                        lib.roots.len() + 5, "Database", "기존 BookManager 서재 다시 가져오기",
+                        false, c, cx, Self::import_catalog,
+                    )))
+                    .child(hint(
+                        "가져올 때 원본 DB는 읽기만 합니다. 기존 사본과 이 앱에서 만든 독서 기록은 유지됩니다.",
+                        c,
+                    ));
+            }
+            Menu::Folders => {
+                let folder = if let Some(Entry::Folder(i)) = b.selection.active.map(|ix| b.entries[ix]) {
+                    Some(i)
+                } else if let Route::Folder(i) = b.route {
+                    Some(i)
+                } else {
+                    None
+                };
+                if let Some(id) = folder {
+                    let dir = &lib.folders[id];
+                    body = body
+                        .child(item(0, "FolderOpen", &dir.name, false, c, cx, move |s, w, cx| {
+                            s.go(Route::Folder(id), w, cx)
+                        }))
+                        .child(item(
+                            1,
+                            "Star",
+                            "즐겨찾기",
+                            lib.favorites.contains(&id),
+                            c,
+                            cx,
+                            move |s, _, cx| s.toggle_favorite(id, cx),
+                        ));
+                    if lib.local {
+                        body =
+                            body.child(item(2, "Monitor", "파일 위치 보기", false, c, cx, move |s, _, cx| {
+                                cx.reveal_path(&s.lib.folders[id].path)
+                            }));
+                        if lib.snapshot.is_none() && lib.roots.contains(&id) {
+                            body = body.child(item(7, "FolderX", "서재에서만 폴더 제거", false, c, cx,
+                                move |s, w, cx| s.detach_folder(id, w, cx)));
+                        }
+                    }
+                    body = body.child(sep());
+                    for (idx, &child) in dir.children.iter().enumerate() {
+                        body = body.child(item(
+                            idx + 8,
+                            "Folder",
+                            &lib.folders[child].name,
+                            false,
+                            c,
+                            cx,
+                            move |s, w, cx| s.go(Route::Folder(child), w, cx),
+                        ));
+                    }
+                }
+                body = body
+                    .child(item(3, "ListTree", "하위 도서 한 번에 보기", b.recursive, c, cx, |s, w, cx| {
+                        s.browser.recursive = !s.browser.recursive;
+                        s.refresh(w, cx);
+                    }))
+                    .child(item(4, "ChevronsUpDown", "폴더 트리 모두 접기", false, c, cx, |s, _, _| {
+                        s.browser.expanded.clear()
+                    }))
+                    .child(item(5, "Library", "서재로 이동", false, c, cx, |s, w, cx| {
+                        s.go(Route::Libraries, w, cx)
+                    }))
+                    .child(item(6, "FolderPlus", "폴더 열기", false, c, cx, Self::pick));
+            }
+            Menu::Sort => {
+                for (i, sort) in
+                    [Sort::Date, Sort::Title, Sort::Author, Sort::Size, Sort::Format, Sort::Rating, Sort::Progress]
+                        .into_iter()
+                        .enumerate()
+                {
+                    body = body.child(item(
+                        i,
+                        if sort == b.sort && b.descending { "ArrowDown" } else { "ArrowUp" },
+                        sort.text(),
+                        sort == b.sort,
+                        c,
+                        cx,
+                        move |s, w, cx| s.set_sort(sort, w, cx),
+                    ));
+                }
+                body = body.child(sep()).child(item(
+                    9,
+                    "ArrowLeftRight",
+                    "정렬 방향 반전",
+                    false,
+                    c,
+                    cx,
+                    |s, w, cx| s.set_sort(s.browser.sort, w, cx),
+                ));
+            }
+            Menu::Group => {
+                for (i, g) in [Group::Off, Group::Format, Group::Genre, Group::Directory].into_iter().enumerate() {
+                    body = body.child(item(
+                        i,
+                        "Layers",
+                        if g == Group::Off { "그룹 해제" } else { g.label() },
+                        g == b.group,
+                        c,
+                        cx,
+                        move |s, w, cx| {
+                            s.browser.group = g;
+                            s.browser.folded.clear();
+                            s.refresh(w, cx);
+                        },
+                    ));
+                }
+            }
+            Menu::Filter => {
+                for (i, f) in [
+                    Filter::Off,
+                    Filter::Unread,
+                    Filter::Reading,
+                    Filter::Done,
+                    Filter::Wish,
+                    Filter::Rated,
+                    Filter::Incomplete,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    body = body.child(item(
+                        i,
+                        "SlidersHorizontal",
+                        if f == Filter::Off { "모든 도서" } else { f.label() },
+                        f == b.filter,
+                        c,
+                        cx,
+                        move |s, w, cx| {
+                            s.browser.filter = f;
+                            s.refresh(w, cx);
+                        },
+                    ));
+                }
+                body = body
+                    .child(sep())
+                    .child(item(7, "Files", "파일 형식", !b.formats.is_empty(), c, cx, |s, w, cx| {
+                        s.pop(Menu::Format, w, cx)
+                    }))
+                    .child(item(8, "Tags", "장르 선택", b.genre.is_some(), c, cx, |s, w, cx| {
+                        s.pop(Menu::Genres, w, cx)
+                    }))
+                    .child(item(9, "ListTree", "하위 폴더 포함", b.recursive, c, cx, |s, w, cx| {
+                        s.browser.recursive = !s.browser.recursive;
+                        s.refresh(w, cx);
+                    }));
+            }
+            Menu::Format | Menu::Genres => {
+                let format = menu == Menu::Format;
+                let values = lib
+                    .books
+                    .iter()
+                    .map(|b| if format { &*b.format } else { &*b.genre })
+                    .filter(|v| !v.is_empty())
+                    .collect::<BTreeSet<_>>();
+                body = body.child(item(0, "RotateCcw", "모두 표시", false, c, cx, move |s, w, cx| {
+                    if format {
+                        s.browser.formats.clear();
+                    } else {
+                        s.browser.genre = None;
+                    }
+                    s.refresh(w, cx);
+                }));
+                if values.is_empty() {
+                    body = body.child(hint("표시할 정보가 없습니다.", c));
+                }
+                for (i, v) in values.into_iter().enumerate() {
+                    let value = v.to_owned();
+                    let on = if format { b.formats.contains(v) } else { b.genre.as_deref() == Some(v) };
+                    body = body.child(item(
+                        i + 1,
+                        if format { "File" } else { "Tags" },
+                        v,
+                        on,
+                        c,
+                        cx,
+                        move |s, w, cx| {
+                            if format {
+                                s.filter_format(&value, w, cx);
+                            } else {
+                                s.browser.genre = if on { None } else { Some(value.clone()) };
+                                s.refresh(w, cx);
+                            }
+                        },
+                    ));
+                }
+            }
+            Menu::Scope => {
+                for (i, all) in [true, false].into_iter().enumerate() {
+                    body = body.child(item(
+                        i,
+                        if all { "LibraryBig" } else { "Folder" },
+                        if all { "전체 서재" } else { "현재 위치" },
+                        all == b.global_search,
+                        c,
+                        cx,
+                        move |s, w, cx| {
+                            s.browser.global_search = all;
+                            s.refresh(w, cx);
+                        },
+                    ));
+                }
+                body = body.child(hint("제목, 작가, 파일 형식, 출판사, 장르와 한글 초성을 검색합니다.", c));
+            }
+            Menu::Search => {
+                if lib.searches.is_empty() {
+                    body = body.child(hint("검색어를 입력한 뒤 Enter를 누르세요.", c));
+                }
+                for (i, q) in lib.searches.iter().enumerate() {
+                    let query = q.clone();
+                    body = body.child(item(i, "History", q, false, c, cx, move |s, w, cx| {
+                        s.apply_search(query.clone(), w, cx)
+                    }));
+                }
+            }
+            _ => return self.extra_options(menu, cx),
+        }
+        body
+    }
+}
+
+impl Desk {
+    fn extra_options(&self, menu: Menu, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut body = col().flex_none().w_full().gap(px(3.));
+        match menu {
+            Menu::Note(ix) => {
+                let (id, note) = &self.lib.notes[ix];
+                let id = *id;
+                body = body
+                    .child(div().p(px(17.)).text_size(px(16.)).line_height(px(27.)).child(note.text.clone()))
+                    .child(
+                        label(
+                            format!("{} · {}p · {}", self.lib.books[id].title, note.page, note.date),
+                            12.,
+                            530.,
+                            c.muted,
+                        )
+                        .px(px(15.)),
+                    )
+                    .child(item(0, "BookOpen", "책 정보", false, c, cx, move |s, w, cx| {
+                        s.pop(Menu::Book(id), w, cx)
+                    }));
+            }
+            Menu::Context(id) | Menu::Book(id) => {
+                let b = &self.lib.books[id];
+                let folder = b.folder;
+                if menu == Menu::Book(id) {
+                    let summary = self
+                        .lib
+                        .summaries
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| format!("{} · {}", self.lib.folders[folder].name, b.date()));
+                    let mut details = col()
+                        .flex_1()
+                        .gap(px(6.))
+                        .child(line(b.title.clone(), 21., 740., c.ink))
+                        .child(line(b.credit(), 13., 590., c.muted))
+                        .child(line(format!("{}  ·  {}", b.name(), bytes(b.size)), 12., 520., c.muted))
+                        .child(
+                            div()
+                                .max_h(px(61.))
+                                .overflow_hidden()
+                                .text_size(px(13.))
+                                .line_height(px(20.))
+                                .child(summary),
+                        );
+                    if b.pages > 0 {
+                        details = details
+                            .child(line(
+                                format!("{}  ·  {}%", self.lib.position(id), b.percent),
+                                12.,
+                                630.,
+                                c.accent,
+                            ))
+                            .child(percentage(b.percent, 220., 4., c.accent, (c.line << 8) | 255));
+                    }
+                    body = body
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(px(19.))
+                                .p(px(13.))
+                                .child(self.book_cover(id, 119., 179., 7.).shadow(shadow(0x102a3d22, 4., 9.)))
+                                .child(details),
+                        )
+                        .child(hairline(c.line));
+                } else {
+                    body = body.child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
+                        s.pop(Menu::Book(id), w, cx)
+                    }));
+                }
+                if let Some(path) = self.lib.path(id).filter(|p| reading::supported(p)) {
+                    let (icon, action) = if audio::supports(&path) { ("Headphones", "오디오북 열기") } else { ("BookOpen", "내장 뷰어로 읽기") };
+                    body = body.child(item(5, icon, action, false, c, cx, move |s, w, cx| {
+                        s.read(id, w, cx)
+                    }));
+                }
+                if let Some(file) = self.lib.path(id) {
+                    body = body.child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
+                        cx.reveal_path(&file)
+                    }));
+                }
+                body = body
+                    .child(item(2, "FolderOpen", "포함된 폴더로 이동", false, c, cx, move |s, w, cx| {
+                        s.go(Route::Folder(folder), w, cx);
+                        if let Some(ix) = s.browser.entries.iter().position(|e| *e == Entry::Book(id)) {
+                            s.choose(ix, false, false, w, cx);
+                            s.grid = s.measure_grid();
+                            s.reveal(ix, ScrollStrategy::Center);
+                        }
+                    }))
+                    .child(item(
+                        3,
+                        "Bookmark",
+                        if b.want { "읽고 싶은 책에서 제외" } else { "읽고 싶은 책에 추가" },
+                        b.want,
+                        c,
+                        cx,
+                        move |s, _, cx| {
+                            s.toggle_want(id, cx);
+                            s.message(if s.lib.books[id].want { "읽고 싶은 책에 추가했습니다." } else { "읽고 싶은 책에서 제외했습니다." }, cx);
+                        },
+                    ))
+                    .child(item(4, "Copy", "제목 복사", false, c, cx, move |s, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(s.lib.books[id].title.clone()));
+                        s.message("제목을 복사했습니다.", cx);
+                    }));
+                if menu == Menu::Book(id) {
+                    body = body.child(hint(
+                        if self.lib.local { "독서 기록은 이 앱의 데이터 폴더에 저장됩니다." } else { "예제 서재에 있는 가상의 책입니다." },
+                        c,
+                    ));
+                }
+            }
+            Menu::Help => {
+                for (action, keys) in [
+                    ("라이브러리 폴더 열기", "⌘ O  또는  폴더 끌어놓기"),
+                    ("책 열기", "⇧ ⌘ O  또는  파일 끌어놓기"),
+                    ("검색 및 적용", "⌘ F  →  Enter"),
+                    ("목록 · 타일 · 표지 보기", "1  ·  2  ·  3"),
+                    ("이전 · 다음 · 상위 폴더", "⌥ ←  ·  ⌥ →  ·  ⌥ ↑"),
+                    ("이동 또는 책 정보 열기", "더블클릭  ·  Enter"),
+                    ("추가 선택 · 범위 선택", "⌘ 클릭  ·  Shift 클릭"),
+                    ("전체 선택 · 선택 해제", "⌘ A  ·  Esc"),
+                    ("메뉴 · 새로 고침", "⌘ K  ·  F5"),
+                    ("창 닫기", "⌘ W  ·  ⌘ Q"),
+                ] {
+                    body = body.child(
+                        row()
+                            .w_full()
+                            .h(px(27.))
+                            .px(px(11.))
+                            .child(label(action, 12., 560., c.ink))
+                            .child(grow())
+                            .child(label(keys, 12., 580., c.muted)),
+                    );
+                }
+                body = body.child(hint("내 서재와 로컬 폴더의 즐겨찾기, 읽고 싶은 책, 화면 설정은 이 앱에 저장합니다.", c));
+            }
+            Menu::Goal => {
+                for i in 0..2 {
+                    body = body.child(
+                        row()
+                            .w_full()
+                            .h(px(40.))
+                            .gap(px(10.))
+                            .px(px(10.))
+                            .child(label(if i == 0 { "완독 도서 수" } else { "독서 시간" }, 13., 580., c.ink))
+                            .child(grow())
+                            .child(button(square("Minus", c), ("minus", i), c, cx, move |s, _, _| {
+                                s.goals[i] = s.goals[i].saturating_sub(1);
+                                s.remember_goal();
+                            }))
+                            .child(label(
+                                format!("{}{}", self.goals[i], if i == 0 { "권" } else { "시간" }),
+                                13.,
+                                660.,
+                                c.accent,
+                            ))
+                            .child(button(square("Plus", c), ("plus", i), c, cx, move |s, _, _| {
+                                s.goals[i] = (s.goals[i] + 1).min(999);
+                                s.remember_goal();
+                            })),
+                    );
+                }
+                body = body.child(hint(if self.lib.local { "이 앱의 월별 목표로 저장합니다." } else { "예제 서재의 목표입니다." }, c));
+            }
+            _ => {
+                body=body.child(hint(concat!("BookManager ", env!("CARGO_PKG_VERSION"), " · Rust + GPUI\n도서 파일과 가져온 서재는 읽기 전용입니다. 기존 앱은 npm run electron:dev:legacy2 로 실행할 수 있습니다."), c))
+                    .child(item(0,"LibraryBig","전체 도서 보기",false,c,cx,|s,w,cx|s.go(Route::All,w,cx)))
+                    .child(item(1,"Keyboard","사용 방법과 단축키",false,c,cx,|s,w,cx|s.pop(Menu::Help,w,cx)));
+            }
+        }
+        body
+    }
+}

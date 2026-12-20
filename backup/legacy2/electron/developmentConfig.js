@@ -4,7 +4,11 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-const defaultLock = fileURLToPath(new URL('../.cache/dev-settings.lock', import.meta.url));
+// A running copy of the earlier dev app can still hold the repository's original lock.
+const project = fileURLToPath(new URL('..', import.meta.url));
+const lockRoot = path.basename(project) === 'legacy2' && path.basename(path.dirname(project)) === 'backup'
+    ? path.resolve(project, '../..') : project;
+const defaultLock = path.join(lockRoot, '.cache', 'dev-settings.lock');
 
 function revision(file) {
     const stat = fs.statSync(file, { throwIfNoEntry: false });

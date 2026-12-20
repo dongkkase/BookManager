@@ -1,0 +1,196 @@
+//! Plain text shares the reader's font selection, shaping, painting and paper settings.
+//! The page index stores byte offsets. Glyphs are shaped only for requested pages.
+use super::{Chapter, Layout, Meta, Page, Pixmap, Raster, Size, Source, Text, color};
+use super::css::Style;
+use super::font::{Fonts, Painter};
+use anyhow::{Context, Result, ensure};
+use std::{ops::Range, sync::Arc};
+use unicode_linebreak::linebreaks;
+use unicode_segmentation::UnicodeSegmentation;
+
+pub struct PlainText {
+    text: String,
+    fonts: Fonts,
+    painter: Painter,
+    layout: Layout,
+    meta: Meta,
+    lines: Vec<u32>,
+    per_page: usize,
+    cached: Option<(usize, Page)>,
+}
+
+pub(crate) fn decode(bytes: Vec<u8>) -> Result<String> {
+    ensure!(bytes.len() <= 96 * 1024 * 1024, "텍스트 파일이 너무 큽니다.");
+    let mut text = if let Some((encoding, offset)) = encoding_rs::Encoding::for_bom(&bytes) {
+        let (value, invalid) = encoding.decode_without_bom_handling(&bytes[offset..]);
+        ensure!(!invalid, "텍스트 인코딩을 확인하세요.");
+        value.into_owned()
+    } else {
+        match String::from_utf8(bytes) {
+            Ok(s) => s,
+            Err(e) => {
+                let (value, _, invalid) = encoding_rs::EUC_KR.decode(e.as_bytes());
+                ensure!(!invalid, "UTF-8, UTF-16 또는 한글 완성형 문서를 선택해 주세요.");
+                value.into_owned()
+            }
+        }
+    };
+    ensure!(!text.trim().is_empty() && !text.contains('\0'), "읽을 수 있는 텍스트가 없습니다.");
+    if text.contains('\r') { text = text.replace("\r\n", "\n").replace('\r', "\n"); }
+    if text.contains('\t') { text = text.replace('\t', "    "); }
+    ensure!(text.len() <= 192 * 1024 * 1024, "변환한 본문이 너무 큽니다.");
+    Ok(text)
+}
+
+impl PlainText {
+    pub fn new(bytes: Vec<u8>, layout: Layout) -> Result<Self> {
+        let mut doc = Self {
+            text: decode(bytes)?, fonts: Fonts::system(), painter: Painter::default(),
+            lines: Vec::new(), per_page: 1, cached: None, layout,
+            meta: Meta { sizes: Arc::from([]), locators: Arc::from([]), toc: Arc::from([]), added_cover: false },
+        };
+        doc.reflow(layout)?;
+        Ok(doc)
+    }
+
+    pub fn reflow(&mut self, mut layout: Layout) -> Result<()> {
+        ensure!((80.0..=8192.).contains(&layout.width) && (100.0..=8192.).contains(&layout.height),
+            "책 화면 크기가 올바르지 않습니다.");
+        layout.optimized = true;
+        layout.font_size = layout.font_size.clamp(9., 72.);
+        layout.leading = layout.leading.clamp(1., 3.);
+        layout.pad_x = layout.pad_x.clamp(0., (layout.width - 40.) * 0.5);
+        layout.pad_y = layout.pad_y.clamp(0., (layout.height - 40.) * 0.5);
+        let width = layout.width - layout.pad_x * 2.;
+        let height = layout.height - layout.pad_y * 2.;
+        let per_page = ((height / (layout.font_size * layout.leading)).floor() as usize).max(1);
+        let style = Style::root(layout);
+        let mut shaper = self.fonts.shaper();
+        let mut widths = vec![-1f32; 65_536];
+        let mut glyphs = Vec::with_capacity(8);
+        let mut advance = |cluster: &str| -> f32 {
+            let first = cluster.chars().next().unwrap();
+            let cached = cluster.len() == first.len_utf8() && (first as usize) < widths.len();
+            if cached && widths[first as usize] >= 0. { return widths[first as usize]; }
+            glyphs.clear();
+            shaper.shape(cluster, style, 0, &mut glyphs);
+            let value = glyphs.iter().map(|g| g.advance).sum::<f32>();
+            if cached { widths[first as usize] = value; }
+            value
+        };
+        let mut rows = Vec::new();
+        let mut toc = vec![];
+        let mut base = 0;
+        for paragraph in self.text.split_inclusive('\n') {
+            let body = paragraph.trim_end_matches('\n');
+            let title = body.trim();
+            if title.len() <= 180 && toc.len() < 4096 && (title.starts_with("# ") ||
+                title.starts_with("## ") || title.starts_with("Chapter ") ||
+                (title.starts_with('제') && title.contains(['장','화']) && title.contains(char::is_numeric))) {
+                toc.push(Chapter {
+                    title: title.trim_start_matches('#').trim().to_owned(),
+                    page: rows.len() / per_page,
+                    depth: u8::from(title.starts_with("## ")),
+                });
+            }
+            rows.push(base as u32);
+            let mut start = 0;
+            let mut x = 0.;
+            let mut boundary = (0, 0.);
+            let mut breaks = linebreaks(body).peekable();
+            for (at, cluster) in body.grapheme_indices(true) {
+                while breaks.peek().is_some_and(|(pos, _)| *pos <= at) {
+                    let (pos, _) = breaks.next().unwrap();
+                    if pos == at { boundary = (pos, x); }
+                }
+                let dx = advance(cluster);
+                if at > start && (x + dx > width || at - start >= 16_384) {
+                    if boundary.0 > start && x - boundary.1 + dx <= width {
+                        start = boundary.0;
+                        x -= boundary.1;
+                    } else {
+                        start = at;
+                        x = 0.;
+                    }
+                    rows.push((base + start) as u32);
+                    boundary = (start, 0.);
+                }
+                x += dx;
+            }
+            base += paragraph.len();
+            ensure!(rows.len() <= 8_000_000 && rows.len().div_ceil(per_page) <= 500_000, "텍스트의 쪽수가 너무 많습니다.");
+        }
+        let count = rows.len().div_ceil(per_page);
+        self.meta = Meta {
+            sizes: vec![Size { w: layout.width, h: layout.height }; count].into(),
+            locators: rows.iter().step_by(per_page).map(|&n| (0, n as usize)).collect(),
+            added_cover: false, toc: toc.into(),
+        };
+        rows.push(self.text.len() as u32);
+        self.lines = rows;
+        self.layout = layout;
+        self.per_page = per_page;
+        self.cached = None;
+        Ok(())
+    }
+
+    fn range(&self, index: usize) -> Result<Range<usize>> {
+        ensure!(index < self.meta.sizes.len(), "잘못된 텍스트 쪽입니다.");
+        let start = index * self.per_page;
+        Ok(start..(start + self.per_page).min(self.lines.len() - 1))
+    }
+
+    fn prepare(&mut self, index: usize) -> Result<()> {
+        if self.cached.as_ref().is_some_and(|(i, _)| *i == index) { return Ok(()); }
+        let layout = self.layout;
+        let range = self.range(index)?;
+        let mut page = Page::new(0, self.lines[range.start] as usize, layout.paper);
+        page.value = self.text[self.lines[range.start] as usize..self.lines[range.end] as usize].to_owned();
+        let mut shaper = self.fonts.shaper();
+        let style = Style::root(layout);
+        let dy = layout.font_size * layout.leading;
+        let mut baseline = layout.pad_y + (dy - layout.font_size) * 0.5 + layout.font_size * 0.86;
+        for i in range {
+            let start = self.lines[i] as usize;
+            let s = self.text[start..self.lines[i+1] as usize].trim_end_matches('\n');
+            let before = page.glyphs.len();
+            shaper.shape(s, style, start - page.loc.1, &mut page.glyphs);
+            let mut x = layout.pad_x;
+            for g in &mut page.glyphs[before..] {
+                g.x += x;
+                g.y += baseline;
+                x += g.advance;
+            }
+            baseline += dy;
+        }
+        self.cached = Some((index, page));
+        Ok(())
+    }
+}
+
+impl Source for PlainText {
+    fn meta(&self) -> Meta { self.meta.clone() }
+
+    fn text(&mut self, index: usize) -> Result<Arc<Text>> {
+        self.prepare(index)?;
+        Ok(Arc::new(self.cached.as_ref().unwrap().1.text()))
+    }
+
+    fn search_text(&mut self, index: usize) -> Result<Arc<Text>> {
+        let range = self.range(index)?;
+        let value = self.text[self.lines[range.start] as usize..self.lines[range.end] as usize].to_owned();
+        Ok(Arc::new(Text { value, ..Text::default() }))
+    }
+
+    fn render(&mut self, index: usize, bounds: Size) -> Result<Raster> {
+        self.prepare(index)?;
+        let (w, h) = bounds.raster();
+        let scale = (w as f32 / self.layout.width).min(h as f32 / self.layout.height);
+        let mut pix = Pixmap::new(w, h).context("텍스트를 그릴 수 없습니다.")?;
+        pix.fill(color(self.layout.paper));
+        for g in &self.cached.as_ref().unwrap().1.glyphs {
+            self.painter.paint(&self.fonts, &mut pix, g, scale);
+        }
+        Ok(Raster::from_rgba(w, h, pix.take()))
+    }
+}

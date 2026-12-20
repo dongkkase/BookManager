@@ -1,0 +1,247 @@
+//! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
+mod container;
+mod css;
+mod flow;
+mod decor;
+mod font;
+mod plain;
+pub use plain::PlainText;
+pub(crate) use plain::decode as decode_text;
+mod picture;
+mod woff;
+#[cfg(test)]
+mod tests;
+#[cfg(feature = "layout-audit")]
+mod audit;
+
+use crate::{Chapter,Letter,Meta,Raster,Rect,Size,Source,Text};
+use anyhow::{Context,Result,ensure};
+use container::{Package,resolve};
+use flow::Typesetter;
+use font::{Fonts,Glyph,Painter,UNDERLINE};
+use picture::Pictures;
+use scraper::{Html,Selector};
+use std::{collections::HashMap,sync::Arc};
+use tiny_skia::{Pixmap,Paint,Color,Transform};
+
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Layout {
+    pub width:f32,
+    pub height:f32,
+    pub pad_x:f32,
+    pub pad_y:f32,
+    pub font_size:f32,
+    pub leading:f32,
+    pub sans:bool,
+    pub optimized:bool,
+    pub tint:bool,
+    pub paper:u32,
+    pub ink:u32,
+}
+
+impl Default for Layout {
+    fn default()->Self {
+        Self{width:526.,height:779.,pad_x:40.,pad_y:40.,font_size:16.,leading:1.2,
+            sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
+    }
+}
+
+struct Page {
+    loc:(usize,usize),
+    paper:u32,
+    pictures:Vec<(usize,Rect)>,
+    tall_artwork:bool,
+    decor:Vec<(Rect,decor::Surface)>,
+    wall:Option<decor::Surface>,
+    glyphs:Vec<Glyph>,
+    shadows:Vec<(std::ops::Range<usize>,css::TextShadow)>,
+    furniture:Vec<Glyph>,
+    value:String,
+    links:Vec<(Rect,usize)>,
+}
+
+impl Page {
+    fn new(section:usize,offset:usize,paper:u32)->Self {
+        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![]}
+    }
+
+    fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty()}
+
+    fn text(&self)->Text {
+        let mut letters=Vec::with_capacity(self.glyphs.len());
+        for (i,g) in self.glyphs.iter().enumerate() {
+            let start=g.offset as usize;
+            let end=self.glyphs.get(i+1).map_or(self.value.len(),|g|g.offset as usize);
+            if start>=end {continue;}
+            let end=start+self.value[start..end].trim_end_matches('\n').len();
+            let rect=Rect{x:g.x,y:g.y-g.size*0.88,w:g.advance.max(1.),h:g.size*1.12};
+            letters.push(Letter{rect,start,end});
+        }
+        Text{letters,value:self.value.clone(),links:self.links.clone(),images:self.pictures.len()}
+    }
+}
+
+pub struct Document {
+    package:Package,
+    fonts:Fonts,
+    pictures:Pictures,
+    painter:Painter,
+    pages:Vec<Page>,
+    meta:Meta,
+    layout:Layout,
+}
+
+fn color(c:u32)->Color {Color::from_rgba8((c>>16) as u8,(c>>8) as u8,c as u8,255)}
+
+fn rectangle(pix:&mut Pixmap,r:Rect,ink:u32,scale:f32) {
+    let Some(rc)=tiny_skia::Rect::from_xywh(r.x*scale,r.y*scale,r.w*scale,r.h*scale) else {return;};
+    let mut paint=Paint::default();
+    paint.set_color(color(ink));
+    pix.fill_rect(rc,&paint,Transform::identity(),None);
+}
+
+impl Document {
+    pub fn new(bytes:Vec<u8>,layout:Layout)->Result<Self> {
+        let mut package=Package::new(bytes)?;
+        let fonts=Fonts::new(&mut package);
+        let mut doc=Self {package,fonts,pictures:Pictures::default(),painter:Painter::default(),
+            pages:vec![],meta:Meta{sizes:Arc::from([]),toc:Arc::from([]),locators:Arc::from([]),added_cover:false},layout};
+        doc.reflow(layout)?;
+        Ok(doc)
+    }
+
+    pub fn reflow(&mut self, mut layout:Layout)->Result<()> {
+        ensure!((80.0..=8192.).contains(&layout.width) && (100.0..=8192.).contains(&layout.height),
+            "책 화면 크기가 올바르지 않습니다.");
+        layout.pad_x=layout.pad_x.clamp(0.,(layout.width-40.)/2.);
+        layout.pad_y=layout.pad_y.clamp(0.,(layout.height-40.)/2.);
+        let mut shaper=self.fonts.shaper();
+        let mut flow=Typesetter {
+            pages:vec![],targets:HashMap::new(),links:vec![],glyph_count:0,layout,
+            fonts:&mut shaper,images:&mut self.pictures,archive:&mut self.package.archive,
+        };
+        let mut headings=vec![];
+        let body=Selector::parse("body").unwrap();
+        let title=Selector::parse("h1,h2,title").unwrap();
+        let styles=Selector::parse("link[href],style").unwrap();
+        let mut cache=HashMap::new();
+        // Repacked series often have hundreds of byte-identical stylesheets.
+        // Share the parsed cascade only when it cannot contain relative URLs.
+        let mut distinct=HashMap::new();
+        let mut stylesheets=HashMap::new();
+        for (path,css) in &self.package.styles {
+            let first=distinct.entry(css.as_ptr()).or_insert_with(|| {
+                let relative=css.as_bytes().windows(4).any(|s|s.eq_ignore_ascii_case(b"url("));
+                (!relative).then_some(path.as_str())
+            });
+            stylesheets.insert(path.as_str(),(first.unwrap_or(path.as_str()),css.as_ref()));
+        }
+        for (i,section) in self.package.spine.iter().enumerate() {
+            let html=Html::parse_document(&section.html);
+            let Some(root)=html.select(&body).next() else {continue};
+            let mut sources=vec![];
+            for el in html.select(&styles).take(128) {
+                if el.value().name()=="style" {
+                    let content=el.text().collect::<String>();
+                    if content.len()<1024*1024 {sources.push((String::new(),content));}
+                } else if let Some(path)=el.attr("href").and_then(|link|resolve(&section.path,link))
+                    && let Some(key)=flow.archive.canonical(&path)
+                    && let Some(&(base,_))=stylesheets.get(key)
+                {
+                    sources.push((base.to_owned(),String::new()));
+                }
+            }
+            if cache.len()>32 {cache.clear();}
+            sources.sort_by_key(|(path,_)|path.is_empty());
+            let key = (sources, self.fonts.inline_fonts(&section.path).then_some(i));
+            let sheet=cache.entry(key).or_insert_with_key(|(sources,_)|{
+                let mut sheet=css::Sheet::new(self.fonts.names(sources,&section.path));
+                for (path,inline) in sources {
+                    if path.is_empty() {sheet.add(inline,layout,path);}
+                    else if let Some((_,style))=stylesheets.get(path.as_str()) {sheet.add(style,layout,path);}
+                }
+                sheet.compile();
+                sheet
+            });
+            let start=flow.pages.len();
+            flow.section(i,section,root,sheet)?;
+            if flow.pages.len()>start {
+                let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
+                let name=name.trim().chars().take(128).collect::<String>();
+                if layout.optimized && !name.is_empty() {
+                    flow.add_label(start,&name,18.,layout.pad_y+18.);
+                }
+                headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
+            }
+        }
+        ensure!(!flow.pages.is_empty(),"표시할 본문이나 이미지가 없습니다. 파일의 내용과 암호화 여부를 확인하세요.");
+        let count=flow.pages.len();
+        if layout.optimized {
+            for page in 0..count {
+                flow.add_label(page,&(page+1).to_string(),11.,layout.height-19.);
+            }
+        }
+        let target=|path:&str|flow.targets.get(path)
+            .or_else(||flow.targets.get(path.split('#').next()?)).copied().filter(|&i|i<count);
+        for page in &mut flow.pages {
+            page.links.retain_mut(|(_,id)|{
+                let Some(index)=flow.links.get(*id).and_then(|s|target(s)) else {return false;};
+                *id=index;
+                true
+            });
+        }
+        let mut toc:Vec<_>=self.package.toc.iter().filter_map(|(path,name,depth)|{
+            Some(Chapter{page:target(path)?,title:name.clone(),depth:*depth})
+        }).collect();
+        if toc.is_empty(){toc=headings;}
+        self.meta=Meta {
+            sizes:vec![Size{w:layout.width,h:layout.height};count].into(),toc:toc.into(),
+            locators:flow.pages.iter().map(|p|p.loc).collect(),
+            added_cover:self.package.added_cover,
+        };
+        self.pages=flow.pages;
+        self.layout=layout;
+        Ok(())
+    }
+
+    pub fn layout(&self)->Layout {self.layout}
+}
+
+impl Source for Document {
+    fn meta(&self)->Meta {self.meta.clone()}
+
+    fn text(&mut self,index:usize)->Result<Arc<Text>> {
+        Ok(Arc::new(self.pages.get(index).context("범위를 벗어난 쪽입니다.")?.text()))
+    }
+
+    fn render(&mut self,index:usize,bounds:Size)->Result<Raster> {
+        let page=self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
+        let (w,h)=bounds.raster();
+        let scale=(w as f32/self.layout.width).min(h as f32/self.layout.height);
+        let mut pix=Pixmap::new(w,h).context("쪽을 그릴 수 없습니다.")?;
+        pix.fill(color(page.paper));
+        if let Some(wall)=page.wall {
+            let rect=Rect{x:self.layout.pad_x,y:self.layout.pad_y,
+                w:self.layout.width-2.*self.layout.pad_x,h:self.layout.height-2.*self.layout.pad_y};
+            wall.paint(&mut pix,rect,scale,&self.pictures);
+        }
+        for &(rect,surface) in &page.decor {surface.paint(&mut pix,rect,scale,&self.pictures);}
+        for &(i,rect) in &page.pictures {self.pictures.paint(&mut pix,i,rect,scale);}
+        let mut shadow_budget=2*w as usize*h as usize;
+        for (range,shadow) in &page.shadows {
+            self.painter.shadow(&self.fonts,&mut pix,&page.glyphs[range.clone()],*shadow,scale,&mut shadow_budget);
+        }
+        for glyph in page.glyphs.iter().chain(&page.furniture) {
+            self.painter.paint(&self.fonts,&mut pix,glyph,scale);
+            if glyph.flags&font::STRIKE!=0 {
+                rectangle(&mut pix,Rect{x:glyph.x,y:glyph.y-glyph.size*0.3,w:glyph.advance+0.25,
+                    h:(glyph.size*0.055).max(1.)},glyph.ink,scale);
+            }
+            if glyph.flags&UNDERLINE!=0 {
+                rectangle(&mut pix,Rect{x:glyph.x,y:glyph.y+glyph.size*0.12,w:glyph.advance+0.25,
+                    h:(glyph.size*0.06).max(1.)},glyph.ink,scale);
+            }
+        }
+        Ok(Raster::from_rgba(w,h,pix.take()))
+    }
+}

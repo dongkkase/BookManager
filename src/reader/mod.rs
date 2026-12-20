@@ -1,0 +1,507 @@
+//! A second, fully GPUI window. The library and imported snapshot are read-only.
+pub mod storage;
+mod worker;
+#[cfg(target_os = "macos")]
+mod speech;
+#[cfg(not(target_os = "macos"))]
+mod speech {
+    #[derive(Default)]
+    pub(super) struct Speech;
+    impl Speech {
+        pub fn start(&mut self, _: &str, _: i32) -> bool { false }
+        pub fn toggle(&self) {}
+        pub fn status(&self) -> (bool, bool) { (false, false) }
+        pub fn stop(&mut self) {}
+    }
+}
+mod layout;
+mod motion;
+mod scroll;
+mod annotations;
+mod input;
+mod view;
+mod probe;
+
+use crate::{input::TextInput,snapshot::Snapshot,style::*};
+use anyhow::{Context as _,Result};
+use gpui::{prelude::*,App,Context,Window,WindowHandle,WindowOptions,WindowBounds,Bounds,Entity,
+    FocusHandle,RenderImage,ScrollHandle,Render,point,size,px};
+use leaf::{Meta,Rect,Size,Text,epub::Layout,curl};
+use serde::{Deserialize,Serialize};
+use serde_json::{Value,json};
+use std::{cell::Cell,collections::{HashMap,HashSet,VecDeque},path::{Path,PathBuf},
+    sync::{Arc,atomic::{AtomicU64,Ordering}},time::{Duration,Instant}};
+use unicode_normalization::UnicodeNormalization;
+use worker::{Event,Hit,Key,Task};
+use layout::Place;
+use motion::{Animation,Drag};
+
+type Picture=Arc<RenderImage>;
+static VERSION:AtomicU64=AtomicU64::new(0);
+static NEXT_ID:AtomicU64=AtomicU64::new(1);
+thread_local! {
+    static ACTIVE:Cell<Option<(u64,WindowHandle<Reader>)>>=const {Cell::new(None)};
+}
+
+pub fn version()->u64 {VERSION.load(Ordering::Acquire)}
+pub fn active()->bool {ACTIVE.get().is_some()}
+
+pub fn update_motion(cx: &mut App) {
+    if let Some((_, window)) = ACTIVE.get() {
+        let _ = window.update(cx, |reader, w, cx| {
+            if reader.reduce(cx) && reader.animation.as_ref().is_some_and(|a| a.holding) {
+                reader.cancel_motion(w, cx);
+            }
+            cx.notify();
+        });
+    }
+}
+
+pub fn kind(path:&Path)->Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "pdf"=>Some("pdf"),
+        "epub"=>Some("epub"),
+        "zip" | "cbz" | "7z" | "cb7" => Some("comic"),
+        "txt" | "text" | "md" | "log" => Some("text"),
+        _=>None,
+    }
+}
+
+#[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+enum Flow {Auto,Single,#[default] Spread,Scroll}
+#[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+enum Fit {Width,Height,#[default] Full,Actual}
+#[derive(Default,Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
+enum Effect {None,Slide,Fade,#[default] Page}
+
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(default)]
+struct Preferences {
+    mode:Flow,
+    fit:Fit,
+    effect:Effect,
+    zoom:i32,
+    rtl:bool,
+    cover_alone:bool,
+    tray:bool,
+    optimized:bool,
+    theme:usize,
+    paper:usize,
+    font:i32,
+    leading:i32,
+    pad_x:i32,
+    pad_y:i32,
+    sans:bool,
+    background:usize,
+    immersive:bool,
+    speech_rate:i32,
+    speed:i32,
+    smooth:bool,
+    wheel:usize,
+    keyboard:usize,
+    auto_seconds:u32,
+}
+
+impl Default for Preferences {
+    fn default()->Self {
+        Self{mode:Flow::Spread,fit:Fit::Full,effect:Effect::Page,zoom:100,rtl:false,
+            cover_alone:false,tray:true,optimized:false,theme:0,paper:0,font:16,leading:140,
+            pad_x:40,pad_y:40,sans:true,background:0,immersive:false,speech_rate:100,speed:600,
+            smooth:false,wheel:0,keyboard:85,auto_seconds:20}
+    }
+}
+
+#[derive(Clone,Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+struct Mark {
+    page_index:usize,
+    loc:Option<(usize,usize)>,
+    text:String,
+    start:usize,
+    end:usize,
+    color:usize,
+    created_at:String,
+}
+
+pub struct Session {
+    paths:Arc<[PathBuf]>,
+    index:usize,
+    kind:&'static str,
+    snapshot:Option<PathBuf>,
+    resume:Value,
+    prefs:Preferences,
+    marks:Vec<Mark>,
+    highlights:Vec<Mark>,
+    motion:String,
+}
+
+impl Session {
+    fn path(&self)->&Path {&self.paths[self.index]}
+    fn key(&self)->String {self.path().to_string_lossy().nfd().collect()}
+    fn name(&self)->String {
+        self.path().file_name().unwrap_or_default().to_string_lossy().nfc().collect()
+    }
+    fn reflowable(&self) -> bool { matches!(self.kind, "epub" | "text") }
+
+    // Earlier builds numbered sections directly from the OPF spine. Translate
+    // their saved offsets once when the reader inserts a metadata-only cover.
+    fn map_cover(&mut self, added:bool) {
+        if self.kind != "epub" || self.resume["nativeAddedCover"].as_bool().unwrap_or(false)==added {
+            return;
+        }
+        let shift=|(part,byte):(usize,usize)| {
+            if added {(part.saturating_add(1),byte)}
+            else if part==0 {(0,0)}
+            else {(part-1,byte)}
+        };
+        if let Ok(loc)=serde_json::from_value(self.resume["nativeAnchor"].clone()) {
+            self.resume["nativeAnchor"]=json!(shift(loc));
+        }
+        for mark in self.marks.iter_mut().chain(&mut self.highlights) {
+            mark.loc=mark.loc.map(shift);
+        }
+        if !self.resume.is_object() {self.resume=json!({});}
+        self.resume["nativeAddedCover"]=json!(added);
+    }
+}
+
+pub(super) enum BookData {
+    Pdf(Vec<u8>),
+    Epub(Vec<u8>),
+    Text(Vec<u8>),
+    Comic(Box<leaf::comic::Document>),
+}
+
+pub struct Opened(Session, BookData);
+
+pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Result<Opened> {
+    let mut kind=kind(&path).context("지원하는 책 파일을 선택하세요.")?;
+    paths.retain(|p|self::kind(p).is_some() && p.parent()==path.parent());
+    if !paths.contains(&path){paths.push(path.clone());}
+    paths.sort_by(|a, b| leaf::comic::natural(&a.to_string_lossy(), &b.to_string_lossy()).then(a.cmp(b)));
+    paths.dedup();
+    let index=paths.iter().position(|p| p == &path).expect("active file");
+    let bytes = match kind {
+        "comic" => match leaf::comic::Document::open_book(&path)? {
+            leaf::comic::Content::Images(doc) => BookData::Comic(doc),
+            leaf::comic::Content::Text(bytes) => {
+                kind = "text";
+                BookData::Text(bytes)
+            }
+        },
+        "epub" => BookData::Epub(leaf::load(&path)?),
+        "text" => {
+            anyhow::ensure!(std::fs::metadata(&path)?.len() <= 96 * 1024 * 1024, "텍스트 파일은 96 MiB까지 읽을 수 있습니다.");
+            BookData::Text(leaf::load(&path)?)
+        }
+        _ => BookData::Pdf(leaf::load(&path)?),
+    };
+    let mut session=Session{paths:paths.into(),index,kind,snapshot,resume:Value::Null,
+        prefs:Preferences::default(),marks:vec![],highlights:vec![],motion:"full".into()};
+    if let Some(root)=session.snapshot.as_deref() {
+        session.resume=Snapshot::reading_state(root,&path)?.unwrap_or_default();
+        let config:Value=serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
+        if let Some(mode)=config["motion_preference"].as_str(){session.motion=mode.to_owned();}
+    }
+    storage::restore(&mut session)?;
+    if kind == "text" { session.prefs.optimized = true; }
+    Ok(Opened(session,bytes))
+}
+
+pub fn close(cx:&mut App) {
+    if let Some((_,window))=ACTIVE.take() {
+        let _=window.update(cx,|r,w,_|{
+            r.finish();
+            w.remove_window();
+        });
+    }
+}
+
+pub fn command(operation:&str,cx:&mut App) {
+    if let Some((_,window))=ACTIVE.get() {
+        let _=window.update(cx,|r,w,cx|r.probe_command(operation,w,cx));
+    } else {
+        probe::notify(json!({"stage":operation,"error":true}));
+    }
+}
+
+pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result<()> {
+    close(cx);
+    let screen=cx.primary_display().context("사용 가능한 화면이 없습니다.")?.visible_bounds().size;
+    let width=if automated {1280.}else{(f32::from(screen.width)-54.).clamp(720.,1280.)};
+    let height=if automated {900.}else{(f32::from(screen.height)-76.).clamp(480.,900.)};
+    let mut bounds=Bounds::centered(None,size(px(width),px(height)),cx);
+    bounds.origin=point(px(f32::from(bounds.origin.x).floor()),px(f32::from(bounds.origin.y).floor()));
+    if automated && session.prefs.mode!=Flow::Scroll {
+        // Match the clean original renderer's measurement profile. Real readers
+        // start in two-page mode to make the requested animation easy to try.
+        session.prefs.mode=Flow::Single;
+        session.prefs.effect=Effect::None;
+        session.prefs.tray=true;
+        session.prefs.fit=Fit::Full;
+    }
+    let id=NEXT_ID.fetch_add(1,Ordering::Relaxed);
+    let win=cx.open_window(WindowOptions {
+        window_bounds:Some(WindowBounds::Windowed(bounds)),
+        window_min_size:Some(size(px(720.),px(480.))),
+        focus:!automated,
+        inactive_frame_interval:if automated {None}else{WindowOptions::default().inactive_frame_interval},
+        ..WindowOptions::default()
+    },move |w,cx|{
+        w.set_window_title(&session.name());
+        cx.new(move |cx|Reader::new(id,session,bytes,automated,w,cx))
+    });
+    cx.spawn(async move |cx|{
+        let handle=win.await;
+        cx.update(|cx|{
+            if let Ok(window)=handle {
+                if NEXT_ID.load(Ordering::Relaxed)!=id+1 {
+                    let _=window.update(cx,|_,w,_|w.remove_window());
+                    return;
+                }
+                ACTIVE.set(Some((id,window)));
+                let _=window.update(cx,|_,w,cx|{
+                    #[cfg(target_os="macos")]
+                    if automated {crate::runcheck::prepare_probe(w);}
+                    if !automated {w.activate_window();cx.activate(true);}
+                });
+            } else if automated {probe::notify(json!({"stage":"failed","error":true}));}
+        });
+    }).detach();
+    Ok(())
+}
+
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
+enum Panel {#[default] None,Settings,Contents,Find,Bookmarks,Highlights,Help,Zoom,Selection,Speech}
+
+struct Tile {
+    image:Picture,
+    ambient:Option<Picture>,
+    text:Arc<Text>,
+    used:u64,
+}
+
+#[derive(Clone,Copy)]
+struct Selection {
+    page:usize,
+    first:usize,
+    last:usize,
+}
+
+struct Reader {
+    session:Session,
+    prefs:Preferences,
+    writer:storage::Writer,
+    speech:speech::Speech,
+    saved:bool,
+    last_active:Instant,
+    automated:bool,
+    focus:FocusHandle,
+    search:Entity<TextInput>,
+    page_input:Entity<TextInput>,
+    panel:Panel,
+    paper_open:bool,
+    panel_scroll:ScrollHandle,
+    toolbar:bool,
+    viewport:Size,
+    scale:f32,
+    page:usize,
+    meta:Meta,
+    sender:crossbeam_channel::Sender<Task>,
+    layout:Layout,
+    generation:u64,
+    anchor:Option<(usize,usize)>,
+    reflowing:bool,
+    cache:HashMap<Key,Tile>,
+    invalid:HashSet<Key>,
+    desired:Vec<Key>,
+    tick:u64,
+    fatal:bool,
+    scroll:f32,
+    scroller:scroll::State,
+    restore_fraction:Option<f32>,
+    pan:(f32,f32),
+    tray_start:usize,
+    drag:Option<Drag>,
+    animation:Option<Animation>,
+    pending:VecDeque<i32>,
+    old_frames:VecDeque<Picture>,
+    selection:Option<Selection>,
+    selection_point:(f32,f32),
+    query_id:u64,
+    finding:bool,
+    results:Vec<Hit>,
+    found:Option<usize>,
+    notice:Option<(String,Instant)>,
+    check:Option<probe::Check>,
+    frames:Vec<Instant>,
+    last_wheel:Option<Instant>,
+    last_turn_ms:f32,
+    anim_start:Option<Instant>,
+}
+
+impl Reader {
+    fn new(id:u64,session:Session,bytes:BookData,automated:bool,w:&mut Window,cx:&mut Context<Self>)->Self {
+        let focus=cx.focus_handle();
+        let search=cx.new(|cx|TextInput::new("책에서 검색",cx));
+        let page_input=cx.new(|cx|TextInput::new("1",cx));
+        w.focus(&focus,cx);
+        let dims=w.viewport_size();
+        let viewport=Size{w:dims.width.into(),h:dims.height.into()};
+        let prefs=session.prefs.clone();
+        let layout=prefs.layout(viewport,true);
+        let (sender,events)=worker::start(bytes,layout);
+        let writer=storage::Writer::new(&session);
+        let initial=session.kind;
+        cx.spawn_in(w,async move |view,cx|{
+            while let Ok(event)=events.recv().await {
+                if view.update_in(cx,|s,w,cx|s.receive(event,w,cx)).is_err() {break;}
+            }
+        }).detach();
+        cx.spawn_in(w,async move |view,cx|{
+            loop {
+                cx.background_executor().timer(Duration::from_secs(20)).await;
+                if view.update_in(cx,|s,w,_|{
+                    if w.is_window_active(){s.save();}else{s.last_active=Instant::now();}
+                }).is_err(){break;}
+            }
+        }).detach();
+        cx.observe_window_activation(w,|s,w,cx|{
+            if !w.is_window_active() {
+                if !s.automated && (s.scroller.auto || s.scroller.menu.is_some()) {
+                    s.scroller.stop();
+                    s.scroller.menu=None;
+                    cx.notify();
+                }
+                if s.drag.is_some() {
+                    s.cancel_motion(w,cx);
+                    cx.notify();
+                }
+                if !s.automated {s.save();}
+            }
+            s.last_active=Instant::now();
+        }).detach();
+        cx.on_release(move |s,_|{
+            s.finish();
+            if ACTIVE.get().is_some_and(|(current,_)|current==id){ACTIVE.take();}
+        }).detach();
+        Self{session,prefs,writer,speech:speech::Speech::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
+            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
+            page:0,meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
+            layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
+            tick:0,fatal:false,scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
+            pan:(0.,0.),tray_start:0,drag:None,animation:None,
+            pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
+            query_id:0,finding:false,results:vec![],found:None,notice:None,
+            check:automated.then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
+    }
+
+    fn count(&self)->usize {self.meta.sizes.len()}
+    fn loc(&self,index:usize)->Option<(usize,usize)> {self.meta.locators.get(index).copied()}
+
+    fn receive(&mut self,event:Event,w:&mut Window,cx:&mut Context<Self>) {
+        match event {
+            Event::Ready(id,meta) if id==self.generation=>{
+                self.meta=meta;
+                self.reflowing=false;
+                self.session.map_cover(self.meta.added_cover);
+                let resume=&self.session.resume;
+                let anchor=self.anchor.take().or_else(||serde_json::from_value(resume["nativeAnchor"].clone()).ok());
+                let i=if let Some(loc)=anchor.filter(|_|self.session.reflowable()) {
+                    self.meta.resolve(loc)
+                } else if let Some(f)=resume["locator"]["normalizedPosition"].as_f64().filter(|_|self.session.reflowable()) {
+                    (f.clamp(0.,1.)*self.count().saturating_sub(1) as f64) as usize
+                } else {resume["pageIndex"].as_u64().unwrap_or(0) as usize};
+                for m in self.session.marks.iter_mut().chain(&mut self.session.highlights) {
+                    if let Some(loc)=m.loc {m.page_index=self.meta.resolve(loc);}
+                }
+                let fraction=self.restore_fraction.take().unwrap_or_else(||
+                    resume["nativeScrollFraction"].as_f64()
+                        .or_else(|| resume["locator"]["comicScrollPosition"]["offsetRatio"].as_f64())
+                        .unwrap_or(0.) as f32);
+                self.index_scroll();
+                self.jump_at(i,fraction,w,cx);
+            }
+            Event::Measured(index, size) if index < self.count() => {
+                let fraction = self.scroll_fraction();
+                Arc::make_mut(&mut self.meta.sizes)[index] = size;
+                if self.scrolling() {
+                    self.update_scroll_metrics(fraction);
+                }
+                self.desired.clear();
+            }
+            Event::Painted(key,image,text) if key.generation==self.generation=>{
+                // The viewport may change twice while a worker is finishing a page.
+                // Keep an existing GPU texture if that second request was redundant.
+                self.cache.entry(key).or_insert(Tile{image,text,ambient:None,used:self.tick});
+            }
+            Event::Failed(key) if key.generation==self.generation=>{self.invalid.insert(key);}
+            Event::Found(id,hits,done) if id==self.query_id=>{
+                self.results.extend(hits);
+                self.finding = !done;
+            }
+            Event::Error=>{self.fatal=true; self.reflowing=false;}
+            _=>return,
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self) {
+        if self.count()==0 || self.saved || self.reflowing || self.fatal {return;}
+        let page=self.page;
+        let complete=if self.scrolling() {self.scroll_position()+1.>=self.scroll_limit()}
+            else {self.end_of(page)+1==self.count()};
+        let state=json!({"pageIndex":page,"pageCount":self.count(),"completed":complete,
+            "nativeAddedCover":self.meta.added_cover,"nativeAnchor":self.loc(page),"nativeScrollFraction":self.scroll_fraction(),
+            "updatedAt":chrono::Local::now().timestamp_millis()});
+        let elapsed=self.last_active.elapsed().as_secs_f64();
+        self.last_active=Instant::now();
+        self.writer.save(storage::Record{state,prefs:self.prefs.clone(),marks:self.session.marks.clone(),
+            highlights:self.session.highlights.clone(),elapsed});
+    }
+
+    fn finish(&mut self) {
+        if self.saved {return;}
+        self.save();
+        self.speech.stop();
+        self.writer.finish();
+        self.saved=true;
+        VERSION.fetch_add(1,Ordering::Relaxed);
+    }
+
+    fn message(&mut self,s:impl Into<String>,cx:&mut Context<Self>) {
+        self.notice=Some((s.into(),Instant::now()));
+        cx.spawn(async move |r,cx|{
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            let _=r.update(cx,|_,cx|cx.notify());
+        }).detach();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    #[test]
+    fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
+        let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
+            created_at:String::new()};
+        let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None,
+            resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),
+            marks:vec![mark.clone()],highlights:vec![mark],motion:"full".into()};
+        for _ in 0..2 {
+            session.map_cover(true);
+            assert_eq!(session.resume["nativeAnchor"],json!([4,50]));
+            assert_eq!(session.marks[0].loc,Some((4,51)));
+            assert_eq!(session.highlights[0].loc,Some((4,51)));
+        }
+        session.map_cover(false);
+        assert_eq!(session.resume["nativeAnchor"],json!([3,50]));
+        assert_eq!(session.marks[0].loc,Some((3,51)));
+        session.resume=json!({"locator":{"normalizedPosition":0.57}});
+        session.map_cover(true);
+        assert_eq!(session.resume["locator"]["normalizedPosition"],0.57);
+        assert!(session.resume["nativeAnchor"].is_null());
+    }
+}

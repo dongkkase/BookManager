@@ -1,0 +1,168 @@
+//! The app must never open the source catalog with a SQLite connection.
+use std::{fs, path::PathBuf, process::{Command, Output}};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+struct Fixture {
+    temp: tempfile::TempDir,
+    source: PathBuf,
+    profile: PathBuf,
+    library: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let source = root.join("기존 서재");
+        let profile = root.join(if cfg!(windows) { "새 앱 #1 %" } else { "새 앱 #1 % ?" });
+        let library = root.join("가나다");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("config.json"), json!({
+            "libraries":[library],
+            "library_entries":[{"path":library, "alias":"소설", "password":"not-imported"}],
+            "api_keys":{"service":"not-imported"},
+            "folder_favorites":[library],
+            "app_accent":"mint",
+            "folder_item_scales":{"thumbnail":88, "unrelated":"not-imported"}
+        }).to_string()).unwrap();
+        let db = Connection::open(source.join("library.db")).unwrap();
+        db.execute_batch("
+            CREATE TABLE files(path, title, writer, genre, publisher, ext, size, mtime, page_count,
+                rating_override, rating, has_metadata, thumb_path, cover_override_path);
+            CREATE TABLE library_folders(folder_path);
+            CREATE TABLE reading_states(file_path,status,page_index,page_count,scroll_percent,
+                position_seconds,duration_seconds,locator_json,deleted_at,last_read_at);
+            CREATE TABLE reading_file_activity(path,added_at,updated_at);
+            CREATE TABLE reading_lists(id,name,kind,created_at);
+            CREATE TABLE reading_list_members(list_id,path,is_directory,added_at);
+            CREATE TABLE reading_daily_activity(date,path,seconds);
+            CREATE TABLE reading_completions(date);
+            CREATE TABLE reading_monthly_goals(month,books,minutes);").unwrap();
+        db.execute("INSERT INTO files(path,ext) VALUES(?1,'.epub')",
+            [library.join("a.epub").to_string_lossy()]).unwrap();
+        Self { temp, source, profile, library }
+    }
+
+    fn run(&self, arg: &str) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_bookmanager-native"))
+            .arg(arg)
+            .env("HOME", self.temp.path()).env("BM_LEGACY_DATA", &self.source)
+            .env("BM_NATIVE_PROFILE", &self.profile)
+            .output().unwrap()
+    }
+
+    fn import(&self) -> Value {
+        let run = self.run("--import-library");
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        serde_json::from_slice(&run.stdout).unwrap()
+    }
+
+    fn current(&self) -> PathBuf {
+        self.profile.join(fs::read_to_string(self.profile.join("current")).unwrap().trim())
+    }
+}
+
+#[test]
+fn wal_import_is_isolated_and_excludes_credentials() {
+    let fx = Fixture::new();
+    let db = Connection::open(fx.source.join("library.db")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+    db.execute("INSERT INTO files(path,ext) VALUES(?1,'.pdf')",
+        [fx.library.join("두 번째.pdf").to_string_lossy()]).unwrap();
+    let original = || ["library.db","library.db-wal","library.db-shm","config.json"].map(|name| {
+        let file = fx.source.join(name);
+        (fs::read(&file).unwrap(), file.metadata().unwrap().modified().unwrap())
+    });
+    let before = original();
+    assert!(!fx.run("--catalog-check").status.success());
+    assert!(!fx.profile.exists());
+    let stats = fx.import();
+    assert_eq!(stats["files"], 2);
+    assert_eq!(stats["indexed"], 2);
+    assert_eq!(stats["favorites"], 1);
+    let config = fs::read_to_string(fx.current().join("preferences.json")).unwrap();
+    assert!(!config.contains("not-imported"));
+    assert!(config.contains("소설"));
+    let copy = fx.current().join("library.db");
+    let first = fs::read(&copy).unwrap();
+    assert!(fx.run("--catalog-check").status.success());
+    assert_eq!(first, fs::read(&copy).unwrap());
+    assert_eq!(original(), before);
+    assert!(!fx.current().join("library.db-wal").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(copy.metadata().unwrap().mode() & 0o777, 0o400);
+        assert_eq!(fx.current().metadata().unwrap().mode() & 0o777, 0o700);
+    }
+}
+
+#[test]
+fn failed_import_keeps_current_and_never_repairs_the_source() {
+    let fx = Fixture::new();
+    fx.import();
+    let original = fx.current();
+    let journal = fx.source.join("library.db-journal");
+    fs::write(&journal, "pending").unwrap();
+    assert!(!fx.run("--import-library").status.success());
+    assert_eq!(fs::read_to_string(&journal).unwrap(), "pending");
+    fs::remove_file(journal).unwrap();
+    let db = Connection::open(fx.source.join("library.db")).unwrap();
+    db.execute_batch("DROP TABLE reading_lists;").unwrap();
+    assert!(!fx.run("--import-library").status.success());
+    assert_eq!(fx.current(), original);
+    assert!(fx.run("--catalog-check").status.success());
+    assert_eq!(fs::read_dir(&fx.profile).unwrap().flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("snapshot-")).count(), 1);
+}
+
+#[test]
+fn refresh_keeps_previous_catalog_and_native_reading_data() {
+    let fx = Fixture::new();
+    fx.import();
+    let first = fx.current();
+    let db = Connection::open(fx.profile.join("Reader.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));").unwrap();
+    db.execute("INSERT INTO storage VALUES(?1,'state',?2,1)",
+        [fx.library.join("a.epub").to_str().unwrap(), r#"{"pageCount":20,"pageIndex":4}"#]).unwrap();
+    let bytes = fs::read(fx.profile.join("Reader.sqlite")).unwrap();
+    let source = Connection::open(fx.source.join("library.db")).unwrap();
+    source.execute("INSERT INTO files(path,ext) VALUES(?1,'.cbz')",
+        [fx.library.join("2.cbz").to_string_lossy()]).unwrap();
+    let stats = fx.import();
+    assert_eq!(stats["files"], 2);
+    assert_eq!(stats["reading"], 1);
+    assert_ne!(first, fx.current());
+    assert!(first.join("library.db").is_file());
+    assert_eq!(bytes, fs::read(fx.profile.join("Reader.sqlite")).unwrap());
+    assert!(!db.table_exists(None, "activity").unwrap());
+}
+
+#[test]
+fn rejects_overlapping_paths_and_invalid_pointers() {
+    let mut fx = Fixture::new();
+    let root = fx.profile.clone();
+    for path in [fx.source.clone(), fx.source.join("nested")] {
+        fx.profile = path;
+        assert!(!fx.run("--import-library").status.success());
+    }
+    assert!(!fx.source.join("nested").exists());
+    fx.profile = root;
+    fx.import();
+    fs::write(fx.profile.join("current"), "snapshot-../wrong").unwrap();
+    assert!(!fx.run("--catalog-check").status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_linked_inputs() {
+    use std::os::unix::fs::symlink;
+    let fx = Fixture::new();
+    let old = fx.source.join("library.db");
+    let replacement = fx.source.join("linked.db");
+    fs::rename(&old, &replacement).unwrap();
+    symlink(replacement, old).unwrap();
+    assert!(!fx.run("--import-library").status.success());
+    assert!(!fx.profile.join("current").exists());
+}

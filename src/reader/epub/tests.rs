@@ -1,0 +1,371 @@
+use super::*;
+use std::io::{Cursor, Write};
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+const ART:&[u8]=br##"<svg width="160" height="80" xmlns="http://www.w3.org/2000/svg"><rect width="160" height="80" fill="#ba5127"/></svg>"##;
+
+fn archive(files:&[(&str,&[u8])])->Vec<u8> {
+    let mut zip=ZipWriter::new(Cursor::new(Vec::new()));
+    for (name,data) in files {
+        zip.start_file(*name,SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn book(html:&str,items:&str,extra:&[(&str,&[u8])])->Vec<u8> {
+    let opf=format!(r#"<package><manifest>
+        <item id="missing" href="gone.xhtml" media-type="application/xhtml+xml"/>
+        <item id="a" href="text/a.xhtml" media-type="application/xhtml+xml"/>{items}
+        </manifest><spine><itemref idref="missing"/><itemref idref="a"/></spine></package>"#);
+    let mut files:Vec<(&str,&[u8])>=vec![
+        ("META-INF/container.xml",br#"<container><rootfile full-path="O/book.opf"/></container>"#),
+        ("O/book.opf",opf.as_bytes()),("O/text/a.xhtml",html.as_bytes()),("O/Art.svg",ART),
+    ];
+    files.extend_from_slice(extra);
+    archive(&files)
+}
+
+fn read(html:&str)->Document {
+    Document::new(book(html,"",&[]),Layout::default()).unwrap()
+}
+
+fn near(a:f32,b:f32) {
+    assert!((a-b).abs()<0.05,"expected {b}, got {a}");
+}
+
+#[test]
+fn only_unambiguous_local_zip_resources_are_repaired() {
+    let raw=archive(&[("O/i/A.svg",ART),("O/i/a.svg",ART),("O/i/B.svg",ART),("O/i/C#3.svg",ART)]);
+    let a=container::Archive::new(raw).unwrap();
+    assert_eq!(a.canonical("O/i/A.svg"),Some("O/i/A.svg"));
+    assert_eq!(a.canonical("O/I/A.SVG"),None);
+    assert_eq!(a.picture("O/text/page.xhtml","../i/b.SVG?x=1#ref").as_deref(),Some("O/i/B.svg"));
+    assert_eq!(a.picture("O/text/page.xhtml","../i/C%233.svg").as_deref(),Some("O/i/C#3.svg"));
+    for bad in ["file:///tmp/1.svg","https://example.org/1","//elsewhere","%2F%2Fserver",
+        "%2e%2e/%2e%2e/%2e%2e/O/i/A.svg","..\\..\\..\\i\\A.svg","data:image/svg+xml,x"] {
+        assert_eq!(a.picture("O/text/page.xhtml",bad),None);
+    }
+}
+
+#[test]
+fn missing_spine_item_and_metadata_cover_keep_the_body_addressable() {
+    let cover=r#"<item id="cover" href="Art.svg" media-type="image/svg+xml" properties="cover-image"/>"#;
+    let doc=Document::new(book("<p>본문</p>",cover,&[]),Layout::default()).unwrap();
+    assert!(doc.meta.added_cover);
+    assert_eq!(&*doc.meta.locators,&[(0,0),(1,0)]);
+    assert_eq!(doc.pages[0].pictures.len(),1);
+    let r=doc.pages[0].pictures[0].1;
+    near(r.w,446.);
+    near(r.h,223.);
+    // The reference pins a generated cover to the top of its column.
+    near(r.y,40.);
+    assert_eq!(doc.pages[1].value.trim(),"본문");
+    let actual=Document::new(book(r#"<img src="art.svg"/><p>이미 있는 표지</p>"#,cover,&[]),Layout::default()).unwrap();
+    assert!(!actual.meta.added_cover);
+    assert_eq!(actual.pages.len(),1);
+    assert_eq!(actual.pages[0].pictures.len(),1);
+}
+
+#[test]
+fn indexed_cascade_keeps_specificity_source_order_and_important() {
+    let mut css=(0..36).map(|i|format!(".test{i} {{ font-size: {i}px; }}")).collect::<String>();
+    css.push_str("p {color: #121212;} .x {color: #aabbcc!important;} .x {color: #305080!important;} ");
+    css.push_str("p.x {font-size:17px} article > p {font-size:13px} #last {font-size:22px}");
+    let html=r##"<link rel="stylesheet" href="../theme.css"/><style>
+        @media print {p {font-size:60px !important}}
+        @media screen and (max-width: 350px) {#last {font-size:18px}}
+        </style><article><p class="x test13" style="color:#222;">가</p>
+        <p style="visibility:hidden;display:block">삭제</p><p id="last">나</p>
+        <button>버튼</button><p hidden>숨김</p></article>"##;
+    let mut doc=Document::new(book(html,"",&[("O/Theme.CSS",css.as_bytes())]),Layout::default()).unwrap();
+    assert_eq!(doc.pages[0].value,"가\n나\n");
+    assert_eq!(doc.pages[0].glyphs[0].ink,0x305080);
+    near(doc.pages[0].glyphs[0].size,17.);
+    near(doc.pages[0].glyphs[1].size,22.);
+    doc.reflow(Layout{width:382.,height:566.,pad_x:30.,pad_y:30.,..Layout::default()}).unwrap();
+    near(doc.pages[0].glyphs[1].size,18.);
+}
+
+#[test]
+fn reading_marks_and_inline_illustrations_keep_text_and_links() {
+    let html=r##"<body style="margin:0;line-height:32px"><a href="#last">앞<img src="../Art.svg"
+        style="width:24px;vertical-align:middle"/>뒤</a><p id="last" style="break-before:page">
+        <ruby>海岸<rp>(</rp><rt>해안</rt><rp>)</rp></ruby>으로</p></body>"##;
+    let doc=read(html);
+    assert_eq!(doc.pages.len(),2);
+    let start=&doc.pages[0];
+    assert_eq!(start.value,"앞뒤\n");
+    let rect=start.pictures[0].1;
+    near(rect.w,24.);
+    near(rect.h,12.);
+    assert!(!start.links.is_empty());
+    assert!(start.links.iter().all(|(_,target)|*target==1));
+    assert!(start.links.iter().any(|(r,_)|r.contains(rect.x+10.,rect.y+6.)));
+    let text=start.text();
+    assert_eq!(text.letters.len(),2);
+    assert_eq!(text.letters[1].start,3);
+    assert_eq!(&text.value[text.letters[1].start..text.letters[1].end],"뒤");
+    let end=&doc.pages[1];
+    assert_eq!(end.value,"海岸으로\n");
+    assert_eq!(end.furniture.len(),2);
+    assert!(end.furniture[0].y<end.glyphs[0].y);
+}
+
+#[test]
+fn matching_classes_use_their_own_embedded_weight_and_unicode_range() {
+    let raw=book(r#"<style>
+        @font-face{font-family:Local;src:url(../M.ttf);font-weight:400;unicode-range:U+AC00-D7A3}
+        @font-face{font-family:Local;src:url(../B.ttf);font-weight:700;unicode-range:U+AC00-D7A3}
+        @font-face{font-family:Local;src:url(../B.ttf);font-weight:400;unicode-range:U+0041}
+        p{font-family:'Local';font-size:16px;line-height:1.75;letter-spacing:.28em;margin:0}
+        </style><p>가<b>나</b>A</p><p>가</p>"#,"",&[
+            ("O/M.ttf",include_bytes!("../../../assets/Reader500.ttf")),
+            ("O/B.ttf",include_bytes!("../../../assets/Reader700.ttf")),
+        ]);
+    let mut doc=Document::new(raw,Layout::default()).unwrap();
+    let glyphs=&doc.pages[0].glyphs;
+    assert_eq!(glyphs.len(),4);
+    assert_ne!(glyphs[0].font,glyphs[1].font);
+    assert_eq!(glyphs[2].font,glyphs[1].font);
+    near(glyphs[3].y-glyphs[0].y,28.);
+    let old=glyphs[0].advance;
+    doc.reflow(Layout{optimized:true,sans:true,font_size:16.,..Layout::default()}).unwrap();
+    assert_ne!(doc.pages[0].glyphs[0].font,doc.pages[0].glyphs[1].font);
+    assert!(old>doc.pages[0].glyphs[0].advance+2.);
+}
+
+#[test]
+fn very_deep_content_is_rejected_on_a_normal_worker_stack() {
+    let content=format!("{}본문{}","<div>".repeat(162),"</div>".repeat(162));
+    assert!(Document::new(book(&content,"",&[]),Layout::default()).is_err());
+}
+
+fn short(html:&str)->Document {
+    let markup=format!("<style>body,p,div{{margin:0;line-height:20px}}</style><body>{html}</body>");
+    Document::new(book(&markup,"",&[]),Layout{
+        width:220.,height:120.,pad_x:10.,pad_y:10.,..Layout::default()
+    }).unwrap()
+}
+
+#[test]
+fn keep_next_and_border_insets_are_preserved_across_columns() {
+    let doc=short(r##"<p>가</p><p>나</p><p>다</p><p>라</p>
+        <p>이름</p><p style="break-before:avoid">설명</p>"##);
+    assert_eq!(doc.pages.len(),2);
+    assert_eq!(doc.pages[1].value,"이름\n설명\n");
+    let doc=short(r##"<p>가</p><p>나</p><p>다</p><p>라</p><p>마</p>
+        <div style="border:solid 1px#737373;padding:4px;border-radius:6px;background:#f8f8f8">
+        <p><img src="../Art.svg" style="display:block;width:100px"/></p></div>"##);
+    let page=&doc.pages[1];
+    near(page.pictures[0].1.y,15.);
+    near(page.pictures[0].1.x,15.);
+    assert!(page.decor.iter().any(|(_,s)|matches!(s,decor::Surface::Round(0x737373,_,1.))));
+}
+
+#[test]
+fn inline_cells_and_flex_captions_follow_their_columns() {
+    let doc=read(r#"<style>
+        body,p{margin:0} p{display:table;margin-left:8px}
+        span{display:table-cell;width:64px}
+        div{display:flex;width:calc(100% - 46px)}
+        figure{width:50%;margin:0} img{width:100%;display:block}
+        </style><p><span>날짜</span>첫째 <em>날</em></p>
+        <div><figure><img src="../Art.svg"/><figcaption>항구</figcaption></figure>
+        <figure><img src="../Art.svg"/><figcaption>등대</figcaption></figure></div>"#);
+    let p=&doc.pages[0];
+    assert_eq!(p.pictures.len(),2);
+    near(p.glyphs[0].x,48.);
+    near(p.glyphs[2].x,112.);
+    near(p.glyphs[0].y,p.glyphs[2].y);
+    let a=p.pictures[0].1;
+    let b=p.pictures[1].1;
+    near(a.w,200.);
+    near(b.x,240.);
+    near(b.y,a.y);
+    let len=p.glyphs.len();
+    near(p.glyphs[len-4].x,a.x);
+    near(p.glyphs[len-2].x,b.x);
+    assert!(p.glyphs[len-4].y>a.y+a.h);
+    assert!(p.value.contains("첫째 날"));
+}
+
+#[test]
+fn floated_picture_and_its_label_move_together_without_losing_text() {
+    let doc=short(r#"<p>가</p><p>나</p><p>다</p>
+        <div style="float:right;width:80px"><img style="display:block;width:100%" src="../Art.svg"/>주석</div>
+        <p>라</p><p>마</p><p>바</p><p>사</p>"#);
+    assert_eq!(doc.pages.len(),2);
+    assert!(doc.pages[0].pictures.is_empty());
+    assert_eq!(doc.pages[0].value,"가\n나\n다\n라\n마\n");
+    let page=&doc.pages[1];
+    near(page.pictures[0].1.x,130.);
+    near(page.pictures[0].1.y,10.);
+    assert_eq!(page.value,"주석\n바\n사\n");
+    assert!(page.glyphs[0].y>50.);
+    near(page.glyphs[2].x,10.);
+}
+
+#[test]
+fn a_hanging_indent_and_the_body_bom_use_the_same_line_metrics() {
+    let body="<style>body,p{margin:0;font-size:16px;line-height:24px}p{margin-left:2em;text-indent:-1em}</style><p>하늘<br/>바다</p>";
+    let plain=read(body);
+    let bom=read(&format!("\u{feff}{body}"));
+    let letters=&bom.pages[0].glyphs;
+    near(letters[0].y-plain.pages[0].glyphs[0].y,24.);
+    near(letters[0].x,56.);
+    near(letters[2].x,72.);
+    near(letters[2].y-letters[0].y,24.);
+    assert_eq!(bom.pages[0].value,plain.pages[0].value);
+}
+
+#[test]
+fn backgrounds_are_painted_at_two_scales_and_never_add_text() {
+    let mut doc=read(r#"<body style="margin:0;background-image:url('../Art.svg');background-position:center;background-size:contain;background-repeat:no-repeat"><p>물결</p>"#);
+    assert_eq!(doc.pages[0].value,"물결\n");
+    for scale in [1.,2.] {
+        let image=doc.render(0,Size{w:526.*scale,h:779.*scale}).unwrap();
+        let pixel=|x:usize,y:usize| {
+            let i=(y*image.width as usize+x)*4;
+            &image.pixels[i..i+4]
+        };
+        assert_eq!(pixel(image.width as usize/2,image.height as usize/2),[0x27,0x51,0xba,0xff]);
+        assert_eq!(pixel(1,1),[255;4]);
+    }
+    doc.reflow(Layout{paper:0x182030,ink:0xddeaff,tint:true,..Layout::default()}).unwrap();
+    assert!(doc.pages[0].wall.is_none());
+    assert_eq!(doc.pages[0].paper,0x182030);
+}
+
+#[test]
+fn wide_art_stays_inside_the_paper_and_remote_urls_are_not_loaded() {
+    let doc=short(r#"<img style="width:980px" src="../Art.svg"/>
+        <img src="https://example.invalid/Art.svg" alt="연결 안 됨"/>"#);
+    assert_eq!(doc.pages.iter().map(|p|p.pictures.len()).sum::<usize>(),1);
+    let r=doc.pages[0].pictures[0].1;
+    assert!(r.x>=10. && r.x+r.w<=210. && r.y>=10. && r.y+r.h<=110.);
+    near(r.w/r.h,2.);
+    assert!(doc.pages.iter().any(|p|p.value.contains("연결 안 됨")));
+}
+
+#[test]
+fn demo_reflow_retains_all_searchable_glyphs_and_visual_assets() {
+    let source=include_bytes!("../../../examples/typography/방파제의 작은 기록.epub");
+    let mut doc=Document::new(source.to_vec(),Layout::default()).unwrap();
+    let content=|doc:&Document|doc.pages.iter().flat_map(|p|p.value.chars())
+        .filter(|c|!c.is_whitespace()).collect::<String>();
+    let first=content(&doc);
+    assert_eq!(doc.pages.len(),4);
+    assert_eq!(doc.pages.iter().map(|p|p.pictures.len()).sum::<usize>(),3);
+    doc.reflow(Layout{width:382.,height:566.,pad_x:30.,pad_y:30.,..Layout::default()}).unwrap();
+    assert_eq!(doc.pages.len(),6);
+    assert_eq!(content(&doc),first);
+    assert_eq!(doc.pages.iter().map(|p|p.pictures.len()).sum::<usize>(),3);
+    assert!(doc.meta.locators.is_sorted());
+    for (i,p) in doc.pages.iter().enumerate() {
+        assert_eq!(doc.meta.resolve(p.loc),i);
+        for ch in p.text().letters {assert!(p.value.get(ch.start..ch.end).is_some());}
+    }
+}
+
+#[test]
+fn inline_float_moves_its_link_and_anchor_but_leaves_room_for_prose() {
+    let doc=short(r##"<p>가</p><p>나</p><p>다</p><p><a href="#picture">라</a></p>
+        <a href="#picture"><img id="picture" style="float:right;width:80px" src="../Art.svg"/></a>
+        <p>마</p><p>바</p><p>사</p>"##);
+    assert_eq!(doc.pages.len(),2);
+    assert_eq!(doc.pages[0].value,"가\n나\n다\n라\n마\n");
+    assert!(doc.pages[0].links.iter().any(|(_,page)|*page==1));
+    let p=&doc.pages[1];
+    near(p.pictures[0].1.x,130.);
+    near(p.pictures[0].1.y,10.);
+    assert!(p.links.iter().any(|(r,page)|*page==1 && r.contains(140.,20.)));
+    assert_eq!(p.value,"바\n사\n");
+}
+
+#[test]
+fn long_latin_words_do_not_stretch_when_justified() {
+    let make=|align:&str|short(&format!(r#"<p style="text-align:{align};word-break:break-all">abcdefghijklmnopqrstuvwxyzabcdefghijklmn/slide</p>"#));
+    let left=make("left");
+    let justify=make("justify");
+    let glyphs=&justify.pages[0].glyphs;
+    assert!(glyphs.last().unwrap().y>glyphs[0].y);
+    for (a,b) in left.pages[0].glyphs.iter().zip(glyphs) {
+        near(a.x,b.x);
+        near(a.advance,b.advance);
+    }
+}
+
+#[test]
+fn heading_shadow_uses_a_separate_paint_layer_without_changing_glyphs() {
+    let html=|effect:&str|format!(r#"<h2 style="text-shadow:{effect}">그림자<span> 한글</span></h2>
+        <p>몸글</p><div style="float:left;text-shadow:{effect}">주석</div>"#);
+    let mut a=read(&html("1px 1px 1px rgba(88, 88, 88, 0.8)"));
+    let mut b=read(&html("none"));
+    assert_eq!(a.pages[0].value,b.pages[0].value);
+    assert_eq!(a.pages[0].shadows.len(),2);
+    assert_eq!(a.pages[0].shadows[0].1.alpha,204);
+    assert!(b.pages[0].shadows.is_empty());
+    for (g,h) in a.pages[0].glyphs.iter().zip(&b.pages[0].glyphs) {near(g.x,h.x);near(g.y,h.y);}
+    let size=Size{w:526.,h:779.};
+    let shadow=a.render(0,size).unwrap();
+    let flat=b.render(0,size).unwrap();
+    assert_ne!(shadow.pixels,flat.pixels);
+    let delta=shadow.pixels.iter().zip(flat.pixels).filter(|(x,y)|**x!=*y).count();
+    assert!((20..12000).contains(&delta));
+}
+
+#[test]
+fn later_duplicate_sheets_in_long_series_keep_their_styles() {
+    let paths=(0..810).map(|n|format!("O/Styles/part{n:04}.css")).collect::<Vec<_>>();
+    let extra=paths.iter().map(|name|(name.as_str(),b"p{font-size:23px}".as_slice())).collect::<Vec<_>>();
+    let raw=book(r#"<link rel="stylesheet" href="../Styles/part0808.css"><p>글꼴</p>"#,"",&extra);
+    let doc=Document::new(raw,Layout::default()).unwrap();
+    assert_eq!(doc.package.styles.len(),810);
+    assert!(Arc::ptr_eq(&doc.package.styles[0].1,&doc.package.styles[808].1));
+    near(doc.pages[0].glyphs[0].size,23.);
+}
+
+#[test]
+fn a_forced_column_after_an_explicit_blank_line_keeps_the_spread() {
+    let doc=short(r#"<p>하나</p><p>둘</p><p>셋</p><p>넷</p><p>다섯</p>
+        <p style="break-after:column"><br></p><img src="../Art.svg">"#);
+    assert_eq!(doc.pages.len(),3);
+    assert!(doc.pages[1].value.trim().is_empty());
+    assert_eq!(doc.pages[2].pictures.len(),1);
+    assert!(doc.pages[1].loc<doc.pages[2].loc);
+    let doc=short(r#"<p>하나</p><p style="break-after:column"><br></p><p>둘</p>"#);
+    assert_eq!(doc.pages.len(),2);
+}
+
+#[test]
+fn explicit_line_breaks_continue_the_paragraph_across_a_page() {
+    let doc=short(r#"<p>하나<br>둘<br>셋<br>넷<br>가나다라마바 사아자차카타 파하가나다라 마바사아자차</p>"#);
+    assert_eq!(doc.pages.len(),2);
+    assert!(doc.pages[0].value.contains("가나다"));
+    assert!(doc.pages[1].value.contains("아자차"));
+}
+
+#[test]
+fn a_wide_inline_picture_keeps_its_baseline_when_fitted() {
+    let make=|width:u16|read(&format!(r#"<style>body,p{{margin:0;line-height:25px}}</style>
+        <p><img src="../Art.svg" style="width:{width}px;height:256px"></p><p>글</p>"#));
+    let wide=make(512);
+    let fitting=make(400);
+    let rect=wide.pages[0].pictures[0].1;
+    near(rect.w,446.);
+    near(rect.h,223.);
+    near(rect.y,56.5);
+    near(wide.pages[0].glyphs[0].y,fitting.pages[0].glyphs[0].y);
+}
+
+#[test]
+fn a_third_font_family_can_supply_hangul_after_two_latin_faces() {
+    let doc=read(r#"<p style="font-family:'Times New Roman', Georgia, serif">A가</p>"#);
+    let glyphs=&doc.pages[0].glyphs;
+    assert_eq!(glyphs.len(),2);
+    assert_ne!(glyphs[0].id,0);
+    assert_ne!(glyphs[1].id,0);
+    #[cfg(target_os="macos")]
+    assert_eq!(glyphs[1].font,4);
+}

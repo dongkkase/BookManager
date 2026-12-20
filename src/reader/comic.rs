@@ -1,0 +1,339 @@
+//! Comic pages are archive entries. No extraction directory and no full-archive read.
+use crate::{Chapter, Meta, Raster, Size, Source, Text};
+use anyhow::{Context, Result, ensure};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage, metadata::Orientation};
+use std::{
+    cmp::Ordering,
+    collections::{HashSet, VecDeque},
+    fs::File,
+    io::{BufReader, Cursor, Read},
+    path::Path,
+    sync::Arc,
+    time::SystemTime,
+};
+use unicode_normalization::UnicodeNormalization;
+
+const MAX_FILES: usize = 65_536;
+const MAX_ENTRY: u64 = 192 * 1024 * 1024;
+const BYTE_BUDGET: usize = 24 * 1024 * 1024;
+const PIXEL_LIMIT: u64 = 128_000_000;
+const INITIAL: Size = Size { w: 720., h: 1024. };
+
+type Input = BufReader<File>;
+enum Archive {
+    Zip(zip::ZipArchive<Input>),
+    Seven(Box<sevenz_rust2::ArchiveReader<Input>>),
+}
+
+struct Page {
+    id: usize,
+    name: String,
+    order: String,
+    measured: bool,
+}
+
+fn is_text(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(ext.to_ascii_lowercase().as_str(), "txt" | "md" | "text")
+    })
+}
+
+fn eligible(name: &str) -> bool {
+    if name.len() > 4096 || name.contains([':', '\0']) || name.split(['/', '\\'])
+        .any(|s| s.is_empty() || s.starts_with('.') || s.eq_ignore_ascii_case("__macosx")) {
+        return false;
+    }
+    is_text(name) || name.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "webp" | "gif" | "bmp")
+    })
+}
+
+// Compare digit runs by length first. Even unusually long chapter numbers cannot overflow.
+pub fn natural(left: &str, right: &str) -> Ordering {
+    let (mut a, mut b) = (left.as_bytes(), right.as_bytes());
+    while let (Some(&x), Some(&y)) = (a.first(), b.first()) {
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let len = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
+            let (n, m) = (len(a), len(b));
+            let first = a[..n].iter().position(|c| *c != b'0').unwrap_or(n);
+            let second = b[..m].iter().position(|c| *c != b'0').unwrap_or(m);
+            let order = (n - first).cmp(&(m - second)).then_with(|| a[first..n].cmp(&b[second..m]));
+            if order != Ordering::Equal { return order; }
+            a = &a[n..];
+            b = &b[m..];
+        } else {
+            if x != y { return x.cmp(&y); }
+            a = &a[1..];
+            b = &b[1..];
+        }
+    }
+    a.len().cmp(&b.len()).then_with(|| left.cmp(right))
+}
+
+pub struct Document {
+    file: File,
+    stamp: (u64, Option<SystemTime>),
+    archive: Archive,
+    pages: Vec<Page>,
+    meta: Meta,
+    bytes: VecDeque<(usize, Arc<Vec<u8>>)>,
+}
+
+pub enum Content {
+    Images(Box<Document>),
+    Text(Vec<u8>),
+}
+
+fn decoder(data: &[u8]) -> Result<impl ImageDecoder + '_> {
+    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
+    ensure!(matches!(reader.format(), Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
+        | ImageFormat::Gif | ImageFormat::Bmp)), "지원하지 않는 만화 이미지입니다.");
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(65_536);
+    limits.max_image_height = Some(200_000);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.into_decoder()?;
+    let (w, h) = image.dimensions();
+    ensure!(w > 0 && h > 0 && u64::from(w) * u64::from(h) <= PIXEL_LIMIT, "이미지 크기가 한도를 넘었습니다.");
+    Ok(image)
+}
+
+fn dimensions(data: &[u8]) -> Result<Size> {
+    let mut image = decoder(data)?;
+    let (mut w, mut h) = image.dimensions();
+    if image.orientation().is_ok_and(|o| o.to_exif() >= 5) {
+        std::mem::swap(&mut w, &mut h);
+    }
+    Ok(Size { w: w as f32, h: h as f32 })
+}
+
+impl Document {
+    pub fn open(path: &Path) -> Result<Self> {
+        match Self::open_book(path)? {
+            Content::Images(doc) => Ok(*doc),
+            Content::Text(_) => anyhow::bail!("그림이 없는 텍스트 압축 파일입니다."),
+        }
+    }
+
+    pub fn open_book(path: &Path) -> Result<Content> {
+        let file = File::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
+        let info = file.metadata()?;
+        ensure!(info.is_file() && info.len() > 0, "빈 압축 파일입니다.");
+        let input = BufReader::with_capacity(64 * 1024, file.try_clone()?);
+        let mut pages = vec![];
+        let mut add = |id, name: &str| {
+            if eligible(name) {
+                pages.push(Page {
+                    id, name: name.to_owned(), measured: false,
+                    order: name.replace('\\', "/").nfc().collect::<String>().to_lowercase(),
+                });
+            }
+        };
+        let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        let archive = if matches!(ext.as_str(), "7z" | "cb7") {
+            let mut archive = sevenz_rust2::ArchiveReader::new_with_memory_limit(
+                input, sevenz_rust2::Password::empty(), 128 * 1024,
+            ).context("7z 목록을 열 수 없습니다. 파일 손상과 암호 설정을 확인하세요.")?;
+            archive.set_thread_count(1);
+            let list = &archive.archive().files;
+            ensure!(list.len() <= MAX_FILES, "압축 항목이 너무 많습니다.");
+            let mut names = HashSet::new();
+            let mut total = 0u64;
+            for (id, entry) in list.iter().enumerate() {
+                total = total.saturating_add(entry.size());
+                ensure!(total <= 12 * 1024 * 1024 * 1024, "7z 해제 크기가 한도를 넘었습니다.");
+                if !entry.is_directory() && !entry.is_anti_item() && entry.has_stream() && eligible(entry.name()) {
+                    ensure!(names.insert(entry.name()), "압축 파일에 이름이 같은 항목이 있습니다.");
+                    add(id, entry.name());
+                }
+            }
+            Archive::Seven(Box::new(archive))
+        } else {
+            let zip = zip::ZipArchive::new(input).context("ZIP 목록을 읽지 못했습니다.")?;
+            ensure!(zip.len() <= MAX_FILES, "압축 항목이 너무 많습니다.");
+            for (i, name) in zip.file_names().enumerate() {
+                add(i, name);
+            }
+            Archive::Zip(zip)
+        };
+        ensure!(!pages.is_empty(), "압축 파일에 읽을 수 있는 그림이나 텍스트가 없습니다.");
+        let text_only = pages.iter().all(|p| is_text(&p.name));
+        if !text_only {
+            pages.retain(|p| !is_text(&p.name));
+        }
+        pages.sort_unstable_by(|a, b| natural(&a.order, &b.order).then(a.id.cmp(&b.id)));
+        let mut toc = vec![];
+        let mut last = None;
+        for (index, page) in pages.iter().enumerate() {
+            let parent = page.name.rsplit_once(['/', '\\']).map_or("", |p| p.0);
+            if last != Some(parent) && !parent.is_empty() && toc.len() < 4096 {
+                toc.push(Chapter { page: index, title: parent.nfc().take(120).collect(), depth: 0 });
+            }
+            last = Some(parent);
+        }
+        let meta = Meta {
+            sizes: vec![INITIAL; pages.len()].into(), toc: toc.into(),
+            locators: Arc::from([]), added_cover: false,
+        };
+        let mut doc = Self {
+            file, stamp: (info.len(), info.modified().ok()), archive, pages, meta, bytes: VecDeque::new(),
+        };
+        if !text_only { return Ok(Content::Images(Box::new(doc))); }
+        ensure!(doc.pages.len() <= 1000, "압축 문서의 텍스트 파일이 너무 많습니다.");
+        let mut text = String::new();
+        for index in 0..doc.pages.len() {
+            let bytes = doc.page_bytes(index)?;
+            doc.bytes.clear();
+            let part = crate::epub::decode_text(Arc::unwrap_or_clone(bytes))?;
+            if doc.pages.len() > 1 {
+                if index > 0 { text.push_str("\n\n"); }
+                text.push_str("# ");
+                let name = doc.pages[index].name.rsplit(['/', '\\']).next().unwrap_or("");
+                text.extend(name.nfc().filter(|c| !c.is_control()).take(54));
+                text.push_str("\n\n");
+            }
+            ensure!(text.len() + part.len() <= 96 * 1024 * 1024, "압축된 텍스트의 합계가 너무 큽니다.");
+            text.push_str(&part);
+        }
+        Ok(Content::Text(text.into_bytes()))
+    }
+
+    fn page_bytes(&mut self, index: usize) -> Result<Arc<Vec<u8>>> {
+        let page = self.pages.get(index).context("범위를 벗어난 만화 페이지입니다.")?;
+        let check = || -> Result<()> {
+            let now = self.file.metadata()?;
+            ensure!((now.len(), now.modified().ok()) == self.stamp, "압축 파일이 변경됐습니다. 다시 열어 주세요.");
+            Ok(())
+        };
+        check()?;
+        if let Some(i) = self.bytes.iter().position(|(n, _)| *n == index) {
+            let (_, hit) = self.bytes.remove(i).unwrap();
+            self.bytes.push_front((index, hit.clone()));
+            return Ok(hit);
+        }
+        let data = match &mut self.archive {
+            Archive::Zip(zip) => {
+                let entry = zip.by_index(page.id)?;
+                let size = entry.size();
+                ensure!(entry.is_file() && !entry.is_symlink() && !entry.encrypted() &&
+                    entry.name() == page.name && (1..=MAX_ENTRY).contains(&size), "열 수 없는 압축 항목입니다.");
+                let mut bytes = Vec::with_capacity(size.min(1024 * 1024) as usize);
+                entry.take(size + 1).read_to_end(&mut bytes)?;
+                ensure!(bytes.len() as u64 == size, "그림 데이터가 손상됐습니다.");
+                bytes
+            }
+            Archive::Seven(reader) => {
+                let size = reader.archive().files[page.id].size();
+                ensure!((1..=MAX_ENTRY).contains(&size), "그림의 크기가 한도를 넘었습니다.");
+                let data = reader.read_file(&page.name)?;
+                ensure!(data.len() as u64 == size, "그림 데이터가 손상됐습니다.");
+                data
+            }
+        };
+        check()?;
+        let bytes = Arc::new(data);
+        if bytes.len() <= BYTE_BUDGET {
+            while self.bytes.len() >= 12 ||
+                self.bytes.iter().map(|(_, b)| b.len()).sum::<usize>() + bytes.len() > BYTE_BUDGET {
+                self.bytes.pop_back();
+            }
+            self.bytes.push_front((index, bytes.clone()));
+        }
+        Ok(bytes)
+    }
+}
+
+impl Source for Document {
+    fn meta(&self) -> Meta { self.meta.clone() }
+
+    fn measure(&mut self, index: usize) -> Result<Option<Size>> {
+        if self.pages.get(index).context("잘못된 쪽입니다.")?.measured {
+            return Ok(None);
+        }
+        let actual = dimensions(&self.page_bytes(index)?)?;
+        self.pages[index].measured = true;
+        if self.meta.sizes[index] == actual { return Ok(None); }
+        Arc::make_mut(&mut self.meta.sizes)[index] = actual;
+        Ok(Some(actual))
+    }
+
+    fn text(&mut self, index: usize) -> Result<Arc<Text>> {
+        let page = self.pages.get(index).context("잘못된 쪽입니다.")?;
+        let value = page.name.rsplit(['/', '\\']).next().unwrap_or("").nfc().collect();
+        Ok(Arc::new(Text { images: 1, value, ..Text::default() }))
+    }
+
+    fn render(&mut self, index: usize, bounds: Size) -> Result<Raster> {
+        let bytes = self.page_bytes(index)?;
+        let mut decode = decoder(&bytes)?;
+        let orientation = decode.orientation().unwrap_or(Orientation::NoTransforms);
+        let (w, h) = bounds.raster();
+        ensure!(w > 0 && h > 0, "잘못된 출력 크기입니다.");
+        let (sw, sh) = decode.dimensions();
+        if orientation == Orientation::NoTransforms && bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+            && (sh > 16_384 || u64::from(sw) * u64::from(sh) > 32_000_000)
+            && let Some(page) = reduced_png(&bytes, w, h)? {
+            return Ok(page);
+        }
+        let mut image = DynamicImage::from_decoder(decode)?;
+        image.apply_orientation(orientation);
+        let scaled = if image.width() == w && image.height() == h {
+            image
+        } else if w <= 180 || h <= 180 {
+            image.thumbnail_exact(w, h)
+        } else {
+            image.resize_exact(w, h, image::imageops::FilterType::Triangle)
+        };
+        let mut rgba = scaled.into_rgba8();
+        for pixel in rgba.pixels_mut() {
+            let alpha = u32::from(pixel[3]);
+            if alpha < 255 {
+                for c in &mut pixel.0[..3] { *c = (255 - alpha + u32::from(*c) * alpha / 255) as u8; }
+                pixel[3] = 255;
+            }
+        }
+        Ok(Raster::from_rgba(w, h, rgba.into_raw()))
+    }
+}
+
+// Long, non-interlaced webtoon PNGs are reduced a scanline at a time. Only the
+// destination and one row of accumulators are kept, even for 100,000 source rows.
+fn reduced_png(data: &[u8], w: u32, h: u32) -> Result<Option<Raster>> {
+    let mut decoder = png::Decoder::new(Cursor::new(data));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info()?;
+    let (sw, sh) = reader.info().size();
+    if reader.info().interlaced || w > sw || h > sh { return Ok(None); }
+    let (format, depth) = reader.output_color_type();
+    ensure!(depth == png::BitDepth::Eight && format != png::ColorType::Indexed, "PNG 색 형식 오류");
+    let channels = format.samples();
+    let mut target = RgbaImage::new(w, h);
+    let mut bins = vec![[0u64; 4]; w as usize];
+    let cols: Vec<_> = (0..sw).map(|x| (u64::from(x) * u64::from(w) / u64::from(sw)) as usize).collect();
+    for y in 0..sh {
+        let row = reader.next_row()?.context("PNG 행을 읽을 수 없습니다.")?;
+        for (&x, p) in cols.iter().zip(row.data().chunks_exact(channels)) {
+            let (rgb, a) = match channels {
+                1 => ([p[0]; 3], 255),
+                2 => ([p[0]; 3], p[1]),
+                3 => ([p[0],p[1],p[2]], 255),
+                _ => ([p[0],p[1],p[2]], p[3]),
+            };
+            let alpha = u64::from(a);
+            for (sum, c) in bins[x][..3].iter_mut().zip(rgb) {
+                *sum += u64::from(c) * alpha + 255 * (255 - alpha);
+            }
+            bins[x][3] += 255;
+        }
+        let dest = u64::from(y) * u64::from(h) / u64::from(sh);
+        if u64::from(y + 1) * u64::from(h) / u64::from(sh) != dest {
+            for (x, sum) in bins.iter_mut().enumerate() {
+                let avg = |n: usize| (sum[n] / sum[3].max(1)) as u8;
+                target.put_pixel(x as u32, dest as u32, image::Rgba([avg(0), avg(1), avg(2), 255]));
+                *sum = [0; 4];
+            }
+        }
+    }
+    Ok(Some(Raster::from_rgba(w, h, target.into_raw())))
+}

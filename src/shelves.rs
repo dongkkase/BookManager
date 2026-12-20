@@ -1,0 +1,932 @@
+use super::*;
+use chrono::{DateTime, Local};
+
+impl Desk {
+    fn detail_length(&self) -> f32 {
+        if !self.detail {
+            0.
+        } else if self.right_detail {
+            self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
+        } else {
+            let selected = !self.browser.selection.indices.is_empty();
+            (self.detail_size - if selected { 13. } else { 0. }).min((self.height - 375.).max(115.))
+        }
+    }
+    fn extra_bar(&self) -> bool {
+        self.show_initials || self.browser.filter_on() || self.browser.group != Group::Off
+    }
+    pub fn measure_grid(&self) -> Grid {
+        let detail = self.detail_length();
+        let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
+        let origin =
+            156. + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
+        let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail };
+        let content = (width - 82.).max(132.);
+        let requested = self.thumb_size;
+        let (cols, cover, step) = match self.browser.view {
+            View::Grid => {
+                let n = ((content + 18.) / (requested + 18.)).floor().max(1.);
+                let cover = ((content + 18.) / n - 18.).min(requested * 1.1).floor().max(40.);
+                (n as usize, cover, (cover * 1.5).round() + 68.)
+            }
+            View::Tile => {
+                let n = ((content + 16.) / (requested * 3.2 + 46.)).floor().max(1.);
+                let cover = (requested * 0.836).round();
+                (n as usize, cover, (cover * 1.5).round() + 33.)
+            }
+            View::Table => {
+                let cover = (requested * 0.31).round();
+                (1, cover, (cover * 1.5).round() + 17.)
+            }
+        };
+        Grid { cols, cover, step, origin, width, height }
+    }
+    pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
+        let cols = self.grid.cols.max(1);
+        let last = self.browser.entries.len().saturating_sub(1);
+        self.grid_scroll.scroll_to_item(ix.min(last) / cols, strategy);
+    }
+    pub fn jump_to(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.entries.is_empty() {
+            return;
+        }
+        let ix = ix.min(self.browser.entries.len() - 1);
+        self.reveal(
+            ix,
+            if ix == 0 {
+                ScrollStrategy::Top
+            } else if ix + 1 == self.browser.entries.len() {
+                ScrollStrategy::Bottom
+            } else {
+                ScrollStrategy::Center
+            },
+        );
+        self.jump.update(cx, |t, cx| t.set(&(ix + 1).to_string(), w, cx));
+        self.grid_offset = ix;
+        self.focus.focus(w, cx);
+        self.menu = Menu::None;
+        cx.on_next_frame(w, |_, _, cx| cx.notify());
+        cx.notify();
+    }
+    pub fn library_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let c = self.c;
+        let last = self.grid;
+        let g = self.measure_grid();
+        self.grid = g;
+        if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
+            cx.on_next_frame(w, |_, _, cx| cx.notify());
+        }
+        let mut body = col().relative().h_full().flex_1().child(self.path_bar(cx)).child(self.filter_bar(cx));
+        if self.extra_bar() {
+            body = body.child(self.filter_tags(cx));
+        }
+        let mut results = col().h_full().flex_1();
+        let is_table = self.browser.view == View::Table;
+        if is_table {
+            results = results.child(self.table_header(cx));
+        }
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        let n = self.browser.entries.len();
+        let rows = n.div_ceil(g.cols);
+        let mut list = col().relative().flex_1().w_full().overflow_hidden().id("content-area").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|s, _, w, cx| {
+                if !s.browser.selection.indices.is_empty() {
+                    s.browser.selection = Selection::default();
+                }
+                s.menu = Menu::None;
+                s.focus.focus(w, cx);
+                cx.notify();
+            }),
+        );
+        if rows == 0 {
+            self.visible = 0..0;
+            let text = if self.browser.filter_on() {
+                "검색 조건에 맞는 항목이 없습니다."
+            } else {
+                "표시할 항목이 없습니다."
+            };
+            let mut empty = col()
+                .items_center()
+                .justify_center()
+                .flex_1()
+                .gap(px(13.))
+                .child(icon("SearchX", 33., c.edge))
+                .child(label(text, 14., 640., c.muted));
+            if self.browser.filter_on() {
+                empty = empty.child(button(
+                    chip("RotateCcw", "검색 조건 초기화", c),
+                    "reset-search",
+                    c,
+                    cx,
+                    |s, w, cx| {
+                        s.browser.reset_filters();
+                        s.apply_search(String::new(), w, cx);
+                    },
+                ));
+            } else if self.lib.local {
+                empty = empty.child(button(chip("FolderOpen", "폴더 열기", c), "empty-open", c, cx, Desk::pick));
+            }
+            list = list.child(empty);
+        } else {
+            let items = uniform_list(
+                "entries",
+                rows,
+                cx.processor(move |s, range: std::ops::Range<usize>, w, cx| {
+                    s.visible = (range.start * g.cols)..(range.end * g.cols).min(n);
+                    range.map(|i| s.result_row(i, g, w, cx)).collect::<Vec<_>>()
+                }),
+            )
+            .size_full()
+            .track_scroll(&self.grid_scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+            list = list.child(items);
+            if !self.browser.initials.is_empty() && g.height > 92. {
+                list = list.child(self.initial_index(g, cx));
+            }
+            list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx));
+        }
+        results = results.child(list).child(self.status_bar(g.width, cx));
+        let mut panel = if self.right_detail { row().items_stretch() } else { col() };
+        panel = panel.relative().flex_1().w_full().min_h_0().child(results);
+        if self.detail {
+            panel = panel.child(self.details(w, cx));
+        }
+        if !self.right_detail {
+            let toggle = button(
+                center()
+                    .w(px(38.))
+                    .h(px(24.))
+                    .rounded(px(8.))
+                    .bg(rgb(c.card))
+                    .border_1()
+                    .border_color(rgb(c.edge))
+                    .shadow(shadow(0x1a29430a, 3., 13.))
+                    .child(icon(if self.detail { "ChevronDown" } else { "ChevronUp" }, 14., c.muted)),
+                "detail-handle",
+                c,
+                cx,
+                |s, _, _| s.detail = !s.detail,
+            );
+            panel = panel.child(
+                div()
+                    .absolute()
+                    .left(px(g.width * 0.5 - 19.))
+                    .bottom(px((self.detail_length() - 15.).max(0.)))
+                    .child(toggle),
+            );
+        }
+        body.child(panel)
+    }
+
+    fn initial_index(&self, g: Grid, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let n = self.browser.initials.len();
+        let step = ((g.height - 30.) / n.max(1) as f32).clamp(13., 21.);
+        let height = (n as f32 * step + 12.).min(g.height - 14.);
+        let mut index = col()
+            .id("index-scroll")
+            .overflow_y_scroll()
+            .h(px(height))
+            .w(px(28.))
+            .items_center()
+            .py(px(5.))
+            .rounded(px(14.))
+            .border_1()
+            .border_color(rgb(c.line))
+            .bg(rgb(c.panel));
+        let mut keys = self.browser.initials.iter().collect::<Vec<_>>();
+        keys.sort_by_key(|(ch, _)| if library::INITIALS.contains(**ch) { 0 } else { 1 });
+        for (i, (&key, &ix)) in keys.into_iter().enumerate() {
+            index = index.child(button(
+                center().h(px(step)).flex_none().w(px(23.)).rounded(px(6.)).child(label(
+                    key.to_string(),
+                    10.,
+                    680.,
+                    c.muted,
+                )),
+                ("index", i),
+                c,
+                cx,
+                move |s, w, cx| s.jump_to(ix, w, cx),
+            ));
+        }
+        div()
+            .absolute()
+            .right(px(if self.browser.entries.len() <= g.cols { 6. } else { 16. }))
+            .top(px((g.height - height) * 0.5))
+            .child(index)
+    }
+
+    fn result_row(&mut self, y: usize, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let c = self.c;
+        let view = self.browser.view;
+        let table = view == View::Table;
+        let mut out = row().items_start().w_full().h(px(g.step)).flex_none();
+        if !table {
+            out = out.pt(px(13.)).pl(px(13.));
+        }
+        let width = (g.width - 82.).max(132.);
+        let cell = if view == View::Grid {
+            g.cover + 12.
+        } else if table {
+            g.width - 10.
+        } else {
+            (width + 16.) / g.cols as f32 - 16.
+        };
+        let gap = if view == View::Grid {
+            ((width - (g.cover + 2.) * g.cols as f32) / (g.cols.saturating_sub(1).max(1)) as f32 - 10.).max(2.)
+        } else {
+            16.
+        };
+        if view == View::Tile {
+            out = out.pt(px(18.)).pl(px(18.));
+        }
+        out = out.gap(px(gap));
+        for ix in y * g.cols..((y + 1) * g.cols).min(self.browser.entries.len()) {
+            let entry = self.browser.entries[ix];
+            if let Some(id) = entry.sample(&self.lib) {
+                self.request_cover(id, w, cx);
+            }
+            let active = self.browser.selection.indices.contains(&ix);
+            let child = match view {
+                View::Grid => self.thumbnail(entry, cell, g.cover, active),
+                View::Tile => self.tile(entry, cell, g.cover, active),
+                View::Table => self.table_row(entry, cell, g.cover, active),
+            };
+            let item = child
+                .id(("result", ix))
+                .cursor_pointer()
+                .hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover })))
+                .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |s, _, w, cx| {
+                        cx.stop_propagation();
+                        if !s.browser.selection.indices.contains(&ix) {
+                            s.choose(ix, false, false, w, cx);
+                        }
+                        s.show_context(w, cx);
+                    }),
+                )
+                .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    let m = e.modifiers();
+                    if e.click_count() >= 2 {
+                        s.show_entry(entry, w, cx);
+                    } else {
+                        s.choose(ix, m.shift, m.platform || m.control, w, cx);
+                    }
+                }));
+            out = out.child(item);
+        }
+        out
+    }
+    fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
+        let c = self.c;
+        let mut pic = div()
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h(px(height))
+            .rounded(px(4.))
+            .shadow(shadow(0x121f3230, 3., 6.))
+            .bg(rgb(c.soft));
+        if let Entry::Book(id) = entry {
+            let b = &self.lib.books[id];
+            if self.lib.local && self.pictures.get(&id).and_then(Option::as_ref).is_none() {
+                pic = pic.child(self.file_art(width, height, false));
+            } else {
+                pic = pic.child(self.book_cover(id, width, height, 3.));
+            }
+            if width > 66. {
+                let mut tags = row().absolute().right(px(4.)).top(px(4.)).gap(px(4.));
+                let pill = || {
+                    center()
+                        .px(px(4.))
+                        .h(px(18.))
+                        .rounded(px(6.))
+                        .bg(rgba(0x101821dc))
+                        .border_1()
+                        .border_color(rgba(0xffffff38))
+                };
+                if self.show_pages && show_count && b.pages > 0 {
+                    let mut page = pill().gap(px(2.));
+                    if b.rating > 0 && width > 105. && !selected {
+                        page = page.child(icon("StarFill", 10., 0xfad052));
+                    }
+                    tags = tags.child(page.child(label(format!("{}p", b.pages), 10., 720., 0xffffff)));
+                }
+                if self.show_progress && b.percent > 0 && width > 81. {
+                    tags = tags.child(pill().child(icon(
+                        if b.percent == 100 { "BookCheck" } else { "BookOpenFill" },
+                        10.,
+                        if b.percent == 100 { 0xaeb8bc } else { 0xf6a22f },
+                    )));
+                }
+                if b.marks > 0 && width > 90. {
+                    tags = tags.child(pill().child(icon("BookmarkFill", 10., 0xf5cb43)));
+                }
+                pic = pic.child(tags);
+                if self.show_progress && b.percent > 0 {
+                    pic = pic.child(
+                        percentage(
+                            b.percent,
+                            width,
+                            4.,
+                            if b.percent < 100 { 0x985307 } else { c.muted },
+                            0xf4f7ffde,
+                        )
+                        .absolute()
+                        .bottom_0()
+                        .left_0(),
+                    );
+                }
+                if selected && show_count {
+                    pic = pic.child(
+                        center()
+                            .absolute()
+                            .left(px(5.))
+                            .top(px(5.))
+                            .size(px(20.))
+                            .rounded(px(5.))
+                            .bg(rgb(c.accent))
+                            .child(icon("Check", 12., c.button)),
+                    );
+                    if b.rating > 0 {
+                        pic = pic.child(
+                            pill()
+                                .absolute()
+                                .left(px(5.))
+                                .bottom(px(7.))
+                                .gap(px(3.))
+                                .child(icon("StarFill", 11., 0xfad052))
+                                .child(label(b.rating.to_string(), 10., 650., 0xfad052)),
+                        );
+                    }
+                }
+            }
+        } else {
+            let samples = match entry {
+                Entry::Folder(i) => self.lib.folders[i].sample.clone(),
+                Entry::Collection(i) => self.lib.collections[i].files.iter().take(3).copied().collect(),
+                _ => Vec::new(),
+            };
+            if self.lib.local
+                && matches!(entry, Entry::Folder(_))
+                && !samples.iter().any(|id| self.pictures.get(id).is_some_and(Option::is_some))
+            {
+                return pic.child(self.file_art(width, height, true));
+            }
+            if samples.is_empty() {
+                pic = pic.child(center().size_full().bg(rgb(c.tint)).rounded(px(6.)).child(icon(
+                    if matches!(entry, Entry::Author(_)) { "User" } else { "Folder" },
+                    width * 0.47,
+                    c.accent,
+                )));
+            } else {
+                for (i, id) in samples.into_iter().enumerate().rev() {
+                    pic = pic.child(
+                        self.book_cover(id, width * 0.95, height * 0.98, 4.)
+                            .absolute()
+                            .left(px(i as f32 * 3.))
+                            .top(px(i as f32 * 2.))
+                            .border_1()
+                            .border_color(rgb(c.bg)),
+                    );
+                }
+                pic = pic.child(
+                    center().absolute().left(px(5.)).top(px(5.)).size(px(26.)).rounded(px(5.)).bg(rgb(c.card)).child(
+                        icon(
+                            if matches!(entry, Entry::Collection(_)) { "Layers" } else { "FolderFill" },
+                            19.,
+                            c.accent,
+                        ),
+                    ),
+                );
+            }
+        }
+        if selected && show_count {
+            pic = pic.child(
+                div()
+                    .absolute()
+                    .left(px(-5.))
+                    .top(px(-5.))
+                    .w(px(width + 10.))
+                    .h(px(height + 10.))
+                    .rounded(px(8.))
+                    .border_2()
+                    .border_color(rgb(c.accent)),
+            );
+        }
+        pic
+    }
+    fn thumbnail(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+        let c = self.c;
+        let height = (cover * 1.5).round() + 1.;
+        let subtitle = match (self.browser.route, entry) {
+            (Route::Missing, Entry::Book(i)) => match i {
+                4 => "3, 6권 누락",
+                8 => "2권 누락",
+                _ => "4, 5권 누락",
+            }
+            .to_owned(),
+            _ => entry.info(&self.lib),
+        };
+        col()
+            .w(px(cell))
+            .flex_none()
+            .rounded(px(8.))
+            .p(px(6.))
+            .when(selected, |n| n.bg(rgb(c.tint)))
+            .child(self.picture(entry, cover, height, selected, true))
+            .child(
+                line(entry.title(&self.lib).to_owned(), 12., 660., if selected { c.accent } else { c.ink })
+                    .line_height(px(17.))
+                    .mt(px(7.)),
+            )
+            .child(line(subtitle, 11., 520., c.muted).line_height(px(17.)).mt(px(2.)))
+    }
+    fn tile(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+        let c = self.c;
+        let height = (cover * 1.5).round() + 1.;
+        let mut details = col()
+            .flex_1()
+            .h(px(height))
+            .pt(px(3.))
+            .child(line(entry.title(&self.lib).to_owned(), 13., 680., c.ink).mb(px(7.)));
+        if let Entry::Book(i) = entry {
+            let book = &self.lib.books[i];
+            let desc = if book.author.is_empty() {
+                book.name()
+            } else {
+                format!("{} · {} · {}", book.author, book.publisher, book.genre)
+            };
+            let mut counts = if book.pages > 0 { format!("{}p", book.pages) } else { bytes(book.size) };
+            if book.rating > 0 {
+                counts.push_str(&format!(" · ★  {}", book.rating));
+            }
+            let summary = self.lib.summaries.get(&i).cloned().unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
+            details = details
+                .child(line(desc, 11., 520., c.muted))
+                .child(line(counts, 11., 550., c.muted))
+                .child(line(summary, 11., 500., c.muted).mt(px(9.)));
+        } else {
+            details = details.child(line(entry.info(&self.lib), 12., 530., c.muted)).child(label(
+                bytes(entry.size(&self.lib)),
+                11.,
+                570.,
+                c.muted,
+            ));
+        }
+        row()
+            .w(px(cell))
+            .h(px(height + 20.))
+            .flex_none()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgb(c.line))
+            .p(px(9.))
+            .gap(px(15.))
+            .overflow_hidden()
+            .when(selected, |n| n.border_2().border_color(rgb(c.accent)).p(px(8.)).bg(rgb(c.tint)))
+            .child(self.picture(entry, cover, height, selected, false))
+            .child(details)
+    }
+}
+
+fn format_date(seconds: i64, with_seconds: bool) -> String {
+    let date = DateTime::from_timestamp(seconds, 0).unwrap_or_default().with_timezone(&Local);
+    let (d, t) = if with_seconds { ("%Y. %m. %d.", "%I:%M:%S") } else { ("%Y. %m. %d.", "%I:%M") };
+    format!(
+        "{} {} {}",
+        date.format(d),
+        if date.format("%p").to_string() == "PM" { "오후" } else { "오전" },
+        date.format(t)
+    )
+}
+impl Desk {
+    fn columns(&self) -> Vec<(usize, f32)> {
+        let w = self.grid.width - 10.;
+        let mut hide = vec![];
+        if w < 1120. {
+            hide.extend([3, 4]);
+        }
+        if w < 925. {
+            hide.push(7);
+        }
+        if w < 745. {
+            hide.extend([1, 6]);
+        }
+        if w < 520. {
+            hide.extend([0, 8]);
+        }
+        let widths = [56., 56., self.grid.cover + 26., 80., 100., 100., 150., 200., 240., 152.];
+        let mut cols = widths.into_iter().enumerate().filter(|(i, _)| !hide.contains(i)).collect::<Vec<_>>();
+        let used = cols.iter().map(|(_, w)| *w).sum::<f32>();
+        let ratio = (w / used).min(1.);
+        for (_, width) in &mut cols {
+            *width *= ratio;
+        }
+        if w > used {
+            cols.last_mut().unwrap().1 += w - used;
+        }
+        cols
+    }
+    fn table_header(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut header =
+            row().w_full().h(px(35.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.edge));
+        let texts = ["", "", "커버", "중복 검사", "해상도", "용량", "생성일", "시리즈", "파일명", "제목"];
+        for (i, width) in self.columns() {
+            let mut node =
+                row().h(px(29.)).w(px(width)).flex_none().gap(px(3.)).pl(px(5.)).overflow_hidden().child(icon(
+                    "GripVertical",
+                    11.,
+                    c.edge,
+                ));
+            if i < 2 {
+                node = node.child(icon(if i == 0 { "BookMarked" } else { "Bookmark" }, 13., c.ink));
+            } else {
+                node = node.child(line(texts[i], 11., 640., c.ink));
+            }
+            let sort = match i {
+                0 => Sort::Progress,
+                1 => Sort::Rating,
+                5 => Sort::Size,
+                6 => Sort::Date,
+                _ => Sort::Title,
+            };
+            if [0, 1, 5, 6, 7, 8, 9].contains(&i) {
+                header = header.child(button(node, ("col", i), c, cx, move |s, w, cx| s.set_sort(sort, w, cx)));
+            } else {
+                header = header.child(node);
+            }
+        }
+        header
+    }
+    pub fn set_sort(&mut self, sort: Sort, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.descending = if self.browser.sort == sort {
+            !self.browser.descending
+        } else {
+            !matches!(sort, Sort::Title | Sort::Author | Sort::Format)
+        };
+        self.browser.sort = sort;
+        self.refresh(w, cx);
+    }
+    fn table_row(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+        let c = self.c;
+        let ink = if selected { c.accent } else { c.ink };
+        let muted = if selected { c.accent } else { c.muted };
+        let mut item = row().relative().w(px(cell)).h(px(self.grid.step)).flex_none().when(selected, |e| {
+            e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
+        });
+        let book = if let Entry::Book(id) = entry { Some(&self.lib.books[id]) } else { None };
+        for (i, width) in self.columns() {
+            let mut field = row().w(px(width)).flex_none().px(px(5.)).overflow_hidden();
+            match i {
+                0 => {
+                    if let Some(b) = book
+                        && b.percent > 0
+                    {
+                        let color = if b.percent == 100 { c.muted } else { c.gold };
+                        field = field.child(
+                            col()
+                                .gap(px(3.))
+                                .child(center().gap(px(1.)).child(icon("BookOpen", 11., color)).child(label(
+                                    format!("{}%", b.percent),
+                                    10.,
+                                    530.,
+                                    color,
+                                )))
+                                .child(percentage(b.percent, width - 12., 3., color, (c.line << 8) | 255)),
+                        );
+                    }
+                }
+                1 => {
+                    if book.is_some_and(|b| b.marks > 0) {
+                        field = field.justify_center().child(icon("BookmarkFill", 13., 0xeab639));
+                    }
+                }
+                2 => field = field.justify_center().child(self.picture(entry, cover, cover * 1.5, false, false)),
+                5 => field = field.justify_end().child(line(bytes(entry.size(&self.lib)), 11., 520., muted)),
+                6 => {
+                    if entry.date(&self.lib) > 0 {
+                        field = field.child(line(format_date(entry.date(&self.lib), false), 10.5, 510., muted));
+                    }
+                }
+                7 => field = field.child(line(entry.title(&self.lib).to_owned(), 11.5, 550., muted)),
+                8 => {
+                    field = field.child(line(
+                        book.map(|b| b.name()).unwrap_or_else(|| entry.title(&self.lib).to_owned()),
+                        12.,
+                        550.,
+                        ink,
+                    ))
+                }
+                9 => field = field.child(line(entry.title(&self.lib).to_owned(), 12., 610., ink)),
+                _ => (),
+            }
+            item = item.child(field);
+        }
+        item
+    }
+    fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let c = self.c;
+        let size = self.detail_length();
+        let side = self.right_detail;
+        let selected = self.browser.selection.active.map(|ix| self.browser.entries[ix]);
+        let handle = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .when(side, |e| e.w(px(5.)).h_full().cursor(CursorStyle::ResizeLeftRight))
+            .when(!side, |e| e.h(px(5.)).w_full().cursor(CursorStyle::ResizeUpDown))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|s, _, _, cx| {
+                    s.drag = Some(Drag::Detail);
+                    cx.stop_propagation();
+                }),
+            );
+        let mut pane = col()
+            .relative()
+            .flex_none()
+            .bg(rgb(c.panel))
+            .overflow_hidden()
+            .when(side, |e| e.h_full().w(px(size)).border_l_1().border_color(rgb(c.line)))
+            .when(!side, |e| e.h(px(size)).w_full());
+        if let Some(entry) = selected {
+            if let Some(id) = entry.sample(&self.lib) {
+                self.request_cover(id, w, cx);
+            }
+            pane = pane.child(self.detail_body(entry, size, side, cx));
+        } else {
+            let art = col()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    center()
+                        .w(px(55.))
+                        .h(px(80.))
+                        .rounded(px(8.))
+                        .bg(rgb(mix(c.panel, c.accent, 0.05)))
+                        .border_1()
+                        .border_color(rgb(c.line))
+                        .child(icon("BookOpen", 31., mix(c.bg, c.accent, 0.76))),
+                )
+                .child(div().w(px(100.)).h(px(7.)).rounded_full().bg(rgb(c.line)))
+                .child(div().w(px(72.)).h(px(7.)).rounded_full().bg(rgb(c.line)));
+            let group = if side { col().items_center().justify_center() } else { center() };
+            pane = pane.child(
+                group.size_full().gap(px(22.)).child(art).child(
+                    col()
+                        .gap(px(5.))
+                        .when(side, |n| n.items_center())
+                        .child(label("선택한 항목이 없습니다", 15., 690., c.ink))
+                        .child(line(
+                            if side {
+                                "폴더나 책을 선택해 주세요."
+                            } else {
+                                "폴더나 책을 선택하면 상세 정보와 파일 작업이 표시됩니다."
+                            },
+                            13.,
+                            520.,
+                            c.muted,
+                        )),
+                ),
+            );
+        }
+        pane.child(handle)
+    }
+
+    fn detail_body(&self, entry: Entry, size: f32, side: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let width = if side { size } else { self.grid.width };
+        let height = if side { 194. } else { (size - 34.).clamp(70., 175.) };
+        let book = if let Entry::Book(id) = entry { Some(&self.lib.books[id]) } else { None };
+        let title = entry.title(&self.lib).to_owned();
+        let poster =
+            click(self.picture(entry, height * 0.67, height, false, false), "detail-pic", cx, move |s, w, cx| {
+                s.show_entry(entry, w, cx)
+            });
+        let action = row()
+            .gap(px(6.))
+            .w_full()
+            .mt(px(8.))
+            .mb(px(6.))
+            .child(click(
+                center()
+                    .flex_1()
+                    .h(px(32.))
+                    .gap(px(6.))
+                    .rounded(px(5.))
+                    .bg(rgb(c.accent))
+                    .child(icon(if book.is_some() { "BookOpen" } else { "FolderOpen" }, 18., c.button))
+                    .child(label("열기", 12., 670., c.button)),
+                "detail-open",
+                cx,
+                move |s, w, cx| s.show_entry(entry, w, cx),
+            ))
+            .child(button(square("EllipsisVertical", c).bg(rgb(c.card)), "detail-more", c, cx, Self::show_context));
+        let mut text = col()
+            .w(px(if side { width - 38. } else { 215. }))
+            .flex_none()
+            .child(line(title, 18., 720., c.ink))
+            .child(
+                row()
+                    .mt(px(4.))
+                    .gap(px(6.))
+                    .child(line(
+                        book.map(|b| b.author.clone()).unwrap_or_else(|| entry.info(&self.lib)),
+                        12.,
+                        640.,
+                        c.accent,
+                    ))
+                    .child(
+                        label(entry.format(&self.lib).to_owned(), 10., 680., c.accent)
+                            .px(px(6.))
+                            .py(px(1.))
+                            .rounded(px(3.))
+                            .bg(rgb(c.tint)),
+                    )
+                    .when(book.is_some_and(|b| !b.genre.is_empty()), |n| {
+                        n.child(
+                            line(book.unwrap().genre.to_string(), 10., 580., c.muted)
+                                .px(px(6.))
+                                .py(px(1.))
+                                .rounded(px(3.))
+                                .bg(rgb(c.hover)),
+                        )
+                    }),
+            )
+            .child(action);
+        if let Some(b) = book {
+            text = text
+                .child(line(format!("{} ({})", b.name(), bytes(b.size)), 10., 510., c.muted))
+                .child(line(format_date(b.modified, true), 10., 500., c.muted))
+                .child(line(
+                    if self.lib.local {
+                        b.date()
+                    } else {
+                        format!("{} 오전 12:00:00", b.date().replace(".", ". "))
+                    },
+                    10.,
+                    500.,
+                    c.muted,
+                ));
+        } else {
+            text = text.child(line(bytes(entry.size(&self.lib)), 11., 540., c.muted));
+        }
+        let head = if side { col().flex_none().items_center().w_full() } else { row().flex_none() };
+        let mut sections =
+            if side { col().w_full().flex_none() } else { row().min_w_0().h_full().items_start().w_full() };
+        sections = sections.gap(px(18.)).child(head.gap(px(17.)).child(poster).child(text));
+        if let Entry::Book(i) = entry {
+            let b = &self.lib.books[i];
+            let fields = [
+                ("FileText", "시리즈번호", "-".into()),
+                ("User", "작가", b.author.clone()),
+                ("Library", "출판사", b.publisher.to_string()),
+                ("CalendarDays", "발행일", "-".into()),
+                ("Tags", "ISBN", "-".into()),
+                ("Languages", "언어 코드", "-".into()),
+                ("Star", "평점", if b.rating == 0 { "-".into() } else { b.rating.to_string() }),
+                (
+                    "Clock3",
+                    "예상 독서 시간",
+                    if b.pages > 0 {
+                        let m = b.pages.div_ceil(3);
+                        if m >= 60 { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{m}분") }
+                    } else {
+                        "-".into()
+                    },
+                ),
+            ];
+            if side || width > 755. {
+                let mut stats = col().w(px(if side { width - 38. } else { 382. })).flex_none();
+                for group in fields.chunks(if side { 1 } else { 2 }) {
+                    let mut each = row().h(px(34.)).flex_none().gap(px(9.)).border_b_1().border_color(rgb(c.line));
+                    for (icon_name, name, value) in group {
+                        each = each.child(
+                            row()
+                                .flex_1()
+                                .gap(px(7.))
+                                .child(icon(icon_name, 12., c.muted))
+                                .child(line(*name, 11., 560., c.muted).w(px(67.)))
+                                .child(line(
+                                    if value.is_empty() { "-".to_owned() } else { value.to_owned() },
+                                    11.5,
+                                    630.,
+                                    if *name == "작가" { c.accent } else { c.ink },
+                                )),
+                        );
+                    }
+                    stats = stats.child(each);
+                }
+                if !side {
+                    sections = sections.child(rule(c.line, height));
+                }
+                sections = sections.child(stats);
+            }
+            if side || width > 907. {
+                if !side {
+                    sections = sections.child(rule(c.line, height));
+                }
+                let desc = self.lib.summaries.get(&i).cloned().unwrap_or_else(|| "-".into());
+                sections = sections.child(
+                    col()
+                        .when(!side, |e| e.flex_1())
+                        .when(side, |e| e.flex_none())
+                        .pt(px(13.))
+                        .gap(px(7.))
+                        .child(row().gap(px(6.)).child(icon("FileText", 13., c.gold)).child(label(
+                            "책설명",
+                            11.,
+                            650.,
+                            c.gold,
+                        )))
+                        .child(div().text_size(px(12.)).text_color(rgb(c.muted)).child(desc)),
+                );
+            }
+        } else if let Entry::Folder(i) = entry {
+            let dir = &self.lib.folders[i];
+            sections = sections.child(
+                col().gap(px(7.)).child(line(dir.path.to_string_lossy().into_owned(), 13., 650., c.ink)).child(line(
+                    format!("하위 폴더 {}개 · 도서 {}권", number(dir.children.len()), number(dir.count)),
+                    12.,
+                    550.,
+                    c.muted,
+                )),
+            );
+        }
+        col().size_full().child(
+            col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(19.)).py(px(16.)).child(sections),
+        )
+    }
+}
+
+impl Desk {
+    fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
+        let c = self.c;
+        let color = if directory { 0xe9a331 } else { c.accent };
+        let edge = mix(0x132c44, color, 0.62);
+        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(linear_gradient(
+            155.,
+            linear_color_stop(rgb(mix(c.panel, color, 0.024)), 0.),
+            linear_color_stop(rgb(mix(c.panel, color, 0.11)), 1.),
+        ));
+        if directory {
+            return frame.child(icon("Folder", width * 0.59, color));
+        }
+        let book = col()
+            .relative()
+            .w(px(width * 0.5))
+            .h(px(width * 0.62))
+            .bg(rgb(edge))
+            .rounded(px(width * 0.06))
+            .child(
+                div()
+                    .h(px(width * 0.075))
+                    .rounded_full()
+                    .absolute()
+                    .bottom(px(width * 0.02))
+                    .left(px(width * 0.02))
+                    .right(px(width * 0.022))
+                    .bg(rgb(0xffffff)),
+            )
+            .child(
+                center()
+                    .w_full()
+                    .h(px(width * 0.53))
+                    .rounded(px(width * 0.048))
+                    .border_1()
+                    .border_color(rgb(edge))
+                    .bg(linear_gradient(
+                        160.,
+                        linear_color_stop(rgb(mix(color, 0xffffff, 0.32)), 0.),
+                        linear_color_stop(rgb(mix(color, 0x101f4b, 0.25)), 1.),
+                    ))
+                    .child(icon("Brand", width * 0.2, 0xffffff)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(width * 0.07))
+                    .top_0()
+                    .bottom(px(width * 0.08))
+                    .w(px(1.))
+                    .bg(rgba(0x1833636b)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(width * 0.095))
+                    .top_0()
+                    .w(px(width * 0.075))
+                    .h(px(width * 0.19))
+                    .bg(rgb(0xf0b250)),
+            );
+        frame.child(book)
+    }
+}

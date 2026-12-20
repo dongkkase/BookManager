@@ -1,0 +1,152 @@
+//! Native end-to-end checks. A window server and GPU are required.
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::{BufRead, BufReader, Cursor, Write},
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+
+struct App(Child, mpsc::Receiver<String>);
+
+impl Drop for App {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+impl App {
+    fn launch(home: &Path, flags: &[&str]) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bookmanager-native"))
+            .env("HOME", home)
+            .env("CFFIXED_USER_HOME", home)
+            .env("USERPROFILE", home)
+            .env("BM_NATIVE_PROFILE", home.join("app"))
+            .env_remove("BM_LEGACY_DATA")
+            .env_remove("BM_GPUI_PICTURES")
+            .env_remove("BM_READER_PICTURES")
+            .env("BM_WIDTH", "1440")
+            .env("BM_HEIGHT", "960")
+            .args(flags).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() { break; }
+            }
+        });
+        Self(child, receiver)
+    }
+
+    fn line(&self) -> String {
+        self.1.recv_timeout(Duration::from_secs(50)).expect("missing GPUI frame")
+    }
+
+    fn operation(&mut self, command: &str) -> Value {
+        if !command.is_empty() {
+            writeln!(self.0.stdin.as_mut().unwrap(), "{command}").unwrap();
+        }
+        loop {
+            if let Some(data) = self.line().strip_prefix("BM ") {
+                let response: Value = serde_json::from_str(data).unwrap();
+                assert!(response["error"] != true && response["stage"] != "failed", "{command} {response}");
+                return response;
+            }
+        }
+    }
+
+    fn finished(&mut self) {
+        for _ in 0..200 {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                assert!(status.success(), "{status}");
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        panic!("desktop did not close");
+    }
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn dashboard_and_folder_controls() {
+    let home = tempfile::tempdir().unwrap();
+    for scenario in ["--smoke", "--interaction-check"] {
+        let mut app = App::launch(home.path(), &[scenario]);
+        let mut count = 0;
+        loop {
+            let line = app.line();
+            if line == "DONE" { break; }
+            if line.starts_with("CHECK ") || line.starts_with("BM ") { count += 1; }
+        }
+        assert_eq!(count, if scenario == "--smoke" { 9 } else { 26 });
+        app.finished();
+    }
+    assert!(!home.path().join("app/workspace.json").exists());
+}
+
+fn comic(path: &Path) {
+    let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
+    for i in 0..12 {
+        let mut bytes = Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(90, 90 + i * 21, image::Rgba([80, 89, 115, 255]))
+            .write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        writer.start_file(format!("{i}.png"), zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(bytes.get_ref()).unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn reader_turns_scroll_bookmarks_and_reopen() {
+    let home = tempfile::tempdir().unwrap();
+    let books = home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf = books.join("coast.pdf");
+    let epub = books.join("walk.epub");
+    let cbz = books.join("comic.cbz");
+    let text = books.join("text.txt");
+    fs::write(&pdf, include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    fs::write(&text, "아침 바다 풍경을 따라 걷는 길.\n".repeat(800)).unwrap();
+    comic(&cbz);
+    let manifest = home.path().join("test.json");
+    fs::write(&manifest, json!({
+        "pdf": pdf, "epub": epub, "samples": { "sample-cbz": cbz, "sample-txt": text }
+    }).to_string()).unwrap();
+    let mut app = App::launch(home.path(), &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()]);
+    assert_eq!(app.operation("")["stage"], "dashboard");
+    for command in ["pdf", "epub", "sample-cbz", "sample-txt"] {
+        let opened = app.operation(command);
+        assert!(opened["pages"].as_u64().unwrap() > 2);
+        assert_eq!(opened["page"]["broken"], 0);
+        app.operation("first");
+        assert_eq!(app.operation("turn-page")["spread"], true);
+        assert_eq!(app.operation("curl-next")["saved"], 2);
+        assert_eq!(app.operation("curl-previous")["saved"], 0);
+        app.operation("reduce");
+        assert_eq!(app.operation("curl-next")["movement"]["count"], 0);
+        assert_eq!(app.operation("scroll")["scroll"], true);
+        app.operation("scroll-thumb");
+        app.operation("scroll-by");
+        let marked = app.operation("bookmark");
+        assert_eq!(marked["marks"], 1);
+        assert_eq!(app.operation("close")["active"], false);
+        let reopened = app.operation(command);
+        assert_eq!(reopened["marks"], 1);
+        assert_eq!(reopened["saved"], marked["saved"]);
+        assert_eq!(reopened["scroll"], true);
+        app.operation("close");
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+    assert!(home.path().join("app/Reader.sqlite").is_file());
+    assert_eq!(fs::read_dir(books).unwrap().count(), 4);
+}

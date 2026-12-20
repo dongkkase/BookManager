@@ -1,0 +1,562 @@
+use super::*;
+
+impl Desk {
+    pub fn header(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let brand = row()
+            .pl(px(18.))
+            .pr(px(10.))
+            .gap(px(7.))
+            .w(px(if self.sidebar_open { self.left().max(205.) } else { 212. }))
+            .flex_none()
+            .child(icon("Brand", 26., c.accent))
+            .child(line("BookManager", 17., 710., c.ink).font_family("Helvetica Neue"))
+            .child(grow())
+            .child(button(
+                square(if self.sidebar_open { "PanelLeftClose" } else { "PanelLeftOpen" }, c).bg(rgb(c.tint)),
+                "panel",
+                c,
+                cx,
+                |s, _, _| s.sidebar_open = !s.sidebar_open,
+            ));
+        let mut tabs = row().h_full().flex_1().gap(px(7.)).overflow_hidden();
+        for (i, (name, title, end, to)) in [
+            ("LayoutDashboard", "대시보드", 0., Route::Dashboard),
+            ("Folders", "서재", 750., Route::Libraries),
+            ("LibraryBig", "전체 도서", 840., Route::All),
+            ("History", "최근 읽음", 920., Route::Recent),
+            ("Layers", "컬렉션", 1020., Route::Collections),
+            ("NotebookPen", "주석", 1090., Route::Notes),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if self.width < end {
+                continue;
+            }
+            let active = self.browser.route == to
+                || matches!((to, self.browser.route), (Route::Libraries, Route::Folder(_)) | (Route::Collections, Route::Collection(_)));
+            let ink = if active { c.accent } else { c.muted };
+            let mut tab = row()
+                .relative()
+                .gap(px(4.))
+                .px(px(2.))
+                .flex_none()
+                .h_full()
+                .child(icon(name, 14., ink))
+                .child(label(title, 12., 580., ink));
+            if active {
+                tab = tab.child(div().absolute().bottom_0().left(px(6.)).right(px(6.)).h(px(2.)).bg(rgb(c.accent)));
+            }
+            tabs = tabs.child(button(tab, ("tabs", i), c, cx, move |s, w, cx| s.go(to, w, cx)));
+        }
+        if self.width >= 1170. {
+            tabs = tabs.child(button(chip("BookOpen", "책 열기", c), "open-book", c, cx, Self::pick_book));
+        }
+        let mut controls = row().flex_none().gap(px(3.)).pr(px(18.)).child(button(
+            chip("Grid2X2", "전체 메뉴", c).mr(px(5.)).px(px(12.)),
+            "menu",
+            c,
+            cx,
+            |s, w, cx| s.pop(Menu::Commands, w, cx),
+        ));
+        for (i, name) in
+            ["RefreshCw", "Palette", if c.dark { "Sun" } else { "Moon" }, "Keyboard", "Info", "Settings"]
+                .into_iter()
+                .enumerate()
+        {
+            controls = controls.child(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
+                0 => s.rescan(w, cx),
+                1 => s.pop(Menu::Palette, w, cx),
+                2 => s.c = Colors::new(!s.c.dark, s.accent),
+                3 => s.pop(Menu::Help, w, cx),
+                4 => s.pop(Menu::About, w, cx),
+                _ => s.pop(Menu::Settings, w, cx),
+            }));
+        }
+        row()
+            .w_full()
+            .flex_none()
+            .h(px(56.))
+            .bg(rgb(c.panel))
+            .border_b_1()
+            .border_color(rgb(c.line))
+            .child(brand)
+            .child(tabs)
+            .child(controls)
+    }
+
+    fn section_title(&self, i: usize, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut bar = row().w_full().h(px(36.)).flex_none().child(button(
+            row()
+                .flex_1()
+                .h(px(28.))
+                .px(px(if i == 2 { 5. } else { 9. }))
+                .gap(px(9.))
+                .rounded(px(6.))
+                .child(icon(if self.sections[i] { "ChevronDown" } else { "ChevronRight" }, 13., c.muted))
+                .child(label(["모아보기", "라이브러리", "폴더"][i], 11., 690., c.muted)),
+            ("section", i),
+            c,
+            cx,
+            move |s, _, _| s.sections[i] = !s.sections[i],
+        ));
+        if i == 2 {
+            for (j, name) in ["Monitor", "FileText", "ArrowDownToLine", "House", "RefreshCw"].into_iter().enumerate()
+            {
+                bar = bar.child(button(
+                    center().w(px(22.)).h(px(26.)).rounded(px(6.)).child(icon(name, 14., c.muted)),
+                    ("folders-tools", j),
+                    c,
+                    cx,
+                    move |s, w, cx| match j {
+                        0 => s.pick(w, cx),
+                        1 => s.go(Route::All, w, cx),
+                        2 => s.pop(Menu::Folders, w, cx),
+                        3 => s.go(Route::Libraries, w, cx),
+                        _ => s.rescan(w, cx),
+                    },
+                ));
+            }
+        } else {
+            if i == 1 {
+                bar = bar.child(button(square("Plus", c).w(px(26.)), "library-add", c, cx, Desk::pick));
+            }
+            bar = bar.child(button(
+                square("EllipsisVertical", c).w(px(26.)),
+                ("section-more", i),
+                c,
+                cx,
+                move |s, w, cx| {
+                    s.pop(if i == 0 { Menu::Section } else { Menu::Libraries }, w, cx);
+                },
+            ));
+        }
+        bar
+    }
+
+    fn shortcuts(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let lib = &self.lib;
+        let block = col()
+            .w_full()
+            .flex_none()
+            .pb(px(6.))
+            .border_b_1()
+            .border_color(rgb(c.line))
+            .child(self.section_title(0, cx));
+        if !self.sections[0] {
+            return block;
+        }
+        let mut links = col().flex_none();
+        for (i, (route, name, count)) in [
+            (Route::Dashboard, "LayoutDashboard", 0),
+            (Route::Favorites, "FolderHeart", lib.favorites.len()),
+            (Route::Collections, "Layers", lib.collections.len()),
+            (Route::Recent, "Clock3", lib.recent.len()),
+            (Route::Added, "History", lib.added.len()),
+            (Route::Updated, "RefreshCw", lib.updated.len()),
+            (Route::Want, "Bookmark", lib.wishes()),
+            (Route::Authors, "Users", lib.authors.len()),
+            (Route::Notes, "TextQuote", lib.notes.len()),
+            (Route::Missing, "Search", if lib.local || self.browser.route == Route::Dashboard { 0 } else { 3 }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let active = self.browser.route == route;
+            let mut node = row()
+                .h(px(28.))
+                .w_full()
+                .rounded(px(6.))
+                .gap(px(9.))
+                .pl(px(10.))
+                .pr(px(9.))
+                .when(i == 1, |n| n.mt(px(2.)))
+                .when(active, |n| n.bg(rgb(c.tint)))
+                .child(icon(name, 14., if active { c.accent } else { c.muted }))
+                .child(line(route.title(lib).to_owned(), 12., if active { 680. } else { 550. }, c.ink))
+                .child(grow());
+            if count > 0 {
+                node = node.child(label(count.to_string(), 11., 530., c.muted));
+            }
+            links = links.child(button(node, ("shortcut", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
+        }
+        let rows = (((self.height - 440.) * 0.61 / 28.).floor()).clamp(3., 10.);
+        block.child(
+            col()
+                .id("short-links")
+                .max_h(px(rows * 28. + 2.))
+                .overflow_y_scroll()
+                .track_scroll(&self.sidebar_scroll)
+                .child(links),
+        )
+    }
+
+    fn libraries(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let block = col()
+            .w_full()
+            .flex_none()
+            .pb(px(6.))
+            .border_b_1()
+            .border_color(rgb(c.line))
+            .child(self.section_title(1, cx));
+        if !self.sections[1] {
+            return block;
+        }
+        let max_h = if self.height < 650. {
+            100.
+        } else if self.height < 740. {
+            161.
+        } else {
+            200.
+        };
+        let mut list = col().id("libraries").max_h(px(max_h)).overflow_y_scroll().track_scroll(&self.libs_scroll);
+        let mut prev = "";
+        for (idx, &id) in self.lib.roots.iter().enumerate() {
+            let dir = &self.lib.folders[id];
+            let active = self.browser.route == Route::Folder(id);
+            if prev != dir.group {
+                prev = &dir.group;
+                list = list.child(row().flex_none().pl(px(14.)).h(px(22.)).child(line(
+                    dir.group.clone(),
+                    11.,
+                    700.,
+                    c.muted,
+                )));
+            }
+            let mut desc = row()
+                .gap(px(2.))
+                .h(px(16.))
+                .child(icon("Folder", 10., c.muted))
+                .child(label(number(dir.children.len()), 10., 540., c.muted))
+                .child(icon("File", 10., c.muted).ml(px(5.)))
+                .child(label(number(dir.count), 10., 540., c.muted));
+            if !self.lib.local {
+                desc = desc.child(label(["2시간 전", "12.16", "12.15", "12.14"][idx], 10., 530., c.muted).ml(px(6.)));
+            }
+            let node = row()
+                .h(px(39.))
+                .flex_none()
+                .rounded(px(6.))
+                .w_full()
+                .child(button(
+                    row()
+                        .flex_1()
+                        .h_full()
+                        .rounded(px(6.))
+                        .pl(px(14.))
+                        .gap(px(6.))
+                        .child(dot(5., if active { c.accent } else { mix(c.panel, c.accent, 0.44) }).mb(px(15.)))
+                        .child(
+                            col()
+                                .flex_1()
+                                .child(line(dir.name.clone(), 11.5, 630., if active { c.accent } else { c.ink }))
+                                .child(desc),
+                        ),
+                    ("root", id),
+                    c,
+                    cx,
+                    move |s, w, cx| s.go(Route::Folder(id), w, cx),
+                ))
+                .child(button(
+                    square("EllipsisVertical", c).w(px(25.)),
+                    ("root-menu", id),
+                    c,
+                    cx,
+                    move |s, w, cx| {
+                        s.go(Route::Folder(id), w, cx);
+                        s.pop(Menu::Folders, w, cx);
+                    },
+                ));
+            list = list.child(node);
+        }
+        block.child(list)
+    }
+
+    fn tree_nodes(&self) -> Vec<(Route, usize)> {
+        fn collect(s: &Desk, nodes: &mut Vec<(Route, usize)>, i: usize, depth: usize) {
+            nodes.push((Route::Folder(i), depth));
+            if s.browser.expanded.contains(&i) {
+                for &child in &s.lib.folders[i].children {
+                    collect(s, nodes, child, depth + 1);
+                }
+            }
+        }
+        let mut nodes = Vec::new();
+        for &i in &self.lib.roots {
+            collect(self, &mut nodes, i, 0);
+        }
+        nodes.push((Route::Libraries, 0));
+        nodes.push((Route::All, 0));
+        nodes
+    }
+    pub fn reveal_folder(&mut self, id: usize) {
+        if let Some(ix) = self.tree_nodes().iter().position(|(r, _)| *r == Route::Folder(id)) {
+            self.tree_scroll.scroll_to_item(ix);
+        }
+    }
+    fn tree(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut block = col().w_full().flex_1().overflow_hidden().child(self.section_title(2, cx));
+        if !self.sections[2] {
+            return block;
+        }
+        let mut tree = col()
+            .size_full()
+            .id("folder-tree")
+            .overflow_y_scroll()
+            .track_scroll(&self.tree_scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let nodes = self.tree_nodes();
+        let tall = f32::from(self.tree_scroll.bounds().size.height);
+        let need = nodes.len() as f32 * 29. > tall && tall > 0.;
+        for (idx, (route, depth)) in nodes.into_iter().enumerate() {
+            let active = self.browser.route == route;
+            let mut entry = row().h(px(29.)).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
+            let mut item = row()
+                .h_full()
+                .flex_1()
+                .rounded(px(6.))
+                .pl(px(3. + (depth.min(5) as f32) * 25.))
+                .when(active, |n| n.bg(rgb(c.tint)));
+            let (name, title) = match route {
+                Route::Folder(i) => {
+                    let dir = &self.lib.folders[i];
+                    let open = self.browser.expanded.contains(&i);
+                    if dir.children.is_empty() {
+                        item = item.child(row().w(px(21.)).flex_none().justify_end().when(depth > 0, |n| {
+                            n.child(rule(c.edge, 29.)).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
+                        }));
+                    } else {
+                        item = item.child(button(
+                            center().w(px(21.)).h(px(26.)).rounded(px(5.)).child(icon(
+                                if open { "ChevronDown" } else { "ChevronRight" },
+                                12.,
+                                c.muted,
+                            )),
+                            ("tree-toggle", i),
+                            c,
+                            cx,
+                            move |s, _, _| {
+                                if !s.browser.expanded.insert(i) {
+                                    s.browser.expanded.remove(&i);
+                                }
+                            },
+                        ));
+                    }
+                    (if open { "FolderOpen" } else { "Folder" }, dir.name.clone())
+                }
+                _ => {
+                    item = item.child(div().w(px(21.)).flex_none());
+                    ("Monitor", format!("/{}", route.title(&self.lib)))
+                }
+            };
+            item = item.child(icon(name, 15., if depth > 0 { c.muted } else { 0xd08711 })).child(
+                line(title, 12., if active { 680. } else { 550. }, if active { c.accent } else { c.ink }).ml(px(7.)),
+            );
+            entry = entry.child(button(item, ("tree", idx), c, cx, move |s, w, cx| s.go(route, w, cx)));
+            tree = tree.child(entry);
+        }
+        let mut area = col().relative().flex_1().overflow_hidden().child(tree);
+        if need {
+            area = area.child(self.scroll_thumb(&self.tree_scroll, tall, 2, cx));
+        }
+        block = block.child(area);
+        block
+    }
+    pub fn sidebar_view(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let sections = col().flex_none().child(self.shortcuts(cx)).child(self.libraries(cx));
+        let manage = row()
+            .w_full()
+            .h(px(43.))
+            .flex_none()
+            .border_t_1()
+            .border_color(rgb(c.line))
+            .child(button(
+                row()
+                    .h(px(30.))
+                    .flex_1()
+                    .pl(px(6.))
+                    .rounded(px(7.))
+                    .gap(px(8.))
+                    .child(icon("FolderPlus", 14., c.ink))
+                    .child(line("라이브러리 관리", 12., 580., c.ink)),
+                "manage",
+                c,
+                cx,
+                |s, w, cx| s.pop(Menu::Libraries, w, cx),
+            ))
+            .child(button(square("CircleHelp", c), "help", c, cx, |s, w, cx| s.pop(Menu::Help, w, cx)));
+        col()
+            .relative()
+            .h_full()
+            .w(px(self.left()))
+            .flex_none()
+            .bg(rgb(c.panel))
+            .px(px(10.))
+            .border_r_1()
+            .border_color(rgb(c.line))
+            .child(sections)
+            .child(self.tree(cx))
+            .child(manage)
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(4.))
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|s, _, _, cx| {
+                            cx.stop_propagation();
+                            s.drag = Some(Drag::Sidebar);
+                        }),
+                    ),
+            )
+    }
+    pub fn footer(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let mut bottom = row()
+            .h(px(35.))
+            .w_full()
+            .flex_none()
+            .bg(rgb(c.panel))
+            .border_t_1()
+            .border_color(rgb(c.line))
+            .px(px(14.))
+            .gap(px(10.))
+            .child(button(
+                row()
+                    .gap(px(5.))
+                    .child(icon(if self.lib.local { "ShieldCheck" } else { "Monitor" }, 13., c.good))
+                    .child(label(if self.lib.snapshot.is_some() { "내 서재 사본" } else if self.lib.local { "읽기 전용" } else { "가상 서재" }, 11., 530., c.good)),
+                "source",
+                c,
+                cx,
+                |s, w, cx| s.pop(Menu::Libraries, w, cx),
+            ))
+            .child(dot(2., c.ink))
+            .child(icon("CircleCheck", 15., c.accent))
+            .child(line(
+                format!("도서 {}권 · 라이브러리 {}개", number(self.lib.books.len()), self.lib.roots.len()),
+                11.,
+                630.,
+                c.muted,
+            ))
+            .child(grow())
+            .child(label("BookManager · Rust + GPUI", 11., 540., c.muted));
+        for (i, (name, title, menu, min)) in [
+            ("Keyboard", "단축키", Menu::Help, 940.),
+            ("BookOpen", "사용방법", Menu::Help, 770.),
+            ("Palette", "화면 설정", Menu::Settings, 1050.),
+            ("FolderOpen", "폴더 열기", Menu::Libraries, 980.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if self.width < min {
+                continue;
+            }
+            bottom = bottom.child(button(
+                row()
+                    .px(px(7.))
+                    .gap(px(7.))
+                    .h(px(25.))
+                    .rounded(px(5.))
+                    .child(icon(name, 14., c.muted))
+                    .child(label(title, 11., 600., c.muted)),
+                ("footer", i),
+                c,
+                cx,
+                move |s, w, cx| s.pop(menu, w, cx),
+            ));
+        }
+        bottom.child(rule(c.line, 14.)).child(icon("Monitor", 15., c.muted))
+    }
+}
+
+fn thumb_metrics(handle: &ScrollHandle, height: f32) -> (f32, f32) {
+    let max = f32::from(handle.max_offset().y).max(0.);
+    let h = ((height - 4.) * height / (height + max).max(1.)).clamp(11., (height - 4.).max(11.));
+    let offset = (-f32::from(handle.offset().y) / max.max(1.)).clamp(0., 1.);
+    (2. + (height - h - 4.).max(0.) * offset, h)
+}
+
+impl Desk {
+    pub fn scroll_thumb(&self, handle: &ScrollHandle, height: f32, index: usize, cx: &Context<Self>) -> Div {
+        let (top, h) = thumb_metrics(handle, height);
+        let c = self.c;
+        let scroll = handle.clone();
+        let visible = f32::from(handle.max_offset().y) > 0. && height > 12.;
+        let mut track = div().absolute().right_0().top_0().h_full().w(px(10.));
+        if visible {
+            track = track.child(
+                div()
+                    .absolute()
+                    .top(px(top))
+                    .right(px(2.))
+                    .h(px(h))
+                    .w(px(6.))
+                    .rounded_full()
+                    .bg(rgb(c.edge))
+                    .id(("thumb", index))
+                    .hover(move |e| e.bg(rgb(c.muted)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                            let grab = f32::from(e.position.y - scroll.bounds().origin.y) - top;
+                            s.drag = Some(match index {
+                                0 => Drag::HomeThumb(grab),
+                                1 => Drag::GridThumb(grab),
+                                _ => Drag::TreeThumb(grab),
+                            });
+                            cx.stop_propagation();
+                        }),
+                    ),
+            );
+        }
+        track
+    }
+    pub fn dragging(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.drag else {
+            return;
+        };
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.drag = None;
+            return;
+        }
+        let x = f32::from(e.position.x);
+        let y = f32::from(e.position.y);
+        match drag {
+            Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).min(440.)),
+            Drag::Detail => {
+                self.detail_size = if self.right_detail {
+                    (self.width - x).clamp(230., (self.width - self.left()) * 0.5)
+                } else {
+                    (self.height - 35. - y).clamp(120., (self.height - 300.).max(125.))
+                }
+            }
+            Drag::Zoom(start) => self.scale_to(x - start, w, cx),
+            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) => {
+                let scroll = match drag {
+                    Drag::HomeThumb(_) => self.home_scroll.clone(),
+                    Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
+                    _ => self.tree_scroll.clone(),
+                };
+                let height = f32::from(scroll.bounds().size.height);
+                let (_, h) = thumb_metrics(&scroll, height);
+                let pct =
+                    ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);
+                let max = scroll.max_offset().y;
+                scroll.set_offset(point(px(0.), -max * pct));
+            }
+        }
+        cx.notify();
+    }
+}

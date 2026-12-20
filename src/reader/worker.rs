@@ -1,0 +1,144 @@
+//! One cancellable file worker per window. Parsing, layout, page paints and
+//! search share a source. The next visible page has priority over text search.
+use super::{Arc,Result,Meta,Layout,Text,Size,Picture,BookData};
+use anyhow::Context;
+use leaf::{Source,Raster,epub,pdf};
+use std::collections::VecDeque;
+use crossbeam_channel::{Sender,Receiver};
+
+#[derive(PartialEq,Eq,Hash,Clone,Copy,Debug)]
+pub struct Key {
+    pub index:usize,
+    pub w:u32,
+    pub h:u32,
+    pub generation:u64,
+    pub small:bool,
+}
+
+pub enum Task {
+    Pages(Vec<Key>),
+    Layout(u64,Layout),
+    Find(u64,String),
+}
+
+#[derive(Clone)]
+pub struct Hit {
+    pub page:usize,
+    pub start:usize,
+    pub end:usize,
+    pub summary:String,
+}
+
+pub enum Event {
+    Ready(u64,Meta),
+    Measured(usize, Size),
+    Painted(Key,Picture,Arc<Text>),
+    Failed(Key),
+    Error,
+    Found(u64,Vec<Hit>,bool),
+}
+
+pub fn texture(page:Raster)->Picture {
+    let buffer=image::RgbaImage::from_raw(page.width,page.height,page.pixels).expect("page buffer");
+    Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]))
+}
+
+pub(super) fn start(data:BookData,layout:Layout)->(Sender<Task>,async_channel::Receiver<Event>) {
+    let (tx,rx)=crossbeam_channel::unbounded();
+    let (events,output)=async_channel::bounded(10);
+    std::thread::Builder::new().name("book-pages".into()).stack_size(8*1024*1024).spawn(move ||{
+        let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<()>{
+            match data {
+                BookData::Epub(bytes) => run(epub::Document::new(bytes,layout)?, &rx, &events, |doc,s| doc.reflow(s)),
+                BookData::Text(bytes) => run(epub::PlainText::new(bytes,layout)?, &rx, &events, |doc,s| doc.reflow(s)),
+                BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(())),
+                BookData::Pdf(bytes) => {
+                    let pdf=pdf::Pdf::new(bytes).context("PDF")?;
+                    let source=pdf::Document::new(&pdf)?;
+                    run(source,&rx,&events,|_,_|Ok(()))
+                }
+            }
+        }));
+        if !matches!(result,Ok(Ok(()))){let _=events.send_blocking(Event::Error);}
+    }).expect("document worker");
+    (tx,output)
+}
+
+struct Search {
+    id:u64,
+    query:String,
+    next:usize,
+    count:usize,
+    results:Vec<Hit>,
+}
+
+impl Search {
+    fn step(&mut self,doc:&mut impl Source,events:&async_channel::Sender<Event>)->bool {
+        let i=self.next;
+        self.next+=1;
+        if let Ok(text)=doc.search_text(i) {
+            for (start,end) in text.matches(&self.query) {
+                let begin=text.value[..start].char_indices().rev().nth(14).map_or(0,|x|x.0);
+                let end_range=end+text.value[end..].char_indices().nth(32).map_or(text.value.len()-end,|x|x.0);
+                self.results.push(Hit{page:i,start,end,summary:text.value[begin..end_range].replace('\n'," ")});
+                self.count+=1;
+                if self.count>=1000 {break;}
+            }
+        }
+        let done=self.next>=doc.meta().sizes.len() || self.count>=1000;
+        if (done || (!self.results.is_empty() && (self.next.is_multiple_of(16) || self.count==self.results.len())))
+            && events.send_blocking(Event::Found(self.id,std::mem::take(&mut self.results),done)).is_err()
+        {return true;}
+        done
+    }
+}
+
+fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Event>,
+    reflow:impl Fn(&mut D,Layout)->Result<()>)->Result<()> {
+    if events.send_blocking(Event::Ready(0,doc.meta())).is_err(){return Ok(());}
+    let mut generation=0;
+    let mut queue=VecDeque::new();
+    let mut search:Option<Search>=None;
+    loop {
+        let first=if queue.is_empty() && search.is_none() {
+            let Ok(t)=rx.recv() else {break;};
+            Some(t)
+        } else {None};
+        let mut layout=None;
+        for task in first.into_iter().chain(rx.try_iter()) {
+            match task {
+                Task::Pages(wanted)=>queue=wanted.into(),
+                Task::Layout(id,s)=>{
+                    generation=id;
+                    layout=Some(s);
+                    queue.clear();
+                    search=None;
+                }
+                Task::Find(id,query)=>{
+                    search=(!query.trim().is_empty()).then_some(Search{id,query,next:0,count:0,results:vec![]});
+                }
+            }
+        }
+        if events.is_closed(){break;}
+        if let Some(s)=layout {
+            reflow(&mut doc,s)?;
+            if events.send_blocking(Event::Ready(generation,doc.meta())).is_err(){break;}
+        } else if let Some(key)=queue.pop_front() {
+            if key.generation!=generation {continue;}
+            let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{
+                if let Some(size) = doc.measure(key.index)? {
+                    return Ok(Event::Measured(key.index, size));
+                }
+                let bitmap=doc.render(key.index,Size{w:key.w as f32,h:key.h as f32})?;
+                let text=if key.small {Arc::new(Text::default())} else {doc.text(key.index).unwrap_or_default()};
+                Ok(Event::Painted(key,texture(bitmap),text))
+            }));
+            let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
+            if matches!(result, Event::Measured(..)) { queue.clear(); }
+            if events.send_blocking(result).is_err(){break;}
+        } else if let Some(s)=&mut search && s.step(&mut doc,events) {
+            search=None;
+        }
+    }
+    Ok(())
+}

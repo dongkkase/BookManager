@@ -1,0 +1,352 @@
+use super::*;
+use super::input::Action;
+use gpui::{div,img,rgb,rgba,Div,ElementId,MouseButton,Stateful,SharedString,ObjectFit,IntoElement,FontWeight};
+
+#[path="panels.rs"]
+mod panels;
+#[path="scroll_controls.rs"]
+mod scroll_controls;
+
+const INK:u32=0x152532;
+const MUTED:u32=0x536575;
+const HAIR:u32=0xd7e2e9;
+const BLUE:u32=0x155bce;
+const TINT:u32=0xe4efff;
+const WHITE:u32=0xffffff;
+const GREY:u32=0xf7f9fa;
+use super::annotations::MARKS;
+
+fn at(x:f32,y:f32,width:f32,height:f32)->Div {
+    div().absolute().left(px(x)).top(px(y)).w(px(width)).h(px(height))
+}
+
+fn tap(cx:&Context<Reader>,id:impl Into<ElementId>,a:Action,node:Div)->Stateful<Div> {
+    node.id(id).cursor_pointer().on_click(cx.listener(move |r,_,w,cx|{
+        cx.stop_propagation();
+        r.action(a,w,cx);
+    }))
+}
+
+fn tool(cx:&Context<Reader>,id:&'static str,name:&'static str,a:Action,active:bool,enabled:bool)->Div {
+    let color=if active {BLUE}else{MUTED};
+    let d=center().w(px(30.)).h(px(28.)).rounded(px(6.)).flex_none()
+        .when(active,|n|n.bg(rgb(TINT))).child(icon(name,15.,color));
+    if enabled {
+        div().flex_none().child(tap(cx,id,a,d).hover(|n|n.bg(rgb(if active {0xd6e6ff}else{0xedf3f7}))))
+    } else {d.opacity(0.42)}
+}
+
+fn cluster()->Div {
+    row().flex_none().gap(px(1.)).px(px(2.)).h(px(34.)).rounded(px(9.)).bg(rgb(WHITE)).border_1().border_color(rgb(HAIR))
+}
+
+impl Reader {
+    fn toolbar_view(&self,cx:&Context<Self>)->Div {
+        let epub=self.session.reflowable();
+        let title=self.session.name();
+        let count=self.count();
+        let prev=self.page>0;
+        let next=self.end_of(self.page)+1<count;
+        let compact=self.viewport.w<1160.;
+        let small=self.viewport.w<930.;
+        let marked=self.session.marks.iter().any(|m|m.page_index==self.page);
+        let percent=self.percent();
+        let summary=if epub && self.scrolling() {format!("{}%",percent)}else if epub {format!("{} / {} · {}%",self.page+1,count,percent)}else{
+            let format = self.session.path().extension().unwrap_or_default().to_string_lossy().to_ascii_uppercase();
+            format!("{} / {} · {format}",self.page+1,count)
+        };
+        let dir=if self.prefs.rtl {-1}else{1};
+        let mut bar=row().w_full().flex_none().h(px(51.)).bg(rgb(WHITE)).px(px(if small {8.}else{15.}))
+            .gap(px(6.)).border_b_1().border_color(rgb(HAIR))
+            .child(tap(cx,"pin",Action::Toolbar,center().size(px(34.)).rounded(px(9.)).bg(rgb(TINT))
+                .child(icon("toolbar",16.,BLUE))).hover(|n|n.bg(rgb(0xd0e1fd))))
+            .child(row().flex_1().pl(px(3.)).overflow_hidden().gap(px(12.))
+                .child(line(title,14.,660.,INK))
+                .when(count>0 && !small,|d|d.child(label(summary,11.,500.,MUTED).flex_none())));
+        if !compact {
+            bar=bar.child(cluster()
+                .child(tool(cx,"file-prev","double_left",Action::Adjacent(-1),false,self.session.index>0))
+                .child(tool(cx,"file-next","double_right",Action::Adjacent(1),false,self.session.index+1<self.session.paths.len())));
+        }
+        bar=bar.child(cluster()
+            .when(!small,|n|n.child(tool(cx,"first","previous_page",Action::Page(0),false,prev)))
+            .child(tool(cx,"prev","ChevronLeft",Action::Move(-dir),false,if dir>0 {prev}else{next}))
+            .child(tool(cx,"next","ChevronRight",Action::Move(dir),false,if dir>0 {next}else{prev}))
+            .when(!small,|n|n.child(tool(cx,"last","next_page",Action::Page(count.saturating_sub(1)),false,next))));
+        if !epub || self.scrolling() {
+            let mut fit=cluster();
+            for (name,f) in [("fit_width_or_height",Fit::Width),("fit_height",Fit::Height),
+                ("show_full_size",Fit::Full),("fit_to_page",Fit::Actual)] {
+                if !small || f==Fit::Full || f==Fit::Width {
+                    fit=fit.child(tool(cx,name,name,Action::Fit(f),self.prefs.fit==f,true));
+                }
+            }
+            bar=bar.child(fit);
+        }
+        let mut mode=cluster();
+        for (name,m) in [("read_mode_auto_page",Flow::Auto),("read_mode_one_page",Flow::Single),
+            ("read_mode_double_page",Flow::Spread),("read_mode_scroll",Flow::Scroll)] {
+            mode=mode.child(tool(cx,name,name,Action::Mode(m),self.prefs.mode==m,true));
+        }
+        bar=bar.child(tap(cx,"zoom-menu",Action::Panel(Panel::Zoom),cluster().w(px(if small {64.}else{95.}))
+            .justify_center().gap(px(12.))
+            .when(!small,|n|n.child(icon("ZoomIn",15.,MUTED)))
+            .child(label(format!("{}%",self.prefs.zoom),12.,600.,MUTED))).hover(|n|n.bg(rgb(GREY))))
+            .child(mode);
+        if cfg!(target_os = "macos") && epub && !small {
+            bar=bar.child(tap(cx,"speech",Action::Panel(Panel::Speech),center().w(px(50.)).h(px(30.))
+                .rounded(px(6.)).child(label("TTS",12.,600.,if self.panel==Panel::Speech {BLUE}else{MUTED}))).hover(|n|n.bg(rgb(TINT))));
+        }
+        bar.child(row().flex_none().gap(px(if compact {1.}else{8.}))
+            .child(tool(cx,"tray-toggle","slide_navigation",Action::ToggleTray,self.prefs.tray,true))
+            .child(tool(cx,"find","list_search",Action::Panel(Panel::Find),
+                matches!(self.panel,Panel::Find|Panel::Bookmarks|Panel::Contents|Panel::Highlights),true))
+            .child(tool(cx,"bookmark","BookmarkFill",Action::Bookmark,marked,count>0))
+            .when(!small,|n|n.child(tool(cx,"fullscreen","full_screen",Action::FullScreen,false,true))
+                .child(tool(cx,"help","help",Action::Panel(Panel::Help),self.panel==Panel::Help,true)))
+            .child(tool(cx,"settings","Settings",Action::Panel(Panel::Settings),self.panel==Panel::Settings,true)))
+    }
+
+    fn percent(&self)->usize {
+        if self.scrolling() {return (self.scroll_percent()*100.).round() as usize;}
+        ((self.page+1) as f32*100./self.count().max(1) as f32).round().min(100.) as usize
+    }
+
+    fn tray_cell(&self,i:usize,cx:&Context<Self>)->Div {
+        let last=self.end_of(i);
+        let selected=i==self.first_of(self.page);
+        let wide=last!=i;
+        let width=if wide {110.}else{68.};
+        let mut pages=row().w_full().h(px(70.)).flex_none().justify_center().gap(px(2.)).overflow_hidden();
+        for j in i..=last {
+            if self.session.reflowable() {
+                let name=self.meta.toc.iter().rev().find(|c|c.page<=j).map(|s|s.title.as_str()).unwrap_or("본문");
+                pages=pages.child(col().w(px(if wide {52.}else{66.})).h(px(70.)).bg(rgb(0x181818))
+                    .px(px(5.)).pt(px(4.)).overflow_hidden()
+                    .child(label(format!("{}",j+1),11.,700.,WHITE))
+                    .child(div().w_full().text_size(px(9.)).line_height(px(11.)).text_color(rgb(0xadadad))
+                        .child(name.chars().take(19).collect::<String>())));
+            } else {
+                let key=self.thumbnail(j);
+                pages=pages.child(center().w(px(if wide {52.}else{66.})).h(px(70.))
+                    .when_some(self.cache.get(&key),|d,t|d.child(img(t.image.clone()).size_full().object_fit(ObjectFit::Contain))));
+            }
+        }
+        let caption=if wide {format!("{}–{}",i+1,last+1)}else{format!("{}",i+1)};
+        let cell=col().w(px(width)).h(px(86.)).flex_none().rounded(px(6.)).overflow_hidden()
+            .border_1().border_color(rgb(if selected {BLUE}else{HAIR})).bg(rgb(WHITE))
+            .when(selected,|n|n.shadow(shadow(0x155bceff,0.,1.4)))
+            .child(pages)
+            .child(center().h(px(14.)).w_full().bg(rgb(if selected {TINT}else{WHITE}))
+                .child(label(caption,10.,500.,if selected {BLUE}else{INK})));
+        div().flex_none().child(tap(cx,("tray",i),Action::Page(i),cell).hover(|n|n.border_color(rgb(BLUE))))
+    }
+
+    fn tray(&self,cx:&Context<Self>)->Div {
+        let btn=|id,name,action,width:f32,enabled|{
+            let node=center().w(px(width)).h(px(44.)).rounded(px(12.)).bg(rgb(WHITE))
+                .border_1().border_color(rgb(HAIR)).child(icon(name,if width>40. {21.}else{15.},INK));
+            if enabled {
+                div().flex_none().child(tap(cx,id,action,node).hover(|n|n.bg(rgb(TINT))))
+            } else {node.opacity(0.52)}
+        };
+        let mut indices=self.tray_pages();
+        let rtl=self.prefs.rtl;
+        if rtl {indices.reverse();}
+        let dir=if rtl {-1}else{1};
+        let left=self.neighbor(self.page,-dir).is_some();
+        let right=self.neighbor(self.page,dir).is_some();
+        let last=self.count().saturating_sub(1);
+        let (l,r)=self.inset();
+        row().w_full().h(px(116.)).flex_none().pl(px(12.+l)).pr(px(12.+r)).gap(px(6.)).bg(rgb(GREY)).border_t_1().border_color(rgb(HAIR))
+            .child(btn("tray-first","previous_page",Action::Page(if rtl {last}else{0}),32.,left))
+            .child(btn("tray-prev","ChevronLeft",Action::Move(-dir),44.,left))
+            .child(row().flex_1().pl(px(22.)).gap(px(10.)).h_full().overflow_hidden()
+                .on_scroll(cx.listener(move |s,e:&gpui::ScrollEvent,w,cx|{
+                    let delta=e.delta.pixel_delta(px(42.));
+                    let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
+                    let distance=if dx.abs()>dy.abs(){dx*dir as f32}else{dy};
+                    if distance.abs()>2. && s.last_wheel.is_none_or(|t|t.elapsed()>Duration::from_millis(180)){
+                        s.last_wheel=Some(Instant::now());
+                        s.action(Action::Tray(if distance<0.{1}else{-1}),w,cx);
+                    }
+                    cx.stop_propagation();
+                }))
+                .children(indices.into_iter().map(|i|self.tray_cell(i,cx))))
+            .child(btn("tray-next","ChevronRight",Action::Move(dir),44.,right))
+            .child(btn("tray-last","next_page",Action::Page(if rtl {0}else{last}),32.,right))
+    }
+
+    fn footer(&self,cx:&Context<Self>)->Div {
+        let (x,width)=self.slider_bounds();
+        let frac=(self.page as f32/self.count().saturating_sub(1).max(1) as f32).clamp(0.,1.);
+        let progress=(width-14.)*frac+7.;
+        row().w_full().h(px(42.)).flex_none().bg(rgb(WHITE)).border_t_1().border_color(rgb(HAIR))
+            .pl(px(x-93.))
+            .child(center().w(px(49.)).h(px(28.)).rounded(px(6.)).bg(rgb(GREY)).border_1().border_color(rgb(HAIR))
+                .pl(px(9.)).text_size(px(12.)).text_color(rgb(INK)).font_weight(FontWeight(600.))
+                .child(self.page_input.clone()))
+            .child(row().w(px(44.)).pl(px(10.)).child(label(format!("/ {}",self.count()),11.,500.,MUTED)))
+            .child(div().relative().id("scrubber").w(px(width)).h(px(32.)).cursor_pointer()
+                .on_mouse_down(MouseButton::Left,cx.listener(|s,e:&gpui::MouseDownEvent,w,cx|{
+                    s.seek_to(e.position.x.into(),w,cx);
+                    cx.stop_propagation();
+                }))
+                .child(at(0.,12.,width,8.).bg(rgb(0xeeeeee)).border_1().border_color(rgb(0xbcbcbc)).rounded(px(5.)))
+                .child(at(0.,12.,progress,8.).bg(rgb(BLUE)).rounded(px(5.)))
+                .child(at(progress-7.5,8.5,15.,15.).bg(rgb(BLUE)).rounded_full()))
+            .child(center().w(px(67.)).child(label(format!("{}%",self.percent()),12.,700.,BLUE)))
+            .child(grow())
+            .child(tap(cx,"collapse",Action::ToggleTray,center().w(px(38.)).h(px(32.)).bg(rgb(TINT)).rounded(px(7.))
+                .child(icon(if self.prefs.tray {"ChevronDown"}else{"ChevronUp"},18.,BLUE))))
+            .child(div().w(px(14.+self.inset().1)))
+    }
+
+
+    fn overlays(&self,mut node:Div,place:Place,text:&Text)->Div {
+        let page=place.index;
+        let logical=self.meta.sizes[page];
+        let dx=place.rect.w/logical.w;
+        let dy=place.rect.h/logical.h;
+        for (rect, color) in self.annotations(page, text) {
+            node = node.child(at(rect.x*dx, rect.y*dy, rect.w*dx, rect.h*dy)
+                .bg(rgba(color)).rounded(px(1.5)));
+        }
+        node
+    }
+
+    fn sheet(&self,p:Place)->Div {
+        let r=p.rect;
+        let tile=self.cache.get(&p.key).or_else(||self.cache.iter()
+            .filter(|(k,_)|k.index==p.index && !k.small).max_by_key(|(_,v)|v.used).map(|(_,t)|t));
+        let mut sheet=at(r.x,r.y,r.w,r.h);
+        if self.invalid.contains(&p.key) {
+            sheet=sheet.child(center().size_full().bg(rgb(0x202020))
+                .child(label("이 그림을 읽지 못했습니다. 다음 쪽으로 이동할 수 있습니다.",13.,500.,0xdddddd)));
+        } else if let Some(t)=tile {
+            let surface=div().relative().size_full().overflow_hidden()
+                .child(img(t.image.clone()).size_full().object_fit(ObjectFit::Fill));
+            sheet=sheet.child(self.overlays(surface,p,&t.text));
+        } else {
+            sheet=sheet.child(center().size_full().bg(rgb(0x202020))
+                .child(label("쪽을 불러오는 중",13.,500.,0xcccccc)));
+        }
+        if !self.session.reflowable() && !self.pdf_flipbook() && !self.scrolling() {
+            sheet=sheet.child(at(0.,r.h+5.,r.w,19.).flex().justify_center()
+                .child(label((p.index+1).to_string(),11.,500.,0xcccccc)));
+        }
+        sheet
+    }
+
+    fn spread_layer(&self,i:usize,offset:f32,alpha:f32)->Div {
+        let area=self.stage();
+        at(offset,0.,area.w,area.h).opacity(alpha).children(self.places(i).into_iter().map(|p|self.sheet(p)))
+    }
+
+    fn ambient(&mut self,index:usize)->Option<Picture> {
+        let place=self.places(index).first().copied()?;
+        let k=place.key;
+        let tile=self.cache.get_mut(&k)?;
+        if tile.ambient.is_none() {
+            let source=tile.image.as_bytes(0)?;
+            let mut small=image::RgbaImage::new(52,52);
+            for (x,y,pixel) in small.enumerate_pixels_mut() {
+                let idx=((y*k.h/52)*k.w+(x*k.w/52)) as usize*4;
+                pixel.0.copy_from_slice(&source[idx..idx+4]);
+            }
+            let blurred=image::imageops::blur(&small,5.5);
+            tile.ambient=Some(Arc::new(RenderImage::new([image::Frame::new(blurred)])));
+        }
+        tile.ambient.clone()
+    }
+
+    fn book(&mut self,w:&mut Window,cx:&mut Context<Self>)->Div {
+        let area=self.stage();
+        let mut book=div().relative().w_full().h(px(area.h)).flex_none().overflow_hidden()
+            .bg(rgb(self.prefs.backdrop()))
+            .on_mouse_down(MouseButton::Left,cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle,cx.listener(|s,_,w,cx|s.action(Action::FullScreen,w,cx)))
+            .on_mouse_down(MouseButton::Right,cx.listener(|s,_,w,cx|s.action(Action::Panel(Panel::Settings),w,cx)))
+            .on_scroll(cx.listener(Self::wheel));
+        if self.prefs.immersive {
+            let backdrop=|image:Picture,alpha:f32|at(0.,0.,area.w,area.h).opacity(alpha)
+                .child(img(image).size_full().object_fit(ObjectFit::Fill));
+            if let Some(bg)=self.ambient(self.page) {book=book.child(backdrop(bg,1.));}
+            if let Some((target,t))=self.animation.as_ref().map(|a|(a.target,a.progress))
+                && let Some(bg)=self.ambient(target) {book=book.child(backdrop(bg,t));}
+            book=book.child(at(0.,0.,area.w,area.h).bg(rgba(0x06080a87)));
+        }
+        if self.fatal {
+            book=book.child(center().size_full().child(label(
+                "이 책을 표시할 수 없습니다. 파일 손상, 암호화와 지원 형식을 확인해 주세요.",15.,500.,WHITE)));
+        } else if self.count()==0 {
+            book=book.child(center().size_full().child(label("책을 불러오는 중…",14.,500.,WHITE)));
+        } else if let Some((image,r))=self.curl_picture(w,cx) {
+            book=book.child(at(r.x,r.y,r.w,r.h).child(img(image).size_full().object_fit(ObjectFit::Fill)));
+            if !self.session.reflowable() && !self.pdf_flipbook() {
+                for p in self.places(self.page) {
+                    book=book.child(at(p.rect.x,p.rect.y+p.rect.h+5.,p.rect.w,19.).flex().justify_center()
+                        .child(label((p.index+1).to_string(),11.,500.,0xcccccc)));
+                }
+            }
+        } else if let Some(a)=&self.animation && self.ready(a.target) && a.effect!=Effect::None {
+            let pos=a.progress;
+            if a.effect==Effect::Fade {
+                book=book.child(self.spread_layer(self.page,0.,1.)).child(self.spread_layer(a.target,0.,pos));
+            } else {
+                let distance=area.w*if a.left {-1.}else{1.};
+                book=book.child(self.spread_layer(self.page,-pos*distance,1.))
+                    .child(self.spread_layer(a.target,(1.-pos)*distance,1.));
+            }
+        } else {
+            book=book.child(self.spread_layer(self.page,0.,1.));
+        }
+        if self.scrolling() && self.scroll_limit()>0. {
+            let (top,height)=self.thumb();
+            book=book.child(at(area.w-8.,top,6.,height).rounded(px(4.)).bg(rgb(0xb7c3c9)));
+        }
+        if !self.toolbar {
+            book=book.child(tap(cx,"restore-toolbar",Action::Toolbar,at(12.,10.,34.,34.).flex().items_center()
+                .justify_center().bg(rgba(0xffffffde)).rounded(px(8.)).child(icon("toolbar",16.,BLUE))));
+        }
+        book
+    }
+}
+
+impl Render for Reader {
+    fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
+        let dims=w.viewport_size();
+        let viewport=Size{w:dims.width.into(),h:dims.height.into()};
+        if self.viewport!=viewport || self.scale!=w.scale_factor() {
+            self.viewport=viewport;
+            self.scale=w.scale_factor();
+            self.relayout(w,cx);
+        }
+        self.advance_scroll(w,cx);
+        self.load_visible(w,cx);
+        self.advance(w,cx);
+        let book=self.book(w,cx);
+        let mut root=col().relative().size_full().overflow_hidden().bg(rgb(WHITE))
+            .font_family("BM Reader 500").text_size(px(13.)).text_color(rgb(INK))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up))
+            .when(self.toolbar,|r|r.child(self.toolbar_view(cx)))
+            .child(book)
+            .when(self.prefs.tray,|r|r.child(self.tray(cx)))
+            .when(!self.scrolling(),|r|r.child(self.footer(cx)));
+        if self.scrolling() {root=self.scroll_controls(root,cx);}
+        if self.panel!=Panel::None {root=root.child(self.panel_view(cx));}
+        let error=self.writer.failed.load(Ordering::Relaxed);
+        if error || self.notice.as_ref().is_some_and(|(_,t)|t.elapsed().as_secs_f32()<2.85) {
+            let text=if error {"독서 기록 저장 실패".to_string()}else{self.notice.as_ref().unwrap().0.clone()};
+            root=root.child(at(0.,self.top()+self.stage().h-60.,self.viewport.w,36.).flex().justify_center()
+                .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
+                    .child(label(text,13.,600.,WHITE))));
+        }
+        if self.automated {self.probe_render(w,cx);}
+        root
+    }
+}

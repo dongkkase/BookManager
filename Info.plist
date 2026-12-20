@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.bookmanager.native</string>
+    <key>CFBundleDevelopmentRegion</key><string>ko</string>
+    <key>CFBundleDisplayName</key><string>BookManager</string>
+    <key>CFBundleName</key><string>BookManager</string>
+    <key>CFBundleExecutable</key><string>BookManager</string>
+    <key>CFBundleIconFile</key><string>BookManager.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.4.0</string>
+    <key>CFBundleVersion</key><string>4</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <key>NSNetworkVolumesUsageDescription</key><string>내 서재에서 선택한 책과 표지를 읽기 위해 네트워크 저장소에 접근합니다.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>내 서재에서 선택한 책과 표지를 읽기 위해 외장 저장소에 접근합니다.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>BookManager Document</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>pdf</string><string>epub</string><string>cbz</string><string>zip</string>
+                <string>txt</string><string>text</string><string>log</string><string>md</string>
+                <string>7z</string><string>cb7</string>
+                <string>mp3</string><string>m4a</string><string>m4b</string><string>flac</string>
+                <string>wav</string><string>wave</string><string>ogg</string><string>oga</string>
+                <string>aif</string><string>aiff</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -1,0 +1,184 @@
+//! Native page sources used by the GPUI reader and the offline rendering checks.
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Arc;
+
+#[path = "reader/pdf.rs"]
+pub mod pdf;
+#[path = "reader/comic.rs"]
+pub mod comic;
+#[path = "reader/epub/mod.rs"]
+pub mod epub;
+#[path = "reader/curl.rs"]
+pub mod curl;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Size {
+    pub fn fit(self, area: Self) -> Self {
+        let ratio = (area.w / self.w).min(area.h / self.h);
+        Size { w: (self.w * ratio).round().max(1.), h: (self.h * ratio).round().max(1.) }
+    }
+
+    pub fn raster(self) -> (u32, u32) {
+        let scale = (4032. / self.w.max(self.h)).min((8_000_000. / (self.w * self.h)).sqrt()).min(1.);
+        ((self.w * scale).round().max(1.) as u32, (self.h * scale).round().max(1.) as u32)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chapter {
+    pub page: usize,
+    pub title: String,
+    pub depth: u8,
+}
+
+#[derive(Clone, Debug)]
+pub struct Meta {
+    pub sizes: Arc<[Size]>,
+    pub toc: Arc<[Chapter]>,
+    pub locators: Arc<[(usize,usize)]>,
+    /// A metadata-only cover was added before the first actual spine section.
+    pub added_cover: bool,
+}
+
+impl Meta {
+    pub fn resolve(&self, loc: (usize,usize)) -> usize {
+        self.locators.partition_point(|&v| v <= loc).saturating_sub(1).min(self.sizes.len().saturating_sub(1))
+    }
+}
+
+// Coordinates and text offsets use the logical page, independent of raster resolution.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.x+self.w && y < self.y+self.h
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Letter {
+    pub rect: Rect,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Text {
+    pub value: String,
+    pub letters: Vec<Letter>,
+    pub links: Vec<(Rect, usize)>,
+    pub images: usize,
+}
+
+impl Text {
+    pub fn push(&mut self, t: &str, rect: Rect) {
+        let start = self.value.len();
+        self.value.push_str(t);
+        self.letters.push(Letter { start, end: self.value.len(), rect });
+    }
+
+    pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        self.letters.iter().position(|l| l.rect.contains(x,y)).or_else(|| {
+            self.letters.iter().enumerate().filter(|(_,c)| {
+                let r = c.rect;
+                (r.x-x).abs() <= r.w+2. && (r.y+r.h*0.5-y).abs() <= r.h*0.62
+            }).min_by_key(|(_,c)| ((c.rect.x-x).abs()*100.) as usize).map(|(i,_)| i)
+        })
+    }
+
+    pub fn boxes(&self, start: usize, end: usize) -> Vec<Rect> {
+        let mut result: Vec<Rect> = vec![];
+        for c in self.letters.iter().filter(|c| c.start < end && c.end > start) {
+            let r = c.rect;
+            if let Some(last) = result.last_mut()
+                && (r.y-last.y).abs() < r.h*0.32 && r.x >= last.x && r.x-last.x-last.w < r.h*0.45
+            {
+                last.w = last.w.max(r.x+r.w-last.x);
+                last.h = last.h.max(r.h);
+            } else {
+                result.push(r);
+            }
+        }
+        result
+    }
+
+    pub fn matches(&self, query: &str) -> Vec<(usize,usize)> {
+        if query.trim().is_empty() { return vec![] }
+        let q = query.to_lowercase();
+        let mut normal = String::new();
+        let mut offsets = Vec::new();
+        for (i,ch) in self.value.char_indices() {
+            if ch.is_whitespace() && normal.ends_with(' ') { continue; }
+            if ch.is_whitespace() { normal.push(' '); } else { normal.extend(ch.to_lowercase()); }
+            offsets.resize(normal.len(), i);
+        }
+        offsets.push(self.value.len());
+        normal.match_indices(&q).map(|(i,_)| (offsets[i], offsets[i+q.len()])).take(100).collect()
+    }
+}
+
+pub struct Raster {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+impl Raster {
+    pub fn from_rgba(width: u32, height: u32, mut pixels: Vec<u8>) -> Self {
+        for p in pixels.as_chunks_mut::<4>().0 { p.swap(0,2); }
+        Self { width, height, pixels }
+    }
+}
+
+pub trait Source {
+    fn meta(&self) -> Meta;
+    fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
+    fn text(&mut self, index: usize) -> Result<Arc<Text>>;
+    fn search_text(&mut self, index: usize) -> Result<Arc<Text>> { self.text(index) }
+    fn render(&mut self, index: usize, bounds: Size) -> Result<Raster>;
+}
+
+pub fn load(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).context("파일을 찾을 수 없습니다. 저장소 연결을 확인하세요.")?;
+    let info = file.metadata()?;
+    ensure!(info.is_file() && info.len() > 0 && info.len() <= 1024*1024*1024, "1 GiB 이하의 비어 있지 않은 문서를 선택하세요.");
+    // Keep the source immutable for the parser, even if a remote drive is
+    // unplugged or its file is replaced. Disjoint reads share one open handle.
+    let mut data=vec![0u8;info.len() as usize];
+    #[cfg(unix)]
+    if data.len()>=24*1024*1024 {
+        use std::os::unix::fs::FileExt;
+        std::thread::scope(|scope|->Result<()> {
+            let chunk=data.len().div_ceil(3);
+            let readers:Vec<_>=data.chunks_mut(chunk).enumerate().map(|(i,dst)| {
+                let source=&file;
+                scope.spawn(move ||source.read_exact_at(dst,(i*chunk) as u64))
+            }).collect();
+            for reader in readers {
+                reader.join().map_err(|_|anyhow::anyhow!("도서를 읽지 못했습니다."))??;
+            }
+            Ok(())
+        })?;
+    } else {
+        (&file).read_exact(&mut data)?;
+    }
+    #[cfg(not(unix))]
+    (&file).read_exact(&mut data)?;
+    let after=file.metadata()?;
+    ensure!(after.len()==info.len() && after.modified().ok()==info.modified().ok(), "파일이 변경됐습니다. 다시 열어 주세요.");
+    Ok(data)
+}

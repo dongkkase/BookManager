@@ -1,0 +1,6 @@
+# Document samples and fonts must keep their byte offsets on every platform.
+*.pdf binary
+*.epub binary
+*.ttf binary
+*.icns binary
+*.sh text eol=lf

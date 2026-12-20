@@ -1,0 +1,174 @@
+use crate::browser::{Browser, Entry, Filter, Group, Route, Sort};
+use crate::library::{Library, COUNT, number, bytes, initial};
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+#[test]
+fn finder_urls_are_local_and_decoded_once() {
+    use crate::file_url;
+    let url = if cfg!(windows) { "file:///C:/Books/a%20%23%25%25.pdf" } else { "file:///Books/a%20%23%25%25.pdf" };
+    assert_eq!(file_url(url).unwrap().file_name().unwrap(), "a #%%.pdf");
+    for bad in ["https://example.org/a.pdf", "file://server/book", "file:////share/a",
+        "file:///%2Fshare/a", "file:///a.pdf?q", "file:///%00", "file:///a%2", "file:///a%xx"] {
+        assert!(file_url(bad).is_none());
+    }
+}
+
+fn demo() -> &'static Library {
+    static COLLECTION: OnceLock<Library> = OnceLock::new();
+    COLLECTION.get_or_init(Library::demo)
+}
+
+#[test]
+fn summary_and_catalog_match_the_reference() {
+    let lib = demo();
+    assert_eq!(lib.books.len(), COUNT);
+    assert_eq!(lib.roots.iter().map(|&i| lib.folders[i].count).collect::<Vec<_>>(), [35091, 35076, 35083, 23390]);
+    assert_eq!(lib.recent.len(), 50);
+    assert_eq!(lib.added.len(), 186);
+    assert_eq!(lib.updated.len(), 72);
+    assert_eq!(lib.authors.len(), 8218);
+    assert_eq!(lib.notes.len(), 6);
+    assert_eq!(lib.favorites.len(), 6);
+    assert_eq!(lib.collections.len(), 4);
+    assert_eq!(lib.wanted.len(), 164);
+    assert_eq!(lib.books[lib.reading[0]].page(), 205);
+    assert_eq!(lib.books[lib.suggestions[0]].title, "시간 수집가");
+    assert_eq!(lib.books[lib.added[0]].title, "별의 항해자");
+    let mut b = Browser::default();
+    b.visit(Route::Folder(0), lib, true);
+    assert_eq!(b.entries, [Entry::Folder(2), Entry::Folder(1), Entry::Folder(3)]);
+    assert_eq!((b.folders, b.files), (3, 35091));
+    assert_eq!(bytes(b.total), "178.9 GB");
+    b.visit(Route::Folder(2), lib, true);
+    assert_eq!(b.entries.len(), 11692);
+    assert_eq!(bytes(b.total), "91.9 GB");
+    assert_eq!(b.route.parent(lib), Route::Folder(0));
+    b.visit(Route::All, lib, true);
+    assert_eq!(b.entries[0], Entry::Book(0));
+    assert_eq!(number(b.files), "128,640");
+    assert_eq!(bytes(b.total), "5.7 TB");
+    assert_eq!(b.back, [Route::Dashboard, Route::Folder(0), Route::Folder(2)]);
+    assert!(b.expanded.contains(&0) && b.expanded.contains(&2));
+}
+
+#[test]
+fn combined_selection_and_navigation_reset() {
+    let lib = demo();
+    let mut b = Browser::default();
+    b.visit(Route::All, lib, false);
+    b.selection.choose(3, false, false, &b.entries, lib);
+    b.selection.choose(7, true, false, &b.entries, lib);
+    assert_eq!(b.selection.indices.len(), 5);
+    b.selection.choose(6, false, true, &b.entries, lib);
+    assert_eq!(b.selection.indices.len(), 4);
+    assert_eq!(b.selection.bytes, [3, 4, 5, 7].iter().map(|&i: &usize| b.entries[i].size(lib)).sum::<u64>());
+    b.all(lib);
+    assert_eq!(b.selection.indices.len(), COUNT);
+    assert_eq!(b.selection.bytes, b.total);
+    b.visit(Route::Folder(2), lib, true);
+    assert!(b.selection.indices.is_empty() && b.selection.active.is_none());
+    b.visit(Route::Dashboard, lib, true);
+    assert!(b.entries.is_empty());
+}
+
+#[test]
+fn filtering_grouping_and_title_search_work_together() {
+    let lib = demo();
+    assert_eq!(initial("…깊은 숲"), 'ㄱ');
+    assert_eq!(initial("123권"), '#');
+    assert_eq!(initial("SF·판타지"), 'S');
+    assert!(lib.books[0].matches("ㅂㅇ ㅎㅎㅈ"));
+    assert!(lib.books[0].matches("윤서린 epub"));
+    assert!(lib.books[0].matches("별의 항해자.epub"));
+    let mut b = Browser::default();
+    b.visit(Route::Folder(1), lib, false);
+    b.query = "별의 항해자".into();
+    b.rebuild(lib);
+    assert_eq!(b.entries, [Entry::Book(0)]);
+    b.global_search = false;
+    b.rebuild(lib);
+    assert!(b.entries.is_empty());
+    b.visit(Route::Folder(0), lib, false);
+    b.recursive = true;
+    b.group = Group::Format;
+    b.rebuild(lib);
+    let all = b.entries.len();
+    assert_eq!(all, 35091);
+    let (_, label, count) = b.groups[0].clone();
+    b.folded.insert(label);
+    b.rebuild(lib);
+    assert_eq!(b.entries.len(), all - count);
+    b.folded.clear();
+    b.formats.insert("EPUB".to_owned());
+    b.filter = Filter::Reading;
+    b.rebuild(lib);
+    assert!(b.entries.contains(&Entry::Book(0)));
+    assert!(b.entries.iter().all(|&e| e.format(lib) == "EPUB"));
+    b.reset_filters();
+    b.group = Group::Off;
+    b.sort = Sort::Size;
+    b.rebuild(lib);
+    assert!(b.entries.windows(2).all(|pair| pair[0].size(lib) >= pair[1].size(lib)));
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("bm-test-{}-{name}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn local_folder_uses_real_paths_and_does_not_modify_books() {
+    let dir = Scratch::new("files");
+    let root = dir.0.clone();
+    let nested = root.join("SF");
+    fs::create_dir(&nested).unwrap();
+    let filename = nested.join("한글 책.TXT");
+    fs::write(&filename, "원본 본문").unwrap();
+    fs::write(root.join("readme.bin"), b"ignored").unwrap();
+    fs::write(root.join(".hidden.txt"), b"ignored").unwrap();
+    fs::write(root.join("one.pdf"), b"pdf").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&root, nested.join("loop")).unwrap();
+    let lib = Library::local(vec![nested.clone(), root.clone(), root]).unwrap();
+    assert_eq!(lib.roots.len(), 1);
+    assert_eq!(lib.folders.len(), 2);
+    assert_eq!(lib.books.len(), 2);
+    let mut b = Browser::default();
+    b.visit(Route::Folder(0), &lib, false);
+    assert_eq!(b.entries, [Entry::Folder(1), Entry::Book(0)]);
+    assert_eq!(lib.books[1].title, "한글 책");
+    assert_eq!(lib.books[1].format.as_ref(), "TXT");
+    assert_eq!(lib.books[1].file.as_deref(), Some(filename.canonicalize().unwrap().as_path()));
+    assert_eq!(fs::read_to_string(filename).unwrap(), "원본 본문");
+    assert!(lib.reading.is_empty() && lib.notes.is_empty());
+    assert!(Library::local(vec![]).is_err());
+}
+
+#[test]
+fn local_cover_checks_the_archive_without_extracting() {
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let dir = Scratch::new("art");
+    let file = dir.0.join("zip-test.cbz");
+    let mut output = ZipWriter::new(fs::File::create(&file).unwrap());
+    output.start_file("0001.png", SimpleFileOptions::default()).unwrap();
+    output.write_all(b"bad image").unwrap();
+    output.start_file("image/cover.png", SimpleFileOptions::default()).unwrap();
+    output.write_all(include_bytes!("../assets/app.png")).unwrap();
+    output.finish().unwrap();
+    assert!(crate::art::local_cover(&file).is_some());
+    fs::write(dir.0.join("bad.epub"), b"invalid file").unwrap();
+    assert!(crate::art::local_cover(&dir.0.join("bad.epub")).is_none());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+}

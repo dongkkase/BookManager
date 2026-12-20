@@ -1,0 +1,505 @@
+use super::*;
+use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,ScrollEvent,ClipboardItem,MouseButton};
+
+#[derive(Clone,Copy)]
+pub(super) enum Action {
+    Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
+    Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Cover,
+    Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
+    Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
+    RemoveMark(bool,usize),Copy,Highlight(usize),Toolbar,Immersive(bool),
+    Speak,PauseSpeech,StopSpeech,VoiceSpeed(i32),
+    ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
+}
+
+impl Reader {
+    pub(super) fn action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
+        let mut changed=false;
+        if !matches!(action,Action::PaperList) {self.paper_open=false;}
+        if !matches!(action,Action::ScrollMenu(_)) {self.scroller.menu=None;}
+        match action {
+            Action::ScrollMenu(field)=>{
+                self.scroller.menu=(self.scroller.menu!=Some(field)).then_some(field);
+                w.focus(&self.focus,cx);
+            }
+            Action::ScrollSet(field,i)=>{
+                field.change(i,&mut self.prefs);
+                self.save();
+                w.focus(&self.focus,cx);
+            }
+            Action::AutoScroll=>{
+                self.auto_scroll(cx);
+                w.focus(&self.focus,cx);
+            }
+            Action::Move(n)=>self.navigate(n,w,cx),
+            Action::Page(i)=>self.jump(i,w,cx),
+            Action::Adjacent(n)=>self.adjacent(n,w,cx),
+            Action::Panel(panel)=>{
+                self.scroller.stop();
+                self.panel=if panel==self.panel {Panel::None}else{panel};
+                self.panel_scroll=ScrollHandle::new();
+                if self.panel==Panel::Find {w.focus(&self.search.focus_handle(cx),cx);}
+                else {w.focus(&self.focus,cx);}
+            }
+            Action::Dismiss=>{
+                self.panel=Panel::None;
+                self.selection=None;
+                w.focus(&self.focus,cx);
+            }
+            Action::Speak=>{
+                let text=self.selected().map(|s|s.3).unwrap_or_else(||self.places(self.page).iter()
+                    .filter_map(|p|self.text_at(p.index)).map(|t|t.value.clone()).collect::<Vec<_>>().join("\n"));
+                if text.trim().is_empty(){self.message("현재 쪽에 읽을 수 있는 글자가 없습니다.",cx);}
+                else if !self.speech.start(&text,self.prefs.speech_rate) {
+                    self.message("Mac의 한국어 음성을 확인해 주세요.",cx);
+                } else {
+                    cx.spawn(async move |weak,cx|{
+                        loop {
+                            cx.background_executor().timer(Duration::from_millis(550)).await;
+                            if !matches!(weak.update(cx,|s,cx|{
+                                let busy=s.speech.status().0;
+                                if !busy {cx.notify();}
+                                busy
+                            }),Ok(true)){break;}
+                        }
+                    }).detach();
+                }
+            }
+            Action::StopSpeech=>self.speech.stop(),
+            Action::PauseSpeech=>self.speech.toggle(),
+            Action::VoiceSpeed(n)=>{self.prefs.speech_rate=(self.prefs.speech_rate+n).clamp(50,160);self.save();}
+            Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
+            Action::FullScreen=>w.toggle_fullscreen(),
+            Action::Mode(m)=>{self.prefs.mode=m;changed=true;}
+            Action::Fit(f)=>{
+                self.prefs.fit=f;
+                if f==Fit::Actual {self.prefs.zoom=100;}
+                changed=true;
+            }
+            Action::Zoom(n)=>{self.prefs.zoom=(self.prefs.zoom+n).clamp(40,350);changed=true;}
+            Action::ResetZoom=>{self.prefs.zoom=100;changed=true;}
+            Action::ToggleTray=>{self.prefs.tray = !self.prefs.tray;changed=true;}
+            Action::Toolbar=>{self.toolbar = !self.toolbar;changed=true;}
+            Action::Tray(d)=>{
+                let mut i=self.tray_start;
+                for _ in 0..self.tray_count() {
+                    let Some(next)=self.neighbor(i,d) else {break;};
+                    i=next;
+                }
+                self.tray_start=i;
+            }
+            Action::Bookmark=>self.toggle_bookmark(cx),
+            Action::Effect(e)=>{
+                self.prefs.effect=e;
+                if e==Effect::Page {self.prefs.mode=Flow::Spread;}
+                changed=true;
+            }
+            Action::Direction=>{self.prefs.rtl = !self.prefs.rtl;changed=true;}
+            Action::Cover=>{self.prefs.cover_alone = !self.prefs.cover_alone;changed=true;}
+            Action::Optimized(b)=>{
+                self.prefs.optimized=b;
+                self.prefs.theme=if b {1}else{0};
+                (self.prefs.pad_x,self.prefs.pad_y)=if b {(42,36)}else{(40,40)};
+                changed=true;
+            }
+            Action::PaperList=>self.paper_open = !self.paper_open,
+            Action::Paper(i)=>{
+                self.prefs.paper=i.min(layout::PAPER.len()-1);
+                changed=true;
+            }
+            Action::Theme(i)=>{
+                self.prefs.theme=i;
+                if !self.session.reflowable() {
+                    self.prefs.immersive=false;
+                    self.prefs.background=layout::BACKGROUNDS.len()+i;
+                }
+                changed=true;
+            }
+            Action::Background(i)=>{self.prefs.background=i;changed=true;}
+            Action::Font(n)=>{self.prefs.font=(self.prefs.font+n).clamp(12,42);changed=true;}
+            Action::Leading(n)=>{self.prefs.leading=(self.prefs.leading+n).clamp(100,240);changed=true;}
+            Action::Padding(h,n)=>{
+                let side=if h {&mut self.prefs.pad_x}else{&mut self.prefs.pad_y};
+                *side=(*side+n).clamp(0,80);
+                changed=true;
+            }
+            Action::Sans=>{self.prefs.sans = !self.prefs.sans;changed=true;}
+            Action::Speed(n)=>{self.prefs.speed=(self.prefs.speed+n).clamp(200,1400);changed=true;}
+            Action::Reset=>{
+                self.prefs=Preferences { optimized: self.session.kind=="text", ..Default::default() };
+                changed=true;
+            }
+            Action::Find=>self.find(cx),
+            Action::Result(i)=>{
+                if let Some(h)=self.results.get(i) {
+                    let page=h.page;
+                    self.found=Some(i);
+                    self.jump(page,w,cx);
+                }
+            }
+            Action::SelectMark(highlight,i)=>{
+                let list=if highlight {&self.session.highlights}else{&self.session.marks};
+                if let Some(m)=list.get(i) {self.jump(m.page_index,w,cx);}
+            }
+            Action::RemoveMark(highlight,i)=>{
+                let list=if highlight {&mut self.session.highlights}else{&mut self.session.marks};
+                if i<list.len() {list.remove(i);self.save();}
+            }
+            Action::Copy=>{
+                if let Some((_,_,_,text))=self.selected() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    self.message("선택한 문장을 복사했습니다.",cx);
+                    self.panel=Panel::None;
+                }
+            }
+            Action::Highlight(i)=>self.highlight(i,cx),
+        }
+        if changed {self.relayout(w,cx);}
+        cx.notify();
+    }
+
+    fn adjacent(&mut self,n:i32,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(index)=self.session.index.checked_add_signed(n as isize) else {return;};
+        let Some(path)=self.session.paths.get(index).cloned() else {return;};
+        let queue=self.session.paths.to_vec();
+        let snapshot=self.session.snapshot.clone();
+        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot)});
+        let automated=self.automated;
+        cx.spawn_in(w,async move |weak,cx|{
+            match task.await {
+                Ok(opened)=>{
+                    if weak.upgrade().is_some() {
+                        let _=cx.update(|_,cx|{let _=super::show(opened,automated,cx);});
+                    }
+                }
+                Err(_)=>{
+                    let _=weak.update(cx,|s,cx|s.message("인접한 파일을 열 수 없습니다.",cx));
+                }
+            }
+        }).detach();
+    }
+
+    pub(super) fn find(&mut self,cx:&mut Context<Self>) {
+        self.panel=Panel::Find;
+        self.query_id+=1;
+        self.results.clear();
+        self.panel_scroll=ScrollHandle::new();
+        self.found=None;
+        let query=self.search.read(cx).content.trim().to_string();
+        self.finding = !query.is_empty();
+        let _=self.sender.send(Task::Find(self.query_id,query));
+        cx.notify();
+    }
+
+    fn toggle_bookmark(&mut self,cx:&mut Context<Self>) {
+        if self.count()==0 {return;}
+        if let Some(i)=self.session.marks.iter().position(|m|m.page_index==self.page){
+            self.session.marks.remove(i);
+            self.message("북마크를 삭제했습니다.",cx);
+        } else {
+            let text=self.text_at(self.page).map(|s|s.value.trim().chars().take(42).collect::<String>())
+                .filter(|s|!s.is_empty()).unwrap_or_else(||format!("{}쪽",self.page+1));
+            self.session.marks.push(Mark{page_index:self.page,loc:self.loc(self.page),start:0,end:0,
+                text,color:0,created_at:chrono::Local::now().to_rfc3339()});
+            self.session.marks.sort_by_key(|m|m.page_index);
+            self.message("북마크를 추가했습니다.",cx);
+        }
+        self.save();
+    }
+
+    pub(super) fn selected(&self)->Option<(usize,usize,usize,String)> {
+        let s=self.selection?;
+        let text=self.text_at(s.page)?;
+        let start=text.letters.get(s.first.min(s.last))?.start;
+        let end=text.letters.get(s.first.max(s.last))?.end;
+        let value=text.value.get(start..end)?.chars().take(8192).collect();
+        Some((s.page,start,end,value))
+    }
+
+    fn highlight(&mut self,color:usize,cx:&mut Context<Self>) {
+        let Some((page,start,end,text))=self.selected() else {return;};
+        if text.trim().is_empty() {return;}
+        let loc=self.loc(page).map(|(a,b)|(a,b+start));
+        self.session.highlights.push(Mark{page_index:page,loc,start,end,text,color,
+            created_at:chrono::Local::now().to_rfc3339()});
+        self.selection=None;
+        self.panel=Panel::None;
+        self.save();
+        self.message("하이라이트를 저장했습니다.",cx);
+    }
+
+    pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        let key=e.keystroke.key.as_str();
+        let mods=e.keystroke.modifiers;
+        let cmd=mods.platform || mods.control;
+        if cmd && matches!(key,"w"|"q") {
+            self.finish();
+            w.remove_window();
+            return;
+        }
+        let search=self.search.focus_handle(cx).is_focused(w);
+        let jump=self.page_input.focus_handle(cx).is_focused(w);
+        if search || jump {
+            let field=if search {&self.search}else{&self.page_input};
+            if field.read(cx).marked_range.is_some(){return;}
+            if key=="enter" {
+                if search {self.find(cx);}
+                else {
+                    if let Ok(i)=self.page_input.read(cx).content.trim().parse::<usize>() {self.jump(i.saturating_sub(1),w,cx);}
+                    w.focus(&self.focus,cx);
+                }
+            } else if key=="escape" {self.action(Action::Dismiss,w,cx);}
+            return;
+        }
+        if self.scrolling() && (matches!(key,"end"|"pageup"|"up"|"pagedown"|"down"|"space"|"g")
+            || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto)) {
+            match key {
+                "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
+                "escape" if self.scroller.auto=>self.scroller.stop(),
+                "end"=>self.jump_at(self.count().saturating_sub(1),1.,w,cx),
+                "pageup"|"up"=>self.scroll_key(-1,w,cx),
+                "pagedown"|"down"|"space"=>self.scroll_key(if mods.shift {-1}else{1},w,cx),
+                _=>return,
+            }
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        let dir=if self.prefs.rtl {-1}else{1};
+        let action=match key {
+            "escape" if self.drag.is_some()=>{
+                self.drag=None;
+                self.release_turn(true,cx);
+                return;
+            }
+            "escape" if self.paper_open=>Action::PaperList,
+            "escape" if self.panel!=Panel::None || self.selection.is_some()=>Action::Dismiss,
+            "escape" if w.is_fullscreen()=>Action::FullScreen,
+            "escape"=>{self.finish();w.remove_window();return;}
+            "f" if cmd=>Action::Panel(Panel::Find),
+            "c" if cmd=>Action::Copy,
+            "right"=>Action::Move(dir),
+            "left"=>Action::Move(-dir),
+            "down"|"pagedown"|"space"=>Action::Move(1),
+            "up"|"pageup"=>Action::Move(-1),
+            "home"=>Action::Page(0),
+            "end"=>Action::Page(self.count().saturating_sub(1)),
+            "b" if mods.shift=>Action::Panel(Panel::Bookmarks),
+            "b"=>Action::Bookmark,
+            "l"=>Action::Panel(Panel::Contents),
+            "h" if self.selection.is_some()=>Action::Highlight(0),
+            "h"=>Action::Panel(Panel::Highlights),
+            "+"|"="=>Action::Zoom(10),
+            "-"=>Action::Zoom(-10),
+            "7"=>Action::Fit(Fit::Width),
+            "8"=>Action::Fit(Fit::Height),
+            "9"=>Action::Fit(Fit::Full),
+            "0"=>Action::Fit(Fit::Actual),
+            "1"=>Action::Mode(Flow::Single),
+            "2"=>Action::Mode(Flow::Spread),
+            "3"=>Action::Mode(Flow::Scroll),
+            "p"=>Action::Effect(if self.prefs.effect==Effect::Page {Effect::None}else{Effect::Page}),
+            "enter"|"f11"=>Action::FullScreen,
+            ","|"s"=>Action::Panel(Panel::Settings),
+            "?"|"/"|"f1"=>Action::Panel(Panel::Help),
+            "["=>Action::Adjacent(-1),
+            "]"=>Action::Adjacent(1),
+            "tab"=>Action::Toolbar,
+            "t"=>Action::ToggleTray,
+            "g"=>{w.focus(&self.page_input.focus_handle(cx),cx);return;}
+            _=>return,
+        };
+        self.action(action,w,cx);
+        cx.stop_propagation();
+    }
+
+
+    pub(super) fn logical_point(&self,place:Place,x:f32,y:f32)->(f32,f32) {
+        let size=self.meta.sizes[place.index];
+        let r=place.rect;
+        ((x-r.x)*size.w/r.w,(y-r.y)*size.h/r.h)
+    }
+
+    pub(super) fn mouse_down(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
+        w.focus(&self.focus,cx);
+        if self.scroller.menu.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.scroller.auto { self.scroller.stop(); cx.notify(); }
+        if self.panel!=Panel::None {
+            self.action(Action::Dismiss,w,cx);
+            return;
+        }
+        if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
+        if self.animation.is_some() || self.reflowing {return;}
+        self.selection=None;
+        let x=f32::from(e.position.x);
+        let y=f32::from(e.position.y)-self.top();
+        if self.scrolling() && x>=self.stage().w-10. {
+            let (top,height)=self.thumb();
+            let grab=if (top..=top+height).contains(&y) {y-top}else{height*0.5};
+            self.drag_thumb(y,grab,w,cx);
+            return;
+        }
+        let places=self.places(self.page);
+        if self.curl_allowed() && !e.modifiers.alt {
+            let left=places[0].rect;
+            let right=places.last().unwrap().rect;
+            for (is_left,r) in [(true,left),(false,right)] {
+                let edge=(r.w*0.12).clamp(24.,48.);
+                let distance=if is_left {x-r.x}else{r.x+r.w-x};
+                if r.contains(x,y) && distance<=edge
+                    && (!self.spread() || places.len()>1 || is_left==(r.x+r.w*0.5<self.stage().w*0.5))
+                    && self.neighbor(self.page,if is_left^self.prefs.rtl {-1}else{1}).is_some()
+                {
+                    self.drag=Some(Drag::Edge{start:x,y,left:is_left,started:false});
+                    return;
+                }
+            }
+        }
+        if !e.modifiers.alt {
+            for place in &places {
+                if !place.rect.contains(x,y) {continue;}
+                if let Some(text)=self.text_at(place.index) {
+                    let (u,v)=self.logical_point(*place,x,y);
+                    if let Some((_,target))=text.links.iter().find(|(r,_)|r.contains(u,v)) {
+                        self.jump(*target,w,cx);
+                        return;
+                    }
+                    if let Some(first)=text.hit(u,v) {
+                        self.drag=Some(Drag::Select{page:place.index,first,x,y});
+                        return;
+                    }
+                }
+            }
+        }
+        // Interior swipes also work on scanned pages and illustration areas.
+        // Keep text selection and panning on an enlarged document above them.
+        if self.curl_allowed() && !e.modifiers.alt {
+            let area = self.stage();
+            let width = places.iter().map(|p| p.rect.w).sum::<f32>();
+            if let Some(p) = places.iter().find(|p| p.rect.contains(x, y))
+                && p.rect.h <= area.h && width <= area.w
+            {
+                let left = x < area.w * 0.5;
+                let delta = if left ^ self.prefs.rtl {-1} else {1};
+                if self.neighbor(self.page, delta).is_some() {
+                    self.drag = Some(Drag::Edge {start: x, y, left, started: false});
+                    return;
+                }
+            }
+        }
+        self.drag=Some(if e.modifiers.alt {Drag::Pan(x,y)}else{Drag::Tap(x,y)});
+        cx.notify();
+    }
+
+    pub(super) fn mouse_move(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
+        if self.drag.is_none() || e.pressed_button!=Some(MouseButton::Left) {return;}
+        let x=f32::from(e.position.x);
+        let y=f32::from(e.position.y)-self.top();
+        match self.drag.take() {
+            Some(Drag::Thumb(grab))=>self.drag_thumb(y,grab,w,cx),
+            Some(Drag::Edge{start,y:sy,left,mut started})=>{
+                let distance=(x-start)*if left {1.}else{-1.};
+                let vertical=(y-sy).abs();
+                if !started && distance.abs().max(vertical)>=8. {
+                    if distance<8. || vertical>distance {return;}
+                    started=true;
+                }
+                if started {self.drag_turn((start,sy),(x,y),left,w,cx);}
+                self.drag=Some(Drag::Edge{start,y:sy,left,started});
+            }
+            Some(Drag::Slider)=>self.seek_to(x,w,cx),
+            Some(Drag::Select{page,first,x:sx,y:sy})=>{
+                if (x-sx).abs()+(y-sy).abs()>3.
+                    && let Some(place)=self.places(self.page).into_iter().find(|p|p.index==page)
+                    && let Some(text)=self.text_at(page)
+                {
+                    let (u,v)=self.logical_point(place,x,y);
+                    let nearest=text.hit(u,v).or_else(||text.letters.iter().enumerate().min_by_key(|(_,l)|{
+                        let dx=(l.rect.x-u).abs();
+                        let dy=((l.rect.y+l.rect.h*0.5-v).abs()-l.rect.h*0.42).max(0.);
+                        (dx+dy*40.) as usize
+                    }).map(|(i,_)|i));
+                    if let Some(last)=nearest {
+                        self.selection=Some(Selection{page,first,last});
+                        self.selection_point=(x,y+self.top());
+                        cx.notify();
+                    }
+                }
+                self.drag=Some(Drag::Select{page,first,x:sx,y:sy});
+            }
+            Some(Drag::Pan(px,py))=>{
+                self.reposition(py-y,x-px,w,cx);
+                self.drag=Some(Drag::Pan(x,y));
+            }
+            Some(Drag::Tap(px,py))=>{
+                self.drag=Some(if (px-x).abs()+(py-y).abs()>6. {Drag::Pan(x,y)}else{Drag::Tap(px,py)});
+            }
+            None=>{}
+        }
+    }
+
+    pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
+        match self.drag.take() {
+            Some(Drag::Edge{start,y,left,started:true})=>{
+                let point=(f32::from(e.position.x),f32::from(e.position.y)-self.top());
+                self.drag_turn((start,y),point,left,w,cx);
+                self.release_turn(false,cx);
+            }
+            Some(Drag::Edge{left,start,..}) if start<self.viewport.w*0.38 || start>self.viewport.w*0.62=>{
+                self.navigate(if left^self.prefs.rtl {-1}else{1},w,cx);
+            }
+            Some(Drag::Select{..}) if self.selection.is_some()=>{
+                self.panel=Panel::Selection;
+                cx.notify();
+            }
+            Some(Drag::Tap(x,_)) if x<self.viewport.w*0.38 || x>self.viewport.w*0.62=>{
+                self.navigate(if (x<self.viewport.w*0.5)^self.prefs.rtl {-1}else{1},w,cx);
+            }
+            _=>{}
+        }
+    }
+
+    pub(super) fn seek_to(&mut self,x:f32,w:&mut Window,cx:&mut Context<Self>) {
+        let (left,width)=self.slider_bounds();
+        let ratio=((x-left)/width).clamp(0.,1.);
+        let page=(self.count().saturating_sub(1) as f32*ratio).round() as usize;
+        if self.first_of(page)!=self.page {self.jump(page,w,cx);}
+        self.drag=Some(Drag::Slider);
+    }
+
+    pub(super) fn slider_bounds(&self)->(f32,f32) {
+        let (l,r)=self.inset();
+        let width=self.viewport.w-l-r;
+        let side=((width-320.)*0.105).clamp(8.,101.);
+        (l+side+93.,(width-2.*side-150.).max(80.))
+    }
+
+    pub(super) fn wheel(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {
+        let delta=e.delta.pixel_delta(px(42.));
+        let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
+        if e.modifiers.platform || e.modifiers.control {
+            self.action(Action::Zoom(if dy>0. {10}else{-10}),w,cx);
+            return;
+        }
+        if self.scrolling() {
+            self.scroller.menu=None;
+            if dx!=0. {self.pan_by(dx,0.);}
+            if dy!=0. && dy.abs()>=dx.abs() {self.scroll_wheel(-dy,w,cx);}
+            else {self.scroller.stop();cx.notify();}
+            return;
+        }
+        if self.places(self.page).iter().any(|p|p.rect.h>self.stage().h-24.) {
+            self.reposition(-dy,dx,w,cx);
+            return;
+        }
+        if self.animation.is_some() || self.last_wheel.is_some_and(|t|t.elapsed()<Duration::from_millis(260)) {return;}
+        let d=if dx.abs()>dy.abs(){if self.prefs.rtl {-dx}else{dx}}else{dy};
+        if d.abs()>=3. {
+            self.last_wheel=Some(Instant::now());
+            self.navigate(if d<0. {1}else{-1},w,cx);
+        }
+    }
+}

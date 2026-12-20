@@ -3,7 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const snapshot = 'legacy-3.20.0-561b821';
-const backup = path.resolve(__dirname, '..', 'backup', snapshot);
+// Keep the first local backup usable both in the repository and in an unpacked copy.
+const project = path.resolve(__dirname, '..');
+const backups = path.basename(project) === 'legacy2' ? path.dirname(project) : path.join(project, 'backup');
+const backup = path.join(backups, snapshot);
 const root = path.join(backup, 'app');
 
 for (const file of ['package.json', 'electron/bootstrap.js', 'dist/index.html', 'node_modules/electron/path.txt']) {

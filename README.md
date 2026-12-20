@@ -1,93 +1,77 @@
 # BookManager
 
-> The app supports Korean, English, and Japanese. This README and the [Wiki](https://github.com/dongkkase/BookManager/wiki) are written in Korean.
+[프로젝트 페이지](https://dongkkase.github.io/BookManager/) · [기존 배포판 다운로드](https://github.com/dongkkase/BookManager/releases/latest) · [기존 사용 설명서](https://github.com/dongkkase/BookManager/wiki) · [Discord](https://discord.gg/DRVUbPewaV)
 
-[![프로젝트 페이지](https://img.shields.io/badge/Project-Website-1f7dbc?style=flat-square&logo=githubpages&logoColor=white)](https://dongkkase.github.io/BookManager/)
-[![Discord 참여](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/DRVUbPewaV)
-[![전체 릴리즈 다운로드 수](https://img.shields.io/github/downloads/dongkkase/BookManager/total?style=flat-square&logo=github&label=Downloads)](https://github.com/dongkkase/BookManager/releases)
+**저장소 루트에서 실행되는 앱은 Rust와 GPUI로 만든 BookManager 개발판입니다.** 대시보드, 서재, 독립 뷰어 창과 오디오북 재생기를 네이티브로 구현했습니다. 책을 표시할 때 Electron, WebKit, PDF.js를 로드하지 않습니다. 공개 배포판과 자동 업데이트 정보는 별도로 관리합니다.
 
-**모아 둔 책을 찾기 쉽게, 읽기 편하게.**
+기존 Electron 개편판은 [backup/legacy2](backup/legacy2/README.md)에 보관했습니다. 두 앱은 같은 책 파일을 열 수 있습니다. Rust 앱은 별도의 서재 사본과 독서 기록을 사용합니다.
 
-BookManager는 만화책, 전자책, 텍스트 문서와 오디오북을 위한 Windows/macOS용 서재 관리 앱입니다. 컴퓨터와 외장하드, NAS에 흩어진 책을 한곳에서 탐색하고, 파일 정리와 책 정보 편집부터 읽기·듣기와 기기 간 공유까지 이어갈 수 있습니다.
+## 시작하기
 
-쌓여 가는 파일을 정돈하고 싶은 분, 표지와 시리즈 정보로 서재를 꾸미고 싶은 분, 다양한 형식의 책을 하나의 앱에서 즐기고 싶은 분을 위해 만들었습니다.
+macOS에서 Xcode Command Line Tools와 [rustup](https://rustup.rs/)을 준비합니다. [rust-toolchain.toml](rust-toolchain.toml)은 Rust 1.100.1, [Cargo.lock](Cargo.lock)은 GPUI 0.3.0을 포함한 의존성 버전을 고정합니다. 첫 빌드는 도구와 패키지 다운로드, 컴파일에 시간이 걸립니다.
 
-[최신 버전 다운로드](https://github.com/dongkkase/BookManager/releases/latest) · [사용 설명서](https://github.com/dongkkase/BookManager/wiki)
+```sh
+cargo run --release --locked
+```
 
-## 흩어진 책을 한곳에서
+Node.js와 npm이 있으면 저장소 루트에서 아래 단축 명령을 쓸 수 있습니다. Rust 앱만 사용할 때 루트에서 `npm install`을 실행할 필요가 없습니다.
 
-책이 여러 폴더와 저장 장치에 나뉘어 있어도 하나의 라이브러리처럼 살펴볼 수 있습니다. 표지 중심의 썸네일 보기와 목록·타일 보기를 제공하며, 별칭과 그룹으로 나만의 서재를 구성합니다.
-
-- **원하는 책 찾기** — 파일명과 책 정보는 물론, 장르·작가·출판사 등 여러 조건으로 라이브러리를 검색합니다. 텍스트를 포함한 EPUB·PDF·TXT는 본문 검색도 지원합니다.
-- **소장 목록 정리** — 파일명과 권수 정보를 바탕으로 중복 후보를 찾고, 시리즈에서 빠진 권·화 번호를 확인합니다.
-- **읽던 책 다시 만나기** — 즐겨찾기와 최근 읽은 책을 모아 보고, 마지막 읽은 위치에서 독서를 이어갑니다.
-
-## 반복되는 파일 정리를 간편하게
-
-권별로 나뉘지 않은 압축 파일, 여러 겹의 폴더, 제각각인 이미지 이름을 정리합니다. 여러 파일에 같은 규칙을 적용할 수 있어 소장 자료의 형식을 맞추는 데 도움이 됩니다.
-
-- **압축 파일 구조 정리** — 여러 권·화가 들어 있는 파일을 나누고 중첩된 폴더 구조를 정돈합니다.
-- **내부 파일명 변경** — 페이지 순서와 이름을 맞추고, 불필요한 이미지 제외와 이미지 용량 줄이기를 함께 처리합니다.
-- **텍본 정리기** — 불필요한 공백과 문장 중간 개행을 정리하고, 원본과 결과를 비교하며 본문을 직접 다듬습니다.
-
-## 표지와 책 정보가 있는 서재
-
-제목과 작가, 시리즈와 권수, 표지와 소개를 더해 소장한 책을 알아보기 쉽게 관리합니다. 같은 시리즈의 공통 정보를 한 번에 편집하고, 기존 책 정보를 재사용해 반복 입력을 줄일 수 있습니다.
-
-리디북스, 알라딘, Google Books 등 여러 검색 소스에서 책 정보를 찾고, 파일 형식에 맞춰 메타데이터와 표지를 저장합니다. 표지로 제목 후보를 찾는 **AI 원제 찾기**와 외국어 검색 결과 번역도 지원합니다.
-
-검색 소스와 편집·저장 범위는 파일 종류에 따라 다릅니다. 일부 검색 및 AI 기능에는 별도 API 키가 필요합니다.
-
-## 읽는 방식에 맞춘 뷰어와 낭독
-
-만화책부터 EPUB, PDF, TXT까지 내장 뷰어에서 읽을 수 있습니다. 문서 종류에 맞는 한 장·두 장 보기와 스크롤, 읽기 테마와 페이지 색을 반영하는 배경으로 독서 환경을 조절합니다. 썸네일 탐색, 본문 검색과 책갈피로 원하는 장면과 구절을 다시 찾을 수 있습니다.
-
-- **텍스트를 음성으로** — EPUB과 TXT를 시스템 음성, 로컬 Supertonic 3 모델 또는 OpenAI·Google Cloud TTS로 듣습니다. 로컬 모델은 최초 다운로드 후 기기에서 음성을 생성합니다.
-- **오디오북도 함께** — 재생 속도, 재생목록과 연속 재생, 북마크와 취침 타이머를 제공하며, 미니 플레이어로 다른 작업 중에도 들을 수 있습니다.
-- **익숙한 뷰어와 연결** — 만화책, EPUB, PDF와 TXT는 형식별 외부 뷰어를 지정할 수 있습니다.
-
-외부 TTS 서비스에는 별도 인증 정보가 필요합니다.
-
-## 스마트폰과 태블릿으로 이어지는 서재
-
-컴퓨터에 보관한 라이브러리를 같은 네트워크의 다른 기기에서도 이용할 수 있습니다. OPDS·Web·WebDAV 공유를 통해 지원하는 리더 앱이나 웹 브라우저에서 책을 탐색하고 가져옵니다.
-
-[Readive](https://dongkkase.github.io/BookManager/readive/)와 연결하면 모바일 기기에서 라이브러리를 둘러보거나, BookManager에서 선택한 책과 폴더를 기기로 전송할 수 있습니다. 공유·전송 중에는 BookManager와 해당 공유 기능이 실행 중이어야 합니다.
-
-## 화면으로 살펴보기
-
-압축 파일 구조 정리와 내부 파일명 변경의 작업 예시입니다. 현재 버전의 화면과 차이가 있을 수 있습니다.
-
-<kbd>![압축 파일 구조 정리 예시](demo/demo1.gif)</kbd>
-<kbd>![내부 파일명 변경 예시](demo/demo2.gif)</kbd>
-
-## 지원 환경과 다운로드
-
-| 항목 | 지원 범위 |
+| 목적 | 명령 |
 | --- | --- |
-| Windows | x64 포터블 앱 |
-| macOS | Intel 및 Apple Silicon용 Universal 앱 |
-| 앱 언어 | 한국어, 영어, 일본어 |
+| Rust 기본 앱 | `npm run dev`, `npm start` 또는 `npm run electron:dev` |
+| 가상 서재로 화면 체험 | `npm run demo` |
+| 예제 폴더 열기 | `npm run dev -- --folder examples/books` |
+| 책 한 권 열기 | `npm run dev -- --open "examples/books/01 Coast.pdf"` |
+| 가져온 서재로 시작 | `npm run dev -- --snapshot` |
+| 서재 사본의 집계 확인 | `npm run library:check` |
+| 기존 앱에서 최신 서재 다시 가져오기 | `npm run library:import` |
+| 기존 Electron 개편판 | `npm run electron:dev:legacy2` |
+| 이전 3.20.0 로컬 보관본 | `npm run electron:dev:legacy` |
 
-[최신 릴리즈](https://github.com/dongkkase/BookManager/releases/latest)에서 운영체제에 맞는 ZIP 파일을 내려받아 압축을 풀고 실행할 수 있습니다. 설치 안내와 자세한 사용법은 [Wiki](https://github.com/dongkkase/BookManager/wiki)에서 확인할 수 있습니다.
+`legacy2`는 첫 실행 때 필요한 패키지가 없으면 `backup/legacy2` 안에서 설치합니다. 설치가 중단됐거나 Node 버전을 바꿨다면 `npm run legacy2:install`로 해당 폴더의 의존성을 다시 설치합니다. `legacy` 명령은 예전의 로컬 보관본이 있는 환경에서만 동작합니다. Electron 두 버전은 기존 데이터를 공유하므로 같은 파일을 양쪽에서 동시에 처리하지 마세요.
 
-| 종류 | 라이브러리·뷰어 대상 형식 |
+## 읽기와 듣기
+
+- 서재 폴더나 책을 창에 끌어 놓으세요. `⌘O`는 로컬 폴더를 추가하고 `⇧⌘O`는 파일 하나를 엽니다. 라이브러리 메뉴에서 가져온 서재와 로컬 서재를 오갈 수 있습니다. 로컬 서재에서 폴더 연결을 해제해도 실제 파일은 남습니다.
+- 대시보드에서 읽는 중인 책, 독서 기록, 최근 추가 도서와 추천을 확인합니다. `⌘F`로 검색하고 `1`, `2`, `3`으로 목록·타일·표지를 전환합니다. 초성 검색, 정렬, 그룹, 형식 필터와 다중 선택을 지원합니다.
+- [PDF](src/reader/pdf.rs)는 Hayro로 그립니다. [EPUB](src/reader/epub)은 XHTML·CSS와 내장 글꼴을 해석하고 Rustybuzz와 Swash로 글자를 배치합니다. 원본 스타일과 글꼴·줄 간격을 조절하는 보기 사이를 전환할 수 있습니다.
+- [만화](src/reader/comic.rs)는 CBZ·ZIP·7z·CB7의 그림을 자연순으로 읽습니다. 압축을 디스크에 모두 풀지 않습니다. 그림 없이 텍스트만 들어 있는 압축 자료는 여러 장을 이어 읽습니다. [텍스트](src/reader/epub/plain.rs)는 UTF-8, BOM이 있는 UTF-16과 한글 완성형을 읽습니다.
+- 뷰어에서 `1`, `2`, `3`은 한 쪽·두 쪽·스크롤 보기입니다. 화살표와 드래그로 페이지를 넘기고 `P`로 책장 효과를 전환합니다. `B`는 책갈피, 선택 후 `H`는 강조, `S`는 설정, `?`는 도움말입니다. 화면 설정의 동작 줄이기는 대시보드와 뷰어에 함께 적용됩니다.
+- [오디오북](src/audio.rs)은 MP3·M4A·M4B·FLAC·WAV 등의 지원 코덱을 스트리밍합니다. 하단에서 재생을 누른 뒤 15초 이동, 배속, 음량, 책갈피와 이어듣기를 사용할 수 있습니다.
+
+## 데이터 이전과 복구
+
+macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManagerData`입니다. 첫 실행에 원본이 있으면 [가져오기](src/import.rs)가 DB와 WAL을 복사하고 사본에서 무결성을 확인합니다. 복사하는 중에 원본이 바뀌면 기존 연결을 유지합니다. 원본 앱의 쓰기 작업이 끝나면 다시 가져오세요. 필요한 서재 경로와 표시 설정만 설정 파일에서 옮기며 API 키는 가져오지 않습니다.
+
+새 앱의 기본 폴더는 `~/Library/Application Support/BookManager Rust`입니다. Windows에서는 `%LOCALAPPDATA%\BookManager Rust`를 사용합니다.
+
+| 파일 | 용도 |
 | --- | --- |
-| 만화책 | ZIP, CBZ, RAR, CBR, 7Z, CB7 |
-| 전자책·문서 | EPUB, PDF, TXT |
-| 오디오북 | AAC, AIF/AIFF, FLAC, M4A/M4B, MP3, OGA/OGG/OPUS, WAV/WAVE, 3GP, AMR, CAF, WEBM |
+| `current`, `snapshot-*/` | 현재 연결 정보와 시점별 서재 사본. 이전 사본을 유지하므로 다시 가져올 때 여유 공간이 필요합니다. |
+| `Reader.sqlite` | 읽던 위치, 책갈피, 강조, 뷰어 설정, 독서 시간과 오디오 재생 위치. 기존 Rust 비교판의 기록이 있고 새 기록이 없으면 최초 가져오기 때 복사합니다. |
+| `workspace.json` | 화면 설정, 로컬 폴더 연결, 즐겨찾기와 읽고 싶은 책 변경, 검색어, 월간 목표 |
 
-파일 형식에 따라 읽기·편집·저장 지원 범위가 다르며, 오디오 재생 가능 여부는 코덱에 따라 달라질 수 있습니다.
+- **원본 책과 표지 캐시는 등록된 위치에서 읽습니다.** 외장 드라이브나 NAS가 연결되어 있어야 합니다. Rust 앱의 기록은 Electron과 자동 동기화되지 않습니다. 원본 서재 변경은 다시 가져오기로 반영합니다. `F5`는 현재 사본을 다시 읽거나 로컬 폴더를 다시 스캔합니다.
+- Rust 앱에서 계속 읽으려면 앱을 완전히 종료한 뒤 전용 폴더 전체를 백업하세요. 기존 앱으로 돌아갈 때는 `npm run electron:dev:legacy2`를 실행하면 됩니다. 사본을 원본 DB 위에 복사하지 마세요.
+- 별도 경로가 필요하면 `BM_LEGACY_DATA`에 기존 `config.json`과 `library.db`가 있는 폴더, `BM_NATIVE_PROFILE`에 다른 절대 경로의 전용 폴더를 지정합니다. macOS의 전용 폴더 권한은 소유자 전용이어야 합니다. 새 프로필 경로만 지정한 경우 원본을 자동 탐색하지 않습니다.
+- 기존 EPUB 진행률을 처음 가져올 때는 원래 위치와 차이가 생길 수 있습니다. Rust 앱에서 다시 저장한 위치는 본문 기준으로 복원합니다. 암호화된 문서, 일부 코덱, RAR·CBR과 복잡한 EPUB 고정 레이아웃에는 제한이 있습니다.
 
-## 개인정보와 라이선스
+## 빌드와 검증
 
-오류 보고와 기능 사용 통계는 기본으로 켜져 있으며, 환경 설정의 개인정보에서 각각 변경할 수 있습니다. 이 보고에는 책 제목·본문·메타데이터·파일 경로·검색어를 보내지 않습니다. 수집 범위와 전송 중단에 관한 자세한 내용은 [오류 보고 및 사용 통계 문서](README.telemetry.md)에 안내되어 있습니다.
+```sh
+npm run build
+npm test
+npm run lint
+npm run test:desktop
+npm run build:mac
+```
 
-BookManager는 [MIT 라이선스](LICENSE)로 공개되는 오픈소스 프로젝트입니다. 앱 안의 라이선스 메뉴에서도 저작권과 라이선스 원문, [서드파티 고지](THIRD_PARTY_NOTICES.md)를 확인할 수 있습니다. 외부 검색·AI·TTS 서비스에는 해당 서비스의 이용 조건과 요금이 적용될 수 있습니다.
+- `npm run build`는 `target/release/bookmanager-native`를 만듭니다. macOS에서는 `npm run build:mac` 또는 `bash build-mac.sh`가 `dist/BookManager.app`을 만들고 로컬 서명, 번들 정보와 링크된 프레임워크를 검사합니다. 공개 배포 전에는 별도의 서명과 공증이 필요합니다.
+- `npm test`는 생성한 테스트 자료와 예제 책으로 수행합니다. `npm run test:desktop`에는 그래픽 세션이 필요합니다. 별도 임시 프로필에서 대시보드, 서재 탐색과 실제 뷰어 창을 검증합니다. 기존 앱 테스트는 `npm run legacy2:test`, 웹 빌드는 `npm run legacy2:build`입니다.
+- Windows 배포 빌드는 Windows 호스트, Visual Studio C++ 빌드 도구와 `fxc.exe`가 포함된 Windows SDK가 필요합니다. 현재 실행 검증의 기준은 macOS입니다. 다른 운영체제에서 Windows 대상 `cargo check`를 통과해도 Direct3D 화면과 음성·입력은 Windows에서 확인해야 합니다.
 
-## 더 알아보기
+## 전환 범위
 
-- [프로젝트 소개](https://dongkkase.github.io/BookManager/)
-- [사용 설명서 · Wiki](https://github.com/dongkkase/BookManager/wiki)
-- [오류 제보 · 기능 요청](https://github.com/dongkkase/BookManager/issues)
-- [Discord 커뮤니티](https://discord.gg/DRVUbPewaV)
+기본 앱은 한국어 UI로 서재 탐색과 열람을 제공합니다. 파일 일괄 편집, EPUB 제작·최적화, 메타데이터 외부 조회·원본 쓰기, 기기 간 공유 서버와 기존 자동 업데이트는 [Electron 개편판](backup/legacy2)에서 이용하세요. [프로젝트 홈페이지](docs)와 [배포 버전 정보](version.json)는 기존 공개판을 유지합니다.
+
+[MIT 라이선스](LICENSE) · [Rust 구성 요소 고지](THIRD_PARTY_NOTICES.md) · [Electron 구성 요소 고지](backup/legacy2/THIRD_PARTY_NOTICES.md)

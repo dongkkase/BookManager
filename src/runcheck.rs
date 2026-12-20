@@ -1,0 +1,446 @@
+//! Deterministic UI probes. Screenshots use GPUI's own Metal surface in a separate build.
+use super::*;
+use std::sync::Arc;
+
+const SEQUENCE: &[&str] = &[
+    "home",
+    "folder",
+    "child",
+    "all",
+    "select",
+    "last",
+    "first",
+    "table",
+    "tile",
+    "grid",
+    "back",
+    "again",
+    "selectAll",
+    "reset",
+    "scroll",
+    "journal",
+    "calendar",
+    "dark",
+    "search",
+    "right",
+];
+
+// AppKit pauses the display link of a fully covered window. Test windows stay
+// composited without taking keyboard focus or intercepting physical mouse input.
+#[cfg(target_os = "macos")]
+pub(crate) fn prepare_probe(window: &Window) {
+    use objc2_app_kit::{NSFloatingWindowLevel, NSView};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let handle = HasWindowHandle::window_handle(window).expect("probe window");
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI supplies its own live NSView. This callback borrows the window
+    // on the main thread and does not retain the view beyond the handle's lifetime.
+    let view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+    let native = view.window().expect("probe view attached to window");
+    native.setIgnoresMouseEvents(true);
+    native.setAlphaValue(0.02);
+    native.setLevel(NSFloatingWindowLevel);
+}
+
+pub fn start(win: WindowHandle<Desk>, args: &[String], cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    win.update(cx, |_, w, _| prepare_probe(w)).expect("prepare test window");
+    if let Some(pair) = args.windows(2).find(|p| p[0] == "--real-benchmark" || p[0] == "--reader-check") {
+        actual::start(win, &pair[1], cx);
+        return;
+    }
+    if args.iter().any(|x| x == "--interaction-check") {
+        win.update(cx, |_, w, cx| {
+            let desk = cx.entity();
+            w.on_next_frame(move |w, _| w.on_next_frame(move |w, cx| interact(0, desk, w, cx)));
+        })
+        .unwrap();
+        return;
+    }
+    let output = args.windows(2).find(|p| p[0] == "--snapshots").map(|p| PathBuf::from(&p[1]));
+    if let Some(path) = &output {
+        if !cfg!(feature = "visual-checks") {
+            eprintln!("Enable --features visual-checks when building for capture");
+            std::process::exit(2);
+        }
+        std::fs::create_dir_all(path).unwrap();
+    }
+    let disk = args.iter().any(|a| a == "--disk-check");
+    let compact = args.iter().any(|a| a == "--compact");
+    let smoke = args.iter().any(|f| f == "--smoke");
+    win.update(cx, move |s, w, cx| {
+        let local = s.lib.local;
+        let stages = if disk {
+            assert!(local && s.lib.books.len() == 4096 && s.lib.roots.len() == 1);
+            vec!["localHome", "root", "small", "second", "return"]
+        } else if local {
+            vec!["local", "localAll", "localHome"]
+        } else if compact {
+            vec!["home", "folder", "child", "all", "select", "table", "tile", "grid", "dark", "search", "right"]
+        } else if smoke {
+            vec!["home", "folder", "child", "all", "last", "first", "select", "search", "back"]
+        } else if output.is_some() {
+            SEQUENCE.to_vec()
+        } else {
+            SEQUENCE[..15].to_vec()
+        };
+        let check = Arc::new(Probe { output, quick: smoke, stages });
+        check.step(0, s, w, cx);
+    })
+    .unwrap();
+}
+// GPUI rounds the f32 scroll limit to two decimals. In lists millions of pixels tall
+// this can move the reported limit by a fraction of a pixel. The Electron check also
+// allows a 1 px difference, and both probes require the last item to be visible.
+fn bottom_gap(desk: &Desk) -> Pixels {
+    let scroll = desk.grid_scroll.0.borrow();
+    scroll.base_handle.max_offset().y + scroll.base_handle.offset().y
+}
+
+fn last_visible(visible: &std::ops::Range<usize>, count: usize, gap: Pixels) -> bool {
+    count > 0 && visible.contains(&(count - 1)) && gap.abs() <= px(1.)
+}
+
+struct Probe {
+    output: Option<PathBuf>,
+    quick: bool,
+    stages: Vec<&'static str>,
+}
+impl Probe {
+    fn step(self: Arc<Self>, i: usize, s: &mut Desk, w: &mut Window, cx: &mut Context<Desk>) {
+        let Some(&name) = self.stages.get(i) else {
+            println!("DONE");
+            cx.quit();
+            return;
+        };
+        s.painted = false;
+        let start = Instant::now();
+        match name {
+            "home" | "local" => {}
+            "root" | "return" => s.go(Route::Folder(s.lib.roots[0]), w, cx),
+            "small" | "second" => {
+                let dir = if name == "small" { "가을 문고" } else { "다락 문고" };
+                let id = s.lib.folders.iter().position(|f| f.name == dir).expect("fixture folder");
+                s.go(Route::Folder(id), w, cx);
+            }
+            "folder" => s.go(Route::Folder(0), w, cx),
+            "child" => s.go(Route::Folder(2), w, cx),
+            "all" | "again" | "localAll" => s.go(Route::All, w, cx),
+            "select" | "reset" => s.choose(0, false, false, w, cx),
+            "last" => s.jump_to(s.browser.entries.len() - 1, w, cx),
+            "first" => s.jump_to(0, w, cx),
+            "table" => s.set_view(View::Table, w, cx),
+            "tile" => s.set_view(View::Tile, w, cx),
+            "grid" => s.set_view(View::Grid, w, cx),
+            "back" | "localHome" => s.go(Route::Dashboard, w, cx),
+            "selectAll" => s.browser.all(&s.lib),
+            "scroll" => {
+                cx.on_next_frame(w, move |s, w, cx| {
+                    let now = Instant::now();
+                    self.scroll(i, (start, now), Vec::with_capacity(120), s, w, cx);
+                });
+                return;
+            }
+            "journal" => {
+                s.go(Route::Dashboard, w, cx);
+                s.home_scroll.set_offset(point(px(0.), px(-867.)));
+            }
+            "calendar" => s.home_scroll.scroll_to_bottom(),
+            "dark" => {
+                s.c = Colors::new(true, 0);
+                s.go(Route::Dashboard, w, cx);
+            }
+            "search" => {
+                s.c = Colors::new(false, 0);
+                s.go(Route::All, w, cx);
+                s.apply_search("별의 항해자".into(), w, cx);
+            }
+            "right" => {
+                s.toggle_right();
+                s.choose(0, false, false, w, cx);
+            }
+            _ => unreachable!(),
+        }
+        cx.notify();
+        cx.on_next_frame(w, move |s, w, cx| self.ready(i, start, None, s, w, cx));
+    }
+    fn scroll(
+        self: Arc<Self>,
+        i: usize,
+        timing: (Instant, Instant),
+        mut intervals: Vec<f64>,
+        s: &mut Desk,
+        w: &mut Window,
+        cx: &mut Context<Desk>,
+    ) {
+        let (start, origin) = timing;
+        let scroll = s.grid_scroll.0.borrow().base_handle.clone();
+        let step = intervals.len() + 1;
+        if step > 120 {
+            let sweep = serde_json::json!({
+                "intervals":intervals,"duration":origin.elapsed().as_secs_f64()*1000.,
+                "offset":-f32::from(scroll.offset().y)
+            });
+            self.ready(i, start, Some(sweep), s, w, cx);
+            return;
+        }
+        let before = Instant::now();
+        scroll.set_offset(point(px(0.), px(-78. * step as f32)));
+        s.painted = false;
+        cx.notify();
+        cx.on_next_frame(w, move |s, w, cx| {
+            intervals.push(before.elapsed().as_secs_f64() * 1000.);
+            self.scroll(i, timing, intervals, s, w, cx);
+        });
+    }
+    fn ready(
+        self: Arc<Self>,
+        i: usize,
+        start: Instant,
+        sweep: Option<serde_json::Value>,
+        s: &mut Desk,
+        w: &mut Window,
+        cx: &mut Context<Desk>,
+    ) {
+        let name = self.stages[i];
+        let n = s.browser.entries.len();
+        let visible = s.visible.clone();
+        let current = s.browser.route;
+        let matched = s.painted
+            && match name {
+                "home" | "back" | "journal" | "calendar" | "dark" => {
+                    current == Route::Dashboard
+                        && s.lib.books.len() == library::COUNT
+                        && s.home_scroll.bounds().size.height > px(0.)
+                }
+                "folder" => current == Route::Folder(0) && n == 3 && visible.contains(&0),
+                "child" => current == Route::Folder(2) && n == 11692 && visible.contains(&0),
+                "all" | "again" => current == Route::All && n == library::COUNT && visible.contains(&0),
+                "select" | "reset" => s.browser.selection.active == Some(0) && s.browser.selection.indices.len() == 1,
+                "scroll" => {
+                    visible.contains(&369) && f32::from(s.grid_scroll.0.borrow().base_handle.offset().y) == -9360.
+                }
+                "last" => last_visible(&visible, n, bottom_gap(s)),
+                "first" => visible.contains(&0) && s.grid_scroll.0.borrow().base_handle.offset().y.abs() <= px(1.),
+                "table" => s.browser.view == View::Table && visible.contains(&0),
+                "tile" => s.browser.view == View::Tile && visible.contains(&0),
+                "grid" => s.browser.view == View::Grid && visible.contains(&0),
+                "selectAll" => s.browser.selection.indices.len() == library::COUNT,
+                "search" | "right" => n > 0 && n < library::COUNT && s.browser.entries[0] == Entry::Book(0),
+                "root" | "return" => n == 4 && visible.contains(&0),
+                "small" | "second" => n == 1024 && visible.contains(&0),
+                "local" | "localAll" | "localHome" => s.lib.local && s.loads.is_empty(),
+                _ => false,
+            };
+        if !matched {
+            if start.elapsed().as_secs() > 10 {
+                eprintln!("Failed at {name} {n} {visible:?}, {:?}", s.grid_scroll.0.borrow().base_handle.offset());
+                std::process::exit(2);
+            }
+            cx.notify();
+            cx.on_next_frame(w, move |s, w, cx| self.ready(i, start, sweep, s, w, cx));
+            return;
+        }
+        let ready = start.elapsed().as_secs_f64() * 1000.;
+        if self.quick && name == "last" {
+            eprintln!("Last row verified, bottom gap {:.2}px", f32::from(bottom_gap(s)));
+        }
+        cx.on_next_frame(w,move|_,w,cx|cx.on_next_frame(w,move|s,w,cx|{
+            let elapsed=start.elapsed().as_secs_f64()*1000.;
+            let data=serde_json::json!({
+                "stage":name,"sweep":sweep,"ms":elapsed,"ready":ready,"rows":if current==Route::Dashboard {0} else {s.visible.len()},
+                "viewport":[s.width,s.height],"dpr":w.scale_factor(),"count":if current==Route::Dashboard {s.lib.books.len()} else {n},
+                "range":[s.visible.start,s.visible.end]
+            });
+            println!("BM {data}");
+            let delay=if self.quick {45} else if self.output.is_some() {190} else {850};
+            cx.spawn_in(w,async move|view,cx|{
+                cx.background_executor().timer(Duration::from_millis(delay)).await;
+                let _=view.update_in(cx,|s,w,cx|{
+                    #[cfg(feature="visual-checks")]
+                    if let Some(output)=&self.output {
+                        w.render_to_image().expect("capture surface").save(output.join(format!("{name}.png"))).expect("write capture");
+                    }
+                    self.step(i+1,s,w,cx);
+                });
+            }).detach();
+        }));
+    }
+}
+
+fn click_at(x: f32, y: f32, count: usize, modifiers: Modifiers, w: &mut Window, cx: &mut App) {
+    let position = point(px(x), px(y));
+    w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, modifiers, ..Default::default() }), cx);
+    w.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            modifiers,
+            click_count: count,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    w.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent { position, button: MouseButton::Left, modifiers, click_count: count }),
+        cx,
+    );
+}
+
+fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
+    let click = |x, y, w: &mut Window, cx: &mut App| click_at(x, y, 1, Modifiers::default(), w, cx);
+    let key = |name: &'static str, w: &mut Window, cx: &mut App| {
+        w.dispatch_keystroke(Keystroke::parse(name).unwrap(), cx);
+    };
+    let s = desk.read(cx);
+    let b = &s.browser;
+    println!(
+        "CHECK {i} {:?} {} {:?} {:?} selected={} visible={:?}",
+        b.route,
+        b.entries.len(),
+        b.view,
+        s.menu,
+        b.selection.indices.len(),
+        s.visible
+    );
+    match i {
+        0 => {
+            assert_eq!(b.route, Route::Dashboard);
+            click(58., 452., w, cx);
+        }
+        1 => {
+            assert_eq!(b.route, Route::Folder(0));
+            click_at(294., 240., 2, Modifiers::default(), w, cx);
+        }
+        2 => {
+            assert_eq!(b.route, Route::Folder(2));
+            click(293., 277., w, cx);
+        }
+        3 => {
+            assert_eq!(b.selection.active, Some(0));
+            click_at(550., 265., 1, Modifiers { shift: true, ..Default::default() }, w, cx);
+        }
+        4 => {
+            assert_eq!(b.selection.indices.len(), 3);
+            key("cmd-a", w, cx);
+        }
+        5 => {
+            assert_eq!(b.selection.indices.len(), 11692);
+            key("escape", w, cx);
+        }
+        6 => {
+            assert_eq!(b.selection.indices.len(), 0);
+            key("1", w, cx);
+        }
+        7 => {
+            assert_eq!(b.view, View::Table);
+            click(1239., 131., w, cx);
+        }
+        8 => {
+            assert_eq!(b.view, View::Tile);
+            key("3", w, cx);
+        }
+        9 => {
+            assert_eq!(b.view, View::Grid);
+            click(54., 105., w, cx);
+        }
+        10 => {
+            assert_eq!(b.route, Route::Dashboard);
+            click(387., 493., w, cx);
+        }
+        11 => {
+            assert_eq!(b.route, Route::All);
+            assert_eq!(b.entries.len(), library::COUNT);
+            click(1409., 717., w, cx);
+        }
+        12 => {
+            assert!(last_visible(&s.visible, b.entries.len(), bottom_gap(s)));
+            key("cmd-f", w, cx);
+        }
+        13 => {
+            assert!(s.search.focus_handle(cx).is_focused(w));
+            key("별", w, cx);
+            key("의", w, cx);
+            key("space", w, cx);
+            key("항", w, cx);
+            key("해", w, cx);
+            key("자", w, cx);
+        }
+        14 => {
+            assert_eq!(s.search.read(cx).content.as_ref(), "별의 항해자");
+            key("enter", w, cx);
+        }
+        15 => {
+            assert_eq!(b.entries, vec![Entry::Book(0)]);
+            key("escape", w, cx);
+        }
+        16 => {
+            assert_eq!(b.entries.len(), library::COUNT);
+            click(266., 131., w, cx);
+        }
+        17 => {
+            assert_eq!(s.menu, Menu::Filter);
+            click(315., 255., w, cx);
+        }
+        18 => {
+            assert_eq!(b.filter, Filter::Unread);
+            assert!(!b.entries.is_empty() && b.entries.len() < library::COUNT);
+            key("escape", w, cx);
+        }
+        19 => {
+            assert!(!b.filter_on());
+            click(1307., 28., w, cx);
+        }
+        20 => {
+            assert!(s.c.dark);
+            click(198., 28., w, cx);
+        }
+        21 => {
+            assert!(!s.sidebar_open);
+            click(191., 28., w, cx);
+        }
+        22 => {
+            assert!(s.sidebar_open);
+            click(1314., 130., w, cx);
+        }
+        23 => {
+            assert!(!s.detail);
+            key("cmd-k", w, cx);
+        }
+        24 => {
+            assert_eq!(s.menu, Menu::Commands);
+            key("escape", w, cx);
+        }
+        25 => {
+            assert_eq!(s.menu, Menu::None);
+            println!("DONE");
+            cx.quit();
+            return;
+        }
+        _ => unreachable!(),
+    }
+    w.on_next_frame(move |w, _| w.on_next_frame(move |w, cx| interact(i + 1, desk, w, cx)));
+}
+
+#[cfg(test)]
+mod checks {
+    use super::last_visible;
+    use gpui::px;
+
+    #[test]
+    fn last_book_requires_visibility_and_a_subpixel_scroll_match() {
+        let actual = 3_329_964_f32;
+        let rounded = (actual * 100.).round() / 100.;
+        let end = 128_619..128_640;
+        assert_eq!(rounded - actual, 0.25);
+        assert!(last_visible(&end, 128_640, px(rounded - actual)));
+        assert!(!last_visible(&end, 128_640, px(2.)));
+        assert!(!last_visible(&(128_610..128_639), 128_640, px(0.)));
+        assert!(!last_visible(&(0..0), 0, px(0.)));
+    }
+}
+
+mod actual;

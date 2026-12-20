@@ -1,0 +1,300 @@
+//! A user's changes are keyed by paths. Rebuilding a catalog can change every numeric ID.
+use super::*;
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::Path};
+use unicode_normalization::UnicodeNormalization;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Motion {
+    #[default]
+    Full,
+    System,
+    Reduced,
+}
+
+impl Global for Motion {}
+
+impl Motion {
+    pub fn preference(value: &str) -> Self {
+        match value {
+            "system" => Self::System,
+            "reduced" | "reduce" => Self::Reduced,
+            _ => Self::Full,
+        }
+    }
+
+    pub fn reduced(self, cx: &App) -> bool {
+        self == Self::Reduced || (self == Self::System && cx.reduce_motion())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Display {
+    dark: bool,
+    accent: usize,
+    sidebar: f32,
+    sidebar_open: bool,
+    sections: [bool; 3],
+    autoplay: bool,
+    detail: bool,
+    right_detail: bool,
+    detail_size: f32,
+    thumb_size: f32,
+    show_initials: bool,
+    show_pages: bool,
+    show_progress: bool,
+    view: View,
+    sort: Sort,
+    descending: bool,
+    group: Group,
+    global_search: bool,
+    recursive: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspace {
+    display: Option<Display>,
+    motion: Option<Motion>,
+    pub folders: Vec<PathBuf>,
+    pub use_folders: bool,
+    pub favorites: BTreeMap<PathBuf, bool>,
+    pub wishes: BTreeMap<PathBuf, bool>,
+    pub goals: BTreeMap<String, [usize; 2]>,
+    searches: Vec<String>,
+    #[serde(skip)]
+    pub changed: bool,
+    #[serde(skip)]
+    saving: bool,
+    #[serde(skip)]
+    target: Option<PathBuf>,
+    #[serde(skip)]
+    previous: Option<Vec<u8>>,
+}
+
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    ensure!(!path.is_symlink(), "잘못된 설정 경로입니다.");
+    if !path.try_exists()? { return Ok(None); }
+    ensure!(path.metadata()?.len() <= 16 * 1024 * 1024, "설정 파일이 너무 큽니다.");
+    Ok(Some(fs::read(path)?))
+}
+
+impl Workspace {
+    pub fn open(root: &Path) -> Result<Self> {
+        ensure!(!root.is_symlink() && root.is_absolute(), "잘못된 설정 폴더입니다.");
+        let path = root.join("workspace.json");
+        let bytes = read(&path)?;
+        let mut saved: Self = match &bytes {
+            Some(json) => serde_json::from_slice(json)?,
+            None => Self::default(),
+        };
+        saved.folders.retain(|p| p.is_absolute());
+        saved.searches.truncate(12);
+        saved.previous = bytes;
+        saved.target = Some(path);
+        Ok(saved)
+    }
+
+    fn save(&mut self) -> Result<()> {
+        let Some(file) = &self.target else { return Ok(()) };
+        if !self.changed { return Ok(()); }
+        let dir = file.parent().unwrap();
+        profile::ensure_private(dir)?;
+        let lock = profile::open_private(&dir.join(".workspace-lock"))?;
+        lock.try_lock()?;
+        ensure!(read(file)? == self.previous, "다른 창에서 설정을 변경했습니다.");
+        let data = serde_json::to_vec(self)?;
+        ensure!(data.len() <= 16 * 1024 * 1024, "설정 파일이 너무 큽니다.");
+        if self.previous.as_ref() != Some(&data) {
+            profile::publish(file, &data)?;
+            self.previous = Some(data);
+        }
+        self.changed = false;
+        Ok(())
+    }
+
+    pub fn apply(&self, lib: &mut Library) {
+        if !lib.local { return; }
+        for (path, &state) in &self.favorites {
+            let id = lib.folders.iter().position(|d| &d.path == path).or_else(|| {
+                let key: String = path.to_string_lossy().nfd().collect();
+                lib.folders.iter().position(|d| d.path.to_string_lossy().nfd().eq(key.chars()))
+            });
+            let Some(id) = id else { continue };
+            lib.favorites.retain(|&i| i != id);
+            if state { lib.favorites.push(id); }
+        }
+        for (path, &state) in &self.wishes {
+            let Some(id) = reader::storage::lookup(lib, &path.to_string_lossy()) else { continue };
+            lib.books[id].want = state;
+            lib.wanted.retain(|&i| i != id);
+            if state { lib.wanted.push(id); }
+        }
+        lib.searches.clone_from(&self.searches);
+        if let Some(s) = &mut lib.snapshot {
+            for (month, &[count, hours]) in &self.goals {
+                s.goals.insert(month.clone(), [count.min(999), hours.min(999) * 60]);
+            }
+        }
+    }
+}
+
+impl Desk {
+    pub fn restore_display(&mut self, cx: &mut Context<Self>) {
+        if !self.lib.local { return; }
+        let motion = self.workspace.motion.unwrap_or_else(|| self.lib.snapshot.as_ref()
+            .map(|s| s.display.motion).unwrap_or_default());
+        cx.set_global(motion);
+        if let Some(ui) = self.workspace.display {
+            self.accent = ui.accent.min(ACCENTS.len() - 1);
+            self.c = Colors::new(ui.dark, self.accent);
+            self.sidebar = ui.sidebar.clamp(195., 440.);
+            self.sidebar_open = ui.sidebar_open;
+            self.sections = ui.sections;
+            self.autoplay = ui.autoplay;
+            self.detail = ui.detail;
+            self.right_detail = ui.right_detail;
+            self.detail_size = ui.detail_size.clamp(120., 1920.);
+            self.thumb_size = ui.thumb_size.clamp(55., 171.);
+            self.show_initials = ui.show_initials;
+            self.show_pages = ui.show_pages;
+            self.show_progress = ui.show_progress;
+            self.browser.view = ui.view;
+            self.browser.sort = ui.sort;
+            self.browser.descending = ui.descending;
+            self.browser.group = ui.group;
+            self.browser.global_search = ui.global_search;
+            self.browser.recursive = ui.recursive;
+        } else if let Some(snapshot) = &self.lib.snapshot {
+            self.accent = snapshot.display.accent;
+            self.c = Colors::new(snapshot.display.dark, self.accent);
+        }
+    }
+
+    pub fn set_motion(&mut self, mode: Motion, cx: &mut Context<Self>) {
+        cx.set_global(mode);
+        if self.lib.local {
+            self.workspace.motion = Some(mode);
+            self.workspace.changed = true;
+        }
+        reader::update_motion(cx);
+        cx.notify();
+    }
+
+    pub fn toggle_favorite(&mut self, id: usize, cx: &mut Context<Self>) {
+        let adding = !self.lib.favorites.contains(&id);
+        if adding {
+            self.lib.favorites.push(id);
+        } else {
+            self.lib.favorites.retain(|&i| i != id);
+        }
+        if self.lib.local {
+            self.workspace.favorites.insert(self.lib.folders[id].path.clone(), adding);
+            self.workspace.changed = true;
+        }
+        if self.browser.route == Route::Favorites {
+            self.browser.rebuild(&self.lib);
+        }
+        self.message(if adding { "즐겨찾기에 추가했습니다." } else { "즐겨찾기에서 제거했습니다." }, cx);
+    }
+
+    fn capture_settings(&mut self) {
+        if self.automated || !self.lib.local || self.pending || self.workspace.target.is_none() { return; }
+        let display = Display {
+            dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
+            sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
+            detail_size: self.detail_size, thumb_size: self.thumb_size, show_initials: self.show_initials,
+            show_pages: self.show_pages, show_progress: self.show_progress,
+            view: self.browser.view, sort: self.browser.sort, descending: self.browser.descending,
+            group: self.browser.group, global_search: self.browser.global_search, recursive: self.browser.recursive,
+        };
+        if self.workspace.display != Some(display) && (!self.lib.roots.is_empty() || self.workspace.display.is_some()) {
+            self.workspace.display = Some(display);
+            self.workspace.changed = true;
+        }
+        if self.workspace.searches != self.lib.searches && !self.lib.roots.is_empty() {
+            self.workspace.searches.clone_from(&self.lib.searches);
+            self.workspace.changed = true;
+        }
+    }
+
+    fn flush_settings(&mut self) -> Result<()> {
+        self.capture_settings();
+        self.workspace.save()
+    }
+
+    pub fn remember_settings(&mut self, cx: &mut Context<Self>) {
+        self.capture_settings();
+        if !self.workspace.changed || self.workspace.saving || self.workspace.target.is_none() { return; }
+        self.workspace.saving = true;
+        cx.spawn(async move |desk, cx| {
+            cx.background_executor().timer(Duration::from_millis(350)).await;
+            let _ = desk.update(cx, |s, cx| {
+                s.workspace.saving = false;
+                if s.flush_settings().is_err() {
+                    s.workspace.target = None;
+                    s.message("설정을 저장하지 못했습니다. 다른 창의 변경과 폴더 권한을 확인하세요.", cx);
+                }
+            });
+        }).detach();
+    }
+
+    pub fn watch_settings(cx: &mut Context<Self>) {
+        cx.on_release(|s, _| { let _ = s.flush_settings(); }).detach();
+        cx.on_app_quit(|s, _| {
+            s.audio = None;
+            let _ = s.flush_settings();
+            async {}
+        }).detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Library, Workspace, fs};
+
+    #[test]
+    fn local_changes_survive_rescan_and_renumbering_without_editing_books() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("profile");
+        let folder = tempfile::tempdir().unwrap();
+        let book = folder.path().join("나.txt");
+        fs::write(&book, b"unchanged").unwrap();
+        let mut workspace = Workspace::open(&profile).unwrap();
+        workspace.folders.push(folder.path().canonicalize().unwrap());
+        workspace.use_folders = true;
+        workspace.wishes.insert(book.canonicalize().unwrap(), true);
+        workspace.favorites.insert(workspace.folders[0].clone(), true);
+        workspace.searches.push("테스트".into());
+        workspace.goals.insert("2026-12".into(), [1, 3]);
+        workspace.changed = true;
+        workspace.save().unwrap();
+        fs::write(folder.path().join("a.txt"), b"other").unwrap();
+        let state = Workspace::open(&profile).unwrap();
+        let mut lib = Library::local(state.folders.clone()).unwrap();
+        state.apply(&mut lib);
+        state.apply(&mut lib);
+        assert_eq!(lib.favorites, lib.roots);
+        assert_eq!(lib.wanted.len(), 1);
+        assert_eq!(fs::read(lib.path(lib.wanted[0]).unwrap()).unwrap(), b"unchanged");
+        assert_eq!(lib.searches, ["테스트"]);
+        assert_eq!(state.goals["2026-12"], [1, 3]);
+        assert!(state.use_folders);
+    }
+
+    #[test]
+    fn damaged_or_concurrently_edited_settings_are_not_overwritten() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("profile");
+        crate::profile::ensure_private(&profile).unwrap();
+        let file = profile.join("workspace.json");
+        let mut workspace = Workspace::open(&profile).unwrap();
+        fs::write(&file, b"damaged").unwrap();
+        workspace.changed = true;
+        assert!(workspace.save().is_err());
+        assert!(Workspace::open(&profile).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"damaged");
+    }
+}

@@ -1,0 +1,547 @@
+//! Read-only catalogs. Display names never serve as filesystem identifiers.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use chrono::{DateTime, Duration, Local, NaiveDate};
+use serde::Deserialize;
+use unicode_normalization::UnicodeNormalization;
+
+pub const COUNT: usize = 128_640;
+pub const INITIALS: &str = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+pub const SEED: &str = include_str!("../assets/library.json");
+pub const EXTENSIONS: &[&str] = &[
+    "epub", "pdf", "txt", "text", "log", "md", "cbz", "zip", "rar", "cbr", "7z", "cb7", "m4b", "m4a", "mp3", "aac",
+    "aif", "aiff", "amr", "ape", "flac", "mka", "oga", "ogg", "opus", "wav", "wave", "webm", "3gp",
+];
+
+#[derive(Deserialize)]
+pub struct Tile {
+    pub index: usize,
+    pub image: String,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+#[derive(Deserialize)]
+struct SeedBook {
+    id: usize,
+    title: String,
+    author: String,
+    genre: String,
+    folder: String,
+    format: String,
+    publisher: String,
+    modified: String,
+    pages: u32,
+    percent: u8,
+    mb: f64,
+    cover: usize,
+    marks: u8,
+    rating: u8,
+    want: bool,
+    incomplete: bool,
+}
+#[derive(Deserialize)]
+struct SeedFolder {
+    name: String,
+    count: usize,
+    #[serde(default)]
+    children: Vec<SeedFolder>,
+}
+#[derive(Deserialize)]
+struct SeedGroup {
+    group: String,
+}
+#[derive(Deserialize)]
+pub struct Collection {
+    pub name: String,
+    pub files: Vec<usize>,
+    pub folders: Vec<String>,
+}
+#[derive(Deserialize)]
+pub struct Note {
+    pub text: String,
+    pub page: u32,
+    pub date: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seed {
+    featured: Vec<SeedBook>,
+    audio: SeedBook,
+    folders: Vec<SeedFolder>,
+    library_order: Vec<SeedGroup>,
+    pub cover_tiles: Vec<Tile>,
+    favorites: Vec<String>,
+    recent: Vec<usize>,
+    suggestions: Vec<usize>,
+    summaries: HashMap<usize, String>,
+    collections: Vec<Collection>,
+    annotations: BTreeMap<usize, Vec<Note>>,
+    recent_searches: Vec<String>,
+}
+pub struct Book {
+    pub title: String,
+    pub author: String,
+    pub folder: usize,
+    pub genre: Arc<str>,
+    pub format: Arc<str>,
+    pub publisher: Arc<str>,
+    pub size: u64,
+    pub modified: i64,
+    pub pages: u32,
+    pub percent: u8,
+    pub rating: u8,
+    pub marks: u8,
+    pub want: bool,
+    pub incomplete: bool,
+    pub cover: Option<usize>,
+    pub file: Option<PathBuf>,
+}
+impl Book {
+    pub fn date(&self) -> String {
+        DateTime::from_timestamp(self.modified, 0)
+            .unwrap_or_default()
+            .with_timezone(&Local)
+            .format("%Y.%m.%d")
+            .to_string()
+    }
+    pub fn name(&self) -> String {
+        self.file
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().nfc().collect())
+            .unwrap_or_else(|| format!("{}.{}", self.title, self.format.to_lowercase()))
+    }
+    pub fn credit(&self) -> String {
+        if self.author.is_empty() { self.format.to_string() } else { format!("{} · {}", self.author, self.format) }
+    }
+    pub fn page(&self) -> u32 {
+        ((u64::from(self.pages) * u64::from(self.percent) + 50) / 100) as u32
+    }
+    pub fn matches(&self, query: &str) -> bool {
+        let text = format!("{}.{} {} {} {}", self.title, self.format, self.author, self.publisher, self.genre)
+            .to_lowercase();
+        query.split_whitespace().all(|token| {
+            if token.chars().all(|c| INITIALS.contains(c)) {
+                text.chars().filter_map(initial_char).collect::<String>().contains(token)
+            } else {
+                text.contains(token) || (self.file.is_some() && self.name().to_lowercase().contains(token))
+            }
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct Folder {
+    pub name: String,
+    pub group: String,
+    pub parent: Option<usize>,
+    pub path: PathBuf,
+    pub children: Vec<usize>,
+    pub direct: Vec<usize>,
+    pub count: usize,
+    pub bytes: u64,
+    pub latest: i64,
+    pub sample: Vec<usize>,
+}
+#[derive(Default)]
+pub struct Library {
+    pub books: Vec<Book>,
+    pub folders: Vec<Folder>,
+    pub roots: Vec<usize>,
+    pub favorites: Vec<usize>,
+    pub recent: Vec<usize>,
+    pub added: Vec<usize>,
+    pub updated: Vec<usize>,
+    pub wanted: Vec<usize>,
+    pub finished: Vec<usize>,
+    pub reading: Vec<usize>,
+    pub suggestions: Vec<usize>,
+    pub summaries: HashMap<usize, String>,
+    pub collections: Vec<Collection>,
+    pub notes: Vec<(usize, Note)>,
+    pub searches: Vec<String>,
+    pub authors: Vec<(String, usize)>,
+    pub local: bool,
+    pub snapshot: Option<crate::snapshot::Snapshot>,
+    pub unavailable: usize,
+}
+
+fn initial_char(c: char) -> Option<char> {
+    if ('가'..='힣').contains(&c) {
+        INITIALS.chars().nth((c as usize - '가' as usize) / 588)
+    } else if c.is_ascii_alphanumeric() || INITIALS.contains(c) {
+        Some(c.to_ascii_uppercase())
+    } else {
+        None
+    }
+}
+pub fn initial(text: &str) -> char {
+    match text.chars().find_map(initial_char).unwrap_or('#') {
+        'ㄲ' => 'ㄱ',
+        'ㄸ' => 'ㄷ',
+        'ㅃ' => 'ㅂ',
+        'ㅆ' => 'ㅅ',
+        'ㅉ' => 'ㅈ',
+        '0'..='9' => '#',
+        c => c,
+    }
+}
+pub fn number(value: usize) -> String {
+    let mut text = value.to_string();
+    let mut index = text.len();
+    while index > 3 {
+        index -= 3;
+        text.insert(index, ',');
+    }
+    text
+}
+pub fn bytes(value: u64) -> String {
+    if value < 1024 {
+        return format!("{value} B");
+    }
+    let mut n = value as f64;
+    let mut unit = "B";
+    for suffix in ["KB", "MB", "GB", "TB", "PB", "EB"] {
+        if n < 1024. {
+            break;
+        }
+        n /= 1024.;
+        unit = suffix;
+    }
+    format!("{n:.1} {unit}")
+}
+
+impl Library {
+    pub fn empty() -> Self {
+        Self { local: true, ..Default::default() }
+    }
+
+    pub(crate) fn add_folder(&mut self, name: String, path: PathBuf, group: String, parent: Option<usize>) -> usize {
+        let id = self.folders.len();
+        self.folders.push(Folder { name, group, parent, path, ..Default::default() });
+        if let Some(p) = parent {
+            self.folders[p].children.push(id);
+        } else {
+            self.roots.push(id);
+        }
+        id
+    }
+    pub(crate) fn index(&mut self) {
+        let mut authors = HashMap::<&str, usize>::new();
+        for (id, b) in self.books.iter().enumerate() {
+            let dir = &mut self.folders[b.folder];
+            dir.direct.push(id);
+            dir.bytes = dir.bytes.saturating_add(b.size);
+            dir.latest = dir.latest.max(b.modified);
+            dir.count += 1;
+            if dir.sample.len() < 3 {
+                dir.sample.push(id);
+            }
+            if b.want {
+                self.wanted.push(id);
+            }
+            if (1..100).contains(&b.percent) {
+                self.reading.push(id);
+            }
+            if b.percent == 100 {
+                self.finished.push(id);
+            }
+            if !b.author.is_empty() {
+                *authors.entry(&b.author).or_default() += 1;
+            }
+        }
+        self.authors = authors.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
+        self.authors.sort_unstable();
+        for id in (0..self.folders.len()).rev() {
+            if let Some(p) = self.folders[id].parent {
+                let (ancestors, descendants) = self.folders.split_at_mut(id);
+                let (parent, dir) = (&mut ancestors[p], &descendants[0]);
+                parent.bytes = parent.bytes.saturating_add(dir.bytes);
+                parent.count += dir.count;
+                parent.latest = parent.latest.max(dir.latest);
+                parent.sample.extend(dir.sample.iter().take(3 - parent.sample.len()));
+            }
+        }
+    }
+
+    pub fn demo() -> Self {
+        let seed: Seed = serde_json::from_str(SEED).expect("validated library fixture");
+        let mut lib = Self {
+            recent: seed.recent,
+            added: (0..186).collect(),
+            updated: (0..144).step_by(2).collect(),
+            summaries: seed.summaries,
+            suggestions: seed.suggestions,
+            collections: seed.collections,
+            searches: seed.recent_searches,
+            ..Default::default()
+        };
+        for (id, notes) in seed.annotations {
+            lib.notes.extend(notes.into_iter().map(|n| (id, n)));
+        }
+        let mut by_name = HashMap::new();
+        let mut templates = Vec::new();
+        for (folder, meta) in seed.folders.iter().zip(&seed.library_order) {
+            let root_path = PathBuf::from("/서재").join(&folder.name);
+            let parent = lib.add_folder(folder.name.clone(), root_path.clone(), meta.group.clone(), None);
+            for child in &folder.children {
+                let id = lib.add_folder(child.name.clone(), root_path.join(&child.name), String::new(), Some(parent));
+                by_name.insert(child.name.as_str(), id);
+                if child.count > 0 {
+                    templates.push(seed.featured.iter().filter(|book| book.folder == child.name).collect::<Vec<_>>());
+                }
+            }
+        }
+        lib.favorites = seed.favorites.iter().map(|name| by_name[name.as_str()]).collect();
+        lib.books.reserve_exact(COUNT);
+        // Keep the generation order and floating point rounding from web-demo/catalog.js.
+        let groups: Vec<Vec<&str>> = [
+            "골목 창문 편지 오후 계절 우리 강변 초여름",
+            "은하 행성 차원 우주 궤도 시간 별자리 우주선",
+            "저택 증인 기차 정원 서재 극장 그림자 미로",
+            "도시 여행자 풍경 정거장 자화상 소년 건축가 거리",
+            "왕국 마법사 기사 탑 요정 숲 성 용사",
+            "학교 친구 방학 이웃 상점 식당 동네 자매",
+            "사유 언어 역사 문화 문명 세계 기억 서사",
+            "자연 생명 바다 행성계 지구 기계 관측소 빛",
+            "회화 음악 연극 무대 조각 미술관 건축 색채",
+            "아침 식탁 편지함 주방 하루 다락방 책장 산책",
+            "섬 항구 지평선 해안 마을 언덕 호수 계곡",
+        ]
+        .iter()
+        .map(|line| line.split(' ').collect())
+        .collect();
+        let prefixes: Vec<_> = "가까운 깊은 검은 낮은 낯선 늦은 다른 다섯 달콤한 푸른 마지막 먼 모든 작은 붉은 빛나는 오래된 숨겨진 새로운 하얀 어느 잃어버린 로맨틱한 첫 조용한 차가운 초록빛 커다란 투명한 평행한 흐린 흔들리는".split(' ').collect();
+        let endings: Vec<_> = "기록 지도 이야기 비밀 이름 풍경 기억 흔적".split(' ').collect();
+        let surnames: Vec<_> = "김이박최정강조윤장임한오서신권황안송전홍유문손심".chars().collect();
+        let first: Vec<_> = "서하예지주정시유도승수채은민재현태우연".chars().collect();
+        let last: Vec<_> = "윤원아준연훈민영우현재진빈호림경은율".chars().collect();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 17).unwrap();
+        let noon =
+            |d: NaiveDate| d.and_hms_opt(9, 0, 0).unwrap().and_local_timezone(Local).earliest().unwrap().timestamp();
+        let dates: Vec<_> = (0..1500).map(|days| noon(today - Duration::days(days))).collect();
+        let fields = seed
+            .featured
+            .iter()
+            .chain([&seed.audio])
+            .map(|b| {
+                (
+                    Arc::<str>::from(b.format.as_str()),
+                    Arc::<str>::from(b.genre.as_str()),
+                    Arc::<str>::from(b.publisher.as_str()),
+                    by_name[b.folder.as_str()],
+                )
+            })
+            .collect::<Vec<_>>();
+        for id in 0..COUNT {
+            let book = if id < seed.featured.len() || id == seed.audio.id {
+                let (sample, ix) = if id == seed.audio.id { (&seed.audio, 24) } else { (&seed.featured[id], id) };
+                let (format, genre, publisher, folder) = fields[ix].clone();
+                Book {
+                    title: sample.title.clone(),
+                    author: sample.author.clone(),
+                    folder,
+                    genre,
+                    format,
+                    publisher,
+                    modified: noon(NaiveDate::parse_from_str(&sample.modified, "%Y.%m.%d").unwrap())
+                        - (id % 90) as i64,
+                    size: (sample.mb * 1048576.).round() as u64,
+                    pages: sample.pages,
+                    percent: sample.percent,
+                    marks: sample.marks,
+                    rating: sample.rating,
+                    want: sample.want,
+                    incomplete: sample.incomplete,
+                    cover: Some(sample.cover),
+                    file: None,
+                }
+            } else {
+                let i = id - seed.featured.len();
+                let series = i / 184 * 23 + i % 23;
+                let volume = 8 - (i / 23 + series * 5) % 8;
+                let key = series * 7823;
+                let pattern = key % templates.len();
+                let variant = key / templates.len();
+                let group = &templates[pattern];
+                let sample = group[series % group.len()];
+                let (format, genre, publisher, folder) = fields[sample.id].clone();
+                let theme = groups[pattern][variant / prefixes.len() % 8];
+                let title = format!(
+                    "{} {}의 {} {}권",
+                    prefixes[variant % prefixes.len()],
+                    theme,
+                    endings[variant / prefixes.len() / 8 % 8],
+                    volume
+                );
+                let author = format!(
+                    "{}{}{}",
+                    surnames[key % surnames.len()],
+                    first[key % first.len()],
+                    last[key / surnames.len() % last.len()]
+                );
+                let percent = if i % 4517 == 102 {
+                    10 + (i % 80) as u8
+                } else if i % 29 == 4 {
+                    100
+                } else {
+                    0
+                };
+                let day = if id < 186 { id * 14 / 186 } else { 14 + (id - 186) / 90 };
+                let mb = (sample.mb * (0.6 + (i * 73 % 120) as f64 / 100.) * 10.).round() / 10.;
+                Book {
+                    title,
+                    author,
+                    folder,
+                    genre,
+                    format,
+                    publisher,
+                    size: (mb * 1048576.).round() as u64,
+                    modified: dates[day] - (id % 90) as i64,
+                    pages: 144 + (i * 37 % 145 * 2) as u32,
+                    percent,
+                    marks: if percent > 0 { 1 + (id % 4) as u8 } else { 0 },
+                    rating: 0,
+                    want: percent == 0 && id % 773 == 14,
+                    incomplete: id % 17 == 0,
+                    cover: None,
+                    file: None,
+                }
+            };
+            lib.books.push(book);
+        }
+        lib.index();
+        let mut seen = HashSet::new();
+        lib.reading = lib
+            .recent
+            .iter()
+            .chain(&lib.reading)
+            .copied()
+            .filter(|&i| (1..100).contains(&lib.books[i].percent) && seen.insert(i))
+            .collect();
+        for &id in &[1, 9, 14, 16] {
+            if !lib.suggestions.contains(&id) {
+                lib.suggestions.push(id);
+            }
+        }
+        lib
+    }
+
+    pub fn export_demo(&self) -> io::Result<()> {
+        let mut out = io::BufWriter::new(io::stdout().lock());
+        for (id, b) in self.books.iter().enumerate() {
+            let fields = serde_json::json!({
+                "id":id,"author":b.author,"title":b.title,"format": &*b.format,"genre": &*b.genre,
+                "publisher": &*b.publisher,"folder":self.folders[b.folder].name,"pages":b.pages,
+                "percent":b.percent,"modified":b.date(),"mb":(b.size as f64/1048576.*10.).round()/10.,
+                "rating":b.rating,"marks":b.marks,"incomplete":b.incomplete,"want":b.want,"cover":b.cover.unwrap_or(id%24)
+            });
+            writeln!(out, "{fields}")?;
+        }
+        out.flush()
+    }
+    pub fn under(&self, mut node: usize, root: usize) -> bool {
+        loop {
+            if root == node {
+                return true;
+            }
+            match self.folders[node].parent {
+                Some(p) => node = p,
+                None => return false,
+            }
+        }
+    }
+    pub fn path(&self, id: usize) -> Option<PathBuf> {
+        let book = self.books.get(id)?;
+        Some(self.folders[book.folder].path.join(book.file.as_ref()?))
+    }
+    pub fn local(roots: Vec<PathBuf>) -> anyhow::Result<Self> {
+        let mut lib = Self { local: true, ..Default::default() };
+        let mut paths =
+            roots.into_iter().filter_map(|p| p.canonicalize().ok()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+        paths.sort();
+        paths.dedup();
+        let mut accepted = Vec::<PathBuf>::new();
+        for path in paths {
+            if accepted.iter().any(|prev| path.starts_with(prev)) {
+                continue;
+            }
+            let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().nfc().collect();
+            lib.add_folder(name, path.clone(), "로컬 폴더".into(), None);
+            accepted.push(path);
+        }
+        anyhow::ensure!(!lib.roots.is_empty(), "읽을 수 있는 폴더를 선택해 주세요.");
+        let mut dir = 0;
+        while dir < lib.folders.len() {
+            let folder = lib.folders[dir].path.clone();
+            let mut entries = match fs::read_dir(&folder) {
+                Ok(files) => files.filter_map(|f| f.ok()).collect::<Vec<_>>(),
+                Err(_) => {
+                    lib.unavailable += 1;
+                    dir += 1;
+                    continue;
+                }
+            };
+            entries.sort_by_key(|f| f.file_name());
+            for entry in entries {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                let Ok(kind) = entry.file_type() else {
+                    lib.unavailable += 1;
+                    continue;
+                };
+                let file = entry.path();
+                if kind.is_dir() {
+                    lib.add_folder(name.to_string_lossy().nfc().collect(), file, String::new(), Some(dir));
+                    continue;
+                }
+                if !kind.is_file() {
+                    continue;
+                }
+                let ext = file.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+                if !EXTENSIONS.contains(&ext.as_str()) {
+                    continue;
+                }
+                let Ok(meta) = entry.metadata() else {
+                    lib.unavailable += 1;
+                    continue;
+                };
+                let title = file.file_stem().unwrap_or_default().to_string_lossy().nfc().collect();
+                let modified = meta.modified().ok().map(|d| DateTime::<Local>::from(d).timestamp()).unwrap_or(0);
+                lib.books.push(Book {
+                    title,
+                    folder: dir,
+                    author: String::new(),
+                    format: ext.to_ascii_uppercase().into(),
+                    genre: "".into(),
+                    publisher: "".into(),
+                    size: meta.len(),
+                    modified,
+                    pages: 0,
+                    percent: 0,
+                    marks: 0,
+                    rating: 0,
+                    want: false,
+                    incomplete: true,
+                    cover: None,
+                    file: Some(file),
+                });
+            }
+            dir += 1;
+        }
+        lib.index();
+        lib.added = (0..lib.books.len()).collect();
+        lib.added.sort_by_key(|&id| std::cmp::Reverse(lib.books[id].modified));
+        lib.updated = lib.added.iter().copied().take(1000).collect();
+        lib.added.truncate(1000);
+        lib.suggestions = lib.added.iter().copied().take(8).collect();
+        Ok(lib)
+    }
+}

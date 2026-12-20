@@ -1,0 +1,128 @@
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    fs::File,
+    io::{Cursor, Read},
+    path::Path,
+    sync::Arc,
+};
+use gpui::{AssetSource, RenderImage, SharedString};
+use image::{Frame, ImageReader, RgbaImage};
+use crate::library::Seed;
+
+pub struct Icons(HashMap<String, String>);
+impl Icons {
+    pub fn load() -> Self {
+        let mut icons: HashMap<String, String> = serde_json::from_str(include_str!("../assets/icons.json")).unwrap();
+        icons.extend(serde_json::from_str::<HashMap<String,String>>(include_str!("../assets/viewer-icons.json")).unwrap());
+        for key in ["Folder", "Bookmark", "Star", "BookOpen"] {
+            let icon = icons[key].replace("fill=\"none\"", "fill=\"black\"");
+            icons.insert(format!("{key}Fill"), icon);
+        }
+        Self(icons)
+    }
+}
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        Ok(self.0.get(path).map(|svg| Cow::Owned(svg.as_bytes().to_vec())))
+    }
+    fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> {
+        Ok(self.0.keys().cloned().map(Into::into).collect())
+    }
+}
+
+pub type Picture = Arc<RenderImage>;
+
+pub struct Art {
+    pub sea: Picture,
+    pub covers: Vec<Picture>,
+}
+
+fn texture(mut raster: RgbaImage) -> Picture {
+    // GPUI's native texture layout is BGRA.
+    for pixel in raster.as_mut().as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Arc::new(RenderImage::new([Frame::new(raster)]))
+}
+impl Art {
+    pub fn load() -> Self {
+        let seed: Seed = serde_json::from_str(crate::library::SEED).unwrap();
+        let decode = |bytes: &[u8]| image::load_from_memory(bytes).unwrap().into_rgba8();
+        let mut covers = Vec::with_capacity(24);
+        for (name, data) in [
+            ("books.png", include_bytes!("../assets/books.png").as_slice()),
+            ("books2.png", include_bytes!("../assets/books2.png").as_slice()),
+        ] {
+            let atlas = decode(data);
+            for tile in seed.cover_tiles.iter().filter(|t| t.image == name) {
+                assert_eq!(tile.index, covers.len());
+                covers.push(texture(image::imageops::crop_imm(&atlas, tile.x, tile.y, tile.w, tile.h).to_image()));
+            }
+        }
+        Self { sea: texture(decode(include_bytes!("../assets/sea.png"))), covers }
+    }
+}
+
+// A local cover is an optional preview. Never extract to disk or follow archive paths.
+pub fn local_cover(path: &Path) -> Option<Picture> {
+    const MAX: u64 = 12 * 1024 * 1024;
+    let file = File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    if archive.len() > 15_000 {
+        return None;
+    }
+    let ix = archive
+        .file_names()
+        .enumerate()
+        .filter_map(|(i, name)| {
+            let lower = name.to_lowercase();
+            let basename = lower.rsplit('/').next()?;
+            if lower.contains("__macosx")
+                || basename.starts_with('.')
+                || ![".png", ".jpg", ".jpeg", ".webp"].iter().any(|ext| basename.ends_with(ext))
+            {
+                return None;
+            }
+            let rank = if basename.starts_with("cover.") {
+                0
+            } else if basename.contains("cover") {
+                1
+            } else {
+                2
+            };
+            Some((rank, lower, i))
+        })
+        .min()?
+        .2;
+    let entry = archive.by_index(ix).ok()?;
+    if entry.size() > MAX || !entry.is_file() {
+        return None;
+    }
+    let mut data = Vec::new();
+    entry.take(MAX + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > MAX {
+        return None;
+    }
+    decode_cover(data)
+}
+
+pub fn thumbnail(path: &Path) -> Option<Picture> {
+    let info = path.symlink_metadata().ok()?;
+    if !info.is_file() || info.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    decode_cover(std::fs::read(path).ok()?)
+}
+
+fn decode_cover(data: Vec<u8>) -> Option<Picture> {
+    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let raster = reader.decode().ok()?;
+    let scaled = if raster.width() > 360 || raster.height() > 540 { raster.thumbnail(360, 540) } else { raster };
+    Some(texture(scaled.into_rgba8()))
+}

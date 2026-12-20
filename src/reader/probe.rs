@@ -1,0 +1,189 @@
+//! The in-process checks use the same navigation actions as the toolbar. Only
+//! anonymous counts, viewport geometry and timestamps are emitted.
+use super::*;
+use super::input::Action;
+use std::io::Write;
+
+pub(super) struct Check {
+    stage:String,
+    waiting:bool,
+    since:Instant,
+}
+
+impl Check {
+    pub(super) fn new(stage:&str)->Self {
+        Self{stage:stage.into(),waiting:false,since:Instant::now()}
+    }
+}
+
+pub(super) fn notify(value:Value) {
+    println!("BM {value}");
+    let _=std::io::stdout().flush();
+}
+
+impl Reader {
+    pub(super) fn probe_command(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.automated {return;}
+        self.check=Some(Check::new(op));
+        let action=match op {
+            "next"|"curl-next"=>Some(Action::Move(1)),
+            "previous"|"curl-previous"=>Some(Action::Move(-1)),
+            "first"=>Some(Action::Page(0)),
+            "last"=>Some(Action::Page(self.count().saturating_sub(1))),
+            "spread"=>Some(Action::Mode(Flow::Spread)),
+            "single"=>Some(Action::Mode(Flow::Single)),
+            "scroll"=>Some(Action::Mode(Flow::Scroll)),
+            "scroll-by"=>{self.reposition(self.stage().h*0.55,0.,w,cx);None}
+            "smooth"=>Some(Action::ScrollSet(scroll::Field::Behavior,1)),
+            "instant"=>Some(Action::ScrollSet(scroll::Field::Behavior,0)),
+            "auto-scroll"=>Some(Action::AutoScroll),
+            "scroll-key"=>{self.scroll_key(1,w,cx);None}
+            "scroll-wheel"=>{self.scroll_wheel(60.,w,cx);None}
+            "scroll-half"=>Some(Action::ScrollSet(scroll::Field::Wheel,1)),
+            "scroll-max"=>{self.jump_at(self.count().saturating_sub(1),1.,w,cx);None}
+            "scroll-thumb"=>{
+                self.drag_thumb(self.stage().h*0.5,self.thumb().1*0.5,w,cx);
+                self.drag=None;
+                None
+            }
+            "immersive"=>Some(Action::Immersive(true)),
+            "zoom"=>Some(Action::Zoom(10)),
+            "fit"=>Some(Action::Fit(Fit::Full)),
+            "toc"=>Some(Action::Panel(Panel::Contents)),
+            "settings"=>Some(Action::Panel(Panel::Settings)),
+            "search"=>Some(Action::Panel(Panel::Find)),
+            "bookmark"=>Some(Action::Bookmark),
+            "bookmarks"=>Some(Action::Panel(Panel::Bookmarks)),
+            "pin"=>Some(Action::Toolbar),
+            "escape"=>Some(Action::Dismiss),
+            "optimized"=>Some(Action::Optimized(true)),
+            "original"=>Some(Action::Optimized(false)),
+            "turn-page"=>Some(Action::Effect(Effect::Page)),
+            "turn-none"=>Some(Action::Effect(Effect::None)),
+            "direction"=>Some(Action::Direction),
+            "cover"=>Some(Action::Cover),
+            "turn-slide"=>Some(Action::Effect(Effect::Slide)),
+            "turn-fade"=>Some(Action::Effect(Effect::Fade)),
+            "toggle-tray"=>Some(Action::ToggleTray),
+            "adjacent"=>{self.action(Action::Adjacent(1),w,cx);self.check=None;return;}
+            "find"=>{
+                let term=if self.session.reflowable() {"아침"}else{"journal"};
+                self.search.update(cx,|s,cx|s.set(term,w,cx));
+                Some(Action::Find)
+            }
+            "chapter-link"=>self.text_at(self.page).and_then(|t|t.links.first().map(|x|Action::Page(x.1))),
+            "highlight"=>{
+                if let Some(t)=self.text_at(self.page) && !t.letters.is_empty() {
+                    // Select the same body paragraph as the browser fixture.
+                    let offset = if self.session.reflowable() {t.value.find("아직 가게들이").unwrap_or(0)} else {0};
+                    let first = t.letters.iter().position(|ch| ch.start >= offset).unwrap_or(0);
+                    self.selection=Some(Selection{page:self.page,first,last:(first+9).min(t.letters.len()-1)});
+                }
+                Some(Action::Highlight(0))
+            }
+            "hold-lower"|"hold-upper"=>{
+                let places = self.places(self.page);
+                if let Some(place) = places.last() {
+                    let rect = place.rect;
+                    let (progress, height) = if op=="hold-upper" {(0.31,0.29)} else {(0.50,0.86)};
+                    let x = rect.x + rect.w - 5.;
+                    let bounds = self.turn_area(&places);
+                    let y = bounds.y + bounds.h * height;
+                    self.drag_turn((x,y),(x-progress*bounds.w,y),false,w,cx);
+                }
+                None
+            }
+            "undo-drag"=>{
+                self.cancel_motion(w,cx);
+                None
+            }
+            "drag-cancel"|"drag-commit"=>{
+                let places=self.places(self.page);
+                if let Some(place)=places.last() {
+                    let r=place.rect;
+                    let x=r.x+r.w-4.;
+                    let y=r.y+r.h*0.15;
+                    let dx=self.turn_area(&places).w*if op=="drag-cancel" {0.16}else{0.42};
+                    self.drag_turn((x,y),(x-dx,y+r.h*0.14),false,w,cx);
+                    self.release_turn(false,cx);
+                }
+                None
+            }
+            "burst"=>{
+                for n in [1,1,-1,1] {self.navigate(n,w,cx);}
+                None
+            }
+            "reduce"=>{self.session.motion="reduced".into();None}
+            "full-motion"=>{self.session.motion="full".into();None}
+            "status"=>None,
+            _ if op.starts_with("snapshot-")=>None,
+            _=>{self.check=None;notify(json!({"stage":op,"error":true}));return;}
+        };
+        if let Some(action)=action {self.action(action,w,cx);}
+        cx.notify();
+    }
+
+    pub(super) fn probe_render(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(check)=self.check.as_ref() else {return;};
+        if check.waiting {return;}
+        let failed=self.fatal || check.since.elapsed().as_secs()>32;
+        let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
+        let pending = self.animation.as_ref().is_some_and(|a| {
+            !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
+        });
+        if !failed && (!self.ready(self.page) || pending || !self.pending.is_empty()
+            || (check.stage=="find" && self.finding)
+            || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
+        self.check.as_mut().unwrap().waiting=true;
+        cx.on_next_frame(w,move |_,w,cx|{
+            cx.on_next_frame(w,move |s,w,_|{
+                if let Some(check)=s.check.take() {s.report(&check.stage,w,failed);}
+            });
+            cx.notify();
+        });
+        w.request_animation_frame();
+    }
+
+    fn report(&self,op:&str,_w:&mut Window,failed:bool) {
+        if op.starts_with("snapshot-") {
+            #[cfg(feature="visual-checks")]
+            let saved=if let Some(root)=std::env::var_os("BM_READER_PICTURES")
+                && op.bytes().all(|c|c.is_ascii_alphanumeric() || c==b'-')
+                && self.session.snapshot.is_none()
+                && matches!(self.session.name().as_str(),"01 Coast.pdf"|"02 바다를 걷는 시간.epub")
+            {
+                let out=PathBuf::from(root).join(format!("{op}.png"));
+                !out.exists() && !out.is_symlink() && _w.render_to_image().is_ok_and(|p|p.save(out).is_ok())
+            } else {false};
+            #[cfg(not(feature="visual-checks"))]
+            let saved=false;
+            notify(json!({"stage":"capture","saved":saved}));
+            return;
+        }
+        let pages=self.places(self.page);
+        let epub=self.session.reflowable();
+        let page=pages.first().map(|place|json!({
+            "type":self.session.kind,"index":self.page,"width":place.key.w,"height":place.key.h,
+            "original":self.session.kind=="epub" && !self.prefs.optimized,"broken":self.invalid.len(),
+            "images":self.text_at(place.index).map_or(0,|s|s.images)
+        }));
+        let intervals:Vec<_>=self.frames.windows(2).map(|a|(a[1]-a[0]).as_secs_f64()*1000.).collect();
+        let duration=self.last_turn_ms;
+        let delay=if self.frames.len()>1 {duration-(self.frames.last().unwrap().duration_since(self.frames[0]).as_secs_f32()*1000.)}else{0.};
+        let movement=if matches!(op,"curl-next"|"curl-previous"|"drag-commit"|"drag-cancel"|"burst") {
+            json!({"intervals":intervals,"duration":duration,"delay":delay.max(0.),"count":self.frames.len()})
+        } else {Value::Null};
+        notify(json!({
+            "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
+            "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,
+            "held":self.animation.as_ref().is_some_and(|a|a.holding),
+            "panel":matches!(self.panel,Panel::Find|Panel::Contents|Panel::Highlights|Panel::Bookmarks),
+            "settings":self.panel==Panel::Settings,"pages":self.count(),"results":self.results.len(),
+            "spread":self.spread(),"scroll":self.prefs.mode==Flow::Scroll,"reader":if epub {pages.len()}else{0},
+            "canvas":if epub {0}else{pages.len()},"frames":0,
+            "scrollY":self.scroll_position(),"running":self.scroller.auto,"scrollMax":self.scroll_limit(),
+            "page":page,"saved":self.page,
+            "marks":self.session.marks.len(),"highlights":self.session.highlights.len(),"movement":movement
+        }));
+    }
+}

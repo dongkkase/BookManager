@@ -1,0 +1,87 @@
+//! Convert a bounded WOFF 1 container into the SFNT tables read by Rustybuzz and Swash.
+use flate2::read::ZlibDecoder;
+use std::io::Read;
+
+fn u32_at(input: &[u8], offset: usize) -> Option<usize> {
+    Some(u32::from_be_bytes(input.get(offset..offset+4)?.try_into().ok()?) as usize)
+}
+
+pub fn unpack(input: &[u8], limit: usize) -> Option<Vec<u8>> {
+    if input.len() < 44 || &input[..4] != b"wOFF" || u32_at(input, 8)? != input.len() {
+        return None;
+    }
+    let n = u16::from_be_bytes(input[12..14].try_into().ok()?);
+    let directory = 44 + n as usize * 20;
+    let header = 12 + n as usize * 16;
+    let total = u32_at(input, 16)?;
+    if !(1..=256).contains(&n) || directory > input.len() || !(header..=limit).contains(&total) {
+        return None;
+    }
+    let mut output = vec![0; header];
+    output[..4].copy_from_slice(&input[4..8]);
+    let power = n.ilog2() as u16;
+    let search = 16 << power;
+    for (index, value) in [n, search, power, 16*n-search].into_iter().enumerate() {
+        output[4+index*2..6+index*2].copy_from_slice(&value.to_be_bytes());
+    }
+    for (index, row) in input[44..directory].as_chunks::<20>().0.iter().enumerate() {
+        let offset = u32_at(row, 4)?;
+        let compressed = u32_at(row, 8)?;
+        let original = u32_at(row, 12)?;
+        let start = output.len();
+        if compressed > original || offset < directory || original > total-start {
+            return None;
+        }
+        let data = input.get(offset..offset.checked_add(compressed)?)?;
+        let record = &mut output[12+index*16..28+index*16];
+        record[..4].copy_from_slice(&row[..4]);
+        record[4..8].copy_from_slice(&row[16..20]);
+        record[8..12].copy_from_slice(&(start as u32).to_be_bytes());
+        record[12..16].copy_from_slice(&row[12..16]);
+        if original == compressed {
+            output.extend_from_slice(data);
+        } else {
+            let mut decoder = ZlibDecoder::new(data);
+            decoder.by_ref().take(original as u64+1).read_to_end(&mut output).ok()?;
+            if output.len()!=start+original || decoder.total_in() as usize != data.len() {
+                return None;
+            }
+        }
+        let aligned = output.len().next_multiple_of(4);
+        if aligned > total { return None; }
+        output.resize(aligned, 0);
+    }
+    (total == output.len()).then_some(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression,write::ZlibEncoder};
+    use std::io::Write;
+
+    #[test]
+    fn bounded_tables_and_truncation() {
+        let mut zip = ZlibEncoder::new(Vec::new(),Compression::fast());
+        zip.write_all(&[7;128]).unwrap();
+        let bytes = zip.finish().unwrap();
+        let mut input = vec![0;64];
+        input[0..4].copy_from_slice(b"wOFF");
+        input[8..12].copy_from_slice(&(64+bytes.len() as u32).to_be_bytes());
+        input[13]=1;
+        input[19]=156;
+        input[44..48].copy_from_slice(b"test");
+        input[51]=64;
+        input[55]=bytes.len() as u8;
+        input[59]=128;
+        input.extend_from_slice(&bytes);
+        assert_eq!(&unpack(&input,156).unwrap()[28..], &[7;128]);
+        assert!(unpack(&input,155).is_none());
+        for n in 0..input.len() { assert!(unpack(&input[..n],156).is_none()); }
+        input[59]=127;
+        assert!(unpack(&input,156).is_none());
+        input[59]=128;
+        input[48]=255;
+        assert!(unpack(&input,156).is_none());
+    }
+}

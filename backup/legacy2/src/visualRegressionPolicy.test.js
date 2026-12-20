@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import {
   VISUAL_BASELINE_GROUPS,
@@ -15,8 +16,8 @@ import {
   summarizeVisualComparison,
 } from './visualRegressionPolicy.js';
 
-const projectRoot = path.resolve(new URL('..', import.meta.url).pathname);
-const baselineRoot = path.join(projectRoot, 'old_project', 'ui_screenshot');
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+const baselineRoot = path.resolve(projectRoot, '../../old_project/ui_screenshot');
 
 function walkPngFiles(directory) {
   const files = [];
