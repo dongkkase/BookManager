@@ -3,6 +3,7 @@ use crate::sharing::direct::{Device,Network,Overview,OverviewSettings,Prompt,Ser
 use std::net::Ipv4Addr;
 
 mod view;
+mod delivery;
 
 pub(super) struct Panel {
     pub open:bool,
@@ -16,6 +17,9 @@ pub(super) struct Panel {
     qr:Option<(crate::art::Picture,f32)>,
     server:Option<Arc<Direct>>,
     devices:Vec<Device>,
+    jobs:Vec<crate::sharing::direct::Progress>,
+    shipment:Option<delivery::Dialog>,
+    selected:Option<String>,
     error:Option<String>,
     confirm:Option<Device>,
     prompt:Option<Prompt>,
@@ -31,9 +35,10 @@ impl Panel {
             field
         });
         Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,list:false,
-            help:false,qr:None,server:None,devices:vec![],error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0}
+            help:false,qr:None,server:None,devices:vec![],jobs:vec![],shipment:None,selected:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0}
     }
 
+    pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
     pub fn running(&self)->bool {self.server.as_ref().is_some_and(|v|v.running())}
 
     fn set(&mut self,i:usize,text:&str,w:&mut Window,cx:&mut App) {
@@ -102,6 +107,7 @@ impl Desk {
                             d.choices.push(Network::isolated());
                         }
                         d.devices=status.devices;
+                        d.jobs=status.jobs;
                         let settings=status.settings;
                         if d.server.is_none() {
                             d.manual=false;
@@ -197,6 +203,7 @@ impl Desk {
                         d.prompt=prompt;
                         cx.notify();
                     }
+                    if let Some(dialog)=d.shipment.as_mut() && dialog.poll() {cx.notify();}
                     let events=server.events.try_iter().collect::<Vec<_>>();
                     let load=!events.is_empty() || tick%6==0;
                     let weak=Arc::downgrade(server);
@@ -205,13 +212,21 @@ impl Desk {
                 });
                 let Ok(Some((load,weak)))=result else{break;};
                 if !load {continue;}
-                let refreshed=cx.background_executor().spawn(async move {Some(weak.upgrade()?.devices())}).await;
+                let refreshed=cx.background_executor().spawn(async move {
+                    let server=weak.upgrade()?;
+                    Some(server.devices().and_then(|devices|Ok((devices,server.history()?))))
+                }).await;
                 let Some(refreshed)=refreshed else{break;};
                 let _=s.update(cx,|s,cx|{
                     let d=&mut s.work.share.direct;
                     if d.watcher!=token || d.busy {return;}
                     match refreshed {
-                        Ok(devices) if devices!=d.devices=>{d.devices=devices;cx.notify();}
+                        Ok((devices,jobs)) if devices!=d.devices || jobs!=d.jobs=>{
+                            d.devices=devices;
+                            d.jobs=jobs;
+                            if let Some(dialog)=d.shipment.as_mut(){dialog.sync_devices(&d.devices);}
+                            cx.notify();
+                        }
                         Err(_) if d.error.is_none()=>{d.fail("기기 목록을 갱신하지 못했습니다.");cx.notify();}
                         _=>{}
                     }
@@ -262,6 +277,9 @@ impl Desk {
                 self.decide_direct(&prompt,false,cx);
             }
             cx.stop_propagation();
+        } else if self.work.share.direct.shipment.is_some() {
+            if key=="escape" || ((mods.platform || mods.control) && matches!(key,"q"|"w")) {self.dismiss_delivery(cx);}
+            cx.stop_propagation();
         }
     }
 
@@ -284,7 +302,7 @@ impl Desk {
     pub(in crate::work::sharing) fn direct_probe(&self)->serde_json::Value {
         let d=&self.work.share.direct;
         serde_json::json!({"open":d.open,"error":d.error.is_some(),"devices":d.devices.len(),"running":d.running(),
-            "qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
+            "delivery":self.delivery_probe(),"jobs":d.jobs.len(),"qr":d.qr.is_some(),"confirm":d.confirm.is_some(),"prompt":d.prompt.as_ref().map(|p|p.code.clone())})
     }
 
     pub(in crate::work::sharing) fn exercise_direct(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
@@ -292,10 +310,13 @@ impl Desk {
         let d=&mut self.work.share.direct;
         assert!(d.choices.iter().all(|n|n.ip.is_loopback()));
         match op {
+            cmd if cmd.starts_with("send-")=>self.exercise_delivery(&cmd[5..],w,cx),
             "open"=>self.show_direct(w,cx),
             "on"|"off"=>self.toggle_direct(w,cx),
             "help"=>d.help=true,
             "inspect"|"qr"=>{},
+            "jobs"=>d.scroll.set_offset(point(px(0.),px(-9900.))),
+            "top"=>d.scroll.set_offset(point(px(0.),px(0.))),
             "manual"=>{d.manual=true;d.set(0,"10.8.5.1",w,cx);}
             "local"=>d.set(0,"127.0.0.1",w,cx),
             "approve"|"deny"=>{

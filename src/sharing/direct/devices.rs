@@ -26,7 +26,7 @@ impl Device {
         Self{id:string(raw,"id").into(),name:string(raw,"name").into(),last_seen:string(raw,"lastSeenAt").into(),
             grant:string(raw,"tokenHash").into()}
     }
-    pub(super) fn same(&self,other:&Self)->bool {self.id==other.id && equal(&self.grant,&other.grant)}
+    pub(crate) fn same(&self,other:&Self)->bool {self.id==other.id && equal(&self.grant,&other.grant)}
     pub(super) fn index(&self,state:&Value)->Result<usize> {
         Ok(array(&state["devices"]).iter().position(|d|d["id"]==self.id &&
             equal(string(d,"tokenHash"),&self.grant)).ok_or(Fault(401,"unauthorized"))?)
@@ -37,17 +37,20 @@ pub(crate) struct Overview {
     pub settings:OverviewSettings,
     pub choices:Vec<Network>,
     pub devices:Vec<Device>,
+    pub jobs:Vec<Progress>,
 }
 
 impl Overview {
     pub fn load(link:&Shared)->Result<Self> {
         let settings=link.readive_options()?;
         let mut devices=vec![];
+        let mut jobs=vec![];
         if let Some(store)=Store::open(link.readive_home()?,false)? {
             let data=store.snapshot()?;
+            jobs=transfer::jobs(&data,None);
             devices=array(&data["devices"]).iter().map(Device::new).collect();
         }
-        Ok(Self{settings,choices:networks(),devices})
+        Ok(Self{settings,choices:networks(),devices,jobs})
     }
 
     pub fn revoke(link:&Shared,device:&Device)->Result<()> {
@@ -87,6 +90,7 @@ impl Server {
         pair.forget(&device.id);
         self.inner.catalog.readers.close_device(&device.id);
         self.inner.transfers.close_device(&device.id);
+        if let Ok(mut grants)=self.inner.destinations.lock(){grants.clear(&device.id);}
         Ok(())
     }
 }
@@ -117,6 +121,7 @@ impl Session {
         pair.forget(id);
         self.catalog.readers.close_device(id);
         self.transfers.close_device(id);
+        if let Ok(mut grants)=self.destinations.lock(){grants.clear(id);}
         let _=self.events.try_send("Readive 기기를 등록했습니다.");
         Ok(json!({"serverId":self.db.server_id,"serverName":self.name,"deviceId":id,"token":bearer}))
     }

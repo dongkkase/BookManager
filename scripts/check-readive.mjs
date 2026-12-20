@@ -127,6 +127,8 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     await checkRemoteCatalog({source,folder,root,library,original,home,txn,config,token});
     const { checkMobileTransfer } = await import('./check-mobile-transfer.mjs');
     await checkMobileTransfer({source,folder,root,library,original,home,txn,token});
+    const { checkDesktopTransfer } = await import('./check-desktop-transfer.mjs');
+    await checkDesktopTransfer({source,folder,original,home,txn,token,control,check});
     assert.ok((await control('revoke')).confirm);
     assert.ok(!(await control('cancel')).confirm);
     assert.deepEqual((await txn(200,'jobs',undefined,token)).jobs.map(j=>j.id),[state.jobs[1].id]);

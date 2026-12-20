@@ -3,11 +3,14 @@ use std::collections::HashMap;
 use tokio::sync::Semaphore;
 
 mod plan;
+mod desktop;
 mod manifest;
 mod preparation;
 mod jobs;
 
-use plan::Plan;
+pub(crate) use plan::{Plan,Summary};
+pub(crate) use desktop::{Progress,inspect};
+pub(super) use desktop::jobs;
 
 const MISSING:Fault=Fault(404,"not_found");
 const ASSET:Fault=Fault(404,"asset_not_found");
@@ -49,13 +52,14 @@ pub(super) struct Transfers {
     scans:Mutex<Vec<preparation::Scan>>,
     scanning:Arc<Semaphore>,
     connections:Mutex<HashMap<String,Arc<Gate>>>,
+    failed:Mutex<HashMap<String,std::collections::HashSet<String>>>,
     hashes:Mutex<HashMap<(String,String),Option<&'static str>>>,
 }
 
 impl Default for Transfers {
     fn default()->Self {
         Self{scans:Mutex::new(Vec::new()),scanning:Arc::new(Semaphore::new(1)),
-            connections:Mutex::new(HashMap::new()),hashes:Mutex::new(HashMap::new())}
+            connections:Mutex::new(HashMap::new()),failed:Mutex::new(HashMap::new()),hashes:Mutex::new(HashMap::new())}
     }
 }
 

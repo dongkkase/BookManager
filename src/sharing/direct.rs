@@ -31,6 +31,9 @@ mod preview;
 mod readers;
 mod stream;
 mod transfer;
+mod destination;
+pub(crate) use destination::{FolderItem,Pending,Page};
+pub(crate) use transfer::{inspect,Plan,Progress,Summary};
 
 use pair::Pairing;
 use store::Store;
@@ -71,6 +74,7 @@ struct Session {
     link:Shared,
     catalog:browse::Catalog,
     transfers:transfer::Transfers,
+    destinations:Mutex<destination::Browser>,
     name:String,
     net:Network,
     port:u16,
@@ -103,6 +107,7 @@ impl Server {
         let (tx,events)=crossbeam_channel::bounded(128);
         let inner=Arc::new(Session{active:AtomicBool::new(false),db,name,net:network,port,
             link:link.clone(),catalog:browse::Catalog::new()?,transfers:transfer::Transfers::default(),
+            destinations:Mutex::new(destination::Browser::default()),
             pairing:Mutex::new(Pairing::new(context,&secret)),events:tx});
         let service=inner.clone();
         let listener=net::Listener::start(inner.net.ip,port,Some(tls),Arc::new(move|req,addr|service.serve(req,addr)))?;
@@ -181,6 +186,9 @@ impl Session {
         if let Some(suffix)=path.strip_prefix("jobs/") {return self.job(req,&device,suffix,&body);}
         match (method,path) {
             ("GET","jobs")=>respond(self.jobs(&device)?),
+            ("GET","destination-requests")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?.list(&device)),
+            ("POST",p) if p.starts_with("destinations/")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?
+                .answer(&device,p.trim_start_matches("destinations/"),&body)?),
             (_,p) if p=="libraries" || p.starts_with("libraries/") || p.starts_with("readers/")=>
                 self.browse(req,&device,path,&body),
             _=>Err(Fault(404,"not_found").into()),

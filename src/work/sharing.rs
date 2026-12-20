@@ -46,7 +46,7 @@ impl Service {
             lines:ScrollHandle::new(),scroll:ScrollHandle::new(),watch:false,tx,rx,debounce:0,pending:false}
     }
 
-    pub(super) fn waiting(&self)->bool {self.loading || self.saving || self.busy.is_some() || self.pending || self.direct.busy}
+    pub(super) fn waiting(&self)->bool {self.loading || self.saving || self.busy.is_some() || self.pending || self.direct.busy || self.direct.sending()}
 
     fn enabled(&self)->bool {self.base.is_some() && !self.loading && self.busy.is_none() && self.launch.is_none()}
 

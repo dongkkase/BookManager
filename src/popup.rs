@@ -490,6 +490,7 @@ impl Desk {
                     let dir = &lib.folders[id];
                     if lib.local {body=body.child(item(100_003,"FolderInput","선택 항목 보내기  ›",false,c,cx,move |s,w,cx|s.pop(Menu::SendTo(Entry::Folder(id)),w,cx)));}
                     if lib.shared.is_some() {
+                        body=body.child(item(101_014,"Send","리디브로 전송",false,c,cx,move |s,w,cx|s.deliver_target(Entry::Folder(id),w,cx)));
                         if lib.roots.contains(&id) {
                             body=body.child(item(101_007,"LibraryBig","라이브러리 관리 및 갱신",false,c,cx,
                                 move|s,w,cx|s.root_actions(id,w,cx)));
@@ -998,6 +999,9 @@ impl Desk {
                 } else {
                     if self.lib.local && self.lib.path(id).is_some() {
                         body=body.child(item(100_003,"FolderInput","선택 항목 보내기  ›",false,c,cx,move |s,w,cx|s.pop(Menu::SendTo(Entry::Book(id)),w,cx)));
+                        if self.lib.shared.is_some(){
+                            body=body.child(item(101_014,"Send","리디브로 전송",false,c,cx,move |s,w,cx|s.deliver_target(Entry::Book(id),w,cx)));
+                        }
                     }
                     body = body.child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)

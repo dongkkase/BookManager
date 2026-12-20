@@ -1199,6 +1199,7 @@ impl Render for Desk {
             root = root.child(div().absolute().size_full().occlude());
         }
         if self.work_busy() {root=root.child(self.job_overlay(cx));}
+        if let Some(layer)=self.delivery_view(cx) {root=root.child(layer);}
         if let Some(prompt)=self.direct_prompt(cx) {root=root.child(prompt);}
         root
     }

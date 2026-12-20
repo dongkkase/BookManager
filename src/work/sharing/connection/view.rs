@@ -152,7 +152,7 @@ impl Desk {
             .when(compact,|n|n.w_full()).child(self.direct_devices(cx)).child(self.service_logs(cx));
         let layout=if compact {col()}else{row().items_start()};
         let center_pane=col().gap(px(gap)).when(compact,|n|n.w_full()).when(!compact,|n|n.flex_1().min_w_0())
-            .child(self.direct_qr(cx));
+            .child(self.direct_qr(cx)).child(self.transfers_box(cx));
         inner=inner.child(layout.w_full().flex_none().gap(px(gap)).child(center_pane).child(side));
         let mut root=col().relative().size_full().bg(rgb(c.bg))
             .child(col().items_center().size_full().id("direct").track_scroll(&d.scroll).overflow_y_scroll().child(inner));

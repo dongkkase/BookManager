@@ -1,0 +1,42 @@
+use super::*;
+
+impl Desk {
+    pub(in crate::work::sharing::connection) fn delivery_probe(&self)->Value {
+        let d=&self.work.share.direct;
+        let Some(dialog)=&d.shipment else{return Value::Null;};
+        let dest=&dialog.destination;
+        let job=d.jobs.iter().find(|j|Some(&j.id)==dialog.job.as_ref());
+        json!({"summary":dialog.summary,"device":dialog.device.as_ref().map(|v|&v.id),
+            "failed":dest.failed,"waiting":dest.request.is_some(),"ready":dialog.block(d.running()).is_none(),
+            "depth":dest.trail.len(),"entries":dest.entries.len(),"more":dest.more.is_some(),
+            "error":dialog.error.is_some(),"large":dialog.large,
+            "job":dialog.job,"state":job.map(|j|&j.state),"saved":job.map(|j|j.saved),"failedFiles":job.map(|j|j.failed)})
+    }
+
+    pub(in crate::work::sharing::connection) fn exercise_delivery(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
+        assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+        let d=&mut self.work.share.direct;
+        match op {
+            "launch"|"large"=>{
+                let data=crate::profile::source().unwrap();
+                let dir=data.parent().unwrap().join("books").join(if op=="large"{"Batch"}else{"Outgoing"});
+                assert_eq!(dir.canonicalize().unwrap(),dir);
+                self.deliver_paths(vec![dir],w,cx);
+            }
+            "old"|"new"=>self.pick_device(&format!("device-{op}")),
+            "first"=>self.browse_device("open",Some(0)),
+            "up"|"refresh"|"more"=>self.browse_device(op,None),
+            "clear"|"all"=>d.shipment.as_mut().unwrap().change(None,op=="all"),
+            "omit"=>d.shipment.as_mut().unwrap().change(Some(1),false),
+            "confirm"=>d.shipment.as_mut().unwrap().large=true,
+            "send"=>self.enqueue_delivery(w,cx),
+            "rescan"=>self.inspect_delivery(w,cx),
+            "close"=>self.dismiss_delivery(cx),
+            "cancel"=>{
+                let job=d.jobs.iter().find(|j|d.shipment.as_ref().is_some_and(|t|t.job.as_ref()==Some(&j.id))).unwrap().clone();
+                self.cancel_delivery(job,cx);
+            }
+            _=>panic!("unknown delivery command"),
+        }
+    }
+}

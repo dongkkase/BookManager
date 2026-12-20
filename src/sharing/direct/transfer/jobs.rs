@@ -72,6 +72,9 @@ impl Session {
             }
             Ok(())
         })?;
+        if let Ok(mut failed)=self.transfers.failed.lock() && let Some(items)=failed.get_mut(id) {
+            items.remove(string(body,"fileId"));
+        }
         if body["complete"]==true {let _=self.events.try_send("기기가 수신 완료를 확인했습니다.");}
         Ok(())
     }
@@ -208,7 +211,14 @@ impl Session {
         }
         accepted(job)?;
         match (method,action) {
-            ("GET","files"|"covers")=>self.send(req,device,job,entry,action=="covers"),
+            ("GET","files"|"covers")=>{
+                let reply=self.send(req,device,job,entry,action=="covers");
+                if let Err(e)=&reply && error_code(e)=="source_changed" && let Ok(mut failed)=self.transfers.failed.lock() {
+                    if failed.len()>=100 && !failed.contains_key(id){failed.clear();}
+                    failed.entry(id.into()).or_default().insert(entry.into());
+                }
+                reply
+            }
             ("POST","resolve")=>Ok(wire::json(200,self.resolve_file(device,job,entry)?)),
             ("POST","ack") if entry.is_empty()=>{self.ack(device,id,body)?;Ok(wire::json(200,success()))}
             _=>Err(MISSING.into()),
