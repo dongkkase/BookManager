@@ -27,14 +27,30 @@ pub enum Route {
 pub enum Entry {
     Folder(usize),
     Book(usize),
+    Note(usize),
     Collection(usize),
     Author(usize),
 }
 impl Entry {
+    pub fn book(self, lib: &Library) -> Option<usize> {
+        match self {
+            Self::Book(i) => Some(i),
+            Self::Note(ix) => lib.notes.get(ix).map(|n| n.0),
+            _ => None,
+        }
+    }
+    pub fn note(self, lib: &Library) -> Option<&crate::library::Note> {
+        let Self::Note(ix) = self else { return None };
+        lib.notes.get(ix).map(|n| &n.1)
+    }
+    fn as_item(self, lib: &Library) -> Self {
+        self.book(lib).map(Self::Book).unwrap_or(self)
+    }
     pub fn title(self, lib: &Library) -> &str {
         match self {
             Self::Folder(i) => &lib.folders[i].name,
             Self::Book(i) => &lib.books[i].title,
+            Self::Note(i) => &lib.books[lib.notes[i].0].title,
             Self::Collection(i) => &lib.collections[i].name,
             Self::Author(i) => &lib.authors[i].0,
         }
@@ -43,6 +59,7 @@ impl Entry {
         match self {
             Self::Folder(_) => "폴더",
             Self::Book(i) => &lib.books[i].format,
+            Self::Note(i) => &lib.books[lib.notes[i].0].format,
             Self::Collection(_) => "컬렉션",
             Self::Author(_) => "저자",
         }
@@ -57,6 +74,7 @@ impl Entry {
     pub fn date(self, lib: &Library) -> i64 {
         match self {
             Self::Book(i) => lib.books[i].modified,
+            Self::Note(i) => lib.books[lib.notes[i].0].modified,
             Self::Folder(i) => lib.folders[i].latest,
             _ => 0,
         }
@@ -64,6 +82,7 @@ impl Entry {
     pub fn sample(self, lib: &Library) -> Option<usize> {
         match self {
             Self::Book(i) => Some(i),
+            Self::Note(i) => lib.notes.get(i).map(|n| n.0),
             Self::Folder(i) => lib.folders[i].sample.first().copied(),
             Self::Collection(i) => lib.collections[i].files.first().copied(),
             Self::Author(_) => None,
@@ -72,6 +91,10 @@ impl Entry {
     pub fn info(self, lib: &Library) -> String {
         match self {
             Self::Book(i) => lib.books[i].credit(),
+            Self::Note(i) => {
+                let note = &lib.notes[i].1;
+                format!("{} · {}", note.label(), note.snippet())
+            }
             Self::Folder(_) => "폴더".into(),
             Self::Collection(i) => {
                 format!("도서 {}권 · 폴더 {}개", lib.collections[i].files.len(), lib.collections[i].folders.len())
@@ -357,7 +380,7 @@ impl Browser {
             return;
         }
         let query = self.query.nfc().collect::<String>().to_lowercase();
-        let whole = !query.is_empty() && self.global_search && self.route != Route::Missing;
+        let whole = !query.is_empty() && self.global_search && !matches!(self.route, Route::Missing | Route::Notes);
         let source = if whole { Route::All } else { self.route };
         let flatten = self.recursive || !query.is_empty();
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
@@ -414,7 +437,7 @@ impl Browser {
                     );
                 }
             }
-            Route::Notes => entries.extend(lib.notes.iter().map(|(id, _)| Entry::Book(*id))),
+            Route::Notes => entries.extend((0..lib.notes.len()).map(Entry::Note)),
             Route::Missing => {
                 if !lib.local {
                     entries.extend([4, 8, 13].map(Entry::Book));
@@ -428,11 +451,13 @@ impl Browser {
             if self.initial_filter.is_some_and(|c| initial(item.title(lib)) != c) {
                 return false;
             }
-            if let Entry::Book(id) = *item {
+            if let Some(id) = item.book(lib) {
                 let b = &lib.books[id];
                 let gap = (source == Route::Missing).then(|| lib.gaps.as_ref()?.get(&id)).flatten();
                 if !query.is_empty() && !b.matches(&query)
-                    && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query)) {
+                    && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query))
+                    && !item.note(lib).is_some_and(|note| note.snippet().nfc().collect::<String>().to_lowercase().contains(&query)
+                        || note.label().contains(&query)) {
                     return false;
                 }
                 if !self.formats.is_empty() && !self.formats.contains(&*b.format) {
@@ -473,7 +498,7 @@ impl Browser {
         );
         if self.sort != Sort::Date || !self.descending || !preserve_order {
             entries.sort_by(|&a, &b| {
-                let order = match (a, b) {
+                let order = match (a.as_item(lib), b.as_item(lib)) {
                     (Entry::Folder(_), Entry::Book(_)) => return std::cmp::Ordering::Less,
                     (Entry::Book(_), Entry::Folder(_)) => return std::cmp::Ordering::Greater,
                     (Entry::Book(i), Entry::Book(j)) => {
@@ -500,7 +525,7 @@ impl Browser {
         if self.group != Group::Off {
             let mut groups = BTreeMap::<&str, Vec<Entry>>::new();
             for item in entries.drain(..) {
-                let key = match (self.group, item) {
+                let key = match (self.group, item.as_item(lib)) {
                     (Group::Genre, Entry::Book(i)) => &*lib.books[i].genre,
                     (Group::Directory, Entry::Book(i)) => lib.folders[lib.books[i].folder].name.as_str(),
                     _ => item.format(lib),

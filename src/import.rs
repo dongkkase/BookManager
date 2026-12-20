@@ -7,14 +7,14 @@ use serde_json::{Value, json};
 use std::{fs, io::ErrorKind, path::{Path, PathBuf}, time::SystemTime};
 
 #[derive(Debug, PartialEq, Eq)]
-struct Identity {
-    size: u64,
+pub(crate) struct Identity {
+    pub(crate) size: u64,
     time: SystemTime,
     #[cfg(unix)]
     inode: (u64, u64, i64, i64),
 }
 
-fn identity(file: &Path) -> Result<Option<Identity>> {
+pub(crate) fn identity(file: &Path) -> Result<Option<Identity>> {
     let attr = match file.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         result => result?,

@@ -16,6 +16,8 @@
         "demo": "node scripts/native.mjs run --demo",
         "library:check": "node scripts/native.mjs run --catalog-check",
         "library:import": "node scripts/native.mjs run --import-library",
+        "annotations:check": "node scripts/native.mjs run --check-annotations",
+        "annotations:import": "node scripts/native.mjs run --import-annotations",
         "electron:dev:legacy": "npm --prefix backup/legacy2 run electron:dev:legacy --",
         "preelectron:dev:legacy2": "node scripts/prepare-legacy2.mjs",
         "electron:dev:legacy2": "npm --prefix backup/legacy2 run electron:dev --",

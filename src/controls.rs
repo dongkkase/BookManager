@@ -75,6 +75,8 @@ impl Desk {
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
         if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
             bar = bar.child(button(chip("Copy", "목록 복사", c), "copy-gaps", c, cx, Self::copy_gaps));
+        } else if route == Route::Notes && self.lib.local && profile::annotation_source().is_some() {
+            bar = bar.child(button(chip("TextQuote", "주석 가져오기", c), "import-notes", c, cx, Self::preview_annotations));
         } else if !compact {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
             let star = center().size(px(30.)).rounded(px(6.)).child(icon(
@@ -108,7 +110,7 @@ impl Desk {
                 .into_iter()
                 .enumerate()
             {
-                if i == 0 && route == Route::Missing {
+                if i == 0 && matches!(route, Route::Missing | Route::Notes) {
                     search = search.child(label("목록 내 검색", 12., 570., c.muted).mx(px(10.))).child(rule(c.line, 15.));
                     continue;
                 }
@@ -292,6 +294,7 @@ impl Desk {
     pub fn show_context(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.browser.selection.active.map(|ix| self.browser.entries[ix]) {
             Some(Entry::Book(i)) => self.pop(Menu::Context(i), w, cx),
+            Some(Entry::Note(i)) => self.pop(Menu::Note(i), w, cx),
             Some(_) => self.pop(Menu::Folders, w, cx),
             None => self.message("먼저 도서나 폴더를 선택해 주세요.", cx),
         }

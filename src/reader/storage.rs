@@ -8,7 +8,13 @@ use crate::snapshot::profile;
 use chrono::Local;
 use rusqlite::{Connection, OptionalExtension, params};
 
-fn connect() -> Result<Connection> {
+pub(super) fn annotation_lock() -> Result<std::fs::File> {
+    let dir = profile();
+    crate::profile::ensure_private(&dir)?;
+    crate::profile::open_private(&dir.join(".annotations-lock"))
+}
+
+pub(super) fn connect() -> Result<Connection> {
     let dir = profile();
     crate::profile::ensure_private(&dir)?;
     let path = dir.join("Reader.sqlite");
@@ -199,17 +205,20 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                     lib.reading.insert(0, id);
                 }
             }
-            "highlights" | "bookmarks" => {
+            field @ ("highlights" | "bookmarks") => {
                 if let Some(items) = v.as_array() {
                     b.marks = b.marks.saturating_add(items.len().min(255) as u8);
                     for item in items {
                         let Some(text) = ["text", "quote", "label", "note"].iter().find_map(|k| item[*k].as_str())
                             else { continue };
-                        let date = item["createdAt"].as_str().unwrap_or("").chars().take(10).collect();
+                        let created_at = item["createdAt"].as_str().unwrap_or("").to_owned();
+                        let date = if created_at.as_bytes().get(10) == Some(&b'T') {
+                            created_at.chars().take(10).collect()
+                        } else { created_at.clone() };
                         lib.notes.push((id, Note {
                             text: text.to_owned(),
                             page: item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,
-                            date,
+                            date, created_at, bookmark: field == "bookmarks",
                         }));
                     }
                 }

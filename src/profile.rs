@@ -43,6 +43,23 @@ pub fn previous() -> Option<PathBuf> {
         .then(|| support().join("BookManager Native"))
 }
 
+pub fn annotation_source() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("BM_LEGACY_ANNOTATIONS") {
+        return (!path.is_empty()).then(|| PathBuf::from(path));
+    }
+    if std::env::var_os("BM_NATIVE_PROFILE").is_some() || std::env::var_os("BM_LEGACY_DATA").is_some() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    let base = support();
+    #[cfg(windows)]
+    let base = PathBuf::from(std::env::var_os("APPDATA")?);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|p| p.join(".config")))?;
+    Some(base.join("BookManager/Local Storage/leveldb"))
+}
+
 pub fn ensure_private(path: &Path) -> Result<()> {
     ensure!(path.is_absolute() && !path.is_symlink(), "Rust 전용 데이터 경로를 확인해 주세요.");
     let mut builder = fs::DirBuilder::new();

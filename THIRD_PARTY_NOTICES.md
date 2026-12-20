@@ -69,6 +69,7 @@
 | [core_maths](https://crates.io/crates/core_maths/0.1.1) | 0.1.1 | MIT |
 | [coreaudio-rs](https://crates.io/crates/coreaudio-rs/0.14.2) | 0.14.2 | MIT/Apache-2.0 |
 | [cpal](https://crates.io/crates/cpal/0.18.2) | 0.18.2 | Apache-2.0 |
+| [crc32c](https://crates.io/crates/crc32c/0.6.9) | 0.6.9 | MIT OR Apache-2.0 |
 | [crc32fast](https://crates.io/crates/crc32fast/1.5.6) | 1.5.6 | MIT OR Apache-2.0 |
 | [crossbeam-channel](https://crates.io/crates/crossbeam-channel/0.5.17) | 0.5.17 | MIT OR Apache-2.0 |
 | [crossbeam-deque](https://crates.io/crates/crossbeam-deque/0.8.8) | 0.8.8 | MIT OR Apache-2.0 |
@@ -195,6 +196,7 @@
 | [imagesize](https://crates.io/crates/imagesize/0.15.0) | 0.15.0 | MIT |
 | [imgref](https://crates.io/crates/imgref/1.12.3) | 1.12.3 | CC0-1.0 OR Apache-2.0 |
 | [indexmap](https://crates.io/crates/indexmap/2.15.0) | 2.15.0 | Apache-2.0 OR MIT |
+| [integer-encoding](https://crates.io/crates/integer-encoding/3.0.4) | 3.0.4 | MIT |
 | [inventory](https://crates.io/crates/inventory/0.3.27) | 0.3.27 | MIT OR Apache-2.0 |
 | [itertools](https://crates.io/crates/itertools/0.14.0) | 0.14.0 | MIT OR Apache-2.0 |
 | [itoa](https://crates.io/crates/itoa/1.0.19) | 1.0.19 | MIT OR Apache-2.0 |
@@ -336,6 +338,7 @@
 | [rustc_version](https://crates.io/crates/rustc_version/0.4.1) | 0.4.1 | MIT OR Apache-2.0 |
 | [rustix](https://crates.io/crates/rustix/1.1.6) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | [rustversion](https://crates.io/crates/rustversion/1.0.23) | 1.0.23 | MIT OR Apache-2.0 |
+| [rusty-leveldb](https://crates.io/crates/rusty-leveldb/4.0.2) | 4.0.2 | MIT |
 | [rustybuzz](https://crates.io/crates/rustybuzz/0.20.1) | 0.20.1 | MIT |
 | [ryu](https://crates.io/crates/ryu/1.0.23) | 1.0.23 | Apache-2.0 OR BSL-1.0 |
 | [same-file](https://crates.io/crates/same-file/1.0.6) | 1.0.6 | Unlicense/MIT |
@@ -370,6 +373,7 @@
 | [slotmap](https://crates.io/crates/slotmap/1.1.1) | 1.1.1 | Zlib |
 | [smallvec](https://crates.io/crates/smallvec/1.16.7) | 1.16.7 | MIT OR Apache-2.0 |
 | [smol_str](https://crates.io/crates/smol_str/0.3.7) | 0.3.7 | MIT OR Apache-2.0 |
+| [snap](https://crates.io/crates/snap/1.1.2) | 1.1.2 | BSD-3-Clause |
 | [spin](https://crates.io/crates/spin/0.10.1) | 0.10.1 | MIT |
 | [spin](https://crates.io/crates/spin/0.9.9) | 0.9.9 | MIT |
 | [stable_deref_trait](https://crates.io/crates/stable_deref_trait/1.2.1) | 1.2.1 | MIT OR Apache-2.0 |

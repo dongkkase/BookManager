@@ -58,6 +58,7 @@ impl Desk {
             Menu::Search => ("최근 검색어", 358., false, 357.),
             Menu::Book(_) => ("도서 정보", 536., true, 470.),
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
+            Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
             Menu::Context(_) => ("도서 작업", 260., false, 315.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::Section => ("모아보기", 244., false, 289.),
@@ -382,6 +383,10 @@ impl Desk {
                         lib.roots.len() + 5, "Database", "기존 BookManager 서재 다시 가져오기",
                         false, c, cx, Self::import_catalog,
                     )))
+                    .when(lib.local && profile::annotation_source().is_some(), |n| n.child(item(
+                        lib.roots.len() + 7, "TextQuote", "기존 책갈피와 강조 가져오기",
+                        false, c, cx, Self::preview_annotations,
+                    )))
                     .child(hint(
                         "가져올 때 원본 DB는 읽기만 합니다. 기존 사본과 이 앱에서 만든 독서 기록은 유지됩니다.",
                         c,
@@ -607,21 +612,45 @@ impl Desk {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
+            Menu::ImportNotes => {
+                let Some(batch) = &self.annotation_batch else {
+                    return body.child(hint("현재 서재와 기존 주석을 대조하고 있습니다.", c));
+                };
+                let counts = &batch.counts;
+                if counts.books == 0 {
+                    return body.child(hint("현재 서재의 책과 일치하는 기존 책갈피와 강조를 찾지 못했습니다.", c));
+                }
+                body = body
+                    .child(label(format!("도서 {}권 · 책갈피 {}개 · 강조 {}개", counts.books, counts.bookmarks,
+                        counts.highlights), 16., 720., c.ink).p(px(12.)))
+                    .child(hint("현재 서재의 기록에 새 항목만 추가합니다. 원본은 유지됩니다. 쪽 구성이 다른 책은 본문을 찾아 위치를 맞춥니다.", c))
+                    .when(counts.skipped > 0, |n| n.child(label(format!("읽을 수 없는 기록 {}개 제외", counts.skipped),
+                        12., 570., c.muted).px(px(9.))))
+                    .child(item(0, "TextQuote", "새 주석만 가져오기", false, c, cx, Self::import_annotations));
+            }
             Menu::Note(ix) => {
-                let (id, note) = &self.lib.notes[ix];
+                let Some((id, note)) = self.lib.notes.get(ix) else { return body };
                 let id = *id;
                 body = body
                     .child(div().p(px(17.)).text_size(px(16.)).line_height(px(27.)).child(note.text.clone()))
                     .child(
                         label(
-                            format!("{} · {}p · {}", self.lib.books[id].title, note.page, note.date),
+                            format!("{} · {} · {}", self.lib.books[id].title, note.label(), note.date),
                             12.,
                             530.,
                             c.muted,
                         )
                         .px(px(15.)),
                     )
-                    .child(item(0, "BookOpen", "책 정보", false, c, cx, move |s, w, cx| {
+                    .when(self.lib.local, |n| n.child(item(1, "BookOpen", "이 위치에서 읽기", false, c, cx,
+                        move |s, w, cx| s.read_note(ix, w, cx))))
+                    .child(item(2, "Copy", "문장 복사", false, c, cx, move |s, _, cx| {
+                        if let Some((_, note)) = s.lib.notes.get(ix) {
+                            cx.write_to_clipboard(ClipboardItem::new_string(note.text.clone()));
+                            s.message("문장을 복사했습니다.", cx);
+                        }
+                    }))
+                    .child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)
                     }));
             }

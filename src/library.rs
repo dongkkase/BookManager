@@ -61,11 +61,26 @@ pub struct Collection {
     pub files: Vec<usize>,
     pub folders: Vec<String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Note {
     pub text: String,
     pub page: u32,
     pub date: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub bookmark: bool,
+}
+impl Note {
+    pub fn kind(&self) -> &'static str {
+        if self.bookmark { "책갈피" } else { "강조" }
+    }
+    pub fn label(&self) -> String {
+        format!("{} · {}쪽", self.kind(), self.page)
+    }
+    pub fn snippet(&self) -> String {
+        self.text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

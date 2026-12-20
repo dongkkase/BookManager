@@ -109,6 +109,8 @@ impl Desk {
                 "검색 조건에 맞는 항목이 없습니다."
             } else if missing {
                 "파일명에서 누락된 권·화를 찾지 못했습니다."
+            } else if self.browser.route == Route::Notes {
+                "책을 읽으며 저장한 책갈피와 강조가 여기에 표시됩니다."
             } else {
                 "표시할 항목이 없습니다."
             };
@@ -130,7 +132,7 @@ impl Desk {
                         s.apply_search(String::new(), w, cx);
                     },
                 ));
-            } else if self.lib.local && !missing {
+            } else if self.lib.local && !missing && self.browser.route != Route::Notes {
                 empty = empty.child(button(chip("FolderOpen", "폴더 열기", c), "empty-open", c, cx, Desk::pick));
             }
             list = list.child(empty);
@@ -298,7 +300,7 @@ impl Desk {
             .rounded(px(4.))
             .shadow(shadow(0x121f3230, 3., 6.))
             .bg(rgb(c.soft));
-        if let Entry::Book(id) = entry {
+        if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
             if self.lib.local && self.pictures.get(&id).and_then(Option::as_ref).is_none() {
                 pic = pic.child(self.file_art(width, height, false));
@@ -464,9 +466,11 @@ impl Desk {
             .h(px(height))
             .pt(px(3.))
             .child(line(self.display_title(entry), 13., 680., c.ink).mb(px(7.)));
-        if let Entry::Book(i) = entry {
+        if let Some(i) = entry.book(&self.lib) {
             let book = &self.lib.books[i];
-            let desc = if let Some(gap) = self.gap(entry) {
+            let desc = if let Some(note) = entry.note(&self.lib) {
+                note.label()
+            } else if let Some(gap) = self.gap(entry) {
                 gap.label()
             } else if book.author.is_empty() {
                 book.name()
@@ -479,7 +483,8 @@ impl Desk {
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
-            let summary = self.lib.summary(i).unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
+            let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
+                .unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
             details = details
                 .child(line(desc, 11., 520., c.muted))
                 .child(line(counts, 11., 550., c.muted))
@@ -550,9 +555,11 @@ impl Desk {
         let c = self.c;
         let mut header =
             row().w_full().h(px(35.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.edge));
-        let texts = ["", "", "커버", if self.lib.local { "시리즈번호" } else { "중복 검사" }, "해상도", "용량",
+        let texts = if self.browser.route == Route::Notes {
+            ["", "", "커버", "구분", "위치", "", "기록일", "제목", "내용", "작가"]
+        } else { ["", "", "커버", if self.lib.local { "시리즈번호" } else { "중복 검사" }, "해상도", "용량",
             if self.lib.local { "수정일" } else { "생성일" }, "시리즈", "파일명",
-            if self.browser.route == Route::Missing { "누락 권·화" } else { "제목" }];
+            if self.browser.route == Route::Missing { "누락 권·화" } else { "제목" }] };
         for (i, width) in self.columns() {
             let mut node =
                 row().h(px(29.)).w(px(width)).flex_none().gap(px(3.)).pl(px(5.)).overflow_hidden().child(icon(
@@ -596,7 +603,7 @@ impl Desk {
         let mut item = row().relative().w(px(cell)).h(px(self.grid.step)).flex_none().when(selected, |e| {
             e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
         });
-        let book = if let Entry::Book(id) = entry { Some(&self.lib.books[id]) } else { None };
+        let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
         for (i, width) in self.columns() {
             let mut field = row().w(px(width)).flex_none().px(px(5.)).overflow_hidden();
             match i {
@@ -624,6 +631,18 @@ impl Desk {
                     }
                 }
                 2 => field = field.justify_center().child(self.picture(entry, cover, cover * 1.5, false, false)),
+                _ if let Some(note) = entry.note(&self.lib) => {
+                    let text = match i {
+                        3 => note.kind().to_owned(),
+                        4 => format!("{}쪽", note.page),
+                        6 => note.date.clone(),
+                        7 => entry.title(&self.lib).to_owned(),
+                        8 => note.snippet(),
+                        9 => book.map(|b| b.author.clone()).unwrap_or_default(),
+                        _ => String::new(),
+                    };
+                    field = field.child(line(text, 12., 560., if i == 8 { ink } else { muted }));
+                }
                 3 | 4 => {
                     if let Entry::Book(id) = entry {
                         let value = if i == 3 { self.lib.volume(id) } else { self.lib.field(id, Field::Resolution) };
@@ -731,7 +750,7 @@ impl Desk {
         let c = self.c;
         let width = if side { size } else { self.grid.width };
         let height = if side { 194. } else { (size - 34.).clamp(70., 175.) };
-        let book = if let Entry::Book(id) = entry { Some(&self.lib.books[id]) } else { None };
+        let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
         let title = self.display_title(entry);
         let gap = self.gap(entry);
         let poster =
@@ -766,7 +785,8 @@ impl Desk {
                     .mt(px(4.))
                     .gap(px(6.))
                     .child(line(
-                        gap.map(|g| g.label()).or_else(|| book.map(|b| b.author.clone())).unwrap_or_else(|| entry.info(&self.lib)),
+                        entry.note(&self.lib).map(|n| n.label()).or_else(|| gap.map(|g| g.label()))
+                            .or_else(|| book.map(|b| b.author.clone())).unwrap_or_else(|| entry.info(&self.lib)),
                         12.,
                         640.,
                         c.accent,
@@ -810,7 +830,11 @@ impl Desk {
         let mut sections =
             if side { col().w_full().flex_none() } else { row().min_w_0().h_full().items_start().w_full() };
         sections = sections.gap(px(18.)).child(head.gap(px(17.)).child(poster).child(text));
-        if let Entry::Book(i) = entry {
+        if let Some(note) = entry.note(&self.lib) {
+            sections = sections.child(col().flex_1().min_w_0().gap(px(9.))
+                .child(line(format!("{} · {}", note.label(), note.date), 12., 630., c.accent))
+                .child(div().text_size(px(14.)).line_height(px(22.)).text_color(rgb(c.ink)).child(note.text.clone())));
+        } else if let Entry::Book(i) = entry {
             let b = &self.lib.books[i];
             let value = |field| self.lib.field(i, field).to_owned();
             let comic = matches!(&*b.format, "CBZ" | "ZIP" | "CB7" | "7Z" | "RAR" | "CBR");

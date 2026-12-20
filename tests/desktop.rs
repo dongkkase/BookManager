@@ -145,6 +145,17 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
         assert_eq!(reopened["scroll"], true);
         app.operation("close");
     }
+    for stage in ["notes", "notes-table", "notes-tile"] {
+        let stats = app.operation(stage);
+        assert_eq!(stats["count"], 4);
+        assert_eq!(stats["visible"], 4);
+    }
+    for ix in 0..4 {
+        let result = app.operation(&format!("note-open-{ix}"));
+        assert_eq!(result["visibleBookmark"], true);
+        app.operation("close");
+    }
+    assert_eq!(app.operation("missing")["count"], 0);
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
     assert!(home.path().join("app/Reader.sqlite").is_file());

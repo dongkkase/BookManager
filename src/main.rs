@@ -58,6 +58,7 @@ enum Menu {
     Layout,
     Recommendations,
     Note(usize),
+    ImportNotes,
     Goal,
     About,
 }
@@ -87,6 +88,8 @@ struct Desk {
     tracking_reader: bool,
     open_request: u64,
     opening_book: bool,
+    annotation_batch: Option<reader::legacy::Batch>,
+    importing_notes: bool,
     art: Art,
     browser: Browser,
     home_scroll: ScrollHandle,
@@ -165,6 +168,8 @@ impl Desk {
             tracking_reader: false,
             open_request: 0,
             opening_book: false,
+            annotation_batch: None,
+            importing_notes: false,
             art,
             browser,
             focus,
@@ -333,6 +338,7 @@ impl Desk {
             Entry::Folder(i) => self.go(Route::Folder(i), w, cx),
             Entry::Collection(i) => self.go(Route::Collection(i), w, cx),
             Entry::Author(i) => self.go(Route::Author(i), w, cx),
+            Entry::Note(ix) => self.read_note(ix, w, cx),
             Entry::Book(i) if self.gap(item).is_some() => {
                 self.go(Route::Folder(self.lib.books[i].folder), w, cx);
             }
@@ -467,6 +473,8 @@ impl Desk {
     fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = false;
         self.generation += 1;
+        self.annotation_batch = None;
+        self.importing_notes = false;
         self.open_request += 1;
         self.opening_book = false;
         self.loads.clear();
@@ -687,6 +695,7 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.remember_settings(cx);
+        if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         let c = self.c;
         self.painted = true;
         let size_before = (self.width, self.height);
@@ -777,7 +786,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] | --version");
+        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] | --version\nBookManager --check-annotations | --import-annotations");
         return Ok(());
     }
     for (i, flag) in args.iter().enumerate() {
@@ -802,7 +811,11 @@ fn main() -> anyhow::Result<()> {
     let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     let do_import = args.iter().any(|a| a == "--import-library");
     let check_volumes = args.iter().any(|a| a == "--check-volumes");
-    let catalog_check = check_volumes || args.iter().any(|a| a == "--catalog-check");
+    let import_annotations = args.iter().any(|a| a == "--import-annotations");
+    let check_annotations = args.iter().any(|a| a == "--check-annotations");
+    anyhow::ensure!(!(import_annotations && check_annotations)
+        && !(do_import && (check_annotations || import_annotations)), "주석 검사와 가져오기는 따로 실행하세요.");
+    let catalog_check = check_volumes || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
     let demo = args.iter().any(|a| a == "--demo");
     let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
@@ -858,6 +871,11 @@ fn main() -> anyhow::Result<()> {
         });
         if check_volumes {
             report["missing_volumes"] = volumes::check(&lib);
+        }
+        if check_annotations || import_annotations {
+            let batch = reader::legacy::scan()?.for_library(&lib);
+            let counts = if import_annotations { batch.save()? } else { batch.counts };
+            report["annotations"] = serde_json::to_value(counts)?;
         }
         println!("{report}");
         return Ok(());

@@ -173,8 +173,13 @@ impl Reader {
         let movement=if matches!(op,"curl-next"|"curl-previous"|"drag-commit"|"drag-cancel"|"burst") {
             json!({"intervals":intervals,"duration":duration,"delay":delay.max(0.),"count":self.frames.len()})
         } else {Value::Null};
+        let visible_highlight = pages.iter().any(|place| self.text_at(place.index)
+            .is_some_and(|text| !self.annotations(place.index, &text).is_empty()));
+        let visible_bookmark = pages.iter().any(|place| self.session.marks.iter()
+            .any(|mark| mark.page_index == place.index));
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
+            "visibleHighlight":visible_highlight,"visibleBookmark":visible_bookmark,
             "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,
             "held":self.animation.as_ref().is_some_and(|a|a.holding),
             "panel":matches!(self.panel,Panel::Find|Panel::Contents|Panel::Highlights|Panel::Bookmarks),
@@ -183,6 +188,8 @@ impl Reader {
             "canvas":if epub {0}else{pages.len()},"frames":0,
             "scrollY":self.scroll_position(),"running":self.scroller.auto,"scrollMax":self.scroll_limit(),
             "page":page,"saved":self.page,
+            "located":self.session.marks.iter().chain(&self.session.highlights)
+                .filter(|m|m.imported.is_some() && m.loc.is_some()).count(),
             "marks":self.session.marks.len(),"highlights":self.session.highlights.len(),"movement":movement
         }));
     }

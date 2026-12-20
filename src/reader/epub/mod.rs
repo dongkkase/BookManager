@@ -214,6 +214,11 @@ impl Source for Document {
         Ok(Arc::new(self.pages.get(index).context("범위를 벗어난 쪽입니다.")?.text()))
     }
 
+    fn search_text(&mut self, index: usize) -> Result<Arc<Text>> {
+        let page = self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
+        Ok(Arc::new(Text { value: page.value.clone(), ..Text::default() }))
+    }
+
     fn render(&mut self,index:usize,bounds:Size)->Result<Raster> {
         let page=self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
         let (w,h)=bounds.raster();

@@ -18,6 +18,8 @@ mod layout;
 mod motion;
 mod scroll;
 mod annotations;
+pub(crate) mod legacy;
+mod relocate;
 mod input;
 mod view;
 mod probe;
@@ -121,6 +123,8 @@ struct Mark {
     end:usize,
     color:usize,
     created_at:String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imported: Option<relocate::Hint>,
 }
 
 pub struct Session {
@@ -132,6 +136,8 @@ pub struct Session {
     prefs:Preferences,
     marks:Vec<Mark>,
     highlights:Vec<Mark>,
+    requested_mark: Option<usize>,
+    _reading_lock: Option<std::fs::File>,
     motion:String,
 }
 
@@ -174,6 +180,20 @@ pub(super) enum BookData {
 
 pub struct Opened(Session, BookData);
 
+impl Opened {
+    pub fn go_to_note(&mut self, note: &crate::library::Note) -> Result<()> {
+        let s = &mut self.0;
+        let (marks, base) = if note.bookmark { (&s.marks, 0) } else { (&s.highlights, s.marks.len()) };
+        let index = marks.iter().enumerate()
+            .filter(|(_, m)| m.text == note.text && m.created_at == note.created_at)
+            .min_by_key(|(_, m)| m.page_index.abs_diff(note.page.saturating_sub(1) as usize))
+            .map(|(i, _)| base + i)
+            .context("주석이 변경되었습니다. 서재를 새로 고쳐 주세요.")?;
+        s.requested_mark = Some(index);
+        Ok(())
+    }
+}
+
 pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Result<Opened> {
     let mut kind=kind(&path).context("지원하는 책 파일을 선택하세요.")?;
     paths.retain(|p|self::kind(p).is_some() && p.parent()==path.parent());
@@ -196,7 +216,10 @@ pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Re
         }
         _ => BookData::Pdf(leaf::load(&path)?),
     };
+    let lock = storage::annotation_lock()?;
+    lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
     let mut session=Session{paths:paths.into(),index,kind,snapshot,resume:Value::Null,
+        requested_mark: None, _reading_lock: Some(lock),
         prefs:Preferences::default(),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
         session.resume=Snapshot::reading_state(root,&path)?.unwrap_or_default();
@@ -350,7 +373,7 @@ impl Reader {
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         let prefs=session.prefs.clone();
         let layout=prefs.layout(viewport,true);
-        let (sender,events)=worker::start(bytes,layout);
+        let (sender,events)=worker::start(bytes,layout,relocate::queries(&session));
         let writer=storage::Writer::new(&session);
         let initial=session.kind;
         cx.spawn_in(w,async move |view,cx|{
@@ -401,6 +424,10 @@ impl Reader {
 
     fn receive(&mut self,event:Event,w:&mut Window,cx:&mut Context<Self>) {
         match event {
+            Event::Located(cover, matches) => {
+                self.session.map_cover(cover);
+                relocate::install(&mut self.session, matches);
+            }
             Event::Ready(id,meta) if id==self.generation=>{
                 self.meta=meta;
                 self.reflowing=false;
@@ -420,7 +447,11 @@ impl Reader {
                         .or_else(|| resume["locator"]["comicScrollPosition"]["offsetRatio"].as_f64())
                         .unwrap_or(0.) as f32);
                 self.index_scroll();
-                self.jump_at(i,fraction,w,cx);
+                let requested = self.session.requested_mark.take().and_then(|ix| {
+                    self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(|mark| mark.page_index)
+                });
+                if let Some(page) = requested { self.jump(page, w, cx); }
+                else { self.jump_at(i,fraction,w,cx); }
             }
             Event::Measured(index, size) if index < self.count() => {
                 let fraction = self.scroll_fraction();
@@ -486,8 +517,9 @@ mod cover_tests {
     #[test]
     fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
         let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
-            created_at:String::new()};
+            created_at:String::new(),imported:None};
         let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None,
+            requested_mark:None,_reading_lock:None,
             resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),
             marks:vec![mark.clone()],highlights:vec![mark],motion:"full".into()};
         for _ in 0..2 {

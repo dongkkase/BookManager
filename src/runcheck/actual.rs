@@ -47,6 +47,28 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "home" => s.go(Route::Dashboard, w, cx),
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    "missing" => s.go(Route::Missing, w, cx),
+                    "notes" | "notes-table" | "notes-tile" => {
+                        s.go(Route::Notes, w, cx);
+                        let mode = match operation.as_str() {
+                            "notes-table" => View::Table,
+                            "notes-tile" => View::Tile,
+                            _ => View::Grid,
+                        };
+                        s.set_view(mode, w, cx);
+                        if !s.browser.entries.is_empty() { s.choose(0, false, false, w, cx); }
+                    }
+                    key if key.starts_with("note-open-") => {
+                        let mut notes = s.lib.notes.iter().enumerate().collect::<Vec<_>>();
+                        notes.sort_by_key(|(_, (id, n))| (*id, n.bookmark, n.created_at.clone(), n.text.clone()));
+                        if let Some((ix, _)) = key.strip_prefix("note-open-").and_then(|v| v.parse::<usize>().ok())
+                            .and_then(|i| notes.get(i)) {
+                            s.show_entry(Entry::Note(*ix), w, cx);
+                        } else {
+                            notify(json!({"stage":"failed", "step":"note"}));
+                        }
+                        return;
+                    }
                     "pdf-folder" | "epub-folder" => {
                         let id = if operation == "pdf-folder" { pdf } else { epub };
                         s.go(Route::Folder(s.lib.books[id].folder), w, cx);
@@ -63,6 +85,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "close" => {
                         reader::close(cx);
                         let _ = reader::storage::apply(&mut s.lib);
+                        if s.browser.route == Route::Notes { s.refresh(w, cx); }
                         notify(json!({"stage":"close","active":reader::active()}));
                         return;
                     }
@@ -99,7 +122,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         let home = s.browser.route == Route::Dashboard;
-        if !s.painted || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
+        if !s.painted || s.lib.detecting_gaps || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
             ready(stage, w, cx, first);
             return;
         }
@@ -121,9 +144,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let mut visible = 0;
             let mut covers = 0;
             for index in s.visible.clone() {
-                if let Some(Entry::Book(id)) = s.browser.entries.get(index) {
+                if let Some(id) = s.browser.entries.get(index).and_then(|entry| entry.book(&s.lib)) {
                     visible += 1;
-                    if s.pictures.get(id).is_some_and(Option::is_some) {
+                    if s.pictures.get(&id).is_some_and(Option::is_some) {
                         covers += 1;
                     }
                 }

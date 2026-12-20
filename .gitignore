@@ -75,6 +75,7 @@ config.json
 preferences.json
 workspace.json
 .workspace-lock
+.annotations-lock
 .import-lock
 Reader.sqlite*
 /.bookmanager/

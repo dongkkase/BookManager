@@ -10,7 +10,75 @@ enum Prepared {
 }
 
 impl Desk {
+    pub fn preview_annotations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.importing_notes {
+            self.message("이미 주석을 확인하고 있습니다.", cx);
+            return;
+        }
+        self.importing_notes = true;
+        self.annotation_batch = None;
+        self.pop(Menu::ImportNotes, window, cx);
+        let generation = self.generation;
+        let task = cx.background_spawn(async move { reader::legacy::scan() });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |s, cx| {
+                if s.generation != generation { return; }
+                s.importing_notes = false;
+                if s.menu != Menu::ImportNotes { return; }
+                match result {
+                    Ok(records) => s.annotation_batch = Some(records.for_library(&s.lib)),
+                    Err(error) => {
+                        s.menu = Menu::None;
+                        s.message(error.to_string(), cx);
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub fn import_annotations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(batch) = self.annotation_batch.take() else { return };
+        self.importing_notes = true;
+        let generation = self.generation;
+        let task = cx.background_spawn(async move { batch.save() });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = task.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                if s.generation != generation { return; }
+                s.importing_notes = false;
+                match result {
+                    Ok(stats) => {
+                        if reader::storage::apply(&mut s.lib).is_err() {
+                            s.message("저장 후 주석을 표시할 수 없습니다. 서재를 새로 고쳐 주세요.", cx);
+                            return;
+                        }
+                        s.quote = 0;
+                        s.go(Route::Notes, w, cx);
+                        s.message(format!("새 주석 {}개를 추가했습니다.", stats.inserted), cx);
+                    }
+                    Err(error) => s.message(error.to_string(), cx),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     pub fn read(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.read_from(id, None, w, cx);
+    }
+
+    pub fn read_note(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, note)) = self.lib.notes.get(ix) else { return };
+        if self.lib.local {
+            self.read_from(*id, Some(note.clone()), w, cx);
+        } else {
+            self.pop(Menu::Note(ix), w, cx);
+        }
+    }
+
+    fn read_from(&mut self, id: usize, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.lib.path(id).filter(|p| supported(p)) else {
             self.pop(Menu::Book(id), w, cx);
             return;
@@ -20,7 +88,7 @@ impl Desk {
             let file = self.lib.books[i].file.as_deref()?;
             supported(file).then(|| folder.path.join(file))
         }).collect();
-        self.open_file(path, queue, w, cx);
+        self.open_at(path, queue, note, w, cx);
     }
 
     pub fn pick_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -39,6 +107,10 @@ impl Desk {
     }
 
     pub fn open_file(&mut self, path: PathBuf, queue: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(path, queue, None, w, cx);
+    }
+
+    fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
         self.open_request += 1;
@@ -47,7 +119,10 @@ impl Desk {
             if audio::supports(&path) {
                 audio::prepare(path, queue, snapshot).map(|a| Prepared::Audio(Box::new(a)))
             } else {
-                reader::prepare(path, queue, snapshot).map(|s| Prepared::Reader(Box::new(s)))
+                reader::prepare(path, queue, snapshot).and_then(|mut book| {
+                    if let Some(note) = note { book.go_to_note(&note)?; }
+                    Ok(Prepared::Reader(Box::new(book)))
+                })
             }
         });
         cx.spawn_in(w, async move |view, cx| {
@@ -108,6 +183,7 @@ impl Desk {
                     }
                     s.hero = 0;
                     s.quote = 0;
+                    if matches!(s.menu, Menu::Note(_)) { s.menu = Menu::None; }
                     s.tracking_reader = reader::active();
                     if matches!(s.browser.route, Route::Recent | Route::Reading | Route::Finished | Route::Notes) {
                         s.refresh(w, cx);

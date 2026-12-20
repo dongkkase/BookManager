@@ -55,6 +55,22 @@ fn summary_and_catalog_match_the_reference() {
 }
 
 #[test]
+fn notes_are_distinct_searchable_and_keep_the_source_book() {
+    let lib = demo();
+    let mut browser = Browser::default();
+    browser.visit(Route::Notes, lib, false);
+    assert_eq!(browser.entries.len(), lib.notes.len());
+    for (ix, (id, note)) in lib.notes.iter().enumerate() {
+        let item = Entry::Note(ix);
+        assert_eq!(item.book(lib), Some(*id));
+        browser.query = note.snippet();
+        browser.rebuild(lib);
+        assert!(browser.entries.contains(&item));
+        assert!(browser.entries.iter().all(|e| matches!(e, Entry::Note(_))));
+    }
+}
+
+#[test]
 fn combined_selection_and_navigation_reset() {
     let lib = demo();
     let mut b = Browser::default();

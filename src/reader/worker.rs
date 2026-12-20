@@ -31,6 +31,7 @@ pub struct Hit {
 
 pub enum Event {
     Ready(u64,Meta),
+    Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size),
     Painted(Key,Picture,Arc<Text>),
     Failed(Key),
@@ -43,14 +44,22 @@ pub fn texture(page:Raster)->Picture {
     Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]))
 }
 
-pub(super) fn start(data:BookData,layout:Layout)->(Sender<Task>,async_channel::Receiver<Event>) {
+pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Query>)->(Sender<Task>,async_channel::Receiver<Event>) {
     let (tx,rx)=crossbeam_channel::unbounded();
     let (events,output)=async_channel::bounded(10);
     std::thread::Builder::new().name("book-pages".into()).stack_size(8*1024*1024).spawn(move ||{
         let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<()>{
             match data {
-                BookData::Epub(bytes) => run(epub::Document::new(bytes,layout)?, &rx, &events, |doc,s| doc.reflow(s)),
-                BookData::Text(bytes) => run(epub::PlainText::new(bytes,layout)?, &rx, &events, |doc,s| doc.reflow(s)),
+                BookData::Epub(bytes) => {
+                    let mut doc = epub::Document::new(bytes,layout)?;
+                    locate(&mut doc, queries, &events)?;
+                    run(doc, &rx, &events, |doc,s| doc.reflow(s))
+                }
+                BookData::Text(bytes) => {
+                    let mut doc = epub::PlainText::new(bytes,layout)?;
+                    locate(&mut doc, queries, &events)?;
+                    run(doc, &rx, &events, |doc,s| doc.reflow(s))
+                }
                 BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(())),
                 BookData::Pdf(bytes) => {
                     let pdf=pdf::Pdf::new(bytes).context("PDF")?;
@@ -62,6 +71,15 @@ pub(super) fn start(data:BookData,layout:Layout)->(Sender<Task>,async_channel::R
         if !matches!(result,Ok(Ok(()))){let _=events.send_blocking(Event::Error);}
     }).expect("document worker");
     (tx,output)
+}
+
+fn locate(doc: &mut impl Source, queries: Vec<super::relocate::Query>, events: &async_channel::Sender<Event>) -> Result<()> {
+    if !queries.is_empty() {
+        let cover = doc.meta().added_cover;
+        let located = super::relocate::find(doc, queries, || events.is_closed());
+        events.send_blocking(Event::Located(cover, located)).map_err(|_| anyhow::anyhow!("뷰어가 닫혔습니다."))?;
+    }
+    Ok(())
 }
 
 struct Search {

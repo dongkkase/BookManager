@@ -200,7 +200,7 @@ impl Reader {
             let text=self.text_at(self.page).map(|s|s.value.trim().chars().take(42).collect::<String>())
                 .filter(|s|!s.is_empty()).unwrap_or_else(||format!("{}쪽",self.page+1));
             self.session.marks.push(Mark{page_index:self.page,loc:self.loc(self.page),start:0,end:0,
-                text,color:0,created_at:chrono::Local::now().to_rfc3339()});
+                text,color:0,created_at:chrono::Local::now().to_rfc3339(),imported:None});
             self.session.marks.sort_by_key(|m|m.page_index);
             self.message("북마크를 추가했습니다.",cx);
         }
@@ -221,7 +221,7 @@ impl Reader {
         if text.trim().is_empty() {return;}
         let loc=self.loc(page).map(|(a,b)|(a,b+start));
         self.session.highlights.push(Mark{page_index:page,loc,start,end,text,color,
-            created_at:chrono::Local::now().to_rfc3339()});
+            created_at:chrono::Local::now().to_rfc3339(),imported:None});
         self.selection=None;
         self.panel=Panel::None;
         self.save();

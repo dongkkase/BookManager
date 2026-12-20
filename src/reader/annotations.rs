@@ -6,7 +6,8 @@ pub(super) const MARKS: [u32; 5] = [0xffd95f, 0x9de0ac, 0x91cfff, 0xffaeb7, 0xcd
 
 impl Mark {
     fn on_sheet(&self, page: usize, anchor: Option<(usize, usize)>, body: &str) -> Option<(usize, usize)> {
-        if self.text.is_empty() {
+        let text = self.imported.as_ref().and_then(|h| h.matched.as_deref()).unwrap_or(&self.text);
+        if text.is_empty() {
             return None;
         }
         if let (Some((section, start)), Some((part, base))) = (self.loc, anchor) {
@@ -14,8 +15,8 @@ impl Mark {
                 return None;
             }
             let left = start.max(base);
-            let right = start.saturating_add(self.text.len()).min(base.saturating_add(body.len()));
-            if right > left && self.text.get(left-start..right-start)
+            let right = start.saturating_add(text.len()).min(base.saturating_add(body.len()));
+            if right > left && text.get(left-start..right-start)
                 .is_some_and(|s| body.get(left-base..right-base) == Some(s))
             {
                 return Some((left-base, right-base));
@@ -24,10 +25,10 @@ impl Mark {
         if self.page_index != page {
             return None;
         }
-        if body.get(self.start..self.end) == Some(&self.text) {
+        if body.get(self.start..self.end) == Some(text) {
             return Some((self.start, self.end));
         }
-        body.find(&self.text).map(|i| (i, i + self.text.len()))
+        body.find(text).map(|i| (i, i + text.len()))
     }
 }
 
@@ -93,7 +94,7 @@ mod tests {
     fn sample() -> Mark {
         Mark {
             page_index: 3, loc: Some((2, 16)), text: "가나다".to_owned(),
-            start: 4, end: 13, color: 1, created_at: String::new(),
+            start: 4, end: 13, color: 1, created_at: String::new(), imported: None,
         }
     }
 
