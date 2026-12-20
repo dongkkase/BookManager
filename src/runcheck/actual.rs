@@ -139,6 +139,13 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         notify(json!({"stage":"audio-close"}));
                         return;
                     }
+                    #[cfg(feature="visual-checks")]
+                    "audio-mini"=>{}
+                    #[cfg(feature="visual-checks")]
+                    op if op.starts_with("audio-")=>{
+                        s.audio_check(op,cx);
+                        return;
+                    }
                     key if key.starts_with("sample-") => {
                         if let Some(file) = selected.samples.as_ref().and_then(|p| p.get(key)) {
                             s.open_file(file.clone(), vec![], w, cx);

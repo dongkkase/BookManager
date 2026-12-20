@@ -445,6 +445,7 @@ impl Desk {
         }
         if view.lib.catalog_revision < 0 { view.message(catalog::READ_ERROR, cx); }
         if let Some(text) = view.lib.sync.message() { view.message(text, cx); }
+        cx.on_release(|s,cx|s.close_audio_window(cx)).detach();
         if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
             view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
@@ -1155,7 +1156,6 @@ impl Render for Desk {
             content = content.child(self.library_view(w, cx));
         }
         root = root.child(content);
-        if self.audio.is_some() { root = root.child(self.audio_bar(cx)); }
         root = root.child(self.footer(cx));
         if let Some(text) =
             if self.saving_catalog {
@@ -1169,7 +1169,7 @@ impl Render for Desk {
             }
         {
             root = root.child(
-                center().absolute().bottom(px(if self.audio.is_some() { 121. } else { 70. })).left_0().right_0().child(
+                center().absolute().bottom(px(if self.audio.is_some() { 87. } else { 70. })).left_0().right_0().child(
                     center()
                         .h(px(45.))
                         .px(px(18.))

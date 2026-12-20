@@ -124,6 +124,8 @@ pub struct Batch {
     pub counts: Counts,
     formats:Vec<(&'static str,super::Preferences)>,
     singles:BTreeMap<String,Vec<String>>,
+    audio:BTreeMap<String,Vec<f64>>,
+    sound:Option<crate::audio::state::Preferences>,
     positions:BTreeMap<String,Value>,
     items: BTreeMap<(String, &'static str), Vec<(String, Mark)>>,
 }
@@ -153,6 +155,7 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
 
 #[derive(Default)]
 pub struct Records {
+    sound:Option<crate::audio::state::Preferences>,
     skipped: usize,
     formats:Vec<(&'static str,super::Preferences)>,
     positions:Vec<(PathBuf,Value)>,
@@ -168,7 +171,9 @@ fn collect(db: &mut DB) -> Result<Records> {
     let daily = crate::daily::Saved::imported(preference(db,crate::daily::PREFERENCES),preference(db,crate::daily::RECORD));
     let profiles=crate::authors::store::Profiles::imported(preference(db,crate::authors::store::MANUAL),
         preference(db,crate::authors::store::AUTO));
-    let mut data = Records { links, daily, profiles, ..Default::default() };
+    let preferences=preference(db,"bookmanager-audiobook-preferences");
+    let sound=preferences.is_object().then(||crate::audio::state::Preferences::read(&preferences));
+    let mut data = Records { links, daily, profiles, sound, ..Default::default() };
     for kind in ["epub","text","pdf","comic"] {
         let value=preference(db,&format!("bookmanager-viewer-prefs:{kind}"));
         if value.is_object() {data.formats.push((kind,super::Preferences::imported(kind,&value)));}
@@ -194,7 +199,8 @@ fn collect(db: &mut DB) -> Result<Records> {
                         .any(|c| c == std::path::Component::ParentDir)) else { continue };
                     if navigation {
                         if let Some(state)=string(&value).and_then(|v|serde_json::from_str(&v).ok())
-                            .and_then(|v|super::positions::archive(&v)) {
+                            .and_then(|v|if crate::audio::supports(&path) {crate::audio::state::archive(&v)}
+                                else {super::positions::archive(&v)}) {
                             data.positions.push((path,state));
                         }
                         continue;
@@ -213,11 +219,11 @@ fn collect(db: &mut DB) -> Result<Records> {
 
 impl Records {
     pub fn for_library(self, lib: &Library) -> Batch {
-        let mut batch = Batch{formats:self.formats,..Default::default()};
+        let mut batch = Batch{formats:self.formats,sound:self.sound,..Default::default()};
         batch.counts.skipped = self.skipped;
         for (path,position) in self.positions {
-            let Some(id)=lib.lookup(&path) else {continue;};
-            let Some(file)=lib.path(id).filter(|p|super::kind(p).is_some()) else {continue;};
+            let Some(id)=lib.recent_file(&path) else {continue;};
+            let Some(file)=lib.path(id).filter(|p|super::kind(p).is_some() || crate::audio::supports(p)) else {continue;};
             let book=file.to_string_lossy().nfd().collect();
             let slot=batch.positions.entry(book).or_default();
             if position["updatedAt"].as_i64()>slot["updatedAt"].as_i64() {*slot=position;}
@@ -225,6 +231,13 @@ impl Records {
         let mut books = HashSet::new();
         let mut seen = HashSet::new();
         for (path, field, items) in self.rows {
+            if field=="bookmarks" && crate::audio::supports(&path) {
+                let Some(file)=lib.recent_file(&path).and_then(|id|lib.path(id)) else {continue;};
+                let times=batch.audio.entry(file.to_string_lossy().nfd().collect()).or_default();
+                times.extend(items.iter().filter_map(|v|v["timeSeconds"].as_f64().or_else(||v["time"].as_f64()))
+                    .filter(|v|*v>=0.).take(crate::audio::state::MAX_MARKS.saturating_sub(times.len())));
+                continue;
+            }
             let Some(id) = lib.lookup(&path) else { continue };
             let Some(file) = lib.path(id).filter(|p| super::kind(p).is_some()) else { continue };
             let book: String = file.to_string_lossy().nfd().collect();
@@ -310,6 +323,36 @@ impl Batch {
             tx.execute("INSERT OR IGNORE INTO storage(book,field,json,updated) VALUES('',?1,?2,?3)",
                 params![format!("prefs:{kind}"),serde_json::to_string(&prefs)?,now])?;
         }
+        if let Some(prefs)=self.sound {
+            tx.execute("INSERT OR IGNORE INTO storage(book,field,json,updated) VALUES('','prefs:audio',?1,?2)",
+                params![prefs.json().to_string(),now])?;
+        }
+        for (book,mut times) in self.audio {
+            let existing:Option<String>=tx.query_row("SELECT json FROM storage WHERE book=?1 AND field='audio-bookmarks'",
+                [&book],|r|r.get(0)).optional()?;
+            let mut marks:Vec<f64>=match existing {
+                Some(raw)=>serde_json::from_str(&raw)?,
+                None=>{
+                    let old:Option<String>=tx.query_row("SELECT json FROM storage WHERE book=?1 AND field='state'",
+                        [&book],|r|r.get(0)).optional()?;
+                    old.and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).and_then(|v|v["bookmark"].as_f64())
+                        .into_iter().collect()
+                }
+            };
+            times.sort_by(f64::total_cmp);
+            let mut changed=false;
+            for time in times {
+                if tx.execute("INSERT OR IGNORE INTO legacy_annotations VALUES(?1,'audio-bookmarks',?2)",
+                    params![book,time.to_string()])?==1 {
+                    changed|=crate::audio::state::insert(&mut marks,time);
+                }
+            }
+            if changed {
+                tx.execute("INSERT INTO storage(book,field,json,updated) VALUES(?1,'audio-bookmarks',?2,?3)
+                    ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated",
+                    params![book,serde_json::to_string(&marks)?,now])?;
+            }
+        }
         for (key,state) in self.positions {
             tx.execute("INSERT INTO storage(book,field,json,updated) VALUES(?1,'legacy-position',?2,?3)
                 ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated
@@ -363,7 +406,8 @@ impl Batch {
     }
 
     pub fn save(self) -> Result<Counts> {
-        if self.items.is_empty() && self.positions.is_empty() && self.formats.is_empty() && self.singles.is_empty() { return Ok(self.counts); }
+        if self.items.is_empty() && self.positions.is_empty() && self.formats.is_empty() && self.singles.is_empty()
+            && self.audio.is_empty() && self.sound.is_none() { return Ok(self.counts); }
         let lock = storage::annotation_lock()?;
         lock.try_lock().context("뷰어를 닫은 뒤 주석을 가져오세요.")?;
         let mut db = storage::connect()?;
@@ -419,6 +463,8 @@ mod tests {
         fs::create_dir(&store).unwrap();
         let path = books.join("여행.epub");
         fs::write(&path, b"sample").unwrap();
+        let audio=books.join("노래.m4b");
+        fs::write(&audio,b"sample").unwrap();
         let comic=books.join("다른 책.cbz");
         fs::write(&comic,b"sample").unwrap();
         let lib = Library::local(vec![books.clone()]).unwrap();
@@ -441,6 +487,10 @@ mod tests {
         put("file://","comic-flow",&path,json!(["not a comic"]));
         put("file://","state",&path,json!({"pageIndex":1,"pageCount":4,"updatedAt":120,"extra":"omit"}));
         put(ORIGINS[2],"state",&path,json!({"pageIndex":2,"pageCount":4,"updatedAt":320,"extra":"omit"}));
+        put("file://","bookmarks",&audio,json!([{"time":10},{"timeSeconds":3.},{"time":10.5},{"timeSeconds":11}]));
+        put("file://","external-state",&audio,json!({"updatedAt":222,"positionSeconds":40,"durationSeconds":60}));
+        source.put(&storage_key("file://","bookmanager-audiobook-preferences",true),
+            &strings(r#"{"skipForward":60,"playbackRate":1.5,"extra":"omit"}"#,true)).unwrap();
         for kind in ["pdf","epub"] {
             source.put(&storage_key("file://",&format!("bookmanager-viewer-prefs:{kind}"),true),
                 &strings(r#"{"flowMode":"auto","zoom":135,"extra":"omit"}"#,true)).unwrap();
@@ -477,7 +527,16 @@ mod tests {
         let prefs:super::super::Preferences=serde_json::from_str(&epub).unwrap();
         assert_eq!((prefs.mode,prefs.zoom),(super::super::Flow::Auto,135));
         assert!(!epub.contains("omit"));
-        let position:String=db.query_row("SELECT json FROM storage WHERE field='legacy-position'",[],|r|r.get(0)).unwrap();
+        let sound=|db:&Connection,field:&str|->Value{
+            let raw:String=db.query_row("SELECT json FROM storage WHERE field=?1 AND (book='' OR book LIKE '%.m4b')",
+                [field],|r|r.get(0)).unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        assert_eq!(sound(&db,"audio-bookmarks"),json!([3.,10.,11.]));
+        assert_eq!(sound(&db,"legacy-position")["positionSeconds"],40.);
+        assert_eq!(sound(&db,"prefs:audio")["playbackRate"],1.5);
+        assert!(sound(&db,"prefs:audio").get("extra").is_none());
+        let position:String=db.query_row("SELECT json FROM storage WHERE field='legacy-position' AND book=?1",[&key],|r|r.get(0)).unwrap();
         let state:Value=serde_json::from_str(&position).unwrap();
         assert!(state.get("extra").is_none() && state["pageIndex"]==2 && state["updatedAt"]==320);
         let saved: String = db.query_row("SELECT json FROM storage WHERE field='highlights'", [], |r| r.get(0)).unwrap();
@@ -487,10 +546,11 @@ mod tests {
         assert_eq!(data[1]["color"], 2);
         let singles:String=db.query_row("SELECT json FROM storage WHERE field='comic-flow'",[],|r|r.get(0)).unwrap();
         assert_eq!(singles,r#"["chapter/10.png"]"#);
-        db.execute("UPDATE storage SET json='[]' WHERE field IN ('bookmarks','comic-flow')", []).unwrap();
+        db.execute("UPDATE storage SET json='[]' WHERE field IN ('bookmarks','comic-flow','audio-bookmarks')", []).unwrap();
         assert_eq!(collect(&mut copy).unwrap().for_library(&lib).merge(&mut db).unwrap().inserted, 0);
         let bookmarks: String = db.query_row("SELECT json FROM storage WHERE field='bookmarks'", [], |r| r.get(0)).unwrap();
         assert_eq!(bookmarks, "[]");
+        assert_eq!(sound(&db,"audio-bookmarks"),json!([]));
         let singles:String=db.query_row("SELECT json FROM storage WHERE field='comic-flow'",[],|r|r.get(0)).unwrap();
         assert_eq!(singles,"[]");
         assert_eq!(inventory(&store).unwrap(), before);

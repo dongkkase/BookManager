@@ -456,8 +456,10 @@ impl Desk {
     }
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let audio=self.audio.is_some();
+        let space=self.width-if audio {340.}else{0.};
         let mut bottom = row()
-            .h(px(35.))
+            .h(px(if audio {53.}else{35.}))
             .w_full()
             .flex_none()
             .bg(rgb(c.panel))
@@ -484,7 +486,7 @@ impl Desk {
                 c.muted,
             ))
             .child(grow())
-            .child(label("BookManager · Rust + GPUI", 11., 540., c.muted));
+            .when(space>=610. || !audio,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
         for (i, (name, title, menu, min)) in [
             ("Keyboard", "단축키", Menu::Help, 940.),
             ("BookOpen", "사용방법", Menu::Help, 770.),
@@ -494,7 +496,7 @@ impl Desk {
         .into_iter()
         .enumerate()
         {
-            if self.width < min {
+            if space < min {
                 continue;
             }
             bottom = bottom.child(button(
@@ -511,7 +513,8 @@ impl Desk {
                 move |s, w, cx| s.pop(menu, w, cx),
             ));
         }
-        bottom.child(rule(c.line, 14.)).child(icon("Monitor", 15., c.muted))
+        if audio {bottom.child(self.audio_bar(cx))}
+        else {bottom.child(rule(c.line, 14.)).child(icon("Monitor", 15., c.muted))}
     }
 }
 

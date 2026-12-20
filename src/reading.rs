@@ -245,6 +245,10 @@ impl Desk {
 
     fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
+        if audio::supports(&path) && self.audio.is_some() {
+            self.select_track(path,false,cx);
+            return;
+        }
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
         let shared = self.lib.shared.clone();
         self.open_request += 1;

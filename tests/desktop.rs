@@ -807,3 +807,115 @@ fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }
+
+#[test]
+#[cfg(feature="visual-checks")]
+#[ignore="requires a desktop session"]
+fn audiobook_tracks_shortcuts_sleep_bookmarks_and_resume_without_device() {
+    fn wav(path:&Path,total:u32) {
+        let size=total*16000;
+        let mut file=File::create(path).unwrap();
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(size+36).to_le_bytes()).unwrap();
+        file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x01\0").unwrap();
+        file.write_all(&8000u32.to_le_bytes()).unwrap();
+        file.write_all(&16000u32.to_le_bytes()).unwrap();
+        file.write_all(b"\x02\0\x10\0data").unwrap();
+        file.write_all(&size.to_le_bytes()).unwrap();
+        file.write_all(&vec![0u8;size as usize]).unwrap();
+    }
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let audio=books.join("오디오 1.wav");
+    wav(&audio,90);
+    wav(&books.join("오디오 2.wav"),12);
+    wav(&books.join("오디오 11.wav"),30);
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"samples":{"sample-wav":audio}}).to_string()).unwrap();
+    let launch=||App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    let mut app=launch();
+    assert_eq!(app.operation("")["stage"],"dashboard");
+    let opened=app.operation("sample-wav");
+    assert_eq!(opened["duration"],90.);
+    assert_eq!(opened["back"],15);
+    assert_eq!(opened["forward"],30);
+    let info=app.operation("audio-info");
+    assert_eq!(info["tracks"],3);
+    assert_eq!(info["codec"],true);
+    assert_eq!(info["info"],true);
+    assert_eq!(app.operation("audio-key-escape")["sheet"],false);
+    assert_eq!(app.operation("audio-key-[")["index"],0);
+    assert_eq!(app.operation("audio-settings")["sheet"],true);
+    assert_eq!(app.operation("audio-key-right")["position"],0.);
+    assert_eq!(app.operation("audio-skip-back-5")["back"],5);
+    assert_eq!(app.operation("audio-skip-ahead-60")["forward"],60);
+    assert_eq!(app.operation("audio-rate-2")["rate"],1.25);
+    assert_eq!(app.operation("audio-continuous")["continuous"],false);
+    assert_eq!(app.operation("audio-continuous")["continuous"],true);
+    assert!(app.operation("audio-timer-5")["seconds"].as_u64().is_some_and(|n|(298..=300).contains(&n)));
+    assert_eq!(app.operation("audio-off")["seconds"],Value::Null);
+    app.operation("audio-key-escape");
+    assert_eq!(app.operation("audio-key-right")["position"],60.);
+    assert_eq!(app.operation("audio-key-left")["position"],55.);
+    assert_eq!(app.operation("audio-key-m")["muted"],true);
+    assert_eq!(app.operation("audio-key-down")["volume"],95);
+    assert_eq!(app.operation("audio-key-m")["muted"],false);
+    for (time,count) in [(10000,1),(10500,1),(11000,2),(3000,3)] {
+        app.operation(&format!("audio-ms-{time}"));
+        assert_eq!(app.operation("audio-key-b")["marks"],count);
+    }
+    let marks=app.operation("audio-marks");
+    assert_eq!(marks["bookmarks"],json!([3.,10.,11.]));
+    assert_eq!(app.operation("audio-remove-1")["marks"],2);
+    assert_eq!(app.operation("audio-jump-1")["position"],11.);
+    app.operation("audio-key-escape");
+    assert_eq!(app.operation("audio-key-space")["paused"],false);
+    let moved=app.operation("audio-advance-2");
+    assert!(moved["position"].as_f64().is_some_and(|n|(13.3..=13.6).contains(&n)),"{moved}");
+    let next=app.operation("audio-key-]");
+    assert_eq!(next["paused"],true);
+    assert_eq!(next["duration"],12.);
+    assert_eq!(next["marks"],0);
+    assert_eq!(next["forward"],60);
+    assert_eq!(app.operation("audio-status")["index"],1);
+    app.operation("audio-end");
+    app.operation("audio-key-space");
+    let end=app.operation("audio-advance-20");
+    assert_eq!(end["paused"],true);
+    assert_eq!(end["end"],false);
+    assert_eq!(app.operation("audio-status")["index"],1);
+    app.operation("audio-key-space");
+    let continued=app.operation("audio-advance-20");
+    assert_eq!(continued["paused"],false);
+    assert_eq!(continued["duration"],30.);
+    assert_eq!(app.operation("audio-status")["index"],2);
+    let last=app.operation("audio-advance-35");
+    assert_eq!(last["paused"],true);
+    assert_eq!(app.operation("audio-list")["index"],2);
+    let resume=app.operation("audio-track-0");
+    assert_eq!(resume["position"],moved["position"]);
+    assert_eq!(resume["marks"],2);
+    assert_eq!(resume["paused"],true);
+    assert_eq!(app.operation("audio-mini")["stage"],"audio-mini");
+    assert_eq!(app.operation("audio-close")["stage"],"audio-close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+    let mut again=launch();
+    again.operation("");
+    let reopened=again.operation("sample-wav");
+    assert_eq!(reopened["rate"],1.25);
+    assert_eq!(reopened["back"],5);
+    assert_eq!(reopened["forward"],60);
+    assert_eq!(reopened["volume"],95);
+    assert_eq!(reopened["marks"],2);
+    assert_eq!(reopened["position"],moved["position"]);
+    assert_eq!(again.operation("audio-status")["bookmarks"],json!([3.,11.]));
+    again.operation("audio-close");
+    writeln!(again.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    again.finished();
+}

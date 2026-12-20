@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::library::{Library, Note};
 use crate::snapshot::profile;
 use chrono::Local;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 pub(super) fn annotation_lock() -> Result<std::fs::File> {
     let dir = profile();
@@ -103,19 +103,45 @@ fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<
     remote.map(|_| ())
 }
 
-pub fn audio_resume(book: &str) -> Result<Option<Value>> {
-    let db = connect()?;
-    let state: Option<String> = db.query_row("SELECT json FROM storage WHERE book=?1 AND field='state'",
-        [book], |r| r.get(0)).optional()?;
-    Ok(state.map(|v| serde_json::from_str(&v)).transpose()?)
+pub fn audio_resume(book:&str)->Result<(std::fs::File,crate::audio::state::Saved)> {
+    let lock=annotation_lock()?;
+    lock.try_lock_shared().map_err(|_|anyhow::anyhow!("독서 기록을 가져오는 중입니다. 잠시 후 다시 시도하세요."))?;
+    let db=connect()?;
+    let mut saved=crate::audio::state::Saved::default();
+    let mut query=db.prepare("SELECT field,json FROM storage WHERE
+        (book=?1 AND field IN ('state','legacy-position','audio-bookmarks')) OR (book='' AND field='prefs:audio')")?;
+    let mut rows=query.query([book])?;
+    while let Some(row)=rows.next()? {
+        let json=row.get_ref(1)?.as_str()?;
+        match row.get_ref(0)?.as_str()? {
+            "state"=>saved.local=serde_json::from_str(json)?,
+            "legacy-position"=>saved.imported=serde_json::from_str(json)?,
+            "audio-bookmarks"=>saved.marks=Some(serde_json::from_str(json)?),
+            "prefs:audio"=>saved.prefs=serde_json::from_str(json)?,
+            _=>{}
+        }
+    }
+    Ok((lock,saved))
 }
 
-pub fn audio_save(book: &str, state: &Value, elapsed: f64, progress: Option<&mut crate::shared::Progress>) -> Result<()> {
-    let linked = progress.is_some();
-    let remote = progress.map(|p| p.save("audio", state, elapsed)).transpose();
-    save_fields(&mut connect()?, book, state, elapsed, linked, &[], &[])?;
-    remote?;
-    super::VERSION.fetch_add(1, std::sync::atomic::Ordering::Release);
+pub fn audio_options(book:&str,prefs:&Value,marks:&[f64])->Result<()> {
+    let mut db=connect()?;
+    let tx=db.transaction()?;
+    for (key,field,json) in [("","prefs:audio",prefs.to_string()),(book,"audio-bookmarks",serde_json::to_string(marks)?)] {
+        tx.execute("INSERT INTO storage(book,field,json,updated) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated
+            WHERE storage.json<>excluded.json",params![key,field,json,Local::now().timestamp_millis()])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn audio_save(book:&str,state:&Value,elapsed:f64,progress:Option<&mut crate::shared::Progress>)->Result<()> {
+    let linked=progress.is_some();
+    if let Some(p)=progress {p.save("audio",state,elapsed)?;}
+    else {save_fields(&mut connect()?,book,state,elapsed,false,&[],&[])?;}
+    super::VERSION.fetch_add(1,std::sync::atomic::Ordering::Release);
+    if linked {save_fields(&mut connect()?,book,state,0.,true,&[],&[])?;}
     Ok(())
 }
 

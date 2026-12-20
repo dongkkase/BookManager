@@ -30,7 +30,8 @@ async function verify() {
         mkdirSync(folder, { mode: 0o700 });
         mkdirSync(source, { mode: 0o700 });
         const db = library.getConnection();
-        const selection = { organize: true };
+        const song = join(folder, 'spoken.wav');
+        const selection = { organize: true, samples: { 'sample-wav': song } };
         for (const file of readdirSync(join(root, 'examples/books'))) {
             const format = extname(file).slice(1);
             if (!['pdf', 'epub'].includes(format)) continue;
@@ -83,9 +84,8 @@ async function verify() {
             cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
         });
         const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-        async function step(command) {
+        async function step(command, expected = command || 'dashboard') {
             if (command) child.stdin.write(command + '\n');
-            const expected = command || 'dashboard';
             const deadline = setTimeout(() => child.kill(), 25000);
             try {
                 for (;;) {
@@ -1672,6 +1672,47 @@ async function verify() {
             assert.ok(!(await page('cue-first')).playing);
             assert.ok((await page('cue')).playing);
             await run('press-return');
+        }
+        {
+            const data = Buffer.alloc(44 + 60 * 16000);
+            data.write('RIFF');
+            data.writeUInt32LE(data.length - 8, 4);
+            data.write('WAVEfmt ', 8);
+            data.writeUInt32LE(16, 16);
+            data.writeUInt16LE(1, 20);
+            data.writeUInt16LE(1, 22);
+            data.writeUInt32LE(8000, 24);
+            data.writeUInt32LE(16000, 28);
+            data.writeUInt16LE(2, 32);
+            data.writeUInt16LE(16, 34);
+            data.write('data', 36);
+            data.writeUInt32LE(data.length - 44, 40);
+            writeFileSync(song, data);
+            const { size, mtimeMs } = statSync(song);
+            await library.upsertFileInfo({ path: song, size, mtime: mtimeMs, title: '테스트 오디오' });
+            const record = positionSeconds => library.upsertReadingState(song, {
+                format: 'audio', durationSeconds: 60, positionSeconds, status: 'reading',
+                locator: { kind: 'audio-time', positionSeconds },
+            });
+            const before = await record(9.25);
+            const opened = await step('sample-wav', 'audio');
+            assert.equal(opened.position, 9.25);
+            assert.equal(opened.duration, 60);
+            assert.equal((await step('audio-ms-20250', 'audio-seek')).position, 20.25);
+            const [moved] = await library.listReadingStatesByPaths([song]);
+            assert.equal(moved.itemId, before.itemId);
+            assert.equal(moved.revision, before.revision + 1);
+            assert.equal(moved.positionSeconds, 20.25);
+            assert.equal(moved.locator.positionSeconds, 20.25);
+            assert.equal(moved.locator.kind, 'audio-time');
+            assert.equal((await step('audio-key-b', 'audio-seek')).marks, 1);
+            await step('audio-close');
+            await record(37.5);
+            const after = await step('sample-wav', 'audio');
+            assert.equal(after.position, 37.5);
+            assert.equal(after.marks, 1);
+            await step('audio-close');
+            console.log('오디오북 · 같은 DB에서 두 앱의 초 단위 복귀와 Rust 북마크 보존을 확인했습니다.');
         }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');

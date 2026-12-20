@@ -40,6 +40,7 @@ zip = { version = "4.6", default-features = false, features = ["deflate"] }
 rars = { version = "0.13.5", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.28", default-features = false, features = ["deflate", "bzip2", "ppmd", "compress"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "mp4", "flac", "vorbis", "wav", "symphonia-alac", "symphonia-aiff"] }
+symphonia = { version = "0.5.5", default-features = false }
 png = "0.18"
 
 hayro = "0.10"

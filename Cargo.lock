@@ -650,6 +650,7 @@ dependencies = [
  "sha1_smol",
  "sha2",
  "swash",
+ "symphonia",
  "tempfile",
  "tiny-skia",
  "tract-onnx",
