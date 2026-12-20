@@ -185,7 +185,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         }
         let processed = s.pictures.len();
         cx.on_next_frame(w, move |s, w, cx| {
-            if s.checking_matches() || !s.loads.is_empty() || processed != s.pictures.len() {
+            if reader::preview::waiting(cx) || s.checking_matches() || !s.loads.is_empty() || processed != s.pictures.len() {
                 ready(stage, w, cx, Some(listed));
                 return;
             }

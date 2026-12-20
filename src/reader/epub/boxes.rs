@@ -59,7 +59,7 @@ impl Flow<'_,'_,'_> {
         style.break_before=false;
         style.break_after=false;
         let mut sub=Flow{
-            engine:&mut engine,section:self.section,offset:0,path:self.path,sheet:self.sheet,
+            engine:&mut engine,section:self.section,offset:0,path:self.path,sheet:self.sheet,sounds:self.sounds,labels:self.labels,revealed:self.revealed,
             page:Page::new(self.section,0,self.paper),y:0.,margin:0.,paper:self.paper,
             spoken:self.spoken.clone(),declared:self.declared,
             pending:vec![],para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],

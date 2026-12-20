@@ -44,10 +44,18 @@ pub(crate) fn show(bytes:leaf::BookBytes,title:&str,motion:String,automated:bool
     super::show(Opened(session(title,motion),BookData::Epub(bytes)),automated,cx)
 }
 
-pub(crate) fn waiting(cx:&App)->bool {
+pub(crate) fn waiting(cx:&mut App)->bool {
     if PENDING.get().is_some_and(|at|at.elapsed()<Duration::from_secs(20)) {return true;}
     let Some((_,window))=PROOF.get() else {return false;};
-    window.read(cx).is_ok_and(|r|!r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing || r.interaction.photo.as_ref().is_some_and(|p|p.picture.is_none()) || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some()))
+    window.update(cx,|r,w,cx|{
+        // After switching audio sources the new request can start on the
+        // next reader frame, independently of the library's refresh.
+        if r.automated && r.soundtrack.enabled {r.sound_tick(w,cx);}
+        !r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing
+            || r.soundtrack.state==crate::audio::embedded::State::Loading
+            || r.interaction.photo.as_ref().is_some_and(|p|p.picture.is_none())
+            || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some())
+    }).unwrap_or(false)
 }
 
 #[cfg(feature="visual-checks")]
@@ -55,6 +63,7 @@ pub(crate) fn report(cx:&App)->Value {
     let Some((id,window))=PROOF.get() else {return Value::Null;};
     let Ok(r)=window.read(cx) else {return Value::Null;};
     json!({"generation":id,"ready":!r.fatal && r.ready(r.page),"pages":r.count(),"page":r.page,
+        "sound":r.soundtrack.report(r.prefs.audio.unwrap_or_default()),
         "interaction":{"back":r.interaction.back(),"photo":r.interaction.photo.as_ref().map(|p|p.zoom),
             "alt":r.interaction.photo.as_ref().is_some_and(|p|!p.alt.is_empty()),
             "site":r.interaction.site.is_some(),"turning":r.animation.is_some() || !r.pending.is_empty()},
@@ -119,6 +128,14 @@ pub(crate) fn page_probe(op:&str,cx:&mut App) {
     let _=window.update(cx,|r,w,cx|{
         if !r.automated || !r.session.proof {return;}
         match op {
+            "cue-open"=>r.sound_cmd(sound::Cmd::Menu,w,cx),
+            "cue-list"=>r.sound_cmd(sound::Cmd::Choices,w,cx),
+            "cue-play"=>r.sound_cmd(sound::Cmd::Play,w,cx),
+            "cue-mute"=>r.sound_cmd(sound::Cmd::Mute,w,cx),
+            "cue-auto"=>r.sound_cmd(sound::Cmd::Auto,w,cx),
+            "cue-volume"=>r.sound_volume(35.,0.,100.,w,cx),
+            "cue-first"=>r.jump(0,w,cx),
+            "cue-next"=>r.jump(r.page+1,w,cx),
             "single"=>r.action(input::Action::Mode(Flow::Single),w,cx),
             "font"=>r.action(input::Action::Font(1),w,cx),
             "zoom"=>r.interaction_cmd(interactions::Cmd::Zoom(1),w,cx),
@@ -131,6 +148,8 @@ pub(crate) fn page_probe(op:&str,cx:&mut App) {
                 let place=r.places(r.page)[0];
                 let text=r.text_at(place.index).unwrap();
                 let rect=match op {
+                    "reveal"|"collapse"=>text.toggles[0].0,
+                    "cue"=>text.cues.iter().find(|c|c.button).unwrap().rect,
                     "picture"=>text.illustrations[0].0,
                     "link"=>text.links[0].0,
                     "site"=>text.sites[0].0,

@@ -100,6 +100,15 @@ impl Reader {
             if !place.rect.contains(x,y) {continue;}
             let Some(text)=self.text_at(place.index) else {continue;};
             let (u,v)=self.logical_point(place,x,y);
+            if let Some((_,toggle))=text.toggles.iter().find(|(r,_)|r.contains(u,v)) {
+                self.rebuild_layout(Some((place.index,toggle.id)),w,cx);
+                return true;
+            }
+            if let Some(track)=text.cues.iter().find(|c|c.button && c.rect.contains(u,v)).and_then(|c|c.tracks.first()) {
+                self.drag=None;
+                self.sound_cmd(sound::Cmd::Select(track.id),w,cx);
+                return true;
+            }
             if let Some((_,target))=text.links.iter().find(|(r,_)|r.contains(u,v)) {
                 if self.first_of(*target)!=self.page || self.scrolling() {
                     let loc=if self.session.reflowable() {self.loc(self.page)}else{None};

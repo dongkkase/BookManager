@@ -28,6 +28,7 @@ pub(crate) mod legacy;
 mod relocate;
 mod input;
 mod interactions;
+mod sound;
 mod lookup;
 use lookup::Lookup;
 mod view;
@@ -116,6 +117,7 @@ struct Preferences {
     wheel:usize,
     keyboard:usize,
     auto_seconds:u32,
+    audio:Option<sound::Options>,
 }
 
 impl Default for Preferences {
@@ -123,7 +125,7 @@ impl Default for Preferences {
         Self{mode:Flow::Spread,fit:Fit::Full,effect:Effect::Page,zoom:100,rtl:false,
             cover_alone:false,tray:true,optimized:false,theme:0,paper:0,font:16,leading:140,
             pad_x:40,pad_y:40,sans:true,background:0,immersive:false,speech_rate:100,speed:600,
-            smooth:false,wheel:0,keyboard:85,auto_seconds:20}
+            smooth:false,wheel:0,keyboard:85,auto_seconds:20,audio:None}
     }
 }
 
@@ -365,6 +367,7 @@ struct Reader {
     prefs:Preferences,
     writer:storage::Writer,
     voice:voice::Bar,
+    soundtrack:sound::Playlist,
     interaction:interactions::State,
     saved:bool,
     last_active:Instant,
@@ -423,7 +426,8 @@ impl Reader {
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         let prefs=session.prefs.clone();
         let layout=prefs.layout(viewport,true);
-        let (sender,events)=worker::start(bytes,layout,relocate::queries(&session));
+        let (sender,events)=worker::start(bytes,layout,relocate::queries(&session),
+            if automated {Some(Default::default())}else{prefs.audio});
         let writer=storage::Writer::new(&session);
         let initial=session.kind;
         let proof=session.proof;
@@ -441,6 +445,7 @@ impl Reader {
             }
         }).detach();
         cx.observe_window_activation(w,|s,w,cx|{
+            if s.soundtrack.enabled {cx.notify();}
             if !w.is_window_active() {
                 if !s.automated && (s.scroller.auto || s.scroller.menu.is_some()) {
                     s.scroller.stop();
@@ -460,7 +465,8 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,voice:voice::Bar::default(),interaction:interactions::State::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
+        Self{session,prefs,writer,voice:voice::Bar::default(),interaction:interactions::State::default(),
+            soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
             page:0,meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
@@ -518,6 +524,11 @@ impl Reader {
                 // Keep an existing GPU texture if that second request was redundant.
                 self.cache.entry(key).or_insert(Tile{image,text,ambient:None,used:self.tick});
             }
+            Event::Sound(settings)=>{
+                self.prefs.audio=Some(settings);
+                self.soundtrack.enabled=true;
+            }
+            Event::Cue(token,epoch,bytes)=>self.embedded_audio(token,epoch,bytes,w,cx),
             Event::Artwork(id,picture)=>self.artwork_ready(id,picture,w,cx),
             Event::Failed(key) if key.generation==self.generation=>{self.invalid.insert(key);}
             Event::Found(id,hits,done) if id==self.query_id=>{
@@ -549,6 +560,7 @@ impl Reader {
         if self.saved {return;}
         self.save();
         self.stop_reading();
+        self.soundtrack=Default::default();
         self.writer.finish();
         self.saved=true;
         if !self.session.proof {VERSION.fetch_add(1,Ordering::Relaxed);}

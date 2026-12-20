@@ -152,6 +152,9 @@ struct Flow<'a,'b,'c> {
     offset:usize,
     path:&'a str,
     sheet:&'a Sheet,
+    sounds:&'a super::sound::Map,
+    labels:&'a super::checks::Labels,
+    revealed:bool,
     page:Page,
     y:f32,
     margin:f32,
@@ -215,7 +218,7 @@ impl Typesetter<'_,'_> {
         self.pages[index].furniture.extend(glyphs);
     }
 
-    pub fn section(&mut self, n:usize, section:&Section, body:ElementRef<'_>, sheet:&Sheet)->Result<()> {
+    pub fn section(&mut self, n:usize, section:&Section, body:ElementRef<'_>, sheet:&Sheet,sounds:&super::sound::Map,labels:&super::checks::Labels)->Result<()> {
         let layout=self.layout;
         let path=section.path.as_str();
         let width=(layout.width-2.*layout.pad_x).floor();
@@ -225,7 +228,7 @@ impl Typesetter<'_,'_> {
         }
         let block=Block{id:0,left:layout.pad_x,width,style};
         let mut flow=Flow {
-            engine:self,section:n,offset:0,path,sheet,page:Page::new(n,0,layout.paper),
+            engine:self,section:n,offset:0,path,sheet,sounds,labels,revealed:false,page:Page::new(n,0,layout.paper),
             y:layout.pad_y+if layout.optimized {51.}else{0.},margin:0.,paper:layout.paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
@@ -301,9 +304,13 @@ impl Flow<'_,'_,'_> {
     }
 
     fn walk(&mut self,el:ElementRef<'_>,parent:Block,inherited:Style,link:Option<usize>,depth:usize)->Result<()> {
-        if !self.declared {return self.walk_element(el,parent,inherited,link,depth);}
-        let saved=self.spoken.enter(self.section,el);
+        let previous=self.revealed;
+        if !self.labels.is_empty() && let Some(toggle)=self.labels.get(&el.id()) {
+            self.revealed=toggle.checked;
+        }
+        let saved=if self.declared {self.spoken.enter(self.section,el)} else {None};
         let result=self.walk_element(el,parent,inherited,link,depth);
+        self.revealed=previous;
         if let Some(scope)=saved {self.spoken.exit(scope);}
         result
     }
@@ -312,6 +319,21 @@ impl Flow<'_,'_,'_> {
         self.nodes+=1;
         ensure!(self.nodes<=250_000 && depth<=128,"EPUB 문서 구조가 너무 깊습니다.");
         let tag=el.value().name();
+        if tag=="audio" {
+            if let Some(signal)=self.sounds.get(el) {
+                let index=self.engine.links.len();
+                self.engine.links.push(Target::Sound(signal.clone(),None));
+                if signal.button {
+                    let width=parent.width.clamp(24.,190.);
+                    let size=Size{w:width,h:30.};
+                    self.para.image(Illustration{asset:usize::MAX,size,margin:[2.,0.,2.,0.]},inherited,Some(index));
+                } else {
+                    let rect=Rect{x:parent.left,y:self.y+self.margin,w:parent.width,h:inherited.size.max(1.)};
+                    self.page.links.push((rect,index));
+                }
+            }
+            return Ok(());
+        }
         if matches!(tag,"iframe"|"object"|"embed") && el.attr("hidden").is_none()
             && let Some(raw)=el.attr("src").or_else(||el.attr("data")) && let Some(url)=super::video(raw) {
             let style=self.sheet.compute(el,inherited,self.engine.layout,parent.width);
@@ -323,12 +345,13 @@ impl Flow<'_,'_,'_> {
             }
             return Ok(());
         }
-        if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"iframe"|"object"|"audio"|"video"|"embed"|"form"|"button"|"input"|"rt"|"rp")
+        if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"iframe"|"object"|"video"|"embed"|"form"|"button"|"input"|"rt"|"rp")
             || el.attr("hidden").is_some() {return Ok(());}
         let layout=self.engine.layout;
         let mut s=if self.nodes==1 && let Some(root)=self.fragment {
             root
         } else {self.sheet.compute(el,inherited,layout,parent.width)};
+        if self.revealed && s.concealed {s.hidden=false;s.backdrop.alpha=1.;}
         if s.hidden {return Ok(());}
         if s.block && !s.break_after
             && let Some(next)=el.next_siblings().find_map(ElementRef::wrap)
@@ -388,9 +411,24 @@ impl Flow<'_,'_,'_> {
         if let Some(id)=el.attr("id").or_else(||el.attr("name")) && !id.is_empty() && id.len()<1024 {
             self.pending.push(format!("{}#{}",self.path,id).nfc().collect());
         }
+        if tag=="label" && let Some(&toggle)=self.labels.get(&el.id()) {
+            let id=self.engine.links.len();
+            self.engine.links.push(Target::Toggle(toggle));
+            let size=Size{w:parent.width.clamp(32.,108.),h:28.};
+            self.para.image(Illustration{asset:usize::MAX,size,margin:[3.,0.,3.,0.]},inherited,Some(id));
+            if s.block {self.flush(parent)?;}
+        }
         if tag=="a" && let Some(path)=el.attr("href").and_then(|src|Target::resolve(self.path,src)) {
+            let outer=link.and_then(|i|match &self.engine.links[i] {Target::Sound(s,_)=>Some(s.clone()),_=>None});
             link=Some(self.engine.links.len());
-            self.engine.links.push(path);
+            self.engine.links.push(if let Some(s)=outer {Target::Sound(s,Some(Box::new(path)))}else{path});
+        }
+        if let Some(signal)=self.sounds.get(el) {
+            let inner=link.map(|i|&self.engine.links[i]).and_then(|t|match t {
+                Target::Sound(_,next)=>next.clone(),target=>Some(Box::new(target.clone())),
+            });
+            link=Some(self.engine.links.len());
+            self.engine.links.push(Target::Sound(signal.clone(),inner));
         }
         if tag=="br" {
             if self.para.text.is_empty() {
@@ -692,7 +730,7 @@ impl Flow<'_,'_,'_> {
 
     fn place_image(&mut self, image:Illustration, x:f32, y:f32, link:Option<usize>) {
         let rect=image.rect(x,y);
-        self.page.pictures.push((image.asset,rect));
+        if image.asset!=usize::MAX {self.page.pictures.push((image.asset,rect));}
         if let Some(target)=link {self.page.links.push((rect,target));}
         self.offset+=1;
     }

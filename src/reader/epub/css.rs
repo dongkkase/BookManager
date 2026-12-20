@@ -161,6 +161,7 @@ pub struct Style {
     pub min_height: f32,
     pub block: bool,
     pub hidden: bool,
+    pub concealed: bool,
     pub break_before: bool,
     pub break_after: bool,
     pub avoid_inside: bool,
@@ -506,6 +507,11 @@ impl Sheet {
             for part in selector.split(',').take(256) {
                 if self.rules.len()>=6000 || part.len()>512 {break;}
                 let name=part.trim();
+                let checked;
+                let name=if name.contains(":checked") {
+                    checked=name.replace(":checked","[checked]");
+                    &checked
+                } else {name};
                 if let Ok(selector)=Selector::parse(name) {
                     let tags=name.split([' ', '\t','\n','>','+','~']).filter(|segment|
                         segment.starts_with(|c:char|c.is_alphabetic())).count();
@@ -814,6 +820,7 @@ impl Sheet {
                 _=>{}
             }
         }
+        s.concealed=invisible && !s.hidden;
         s.hidden|=invisible;
         if tag=="html" {s.width=vw;s.height=vh;s.margin=[0.;4];s.padding=[0.;4];}
         if s.flex && s.flex_column {

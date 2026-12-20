@@ -89,6 +89,8 @@ pub struct Text {
     pub images: usize,
     pub illustrations: Vec<(Rect,usize)>,
     pub sites: Vec<(Rect,Arc<str>)>,
+    pub cues: Vec<epub::Cue>,
+    pub toggles: Vec<(Rect,epub::Toggle)>,
     pub voice: Vec<epub::Passage>,
 }
 
@@ -157,6 +159,11 @@ pub trait Source {
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
     fn text(&mut self, index: usize) -> Result<Arc<Text>>;
     fn search_text(&mut self, index: usize) -> Result<Arc<Text>> { self.text(index) }
+    fn toggle(&mut self,_page:usize,_id:u64) {}
+    fn has_audio(&self)->bool {false}
+    fn audio(&mut self,_page:usize,_track:u64,_source:usize)->Result<Vec<u8>> {
+        anyhow::bail!("오디오가 없는 문서입니다.")
+    }
     fn illustration(&self, _page:usize, _asset:usize)->Result<(Raster,String)> {
         anyhow::bail!("이 형식에서 그림을 따로 열 수 없습니다.")
     }

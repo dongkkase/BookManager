@@ -609,6 +609,7 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "cssparser",
+ "ego-tree",
  "encoding_rs",
  "fastrand",
  "flate2",

@@ -10,6 +10,7 @@ pub(super) enum Action {
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
+    Sound(sound::Cmd),
     ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
 }
 
@@ -20,6 +21,7 @@ impl Reader {
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
         if !matches!(action,Action::ScrollMenu(_)) {self.scroller.menu=None;}
         match action {
+            Action::Sound(cmd)=>self.sound_cmd(cmd,w,cx),
             Action::Interact(cmd)=>self.interaction_cmd(cmd,w,cx),
             Action::ScrollMenu(field)=>{
                 self.scroller.menu=(self.scroller.menu!=Some(field)).then_some(field);
@@ -278,6 +280,13 @@ impl Reader {
             self.interaction_cmd(op,w,cx);
             return;
         }
+        if self.soundtrack.menu && key=="escape" {
+            self.soundtrack.menu=false;
+            self.soundtrack.choices=false;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let search=self.search.focus_handle(cx).is_focused(w);
         let jump=self.page_input.focus_handle(cx).is_focused(w);
         if search || jump {
@@ -381,6 +390,12 @@ impl Reader {
 
     pub(super) fn mouse_down(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         w.focus(&self.focus,cx);
+        if self.soundtrack.menu {
+            self.soundtrack.menu=false;
+            self.soundtrack.choices=false;
+            cx.notify();
+            return;
+        }
         if self.scroller.menu.take().is_some() {
             cx.notify();
             return;
@@ -390,7 +405,6 @@ impl Reader {
             self.action(Action::Dismiss,w,cx);
             return;
         }
-        if self.voice.state().0 {self.stop_reading();}
         if self.animation.is_some() || self.reflowing {return;}
         self.selection=None;
         let x=f32::from(e.position.x);
@@ -403,6 +417,7 @@ impl Reader {
         }
         let places=self.places(self.page);
         if !e.modifiers.alt && self.interact(&places,x,y,w,cx) {return;}
+        if self.voice.state().0 {self.stop_reading();}
         if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
         if self.curl_allowed() && !e.modifiers.alt {
             let left=places[0].rect;
@@ -470,6 +485,10 @@ impl Reader {
                     self.drag=Some(Drag::Pan(x,y));
                 }
             }
+            Some(Drag::Volume(left,width))=>{
+                self.drag=Some(Drag::Volume(left,width));
+                self.sound_volume(x,left,width,w,cx);
+            }
             Some(Drag::Enlarge(px,py))=>{
                 if let Some(photo)=&mut self.interaction.photo {
                     photo.shift(self.viewport,x-px,y-py);
@@ -521,6 +540,7 @@ impl Reader {
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Volume(..))=>self.save(),
             Some(Drag::Illustration{page,asset,x,y})=>{
                 let dx=f32::from(e.position.x)-x;
                 let dy=f32::from(e.position.y)-self.top()-y;

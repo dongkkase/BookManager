@@ -1,6 +1,10 @@
 //! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
 mod container;
 mod actions;
+mod sound;
+mod checks;
+pub use checks::Toggle;
+pub use sound::{Cue,Track};
 pub use actions::video;
 use actions::Target;
 mod screen;
@@ -31,7 +35,7 @@ pub use container::spine_text;
 use flow::Typesetter;
 use font::{Fonts,Glyph,Painter,UNDERLINE};
 use picture::Pictures;
-use scraper::{Html,Selector};
+use scraper::Selector;
 use std::{collections::HashMap,sync::Arc};
 use tiny_skia::{Pixmap,Paint,Color,Transform};
 
@@ -71,15 +75,17 @@ struct Page {
     value:String,
     links:Vec<(Rect,usize)>,
     sites:Vec<(Rect,Arc<str>)>,
+    cues:Vec<Cue>,
+    toggles:Vec<(Rect,Toggle)>,
     voice:Vec<Passage>,
 }
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],voice:vec![]}
+        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
     }
 
-    fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty()}
+    fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty() && self.links.is_empty()}
 
     fn text(&self)->Text {
         let mut letters=Vec::with_capacity(self.glyphs.len());
@@ -92,12 +98,13 @@ impl Page {
             letters.push(Letter{rect,start,end});
         }
         Text{letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
-            illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone()}
+            illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
     }
 }
 
 pub struct Document {
     package:Package,
+    changed:std::collections::HashSet<u64>,
     fonts:Fonts,
     pictures:Pictures,
     painter:Painter,
@@ -128,7 +135,7 @@ impl Document {
 
     fn with_package(mut package: Package, layout: Layout) -> Result<Self> {
         let fonts=Fonts::new(&mut package);
-        let mut doc=Self {package,fonts,pictures:Pictures::default(),painter:Painter::default(),
+        let mut doc=Self {package,changed:Default::default(),fonts,pictures:Pictures::default(),painter:Painter::default(),
             pages:vec![],meta:Meta{sizes:Arc::from([]),toc:Arc::from([]),locators:Arc::from([]),added_cover:false},layout};
         doc.reflow(layout)?;
         Ok(doc)
@@ -161,7 +168,10 @@ impl Document {
             stylesheets.insert(path.as_str(),(first.unwrap_or(path.as_str()),css.as_ref()));
         }
         for (i,section) in self.package.spine.iter().enumerate() {
-            let html=Html::parse_document(&section.html);
+            let (mut html,has_inline)=sound::document(&section.html);
+            let labels=if section.html.contains("checkbox") || section.html.contains("CHECKBOX") {
+                checks::prepare(i,&mut html,&self.changed)
+            } else {checks::Labels::default()};
             let Some(root)=html.select(&body).next() else {continue};
             let mut sources=vec![];
             for el in html.select(&styles).take(128) {
@@ -188,7 +198,8 @@ impl Document {
                 sheet
             });
             let start=flow.pages.len();
-            flow.section(i,section,root,sheet)?;
+            let sounds=sound::Map::build(i,&section.path,root,flow.archive,&self.package.overlays,has_inline);
+            flow.section(i,section,root,sheet,&sounds,&labels)?;
             if flow.pages.len()>start {
                 let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
                 let name=name.trim().chars().take(128).collect::<String>();
@@ -209,10 +220,16 @@ impl Document {
             .or_else(||flow.targets.get(path.split('#').next()?)).copied().filter(|&i|i<count);
         for page in &mut flow.pages {
             page.links.retain_mut(|(rect,id)|{
-                match flow.links.get(*id) {
+                let mut item=flow.links.get(*id);
+                if let Some(Target::Sound(signal,next))=item {
+                    page.cues.push(Cue{rect:*rect,tracks:signal.tracks.clone(),active:signal.active,button:signal.button});
+                    item=next.as_deref();
+                }
+                match item {
                     Some(Target::Page(path))=>if let Some(index)=target(path) {*id=index;return true;},
+                    Some(Target::Toggle(t))=>page.toggles.push((*rect,*t)),
                     Some(Target::Site(url))=>page.sites.push((*rect,url.clone())),
-                    None=>{}
+                    _=>{}
                 }
                 false
             });
@@ -244,6 +261,21 @@ impl Source for Document {
     fn search_text(&mut self, index: usize) -> Result<Arc<Text>> {
         let page = self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
         Ok(Arc::new(Text { value: page.value.clone(), ..Text::default() }))
+    }
+
+    fn toggle(&mut self,page:usize,id:u64) {
+        if self.pages.get(page).is_some_and(|p|p.toggles.iter().any(|(_,t)|t.id==id)) && !self.changed.insert(id) {
+            self.changed.remove(&id);
+        }
+    }
+
+    fn has_audio(&self)->bool {self.pages.iter().any(|p|!p.cues.is_empty())
+        || self.package.spine.iter().any(|s|s.html.contains("<audio"))}
+
+    fn audio(&mut self,page:usize,track:u64,source:usize)->Result<Vec<u8>> {
+        let cue=self.pages.get(page).context("오디오가 없는 쪽입니다.")?.cues.iter()
+            .flat_map(|c|c.tracks.iter()).find(|t|t.id==track).context("이 쪽에 없는 오디오입니다.")?;
+        self.package.archive.sound(cue.sources.get(source).context("오디오 대상을 찾지 못했습니다.")?)
     }
 
     fn illustration(&self,page:usize,asset:usize)->Result<(Raster,String)> {

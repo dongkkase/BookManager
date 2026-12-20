@@ -8,6 +8,8 @@ use std::sync::{Arc,LazyLock};
 pub(super) enum Target {
     Page(String),
     Site(Arc<str>),
+    Toggle(super::Toggle),
+    Sound(super::sound::Signal,Option<Box<Target>>),
 }
 
 impl Target {

@@ -14,7 +14,7 @@ impl Screen {
         let spine=vec![Section{path:self.path,html:self.html.into(),leading_bom:false}];
         let mut files=self.resources;
         files.extend(self.styles.iter().map(|(path,css)|(path.clone(),Arc::from(css.as_bytes()))));
-        let package=Package{spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};
+        let package=Package{overlays:Default::default(),spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};
         let layout=Layout{
             width:width.into(),height:height.into(),pad_x:0.,pad_y:0.,
             tint:dark,paper:if dark {0x1e2127} else {0xffffff},ink:if dark {0xe5e5e5} else {0},

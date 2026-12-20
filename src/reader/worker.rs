@@ -17,11 +17,12 @@ pub struct Key {
 
 pub enum Task {
     Pages(Vec<Key>),
-    Layout(u64,Layout),
+    Layout(u64,Layout,Option<(usize,u64)>),
     Find(u64,String),
     Read(u64,u64,usize,usize),
     StopReading,
     Illustration(u64,u64,usize,usize),
+    Cue(u64,u64,usize,u64,usize),
 }
 
 #[derive(Clone)]
@@ -39,6 +40,8 @@ pub enum Event {
     Painted(Key,Picture,Arc<Text>),
     Failed(Key),
     Artwork(u64,Option<(Picture,String)>),
+    Sound(super::sound::Options),
+    Cue(u64,u64,Vec<u8>),
     Error,
     Found(u64,Vec<Hit>,bool),
     Transcript(u64,u64,usize,Result<String>),
@@ -49,7 +52,7 @@ pub fn texture(page:Raster)->Picture {
     Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]))
 }
 
-pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Query>)->(Sender<Task>,async_channel::Receiver<Event>) {
+pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Query>,sound:Option<super::sound::Options>)->(Sender<Task>,async_channel::Receiver<Event>) {
     let (tx,rx)=crossbeam_channel::unbounded();
     let (events,output)=async_channel::bounded(10);
     std::thread::Builder::new().name("book-pages".into()).stack_size(8*1024*1024).spawn(move ||{
@@ -57,6 +60,10 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
             match data {
                 BookData::Epub(bytes) => {
                     let mut doc = epub::Document::new(bytes,layout)?;
+                    if doc.has_audio() {
+                        let settings=sound.unwrap_or_else(super::sound::Options::legacy);
+                        if events.send_blocking(Event::Sound(settings)).is_err() {return Ok(());}
+                    }
                     locate(&mut doc, queries, &events)?;
                     run(doc, &rx, &events, |doc,s| doc.reflow(s))
                 }
@@ -124,9 +131,10 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     let mut search:Option<Search>=None;
     let mut pass=0;
     let mut read=None;
+    let mut cue=None;
     let mut phrases=crate::narration::Replacements::default();
     loop {
-        let first=if queue.is_empty() && search.is_none() && read.is_none() {
+        let first=if queue.is_empty() && search.is_none() && read.is_none() && cue.is_none() {
             let Ok(t)=rx.recv() else {break;};
             Some(t)
         } else {None};
@@ -135,8 +143,10 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         for task in first.into_iter().chain(rx.try_iter()) {
             match task {
                 Task::Pages(wanted)=>queue=wanted.into(),
+                Task::Cue(token,epoch,page,id,source)=>cue=Some((token,epoch,page,id,source)),
                 Task::Illustration(token,epoch,page,id)=>artwork=Some((token,epoch,page,id)),
-                Task::Layout(id,s)=>{
+                Task::Layout(id,s,toggle)=>{
+                    if let Some((page,key))=toggle {doc.toggle(page,key);}
                     generation=id;
                     layout=Some(s);
                     queue.clear();
@@ -179,6 +189,11 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
             if matches!(result, Event::Measured(..)) { queue.clear(); }
             if events.send_blocking(result).is_err(){break;}
+        } else if let Some((token,epoch,page,id,source))=cue.take() {
+            if generation!=epoch {continue;}
+            let bytes=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||doc.audio(page,id,source)))
+                .ok().and_then(Result::ok).unwrap_or_default();
+            if events.send_blocking(Event::Cue(token,epoch,bytes)).is_err(){break;}
         } else if let Some((first,last))=read.take() {
             let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<String>{
                 let mut lines=vec![];

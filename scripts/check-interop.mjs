@@ -1605,6 +1605,54 @@ async function verify() {
             assert.equal((await page('escape')).interaction.site, false);
             await run('press-return');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const page = async op => (await run('press-page-' + op)).press.viewer.sound;
+            const { default: Zip } = await import('../backup/legacy2/node_modules/adm-zip/adm-zip.js');
+            const epub = new Zip();
+            epub.addFile('META-INF/container.xml', Buffer.from('<container><rootfile full-path="book.opf"/></container>'));
+            epub.addFile('book.opf', Buffer.from('<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>' +
+                '</manifest><spine><itemref idref="a"/></spine></package>'));
+            epub.addFile('bad.mp3', Buffer.alloc(32));
+            epub.addFile('bell.mp3', readFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3')));
+            epub.addFile('a.xhtml', Buffer.from('<body><h2>산길의 새벽</h2><p>숲에서 들려온 소리</p>' +
+                '<audio loop="loop" controls="controls" title="첫 번째 소리" src="bad.mp3"><source src="bell.mp3"/></audio>' +
+                '<p><audio src="bell.mp3" loop="loop" controls="controls" title="두 번째 소리"></audio></p>' +
+                '<p style="break-before:page"><audio hidden="hidden" loop="loop" data-bookmanager-audio-range="field" src="bell.mp3"/>' +
+                '<span data-bookmanager-audio-range="field">소리가 이어지는 첫 문단입니다.</span></p>' +
+                '<p style="break-before:page"><span data-bookmanager-audio-range="field">다음 쪽에도 이어집니다.</span></p>' +
+                '<p style="break-before:page">조용한 쪽입니다.</p><input type="checkbox" id="more"/>' +
+                '<label for="more"><p style="visibility:hidden" data-story-sound="bird">아침 새소리</p></label>' +
+                '<audio id="bird" loop="loop" src="bell.mp3"></audio></body>'));
+            epub.writeZip(join(folder, 'Actions.epub'));
+            await run('home');
+            await run('new');
+            assert.ok((await run('press-sample')).press.viewer.ready);
+            const first = await page('single');
+            assert.ok(first.enabled && first.playing && first.count === 2 && first.source === 1);
+            assert.ok((await page('cue-open')).menu);
+            assert.ok((await page('cue-list')).choices);
+            assert.ok((await page('cue-mute')).opts.muted);
+            const volume = await page('cue-volume');
+            assert.ok(!volume.opts.muted && Math.round(volume.opts.volume * 100) === 35);
+            assert.ok(!(await page('escape')).menu);
+            assert.ok((await page('cue')).manual);
+            const stopped = await page('cue-next');
+            assert.ok(stopped.count === 1 && stopped.manual && !stopped.playing);
+            const resumed = await page('cue-play');
+            assert.ok(resumed.playing);
+            const continued = await page('cue-next');
+            assert.ok(continued.playing && continued.request === resumed.request);
+            const quiet = await page('cue-next');
+            assert.ok(!quiet.playing && quiet.count === 0);
+            assert.ok((await page('reveal')).playing);
+            const hidden = await page('collapse');
+            assert.ok(!hidden.playing && hidden.count === 0);
+            assert.ok(!(await page('cue-auto')).opts.autoplay);
+            assert.ok(!(await page('cue-first')).playing);
+            assert.ok((await page('cue')).playing);
+            await run('press-return');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

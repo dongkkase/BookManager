@@ -419,3 +419,121 @@ fn internal_sites_and_external_video_have_disjoint_destinations() {
         assert!(Target::resolve("OPS/1.html",target).is_none());
     }
 }
+
+#[test]
+fn only_resolved_local_inline_tracks_and_visible_text_activate_a_cue() {
+    let html=r##"<body><audio controls="controls" title="표시" src="https://example.org/remote.mp3" loop="loop"
+        data-bookmanager-audio-volume="0.65"><source src="../one.mp3"/><source src="../two.wav"/></audio>
+        <audio hidden="hidden" data-bookmanager-audio-range="rain" src="../one.mp3"/>
+        <span data-bookmanager-audio-range="rain"><a href="#end">소리</a>가 <strong>이어집니다.</strong></span>
+        <p style="break-before:page"><span data-bookmanager-audio-range="rain">끝</span></p>
+        <p id="end" style="break-before:page">조용합니다.<audio src="file:///tmp/no.wav"></audio></p></body>"##;
+    let mut doc=Document::new(book(html,"",&[("O/one.mp3",b"one"),("O/two.wav",b"two")]),Layout::default()).unwrap();
+    assert!(doc.has_audio());
+    assert_eq!(doc.pages.len(),3);
+    let start=doc.pages[0].text();
+    assert!(start.value.contains("소리") && !start.value.contains("표시"));
+    assert_eq!(start.images,0);
+    assert_eq!(start.links[0].1,2);
+    let button=start.cues.iter().find(|v|v.button).unwrap();
+    assert!(button.rect.w>=100. && button.rect.h>10.);
+    let track=&button.tracks[0];
+    assert_eq!(track.title,"표시");
+    assert!(track.repeat && track.volume==0.65);
+    assert_eq!(track.sources,vec!["O/one.mp3","O/two.wav"]);
+    for _ in 0..2 {assert_eq!(doc.audio(0,track.id,1).unwrap(),b"two");}
+    assert!(doc.audio(1,track.id,0).is_err());
+    let range=start.cues.iter().find(|v|!v.button).unwrap().tracks[0].id;
+    assert_eq!(doc.pages[1].cues[0].tracks[0].id,range);
+    assert!(doc.pages[2].cues.is_empty());
+    assert_eq!(doc.audio(1,range,0).unwrap(),b"one");
+    doc.reflow(Layout{optimized:true,..Default::default()}).unwrap();
+    assert!(doc.pages.iter().any(|p|p.cues.iter().any(|c|c.button)));
+}
+
+#[test]
+fn smil_clock_and_story_sounds_match_text_fragments_across_layouts() {
+    let html=r#"<body><audio id="bell" src="../bell.wav"></audio><p>첫 쪽</p>
+        <p id="s" style="break-before:page" data-story-sound="bell">둘째 쪽</p>
+        <p id="express" style="break-before:page">마지막 쪽</p></body>"#;
+    let overlay=br#"<smil><body><seq>
+        <par><text src="text/a.xhtml#express"/><audio src="bell.wav" clipBegin="npt=1:02.5" clipEnd="63400ms"/></par>
+        <par><text src="text/a.xhtml#s"/><audio src="bell.wav" clipBegin="1:71"/></par>
+        <par><text src="text/a.xhtml#s"/><audio src="bell.wav" clipBegin="3" clipEnd="1"/></par>
+        </seq></body></smil>"#;
+    let items=r#"<item id="sm" href="c.smil" media-type="application/smil+xml"/>"#;
+    let doc=Document::new(book(html,items,&[("O/bell.wav",b"bell"),("O/c.smil",overlay)]),Layout::default()).unwrap();
+    assert!(doc.pages[0].cues.is_empty());
+    assert_eq!(doc.pages[1].cues.len(),1);
+    assert_eq!(doc.pages[1].cues[0].tracks[0].begin,0.);
+    let cue=&doc.pages[2].cues[0].tracks[0];
+    assert_eq!((cue.begin,cue.end),(62.5,Some(63.4)));
+}
+
+#[test]
+#[ignore = "requires a private EPUB copy with embedded sound"]
+fn embedded_audio_copy_without_playback() -> Result<()> {
+    let source=std::env::var_os("BM_AUDIT_EPUB_SOUND").context("an EPUB copy is required")?;
+    let mut document=Document::new(std::fs::read(source)?,Layout::default())?;
+    let mut previous=None;
+    for (optimized,expand) in [(false,false),(true,false),(false,true),(true,true)] {
+        if expand && !optimized {
+            for index in 0..document.pages.len() {
+                let toggles=document.pages[index].toggles.clone();
+                for (_,t) in toggles {if !t.checked {document.toggle(index,t.id);}}
+            }
+            previous=None;
+        }
+        document.reflow(Layout{optimized,..Default::default()})?;
+        let mut entries=std::collections::BTreeMap::new();
+        let mut assets=std::collections::HashSet::new();
+        let mut regions=0;
+        for (i,page) in document.pages.iter().enumerate() {
+            for c in &page.cues {
+                if !c.active {continue;}
+                regions+=1;
+                assert!(c.rect.h>0. && c.rect.w>0.);
+                for track in c.tracks.iter() {
+                    entries.entry(track.id).or_insert(i);
+                    assets.insert(track.sources[0].clone());
+                }
+            }
+        }
+        let mut decoded=0;
+        for (&id,&page) in &entries {
+            let data=document.audio(page,id,0)?;
+            if rodio::Decoder::try_from(Cursor::new(data)).ok().and_then(|mut d|d.next()).is_some() {decoded+=1;}
+        }
+        if expand && let Ok(n)=std::env::var("BM_AUDIT_EPUB_CUES") {assert_eq!(entries.len(),n.parse::<usize>()?);}
+        println!("expanded={expand} optimized={optimized} pages={} regions={regions} clips={} assets={} decoded={decoded}",
+            document.pages.len(),entries.len(),assets.len());
+        assert!(!entries.is_empty() && entries.len()==decoded);
+        let ids=entries.keys().copied().collect::<Vec<_>>();
+        if let Some(other)=previous {assert_eq!(ids,other);}
+        previous=Some(ids);
+    }
+    Ok(())
+}
+
+#[test]
+fn checkbox_triggers_are_bound_to_one_document_and_reflow_both_ways() {
+    let html=r##"<head><style>.hide{visibility:hidden} .details{display:none}
+        input:checked + label .details{display:block}</style></head><body>
+        <p>항상 표시</p><input id="show" type="checkbox"/><label for="show"><p class="details">설명</p>
+        <div class="hide"><p data-story-sound="bell">본문</p></div></label>
+        <audio hidden="hidden" id="bell" src="../bell.wav"/></body>"##;
+    let mut doc=Document::new(book(html,"",&[("O/bell.wav",b"bell")]),Layout::default()).unwrap();
+    assert!(doc.pages[0].cues.is_empty());
+    let (_,t)=doc.pages[0].toggles[0];
+    assert!(!t.checked && !doc.pages[0].value.contains("설명"));
+    doc.toggle(1,t.id);
+    assert!(doc.changed.is_empty());
+    doc.toggle(0,t.id);
+    doc.reflow(Layout::default()).unwrap();
+    assert!(doc.pages[0].toggles[0].1.checked);
+    assert!(doc.pages[0].value.contains("설명") && doc.pages[0].value.contains("본문"));
+    assert_eq!(doc.pages[0].cues.len(),1);
+    doc.toggle(0,t.id);
+    doc.reflow(Layout::default()).unwrap();
+    assert!(doc.pages[0].cues.is_empty() && !doc.pages[0].value.contains("본문"));
+}

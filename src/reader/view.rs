@@ -8,6 +8,8 @@ mod panels;
 mod scroll_controls;
 #[path="interaction_view.rs"]
 mod interaction_view;
+#[path="sound_view.rs"]
+mod sound_view;
 
 const INK:u32=0x152532;
 const MUTED:u32=0x536575;
@@ -215,6 +217,16 @@ impl Reader {
             .chain(text.illustrations.iter().map(|(r,_)|r)).take(512) {
             node=node.child(at(rect.x*dx,rect.y*dy,rect.w*dx,rect.h*dy).cursor_pointer());
         }
+        for (rect,t) in text.toggles.iter().take(64) {
+            node=node.child(at(rect.x*dx,rect.y*dy,rect.w*dx,rect.h*dy).flex().items_center().justify_center()
+                .rounded(px(5.*dx)).bg(rgba(0x30608022)).border_1().border_color(rgb(0x6c8fa4)).gap(px(6.*dx))
+                .cursor_pointer().overflow_hidden()
+                .child(icon(if t.checked {"ChevronDown"}else{"ChevronRight"},14.*dx,self.layout.ink))
+                .child(label(if t.checked {"접기"}else{"펼치기"},12.*dy,600.,self.layout.ink)));
+        }
+        for cue in text.cues.iter().filter(|c|c.button).take(64) {
+            node=node.child(self.sound_inline(cue,dx,dy));
+        }
         for (rect, color) in self.annotations(page, text) {
             node = node.child(at(rect.x*dx, rect.y*dy, rect.w*dx, rect.h*dy)
                 .bg(rgba(color)).rounded(px(1.5)));
@@ -332,6 +344,7 @@ impl Render for Reader {
         self.advance_scroll(w,cx);
         self.load_visible(w,cx);
         self.advance(w,cx);
+        self.sound_tick(w,cx);
         let book=self.book(w,cx);
         let transition=self.voice.changed.filter(|_|!self.reduce(cx))
             .map_or(1.,|t|(t.elapsed().as_secs_f32()/0.145).min(1.));
@@ -352,6 +365,9 @@ impl Render for Reader {
         if !self.toolbar && self.voice.open {root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.voice_toolbar(cx)));}
         if self.interaction.back() && self.panel==Panel::None && self.animation.is_none() {
             root=root.child(self.return_link(cx));
+        }
+        if self.soundtrack.enabled && self.panel==Panel::None {
+            root=self.sound_controls(root,cx);
         }
         if self.panel!=Panel::None {root=root.child(self.panel_view(cx));}
         let error=self.writer.failed.load(Ordering::Relaxed);

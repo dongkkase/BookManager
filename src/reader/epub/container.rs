@@ -128,6 +128,15 @@ impl Archive {
         Ok(out)
     }
 
+    // A clip is owned by the playback worker, never retained by layout.
+    // Reading the same cue twice must not deplete the page resource budget.
+    pub fn sound(&mut self,key:&str)->Result<Vec<u8>> {
+        let remaining=std::mem::replace(&mut self.remaining,256<<20);
+        let result=self.data(key,256<<20);
+        self.remaining=remaining;
+        result
+    }
+
     pub fn string(&mut self,path:&str) -> Result<String> {
         let bytes=self.data(path,8*1024*1024)?;
         Ok(decode(&bytes))
@@ -172,6 +181,7 @@ pub fn spine_text(bytes: crate::BookBytes, mut receive: impl FnMut(&str) -> bool
 }
 
 pub struct Package {
+    pub overlays:super::sound::Overlays,
     pub added_cover:bool,
     pub toc:Vec<(String,String,u8)>,
     pub spine:Vec<Section>,
@@ -257,6 +267,7 @@ impl Package {
             .and_then(|n|n.attribute("content"));
         let mut cover=None;
         let mut manifest=HashMap::new();
+        let mut audio_paths=vec![];
         let mut paths=vec![];
         let mut nav=None;
         let mut ncx=None;
@@ -274,6 +285,10 @@ impl Package {
             }
             if mime=="text/css" || actual.to_ascii_lowercase().ends_with(".css") {
                 paths.push(actual.to_owned());
+            }
+            if !preview && (mime=="application/smil+xml" || actual.to_ascii_lowercase().ends_with(".smil"))
+                && audio_paths.len()<4096 {
+                audio_paths.push(actual.to_string());
             }
             manifest.insert(id,(actual.to_string(),mime));
         }
@@ -356,7 +371,11 @@ impl Package {
                 styles.push((path,css));
             }
         }
-        Ok(Self{archive,spine,toc,styles,added_cover})
+        let mut overlays=super::sound::Overlays::default();
+        for path in audio_paths {
+            if let Ok(xml)=archive.string(&path) {overlays.parse(&path,&xml,&archive);}
+        }
+        Ok(Self{archive,spine,toc,styles,added_cover,overlays})
     }
 }
 

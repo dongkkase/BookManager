@@ -252,6 +252,10 @@ impl Reader {
     }
 
     pub(super) fn relayout(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.rebuild_layout(None,w,cx);
+    }
+
+    pub(super) fn rebuild_layout(&mut self,toggle:Option<(usize,u64)>,w:&mut Window,cx:&mut Context<Self>) {
         self.stop_reading();
         let next=self.prefs.layout(self.viewport,self.toolbar);
         let fraction=self.restore_fraction.unwrap_or_else(||self.scroll_fraction());
@@ -262,7 +266,7 @@ impl Reader {
         self.scroll=0.;
         self.page=self.first_of(self.page);
         self.follow_tray();
-        if self.session.reflowable() && next!=self.layout {
+        if self.session.reflowable() && (next!=self.layout || toggle.is_some()) {
             self.layout=next;
             self.restore_fraction=Some(fraction);
             self.generation+=1;
@@ -275,7 +279,7 @@ impl Reader {
             self.selection=None;
             self.finding=false;
             self.desired.clear();
-            let _=self.sender.send(Task::Layout(self.generation,next));
+            let _=self.sender.send(Task::Layout(self.generation,next,toggle));
         } else if self.count()>0 && !self.reflowing {
             self.index_scroll();
             self.restore_scroll(fraction);

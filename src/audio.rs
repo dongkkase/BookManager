@@ -1,6 +1,7 @@
 //! Audio is decoded on demand. Opening an audiobook never acquires the sound device.
 use super::*;
 pub(crate) mod cues;
+pub(crate) mod embedded;
 use anyhow::{Context as _, Result, ensure};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source};
