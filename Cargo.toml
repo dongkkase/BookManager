@@ -26,6 +26,9 @@ uuid = { version = "1", features = ["v4"] }
 sha1_smol = "1"
 sha2 = "0.11"
 regex = "1"
+tract-onnx = { version = "=0.23.12", default-features = false }
+fastrand = "2"
+prost = { version = "0.14", default-features = false }
 aho-corasick = "1.1"
 regress = "0.10"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }

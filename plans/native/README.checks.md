@@ -485,7 +485,7 @@
 
 ## <a id="sound"></a>SOUND · 오디오북·낭독
 
-[audio](../../src/audio.rs) · [reader/speech](../../src/reader/speech.rs) · [reader/epub/spoken](../../src/reader/epub/spoken.rs) · [narration/reading](../../src/narration/reading.rs)
+[audio](../../src/audio.rs) · [reader/speech](../../src/reader/speech.rs) · [reader/epub/spoken](../../src/reader/epub/spoken.rs) · [narration/reading](../../src/narration/reading.rs) · [narration/neural/mod](../../src/narration/neural/mod.rs) · [narration/neural/plan](../../src/narration/neural/plan.rs) · [narration/neural/inference](../../src/narration/neural/inference.rs) · [narration/neural/pipe](../../src/narration/neural/pipe.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -500,8 +500,8 @@
 | <a id="sound-09"></a>[SOUND-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L364) | P1 | 엔진·목소리·속도·미리 듣기 | [114](README.screens.md#s114) [136](README.screens.md#s136) [137](README.screens.md#s137) | 부분 | 부분 | macOS 음성 및 속도 변경 |
 | <a id="sound-10"></a>[SOUND-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L365) | P0 | 다음 읽기·연속 낭독과 취소 | [109](README.screens.md#s109) [110](README.screens.md#s110) [114](README.screens.md#s114) [118](README.screens.md#s118) | 부분 | 부분 | 중지·일시정지, 다음 쪽 자동 이동 없음 |
 | <a id="sound-11"></a>[SOUND-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L366) | P1 | 선택 낭독과 원고 교정 반영 | [109](README.screens.md#s109) [110](README.screens.md#s110) [114](README.screens.md#s114) [118](README.screens.md#s118) | 부분 | 지원 | 선택한 원문과 교정 낭독문 분리. read·replace·skip, 서식·쪽 경계, 발음 사전과 괄호·기호 처리. 연속 읽기의 쪽 이동은 SOUND-10에서 추적. |
-| <a id="sound-12"></a>[SOUND-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L367) | P1 | Supertonic 역할별 스타일 | [114](README.screens.md#s114) [136](README.screens.md#s136) | 없음 | 없음 | — |
-| <a id="sound-13"></a>[SOUND-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L368) | P1 | 사용자 스타일과 비명 표현 처리 | [114](README.screens.md#s114) [136](README.screens.md#s136) | 없음 | 없음 | — |
+| <a id="sound-12"></a>[SOUND-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L367) | P1 | Supertonic 역할별 스타일 | [114](README.screens.md#s114) [136](README.screens.md#s136) | 없음 | 부분 | 세 역할, 7개 프리셋, 목소리 10종과 페이지를 잇는 따옴표 구분. 로컬 합성기 구현, 뷰어 설정 연결 전. |
+| <a id="sound-13"></a>[SOUND-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L368) | P1 | 사용자 스타일과 비명 표현 처리 | [114](README.screens.md#s114) [136](README.screens.md#s136) | 없음 | 부분 | 스타일 JSON 크기·차원·수치 검사, 비명 표현 3가지 처리와 필터 구현. 설정 화면 연결 전. |
 
 ## <a id="share"></a>SHARE · 공유와 기기 연결
 
