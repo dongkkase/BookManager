@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
         <loc>https://dongkkase.github.io/BookManager/</loc>
-        <lastmod>2026-11-05</lastmod>
+        <lastmod>2026-12-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>1.0</priority>
     </url>
@@ -37,10 +37,46 @@
         <lastmod>2026-09-21</lastmod>
     </url>
     <url>
-        <loc>https://dongkkase.github.io/BookManager/en/</loc>
-        <lastmod>2026-11-05</lastmod>
+        <loc>https://dongkkase.github.io/BookManager/?lang=en</loc>
+        <lastmod>2026-12-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>1.0</priority>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=ko</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=ja</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=zh-Hans</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=zh-Hant</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=fr</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=de</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=es</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=pt-BR</loc>
+        <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+        <loc>https://dongkkase.github.io/BookManager/?lang=it</loc>
+        <lastmod>2026-12-20</lastmod>
     </url>
     <url>
         <loc>https://dongkkase.github.io/BookManager/readive/en/</loc>
