@@ -38,6 +38,22 @@ fn hint(text: &'static str, c: Colors) -> Div {
     div().w_full().flex_none().text_size(px(12.)).line_height(px(20.)).text_color(rgb(c.muted)).p(px(9.)).child(text)
 }
 impl Desk {
+    pub fn reveal_book(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        let file = cx.background_spawn(async move {
+            leaf::book_file::locate(&path).ok().filter(|(_, info)| info.is_file())
+        });
+        cx.spawn_in(w, async move |view, cx| {
+            let found = file.await;
+            let _ = view.update(cx, |s, cx| {
+                if let Some((actual, _)) = found {
+                    cx.reveal_path(&actual);
+                } else {
+                    s.message("파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.", cx);
+                }
+            });
+        }).detach();
+    }
+
     pub fn popup(&self, _: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let menu = self.menu;
@@ -850,8 +866,8 @@ impl Desk {
                         move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
                     .child(item(8, "FolderSearch", "선택 도서 중복 검사", false, c, cx,
                         move |s, w, cx| s.duplicate_dialog(Some(id), w, cx)))
-                    .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
-                        cx.reveal_path(&file)
+                    .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |s, w, cx| {
+                        s.reveal_book(file.clone(), w, cx)
                     }));
                 }
                 body = body

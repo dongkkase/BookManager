@@ -93,8 +93,9 @@ fn native_page(mut file: File, pdf: bool) -> Option<Picture> {
 fn preview(path: &Path) -> Option<Picture> {
     use unicode_normalization::UnicodeNormalization;
     const MAX: u64 = 12 * 1024 * 1024;
-    if !path.symlink_metadata().ok()?.is_file() { return None; }
-    let file = File::open(path).ok()?;
+    let (actual, info) = leaf::book_file::locate(path).ok()?;
+    if !info.is_file() { return None; }
+    let file = File::open(actual).ok()?;
     let ext = path.extension()?.to_str()?;
     if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true); }
     let epub = ext.eq_ignore_ascii_case("epub");

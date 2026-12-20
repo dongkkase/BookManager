@@ -66,7 +66,7 @@ pub struct Prepared {
 }
 
 fn stream(path: &Path, seconds: f64) -> Result<Stream> {
-    let file = File::open(path).context("오디오 파일을 찾을 수 없습니다.")?;
+    let file = leaf::book_file::open(path).context("오디오 파일을 찾을 수 없습니다.")?;
     ensure!(file.metadata()?.is_file(), "오디오 파일을 선택해 주세요.");
     let mut source = Decoder::try_from(file).context("지원하지 않거나 손상된 오디오입니다.")?;
     if seconds > 0. {

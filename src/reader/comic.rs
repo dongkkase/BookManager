@@ -117,7 +117,7 @@ impl Document {
     }
 
     pub fn open_book(path: &Path) -> Result<Content> {
-        let file = File::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
+        let file = crate::book_file::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
         let info = file.metadata()?;
         ensure!(info.is_file() && info.len() > 0, "빈 압축 파일입니다.");
         let input = BufReader::with_capacity(64 * 1024, file.try_clone()?);

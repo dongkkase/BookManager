@@ -221,7 +221,7 @@ impl Desk {
             .child(col().flex_1().gap(px(2.)).child(line(name, 13., 630., c.ink)).child(line(dir, 11., 510., c.muted)))
             .child(label(info, 11.5, 620., c.accent))
             .child(button(chip("FolderOpen", "위치", c), ("dup-folder", slot), c, cx,
-                move |_, _, cx| cx.reveal_path(&reveal)))
+                move |s, w, cx| s.reveal_book(reveal.clone(), w, cx)))
             .child(button(square("Copy", c), ("dup-copy", slot), c, cx, move |s, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                 s.message("파일 경로를 복사했습니다.", cx);

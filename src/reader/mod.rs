@@ -210,10 +210,7 @@ pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Re
             }
         },
         "epub" => BookData::Epub(leaf::load(&path)?),
-        "text" => {
-            anyhow::ensure!(std::fs::metadata(&path)?.len() <= 96 * 1024 * 1024, "텍스트 파일은 96 MiB까지 읽을 수 있습니다.");
-            BookData::Text(leaf::load(&path)?)
-        }
+        "text" => BookData::Text(leaf::load_text(&path)?),
         _ => BookData::Pdf(leaf::load(&path)?),
     };
     let lock = storage::annotation_lock()?;

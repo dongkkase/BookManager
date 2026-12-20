@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 
+pub mod book_file;
+
 #[path = "reader/pdf.rs"]
 pub mod pdf;
 #[path = "reader/comic.rs"]
@@ -152,9 +154,18 @@ pub trait Source {
 }
 
 pub fn load(path: &Path) -> Result<Vec<u8>> {
+    load_document(path, false)
+}
+
+pub fn load_text(path: &Path) -> Result<Vec<u8>> {
+    load_document(path, true)
+}
+
+fn load_document(path: &Path, text: bool) -> Result<Vec<u8>> {
     use std::io::Read;
-    let file = std::fs::File::open(path).context("파일을 찾을 수 없습니다. 저장소 연결을 확인하세요.")?;
+    let file = book_file::open(path).context("파일을 찾을 수 없습니다. 저장소 연결을 확인하세요.")?;
     let info = file.metadata()?;
+    ensure!(!text || info.len() <= 96 * 1024 * 1024, "텍스트 파일은 96 MiB까지 읽을 수 있습니다.");
     ensure!(info.is_file() && info.len() > 0 && info.len() <= 1024*1024*1024, "1 GiB 이하의 비어 있지 않은 문서를 선택하세요.");
     // Keep the source immutable for the parser, even if a remote drive is
     // unplugged or its file is replaced. Disjoint reads share one open handle.
