@@ -285,7 +285,7 @@ impl Desk {
 
 }
 
-fn history_key(path: &Path) -> String {
+pub(crate) fn history_key(path: &Path) -> String {
     let value: String = path.to_string_lossy().nfc().collect();
     if cfg!(windows) {
         let path = value.replace('/', "\\").to_lowercase();
@@ -293,7 +293,7 @@ fn history_key(path: &Path) -> String {
     } else if value == "/" { value } else { value.trim_end_matches('/').to_owned() }
 }
 
-fn path_list(values: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn path_list(values: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     values.into_iter().filter(|v| v.is_absolute() && seen.insert(history_key(v))).take(15).collect()
 }
@@ -321,15 +321,14 @@ fn typed_path(input: &str, current: Option<&Path>) -> Option<PathBuf> {
 
 impl Desk {
     pub fn path_history(&self) -> Vec<PathBuf> {
-        let source = self.workspace.path_history.clone().unwrap_or_else(|| self.lib.snapshot.as_ref()
+        let local=if self.lib.shared.is_some() {None} else {self.workspace.path_history.clone()};
+        let source = local.unwrap_or_else(|| self.lib.snapshot.as_ref()
             .map(|s| s.display.browse.folder_goto_history.clone()).unwrap_or_default());
         path_list(source)
     }
 
-    fn remember_path(&mut self, value: PathBuf) {
-        let history = path_list(std::iter::once(value).chain(self.path_history()));
-        self.workspace.path_history = Some(history);
-        self.workspace.changed = true;
+    fn remember_path(&mut self, value: &Path,cx:&mut Context<Self>) {
+        self.edit_history(crate::shared::recents::Edit::visit(value),cx);
     }
 
     pub fn edit_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -381,12 +380,12 @@ impl Desk {
         let request = self.navigation.checking;
         let generation = self.generation;
         if let Some(i) = self.lib.directory(&path) {
-            self.remember_path(path);
+            self.remember_path(&path,cx);
             self.go(Route::Folder(i), w, cx);
             return;
         }
         if let Some(i) = self.lib.lookup(&path) {
-            self.remember_path(self.lib.folders[self.lib.books[i].folder].path.clone());
+            self.edit_history(crate::shared::recents::Edit::visit(&self.lib.folders[self.lib.books[i].folder].path),cx);
             self.show_book_folder(i, w, cx);
             return;
         }
@@ -400,7 +399,7 @@ impl Desk {
                     || s.address.read(cx).content != value { return; }
                 match result {
                     Ok((file, info)) if info.is_file() && reading::supported(&file) => {
-                        s.remember_path(file.parent().unwrap().to_owned());
+                        s.remember_path(file.parent().unwrap(),cx);
                         s.open_file(file, vec![], w, cx);
                     }
                     Ok((path, info)) if info.is_dir() => {
@@ -417,7 +416,7 @@ impl Desk {
 
     pub fn connect_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some((path, value)) = self.navigation.outside.take() && self.address.read(cx).content == value {
-            self.remember_path(path.clone());
+            self.remember_path(&path,cx);
             self.load(vec![path], w, cx);
         }
     }

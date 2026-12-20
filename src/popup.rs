@@ -212,7 +212,7 @@ impl Desk {
             let (clear,content)=self.controls(keyboard::Area::Options,|s| {
                 let clear=(menu==Menu::Search && !s.lib.searches.is_empty()).then(||
                     button(chip("X","기록 지우기",c),"clear-searches",c,cx,|s,w,cx| {
-                        s.lib.searches.clear();
+                        s.edit_history(shared::recents::Edit::forget(s.lib.searches.clone()),cx);
                         s.query_field().focus_handle(cx).focus(w,cx);
                         cx.notify();
                     }));
@@ -744,9 +744,8 @@ impl Desk {
                 let history = self.path_history();
                 body = body.child(sep()).child(row().w_full().pl(px(6.)).child(label("최근 이동 경로", 12., 630., c.muted))
                     .child(grow()).when(!history.is_empty(), |v| v.child(button(chip("X", "기록 지우기", c),
-                        "clear-goto", c, cx, |s,_,_| {
-                            s.workspace.path_history = Some(vec![]);
-                            s.workspace.changed = true;
+                        "clear-goto", c, cx, |s,_,cx| {
+                            s.edit_history(shared::recents::Edit::clear(s.path_history()),cx);
                             s.navigation.cursor = None;
                         }))));
                 for (i, path) in history.iter().enumerate() {
@@ -763,10 +762,11 @@ impl Desk {
                 }
                 for (i, q) in lib.searches.iter().enumerate() {
                     let query = q.clone();
+                    let removed = q.clone();
                     body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q.clone(), false, c, cx, move |s, w, cx| {
                         s.apply_search(query.clone(), w, cx)
                     }))).child(button(square("X", c), ("remove-search", i), c, cx, move |s,w,cx| {
-                        if i < s.lib.searches.len() { s.lib.searches.remove(i); }
+                        s.edit_history(shared::recents::Edit::forget(vec![removed.clone()]),cx);
                         s.query_field().focus_handle(cx).focus(w, cx);
                     })));
                 }

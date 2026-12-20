@@ -12,6 +12,7 @@ mod positions;
 pub(crate) mod metadata;
 mod lists;
 mod config;
+pub(crate) mod recents;
 mod providers;
 mod sharing;
 pub(crate) mod voice;

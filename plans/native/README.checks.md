@@ -91,7 +91,7 @@
 
 ## <a id="tree"></a>TREE · 폴더 탐색
 
-[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs) · [navigation](../../src/navigation.rs)
+[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs) · [navigation](../../src/navigation.rs) · [shared/recents](../../src/shared/recents.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -100,7 +100,7 @@
 | <a id="tree-03"></a>[TREE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L74) | P1 | 시스템 루트와 바로가기 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) | 없음 | 부분 | 홈·문서·다운로드 이동과 폴더 선택. 드라이브 자동 나열 미지원 |
 | <a id="tree-04"></a>[TREE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L75) | P0 | 하위 폴더 지연 조회 | [009](README.screens.md#s009) [018](README.screens.md#s018) [024](README.screens.md#s024) | 부분 | 부분 | 등록된 트리의 보이는 행만 그린다. 디스크 전체 트리 탐색은 제한 |
 | <a id="tree-05"></a>[TREE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L76) | P0 | 키보드 트리와 선택 드러내기 | [009](README.screens.md#s009) [013](README.screens.md#s013) [018](README.screens.md#s018) | 부분 | 지원 | 현재 위치와 키보드 초점 분리, 방향·처음·끝·Enter·Space, 트리 화면 이동 |
-| <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 지원 | ⌘/Ctrl+L, 경로 전체 선택·기록 15개·키보드 이동·실패 시 이전 위치 유지 |
+| <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 지원 | ⌘/Ctrl+L, 경로 전체 선택과 키보드 이동, 실패 시 위치 보존. 공유 모드에서 최근 15개와 지우기 연동 |
 | <a id="tree-07"></a>[TREE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L78) | P0 | 뒤로·앞으로·상위 폴더 | [009](README.screens.md#s009) [010](README.screens.md#s010) [018](README.screens.md#s018) | 지원 | 지원 | 뒤·앞·상위, 마우스 옆 버튼과 방문 위치별 선택·스크롤 복구 |
 | <a id="tree-08"></a>[TREE-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L79) | P1 | 마지막 위치와 대체 경로 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) [033](README.screens.md#s033) [037](README.screens.md#s037) | 부분 | 지원 | 마지막 위치·서재 대체 경로와 삭제 후 인접 선택 복원 |
 | <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 부분 | F5로 선택·검색·펼침·이력 복구. 등록 서재는 기존 DB, 로컬은 디스크에서 재조회 |
@@ -162,12 +162,12 @@
 
 ## <a id="find"></a>FIND · 검색과 태그
 
-[find](../../src/find.rs) · [find/database](../../src/find/database.rs) · [find/extract](../../src/find/extract.rs) · [find/update](../../src/find/update.rs) · [find/panel](../../src/find/panel.rs) · [find/tags](../../src/find/tags.rs) · [find/tag_panel](../../src/find/tag_panel.rs) · [find/tests](../../src/find/tests.rs)
+[find](../../src/find.rs) · [find/database](../../src/find/database.rs) · [find/extract](../../src/find/extract.rs) · [find/update](../../src/find/update.rs) · [find/panel](../../src/find/panel.rs) · [find/tags](../../src/find/tags.rs) · [find/tag_panel](../../src/find/tag_panel.rs) · [find/tests](../../src/find/tests.rs) · [keyboard/history](../../src/keyboard/history.rs) · [shared/recents](../../src/shared/recents.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="find-01"></a>[FIND-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L115) | P0 | 검색 범위와 대상 | [007](README.screens.md#s007) [019](README.screens.md#s019) [020](README.screens.md#s020) [033](README.screens.md#s033) | 부분 | 지원 | 전체 서재·현재 위치·목록 내 범위와 파일 정보·내용·전체 대상 |
-| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 지원 | 별도 입력값·Enter·방향키·개별 삭제·최근 20개 |
+| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 지원 | Enter 제출·방향키 이동·개별 삭제와 최근 20개. 공유 모드에서 기존 앱의 최신 검색어에 변경한 항목만 반영 |
 | <a id="find-03"></a>[FIND-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L117) | P0 | 검색 결과 3,000건 경계 | [007](README.screens.md#s007) [020](README.screens.md#s020) | 부분 | 지원 | 제공처별 한도 적용 후 경로 중복 제거·3,000개 상한 안내 |
 | <a id="find-04"></a>[FIND-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L118) | P0 | 합산 검색의 부분 실패 | [007](README.screens.md#s007) [020](README.screens.md#s020) [021](README.screens.md#s021) | 없음 | 지원 | 두 검색을 독립 처리하고 한쪽 오류와 빈 색인을 구분 |
 | <a id="find-05"></a>[FIND-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L119) | P1 | 내용 색인의 원인별 상태 | [021](README.screens.md#s021) [049](README.screens.md#s049) | 없음 | 지원 | 서재별 문서·단어·용량·추출 상태·제한·저장 경로 안내 |

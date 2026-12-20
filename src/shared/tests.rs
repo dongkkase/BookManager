@@ -5,6 +5,7 @@ use chrono::{Local, TimeZone};
 mod sharing;
 
 mod scanning;
+mod histories;
 mod metadata_save;
 mod compact;
 

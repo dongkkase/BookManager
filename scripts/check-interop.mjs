@@ -108,6 +108,8 @@ async function verify() {
         {
             const { checkAppearance } = await import('../scripts/check-appearance.mjs');
             await checkAppearance({source, step});
+            const { checkRecents } = await import('../scripts/check-recents.mjs');
+            await checkRecents({source, folder, step});
         }
         assert.equal((await checkJournal()).seconds, 128);
         assert.equal((await step('organize-month')).journal.syncedSeconds, 70);

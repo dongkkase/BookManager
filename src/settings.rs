@@ -294,7 +294,7 @@ impl Workspace {
             lib.wanted.retain(|&i| i != id);
             if state { lib.wanted.push(id); }
         }
-        if !self.searches_saved && self.searches.is_empty() && let Some(s) = &lib.snapshot {
+        if (lib.shared.is_some() || !self.searches_saved && self.searches.is_empty()) && let Some(s) = &lib.snapshot {
             lib.searches.clone_from(&s.display.browse.folder_search_history);
         } else {
             lib.searches.clone_from(&self.searches);
@@ -438,7 +438,7 @@ impl Desk {
             self.workspace.display = Some(display);
             self.workspace.changed = true;
         }
-        if self.workspace.searches != self.lib.searches && !self.lib.roots.is_empty() {
+        if self.lib.shared.is_none() && self.workspace.searches != self.lib.searches && !self.lib.roots.is_empty() {
             self.workspace.searches.clone_from(&self.lib.searches);
             self.workspace.searches_saved = true;
             self.workspace.changed = true;

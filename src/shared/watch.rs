@@ -7,6 +7,14 @@ use import::Identity;
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct Revision([Option<Identity>;3]);
 
+impl Revision {
+    // Only acknowledge our own history write when the entire older config
+    // was already displayed. Other DB and settings changes still force reload.
+    pub(super) fn accept_history(&mut self,before:Identity,after:Option<Identity>) {
+        if self.0[2].as_ref()==Some(&before) && after.is_some() {self.0[2]=after;}
+    }
+}
+
 impl Shared {
     pub(super) fn revision(&self) -> Result<Revision> {
         self.verify_paths()?;
@@ -28,7 +36,7 @@ impl Shared {
 
 impl Desk {
     fn can_refresh(&self, w: &Window, cx: &App) -> bool {
-        self.lib.shared.is_some() && !self.appearance_writing() && self.menu == Menu::None && !self.work_busy() && !self.lifting() && !self.pending && !self.saving_catalog
+        self.lib.shared.is_some() && !self.history_writing() && !self.appearance_writing() && self.menu == Menu::None && !self.work_busy() && !self.lifting() && !self.pending && !self.saving_catalog
             && !self.opening_book && self.drag.is_none() && !self.find.index.busy() && !self.table.exporting
             && !self.notebook.search.focus_handle(cx).is_focused(w)
             && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w)
@@ -43,6 +51,7 @@ impl Desk {
         let before = self.lib.source_version.clone();
         let generation = self.generation;
         let revision = self.lib.catalog_revision;
+        let history=self.history_saves.serial;
         let reader_version = reader::version();
         let task = cx.background_spawn(async move {
             let mut updated = link.changed(before.as_ref())?;
@@ -53,7 +62,7 @@ impl Desk {
             let result = task.await;
             let _ = desk.update_in(cx,|s,w,cx| {
                 s.checking_changes = false;
-                if s.generation != generation || s.lib.catalog_revision != revision
+                if s.generation != generation || s.lib.catalog_revision != revision || s.history_saves.serial!=history
                     || reader::version() != reader_version || !s.can_refresh(w,cx) { return; }
                 match result {
                     Ok(Some(mut lib)) => {

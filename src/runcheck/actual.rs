@@ -255,7 +255,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let busy=s.work_busy();
         if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
+            || s.history_writing() || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -352,6 +352,41 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-recents-")=>{
+            assert!(s.automated && s.lib.shared.is_some() &&
+                super::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
+            match op.trim_start_matches("organize-recents-") {
+                "burst"=>{
+                    s.go(Route::All,w,cx);
+                    for text in ["  나무  ","도서","다시","나무"] {
+                        s.apply_search(text.to_string(),w,cx);
+                    }
+                }
+                "remove"=>{
+                    assert_eq!(s.lib.searches,["나무","다시","도서"]);
+                    s.edit_history(shared::recents::Edit::forget(vec![s.lib.searches[1].clone()]),cx);
+                }
+                "clear"=>{
+                    assert_eq!(s.lib.searches,["외부","나무","도서"]);
+                    s.edit_history(shared::recents::Edit::forget(s.lib.searches.clone()),cx);
+                    s.edit_history(shared::recents::Edit::clear(s.path_history()),cx);
+                    s.apply_search(String::new(),w,cx);
+                }
+                "loaded"=>{
+                    assert_eq!(s.path_history(),vec![s.lib.folders[s.lib.roots[0]].path.clone()]);
+                    assert_eq!(s.lib.searches,["갱신","보존"]);
+                    s.edit_history(shared::recents::Edit::clear(s.path_history()),cx);
+                    s.edit_history(shared::recents::Edit::forget(s.lib.searches.clone()),cx);
+                    s.rescan(w,cx);
+                }
+                "empty"=>{
+                    assert!(s.path_history().is_empty() && s.lib.searches.is_empty());
+                    s.go(Route::Dashboard,w,cx);
+                }
+                _=>panic!("unknown history check"),
+            }
+        }
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
         #[cfg(feature="visual-checks")]

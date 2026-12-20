@@ -10,6 +10,17 @@ pub(super) struct Settings {
 }
 
 impl Settings {
+    pub(super) fn commit_history(self)->Result<(import::Identity,Option<import::Identity>)> {
+        let file=self.file.clone();
+        let before=self.start.clone();
+        self.commit_bytes(|expected|{
+            let stamp=identity(&file).ok().flatten();
+            let confirmed=fs::read(&file).is_ok_and(|actual|actual==expected)
+                && identity(&file).ok().flatten()==stamp;
+            Ok((before,stamp.filter(|_|confirmed)))
+        })
+    }
+
     fn prepared(&self,data:&[u8])->Result<tempfile::NamedTempFile> {
         let mut temp=tempfile::NamedTempFile::new_in(self.file.parent().unwrap())?;
         temp.write_all(data)?;
@@ -18,6 +29,10 @@ impl Settings {
     }
 
     pub fn commit<T>(self,save:impl FnOnce()->Result<T>)->Result<T> {
+        self.commit_bytes(|_|save())
+    }
+
+    fn commit_bytes<T>(self,save:impl FnOnce(&[u8])->Result<T>)->Result<T> {
         let changed=serde_json::from_slice::<Value>(&self.original)?!=self.value;
         let staged=if changed {
             let mut data=serde_json::to_vec_pretty(&self.value)?;
@@ -26,9 +41,9 @@ impl Settings {
         } else {None};
         ensure!(identity(&self.file)?==Some(self.start) && fs::read(&self.file)?==self.original,
             "다른 창에서 설정을 변경했습니다. F5로 다시 확인하세요.");
-        let Some((next,previous,data))=staged else {return save();};
+        let Some((next,previous,data))=staged else {return save(&self.original);};
         next.persist(&self.file)?;
-        let result=save();
+        let result=save(&data);
         if result.is_err() {
             ensure!(fs::read(&self.file)?==data,"설정 파일을 다른 창에서 수정했습니다. 경로를 확인하세요.");
             previous.persist(&self.file).context("기존 설정의 경로를 복구하지 못했습니다.")?;

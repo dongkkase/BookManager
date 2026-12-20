@@ -250,6 +250,7 @@ struct Desk {
     art: Art,
     browser: Browser,
     navigation: navigation::Navigation,
+    history_saves: shared::recents::Saves,
     table: columns::Table,
     layout_name: Entity<TextInput>,
     letters: UniformListScrollHandle,
@@ -377,6 +378,7 @@ impl Desk {
             art,
             browser,
             navigation: navigation::Navigation::default(),
+            history_saves: shared::recents::Saves::default(),
             table: columns::Table::default(),
             layout_name: cx.new(|cx| TextInput::new("새 레이아웃 이름", cx)),
             letters: UniformListScrollHandle::new(),
@@ -635,9 +637,7 @@ impl Desk {
         let value = value.trim().to_owned();
         self.find.invalidate(&mut self.browser);
         if !value.is_empty() {
-            self.lib.searches.retain(|term| term != &value);
-            self.lib.searches.insert(0, value.clone());
-            self.lib.searches.truncate(20);
+            self.edit_history(shared::recents::Edit::search(&value),cx);
         }
         if self.browser.route==Route::Notes && self.notebook.feed {
             self.notebook.search.update(cx,|t,cx| t.set(&value,w,cx));
@@ -737,7 +737,9 @@ impl Desk {
         cx.notify();
         let local = !paths.is_empty();
         let frozen = self.frozen_snapshot;
+        let saves=if use_copy {self.wait_history()} else {None};
         let task = cx.background_spawn(async move {
+            if let Some(ready)=saves {let _=ready.await;}
             let mut lib = if use_copy && frozen && !import {
                 snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("서재 사본을 찾을 수 없습니다."))?)
             } else if use_copy {

@@ -74,7 +74,7 @@ pub(crate) fn bind(win:WindowHandle<Desk>,cx:&mut App){
 
 impl Desk {
     fn exit_busy(&self,cx:&App)->bool{
-        self.work_busy() || self.saving_catalog || self.find.index.busy() || self.preference_writing() || self.appearance_writing()
+        self.history_writing() || self.work_busy() || self.saving_catalog || self.find.index.busy() || self.preference_writing() || self.appearance_writing()
             || self.service_writing() || narration::manage::working(cx) || self.pending && !self.startup_failed()
     }
 
