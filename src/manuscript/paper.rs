@@ -5,8 +5,10 @@ use crate::{Picture,writer::{Book,Flow,Node,Mark}};
 use gpui::{FontStyle,FontWeight,StrikethroughStyle,UnderlineStyle};
 use serde_json::Value;
 use std::{collections::HashMap,sync::Arc};
+mod fonts;
 
 pub(super) struct Page {
+    source:String,
     root:Arc<Node>,
     flow:Arc<Flow>,
     style:Value,
@@ -14,6 +16,9 @@ pub(super) struct Page {
     names:HashMap<String,String>,
     images:HashMap<String,Option<Picture>>,
     loading:Option<String>,
+    custom:bool,
+    fonts:HashMap<String,Option<SharedString>>,
+    font_loading:bool,
 }
 
 pub(super) struct Object {
@@ -26,6 +31,9 @@ pub(super) struct Object {
 
 pub(super) struct Format {
     pub indent:Pixels,
+    pub first:Pixels,
+    pub justify:bool,
+    pub metrics:Vec<typeset::Metrics>,
     pub width:Pixels,
     pub align:f32,
     pub step:Pixels,
@@ -43,10 +51,13 @@ impl Manuscript {
     pub fn paper(&mut self,book:&Book,i:usize,flow:Arc<Flow>,cx:&mut Context<Self>) {
         let project=&book.project;
         let old=self.page.take();
-        let mut p=Page{root:project.chapters[i].content.clone(),flow,style:project.style.clone(),
+        let mut p=Page{source:project.chapters[i].id.clone(),root:project.chapters[i].content.clone(),flow,style:project.style.clone(),
             sources:book.resources.clone(),names:project.assets.iter().map(|a|(a.id.clone(),a.name.clone())).collect(),
-            images:HashMap::new(),loading:None};
-        if let Some(old)=old {p.images=old.images;p.loading=old.loading;}
+            images:HashMap::new(),loading:None,custom:project.assets.iter().any(|a|a.kind=="font"),fonts:HashMap::new(),font_loading:false};
+        if let Some(old)=old {
+            p.images=old.images;p.loading=old.loading;
+            p.fonts=old.fonts;p.font_loading=old.font_loading;
+        }
         self.page=Some(p);
         cx.notify();
     }
@@ -58,6 +69,7 @@ impl Manuscript {
     }
 
     pub(super) fn request_images(&mut self,layout:&Layout,w:&mut Window,cx:&mut Context<Self>) {
+        self.request_fonts(layout,cx);
         let Some(page)=&mut self.page else {return;};
         if page.loading.is_some() {return;}
         let visible=layout.parts.iter().filter_map(|p|p.object.as_ref()).map(|p|p.id.as_str())
@@ -88,6 +100,7 @@ fn family(run:&mut TextRun,name:&str) {
     let name=match name {
         "monospace"=>if cfg!(target_os="macos") {"Menlo"} else {"Consolas"},
         "serif"=>if cfg!(target_os="macos") {"AppleMyungjo"} else {"Batang"},
+        "sans-serif"=>if cfg!(target_os="macos") {"Apple SD Gothic Neo"} else {"Malgun Gothic"},
         _=>return,
     };
     run.font.family=name.into();
@@ -131,6 +144,12 @@ fn apply(run:&mut TextRun,m:&Mark,dark:bool) {
 }
 
 impl Page {
+    pub(super) fn copy(&self,r:Range<usize>)->Option<String> {
+        crate::writer::selection::Fragment::copy(&self.source,&self.flow,&self.root,r)
+    }
+
+    pub(super) fn styled(&self,at:usize)->bool {self.flow.row(at).node.kind!="codeBlock"}
+
     fn object(&self,node:&Node,width:Pixels)->Object {
         let id=node.attr("assetId");
         let image=node.kind=="image";
@@ -165,9 +184,10 @@ impl Page {
         let style=&self.style;
         let dark=run.color.l>0.55;
         let mut size=numeric(&style["fontSize"],17.);
-        let mut indent=numeric(&node.attrs["indentLevel"],0.)*size*1.5;
+        let preset=&node.attrs["paragraphFormat"];
+        let mut indent=numeric(&node.attrs["indentLevel"],numeric(&preset["indentLevel"],0.))*size*2.;
         let mut marker=String::new();
-        for (i,&slot) in row.path.iter().enumerate() {
+        for (i,&slot) in row.path.iter().enumerate().skip(1) {
             let Some(parent)=self.root.at(&row.path[..i]) else {break;};
             let kind=parent.kind.as_str();
             if matches!(kind,"orderedList"|"bulletList"|"blockquote"|"tableRow"|"columns") {
@@ -187,33 +207,75 @@ impl Page {
             run.font.weight=FontWeight::BOLD;
         }
         if !dark && let Some(v)=color(&style["color"]) {run.color=rgb(v).into();}
-        family(&mut run,if node.kind=="codeBlock" {"monospace"} else {style["font"].as_str().unwrap_or("")});
+        self.family(&mut run,if node.kind=="codeBlock" {"monospace"} else {style["font"].as_str().unwrap_or("")});
+        let accent=color(&style["accent"]).unwrap_or(0x247f66);
+        match node.attr("blockStyle") {
+            "lead"=>size*=1.22,
+            "subtitle"=>{size*=1.08;run.color=rgb(if dark {0xb7c3cf} else {0x667579}).into();}
+            "note"|"warning"=>{
+                let c=if node.attr("blockStyle")=="warning" {0xb35c1d} else {accent};
+                run.background_color=Some(rgba(c<<8|0x20).into());
+                if !dark {run.color=rgb(c).into();}
+            }
+            "quotation"=>{size*=1.08;run.font.style=FontStyle::Italic;indent+=size;}
+            "signature"=>size*=0.94,
+            _=>{}
+        }
+        if let Some(font)=preset["font"].as_str() {family(&mut run,font);}
+        size=numeric(&preset["fontSize"],size);
+        if let Some(v)=color(&preset["color"]) {run.color=rgb(v).into();}
+        if let Some(v)=color(&preset["backgroundColor"]) {run.background_color=Some(rgb(v).into());}
+        if let Some(v)=preset["bold"].as_bool() {run.font.weight=if v {FontWeight::BOLD} else {FontWeight::NORMAL};}
+        if let Some(v)=preset["italic"].as_bool() {run.font.style=if v {FontStyle::Italic} else {FontStyle::Normal};}
         let mut runs=vec![];
+        let mut metrics=vec![];
+        let mut max_size=size;
         let mut offset=row.start;
         for part in &node.content {
             let end=offset+part.inline_str().len();
             if end>span.start && offset<span.end {
                 let mut piece=run.clone();
                 piece.len=end.min(span.end)-offset.max(span.start);
+                let mut font_size=size;
+                let mut scale=1.;
+                let mut shift=0.;
                 for m in &part.marks {
                     apply(&mut piece,m,dark);
-                    if m.kind=="textStyle" && piece.len==span.len() &&
-                        let Some(n)=m.attrs["fontSize"].as_str().and_then(|s|s.strip_suffix("px")).and_then(|s|s.parse::<f32>().ok()) {size=n;}
+                    if m.kind=="textStyle" && let Some(family)=m.attrs["fontFamily"].as_str() {self.family(&mut piece,family);}
+                    if m.kind=="textStyle" &&
+                        let Some(n)=m.attrs["fontSize"].as_str().and_then(|s|s.strip_suffix("px")).and_then(|s|s.parse::<f32>().ok()) {font_size=n;}
+                    if m.kind=="inlineStyle" && m.attrs["preset"]=="small" {scale*=0.82;}
+                    if m.kind=="superscript" {scale*=0.72;shift = -0.36;}
+                    if m.kind=="subscript" {scale*=0.72;shift=0.22;}
                 }
+                if part.kind=="footnote" {scale=0.72;shift = -0.32;piece.color=rgb(accent).into();}
+                max_size=max_size.max(font_size);
+                metrics.push(typeset::Metrics{size:px(font_size*scale),shift:px(font_size*shift)});
                 runs.push(piece);
             }
             if end>=span.end {break;}
             offset=end;
         }
-        if runs.iter().map(|p|p.len).sum::<usize>()!=span.len() || runs.is_empty() {runs=vec![run];}
-        let step=px((size*if heading {1.42} else {numeric(&style["lineHeight"],1.7)}).max(size+3.).round());
-        let gap=if span.end==row.end {px(numeric(&style["paragraphGap"],0.65)*size)} else {px(0.)};
+        if runs.iter().map(|p|p.len).sum::<usize>()!=span.len() || runs.is_empty() {
+            runs=vec![run];
+            metrics=vec![typeset::Metrics{size:px(size),shift:px(0.)}];
+        }
+        let height=numeric(&preset["lineHeight"],if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
+        let step=px((max_size*height).max(max_size+3.).round());
+        let gap=if span.end==row.end {px(numeric(&preset["spaceAfter"],numeric(&style["paragraphGap"],0.65))*size)} else {px(0.)};
+        let default=if node.kind=="paragraph" {numeric(&style["indent"],0.)} else {0.};
+        let amount=numeric(&node.attrs["firstLineIndent"],numeric(&preset["firstLineIndent"],default))*size;
+        indent+=(-amount).max(0.);
         let indent=px(indent).min(width*0.56);
         let width=width-indent;
-        let align=match if node.textblock() {node.attr("textAlign")} else {node.attr("align")} {
+        let first=if span.start==row.start {px(amount).clamp(-indent,width*0.65)} else {px(0.)};
+        let position=if node.textblock() {
+            node.attrs["textAlign"].as_str().or(preset["alignment"].as_str()).unwrap_or(if node.attr("blockStyle")=="signature" {"right"} else {""})
+        } else {node.attr("align")};
+        let align=match position {
             "center"=>0.5,"right"=>1.,_ if node.kind=="horizontalRule"=>0.5,_=>0.,
         };
         let object=(!node.textblock()).then(||self.object(node,width));
-        Format{indent,width,align,step,gap,size:px(size),runs,marker,object}
+        Format{indent,width,align,step,gap,size:px(size),runs,marker,object,first,metrics,justify:position=="justify"}
     }
 }

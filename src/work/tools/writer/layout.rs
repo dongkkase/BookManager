@@ -29,7 +29,7 @@ impl Desk {
         let c=self.c;
         let t=self.studio();
         let at=t.body.read(cx).range().start;
-        let mut commands=row().w_full().gap(px(4.)).h(px(35.)).flex_none().px(px(10.));
+        let mut commands=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(panel,name)) in [(Panel::Chapters,"책 구성"),(Panel::Elements,"요소"),(Panel::Assets,"자료"),(Panel::Properties,"속성")].into_iter().enumerate() {
             let on = !t.focus && (t.left==Some(panel) || t.right==Some(panel));
             commands=commands.child(button(toggle(on,name,c),("write-panel",j),c,cx,move|s,_,cx|s.writer_panel(panel,cx)));
@@ -53,15 +53,19 @@ impl Desk {
         }
         commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
             .child(button(toggle(false,"빈 줄 삭제",c),"write-blank",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)));
-        let mut tools=row().w_full().gap(px(4.)).h(px(36.)).flex_none().px(px(10.));
+        let mut tools=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
+        for (j,(page,label)) in [(typography::Page::Paragraph,"문단 ▾"),(typography::Page::Font,"글꼴 ▾"),
+            (typography::Page::Style,"스타일 ▾"),(typography::Page::Text,"글자색"),(typography::Page::Background,"배경색"),(typography::Page::Marker,"하이라이트")].into_iter().enumerate() {
+            tools=tools.child(button(toggle(false,label,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
+        }
         for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
             if matches!(j,4|9|13) {tools=tools.child(rule(c.line,18.).mx(px(2.)));}
             tools=tools.child(button(toggle(s.on(style,at),title,c),("writer-format",j),c,cx,
                 move|s,w,cx|s.writer_format(style,w,cx)));
         }
         col().w_full().flex_none().bg(rgb(c.card)).pb(px(4.))
-            .child(div().id("writer-command-bar").w_full().overflow_x_scroll().child(commands))
-            .child(div().id("writer-format-bar").w_full().overflow_x_scroll().child(tools))
+            .child(commands)
+            .child(tools)
     }
 
     fn writer_body(&self,s:&Session,cx:&Context<Self>)->Div {

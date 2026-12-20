@@ -8,20 +8,21 @@ impl Desk {
         let shift=k.modifiers.shift;
         let alt=k.modifiers.alt;
         if self.menu==Menu::None && self.studio().session.as_ref().is_some_and(|s|!s.composing) && self.writer_find_key(event,w,cx) {return true;}
+        if self.menu==Menu::None && self.studio().session.is_some() && self.typeface_key(event,w,cx) {cx.stop_propagation();return true;}
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {
-            if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() {return true;}
+            if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() || t.typography.field.read(cx).marked_range.is_some() {return true;}
             match key {
                 "escape"=>self.close_writer_prompt(w,cx),
-                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Imported|Dialog::Merge))=>self.apply_writer_prompt(w,cx),
+                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Imported|Dialog::Merge|Dialog::Typography(_)))=>self.apply_writer_prompt(w,cx),
                 "tab" if !matches!(t.dialog,Dialog::Css(_))=>{}
                 _=>return true,
             }
         } else if self.menu!=Menu::None {return false;}
         else if t.leaving {return true;}
-        else if key=="o" && cmd && alt && !event.is_held {self.begin_writer_text(None,w,cx);}
-        else if key=="0" && alt {self.writer_prompt(Dialog::Shortcuts,w,cx);}
+        else if key=="o" && cmd && alt && !shift && !event.is_held {self.begin_writer_text(None,w,cx);}
+        else if key=="0" && alt && !cmd {self.writer_prompt(Dialog::Shortcuts,w,cx);}
         else if let Some(s)=&t.session {
             let field=[&t.title,&t.toc,&t.filter].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
             if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}

@@ -175,6 +175,13 @@ impl Flow {
             Arc::make_mut(&mut block).content=parts;
             additions.push(block);
         }
+        if parent.kind=="listItem" && a.node.kind=="paragraph" && start==end && n>1 {
+            if a.node.content.is_empty() && replacement=="\n" {
+                let mut pos=range;
+                return self.block(root,&mut pos,blocks::Block::Tab(true));
+            }
+            return blocks::lists::split_item(root,a.parent(),start,additions);
+        }
         parent.content.splice(start..=end,additions);
         Ok(())
     }

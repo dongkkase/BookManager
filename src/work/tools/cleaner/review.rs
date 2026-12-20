@@ -43,7 +43,7 @@ impl Desk {
                 stop(&mut t.review);
                 t.inspect = !session.docs[1].read(cx).composing();
             }
-            Signal::Revision(_)|Signal::History(_)=>return,
+            Signal::Revision(_)|Signal::History(_)|Signal::Quick(_)|Signal::Paste(..)=>return,
             Signal::Committed=>t.inspect=true,
             Signal::Limit=>self.message("결과가 너무 길어 반영하지 못했습니다. 저장 한도는 256 MiB입니다.",cx),
         }

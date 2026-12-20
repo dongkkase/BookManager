@@ -12,6 +12,8 @@ impl Desk {
             "issues":t.report.as_ref().map(|r|r.issues.len()),"pending":doc.is_some_and(|s|s.work.pending()),"error":!t.error.is_empty(),
             "found":t.find.live().map(|r|r.total),"blanks":t.blank.as_ref().map(|p|p.removed),
             "selected":t.find.live().is_some_and(|r|r.at(&t.body.read(cx).range()).is_some()),
+            "block":doc.and_then(|s|s.current().content.content.first().map(|n|n.kind.as_str())),
+            "hitTest":t.body.read(cx).position_check(),
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -53,6 +55,18 @@ impl Desk {
                 self.writer_format(format::Style::Mark("bold"),w,cx);
             }
             "heading"=>self.writer_format(format::Style::Heading(2),w,cx),
+            "paragraph"=>self.typeface(typography::Page::Paragraph,w,cx),
+            "list"=>self.writer_format(format::Style::Paragraph(Block::List(true)),w,cx),
+            "large"=>{
+                self.typeface(typography::Page::Font,w,cx);
+                self.studio().typography.field.update(cx,|v,cx|v.set("32",w,cx));
+            }
+            "colors"=>self.typeface(typography::Page::Text,w,cx),
+            "custom"=>{
+                self.studio().typography.field.update(cx,|v,cx|v.set("#126",w,cx));
+                self.save_swatch(false,cx);
+            }
+            "indented"=>self.writer_format(format::Style::Paragraph(Block::First(Some(-1))),w,cx),
             "split"=>{
                 let at="하늘을 걷는 밤\n".len();
                 self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));

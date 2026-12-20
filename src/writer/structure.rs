@@ -10,7 +10,7 @@ fn limited(text:&str,max:usize)->String {
     text.chars().take_while(|c|{n+=c.len_utf16();n<=max}).collect()
 }
 
-fn rebuild(node:&Arc<Node>,mut children:Nodes,start:usize)->Option<Arc<Node>> {
+pub(super) fn rebuild(node:&Arc<Node>,mut children:Nodes,start:usize)->Option<Arc<Node>> {
     if children.is_empty() {return None;}
     if node.kind=="listItem" && children[0].kind!="paragraph" {children.insert(0,Node::paragraph(""));}
     let mut next=node.as_ref().clone();
@@ -78,6 +78,22 @@ fn links(chapter:&mut Arc<Chapter>,f:&impl Fn(&str,Option<&str>)->Option<String>
         Some(next)
     });
     if !Arc::ptr_eq(&content,&chapter.content) {Arc::make_mut(chapter).content=content;}
+}
+
+pub(super) fn paste_ids(root:&mut Arc<Node>,from:&str,to:&str)->Result<()> {
+    let mut ids=Ids::default();
+    ids.assign(root,true)?;
+    with_marks(root,&|mark|{
+        if mark.kind!="link" {return None;}
+        let link=mark.attrs["href"].as_str()?.strip_prefix("epub:")?;
+        let (id,anchor)=link.split_once('#')?;
+        if id!=from {return None;}
+        let next=ids.renamed.get(anchor)?;
+        let mut copy=mark.clone();
+        copy.attrs["href"]=json!(format!("epub:{to}#{next}"));
+        Some(copy)
+    });
+    Ok(())
 }
 
 #[derive(Default)]

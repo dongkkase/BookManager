@@ -73,13 +73,22 @@ impl Session {
             let value=v.text.byte_slice(e.at..e.at+e.added).to_string();
             self.flow.apply_text(&mut root,range.clone(),&value,self.styles.as_deref())?;
         }
-        let simple=e.removed==0 && e.added<=4 && v.pair.is_none();
+        let simple=e.removed==0 && e.added<=4 && v.pair.is_none() && v.text.byte_slice(e.at..e.at+e.added)!="\n";
         let join=self.composing || simple && self.last_type.is_some_and(|(end,t)|end==e.at && t.elapsed()<Duration::from_millis(650));
         self.replace_body(root,range,v.range.clone(),join)?;
         self.composing=v.composing;
         self.last_type=simple.then_some((e.at+e.added,Instant::now()));
         self.reload=self.flow.text.len_bytes()!=v.text.len_bytes();
         Ok(())
+    }
+
+    fn paste(&mut self,r:Range<usize>,copy:&crate::writer::selection::Fragment)->Result<()> {
+        ensure!(!self.composing && !self.reload,"글자 입력을 마친 뒤 붙여넣으세요.");
+        let fragment=copy.prepare(&self.work.book,&self.current().id)?;
+        let mut root=self.current().content.clone();
+        self.select=r.clone();
+        let position=self.flow.replace_fragment(&mut root,r,&fragment,true)?;
+        self.edited(root,position)
     }
 }
 
@@ -89,6 +98,8 @@ impl Desk {
         let t=self.studio_mut();
         let Some(s)=t.session.as_mut() else {return;};
         let result=match event {
+            Signal::Quick(q)=>{t.quick=Some(*q);cx.notify();return;}
+            Signal::Paste(range,copy)=>s.paste(range.clone(),copy).map(|_|true),
             Signal::Revision(v)=>s.input(v).map(|_|true),
             Signal::History(redo)=>s.history(*redo,false),
             Signal::Limit=>Err(anyhow::anyhow!("편집 가능한 장 크기를 넘습니다.")),

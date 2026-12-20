@@ -7,6 +7,7 @@ use crate::{
 };
 use anyhow::{Context as _,Result,bail,ensure};
 use serde_json::json;
+use crate::writer::blocks::Block;
 use std::ops::Range;
 
 mod session;
@@ -14,6 +15,7 @@ mod actions;
 mod persistence;
 mod layout;
 mod format;
+mod typography;
 mod assets;
 mod plain;
 mod changes;
@@ -32,6 +34,7 @@ enum Dialog {
     Delete,
     Merge,
     Shortcuts,
+    Typography(typography::Page),
     Overwrite,
     Css(bool),
     Plain,
@@ -80,6 +83,8 @@ pub(super) struct Editor {
     import:plain::Import,
     report:Option<crate::writer::incoming::Report>,
     find:find::Find,
+    typography:typography::Form,
+    quick:Option<crate::manuscript::Quick>,
     blank:Option<crate::writer::blank::Plan>,
     target:Option<Target>,
     merge_end:usize,
@@ -120,6 +125,7 @@ impl Editor {
         }
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
+            typography:typography::Form::new(cx),quick:None,
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
@@ -141,6 +147,7 @@ impl Editor {
         self.import=plain::Import::default();
         self.report=None;
         self.blank=None;
+        self.quick=None;
         self.find.stop();
         self.leaving=false;
         self.error.clear();

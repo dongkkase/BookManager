@@ -13,6 +13,8 @@ mod xml;
 mod markup;
 mod style;
 mod manifest;
+mod clipboard;
+pub(super) use clipboard::pasted_html;
 #[cfg(test)]
 mod tests;
 

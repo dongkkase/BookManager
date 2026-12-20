@@ -11,6 +11,7 @@ impl Manuscript {
     pub(super) fn press(&mut self,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
         cx.stop_propagation();
         self.focus.focus(w,cx);
+        self.escape_tab=false;
         self.floating=false;
         let bar=self.layout.bar;
         if bar.size.height>px(0.) && e.position.x>=bar.left()-px(3.) {
@@ -93,18 +94,35 @@ impl Manuscript {
         let cmd=m.platform || m.control;
         let key=k.key.as_str();
         if self.composing() {return;}
+        if self.author {
+            let pass=std::mem::replace(&mut self.escape_tab,key=="escape");
+            if cmd && m.alt && m.shift {return;}
+            if pass && key=="tab" && !cmd && !m.alt {
+                if m.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
+                cx.stop_propagation();
+                return;
+            }
+        }
         let range=self.range();
         match (cmd,key) {
             (true,"a")=>{self.doc.select(0,self.text().len_bytes());self.moved(false,w,cx);}
             (true,"c"|"x")=>{
                 if !range.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.text().byte_slice(range.clone()).to_string()));
+                    let text=self.text().byte_slice(range.clone()).to_string();
+                    let meta=self.page.as_ref().and_then(|p|p.copy(range.clone()));
+                    let copy=if let Some(meta)=meta {ClipboardItem::new_string_with_metadata(text,meta)}
+                        else {ClipboardItem::new_string(text)};
+                    cx.write_to_clipboard(copy);
                     if key=="x" {self.replace(range,"",w,cx);}
                 }
             }
             (true,"v")=>{
-                if !self.locked && let Some(value)=cx.read_from_clipboard().and_then(|i|i.text()) {
-                    self.replace(range,&value.replace("\r\n","\n").replace('\r',"\n"),w,cx);
+                if !self.locked && let Some(item)=cx.read_from_clipboard() && let Some(value)=item.text() {
+                    let text=value.replace("\r\n","\n").replace('\r',"\n");
+                    if !m.shift && self.page.as_ref().is_some_and(|p|p.styled(range.start))
+                        && let Some(copy)=crate::writer::selection::Fragment::read(item.metadata(),&text) {
+                        cx.emit(Signal::Paste(range,copy));
+                    } else {self.replace(range,&text,w,cx);}
                 }
             }
             (true,"z"|"y")=>self.history(m.shift || key=="y",w,cx),

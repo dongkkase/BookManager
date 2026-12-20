@@ -21,6 +21,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        if let Some(q)=self.studio_mut().quick.take() && self.menu==Menu::None {self.quick_format(q,w,cx);}
         self.writer_search_tick(w,cx);
         let t=self.studio_mut();
         let Some(s)=&t.session else {return;};

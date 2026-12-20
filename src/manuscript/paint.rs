@@ -66,7 +66,8 @@ impl Element for Area {
         if plain {w.paint_quad(fill(gutter,rgb(c.soft)));}
         for part in &layout.parts {
             let origin=point(layout.left+part.dx,part.top);
-            let _=part.shape.paint_background(origin,part.step,TextAlign::Left,None,w,cx);
+            if let Some(rich)=&part.rich {rich.paint(origin,part.step,true,w,cx);}
+            else {let _=part.shape.paint_background(origin,part.step,TextAlign::Left,None,w,cx);}
             if let Some(o)=&part.object {
                 let area=Bounds::new(origin,size(o.width,o.height));
                 if let Some(img)=&o.image {
@@ -105,7 +106,9 @@ impl Element for Area {
                 let _=shaped.paint(point(layout.left+part.dx-px(7.)-shaped.width,part.top),part.step,TextAlign::Left,None,w,cx);
             }
             if part.object.is_none() {
-                let _=part.shape.paint(point(layout.left+part.dx,part.top),part.step,TextAlign::Left,None,w,cx);
+                let origin=point(layout.left+part.dx,part.top);
+                if let Some(rich)=&part.rich {rich.paint(origin,part.step,false,w,cx);}
+                else {let _=part.shape.paint(origin,part.step,TextAlign::Left,None,w,cx);}
             }
         }
         if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {

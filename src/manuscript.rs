@@ -2,7 +2,7 @@
 use gpui::{App,Bounds,ClipboardItem,Context,CursorStyle,Div,ElementId,ElementInputHandler,Entity,
     EntityInputHandler,EventEmitter,FocusHandle,Focusable,GlobalElementId,InspectorElementId,KeyDownEvent,LayoutId,
     MouseButton,MouseDownEvent,MouseMoveEvent,MouseUpEvent,Pixels,Point,ScrollEvent,SharedString,Style,TextAlign,
-    TextRun,UTF16Selection,Window,WrappedLine,div,fill,point,prelude::*,px,relative,rgb,rgba,size};
+    TextRun,UTF16Selection,Window,WrappedLine,ShapedLine,div,fill,point,prelude::*,px,relative,rgb,rgba,size};
 use ropey::Rope;
 use std::{ops::Range,rc::Rc};
 use crate::style::{Colors,row,center,label};
@@ -10,6 +10,7 @@ mod document;
 mod layout;
 mod paint;
 mod paper;
+mod typeset;
 mod ime;
 mod actions;
 #[cfg(test)]
@@ -35,7 +36,12 @@ pub(crate) struct Revision {
     pub pair:Option<(char,char)>,
 }
 
-pub(crate) enum Signal {Edited(Edit),Revision(Revision),History(bool),Committed,Scroll(f64),Limit}
+#[derive(Clone,Copy)]
+pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear}
+pub(crate) enum Signal {
+    Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
+    Paste(Range<usize>,crate::writer::selection::Fragment),
+}
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
@@ -56,6 +62,7 @@ pub(crate) struct Manuscript {
     issues:Rc<Vec<Range<usize>>>,
     dark:bool,
     author:bool,
+    escape_tab:bool,
     page:Option<paper::Page>,
     paired:Option<(char,char)>,
 }
@@ -68,7 +75,7 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,escape_tab:false,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
@@ -84,6 +91,14 @@ impl Manuscript {
     }
     pub fn drop_at(&self,point:Point<Pixels>)->Option<usize> {
         self.layout.bounds.contains(&point).then(||self.doc.clip(self.layout.hit(point)))
+    }
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn position_check(&self)->Option<bool> {
+        let end=self.text().len_bytes();
+        if end==0 || end>1024 || self.layout.parts.is_empty() {return None;}
+        Some((0..=self.text().len_chars()).map(|i|self.text().char_to_byte(i)).all(|i|{
+            self.layout.position(i).is_some_and(|p|self.layout.hit(p+point(px(0.15),px(2.)))==i)
+        }))
     }
     pub fn text(&self)->&Rope {self.doc.text()}
     pub fn dirty(&self)->bool {self.doc.dirty()}
@@ -176,10 +191,26 @@ impl Manuscript {
         if pos.y<bounds.top()-px(STEP) || pos.y>bounds.bottom() {return None;}
         let local=pos-bounds.origin;
         let c=Colors::new(self.dark,5);
-        let x=(local.x-px(86.)).min(bounds.size.width-px(184.)).max(px(0.));
+        let width=if self.author {270.} else {184.};
+        let x=(local.x-px(width*0.5)).min(bounds.size.width-px(width)).max(px(0.));
         let y=if local.y<px(36.) {local.y+px(STEP)} else {local.y-px(35.)};
         let mut panel=row().absolute().left(x).top(y.min(bounds.size.height-px(34.)).max(px(0.)))
             .h(px(33.)).px(px(3.)).border_1().border_color(rgb(c.line)).rounded(px(8.)).bg(rgb(c.card)).shadow_md();
+        if self.author {
+            for (i,(name,command)) in [("B",Quick::Mark("bold")),("I",Quick::Mark("italic")),("U",Quick::Mark("underline")),
+                ("가",Quick::Color(false)),("배경",Quick::Color(true)),("강조",Quick::Marker),("문단",Quick::Paragraph),("지움",Quick::Clear)]
+                .into_iter().enumerate() {
+                panel=panel.child(center().w(px(if i<4 {25.} else {39.})).h(px(26.)).rounded(px(5.)).id(("body-quick",i)).cursor_pointer()
+                    .hover(move|v|v.bg(rgb(c.hover))).child(label(name,12.,if i==0 {760.} else {590.},c.ink)
+                        .when(i==1,|d|d.italic()).when(i==2,|d|d.underline()))
+                    .on_mouse_down(MouseButton::Left,cx.listener(move|s,_,_,cx|{
+                        cx.stop_propagation();
+                        s.floating=false;
+                        cx.emit(Signal::Quick(command));
+                    })));
+            }
+            return Some(panel);
+        }
         for (i,pair) in QUOTES.into_iter().enumerate() {
             panel=panel.child(center().w(px(29.)).h(px(26.)).rounded(px(6.)).id(("quote",i)).cursor_pointer()
                 .hover(move|v|v.bg(rgb(c.hover))).child(label(format!("{}{}",pair.0,pair.1),14.,630.,c.ink))

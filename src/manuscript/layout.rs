@@ -26,6 +26,7 @@ pub(super) struct Part {
     pub top:Pixels,
     pub height:Pixels,
     pub shape:WrappedLine,
+    pub rich:Option<typeset::Typeset>,
     pub dx:Pixels,
     pub step:Pixels,
     pub marker:String,
@@ -57,16 +58,20 @@ impl Part {
             page.format(start..end,width,run)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),size:style.font_size.to_pixels(w.rem_size()),
-                runs:vec![run],marker:String::new(),object:None}
+                runs:vec![run],marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
-        let shape=w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
-            .unwrap_or_default().into_iter().next().unwrap_or_default();
+        let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content,&fmt,w));
+        let shape=if rich.is_some() {WrappedLine::default()} else {
+            w.text_system().shape_text(content,fmt.size,&fmt.runs,Some(fmt.width),None)
+                .unwrap_or_default().into_iter().next().unwrap_or_default()
+        };
         let (used,height)=if let Some(obj)=&fmt.object {
             let caption=if obj.image.is_some() && !obj.caption.is_empty() {px(23.)} else {px(0.)};
             (obj.width,obj.height+caption)
-        } else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
+        } else if let Some(p)=&rich {(fmt.width,p.height(fmt.step))}
+        else {(shape.width(),shape.size(fmt.step).height.max(fmt.step))};
         let dx=fmt.indent+(fmt.width-used).max(px(0.))*fmt.align;
-        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,shape,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
+        Self{start,end,next,number,top:px(0.),height:height+fmt.gap,shape,rich,dx,step:fmt.step,marker:fmt.marker,object:fmt.object}
     }
     fn contains(&self,byte:usize)->bool {
         self.start<=byte && byte<=self.end && self.next!=Some(byte)
@@ -79,7 +84,10 @@ impl Part {
         if let Some(obj)=&self.object {
             return point(self.dx+if at<=self.start {px(0.)} else {obj.width},px(0.));
         }
-        let p=self.shape.position_for_index(at.saturating_sub(self.start).min(self.shape.len()),self.step).unwrap_or_default();
+        let index=at.clamp(self.start,self.end)-self.start;
+        let p=if let Some(rich)=&self.rich {rich.position(index,self.step)} else {
+            self.shape.position_for_index(index.min(self.shape.len()),self.step).unwrap_or_default()
+        };
         point(p.x+self.dx,p.y)
     }
 }
@@ -197,6 +205,7 @@ impl Layout {
         };
         let rel=point(pos.x-self.left-part.dx,(pos.y-part.top).max(px(0.)));
         if let Some(obj)=&part.object {return if rel.x<obj.width*0.5 {part.start} else {part.end};}
+        if let Some(rich)=&part.rich {return part.start+rich.hit(rel,part.step,part.end-part.start);}
         if rel.y>=part.shape.size(part.step).height {return part.end;}
         let offset=part.shape.closest_index_for_position(rel,part.step).unwrap_or_else(|i|i);
         (part.start+offset).min(part.end)
