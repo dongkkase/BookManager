@@ -69,7 +69,7 @@ impl Desk {
                     |s,_,_|if let Some(e)=s.portraits.editor.as_mut(){e.remove_photo();}));
         }
         for (name,link) in [("정보 출처",&edit.draft.source_url),("사진 출처",&edit.draft.image_source_url)] {
-            if !search::reference(link) {continue;}
+            if !(search::reference(link) || name=="사진 출처" && crate::work::image_origin(link).is_some()) {continue;}
             let link=link.clone();
             actions=actions.child(button(outline(c).child(label(name,12.,580.,c.accent)),name,c,cx,
                 move |_,_,cx|cx.open_url(&link)));
@@ -187,8 +187,9 @@ impl Desk {
         } else {
             body=body.child(col().items_center().justify_center().gap(px(13.)).w_full().h(px(193.)).bg(rgb(c.soft))
                 .border_1().border_color(rgb(c.line)).rounded(px(12.)).child(icon("User",43.,c.muted))
-                .child(label("여기에 사진 한 장을 끌어 놓으세요.",14.,620.,c.ink))
-                .child(label("JPG · PNG · WebP · GIF · BMP  /  16 MB 이하",12.,520.,c.muted)));
+                .child(label("여기에 사진 한 장 또는 웹 이미지 주소를 끌어 놓으세요.",14.,620.,c.ink))
+                .child(label("JPG · PNG · WebP · GIF · BMP  /  16 MB 이하",12.,520.,c.muted))
+                .relative().when_some(self.portraits.drop_zone.as_ref(),|n,zone|n.child(zone.layer())));
         }
         body
     }

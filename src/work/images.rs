@@ -132,7 +132,7 @@ impl Gallery {
     pub fn pages(&self)->usize {self.total.div_ceil(PAGE).max(1)}
 }
 
-pub(super) enum Input {Bytes(Vec<u8>),Path(PathBuf),Address(String)}
+pub(crate) enum Input {Bytes(Vec<u8>),Path(PathBuf),Address(String)}
 
 impl Input {
     pub fn load(self)->Result<Candidate> {

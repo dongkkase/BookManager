@@ -87,13 +87,43 @@ pub fn bytes(value:&str)->Result<Vec<u8>> {
 }
 
 pub fn clipboard(text:&str)->Option<Input> {
+    let text=text.trim();
     if let Some(url)=parse(text) {return Some(Input::Address(url.to_string()));}
-    if text.len()>128<<10 || !text.contains('<') {return None;}
+    if text.get(..5).is_some_and(|s|s.eq_ignore_ascii_case("data:")) {
+        use base64::{Engine as _,engine::general_purpose::STANDARD};
+        let (format,data)=text[5..].split_once(',')?;
+        if format.len()>32 || data.len()>(16_usize<<20).div_ceil(3)*4 {return None;}
+        let expected=match format.to_ascii_lowercase().as_str() {
+            "image/png;base64"=>image::ImageFormat::Png,
+            "image/jpeg;base64"=>image::ImageFormat::Jpeg,
+            "image/gif;base64"=>image::ImageFormat::Gif,
+            "image/webp;base64"=>image::ImageFormat::WebP,
+            "image/bmp;base64"=>image::ImageFormat::Bmp,
+            _=>return None,
+        };
+        let bytes=STANDARD.decode(data).ok()?;
+        if bytes.len()>16<<20 || image::guess_format(&bytes).ok()!=Some(expected) {return None;}
+        return Some(Input::Bytes(bytes));
+    }
+    if text.len()>128<<10 {return None;}
+    if !text.contains('<') {
+        let mut list=text.lines().map(str::trim).filter(|s|!s.is_empty() && !s.starts_with('#'));
+        let url=parse(list.next()?)?;
+        return list.next().is_none().then(||Input::Address(url.to_string()));
+    }
     let html=scraper::Html::parse_fragment(text);
     let selector=scraper::Selector::parse("img[src]").ok()?;
-    let mut urls=html.select(&selector).filter_map(|x|parse(x.attr("src")?));
-    let url=urls.next()?;
-    urls.next().is_none().then(||Input::Address(url.to_string()))
+    let mut urls=html.select(&selector);
+    let value=urls.next()?.attr("src")?;
+    if urls.next().is_some() {return None;}
+    if value.get(..5).is_some_and(|s|s.eq_ignore_ascii_case("data:")) {return clipboard(value);}
+    Some(Input::Address(parse(value)?.to_string()))
+}
+
+pub fn origin(value:&str)->Option<String> {
+    let mut url=parse(value)?;
+    url.set_query(None);
+    Some(url.to_string())
 }
 
 #[cfg(test)]
@@ -103,6 +133,13 @@ mod tests {
     #[::core::prelude::v1::test]
     fn clipboard_requires_a_single_public_address_and_rejects_lan_and_local_resources() {
         assert!(clipboard("<b><img src='https://example.org/a.png'></b>").is_some());
+        assert!(clipboard("# uri-list\r\nhttps://example.org/photo.jpg\r\n").is_some());
+        assert!(clipboard("https://example.org/a\nhttps://example.org/b").is_none());
+        assert!(clipboard("data:image/svg+xml;base64,PHN2Zz4=").is_none());
+        assert!(clipboard("data:image/png;base64,YQ==").is_none());
+        assert!(clipboard("<img src='file:///private/no.jpg'>").is_none());
+        assert!(clipboard("<img src='https://localhost/a.png'><img src='https://example.org/b.jpg'>").is_none());
+        assert_eq!(origin("https://example.org/img?id=1&token=secret#fragment").as_deref(),Some("https://example.org/img"));
         assert!(clipboard("<img src='https://example.org/a.png'><img src='https://example.org/b.png'>").is_none());
         for host in ["0x7f000001","127.1","127.0.0.1","[::ffff:8.8.8.8]","[::1]","10.0.0.7","169.254.169.254",
             "192.168.1.1","[2001:db8::1]","198.51.100.11","[2002::1]","100.100.10.7","localhost.","app.local","a.home",

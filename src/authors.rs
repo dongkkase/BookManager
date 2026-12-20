@@ -27,6 +27,7 @@ pub struct Portraits {
     active:HashSet<String>,
     editor:Option<Editor>,
     queue:background::Queue,
+    drop_zone:Option<crate::image_drop::Zone>,
     thumbnails:HashMap<String,Option<Picture>>,
     fetching:HashSet<String>,
     transient:Vec<Picture>,
@@ -83,6 +84,17 @@ impl Portraits {
 impl Desk {
     pub fn update_portraits(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let state=&mut self.portraits;
+        if state.editor.as_ref().is_some_and(|e|e.tab==Tab::Upload && e.photo_edit.is_none() && !e.busy) {
+            if state.drop_zone.is_none() {
+                state.drop_zone=crate::image_drop::Zone::attach(w,cx,|s,input,_,cx|{
+                    if let Some(item)=input {s.receive_portrait(item,cx);}
+                    else if let Some(e)=s.portraits.editor.as_mut() {
+                        e.notice=Some("사진 파일이나 웹 이미지 주소 한 개를 끌어 놓으세요.".into());
+                        cx.notify();
+                    }
+                });
+            }
+        } else {state.drop_zone=None;}
         if state.editor.is_none() && state.thumbnails.is_empty() && state.transient.is_empty() {return;}
         let mut visible=Vec::new();
         let mut urls=Vec::new();

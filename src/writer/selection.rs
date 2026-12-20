@@ -4,6 +4,8 @@ use std::ops::Range;
 use flow::inline_range;
 
 mod native;
+
+pub(crate) fn clipboard_html()->Option<String> {native::html()}
 const LIMIT:usize=1<<20;
 
 fn clip(n:&Arc<Node>,from:Option<&Position>,to:Option<&Position>)->Result<Option<Arc<Node>>> {

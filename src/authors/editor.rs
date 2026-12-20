@@ -275,19 +275,49 @@ impl Desk {
         self.read_portrait(None,move ||photo::bytes(&path),cx);
     }
 
+    pub(super) fn receive_portrait(&mut self,input:crate::work::ImageInput,cx:&mut Context<Self>) {
+        use crate::work::{self,ImageInput};
+        match input {
+            ImageInput::Bytes(data)=>self.read_portrait(None,move ||Ok(data),cx),
+            ImageInput::Path(path)=>self.author_drop(&[path],cx),
+            ImageInput::Address(url)=>{
+                let origin=work::image_origin(&url).map(|image_source_url|Profile{image_source_url,..Default::default()});
+                if self.automated || origin.is_none() {
+                    if let Some(edit)=self.portraits.editor.as_mut() {edit.notice=Some("공개 웹 이미지 주소를 사용하세요.".into());}
+                    cx.notify();
+                    return;
+                }
+                self.read_portrait(origin,move ||work::image_bytes(&url),cx);
+            }
+        }
+    }
+
     pub(super) fn author_paste(&mut self,cx:&mut Context<Self>) {
+        if self.automated {return;}
         if let Some(clipboard)=cx.read_from_clipboard() {
             for item in clipboard.entries() {
                 match item {
                     ClipboardEntry::Image(image)=>{
-                        let bytes=image.bytes.clone();
-                        self.read_portrait(None,move ||Ok(bytes),cx);
+                        if image.bytes.len() as u64>photo::MAX {
+                            if let Some(edit)=self.portraits.editor.as_mut() {edit.notice=Some("16 MB 이하의 사진을 선택하세요.".into());}
+                            cx.notify();
+                            return;
+                        }
+                        self.receive_portrait(crate::work::ImageInput::Bytes(image.bytes.clone()),cx);
                         return;
                     }
                     ClipboardEntry::ExternalPaths(paths)=>{self.author_drop(paths.paths(),cx);return;}
                     _=>{}
                 }
             }
+            if let Some(input)=clipboard.text().and_then(|text|crate::work::image_address(&text)) {
+                self.receive_portrait(input,cx);
+                return;
+            }
+        }
+        if let Some(input)=crate::writer::selection::clipboard_html().and_then(|text|crate::work::image_address(&text)) {
+            self.receive_portrait(input,cx);
+            return;
         }
         if let Some(e)=self.portraits.editor.as_mut() {e.notice=Some("클립보드에서 사진을 찾지 못했습니다.".into());}
         cx.notify();

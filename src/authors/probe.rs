@@ -52,17 +52,25 @@ impl Desk {
             }
             "organize-author-use"=>self.use_candidate(0,w,cx),
             "organize-author-photos"=>self.author_tab(Tab::Pictures,w,cx),
+            "organize-author-drop"=>self.author_tab(Tab::Upload,w,cx),
             "organize-author-upload"=>{
-                self.author_tab(Tab::Upload,w,cx);
+                use base64::{Engine as _,engine::general_purpose::STANDARD};
                 let mut png=std::io::Cursor::new(Vec::new());
                 let image=RgbaImage::from_fn(260,190,|x,y|Rgba([32,(x/2+67) as u8,(y+42) as u8,255]));
                 image.write_to(&mut png,ImageFormat::Png).unwrap();
-                let mut photo=photo::Edit::new(&png.into_inner()).unwrap();
+                let html=format!("<img src='data:image/png;base64,{}'>",STANDARD.encode(png.into_inner()));
+                #[cfg(target_os="macos")]
+                self.portraits.drop_zone.as_ref().unwrap().exercise(&html);
+                #[cfg(not(target_os="macos"))]
+                self.receive_portrait(crate::work::image_address(&html).unwrap(),cx);
+            }
+            "organize-author-crop"=>{
+                let photo=self.portraits.editor.as_mut().unwrap().photo_edit.as_mut().unwrap();
+                assert_eq!(photo.raster.dimensions(),(260,190));
                 photo.zoom=1.4;
                 photo.rotate();
-                self.portraits.editor.as_mut().unwrap().photo_edit=Some(photo);
+                self.apply_portrait(cx);
             }
-            "organize-author-crop"=>self.apply_portrait(cx),
             "organize-author-save"=>self.author_key("enter",false,true,w,cx),
             "organize-author-cancel"=>self.author_key("escape",false,false,w,cx),
             "organize-author-reload"=>{

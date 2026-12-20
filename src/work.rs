@@ -23,6 +23,7 @@ mod heading;
 mod commands;
 mod preview;
 mod images;
+pub(crate) use images::{Input as ImageInput,web::{clipboard as image_address,bytes as image_bytes,origin as image_origin}};
 mod imaging;
 mod history;
 pub(crate) mod sound;

@@ -1489,6 +1489,7 @@ fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     app.operation("organize-author-find");
     app.operation("organize-author-use");
     app.operation("organize-author-photos");
+    app.operation("organize-author-drop");
     app.operation("organize-author-upload");
     assert_eq!(app.operation("organize-author-crop")["authors"],json!([1,0,0,0]));
     assert_eq!(app.operation("organize-author-save")["authors"],json!([1,1,1,1]));

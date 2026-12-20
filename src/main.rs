@@ -4,6 +4,7 @@ mod startup;
 mod placement;
 mod shutdown;
 mod tray;
+mod image_drop;
 mod telemetry;
 mod recovery;
 mod open_files;

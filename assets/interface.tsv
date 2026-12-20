@@ -3743,3 +3743,6 @@ Wikidata, Wikipedia, Open Library에 저자명을 보내고 일치한 소개와 
 저자 정보를 찾고 있습니다.	Looking up author information.	著者情報を検索中です。
 일부 서비스에 연결하지 못했습니다. 직접 검색할 수 있습니다.	Some services could not be reached. Try a manual search.	一部のサービスに接続できませんでした。手動で検索できます。
 일치하는 저자가 없습니다. 후보를 직접 선택해 주세요.	No matching author. Choose a candidate manually.	一致する著者がいません。候補から選んでください。
+여기에 사진 한 장 또는 웹 이미지 주소를 끌어 놓으세요.	Drop a photo or web image URL here.	写真1枚またはウェブ画像のURLをここにドロップしてください。
+사진 파일이나 웹 이미지 주소 한 개를 끌어 놓으세요.	Drop one photo or web image URL.	写真1枚またはウェブ画像のURLを1件ドロップしてください。
+공개 웹 이미지 주소를 사용하세요.	Use a public image URL.	公開ウェブ画像のURLを使用してください。

@@ -96,7 +96,8 @@ rustix = { version = "1", features = ["fs"] }
 raw-window-handle = "0.6.2"
 winapi-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Media_Speech"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_Media_Speech", "Win32_Graphics_Gdi", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices"] }
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -106,7 +107,7 @@ raw-window-handle = "0.6.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSURL", "NSFileManager", "NSArray", "NSPathUtilities", "NSError", "NSBundle", "NSData"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVSpeechSynthesis"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSPasteboard", "NSWorkspace", "block2", "objc2-uniform-type-identifiers", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSControl", "NSButton", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSWorkspace", "block2", "objc2-uniform-type-identifiers", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSControl", "NSButton", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType"] }
 block2 = "0.6.2"
 
