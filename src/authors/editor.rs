@@ -64,6 +64,7 @@ impl Editor {
 impl Desk {
     pub fn edit_author(&mut self,id:usize,tab:Tab,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending || self.saving_catalog || id>=self.lib.authors.len() {return;}
+        self.portraits.queue.interrupt();
         let name=&self.lib.authors[id].0;
         let k=key(name);
         let profile=self.lib.profiles.current(name).cloned().unwrap_or_else(||Profile {name:name.clone(),..Default::default()});

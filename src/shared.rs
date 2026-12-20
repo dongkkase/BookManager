@@ -162,6 +162,15 @@ impl Shared {
 
     pub(crate) fn read(&self) -> Result<Connection> { self.connect(false) }
 
+    pub(crate) fn profile_scope(&self) -> [u8;32] {
+        use sha2::{Digest,Sha256};
+        let mut hash=Sha256::new();
+        hash.update(self.0.source.as_os_str().as_encoded_bytes());
+        hash.update([0]);
+        hash.update(self.0.device.as_deref().unwrap_or_default().as_bytes());
+        hash.finalize().into()
+    }
+
     pub(crate) fn content_path(&self) -> Result<PathBuf> {
         self.verify_paths()?;
         Ok(self.0.source.join("content_index/content.db"))

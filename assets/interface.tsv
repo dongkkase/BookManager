@@ -3728,3 +3728,18 @@ CBR은 기본 RAR이며 저장 전에 ZIP을 선택할 수 있습니다. 7Z는 �
 이번에만 CBR에 ZIP 사용 (기존 앱)	Use ZIP for CBR this time (legacy)	今回だけCBRにZIPを使用（旧アプリ）
 확장자는 .cbr, 내부 형식은 ZIP입니다.	The extension is .cbr and the contents are ZIP.	拡張子は.cbr、内部形式はZIPです。
 CBR은 RAR로 저장합니다.	CBR will be saved as RAR.	CBRはRARで保存します。
+저자 자동 조회	Automatic author lookup	著者の自動検索
+자동 조회 중	Auto lookup on	自動検索オン
+이 서재에서 자동 조회를 사용 중입니다.	Automatic lookup is on for this library.	このライブラリでは自動検索が有効です。
+이 서재의 저자 정보를 자동으로 찾을까요?	Look up authors in this library automatically?	このライブラリの著者情報を自動で検索しますか？
+Wikidata, Wikipedia, Open Library에 저자명을 보내고 일치한 소개와 사진을 저장합니다. 책 제목은 이 기기에서만 대조합니다.	Author names are sent to Wikidata, Wikipedia and Open Library. Matching profiles and photos are saved. Book titles are compared on this device only.	著者名をWikidata、Wikipedia、Open Libraryに送り、一致した紹介と写真を保存します。書名の照合はこの端末でのみ行います。
+직접 저장하거나 숨긴 저자는 건너뜁니다. 자동 조회를 꺼도 받은 정보는 유지됩니다.	Manually saved or hidden authors are skipped. Turning this off keeps previously saved results.	手動で保存または非表示にした著者は対象外です。オフにしても取得した情報は残ります。
+자동 조회 끄기	Turn off	自動検索をオフ
+자동 조회 켜기	Turn on	自動検索をオン
+저자 자동 조회를 켰습니다.	Automatic author lookup is on.	著者の自動検索をオンにしました。
+저자 자동 조회를 껐습니다.	Automatic author lookup is off.	著者の自動検索をオフにしました。
+저자 자동 조회 설정을 저장하지 못했습니다.	Could not save the author lookup setting.	著者の自動検索設定を保存できませんでした。
+자동 조회가 중단됐습니다. F5로 저자 정보를 다시 확인하세요.	Automatic lookup paused. Press F5 to refresh author information.	自動検索が停止しました。F5で著者情報を更新してください。
+저자 정보를 찾고 있습니다.	Looking up author information.	著者情報を検索中です。
+일부 서비스에 연결하지 못했습니다. 직접 검색할 수 있습니다.	Some services could not be reached. Try a manual search.	一部のサービスに接続できませんでした。手動で検索できます。
+일치하는 저자가 없습니다. 후보를 직접 선택해 주세요.	No matching author. Choose a candidate manually.	一致する著者がいません。候補から選んでください。

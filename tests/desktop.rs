@@ -1474,6 +1474,12 @@ fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     app.operation("organize-enter");
     app.operation("organize-check");
     app.operation("organize-author-library");
+    app.operation("organize-author-auto");
+    app.operation("organize-author-enable");
+    app.operation("organize-author-cached");
+    app.operation("organize-author-auto");
+    app.operation("organize-author-disable");
+    app.operation("organize-author-cached");
     app.operation("organize-author-edit");
     app.operation("organize-author-find");
     app.operation("organize-author-use");
@@ -1491,6 +1497,7 @@ fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     let mut app = launch();
     app.operation("");
     assert_eq!(app.operation("organize-check")["count"], 1);
+    app.operation("organize-author-cached");
     assert_eq!(app.operation("organize-author-reload")["authors"],json!([1,1,1,1]));
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();

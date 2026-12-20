@@ -78,6 +78,8 @@ pub struct Profiles {
     pub automatic:HashMap<String,Automatic>,
     revisions:HashMap<String,i64>,
     pub error:bool,
+    pub scope:Option<[u8;32]>,
+    pub(super) lookup:bool,
 }
 
 #[derive(Clone)]
@@ -129,6 +131,7 @@ impl Profiles {
 
     pub fn overlay(&mut self,root:&Path)->Result<()> {
         let Some(db)=connection(root,false)? else {return Ok(());};
+        if let Some(scope)=self.scope {self.lookup=allowed(&db,&scope)?;}
         let mut query=db.prepare("SELECT name,manual,automatic,expires,failed,revision FROM author_profiles")?;
         let mut rows=query.query([])?;
         while let Some(row)=rows.next()? {
@@ -157,6 +160,7 @@ fn connection(root:&Path,write:bool)->Result<Option<Connection>> {
         db.execute_batch("PRAGMA trusted_schema=OFF;
             CREATE TABLE IF NOT EXISTS author_profiles(
                 name TEXT PRIMARY KEY,manual TEXT,automatic TEXT,expires INTEGER,failed INTEGER,revision INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS author_lookup(scope BLOB PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY,author TEXT NOT NULL,png BLOB NOT NULL);")?;
         db
     } else {
@@ -177,10 +181,44 @@ pub fn photo(root:&Path,id:&str)->Result<Vec<u8>> {
     Ok(db.query_row("SELECT png FROM photos WHERE id=?1 AND length(png)<=16777216",[id],|row|row.get(0))?)
 }
 
+fn allowed(db:&Connection,scope:&[u8;32])->Result<bool> {
+    if !db.table_exists(None,"author_lookup")? {return Ok(false);}
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM author_lookup WHERE scope=?1)",[scope.as_slice()],|r|r.get(0))?)
+}
+
+pub(super) fn set_lookup(root:&Path,scope:&[u8;32],enabled:bool)->Result<()> {
+    let db=connection(root,true)?.context("저장소를 열 수 없습니다.")?;
+    if enabled {
+        db.execute("INSERT OR IGNORE INTO author_lookup(scope) VALUES(?1)",[scope.as_slice()])?;
+    } else {db.execute("DELETE FROM author_lookup WHERE scope=?1",[scope.as_slice()])?;}
+    Ok(())
+}
+
+pub(super) fn can_lookup(root:&Path,scope:&[u8;32],k:&str,revision:i64)->Result<bool> {
+    let Some(db)=connection(root,false)? else {return Ok(false);};
+    if !allowed(&db,scope)? {return Ok(false);}
+    let current=db.query_row("SELECT revision,COALESCE(manual,'')='' FROM author_profiles WHERE name=?1",[k],
+        |r|Ok((r.get::<_,i64>(0)?,r.get::<_,bool>(1)?))).optional()?.unwrap_or((0,true));
+    Ok(current==(revision,true))
+}
+
+pub(super) fn save_automatic(root:&Path,k:&str,revision:i64,change:&Automatic,image:Option<&[u8]>,scope:&[u8;32])->Result<()> {
+    persist(root,k,revision,&Update::Automatic(change.clone()),image,Some(scope))
+}
+
 pub fn save(root:&Path,k:&str,revision:i64,change:&Update,image:Option<&[u8]>)->Result<()> {
+    persist(root,k,revision,change,image,None)
+}
+
+fn persist(root:&Path,k:&str,revision:i64,change:&Update,image:Option<&[u8]>,scope:Option<&[u8;32]>)->Result<()> {
     ensure!(!k.is_empty(),"저자 이름이 필요합니다.");
     let mut db=connection(root,true)?.context("저장소를 열 수 없습니다.")?;
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(scope)=scope {
+        ensure!(allowed(&tx,scope)?,"저자 자동 조회가 꺼졌습니다.");
+        let manual:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM author_profiles WHERE name=?1 AND manual!='')",[k],|r|r.get(0))?;
+        ensure!(!manual,"직접 저장한 정보가 우선합니다.");
+    }
     tx.execute("INSERT OR IGNORE INTO author_profiles(name,revision) VALUES(?1,0)",[k])?;
     let count=tx.execute("UPDATE author_profiles SET revision=revision+1 WHERE name=?1 AND revision=?2",params![k,revision])?;
     ensure!(count==1,"다른 창에서 저자 정보를 변경했습니다. F5로 다시 확인하세요.");

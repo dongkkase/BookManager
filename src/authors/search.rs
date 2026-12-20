@@ -125,7 +125,8 @@ impl Report {
 pub fn lookup(query:&str,source:&str,photos:bool,cancel:&AtomicBool)->Report {
     let mut report=Report::default();
     let selected=SOURCES.iter().map(|&(s,_)|s).filter(|&s|s!="all" && web(s,query,true).is_none()
-        && (source==s || source=="all")).collect::<Vec<_>>();
+        && (source==s || source=="all" || source=="automatic" && matches!(s,"wikidata"|"wikipedia"|"openlibrary")))
+        .collect::<Vec<_>>();
     for group in selected.chunks(3) {
         if cancel.load(Ordering::Relaxed) {break;}
         std::thread::scope(|scope|{

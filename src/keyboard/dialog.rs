@@ -37,7 +37,7 @@ impl Dialog {
 impl Menu {
     pub(crate) fn common_dialog(self) -> bool {
         matches!(self, Self::Libraries|Self::Scan(_,_)|Self::Commands|Self::GroupList|
-            Self::Genres|Self::Index|Self::Columns|Self::Book(_)|Self::AuthorEdit(_)|Self::Contributors(_)|
+            Self::Genres|Self::Index|Self::Columns|Self::Book(_)|Self::AuthorEdit(_)|Self::AuthorAuto|Self::Contributors(_)|
             Self::EditBook(_)|Self::PickCollection|Self::Collection(_)|Self::NewCollection|
             Self::RenameCollection(_)|Self::RemoveCollection(_)|Self::Note(_)|Self::NoteBooks|
             Self::DeleteNote(_)|Self::NoteExport|Self::CopyNote|Self::ImportNotes|Self::ClearDuplicates|

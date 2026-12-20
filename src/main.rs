@@ -155,6 +155,7 @@ enum Menu {
     EditBook(usize),
     Rating(usize),
     AuthorEdit(usize),
+    AuthorAuto,
     Contributors(usize),
     Context(usize),
     DetailActions(usize),
@@ -1203,6 +1204,7 @@ impl Desk {
         self.cover_cache.begin();
         self.portraits.begin(self.menu);
         self.update_portraits(w,cx);
+        self.author_queue_tick(cx);
         if let Menu::AuthorEdit(id)=self.menu {self.request_author(id,w,cx);}
         self.reset_closed_daily();
         if self.menu!=Menu::Cover {self.end_cover(w,cx);}

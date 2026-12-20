@@ -18,6 +18,22 @@ impl Desk {
                 self.detail=true;
                 self.choose(0,false,false,w,cx);
             }
+            "organize-author-auto"=>{
+                assert!(self.automated && profile::source().is_none() && std::env::var_os("BM_NATIVE_PROFILE").is_some());
+                self.lib.profiles.scope=Some([23;32]);
+                self.portraits.queue.sample=true;
+                self.pop(Menu::AuthorAuto,w,cx);
+            }
+            "organize-author-enable"|"organize-author-disable"=>{
+                assert!(self.portraits.queue.sample);
+                assert_eq!(self.automatic_authors(),op=="organize-author-disable");
+                self.configure_authors(w,cx);
+            }
+            "organize-author-cached"=>{
+                let profiles=&self.lib.profiles;
+                assert_eq!(profiles.automatic[&key("테스트 작가")].info.as_ref().unwrap().description,"자동 조회 예시");
+                assert!(profiles.current("테스트 작가").is_some());
+            }
             "organize-author-profile"=>self.go(Route::Author(id),w,cx),
             "organize-author-edit"=>self.edit_author(id,Tab::Edit,w,cx),
             "organize-author-find"=>{

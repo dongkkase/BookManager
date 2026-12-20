@@ -164,6 +164,7 @@ impl Desk {
             Menu::Search => ("최근 검색어", 358., false, 357.),
             Menu::Book(_) => ("도서 정보", 536., true, 678.),
             Menu::AuthorEdit(_) => ("저자 정보 편집", 734f32.min(self.width - 24.), true, 748.),
+            Menu::AuthorAuto => ("저자 자동 조회",458.,true,344.),
             Menu::Contributors(_) => ("저자 선택", 388., true, 448.),
             Menu::Rating(_) => ("평점 편집", 424., true, 508.),
             Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
@@ -848,6 +849,7 @@ impl Desk {
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
             Menu::AuthorEdit(id) => return self.author_dialog(id,cx),
+            Menu::AuthorAuto => return self.author_automation(cx),
             Menu::Contributors(id) => return self.contributor_list(id,cx),
             Menu::Rename => return self.rename_view(cx),
             Menu::MoveFiles => return self.move_view(cx),

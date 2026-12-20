@@ -75,7 +75,10 @@ impl Resolver {
 pub const READ_ERROR: &str = "Catalog.sqlite를 읽을 수 없어 변경 전 서재를 엽니다. 저장은 일시 중지됩니다.";
 
 pub fn load(lib: &mut Library, root: &Path, strict: bool) -> Result<()> {
-    if lib.local && lib.profiles.overlay(root).is_err() {lib.profiles.error=true;}
+    if lib.local {
+        lib.profiles.scope=lib.shared.as_ref().map(|link|link.profile_scope());
+        if lib.profiles.overlay(root).is_err() {lib.profiles.error=true;}
+    }
     if lib.shared.is_some() { return Ok(()); }
     if let Err(error) = apply(lib, root) {
         if strict { return Err(error.context(READ_ERROR)); }

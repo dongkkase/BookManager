@@ -247,7 +247,7 @@
 
 ## <a id="auth"></a>AUTH · 저자와 주석
 
-[library](../../src/library.rs) · [reading](../../src/reading.rs) · [notes](../../src/notes.rs) · [notes/index](../../src/notes/index.rs) · [notes/feed](../../src/notes/feed.rs) · [notes/actions](../../src/notes/actions.rs) · [notes/export](../../src/notes/export.rs) · [reader/legacy](../../src/reader/legacy.rs) · [authors](../../src/authors.rs) · [authors/index](../../src/authors/index.rs) · [authors/panel](../../src/authors/panel.rs) · [authors/editor](../../src/authors/editor.rs) · [authors/search](../../src/authors/search.rs) · [authors/photo](../../src/authors/photo.rs) · [authors/store](../../src/authors/store.rs) · [net](../../src/net.rs)
+[library](../../src/library.rs) · [reading](../../src/reading.rs) · [notes](../../src/notes.rs) · [notes/index](../../src/notes/index.rs) · [notes/feed](../../src/notes/feed.rs) · [notes/actions](../../src/notes/actions.rs) · [notes/export](../../src/notes/export.rs) · [reader/legacy](../../src/reader/legacy.rs) · [authors](../../src/authors.rs) · [authors/index](../../src/authors/index.rs) · [authors/panel](../../src/authors/panel.rs) · [authors/editor](../../src/authors/editor.rs) · [authors/search](../../src/authors/search.rs) · [authors/photo](../../src/authors/photo.rs) · [authors/store](../../src/authors/store.rs) · [net](../../src/net.rs) · [authors/background](../../src/authors/background.rs) · [catalog](../../src/catalog.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -256,7 +256,7 @@
 | <a id="auth-03"></a>[AUTH-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L177) | P1 | 저자 정보 편집의 4개 탭 | [040](README.screens.md#s040) [041](README.screens.md#s041) | 없음 | 지원 | 소개·출처·사진 및 검색·업로드 4개 탭, 초안과 최종 확정 구분 |
 | <a id="auth-04"></a>[AUTH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L178) | P1 | 저자 검색 소스와 부분 실패 | [041](README.screens.md#s041) | 없음 | 부분 | 직접 통합한 7개 소스와 부분 실패·더 보기. Google·나무위키·네이버 사진은 기본 브라우저 |
 | <a id="auth-05"></a>[AUTH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L179) | P1 | 저자 사진 선택·편집·업로드 | [041](README.screens.md#s041) [094](README.screens.md#s094) | 없음 | 부분 | 5개 형식·16 MiB 제한, 파일 드롭·붙여넣기·후보 선택·회전·자르기. 브라우저 URL 직접 드롭 제외 |
-| <a id="auth-06"></a>[AUTH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L180) | P1 | 프로필 저장과 자동 정보 | [040](README.screens.md#s040) [041](README.screens.md#s041) | 없음 | 부분 | 기존 수동·자동 정보 읽기와 우선순위·숨김·복원, 조회 후 일치할 때 자동 정보 저장. 무인 갱신 제외 |
+| <a id="auth-06"></a>[AUTH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L180) | P1 | 프로필 저장과 자동 정보 | [040](README.screens.md#s040) [041](README.screens.md#s041) | 없음 | 지원 | 수동·자동 정보, 숨김·복원, 서재별 선택과 갱신 주기. 이름과 작품 대조, 실패·중복·늦은 응답 보호 |
 | <a id="auth-07"></a>[AUTH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L181) | P1 | 주석 모아보기와 필터 | [042](README.screens.md#s042) [116](README.screens.md#s116) | 부분 | 지원 | 월별 그래프와 기간·표시 방식·색·도서·검색 필터, 날짜·도서별 묶기와 내보내기 |
 | <a id="auth-08"></a>[AUTH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L182) | P0 | 문장 펼치기·복사·읽기·삭제 | [002](README.screens.md#s002) [042](README.screens.md#s042) [116](README.screens.md#s116) [118](README.screens.md#s118) | 부분 | 지원 | 원문 펼치기·복사, 해당 위치 열기, 확인 후 개별 삭제와 열린 뷰어 반영 |
 

@@ -79,6 +79,11 @@ impl Desk {
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
         if route == Route::Collections && self.lib.local {
             bar = bar.child(button(action("Plus", "새 컬렉션"), "new-list", c, cx, Self::new_collection));
+        } else if matches!(route,Route::Authors|Route::Author(_)) && self.can_automate_authors() {
+            let enabled=self.automatic_authors();
+            bar=bar.child(button(action(if enabled {"RefreshCw"} else {"Search"},
+                interface::tr(if enabled {"자동 조회 중"} else {"저자 자동 조회"})),"author-auto",c,cx,
+                |s,w,cx|s.pop(Menu::AuthorAuto,w,cx)));
         } else if route == Route::Recent && self.lib.shared.is_some() {
             bar = bar.child(button(action("Trash2", "기록 비우기"), "clear-history", c, cx, Self::confirm_history))
                 .child(button(square("RefreshCw", c), "refresh-recent", c, cx, Self::rescan));

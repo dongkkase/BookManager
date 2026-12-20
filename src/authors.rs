@@ -8,6 +8,7 @@ use std::{
 };
 use store::{Profile,Update,Automatic};
 
+mod background;
 mod index;
 mod photo;
 mod search;
@@ -25,6 +26,7 @@ pub struct Portraits {
     order:VecDeque<String>,
     active:HashSet<String>,
     editor:Option<Editor>,
+    queue:background::Queue,
     thumbnails:HashMap<String,Option<Picture>>,
     fetching:HashSet<String>,
     transient:Vec<Picture>,
@@ -61,7 +63,7 @@ impl Drop for Editor {
 
 impl Portraits {
     pub fn pending(&self)->bool {
-        !self.loading.is_empty() || self.editor.as_ref().is_some_and(|e|e.busy)
+        self.queue.pending() || !self.loading.is_empty() || self.editor.as_ref().is_some_and(|e|e.busy)
     }
 
     pub fn begin(&mut self,menu:Menu) {
@@ -228,7 +230,13 @@ impl Desk {
             if !p.top_work.is_empty() {extra.push(crate::interface::translated!("대표작  {}",p.top_work));}
             extra.push(format!("{} · {}",if manual {"직접 저장"} else {"자동 정보"},search::label(&p.provider)));
         } else if !manual {
-            extra.push("저자 소개와 대표작을 추가해 보세요.".into());
+            let k=key(name);
+            let status=if self.portraits.queue.loading(&k) {"저자 정보를 찾고 있습니다."}
+                else if let Some(a)=self.lib.profiles.automatic.get(&k) {
+                    if a.failed {"일부 서비스에 연결하지 못했습니다. 직접 검색할 수 있습니다."}
+                    else {"일치하는 저자가 없습니다. 후보를 직접 선택해 주세요."}
+                } else {"저자 소개와 대표작을 추가해 보세요."};
+            extra.push(crate::interface::tr(status).into());
         } else {extra.push("현재 정보를 해제했습니다.".into());}
         labels=labels.child(line(extra.join("   ·   "),12.,500.,c.muted));
         if let Some(p)=record && !p.description.is_empty() && (side || height>80.) {
