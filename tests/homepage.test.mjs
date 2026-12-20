@@ -96,3 +96,30 @@ test('the gallery, navigation and local media resolve under the Pages project pa
     }
     assert.equal(JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]).name, 'BookManager');
 });
+
+test('guides use the same new demo capture for the article and the full-size link', () => {
+    const guides = [...html.matchAll(/href="(guides\/[^"]+\.html)"/g)];
+    const captures = new Set();
+    assert.equal(guides.length, 3);
+    for (const [, file] of guides) {
+        const guide = read(file);
+        const base = new URL(file, docs);
+        assert.doesNotMatch(guide, /\.\.\/demo\/demo\d+\.png/);
+        for (const [, link] of guide.matchAll(/(?:href|src)="([^"]+)"/g)) {
+            if (link.startsWith('https://')) continue;
+            if (link.startsWith('#')) assert.ok(guide.includes('id="' + link.slice(1) + '"'), link);
+            else assert.ok(existsSync(new URL(link, base)), link);
+        }
+        const figures = [...guide.matchAll(/<figure>([\s\S]+?)<\/figure>/g)];
+        assert.equal(figures.length, 2, file);
+        for (const [, figure] of figures) {
+            const image = figure.match(/<img src="(screens\/[\w-]+\.webp)" alt="[^"]+"/)?.[1];
+            assert.ok(image, file);
+            assert.ok(figure.includes('href="' + image + '"'), image);
+            assert.match(figure, /data-screen="[^"]+"/);
+            assert.match(figure, /width="2160" height="1380"/);
+            assert.ok(!captures.has(image), image);
+            captures.add(image);
+        }
+    }
+});

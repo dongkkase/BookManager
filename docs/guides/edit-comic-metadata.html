@@ -19,7 +19,15 @@
     <meta name="twitter:title" content="ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법 | BookManager">
     <meta name="twitter:description" content="BookManager에서 만화책 제목·작가·출판사·권수 정보를 검색하고 ComicInfo.xml로 저장하는 방법입니다. 시리즈 일괄 적용, 표지 교체와 파일별 저장 제한을 안내합니다.">
     <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/app.png">
-    <link rel="icon" type="image/png" href="../app.png">
+    <link rel="icon" type="image/svg+xml" href="../home/mark.svg">
+    <link rel="stylesheet" href="../home/site.css?v=2">
+    <link rel="stylesheet" href="guide.css">
+    <link rel="stylesheet" href="../home/motion.css">
+    <script src="../home/preferences.js" defer></script>
+    <script src="../vendor/motion-mini.js" defer></script>
+    <script src="../home/motion.js"></script>
+    <script src="../home/screens.js" defer></script>
+    <script src="guide.js" defer></script>
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -32,7 +40,7 @@
                 "url": "https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html",
                 "mainEntityOfPage": "https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html",
                 "inLanguage": "ko",
-                "dateModified": "2026-09-21",
+                "dateModified": "2026-12-20",
                 "about": {
                     "@id": "https://dongkkase.github.io/BookManager/#software"
                 }
@@ -57,280 +65,23 @@
         ]
     }
     </script>
-    <style>
-        :root {
-            color-scheme: dark;
-            --bg: #101214;
-            --panel: #1a1d20;
-            --text: #eef3f7;
-            --muted: #aeb8c2;
-            --line: #333941;
-            --accent: #77bfee;
-            --green: #55c28d;
-        }
-        * {
-            box-sizing: border-box;
-        }
-        body {
-            margin: 0;
-            background: var(--bg);
-            color: var(--text);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif;
-            line-height: 1.8;
-            word-break: keep-all;
-            overflow-wrap: anywhere;
-        }
-        a {
-            color: var(--accent);
-            text-underline-offset: 0.2em;
-        }
-        a:hover {
-            color: #ffffff;
-        }
-        a:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 4px;
-        }
-        .skip-link {
-            position: absolute;
-            top: -100px;
-            left: 16px;
-            z-index: 2;
-            padding: 10px 16px;
-            background: var(--panel);
-        }
-        .skip-link:focus {
-            top: 12px;
-        }
-        .site-header, main, footer {
-            width: min(1120px, calc(100% - 48px));
-            margin-inline: auto;
-        }
-        .site-header {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            padding-block: 20px;
-            border-bottom: 1px solid var(--line);
-        }
-        .brand {
-            display: inline-flex;
-            align-items: center;
-            gap: 10px;
-            color: var(--text);
-            font-weight: 750;
-            text-decoration: none;
-        }
-        .site-nav {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 20px;
-            font-size: 0.92rem;
-        }
-        .intro {
-            max-width: 880px;
-            padding-block: 48px 40px;
-        }
-        .eyebrow {
-            margin: 0 0 12px;
-            color: var(--green);
-            font-size: 0.88rem;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-        }
-        h1 {
-            margin: 0 0 20px;
-            font-size: clamp(1.9rem, 4.4vw, 3.1rem);
-            line-height: 1.3;
-            letter-spacing: -0.035em;
-            text-wrap: balance;
-        }
-        .lead {
-            margin: 0;
-            color: var(--muted);
-            font-size: 1.12rem;
-        }
-        .updated, figcaption {
-            color: var(--muted);
-            font-size: 0.88rem;
-        }
-        .guide-layout {
-            display: grid;
-            grid-template-columns: 210px minmax(0, 1fr);
-            align-items: start;
-            gap: 56px;
-            padding-bottom: 56px;
-        }
-        .toc {
-            position: sticky;
-            top: 24px;
-            padding: 20px;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--panel);
-            font-size: 0.92rem;
-        }
-        .toc p {
-            margin: 0 0 12px;
-            font-weight: 700;
-        }
-        .toc ol {
-            margin: 0;
-            padding-left: 20px;
-        }
-        .toc li + li {
-            margin-top: 10px;
-        }
-        section {
-            margin-bottom: 40px;
-            scroll-margin-top: 24px;
-        }
-        h2 {
-            margin: 0 0 16px;
-            font-size: 1.55rem;
-            line-height: 1.45;
-            letter-spacing: -0.02em;
-        }
-        h3 {
-            margin: 24px 0 10px;
-            font-size: 1.1rem;
-        }
-        p {
-            margin: 0 0 16px;
-        }
-        ol, ul {
-            padding-left: 24px;
-        }
-        li + li {
-            margin-top: 10px;
-        }
-        .note, .download-panel {
-            padding: 20px 24px;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--panel);
-        }
-        .note {
-            border-left: 3px solid var(--green);
-        }
-        .note p:last-child, .download-panel p:last-child {
-            margin-bottom: 0;
-        }
-        .table-wrap {
-            overflow-x: auto;
-            margin-block: 20px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.95rem;
-        }
-        caption {
-            margin-bottom: 10px;
-            text-align: left;
-            color: var(--muted);
-            font-size: 0.88rem;
-        }
-        th, td {
-            padding: 14px 16px;
-            border: 1px solid var(--line);
-            text-align: left;
-            vertical-align: top;
-        }
-        th {
-            background: var(--panel);
-        }
-        th:first-child {
-            width: 30%;
-        }
-        pre {
-            padding: 20px;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: var(--panel);
-            white-space: pre-wrap;
-            line-height: 1.7;
-            font-size: 0.9rem;
-        }
-        code {
-            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-        }
-        figure {
-            margin: 28px 0;
-        }
-        figure img {
-            display: block;
-            width: 100%;
-            height: auto;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-        }
-        figcaption {
-            margin-top: 10px;
-        }
-        .button {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 44px;
-            padding: 8px 18px;
-            border: 1px solid #4aa3df;
-            border-radius: 6px;
-            background: #1f7dbc;
-            color: #ffffff;
-            font-weight: 700;
-            text-decoration: none;
-        }
-        .button:hover {
-            background: #27516d;
-        }
-        footer {
-            padding-block: 24px 36px;
-            border-top: 1px solid var(--line);
-            color: var(--muted);
-            font-size: 0.9rem;
-        }
-        @media (max-width: 780px) {
-            .site-header, main, footer {
-                width: calc(100% - 32px);
-            }
-            .intro {
-                padding-block: 32px;
-            }
-            .guide-layout {
-                grid-template-columns: minmax(0, 1fr);
-                gap: 32px;
-            }
-            .toc {
-                position: static;
-            }
-            th, td {
-                padding: 10px;
-            }
-            .note, .download-panel {
-                padding: 18px;
-            }
-        }
-    </style>
 </head>
-<body>
-    <a class="skip-link" href="#content">본문으로 바로가기</a>
-    <header class="site-header">
-        <a class="brand" href="../"><img src="../app.png" alt="" width="28" height="28">BookManager</a>
+<body class="guide">
+    <a class="skip" href="#content">본문으로 바로가기</a>
+    <header class="wrap header">
+        <a class="brand" href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
         <nav class="site-nav" aria-label="프로젝트 및 도움말">
-            <a href="../#guides">사용 가이드</a>
+            <a href="../index.html#guides">사용 가이드</a>
             <a href="https://github.com/dongkkase/BookManager/wiki">전체 설명서</a>
-            <a href="https://github.com/dongkkase/BookManager/releases/latest">다운로드</a>
+            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest">다운로드</a>
         </nav>
     </header>
-    <main id="content">
-        <header class="intro">
-            <p class="eyebrow">BOOKMANAGER · 사용 가이드</p>
+    <main class="wrap" id="content">
+        <header class="guide-intro">
+            <p class="eyebrow"><a href="../index.html#guides">사용 가이드</a> <span>02</span></p>
             <h1>ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</h1>
             <p class="lead">BookManager는 만화책 정보를 검색해 같은 시리즈에 일괄 적용하고, ZIP·CBZ·7Z 안에 ComicInfo.xml로 저장합니다. 작가·출판사 같은 공통 정보와 각 권의 제목·권수를 나눠 확인하면 여러 권을 정리하기 쉽습니다.</p>
-            <p class="updated">최종 수정 <time datetime="2026-09-21">2026년 9월 21일</time> · Windows / macOS</p>
+            <p class="updated">최종 수정 <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
         </header>
         <div class="guide-layout">
             <nav class="toc" aria-label="이 가이드의 목차">
@@ -367,26 +118,38 @@
                     <ol>
                         <li><strong>편집할 책을 추가합니다.</strong> ‘메타데이터 관리’ 화면에 파일 또는 폴더를 추가하고, 왼쪽 목록에서 책 한 권을 선택합니다.</li>
                         <li><strong>책 정보를 찾습니다.</strong> 통합검색 또는 개별 검색 소스를 선택하고 작품명을 검색합니다. 결과의 작품명·작가·판본이 원하는 책과 맞는지 확인합니다.</li>
-                        <li><strong>검색 결과를 가져옵니다.</strong> 올바른 결과를 편집 영역에 불러온 뒤 제목, 시리즈, 작가, 출판사, 줄거리 등을 확인하고 필요한 값을 수정합니다. 검색을 쓰지 않고 직접 입력할 수도 있습니다.</li>
-                        <li><strong>적용 대상을 정합니다.</strong> 현재 책 한 권에 적용하거나, 같은 시리즈에 공통 정보를 일괄 적용합니다. 각 권의 제목·권수·화수·페이지 수는 파일별로 확인합니다.</li>
-                        <li><strong>파일에 저장합니다.</strong> ‘저장’은 현재 책을, ‘모두 저장’은 체크된 책을 처리합니다. 일괄 적용만 한 상태와 파일 저장을 마친 상태를 구분하세요.</li>
+                        <li><strong>검색 결과를 가져옵니다.</strong> 작품을 고르고 ‘선택’을 누르면 오른쪽 ‘일괄 편집’에 정보가 채워집니다. 제목, 시리즈, 작가, 출판사, 줄거리를 확인하고 필요한 값을 수정합니다.</li>
                     </ol>
-                    <p>만화책 검색 소스에는 리디북스, 문피아, YES24, 알라딘, Google Books, AniList, Comic Vine이 있습니다. 일부 소스는 환경 설정에 API 키를 입력해야 사용할 수 있습니다.</p>
                     <figure>
-                        <a href="../demo/demo3.png"><img src="../demo/demo3.png" alt="책 목록과 제목·시리즈 등 편집 항목이 표시된 BookManager 메타데이터 관리 화면" width="1530" height="1128" loading="lazy"></a>
-                        <figcaption>검색 결과를 적용한 뒤 파일별 정보를 확인합니다. 이미지를 누르면 크게 볼 수 있으며, 앱 버전에 따라 화면 구성은 다를 수 있습니다.</figcaption>
+                        <a href="screens/metadata-results.webp" data-screen="메타데이터 검색" data-focus=".51 .43">
+                            <img src="screens/metadata-results.webp" alt="메타데이터 검색에서 도시의 밤 표지와 작가, 출판사를 확인하고 선택하는 화면" width="2160" height="1380" loading="lazy">
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                        </a>
+                        <figcaption>‘도시의 밤’ 검색 결과에서 표지와 판본을 확인합니다. ‘선택’을 누른 뒤에도 편집한 내용을 파일에 저장하는 단계가 남아 있습니다.</figcaption>
                     </figure>
+                    <ol start="4">
+                        <li><strong>적용 대상을 정합니다.</strong> 한 권만 바꾸려면 ‘현재 책 적용’을 누릅니다. ‘시리즈 일괄 적용’은 체크 여부와 관계없이 같은 그룹에서 유형이 같은 책에 공통 정보를 반영합니다.</li>
+                        <li><strong>파일에 저장합니다.</strong> ‘저장’은 현재 책을, ‘모두 저장’은 왼쪽 목록에서 체크한 책만 저장합니다. 버튼에 표시된 수와 대상 파일을 확인한 뒤 누르세요.</li>
+                    </ol>
+                    <p>리디북스, YES24, Google Books, AniList, Comic Vine 등에서 검색할 수 있습니다. 일부 서비스는 환경 설정에 API 키를 입력해야 합니다.</p>
                 </section>
                 <section id="example">
                     <h2>시리즈 일괄 적용 예시</h2>
-                    <p><code>예시 만화 01권.cbz</code>, <code>02권.cbz</code>, <code>03권.cbz</code>를 정리한다면 공통 정보와 권별 정보를 다음처럼 구분합니다.</p>
+                    <p>‘도시의 밤’ 01~04권을 한 번에 편집해 보겠습니다. 시리즈 이름과 작가를 일괄 적용하고 왼쪽에서 저장할 네 권을 체크합니다.</p>
+                    <figure>
+                        <a href="screens/metadata-series.webp" data-screen="시리즈 일괄 적용" data-focus=".13 .48">
+                            <img src="screens/metadata-series.webp" alt="도시의 밤 네 권이 체크되어 있고 일괄 편집 영역 아래에 모두 저장 4가 표시된 화면" width="2160" height="1380" loading="lazy">
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                        </a>
+                        <figcaption>아래쪽 ‘시리즈 일괄 대상 4개’는 편집 대상 수이고, ‘모두 저장 · 4’는 저장할 파일 수입니다. 체크를 하나 풀면 저장 대상만 세 권으로 줄어듭니다.</figcaption>
+                    </figure>
                     <div class="table-wrap">
                         <table>
-                            <caption>같은 시리즈 세 권을 편집할 때</caption>
+                            <caption>같은 시리즈 네 권을 편집할 때</caption>
                             <thead><tr><th scope="col">구분</th><th scope="col">예시</th><th scope="col">확인 방법</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">공통 정보</th><td>시리즈 ‘예시 만화’, 작가, 출판사, 장르</td><td>같은 시리즈인지 확인하고 일괄 적용</td></tr>
-                                <tr><th scope="row">권별 정보</th><td>01·02·03권, 각 권의 부제와 페이지 수</td><td>각 파일을 선택해 개별 확인</td></tr>
+                                <tr><th scope="row">공통 정보</th><td>시리즈 ‘도시의 밤’, 작가, 출판사, 장르</td><td>같은 시리즈인지 확인하고 일괄 적용</td></tr>
+                                <tr><th scope="row">권별 정보</th><td>01~04권, 각 권의 부제와 페이지 수</td><td>각 파일을 선택해 개별 확인</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -394,12 +157,12 @@
                 </section>
                 <section id="cover">
                     <h2>표지를 바꾸는 방법</h2>
-                    <p>표지 이미지는 ComicInfo.xml의 글자 정보와 별도로 다룹니다. 직접 준비한 이미지를 여러 책에 적용하려면 ‘폴더’ 탭의 표지 편집을 사용하세요.</p>
+                    <p>표지 이미지는 ComicInfo.xml의 글자 정보와 별도로 다룹니다. 준비한 이미지를 책에 넣으려면 ‘파일 도구’의 ‘표지 추가 및 교체’를 사용하세요.</p>
                     <ol>
-                        <li>폴더 탭에서 표지를 바꿀 파일을 선택하고 우클릭 메뉴의 ‘커버 추가 및 교체’를 엽니다.</li>
-                        <li>‘커버 이미지 선택’을 누르거나 이미지 한 개를 편집 창에 끌어다 놓습니다.</li>
-                        <li>기존 커버와 새 커버를 비교하고 ‘기존 커버 교체’ 등 적용 방식과 원본 백업 옵션을 확인합니다.</li>
-                        <li>‘커버 저장’을 누르고 처리 결과를 확인합니다. 여러 파일을 선택했다면 같은 이미지가 적용되므로 대상 목록을 먼저 확인하세요.</li>
+                        <li>‘표지 추가 및 교체’를 열고 표지를 바꿀 파일을 추가합니다.</li>
+                        <li>같은 표지를 쓸 때는 ‘그룹 일괄 적용’을, 권마다 다른 표지를 쓸 때는 ‘파일별 설정’을 선택합니다.</li>
+                        <li>‘이미지 파일 선택’으로 새 표지를 지정하고 기존 표지와 비교합니다.</li>
+                        <li>‘원본 파일 백업’ 설정과 파일 수를 확인하고 ‘표지 저장’ 버튼을 누릅니다.</li>
                     </ol>
                     <p>표지 편집에서 RAR·CBR은 원본 내부에 직접 저장하지 않고 별도 CBZ를 만듭니다. 형식별 차이는 <a href="https://github.com/dongkkase/BookManager/wiki/표지-편집">표지 편집 설명서</a>를 참고하세요.</p>
                 </section>
@@ -422,15 +185,28 @@
                 </section>
                 <section class="download-panel" aria-labelledby="download-title">
                     <h2 id="download-title">BookManager로 시작하기</h2>
-                    <p>Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 최신 릴리즈에서 운영체제에 맞는 파일을 내려받으세요.</p>
-                    <p><a class="button" href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
+                    <p>Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
+                    <p><a class="button primary" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
                 </section>
             </article>
         </div>
     </main>
-    <footer>
+    <footer class="wrap">
         <p>BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
-        <a href="../#guides">모든 사용 가이드</a> · <a href="https://github.com/dongkkase/BookManager">GitHub 저장소</a>
+        <a href="../index.html#guides">모든 사용 가이드</a>
+        <a href="https://github.com/dongkkase/BookManager">GitHub 저장소</a>
     </footer>
+    <dialog id="full-screen" class="media" aria-labelledby="view-title">
+        <div class="media-bar">
+            <strong id="view-title"></strong>
+            <button id="magnify" aria-pressed="false" aria-label="화면 확대">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
+            </button>
+            <form method="dialog"><button aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+        </div>
+        <div id="pan" tabindex="0" role="region" aria-labelledby="view-title">
+            <img id="large-screen" alt="">
+        </div>
+    </dialog>
 </body>
 </html>

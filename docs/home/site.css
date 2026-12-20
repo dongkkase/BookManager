@@ -87,10 +87,6 @@ svg {
 }
 
 ::selection { background: #ffd7bb; color: #272421; }
-:root[data-motion="full"] { scroll-behavior: smooth; }
-:root[data-motion="full"] :is(a, button, summary) {
-    transition: background-color .16s, color .16s, border-color .16s, box-shadow .16s;
-}
 
 .wrap {
     width: min(var(--max-width), 100% - var(--margin) * 2);
@@ -188,12 +184,13 @@ nav svg { width: .94em; height: .94em; }
 
 .intro { position: relative; z-index: 1; }
 .illustration {
+    position: relative;
     width: 108%;
-    height: auto;
     justify-self: center;
     pointer-events: none;
 }
 
+.illustration img { width: 100%; height: auto; }
 h1, h2 {
     font-family: var(--serif);
     text-wrap: balance;
@@ -208,7 +205,8 @@ h1 {
     font-weight: 650;
 }
 
-h1 em { display: block; color: var(--orange); font-weight: 580; }
+#headline span, h1 em { display: block; }
+h1 em { color: var(--orange); font-weight: 580; }
 :root:is(:lang(ko), :lang(ja), :lang(zh)) h1 {
     font-size: clamp(2.45rem, 5.2vw, 4.65rem);
     font-weight: 760;
@@ -325,7 +323,8 @@ h1 em { display: block; color: var(--orange); font-weight: 580; }
     cursor: zoom-in;
 }
 
-#screen { width: 100%; height: auto; }
+#zoom img { width: 100%; height: auto; }
+#zoom .previous { position: absolute; inset: 0; pointer-events: none; }
 #zoom span {
     position: absolute;
     right: 16px;
@@ -445,6 +444,7 @@ dialog::backdrop { background: #191511a8; }
 .media { width: min(1180px, 94vw, (94dvh - 105px) * 16 / 9); border-radius: 16px; }
 .media-bar { gap: 14px; padding: 6px 10px 6px 20px; }
 .media-bar button { display: grid; place-items: center; border-radius: 50%; width: 40px; height: 40px; }
+.media-bar button:focus-visible { outline-offset: 1px; }
 .media-bar form { margin-left: auto; }
 .media-bar span { font-size: .86rem; color: var(--muted); white-space: nowrap; }
 #player { background: #181512; aspect-ratio: 16/9; }
@@ -465,7 +465,7 @@ dialog::backdrop { background: #191511a8; }
 #magnify[aria-pressed="true"] .plus { display: none; }
 #pan { overflow: auto; max-height: calc(96dvh - 54px); overscroll-behavior: contain; }
 #pan:focus-visible { outline-offset: -4px; }
-#large-screen { width: 100%; cursor: zoom-in; }
+#large-screen { width: 100%; aspect-ratio: 2160 / 1380; cursor: zoom-in; }
 #pan.enlarged img { width: clamp(1120px, 175%, 2160px); cursor: zoom-out; }
 @media (hover: hover) {
     :is(nav, .availability, footer, .alternatives) a:hover, .language:hover,

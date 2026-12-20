@@ -2,11 +2,6 @@
     const byId = id => document.getElementById(id);
     const all = selector => [...document.querySelectorAll(selector)];
     const root = document.documentElement;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const applyMotion = () => { root.dataset.motion = reduced.matches ? 'reduced' : 'full'; };
-    applyMotion();
-    reduced.addEventListener('change', applyMotion);
-
     const language = byId('language');
     const languageNames = new Map([...language.options].map(item => [item.value, item.textContent]));
     const preferenceKey = 'bookmanager.site.language';
@@ -28,17 +23,56 @@
     const views = all('[data-view]');
     const screen = byId('screen');
     const zoom = byId('zoom');
+    const motion = window.homeMotion;
     let view = views[0];
+    let previousScreen;
+
+    function updateScreen(path, changing) {
+        if (screen.getAttribute('src') === path) return;
+        if (changing && motion?.enabled() && screen.complete && screen.naturalWidth) {
+            previousScreen?.remove();
+            previousScreen = screen.cloneNode();
+            previousScreen.removeAttribute('id');
+            previousScreen.removeAttribute('loading');
+            previousScreen.className = 'previous';
+            previousScreen.alt = '';
+            screen.after(previousScreen);
+        }
+        screen.src = path;
+        zoom.href = screen.src;
+    }
+
+    screen.addEventListener('load', async () => {
+        const old = previousScreen;
+        if (!old) return;
+        await motion.animate(old, { opacity: [1, 0] }, { duration: .28 });
+        old.remove();
+        if (previousScreen === old) previousScreen = null;
+    });
+    screen.addEventListener('error', () => {
+        previousScreen?.remove();
+        previousScreen = null;
+    });
 
     function showView(button) {
-        view = button;
+        const changing = view !== button;
         const name = button.dataset.view;
         const lang = ['ko', 'ja'].includes(root.lang) ? root.lang : 'en';
+        if (changing && motion?.enabled()) {
+            const from = view.getBoundingClientRect();
+            const to = button.getBoundingClientRect();
+            button.style.setProperty('--from-tab', `translate(${from.left - to.left}px, ${from.top - to.top}px) scaleX(${from.width / to.width})`);
+        }
+        view = button;
         for (const item of views) item.setAttribute('aria-pressed', String(item === button));
-        for (const info of all('figcaption p')) info.hidden = info.dataset.copy !== name + 'Info';
+        for (const info of all('figcaption p')) {
+            info.hidden = info.dataset.copy !== name + 'Info';
+            if (changing && !info.hidden) {
+                motion?.animate(info, { opacity: [0, 1], transform: ['translateY(6px)', 'translateY(0px)'] }, { duration: .28 });
+            }
+        }
         screen.alt = 'BookManager · ' + button.textContent;
-        screen.src = 'home/screens/' + lang + '-' + name + '.webp';
-        zoom.href = screen.src;
+        updateScreen('home/screens/' + lang + '-' + name + '.webp', changing);
     }
 
     function translate(choice) {
@@ -157,32 +191,7 @@
             showView(next);
         });
     }
-    for (const dialog of all('dialog')) {
-        dialog.addEventListener('click', event => {
-            if (event.target !== dialog) return;
-            const rect = dialog.getBoundingClientRect();
-            if (event.clientX < rect.left || event.clientX > rect.right ||
-                event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-        });
-    }
     byId('live').addEventListener('click', () => byId('waiting').showModal());
-    const pan = byId('pan');
-    const magnify = byId('magnify');
-    function setZoom(enlarged) {
-        magnify.setAttribute('aria-pressed', String(enlarged));
-        pan.classList.toggle('enlarged', enlarged);
-        pan.scrollTo(0, 0);
-    }
-    const toggleZoom = () => setZoom(!pan.classList.contains('enlarged'));
-    magnify.addEventListener('click', toggleZoom);
-    byId('large-screen').addEventListener('click', toggleZoom);
-    zoom.addEventListener('click', event => {
-        event.preventDefault();
-        byId('view-title').textContent = screen.alt;
-        byId('large-screen').src = screen.src;
-        byId('full-screen').showModal();
-        setZoom(pan.clientWidth < 900);
-    });
 
     const tour = byId('tour');
     const player = byId('player');

@@ -1,0 +1,127 @@
+:root[data-motion="full"] {
+    --ease-out: cubic-bezier(.2, .75, .25, 1);
+    scroll-behavior: smooth;
+}
+
+:root[data-motion="full"]::view-transition-old(root) {
+    animation: .16s ease-out both fade-out;
+}
+
+:root[data-motion="full"]::view-transition-new(root) {
+    animation: .3s var(--ease-out) both arrive;
+}
+
+:root:not([data-motion="full"])::view-transition-group(*),
+:root:not([data-motion="full"])::view-transition-old(*),
+:root:not([data-motion="full"])::view-transition-new(*) {
+    animation: none;
+}
+
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(10px); } }
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes select-tab { from { transform: var(--from-tab, none); } }
+@keyframes glint {
+    0%, 60%, 100% { opacity: 0; transform: rotate(-15deg) scale(.25); }
+    78% { opacity: .9; transform: rotate(0) scale(1); }
+    90% { opacity: .25; transform: rotate(12deg) scale(.72); }
+}
+@keyframes spread {
+    from { opacity: 0; transform: translate(var(--stack-offset, 0), 8%) rotate(0deg); }
+    42% { opacity: 1; }
+}
+
+:root[data-motion="full"] :is(a, button, summary) {
+    transition: background-color .16s, color .16s, border-color .16s, box-shadow .16s, translate .2s;
+}
+
+:root[data-motion="full"] :is(.brand img, .text-link svg, #guides a svg, [data-screen] span, .jackets img) {
+    transition: translate .24s var(--ease-out), rotate .24s var(--ease-out), background-color .16s;
+}
+
+:root[data-motion="full"] .illustration.twinkle i {
+    position: absolute;
+    width: 5%;
+    aspect-ratio: .9;
+    left: 39.7%;
+    top: 9.4%;
+    translate: -50% -50%;
+    opacity: 0;
+    background: #ffdc89;
+    clip-path: polygon(50% 0, 60% 39%, 97% 50%, 60% 61%, 50% 100%, 40% 61%, 3% 50%, 40% 39%);
+    animation: glint 1.9s ease-in-out 2;
+}
+
+:root[data-motion="full"] .twinkle i:nth-of-type(2) { left: 8.4%; top: 34%; animation-delay: .47s; }
+:root[data-motion="full"] .twinkle i:nth-of-type(3) { left: 92%; top: 15.7%; animation-delay: .86s; }
+:root[data-motion="full"] .jackets.spread img { animation: spread .7s var(--ease-out) both; }
+:root[data-motion="full"] .spread img:first-child { --stack-offset: 52%; }
+:root[data-motion="full"] .spread img:nth-child(2) { --stack-offset: -52%; animation-delay: .065s; }
+:root[data-motion="full"] .spread img:last-child { animation-duration: .55s; }
+
+:root[data-motion="full"] .views { isolation: isolate; }
+:root[data-motion="full"] .views button[aria-pressed="true"] {
+    background: transparent;
+    position: relative;
+}
+
+:root[data-motion="full"] .views button[aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: #f8e4d6;
+    pointer-events: none;
+    transform-origin: left center;
+    animation: select-tab .3s var(--ease-out);
+}
+
+:root[data-motion="full"] :is(.popover, #navigation.open) {
+    transform-origin: top left;
+    animation: unfold .22s var(--ease-out);
+}
+
+:root[data-motion="full"] #choose-os svg { transition: transform .22s var(--ease-out); }
+:root[data-motion="full"] summary::after { transition: rotate .23s var(--ease-out); }
+:root[data-motion="full"] details[open] summary::after { content: "+"; rotate: 45deg; }
+:root[data-motion="full"] details[open] p { animation: arrive .24s var(--ease-out); }
+
+@supports (interpolate-size: allow-keywords) {
+    :root[data-motion="full"] details::details-content {
+        interpolate-size: allow-keywords;
+        height: 0;
+        overflow: hidden;
+        transition: height .25s var(--ease-out), content-visibility .25s allow-discrete;
+    }
+    :root[data-motion="full"] details[open]::details-content { height: auto; }
+}
+
+:root[data-motion="full"] dialog {
+    opacity: 0;
+    transform: translateY(10px) scale(.985);
+    transition: opacity .16s, transform .22s var(--ease-out), display .22s allow-discrete, overlay .22s allow-discrete;
+}
+
+:root[data-motion="full"] dialog::backdrop {
+    opacity: 0;
+    transition: opacity .2s, display .22s allow-discrete, overlay .22s allow-discrete;
+}
+
+:root[data-motion="full"] dialog[open] { opacity: 1; transform: none; }
+:root[data-motion="full"] dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+    :root[data-motion="full"] dialog[open] { opacity: 0; transform: translateY(12px) scale(.98); }
+    :root[data-motion="full"] dialog[open]::backdrop { opacity: 0; }
+}
+
+@media (hover: hover) {
+    :root[data-motion="full"] .brand:hover img { rotate: -8deg; }
+    :root[data-motion="full"] :is(.outline, .download-panel .button):hover { translate: 0 -2px; }
+    :root[data-motion="full"] .text-link:hover svg,
+    :root[data-motion="full"] #guides a:hover svg { translate: 4px 0; }
+    :root[data-motion="full"] [data-screen]:hover span { translate: 0 -3px; }
+    :root[data-motion="full"] .jackets img:hover { translate: 0 -7px; }
+}
+
+:root[data-motion="full"] :is(.button, #choose-os):active { translate: 0 1px; }
