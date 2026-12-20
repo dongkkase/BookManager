@@ -1,0 +1,154 @@
+use super::{Options,pages::base};
+use crate::{
+    files::{engine::{self,Remap},output::Batch},
+    import::identity,
+    publication::replace::check,
+    shared::Shared,
+    work::{Progress,Source,Tab,bitmap::Policy,container::{self,Archive,Recipe,Slot},filename,intake,history},
+};
+use anyhow::{Context,Result,ensure};
+use std::{collections::{HashMap,HashSet},path::{Path,PathBuf}};
+
+pub struct ResultSet {
+    pub changed:Vec<(usize,Source)>,
+    pub skipped:usize,
+    pub outputs:Vec<PathBuf>,
+    pub modified:usize,
+    pub webp:usize,
+    pub map:Remap,
+    pub warning:bool,
+    pub log_warning:bool,
+}
+
+pub fn names(file:&Source,opts:&Options)->Result<Vec<Slot>> {
+    let mut seen=HashSet::new();
+    let mut slots=Vec::new();
+    let pages=&file.pages;
+    ensure!(pages.count()>0,"내부 이미지를 전부 삭제할 수 없습니다.");
+    for (i,row) in pages.rows.iter().enumerate() {
+        if row.deleted {continue;}
+        let original=&file.members[row.member];
+        let label=pages.proposed(i,slots.len(),&file.path,&file.members,opts);
+        ensure!(engine::valid(&label),"사용할 수 없는 내부 파일명입니다.");
+        let suffix=intake::ext(Path::new(&label));
+        let actual=intake::ext(Path::new(&original.name));
+        ensure!(suffix==actual || opts.webp && suffix=="webp"
+            || matches!(suffix.as_str(),"jpeg"|"jpg") && matches!(actual.as_str(),"jpeg"|"jpg"),
+            "이미지 형식을 바꾸려면 WebP 변환을 사용하세요.");
+        let mut name=String::new();
+        if !opts.flatten {
+            let prefix=&original.name[..original.name.len()-base(&original.name).len()];
+            name.push_str(&prefix.replace('\\',"/"));
+        }
+        name.push_str(&label);
+        ensure!(seen.insert(container::check_name(&name)?),"같은 이름으로 저장할 페이지가 있습니다.");
+        slots.push(Slot{index:original.index,name});
+    }
+    Ok(slots)
+}
+
+fn arrange(file:&Source,opts:&Options,p:&Progress)->Result<(Vec<Slot>,bool)> {
+    let archive=Archive::open(&file.path,p)?;
+    let images=file.pages.rows.iter().map(|v|file.members[v.member].index).collect::<HashSet<_>>();
+    let mut plan=names(file,opts)?;
+    let mut sidecars=Vec::new();
+    for (i,e) in archive.entries.iter().enumerate() {
+        if images.contains(&i) || e.directory && opts.flatten {continue;}
+        sidecars.push(Slot{index:i,name:e.name.clone()});
+    }
+    let different=file.pages.deleted!=0 || plan.iter().any(|s|{
+        let Some(original)=archive.entries.get(s.index) else {return true;};
+        let value=original.name.replace('\\',"/");
+        if opts.webp {Path::new(&s.name).with_extension("")!=Path::new(&value).with_extension("")}
+        else {s.name!=value}
+    }) || plan.windows(2).any(|s|s[0].index>s[1].index)
+        || opts.flatten && archive.entries.iter().any(|e|e.directory);
+    plan.extend(sidecars);
+    Ok((plan,different))
+}
+
+pub fn run(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Progress)->Result<ResultSet> {
+    let mut records=Vec::new();
+    let result=execute(files,opts,link,root,p,&mut records);
+    let failed=history::finish(records,result.is_ok(),p);
+    match result {
+        Ok(mut state)=>{state.log_warning=failed;Ok(state)}
+        Err(e) if failed=>anyhow::bail!("{e} · 작업 로그를 저장하지 못했습니다."),
+        Err(e)=>Err(e),
+    }
+}
+
+fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Progress,
+    records:&mut Vec<history::Record>)->Result<ResultSet> {
+    ensure!(!files.is_empty(),"체크한 파일이 없습니다.");
+    let mut results=ResultSet{changed:vec![],skipped:0,outputs:vec![],modified:0,webp:0,map:Remap::default(),warning:false,log_warning:false};
+    let mut batch=Batch::default();
+    let mut destinations=HashSet::new();
+    let mut keep=HashMap::new();
+    for (_,file) in &files {
+        let to=opts.target(&file.path);
+        check(&file.path,&file.stamp)?;
+        ensure!(destinations.insert(engine::folded(&to)),"출력 경로가 중복됩니다.");
+        ensure!(file.path==to || identity(&to)?.is_none(),"이미 같은 이름의 책이 있습니다.");
+        names(file,opts)?;
+    }
+    for (i,(index,file)) in files.iter().enumerate() {
+        ensure!(!p.stopped(),"작업 중단");
+        let path=&file.path;
+        let dest=opts.target(path);
+        let current=filename(path);
+        p.mark("내부 파일명과 순서 확인",&current,i,files.len());
+        let (slots,different)=arrange(file,opts,p).with_context(||format!("{current} · 내부 경로를 확인하세요."))?;
+        let policy=Policy{optimize:file.pages.optimize,strip:file.pages.strip,quality:opts.quality,webp:opts.webp};
+        let structural=different || dest!=*path;
+        results.outputs.push(dest.clone());
+        if !structural && !policy.enabled() && opts.compression=="auto" {
+            results.skipped+=1;
+            continue;
+        }
+        if opts.logging {
+            let actual=Options{strip:policy.strip,optimize:policy.optimize,..opts.clone()};
+            let removed=file.pages.rows.iter().filter(|item|item.deleted).map(|item|file.members[item.member].index).collect();
+            records.push(history::Record::start("내부 파일명 변경",path,vec![dest.clone()],&actual,p,&removed));
+        }
+        let mut recipe=Recipe{slots,policy,format:&opts.format,compression:&opts.compression};
+        let mut stats=None;
+        p.mark("압축 파일 생성 및 검증",&current,i,files.len());
+        let temp=batch.stage(path,&file.stamp,&dest,Some(file.pages.count()),|out|{
+            stats=Some(recipe.render(path,out,p)?);
+            Ok(())
+        }).map_err(|err|anyhow::anyhow!("{current} · {err}"))?;
+        let stats=stats.unwrap();
+        if !structural && policy.enabled() && !policy.strip && temp.metadata()?.len()>file.stamp.size {
+            if let Some(last)=records.last_mut() {last.skipped=true;}
+            batch.discard_last();
+            results.skipped+=1;
+            continue;
+        }
+        let mut next=Source::inspect(temp.to_owned(),Tab::Renamer,p)?;
+        ensure!(next.pages.count()==file.pages.count(),"결과 이미지 수를 확인하세요.");
+        next.path=dest.clone();
+        next.pages.optimize=file.pages.optimize;
+        next.pages.strip=file.pages.strip;
+        keep.insert(dest.clone(),next.stamp.clone());
+        results.changed.push((*index,next));
+        results.modified+=stats.changed;
+        results.webp+=stats.webp;
+        batch.replace(path,&file.stamp,&dest,opts.backup)?;
+    }
+    if batch.outputs.is_empty() {ensure!(p.finish(),"작업 중단");return Ok(results);}
+    results.map=link.publish(root,batch,p,|_|Ok(()))?;
+    let mut refresh=Vec::new();
+    for (_,f) in &mut results.changed {
+        match identity(&f.path) {
+            Ok(Some(stamp)) if keep.get(&f.path).is_some_and(|old|old.size==stamp.size
+                && old.modified_time()==stamp.modified_time())=>{
+                f.stamp=stamp;
+                refresh.push(f.path.clone());
+            }
+            _=>results.warning=true,
+        }
+    }
+    results.warning|=crate::work::refresh_outputs(link,refresh,p).is_err();
+    Ok(results)
+}

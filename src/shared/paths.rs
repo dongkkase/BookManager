@@ -4,6 +4,7 @@ use super::*;
 use crate::{files::engine::{Change,Plan,Remap},work::Progress};
 
 mod removal;
+mod outputs;
 
 pub(super) fn has(db:&Connection,table:&str,column:&str)->Result<bool> {
     let mut sql=db.prepare(&format!("SELECT * FROM {table} LIMIT 0"));

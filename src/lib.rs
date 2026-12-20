@@ -10,6 +10,8 @@ pub mod book_file;
 pub mod pdf;
 #[path = "reader/comic.rs"]
 pub mod comic;
+#[path = "reader/rar.rs"]
+pub mod rar;
 #[path = "reader/epub/mod.rs"]
 pub mod epub;
 #[path = "reader/curl.rs"]

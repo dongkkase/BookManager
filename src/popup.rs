@@ -75,6 +75,12 @@ impl Desk {
             Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
             Menu::Commands => ("전체 메뉴", 548., true, 618.),
             Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
+            Menu::ArchivePattern=>("이름 패턴",248.,false,255.),
+            Menu::ArchiveSettings=>("압축 설정",500.,true,468.),
+            Menu::ArchiveSource=>("원본 파일",240.,false,178.),
+            Menu::ArchiveName=>("압축 파일 이름 변경",506.,true,220.),
+            Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
+            Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Settings => ("화면 설정", 319., false, 425.),
@@ -204,6 +210,8 @@ impl Desk {
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
             Menu::Commands=>return self.command_screen(cx),
+            Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
+            Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {
                 for (i, (name, _, _)) in ACCENTS.iter().enumerate() {

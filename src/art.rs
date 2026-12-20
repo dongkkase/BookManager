@@ -66,7 +66,7 @@ impl Art {
 
 // A local cover is an optional preview. Never extract to disk or follow archive paths.
 pub fn native_cover_format(format:&str) -> bool {
-    matches!(format,"ZIP"|"CBZ"|"EPUB"|"PDF"|"CB7"|"7Z"|"AAC"|"AIF"|"AIFF"|"FLAC"|"M4A"|"M4B"
+    matches!(format,"ZIP"|"CBZ"|"CBR"|"RAR"|"EPUB"|"PDF"|"CB7"|"7Z"|"AAC"|"AIF"|"AIFF"|"FLAC"|"M4A"|"M4B"
         |"MP3"|"OGA"|"OGG"|"OPUS"|"WAV"|"WAVE"|"APE")
 }
 
@@ -139,10 +139,22 @@ fn preview(path: &Path, large:bool) -> Option<Picture> {
     if !info.is_file() { return None; }
     let ext = path.extension()?.to_str()?;
     let format = ext.to_ascii_uppercase();
-    if !matches!(format.as_str(),"CBZ"|"ZIP"|"EPUB"|"PDF"|"7Z"|"CB7") {
+    if !matches!(format.as_str(),"CBZ"|"ZIP"|"CBR"|"RAR"|"EPUB"|"PDF"|"7Z"|"CB7") {
         return if native_cover_format(&format) && info.len() <= 256<<20 {sound_cover(&actual,large)} else {None};
     }
-    let file = File::open(actual).ok()?;
+    let mut file = File::open(&actual).ok()?;
+    if leaf::rar::signature(&mut file).ok()? {
+        let reader=leaf::rar::Reader::open(&actual).ok()?;
+        let choice=reader.members.iter().filter(|m|!m.directory && m.size<=MAX)
+            .filter_map(|m|{
+                let lower=m.name.replace('\\',"/").to_lowercase();
+                let base=lower.rsplit('/').next()?;
+                if base.starts_with('.') || lower.contains("__macosx")
+                    || ![".jpg",".jpeg",".webp",".png"].iter().any(|e|base.ends_with(e)) {return None;}
+                Some((!base.starts_with("cover."),!base.contains("cover"),lower,m.index))
+            }).min()?;
+        return decode_cover(reader.read(choice.3,MAX).ok()?,large);
+    }
     if matches!(format.as_str(),"7Z"|"CB7") {return seven_cover(file,large);}
     if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true,large); }
     let epub = ext.eq_ignore_ascii_case("epub");

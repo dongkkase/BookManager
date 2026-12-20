@@ -121,3 +121,83 @@ fn roundtrip(snapshot:Option<&Path>)->Result<()> {
     assert!(!lib.load()?.scan_states[0].retry);
     Ok(())
 }
+
+#[test]
+fn staged_results_restore_files_and_database_on_failure_and_transfer_reading_history()->Result<()> {
+    publish_results(None)
+}
+
+#[test]
+#[ignore="requires an immutable copy of the existing catalog"]
+fn publish_using_real_schema_with_generated_sources_only()->Result<()> {
+    let snapshot=PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").unwrap());
+    publish_results(Some(&snapshot))
+}
+
+fn publish_results(snapshot:Option<&Path>)->Result<()> {
+    use crate::files::output::Batch;
+    let (f,folder)=setup(snapshot)?;
+    let root=f.link.0.source.parent().unwrap().join("rust");
+    profile::ensure_private(&root)?;
+    let source=folder.join("책장/한글.epub");
+    let first=folder.join("결과/1부.epub");
+    let second=folder.join("결과/2부.epub");
+    let backup=folder.join("책장/bak/한글.epub");
+    let original=fs::read(&source)?;
+    let lib=&f.link;
+    lib.scan(Scope::Library{root:folder.clone(),priority:None,metadata:false,force:true},&Progress::default())?;
+    let mut reader=super::Progress::begin(lib,&source)?.unwrap().0;
+    reader.save("epub",&json!({"pageCount":10,"pageIndex":2}),5.)?;
+    lib.list(ListEdit{key:"wishlist",expected_name:None,name:None,paths:&[(source.clone(),false)],include:true,remove:false})?;
+    let prepare=||->Result<Batch>{
+        let stamp=identity(&source)?.unwrap();
+        let mut batch=Batch::default();
+        batch.stage(&source,&stamp,&first,Some(8),|target|Ok(fs::write(target,b"first")?))?;
+        batch.stage(&source,&stamp,&second,Some(6),|target|Ok(fs::write(target,b"second")?))?;
+        batch.replace(&source,&stamp,&first,true)?;
+        Ok(batch)
+    };
+    let failed=lib.publish(&root,prepare()?,&Progress::default(),|_|{
+        ensure!(first.exists() && second.exists() && !source.exists());
+        anyhow::bail!("injected failure")
+    });
+    assert!(matches!(failed,Err(err) if err.to_string()=="injected failure"));
+    assert_eq!(fs::read(&source)?,original);
+    assert!(!first.exists() && !second.exists() && !backup.exists() && !first.parent().unwrap().exists());
+    let pending=prepare()?;
+    fs::write(&second,b"occupied")?;
+    assert!(lib.publish(&root,pending,&Progress::default(),|_|Ok(())).is_err());
+    assert_eq!(fs::read(&second)?,b"occupied");
+    fs::remove_file(&second)?;
+    let pending=prepare()?;
+    fs::write(&source,b"external change")?;
+    assert!(lib.publish(&root,pending,&Progress::default(),|_|Ok(())).is_err());
+    assert_eq!(fs::read(&source)?,b"external change");
+    fs::write(&source,&original)?;
+    let p=Progress::default();
+    p.cancel();
+    assert!(lib.publish(&root,prepare()?,&p,|_|Ok(())).is_err());
+    let result=lib.publish(&root,prepare()?,&Progress::default(),|_|Ok(()))?;
+    assert!(!result.cleanup_warning);
+    assert_eq!(result.find(&source).as_deref(),Some(first.as_path()));
+    assert!(!source.exists());
+    assert_eq!(fs::read(&backup)?,original);
+    assert_eq!(fs::read(&first)?,b"first");
+    assert_eq!(fs::read(&second)?,b"second");
+    let db=lib.read()?;
+    let read=|sql:&str,path:&Path|->Result<i64>{Ok(db.query_row(sql,[key(path)?],|row|row.get(0))?)};
+    assert_eq!(read("SELECT count(*) FROM reading_list_members WHERE path=?1",&first)?,1);
+    assert_eq!(read("SELECT page_index FROM reading_states WHERE file_path=?1",&first)?,2);
+    assert_eq!(read("SELECT count(*) FROM reading_states WHERE file_path=?1",&second)?,0);
+    assert_eq!(read("SELECT CAST(size AS INTEGER) FROM dup_target_index WHERE full_path=?1",&first)?,5);
+    assert_eq!(read("SELECT CAST(page_count AS INTEGER) FROM files WHERE path=?1",&second)?,6);
+    assert_eq!(read("SELECT count(*) FROM files WHERE path=?1",&source)?,0);
+    let mut same=Batch::default();
+    let stamp=identity(&first)?.unwrap();
+    same.stage(&first,&stamp,&first,None,|temp|Ok(fs::write(temp,b"changed")?))?;
+    same.replace(&first,&stamp,&first,false)?;
+    lib.publish(&root,same,&Progress::default(),|_|Ok(()))?;
+    assert_eq!(fs::read(&first)?,b"changed");
+    assert_eq!(fs::read_dir(first.parent().unwrap())?.count(),2);
+    Ok(())
+}

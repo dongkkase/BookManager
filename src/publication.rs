@@ -1,7 +1,7 @@
 //! Container-specific metadata edits. Only write to a verified temporary file.
 pub mod info;
 mod markup;
-mod packed;
+pub(crate) mod packed;
 mod pdf;
 mod seven;
 mod sound;

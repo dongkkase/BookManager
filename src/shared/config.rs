@@ -52,6 +52,10 @@ impl Shared {
         }
     }
 
+    pub(crate) fn archive_settings(&self,old:&crate::work::renamer::Options,next:&crate::work::renamer::Options)->Result<()> {
+        self.patch(|settings|next.merge(old,settings))
+    }
+
     pub(super) fn patch(&self, edit: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
         let mut settings=self.settings()?;
         edit(&mut settings.value)?;

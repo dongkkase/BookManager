@@ -4,9 +4,14 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+pub(crate) mod container;
+pub(crate) mod bitmap;
 mod jobs;
+pub(crate) mod renamer;
 mod panel;
 mod commands;
+mod preview;
+mod history;
 mod transfer;
 mod marquee;
 #[cfg(feature="visual-checks")]
@@ -153,6 +158,8 @@ pub struct Work {
     cursor:usize,
     commands:UniformListScrollHandle,
     transfer:transfer::Transfer,
+    previews:[preview::Preview;2],
+    rename:renamer::Editor,
 }
 
 impl Work {
@@ -166,7 +173,8 @@ impl Work {
             }
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),job:None,incoming:None,command,
-            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default()}
+            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
+            previews:Default::default(),rename:renamer::Editor::new(cx)}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
@@ -201,6 +209,8 @@ impl Work {
 }
 
 impl Desk {
+    pub(crate) fn preview_waiting(&self)->bool {self.work.previews.iter().any(|p|p.loading)}
+
     pub fn restore_tab(&mut self) {
         if self.automated {return;}
         let old=self.lib.snapshot.as_ref().map(|s|&s.display.browse);
@@ -234,7 +244,14 @@ impl Desk {
             else {self.work.queues[slot].files.iter().map(|f|key(&f.path)).collect()};
         self.run_job("작업할 파일을 분석하고 있습니다",w,cx,
             move |signal|intake::collect(tab,paths,known,signal),
-            move |s,batch,w,cx|{
+            move |s,mut batch,w,cx|{
+                if tab==Tab::Renamer {
+                    for item in &mut batch.items {
+                        item.pages.optimize=s.work.rename.opts.optimize;
+                        item.pages.strip=s.work.rename.opts.strip;
+                    }
+                    s.work.rename.clear();
+                }
                 let queue=&mut s.work.queues[slot];
                 let added=queue.receive(batch,replace);
                 let rejected=queue.omitted.len();
@@ -326,4 +343,17 @@ impl Desk {
         }
         cx.notify();
     }
+}
+
+fn refresh_outputs(link:&shared::Shared,mut outputs:Vec<PathBuf>,p:&Progress)->anyhow::Result<()> {
+    let roots=link.registrations()?.iter().map(|r|snapshot::key(&r.path)).collect::<Vec<_>>();
+    outputs.retain(|path|{
+        let k=snapshot::key(path);
+        roots.iter().any(|r|k.starts_with(r))
+    });
+    if !outputs.is_empty() {
+        let report=link.scan(shared::scan::Scope::Books(outputs),p)?;
+        anyhow::ensure!(report.failed==0,"일부 표지와 메타데이터를 확인하세요.");
+    }
+    Ok(())
 }

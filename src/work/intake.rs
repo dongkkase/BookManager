@@ -3,12 +3,10 @@
 use super::{HashSet,Path,PathBuf,Tab,Progress};
 use crate::{import::{identity,Identity},publication::info::{self,Fields}};
 use anyhow::{Result,ensure,Context};
-use std::{fs::{self,File},io::{BufReader,Read}};
+use std::fs;
 use unicode_normalization::UnicodeNormalization;
-use zip::ZipArchive;
 
 const MAX_PATHS:usize=250_000;
-const MAX_ENTRIES:usize=65_536;
 const MAX_MEMBERS:usize=1_000_000;
 
 pub fn combined(text:&str,preserve:bool)->String {
@@ -37,7 +35,7 @@ pub fn ext(path:&Path)->String {
         .to_ascii_lowercase()
 }
 
-pub fn archive(e:&str)->bool {matches!(e,"zip"|"cbz"|"cbr"|"rar"|"7z")}
+pub fn archive(e:&str)->bool {matches!(e,"zip"|"cbz"|"cbr"|"rar"|"7z"|"cb7")}
 
 pub fn accepts(tab:Tab,e:&str)->bool {
     archive(e) || tab==Tab::Metadata && (matches!(e,"pdf"|"epub"|"txt"|"caf") || crate::inspect::audio_format(e))
@@ -61,57 +59,38 @@ fn member(name:&str,index:usize,size:u64)->Result<Option<Member>> {
         return Ok(None);
     }
     let e=ext(Path::new(name));
-    Ok(Some(Member {name:name.to_owned(),size,index,image:picture(&e),nested:archive(&e) || e=="cb7"}))
+    Ok(Some(Member {name:name.to_owned(),size,index,image:picture(&e),nested:archive(&e)}))
 }
 
-fn inspect_archive(path:&Path,e:&str,signal:&Progress)->Result<Vec<Member>> {
-    let mut input=BufReader::new(File::open(path)?);
-    let mut header=[0;6];
-    input.read_exact(&mut header)?;
+fn inspect_archive(path:&Path,signal:&Progress)->Result<Vec<Member>> {
     let mut members=Vec::new();
-    if header==[0x37,0x7a,0xbc,0xaf,0x27,0x1c] || e=="7z" {
-        let reader=sevenz_rust2::ArchiveReader::new_with_memory_limit(File::open(path)?,sevenz_rust2::Password::empty(),96*1024)
-            .context("7z 목록을 읽을 수 없음")?;
-        let entries=&reader.archive().files;
-        ensure!(entries.len()<=MAX_ENTRIES,"내부 항목 수 초과");
-        for (index,f) in entries.iter().enumerate() {
-            ensure!(!signal.stopped(),"작업 중단");
-            if f.is_directory() || f.is_anti_item() {continue;}
-            if let Some(m)=member(&f.name,index,f.size)? {members.push(m);}
-        }
-    } else {
-        ensure!(!header.starts_with(b"Rar!"),"RAR 쓰기 미지원");
-        let mut zip=ZipArchive::new(input).context("압축 목록을 읽을 수 없음")?;
-        ensure!(zip.len()<=MAX_ENTRIES,"내부 항목 수 초과");
-        for i in 0..zip.len() {
-            ensure!(!signal.stopped(),"작업 중단");
-            let f=zip.by_index_raw(i).context("압축 항목 오류")?;
-            if f.is_dir() {continue;}
-            ensure!(!f.is_symlink() && !f.encrypted(),"링크 또는 암호화한 항목");
-            if let Some(m)=member(f.name(),i,f.size())? {members.push(m);}
-        }
+    let archive=super::container::Archive::open(path,signal)?;
+    for (index,entry) in archive.entries.iter().enumerate() {
+        if !entry.directory && let Some(m)=member(&entry.name,index,entry.size)? {members.push(m);}
     }
     members.sort_by(|a,b|leaf::comic::natural(&a.name,&b.name));
     Ok(members)
 }
 
+#[derive(Clone)]
 pub struct Source {
     pub path:PathBuf,
     pub stamp:Identity,
     pub members:Vec<Member>,
     pub fields:Fields,
     pub checked:bool,
+    pub pages:super::renamer::Pages,
 }
 
 impl Source {
-    fn inspect(path:PathBuf,tab:Tab,signal:&Progress)->Result<Self> {
+    pub(super) fn inspect(path:PathBuf,tab:Tab,signal:&Progress)->Result<Self> {
         let e=ext(&path);
         ensure!(accepts(tab,&e),"지원하지 않는 형식");
         let stamp=identity(&path)?.context("파일을 찾을 수 없음")?;
         let mut members=Vec::new();
         let mut fields=Fields::new();
         if archive(&e) {
-            members=inspect_archive(&path,&e,signal)?;
+            members=inspect_archive(&path,signal)?;
             let nested=members.iter().any(|m|m.nested);
             ensure!(!nested || tab==Tab::Organizer,"내부에 다른 압축 파일이 있음");
             ensure!(members.iter().any(|m|m.image) || nested || tab==Tab::Metadata,"이미지 없음");
@@ -120,7 +99,8 @@ impl Source {
             info::supplement(&path,&mut fields).context("서지 정보를 읽을 수 없음")?;
         }
         ensure!(identity(&path)?.as_ref()==Some(&stamp),"분석 중 원본이 변경됨");
-        Ok(Self {path,stamp,members,fields,checked:true})
+        let pages=if tab==Tab::Renamer {super::renamer::Pages::new(&members)} else {Default::default()};
+        Ok(Self {path,stamp,members,fields,checked:true,pages})
     }
 }
 

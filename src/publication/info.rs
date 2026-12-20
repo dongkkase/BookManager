@@ -111,7 +111,14 @@ pub fn supplement(path:&Path, fields:&mut Fields)->Result<()> {
     ensure!(info.is_file(),"일반 도서 파일이 아닙니다.");
     let ext=super::extension(path);
     match ext.as_str() {
-        "epub"|"zip"|"cbz"=>{
+        "cbr"|"rar"|"cbz"|"zip" if leaf::rar::signature(&mut File::open(&actual)?)?=>{
+            let reader=leaf::rar::Reader::open(&actual)?;
+            if let Some(name)=markup::comic_name(reader.members.iter().map(|f|f.name.as_str()))? {
+                let m=reader.members.iter().find(|m|m.name==name).context("ComicInfo.xml이 없습니다.")?;
+                comic(&String::from_utf8(reader.read(m.index,packed::MAX_XML)?)?,fields)?;
+            }
+        }
+        "epub"|"zip"|"cbz"|"cbr"|"rar"=>{
             let mut zip=ZipArchive::new(File::open(actual)?)?;
             if ext=="epub" {
                 let name=markup::package(&mut zip)?;

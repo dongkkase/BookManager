@@ -66,6 +66,12 @@ enum Menu {
     Commands,
     MetadataScope,
     ClearWork,
+    ArchivePattern,
+    ArchiveSettings,
+    ArchiveSource,
+    ArchiveName,
+    ArchiveConfirm,
+    ArchiveDone,
     WorkReport,
     Rename,
     DeleteFiles,
@@ -377,6 +383,7 @@ impl Desk {
             visible: 0..0,
             painted: false,
         };
+        view.restore_archive_options();
         view.restore_tab();
         view.schedule_volumes(window,cx);
         view.today();
@@ -723,6 +730,7 @@ impl Desk {
         let saved = self.workspace.resume(&lib);
         self.lib = lib;
         self.schedule_volumes(w,cx);
+        self.restore_archive_options();
         if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
@@ -731,7 +739,9 @@ impl Desk {
         let to = added.map(Route::Folder).or(previous).unwrap_or(saved);
         self.tree_scroll = UniformListScrollHandle::new();
         self.tree_cursor = None;
+        let notice=self.menu;
         self.visit(to, false, w, cx);
+        if notice==Menu::ArchiveDone {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {
@@ -779,6 +789,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.archive_key(key,cmd,w,cx) {return;}
         if self.menu==Menu::Registry {self.registration_key(key,mods.alt,mods.shift,cmd,w,cx);return;}
         if self.menu==Menu::Rename {self.rename_key(key,mods.shift,w,cx);return;}
         if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
@@ -1026,6 +1037,7 @@ impl Render for Desk {
         self.listing_matches(cx);
         self.drive_search(cx);
         self.remember_settings(cx);
+        self.work_tick(w,cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
             self.picker = catalog::Picker::default();
         }

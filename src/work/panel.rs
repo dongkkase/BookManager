@@ -1,6 +1,6 @@
 use super::*;
 
-fn check(count:usize,total:usize,c:Colors)->Div {
+pub(super) fn check(count:usize,total:usize,c:Colors)->Div {
     let key=if count==0 {"Square"} else if count==total {"SquareCheck"} else {"SquareMinus"};
     center().size(px(22.)).flex_none().child(icon(key,17.,if count>0 {c.accent} else {c.muted}))
 }
@@ -33,7 +33,7 @@ impl Desk {
         tabs
     }
 
-    fn work_toolbar(&self,slot:usize,cx:&Context<Self>)->Div {
+    pub(super) fn work_toolbar(&self,slot:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let q=&self.work.queues[slot];
         let all=q.checked==q.files.len() && !q.files.is_empty();
@@ -141,11 +141,12 @@ impl Desk {
     pub fn work_screen(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let tab=self.work.tab;
+        if tab==Tab::Renamer {return self.rename_screen(cx);}
         let slot=tab.slot().expect("active queue");
         let q=&self.work.queues[slot];
         let mut body=col().relative().size_full().min_h_0().bg(rgb(c.bg)).child(self.work_toolbar(slot,cx));
         if q.files.is_empty() {
-            let accepted=if tab==Tab::Metadata {"만화 압축 파일 · EPUB · PDF · TXT · 오디오북"} else {"ZIP · CBZ · 7Z"};
+            let accepted=if tab==Tab::Metadata {"만화 압축 파일 · EPUB · PDF · TXT · 오디오북"} else {"ZIP · CBZ · 7Z · CB7 · RAR · CBR"};
             let shortcut=format!("F{}",slot+1);
             return body.child(center().flex_1().w_full().p(px(24.)).child(
                 col().size_full().items_center().justify_center().rounded(px(13.)).border_1().border_color(rgb(c.line))

@@ -154,10 +154,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         s.inspect_selection(cx);
+        s.work_tick(w,cx);
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy()
+            || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy() || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -231,6 +232,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
     match op {
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
+        #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-ren-")=>s.exercise_renamer(op,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-work-")=>s.exercise_work(op,pdf,epub,w,cx),
         #[cfg(feature="visual-checks")]

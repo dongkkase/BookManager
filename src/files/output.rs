@@ -1,0 +1,214 @@
+//! Stage every output beside its destination. Keep the original on its own
+//! volume until the final catalogue transaction succeeds, including on error.
+use super::engine::{Change,Plan,Version,check_parent,folded,label,move_exclusive,valid};
+use crate::{import::{Identity,identity},profile,publication::replace::check,work::Progress};
+use anyhow::{Context,Result,ensure};
+use std::{collections::HashSet,fs::{self,File},path::{Path,PathBuf}};
+use tempfile::TempPath;
+
+struct Original {
+    source:PathBuf,
+    stamp:Identity,
+    version:Version,
+    saved:PathBuf,
+    backup:bool,
+    moved:bool,
+    #[cfg(unix)]
+    _lock:File,
+}
+
+pub struct Output {
+    pub path:PathBuf,
+    pub pages:Option<usize>,
+    temp:Option<TempPath>,
+    version:Version,
+    installed:bool,
+}
+
+#[derive(Default)]
+pub struct Batch {
+    originals:Vec<Original>,
+    changed:Vec<Change>,
+    pub outputs:Vec<Output>,
+    names:HashSet<PathBuf>,
+    sources:HashSet<PathBuf>,
+    dirs:Vec<PathBuf>,
+    complete:bool,
+}
+
+impl Batch {
+    fn create_parent(&mut self,path:&Path)->Result<()> {
+        ensure!(path.is_absolute() && path.to_str().is_some()
+            && !path.components().any(|c|c==std::path::Component::ParentDir),"경로를 확인하세요.");
+        let mut missing=Vec::new();
+        for parent in path.ancestors().skip(1) {
+            if parent.try_exists()? {break;}
+            ensure!(valid(&label(parent)) && !parent.is_symlink() && missing.len()<64,"저장 폴더를 확인하세요.");
+            missing.push(parent.to_owned());
+        }
+        for folder in missing.into_iter().rev() {
+            check_parent(&folder)?;
+            fs::create_dir(&folder)?;
+            self.dirs.push(folder);
+        }
+        check_parent(path)
+    }
+
+    pub fn stage(&mut self,source:&Path,stamp:&Identity,dest:&Path,pages:Option<usize>,
+        build:impl FnOnce(&Path)->Result<()>)->Result<&Path> {
+        ensure!(valid(&label(dest)) && self.names.insert(folded(dest)),"같은 출력 경로나 잘못된 파일명입니다.");
+        self.create_parent(dest)?;
+        check_parent(source)?;
+        check(source,stamp)?;
+        ensure!(source==dest || identity(dest)?.is_none(),"같은 이름의 파일이 이미 있습니다.");
+        let suffix=dest.extension().and_then(|s|s.to_str()).context("저장 확장자를 확인하세요.")?;
+        let temp=tempfile::Builder::new().prefix(".bm-output-").suffix(&format!(".{suffix}"))
+            .tempfile_in(dest.parent().unwrap())?.into_temp_path();
+        build(&temp)?;
+        let stat=source.symlink_metadata()?;
+        fs::set_permissions(&temp,stat.permissions())?;
+        File::open(&temp)?.sync_all()?;
+        let version=Version::read(&temp)?;
+        ensure!(!version.folder && version.size()>0,"빈 파일은 저장하지 않습니다.");
+        check(source,stamp)?;
+        self.outputs.push(Output{path:dest.to_owned(),pages,temp:Some(temp),version,installed:false});
+        Ok(self.outputs.last().unwrap().temp.as_deref().unwrap())
+    }
+
+    /// Record the one-to-one path used by reading lists. Additional volumes get
+    /// their own new catalog entries and never inherit an unrelated history.
+    pub fn replace(&mut self,source:&Path,stamp:&Identity,first:&Path,backup:bool)->Result<()> {
+        check_parent(source)?;
+        check(source,stamp)?;
+        ensure!(self.sources.insert(folded(source)) && self.names.contains(&folded(first)),
+            "입력 파일과 결과 파일의 연결을 확인하세요.");
+        ensure!(!source.symlink_metadata()?.permissions().readonly(),"읽기 전용 파일입니다.");
+        let version=Version::read(source)?;
+        #[cfg(unix)]
+        let lock={
+            use std::os::unix::fs::MetadataExt;
+            let file=File::open(source)?;
+            ensure!(file.metadata()?.nlink()==1,"하드 링크가 연결된 파일입니다.");
+            file.try_lock().context("다른 창에서 파일을 사용 중입니다.")?;
+            file
+        };
+        let dir=source.parent().context("원본 폴더를 확인하세요.")?;
+        let id=uuid::Uuid::new_v4();
+        let saved=if backup {
+            let folder=dir.join("bak");
+            let name=label(source);
+            let mut place=folder.join(&name);
+            self.create_parent(&place)?;
+            if place.try_exists()? || self.names.contains(&folded(&place)) || !valid(&name) {
+                let ext=source.extension().unwrap_or_default().to_string_lossy();
+                let stem=source.file_stem().unwrap_or_default().to_string_lossy().chars().take(64).collect::<String>();
+                place=folder.join(format!("{stem}_{id}.{ext}"));
+            }
+            place
+        } else {dir.join(format!(".bm-original-{id}"))};
+        ensure!(identity(&saved)?.is_none() && self.names.insert(folded(&saved)),"원본 보관 경로가 겹칩니다.");
+        if source!=first {
+            self.changed.push(Change{from:source.to_owned(),to:first.to_owned(),version:version.clone()});
+        }
+        self.originals.push(Original{source:source.to_owned(),stamp:stamp.clone(),version,saved,backup,moved:false,
+            #[cfg(unix)]
+            _lock:lock,
+        });
+        Ok(())
+    }
+
+    pub fn discard_last(&mut self) {
+        if let Some(out)=self.outputs.pop() {self.names.remove(&folded(&out.path));}
+    }
+
+    pub fn plan(&self)->Plan {Plan::new(self.changed.clone())}
+
+    pub fn check(&self,protected:&[&Path])->Result<()> {
+        ensure!(!self.outputs.is_empty(),"저장할 파일이 없습니다.");
+        for path in self.originals.iter().flat_map(|o|[&o.source,&o.saved]).chain(self.outputs.iter().map(|o|&o.path)) {
+            check_parent(path)?;
+            let key=folded(path);
+            ensure!(!protected.iter().any(|dir|key.starts_with(folded(dir))),"앱 데이터 폴더는 변경할 수 없습니다.");
+        }
+        for o in &self.originals {
+            check(&o.source,&o.stamp)?;
+            o.version.check(&o.source)?;
+            ensure!(!o.saved.try_exists()?,"원본 보관 위치에 파일이 생겼습니다.");
+        }
+        for o in &self.outputs {
+            ensure!(self.sources.contains(&folded(&o.path)) || !o.path.try_exists()?,"저장 위치에 파일이 생겼습니다.");
+            o.version.check(o.temp.as_deref().context("작업 파일을 확인하세요.")?)?;
+        }
+        Ok(())
+    }
+
+    fn install(&mut self,p:&Progress)->Result<()> {
+        for o in &mut self.originals {
+            ensure!(!p.stopped(),"작업 중단");
+            check(&o.source,&o.stamp)?;
+            move_exclusive(&o.source,&o.saved)?;
+            o.moved=true;
+            o.version.check(&o.saved)?;
+        }
+        let total=self.outputs.len();
+        for (i,o) in self.outputs.iter_mut().enumerate() {
+            ensure!(!p.stopped(),"작업 중단");
+            p.mark("저장 위치 확인",&label(&o.path),i,total);
+            let temp=o.temp.take().context("저장할 파일을 찾지 못했습니다.")?;
+            o.version.check(&temp)?;
+            temp.persist_noclobber(&o.path).context("이미 존재하는 파일에는 덮어쓸 수 없습니다.")?;
+            o.installed=true;
+            o.version.check(&o.path)?;
+        }
+        Ok(())
+    }
+
+    fn rollback(&mut self)->bool {
+        let mut ok=true;
+        for o in self.outputs.iter_mut().rev().filter(|o|o.installed) {
+            if o.version.check(&o.path).is_err() || fs::remove_file(&o.path).is_err() {ok=false;}
+            else {o.installed=false;}
+        }
+        for o in self.originals.iter_mut().rev().filter(|o|o.moved) {
+            if o.version.check(&o.saved).is_err() || move_exclusive(&o.saved,&o.source).is_err() {ok=false;}
+            else {o.moved=false;}
+        }
+        ok
+    }
+
+    pub fn publish(mut self,root:&Path,p:&Progress,commit:impl FnOnce(&[Output])->Result<()>)->Result<bool> {
+        let journal=root.join("outputs.pending.json");
+        ensure!(!journal.try_exists()?,"이전 파일 작업의 outputs.pending.json을 먼저 확인하세요.");
+        let data=serde_json::to_vec(&serde_json::json!({
+            "originals":self.originals.iter().map(|o|(&o.source,&o.saved,&o.version,o.backup)).collect::<Vec<_>>(),
+            "outputs":self.outputs.iter().map(|o|(&o.path,&o.version)).collect::<Vec<_>>(),
+        }))?;
+        ensure!(data.len()<=128<<20,"작업 목록을 나눠 주세요.");
+        profile::publish(&journal,&data)?;
+        if let Err(err)=self.install(p).and_then(|()|{
+            ensure!(p.finish(),"작업 중단");
+            commit(&self.outputs)
+        }) {
+            ensure!(self.rollback(),"원본 복구가 끝나지 않았습니다. Rust 프로필의 outputs.pending.json을 확인하세요.");
+            let _=fs::remove_file(journal);
+            return Err(err);
+        }
+        self.complete=true;
+        let mut warning=false;
+        for o in self.originals.iter().filter(|o|!o.backup) {
+            if o.version.check(&o.saved).is_err() || fs::remove_file(&o.saved).is_err() {warning=true;}
+        }
+        if !warning {warning=fs::remove_file(journal).is_err();}
+        Ok(warning)
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        if !self.complete {
+            self.rollback();
+            self.outputs.clear();
+            for dir in self.dirs.iter().rev() {let _=fs::remove_dir(dir);}
+        }
+    }
+}

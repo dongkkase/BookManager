@@ -44,6 +44,7 @@
 | [bitflags](https://crates.io/crates/bitflags/1.3.2) | 1.3.2 | MIT/Apache-2.0 |
 | [bitflags](https://crates.io/crates/bitflags/2.13.2) | 2.13.2 | MIT OR Apache-2.0 |
 | [bitstream-io](https://crates.io/crates/bitstream-io/4.10.0) | 4.10.0 | MIT/Apache-2.0 |
+| [blake2s_simd](https://crates.io/crates/blake2s_simd/1.0.5) | 1.0.5 | MIT |
 | [block-buffer](https://crates.io/crates/block-buffer/0.12.3) | 0.12.3 | MIT OR Apache-2.0 |
 | [block-padding](https://crates.io/crates/block-padding/0.4.2) | 0.4.2 | MIT OR Apache-2.0 |
 | [block2](https://crates.io/crates/block2/0.5.1) | 0.5.1 | MIT |
@@ -62,6 +63,7 @@
 | [cbindgen](https://crates.io/crates/cbindgen/0.28.0) | 0.28.0 | MPL-2.0 |
 | [cc](https://crates.io/crates/cc/1.15.0) | 1.15.0 | MIT OR Apache-2.0 |
 | [cfg-if](https://crates.io/crates/cfg-if/1.0.5) | 1.0.5 | MIT OR Apache-2.0 |
+| [chardetng](https://crates.io/crates/chardetng/1.0.0) | 1.0.0 | Apache-2.0 OR MIT |
 | [chrono](https://crates.io/crates/chrono/0.4.46) | 0.4.46 | MIT OR Apache-2.0 |
 | [cipher](https://crates.io/crates/cipher/0.5.2) | 0.5.2 | MIT OR Apache-2.0 |
 | [cmake](https://crates.io/crates/cmake/0.1.58) | 0.1.58 | MIT OR Apache-2.0 |
@@ -70,6 +72,7 @@
 | [color_quant](https://crates.io/crates/color_quant/1.1.0) | 1.1.0 | MIT |
 | [concurrent-queue](https://crates.io/crates/concurrent-queue/2.5.0) | 2.5.0 | Apache-2.0 OR MIT |
 | [const-oid](https://crates.io/crates/const-oid/0.10.3) | 0.10.3 | Apache-2.0 OR MIT |
+| [constant_time_eq](https://crates.io/crates/constant_time_eq/0.4.2) | 0.4.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | [convert_case](https://crates.io/crates/convert_case/0.10.0) | 0.10.0 | MIT |
 | [core-foundation](https://crates.io/crates/core-foundation/0.10.1) | 0.10.1 | MIT OR Apache-2.0 |
 | [core-foundation-sys](https://crates.io/crates/core-foundation-sys/0.8.7) | 0.8.7 | MIT OR Apache-2.0 |
@@ -342,6 +345,7 @@
 | [rand_core](https://crates.io/crates/rand_core/0.6.4) | 0.6.4 | MIT OR Apache-2.0 |
 | [rand_core](https://crates.io/crates/rand_core/0.9.5) | 0.9.5 | MIT OR Apache-2.0 |
 | [rangemap](https://crates.io/crates/rangemap/1.10.0) | 1.10.0 | MIT/Apache-2.0 |
+| [rars](https://crates.io/crates/rars/0.13.5) | 0.13.5 | Apache-2.0 |
 | [rav1e](https://crates.io/crates/rav1e/0.8.1) | 0.8.1 | BSD-2-Clause |
 | [ravif](https://crates.io/crates/ravif/0.13.0) | 0.13.0 | BSD-3-Clause |
 | [raw-window-handle](https://crates.io/crates/raw-window-handle/0.6.2) | 0.6.2 | MIT OR Apache-2.0 OR Zlib |

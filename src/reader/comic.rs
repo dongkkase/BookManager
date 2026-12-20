@@ -21,6 +21,7 @@ const INITIAL: Size = Size { w: 720., h: 1024. };
 
 type Input = BufReader<File>;
 enum Archive {
+    Rar(Box<crate::rar::Reader>),
     Zip(zip::ZipArchive<Input>),
     Seven(Box<sevenz_rust2::ArchiveReader<Input>>),
 }
@@ -120,7 +121,7 @@ impl Document {
         let file = crate::book_file::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
         let info = file.metadata()?;
         ensure!(info.is_file() && info.len() > 0, "빈 압축 파일입니다.");
-        let input = BufReader::with_capacity(64 * 1024, file.try_clone()?);
+        let mut input = BufReader::with_capacity(64 * 1024, file.try_clone()?);
         let mut pages = vec![];
         let mut add = |id, name: &str| {
             if eligible(name) {
@@ -131,7 +132,13 @@ impl Document {
             }
         };
         let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-        let archive = if matches!(ext.as_str(), "7z" | "cb7") {
+        let archive = if crate::rar::signature(&mut input)? {
+            let rar = crate::rar::Reader::open(path)?;
+            for m in &rar.members {
+                if !m.directory && m.size > 0 { add(m.index, &m.name); }
+            }
+            Archive::Rar(Box::new(rar))
+        } else if matches!(ext.as_str(), "7z" | "cb7") {
             let mut archive = sevenz_rust2::ArchiveReader::new_with_memory_limit(
                 input, sevenz_rust2::Password::empty(), 128 * 1024,
             ).context("7z 목록을 열 수 없습니다. 파일 손상과 암호 설정을 확인하세요.")?;
@@ -213,6 +220,7 @@ impl Document {
             return Ok(hit);
         }
         let data = match &mut self.archive {
+            Archive::Rar(reader) => reader.read(page.id, MAX_ENTRY)?,
             Archive::Zip(zip) => {
                 let entry = zip.by_index(page.id)?;
                 let size = entry.size();

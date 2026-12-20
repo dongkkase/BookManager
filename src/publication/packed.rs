@@ -7,6 +7,8 @@ use std::{
 };
 use zip::ZipArchive;
 
+pub(crate) mod rewrite;
+
 pub const MAX_XML: u64 = 8 << 20;
 
 pub fn read_text(archive: &mut ZipArchive<File>, name: &str) -> Result<String> {
@@ -105,6 +107,10 @@ fn directory(file: &mut File, zip: &mut ZipArchive<File>) -> Result<(Vec<Record>
 }
 
 fn write_data(output: &mut File, name: &str, data: &[u8], old: Option<&[u8]>) -> Result<Vec<u8>> {
+    encode_data(output,name,data,old,Some(Compression::fast()))
+}
+
+fn encode_data(output:&mut File,name:&str,data:&[u8],old:Option<&[u8]>,level:Option<Compression>)->Result<Vec<u8>> {
     ensure!(name.len() < u16::MAX as usize && !name.is_empty() && !name.starts_with('/')
         && !name.contains(['\\', ':', '\0']) && !name.split('/').any(|s|matches!(s, ""|"."|"..")),
         "압축 항목 이름이 올바르지 않습니다.");
@@ -113,7 +119,7 @@ fn write_data(output: &mut File, name: &str, data: &[u8], old: Option<&[u8]>) ->
     header[4] = 20;
     header[6] = 20;
     header[9] = 8;
-    header[10] = 8;
+    header[10] = if level.is_some() {8} else {0};
     header[14] = 33;
     if let Some(original) = old {
         header[12..16].copy_from_slice(&original[12..16]);
@@ -122,9 +128,13 @@ fn write_data(output: &mut File, name: &str, data: &[u8], old: Option<&[u8]>) ->
     }
     let mut crc = Crc::new();
     crc.update(data);
-    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
-    encoder.write_all(data)?;
-    let encoded = encoder.finish()?;
+    let payload;
+    let encoded=if let Some(level)=level {
+        let mut encoder=DeflateEncoder::new(Vec::new(),level);
+        encoder.write_all(data)?;
+        payload=encoder.finish()?;
+        payload.as_slice()
+    } else {data};
     put(&mut header,16,crc.sum() as u64)?;
     put(&mut header,20,encoded.len() as u64)?;
     put(&mut header,24,data.len() as u64)?;
@@ -139,7 +149,7 @@ fn write_data(output: &mut File, name: &str, data: &[u8], old: Option<&[u8]>) ->
     output.write_all(b"PK\x03\x04")?;
     output.write_all(&header[6..32])?;
     output.write_all(name.as_bytes())?;
-    output.write_all(&encoded)?;
+    output.write_all(encoded)?;
     Ok(header)
 }
 

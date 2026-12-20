@@ -69,7 +69,7 @@ pub fn kind(path:&Path)->Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "pdf"=>Some("pdf"),
         "epub"=>Some("epub"),
-        "zip" | "cbz" | "7z" | "cb7" => Some("comic"),
+        "zip" | "cbz" | "7z" | "cb7" | "rar" | "cbr" => Some("comic"),
         "txt" | "text" | "md" | "log" => Some("text"),
         _=>None,
     }

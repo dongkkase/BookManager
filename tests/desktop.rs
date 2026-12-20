@@ -521,7 +521,17 @@ fn work_tabs_accept_each_path_once_and_keep_selection_and_edits() {
     assert_eq!(app.operation("organize-key-f1")["work"]["queues"][0],json!([1,1,0,1]));
     app.operation("organize-key-escape");
     app.operation("organize-work-shelf");
-    assert_eq!(app.operation("organize-key-f2")["work"]["queues"][1],json!([1,1,0,0]));
+    let renamed=app.operation("organize-key-f2");
+    assert_eq!(renamed["work"]["queues"][1],json!([1,1,0,0]));
+    assert_eq!(renamed["work"]["images"],json!([true,true]));
+    app.operation("organize-ren-edit");
+    app.operation("organize-enter");
+    let marked=app.operation("organize-ren-delete");
+    assert_eq!(marked["work"]["pages"][1],1);
+    assert_eq!(app.operation("organize-key-space")["work"]["pages"][1],0);
+    app.operation("organize-key-escape");
+    assert_eq!(app.operation("organize-ren-confirm")["work"]["menu"],"ArchiveConfirm");
+    app.operation("organize-key-escape");
     app.operation("organize-work-clear");
     assert_eq!(app.operation("organize-work-cancel")["work"]["queues"][1],json!([1,1,0,0]));
     assert_eq!(app.operation("organize-work-exclude")["work"]["queues"][1][0],0);

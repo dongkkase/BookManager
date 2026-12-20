@@ -4,6 +4,8 @@ impl Desk {
     pub fn probe_queues(&self)->serde_json::Value {
         serde_json::json!({
             "tab":self.work.tab.id(),
+            "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
+            "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
             "menu":format!("{:?}",self.menu),
             "queues":self.work.queues.each_ref().map(|q|[q.files.len(),q.checked,q.omitted.len(),q.duplicates]),
             "selected":self.browser.selection.indices.len(),

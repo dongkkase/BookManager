@@ -1,6 +1,7 @@
 //! Selection-aware, reversible operations on the files in a connected library.
 pub(crate) mod engine;
 pub(crate) mod copy;
+pub(crate) mod output;
 pub(crate) mod movement;
 mod move_dialog;
 pub(crate) mod rule;

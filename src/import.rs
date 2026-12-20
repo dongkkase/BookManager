@@ -68,6 +68,7 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
             "alias": entry["alias"].as_str().unwrap_or(""),
             "group": entry["group"].as_str().unwrap_or(""),
         }))).collect());
+    out["archive_actions"]=serde_json::to_value(crate::work::renamer::Options::read(&raw))?;
     for field in ["last_tab_id","last_tab_index"] {
         if let Some(id)=raw[field].as_str().filter(|v|v.len()<=32 && field=="last_tab_id") {
             out[field]=json!(id);
