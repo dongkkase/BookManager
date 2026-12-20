@@ -178,7 +178,8 @@ fn declared(archive:&mut Archive)->Option<bool> {
 }
 
 fn classify(path:&Path,stop:&dyn Fn()->bool)->Option<bool> {
-    let mut doc=Document::open(path).ok()?;
+    let Content::Images(mut doc)=Document::open_while(path,Priority::Preview,stop).ok()? else {return None;};
+    let directory=doc.lease.directory(Priority::Preview,stop).ok()?;
     if stop() {return None;}
     if declared(&mut doc.archive)==Some(true) {return Some(true);}
     let count=doc.pages.len();
@@ -195,6 +196,7 @@ fn classify(path:&Path,stop:&dyn Fn()->bool)->Option<bool> {
         sum=sum.checked_add(n)?;
         lengths.push(n);
     }
+    drop(directory);
     let mean=sum as f64/count as f64;
     if mean<=128.*1024. {return Some(true);}
     let indices=picks(count);
@@ -204,7 +206,7 @@ fn classify(path:&Path,stop:&dyn Fn()->bool)->Option<bool> {
     let mut data=Vec::new();
     for index in indices {
         if stop() || doc.pages[index].order.ends_with(".svg") {return None;}
-        let bytes=doc.page_bytes(index).ok()?;
+        let bytes=doc.request(index,Priority::Preview,stop).ok()??;
         let size=dimensions(&bytes).ok()?;
         if size.w<160. || size.h<1. {return None;}
         samples.push(Slice{index,w:size.w as f64,h:size.h as f64,bytes:bytes.len() as u64,ends:None});

@@ -173,6 +173,8 @@ pub trait Source {
     fn positions(&self)->Positions {Positions::default()}
     fn families(&self)->Vec<String> {vec![]}
     fn meta(&self) -> Meta;
+    fn prepare_image(&mut self,_index:usize,_priority:comic::Priority,_stop:&dyn Fn()->bool)->Result<bool> {Ok(true)}
+    fn release_image(&mut self) {}
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
     fn tiled(&self,_index:usize)->bool {false}
     fn band(&mut self,_index:usize,_start:u32,_bounds:Size,_stop:&dyn Fn()->bool)->Result<Option<Raster>> {

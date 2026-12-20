@@ -321,6 +321,7 @@ impl Reader {
         if let Some(a)=&self.animation {
             for p in self.places(a.target) {add(p.key);}
         }
+        let visible=wanted.len();
         let mut budget=64u64*1024*1024;
         let cost=|k:&Key|4u64*k.w as u64*k.h as u64;
         budget=budget.saturating_sub(wanted.iter().map(cost).sum());
@@ -356,12 +357,15 @@ impl Reader {
             if let Some(t)=self.cache.get_mut(key) {t.used=self.tick;}
         }
         if self.desired!=wanted {
-            let tasks=wanted.iter().copied().filter(|key|!self.cache.contains_key(key) && !self.invalid.contains(key)).collect();
+            use leaf::comic::Priority;
+            let tasks=wanted.iter().copied().enumerate().filter(|(_,key)|!self.cache.contains_key(key) && !self.invalid.contains(key))
+                .map(|(i,key)|(key,if i<visible {Priority::Visible}else if key.small {Priority::Thumbnail}else{Priority::Preview})).collect();
             self.desired=wanted;
             let _=self.sender.send(Task::Pages(tasks));
         }
         let mut bytes=self.cache.keys().map(|k|k.w as u64*k.h as u64*4).sum::<u64>();
-        while self.cache.len()>52 || bytes>64*1024*1024 {
+        let capacity=if self.session.kind=="comic" {24}else{52};
+        while self.cache.len()>capacity || bytes>64*1024*1024 {
             let Some((&key,_))=self.cache.iter().filter(|(k,_)|!self.desired.contains(k)).min_by_key(|(_,v)|v.used)
                 else {break;};
             if let Some(tile)=self.cache.remove(&key) {

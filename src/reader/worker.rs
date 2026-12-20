@@ -17,7 +17,7 @@ pub struct Key {
 }
 
 pub enum Task {
-    Pages(Vec<Key>),
+    Pages(Vec<(Key,leaf::comic::Priority)>),
     Layout(u64,Box<Layout>,Option<(usize,u64)>),
     Find(u64,String),
     Read(u64,u64,usize,usize),
@@ -177,25 +177,27 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         if let Some(s)=layout {
             reflow(&mut doc,s)?;
             if events.send_blocking(Event::Ready(generation,doc.meta(),doc.positions())).is_err(){break;}
-        } else if let Some(key)=queue.pop_front() {
+        } else if let Some((key,priority))=queue.pop_front() {
             if key.generation!=generation {continue;}
             let painted=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<Event>{
+                let stop=||events.is_closed() || !rx.is_empty();
+                if !doc.prepare_image(key.index,priority,&stop)? {return Ok(Event::Superseded);}
                 if let Some(size) = doc.measure(key.index)? {
                     return Ok(Event::Measured(key.index,size,doc.tiled(key.index)));
                 }
                 let bounds=Size{w:key.w as f32,h:key.h as f32};
                 let bitmap=if let Some(start)=key.band {
-                    let stop=||events.is_closed() || !rx.is_empty();
                     let Some(image)=doc.band(key.index,start,bounds,&stop)? else {return Ok(Event::Superseded);};
                     image
                 } else {doc.render(key.index,bounds)?};
                 let text=if key.small {Arc::new(Text::default())} else {doc.text(key.index).unwrap_or_default()};
                 Ok(Event::Painted(key,texture(bitmap),text))
             }));
+            doc.release_image();
             let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
             if matches!(result,Event::Superseded) {
                 if events.is_closed() {break;}
-                queue.push_front(key);
+                queue.push_front((key,priority));
                 continue;
             }
             if matches!(result, Event::Measured(..)) { queue.clear(); }

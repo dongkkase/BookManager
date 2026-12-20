@@ -15,6 +15,9 @@ use unicode_normalization::UnicodeNormalization;
 
 #[path="comic/webtoon.rs"]
 mod webtoon;
+#[path="comic/pool.rs"]
+mod pool;
+pub use pool::Priority;
 pub use webtoon::detect_webtoon;
 #[path="comic/bands.rs"]
 mod bands;
@@ -90,12 +93,12 @@ pub fn natural(left: &str, right: &str) -> Ordering {
 
 pub struct Document {
     file: File,
-    stamp: (u64, Option<SystemTime>),
+    lease:Arc<pool::Lease>,
     archive: Archive,
     pages: Vec<Page>,
     scan:Option<bands::Scan>,
     meta: Meta,
-    bytes: VecDeque<(usize, Arc<Vec<u8>>)>,
+    pinned:Option<(usize,Arc<Vec<u8>>)>,
 }
 
 pub enum Content {
@@ -140,9 +143,15 @@ impl Document {
     }
 
     pub fn open_book(path: &Path) -> Result<Content> {
+        Self::open_while(path,Priority::Visible,&||false)
+    }
+
+    fn open_while(path:&Path,priority:Priority,stop:&dyn Fn()->bool)->Result<Content> {
         let file = crate::book_file::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
         let info = file.metadata()?;
         ensure!(info.is_file() && info.len() > 0, "빈 압축 파일입니다.");
+        let lease=pool::Lease::new(path,&info,&file)?;
+        let directory=lease.directory(priority,stop)?;
         let mut input = BufReader::with_capacity(64 * 1024, file.try_clone()?);
         let mut pages = vec![];
         let mut add = |id, name: &str| {
@@ -206,14 +215,15 @@ impl Document {
             locators: Arc::from([]), added_cover: false,
         };
         let mut doc = Self {
-            file, stamp: (info.len(), info.modified().ok()), archive, pages, meta, scan:None, bytes: VecDeque::new(),
+            file,lease,archive,pages,meta,scan:None,pinned:None,
         };
+        doc.lease.check(&doc.file)?;
+        drop(directory);
         if !text_only { return Ok(Content::Images(Box::new(doc))); }
         ensure!(doc.pages.len() <= 1000, "압축 문서의 텍스트 파일이 너무 많습니다.");
         let mut text = String::new();
         for index in 0..doc.pages.len() {
-            let bytes = doc.page_bytes(index)?;
-            doc.bytes.clear();
+            let bytes=doc.request(index,priority,stop)?.context("압축 문서 열기가 중단됐습니다.")?;
             let part = crate::epub::decode_text(Arc::unwrap_or_clone(bytes))?;
             if doc.pages.len() > 1 {
                 if index > 0 { text.push_str("\n\n"); }
@@ -228,19 +238,26 @@ impl Document {
         Ok(Content::Text(text.into_bytes()))
     }
 
-    fn page_bytes(&mut self, index: usize) -> Result<Arc<Vec<u8>>> {
-        let page = self.pages.get(index).context("범위를 벗어난 만화 페이지입니다.")?;
-        let check = || -> Result<()> {
-            let now = self.file.metadata()?;
-            ensure!((now.len(), now.modified().ok()) == self.stamp, "압축 파일이 변경됐습니다. 다시 열어 주세요.");
-            Ok(())
-        };
-        check()?;
-        if let Some(i) = self.bytes.iter().position(|(n, _)| *n == index) {
-            let (_, hit) = self.bytes.remove(i).unwrap();
-            self.bytes.push_front((index, hit.clone()));
-            return Ok(hit);
-        }
+    fn page_bytes(&mut self,index:usize)->Result<Arc<Vec<u8>>> {
+        if let Some((i,data))=&self.pinned && *i==index {return Ok(data.clone());}
+        self.request(index,Priority::Visible,&||false)?.context("중단된 만화 페이지입니다.")
+    }
+
+    fn request(&mut self,index:usize,priority:Priority,stop:&dyn Fn()->bool)->Result<Option<Arc<Vec<u8>>>> {
+        self.lease.check(&self.file)?;
+        let lease=self.lease.clone();
+        let result=lease.read(index,priority,stop,|cancelled|{
+            let data=self.pull(index,cancelled)?;
+            lease.check(&self.file)?;
+            Ok(data)
+        })?;
+        lease.check(&self.file)?;
+        Ok(result)
+    }
+
+    fn pull(&mut self,index:usize,cancelled:&dyn Fn()->bool)->Result<Vec<u8>> {
+        let page=self.pages.get(index).context("범위를 벗어난 만화 페이지입니다.")?;
+        ensure!(!cancelled(),"읽기가 중단됐습니다.");
         let data = match &mut self.archive {
             Archive::Rar(reader) => reader.read(page.id, MAX_ENTRY)?,
             Archive::Zip(zip) => {
@@ -249,7 +266,14 @@ impl Document {
                 ensure!(entry.is_file() && !entry.is_symlink() && !entry.encrypted() &&
                     entry.name() == page.name && (1..=MAX_ENTRY).contains(&size), "열 수 없는 압축 항목입니다.");
                 let mut bytes = Vec::with_capacity(size.min(1024 * 1024) as usize);
-                entry.take(size + 1).read_to_end(&mut bytes)?;
+                let mut bounded=entry.take(size+1);
+                let mut buffer=[0u8;64*1024];
+                loop {
+                    ensure!(!cancelled(),"읽기가 중단됐습니다.");
+                    let n=bounded.read(&mut buffer)?;
+                    if n==0 {break;}
+                    bytes.extend_from_slice(&buffer[..n]);
+                }
                 ensure!(bytes.len() as u64 == size, "그림 데이터가 손상됐습니다.");
                 bytes
             }
@@ -261,20 +285,20 @@ impl Document {
                 data
             }
         };
-        check()?;
-        let bytes = Arc::new(data);
-        if bytes.len() <= BYTE_BUDGET {
-            while self.bytes.len() >= 12 ||
-                self.bytes.iter().map(|(_, b)| b.len()).sum::<usize>() + bytes.len() > BYTE_BUDGET {
-                self.bytes.pop_back();
-            }
-            self.bytes.push_front((index, bytes.clone()));
-        }
-        Ok(bytes)
+        Ok(data)
     }
 }
 
 impl Source for Document {
+    fn prepare_image(&mut self,index:usize,priority:Priority,stop:&dyn Fn()->bool)->Result<bool> {
+        self.pinned=None;
+        let Some(bytes)=self.request(index,priority,stop)? else {return Ok(false);};
+        self.pinned=Some((index,bytes));
+        Ok(true)
+    }
+
+    fn release_image(&mut self) {self.pinned=None;}
+
     fn meta(&self) -> Meta { self.meta.clone() }
 
     fn measure(&mut self, index: usize) -> Result<Option<Size>> {
