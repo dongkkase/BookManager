@@ -123,7 +123,10 @@ impl Manuscript {
         let m=k.modifiers;
         let cmd=m.platform || m.control;
         let key=k.key.as_str();
-        if self.composing() {return;}
+        if self.composing() {
+            if crate::input::ime_command(e) {cx.stop_propagation();}
+            return;
+        }
         if self.author {
             if self.handle_key(key,m.alt,cx) {cx.stop_propagation();return;}
             let pass=std::mem::replace(&mut self.escape_tab,key=="escape");

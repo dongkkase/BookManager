@@ -532,4 +532,6 @@ mod checks {
     }
 }
 
+#[cfg(feature="visual-checks")]
+mod input_keys;
 mod actual;

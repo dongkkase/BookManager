@@ -449,6 +449,44 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn ime_input_keeps_commands_and_history_in_the_focused_search_field() {
+    let home = tempfile::tempdir().unwrap();
+    let launch = sample_books(home.path());
+    let mut app = launch();
+    app.operation("");
+    app.operation("root");
+    let mut run = |op:&str| app.operation(&format!("organize-ime-{op}"))["ime"].clone();
+    let initial = run("begin");
+    assert_eq!(initial,json!({
+        "field":"composed","focused":true,"menu":true,"marked":true,"applied":false,"selection":0,
+    }));
+    for op in ["enter","backspace","delete","escape","tab","up","down","left","right","home","end","all",
+        "f1","f2","f3","f5","global","undo","redo"] {
+        assert_eq!(run(op),initial,"{op}");
+    }
+    for (op,text) in [("commit","composed"),("undo","start"),("redo","composed"),
+        ("backspace","start"),("undo","composed"),("edit","appended"),("undo","composed"),
+        ("left","composed"),("delete","start"),("undo","composed"),("edit","inserted"),("undo","composed"),
+        ("all","composed"),("edit","edited"),("ctrl-z","composed"),("ctrl-y","edited"),
+        ("reset","empty"),("undo","empty"),("redo","empty")] {
+        let mut expected=initial.clone();
+        expected["marked"]=json!(false);
+        expected["field"]=json!(text);
+        assert_eq!(run(op),expected,"{op}");
+    }
+    assert_eq!(run("begin"),initial);
+    assert_eq!(run("cancel")["field"],"start");
+    assert_eq!(run("undo")["field"],"start");
+    assert_eq!(run("begin"),initial);
+    assert_eq!(run("unmark")["marked"],false);
+    assert_eq!(run("undo")["field"],"start");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

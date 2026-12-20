@@ -1,6 +1,7 @@
 // Adapted from gpui 0.3.0 examples/input.rs, Copyright Zed Industries.
 // Apache-2.0, see assets/GPUI-LICENSE.txt.
 // Modified for Korean search, navigation and multi-line metadata fields.
+mod history;
 mod paragraph;
 use std::ops::Range;
 
@@ -35,6 +36,7 @@ actions!(
 
 pub struct TextInput {
     focus_handle: FocusHandle,
+    history: history::History,
     pub content: SharedString,
     masked:bool,
     pub(crate) placeholder: SharedString,
@@ -48,7 +50,55 @@ pub struct TextInput {
     is_selecting: bool,
 }
 
+pub(crate) fn ime_command(event:&gpui::KeyDownEvent) -> bool {
+    let mods = event.keystroke.modifiers;
+    let key = event.keystroke.key.as_str();
+    !event.prefer_character_input && (mods.platform || mods.control || mods.alt ||
+        matches!(key, "tab"|"enter"|"escape"|"backspace"|"delete"|"up"|"down"|
+            "left"|"right"|"home"|"end"|"pageup"|"pagedown"|"space") ||
+        key.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok()))
+}
+
 impl TextInput {
+    fn value(&self) -> history::Value {
+        history::Value {
+            content: self.content.clone(),
+            selection: self.selected_range.clone(),
+            reversed: self.selection_reversed,
+        }
+    }
+
+    // IME commits arrive through EntityInputHandler. Keep keys that the
+    // platform passes back during composition out of parent file commands.
+    fn editing_key(&mut self,event:&gpui::KeyDownEvent,window:&mut Window,cx:&mut Context<Self>) {
+        let stroke=&event.keystroke;
+        let key=stroke.key.as_str();
+        let mods=stroke.modifiers;
+        if event.prefer_character_input {return;}
+        if self.marked_range.is_some() {
+            if ime_command(event) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if mods.alt || mods.control==mods.platform {return;}
+        let redo=match key {
+            "z"=>mods.shift,
+            "y" if !mods.shift=>true,
+            _=>return,
+        };
+        cx.stop_propagation();
+        if let Some(value)=self.history.step(self.value(),redo) {
+            self.content=value.content;
+            self.selected_range=value.selection;
+            self.selection_reversed=value.reversed;
+            self.last_layout=None;
+            self.is_selecting=false;
+            window.notify_text_input_changed(&self.focus_handle);
+            cx.notify();
+        }
+    }
+
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), window, cx);
@@ -87,25 +137,29 @@ impl TextInput {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked_range.is_some() {return;}
         if self.selected_range.is_empty() {
             let prev = self.previous_boundary(self.cursor_offset());
             if self.cursor_offset() == prev {
                 window.play_system_bell();
                 return;
             }
-            self.select_to(prev, window, cx)
+            let range=self.range_to_utf16(&(prev..self.cursor_offset()));
+            return self.replace_text_in_range(Some(range),"",window,cx);
         }
         self.replace_text_in_range(None, "", window, cx)
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked_range.is_some() {return;}
         if self.selected_range.is_empty() {
             let next = self.next_boundary(self.cursor_offset());
             if self.cursor_offset() == next {
                 window.play_system_bell();
                 return;
             }
-            self.select_to(next, window, cx)
+            let range=self.range_to_utf16(&(self.cursor_offset()..next));
+            return self.replace_text_in_range(Some(range),"",window,cx);
         }
         self.replace_text_in_range(None, "", window, cx)
     }
@@ -176,6 +230,7 @@ impl TextInput {
     }
 
     fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+        self.history.break_typing();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         window.notify_text_selection_changed(&self.focus_handle);
@@ -191,6 +246,7 @@ impl TextInput {
     }
 
     pub(crate) fn mask(&mut self,masked:bool,cx:&mut Context<Self>) {
+        self.history.protect();
         if self.masked!=masked {
             self.masked=masked;
             self.last_layout=None;
@@ -232,6 +288,7 @@ impl TextInput {
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+        self.history.break_typing();
         if self.selection_reversed {
             self.selected_range.start = offset
         } else {
@@ -299,6 +356,7 @@ impl TextInput {
     }
 
     pub fn reset(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.history.reset();
         self.content = "".into();
         self.selected_range = 0..0;
         self.selection_reversed = false;
@@ -344,6 +402,7 @@ impl EntityInputHandler for TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.history.break_typing();
         self.selected_range = self.range_from_utf16(&range_utf16);
         self.selection_reversed = false;
         window.notify_text_selection_changed(&self.focus_handle);
@@ -369,6 +428,7 @@ impl EntityInputHandler for TextInput {
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.history.finish_mark(&self.content);
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
@@ -387,9 +447,17 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        let before = self.value();
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
+        if self.marked_range.is_some() {
+            self.history.finish_mark(&self.content);
+        } else {
+            let typed = range.is_empty() && self.selected_range==range && !new_text.trim().is_empty()
+                && new_text.chars().count()==1;
+            self.history.record(before,&self.content,typed.then_some(range.start+new_text.len()));
+        }
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
@@ -411,12 +479,14 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        if self.marked_range.is_none() {self.history.begin_mark(self.value());}
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
         if !new_text.is_empty() {
             self.marked_range = Some(range.start..range.start + new_text.len());
         } else {
+            self.history.finish_mark(&self.content);
             self.marked_range = None;
         }
         let insertion_start_utf16 = self.offset_to_utf16(range.start);
@@ -688,8 +758,9 @@ impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
-            .key_context("TextInput")
+            .key_context(if self.marked_range.is_some() {"Composing"} else {"TextInput"})
             .track_focus(&self.focus_handle(cx))
+            .on_key_down(cx.listener(Self::editing_key))
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
@@ -727,6 +798,7 @@ impl TextInput {
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(), content: "".into(), masked:false,
+            history: history::History::default(),
             placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), is_selecting: false,

@@ -109,6 +109,17 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     op if organize && (s.lib.snapshot.is_none() || s.lib.shared.is_some()) && op.starts_with("organize-") => {
                         #[cfg(feature="visual-checks")]
+                        if let Some(op)=op.strip_prefix("organize-ime-") {
+                            let key=super::input_keys::exercise(op,s,w,cx);
+                            let desk=cx.entity();
+                            w.on_next_frame(move |w,cx|{
+                                if let Some(k)=key {w.dispatch_keystroke(k,cx);}
+                                desk.update(cx,|_,cx|ready(operation,w,cx,None));
+                            });
+                            cx.notify();
+                            return;
+                        }
+                        #[cfg(feature="visual-checks")]
                         if op.starts_with("organize-gesture-") {
                             let events=s.task_gesture(op);
                             let desk=cx.entity();
@@ -297,7 +308,12 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let work=serde_json::Value::Null;
             #[cfg(not(feature="visual-checks"))]
             let profiles=[0;4];
+            #[cfg(feature="visual-checks")]
+            let ime=stage.starts_with("organize-ime-").then(||super::input_keys::report(s,w,cx));
+            #[cfg(not(feature="visual-checks"))]
+            let ime=serde_json::Value::Null;
             notify(json!({
+                "ime":ime,
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
                 "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
                 "route":format!("{:?}",s.browser.route),
