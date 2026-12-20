@@ -176,10 +176,13 @@ struct Desk {
     c: Colors,
     accent: usize,
     hero: usize,
+    checking_recent: usize,
     suggestion: usize,
     autoplay: bool,
     quote: usize,
     shelves: [usize; 2],
+    journal_details: bool,
+    calendar_focus: FocusHandle,
     day: usize,
     year: i32,
     month: usize,
@@ -301,10 +304,13 @@ impl Desk {
             c: Colors::new(false, 0),
             accent: 0,
             hero: 0,
+            checking_recent: 0,
             suggestion: 0,
             autoplay,
             quote: 0,
             shelves: [0, 0],
+            journal_details: false,
+            calendar_focus: cx.focus_handle(),
             day: 17,
             year: 2026,
             month: 12,
@@ -878,6 +884,8 @@ impl Desk {
             return;
         }
         if self.tree_focus.is_focused(w) && !cmd && !mods.alt && self.tree_key(key, w, cx) { return; }
+        if self.browser.route == Route::Dashboard && self.calendar_focus.is_focused(w)
+            && !cmd && !mods.alt && self.calendar_key(key,cx) { return; }
         if self.letter_focus.is_focused(w) && !cmd && !mods.alt && self.letter_key(key, w, cx) { return; }
         match key {
             "f" if cmd => self.start_search(w, cx),

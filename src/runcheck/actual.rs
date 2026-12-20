@@ -138,7 +138,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         let home = s.browser.route == Route::Dashboard;
-        if !s.painted || s.pending || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
+        if !s.painted || s.pending || (home && s.lib.activity.checking) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -173,6 +173,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
+                "journal":if stage=="organize-journal" || stage=="organize-month" { Some(s.journal_probe()) } else { None },
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
                 "offline": s.lib.offline.len(),
@@ -191,6 +192,20 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        "organize-journal" | "organize-month" => {
+            s.go(Route::Dashboard,w,cx);
+            s.today();
+            s.journal_details = op=="organize-month";
+            s.calendar_focus.focus(w,cx);
+            let last = s.day;
+            assert!(s.calendar_key("right",cx));
+            assert_eq!(s.day,last);
+            assert!(s.calendar_key("up",cx));
+            assert_eq!(s.day,last.saturating_sub(7).max(1));
+            s.today();
+            if s.journal_details { s.home_scroll.scroll_to_bottom(); }
+            else { s.home_scroll.scroll_to_item(1); }
+        }
         "organize-rescan" => s.rescan(w, cx),
         "organize-sync" => {
             s.menu = Menu::None;

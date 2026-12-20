@@ -1,13 +1,20 @@
 use super::*;
 use chrono::{Datelike, Local, NaiveDate};
 
+mod journal;
+mod continue_reading;
+
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
 fn duration(n: usize) -> String {
     if n < 60 { format!("{n}분") } else { format!("{}시간 {}분", n / 60, n % 60) }
 }
 
+fn elapsed(seconds: usize) -> String {
+    if (1..60).contains(&seconds) { "1분 미만".into() } else { duration(seconds / 60) }
+}
+
 impl Desk {
-    fn calendar_date(&mut self, year: i32, month: usize, day: usize) {
+    pub fn calendar_date(&mut self, year: i32, month: usize, day: usize) {
         self.year = year;
         self.month = month;
         self.day = day;
@@ -265,7 +272,14 @@ impl Desk {
                         |s, w, cx| s.load(Vec::new(), w, cx)))
             );
         }
-        if let Some(&id) = self.lib.reading.get(self.hero) {
+        self.check_recent(cx);
+        if self.lib.local {
+            let date = format!("{:04}-{:02}-{:02}",self.year,self.month,self.day);
+            for entry in self.lib.activity.entries_for_day(&date).into_iter().take(20) {
+                if let Some(id) = entry.book { self.request_cover(id,w,cx); }
+            }
+        }
+        if let Some(&id) = self.continuations().get(self.hero) {
             self.request_cover(id, w, cx);
         }
         let c = self.c;
@@ -315,14 +329,21 @@ impl Desk {
             .w(px(width))
             .flex_none()
             .pt(px(24.))
-            .pb(px(35.))
             .child(top)
+            .when(self.lib.local && self.lib.registered().is_empty(),|node| node.child(
+                row().mt(px(18.)).w_full().rounded(px(12.)).p(px(16.)).gap(px(12.)).bg(rgb(c.tint))
+                    .child(icon("BookOpen",22.,c.accent))
+                    .child(col().flex_1().min_w_0()
+                        .child(line("등록한 서재에 표시할 책이 없습니다",15.,670.,c.ink))
+                        .child(line("폴더에 책을 넣고 새로고침하거나 다른 폴더를 추가하세요.",12.,520.,c.muted)))
+                    .child(button(outline(c).child(label("새로고침",12.,640.,c.accent)),"refresh-empty",c,cx,Self::rescan))
+            ))
             .child(lead)
             .child(self.totals(width, cx).mt(px(gap)))
             .child(self.shelf(0, width, gap, w, cx).mt(px(31.)))
             .child(self.keepsakes(width, gap, cx).mt(px(29.)))
-            .child(self.shelf(1, width, gap, w, cx).mt(px(30.)))
-            .child(self.journal(width, gap, cx).mt(px(30.)));
+            .child(self.shelf(1, width, gap, w, cx).mt(px(30.)));
+        let journal = self.journal(width,gap,cx).w(px(width)).mt(px(30.)).pb(px(35.));
         col()
             .relative()
             .h_full()
@@ -337,7 +358,8 @@ impl Desk {
                     .overflow_y_scroll()
                     .track_scroll(&self.home_scroll)
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                    .child(body),
+                    .child(body)
+                    .child(journal),
             )
             .child(self.scroll_thumb(&self.home_scroll, body_h, 0, cx))
     }
@@ -359,7 +381,7 @@ impl Desk {
                 linear_color_stop(rgba(0x040e32c7), 0.25),
                 linear_color_stop(rgba(0x040e3200), 0.84),
             )));
-        let Some(&id) = self.lib.reading.get(self.hero) else {
+        let Some(&id) = self.continuations().get(self.hero) else {
             return hero.child(
                 col()
                     .h_full()
@@ -373,7 +395,8 @@ impl Desk {
                         0xffffff,
                     )))
                     .child(grow())
-                    .child(line("아직 읽기 기록이 없습니다", 24., 700., 0xffffff))
+                    .child(line(if self.lib.activity.resume.is_none() { "최근 읽은 책을 확인하고 있습니다" }
+                        else { "아직 읽기 기록이 없습니다" }, 24., 700., 0xffffff))
                     .child(
                         line(
                             "서재에서 책을 열면 이곳에서 이어 읽을 수 있습니다.",
@@ -400,7 +423,7 @@ impl Desk {
             "reading",
             Colors::new(true, self.accent),
             cx,
-            |s, w, cx| s.go(Route::Reading, w, cx),
+            |s, w, cx| s.go(Route::Recent, w, cx),
         );
         let reading = row()
             .gap(px(7.))
@@ -457,7 +480,7 @@ impl Desk {
             .child(percentage(b.percent, bar, 5., 0xc7c4ff, 0xffffff47).mt(px(7.)))
             .child(reading.mt(px(19.)));
         hero = hero.child(intro);
-        let count = self.lib.reading.len().min(3);
+        let count = self.continuations().len();
         if count > 1 {
             hero = hero.child(
                 self.pager(0, count, self.hero, cx)
@@ -649,39 +672,34 @@ impl Desk {
     fn shelf(&mut self, index: usize, width: f32, gap: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let (title, route, list) = if index == 0 {
-            ("최근 추가됨", Route::Added, &self.lib.added)
+            ("최근 추가됨", Route::Added, if self.lib.local { &self.lib.activity.latest } else { &self.lib.added })
         } else {
             ("완독한 책", Route::Finished, &self.lib.finished)
         };
         let count = ((width + 24.) / 180.).round().clamp(2., 8.) as usize;
         let cw = (width - gap * (count - 1) as f32) / count as f32;
-        let n = list.len();
-        let offset = self.shelves[index] % n.max(1);
-        let ids = list.iter().copied().cycle().skip(offset).take(count.min(n)).collect::<Vec<_>>();
+        let n = list.len().min(12);
+        let offset = (self.shelves[index].min(n.saturating_sub(1)) / count) * count;
+        let ids = list[offset..(offset+count).min(n)].to_vec();
         let mut heading = row().w_full().h(px(30.)).flex_none().child(label(title, 18., 740., c.ink)).child(grow());
-        for (side, name) in ["ChevronLeft", "ChevronRight"].into_iter().enumerate() {
-            heading =
-                heading.child(button(square(name, c), ("shelf-move", index * 2 + side), c, cx, move |s, _, _| {
-                    if n > count {
-                        s.shelves[index] = if side == 0 { (offset + n - count) % n } else { (offset + count) % n };
-                    }
-                }));
+        if n>count {
+            for (side,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
+                let target = if side==0 { offset.checked_sub(count) } else { (offset+count<n).then_some(offset+count) };
+                heading = if let Some(at) = target {
+                    heading.child(button(square(name,c),("shelf-move",index*2+side),c,cx,move |s,_,_| s.shelves[index]=at))
+                } else { heading.child(square(name,c).opacity(0.32)) };
+            }
+            heading = heading.child(rule(c.line,14.).mx(px(11.)));
         }
-        heading = heading.child(rule(c.line, 14.).mx(px(11.))).child(button(
-            row().h(px(28.)).gap(px(5.)).rounded(px(5.)).child(label("전체 보기", 13., 620., c.muted)).child(icon(
-                "ChevronRight",
-                12.,
-                c.muted,
-            )),
-            ("shelf-link", index),
-            c,
-            cx,
-            move |s, w, cx| s.go(route, w, cx),
+        heading = heading.child(button(
+            row().h(px(28.)).gap(px(5.)).rounded(px(5.)).child(label("전체 보기",13.,620.,c.muted))
+                .child(icon("ChevronRight",12.,c.muted)),
+            ("shelf-link",index),c,cx,move |s,w,cx| s.go(route,w,cx),
         ));
         let mut books = row().items_start().gap(px(gap)).w_full().flex_none().mt(px(16.));
         if ids.is_empty() {
             books = books.child(center().w_full().h(px(116.)).rounded(px(12.)).bg(rgb(c.panel)).child(label(
-                "이 폴더에 표시할 도서가 없습니다.",
+                if index==0 { "서재에 추가한 책이 여기에 표시됩니다." } else { "완독한 책이 여기에 표시됩니다." },
                 14.,
                 560.,
                 c.muted,
@@ -743,7 +761,9 @@ impl Desk {
                 cx,
                 move |s, w, cx| {
                     if name == "weekly-link" {
-                        s.home_scroll.scroll_to_bottom();
+                        s.today();
+                        s.calendar_focus.focus(w,cx);
+                        s.home_scroll.scroll_to_item(1);
                     } else {
                         s.go(Route::Notes, w, cx);
                     }
@@ -753,14 +773,14 @@ impl Desk {
         let snapshot = self.lib.local.then_some(&self.lib.activity);
         let today = if snapshot.is_some() { Local::now().date_naive() } else { NaiveDate::from_ymd_opt(2026, 12, 17).unwrap() };
         let date = |i: usize| today - chrono::Duration::days(13 - i as i64);
-        let minutes = |i: usize| snapshot.map_or_else(|| MINUTES[i + 3], |s| s.minutes(&date(i).to_string()));
-        let sum = (7..14).map(minutes).sum::<usize>();
-        let previous = (0..7).map(minutes).sum::<usize>();
-        let peak = (7..14).map(minutes).max().unwrap_or(1).max(1);
+        let seconds = |i: usize| snapshot.map_or_else(|| MINUTES[i + 3] * 60, |s| s.seconds(&date(i).to_string()));
+        let sum = (7..14).map(seconds).sum::<usize>();
+        let previous = (0..7).map(seconds).sum::<usize>();
+        let peak = (7..14).map(seconds).max().unwrap_or(0).max(1).div_ceil(1200) * 1200;
         let trend = if snapshot.is_none() {
             "이전 7일 대비 +12%".into()
         } else if previous == 0 {
-            format!("이전 7일 대비 +{sum}분")
+            "이전 7일 기록 없음".into()
         } else {
             format!("이전 7일 대비 {:+.0}%", sum as f64 / previous as f64 * 100. - 100.)
         };
@@ -768,7 +788,7 @@ impl Desk {
         for i in 0..7 {
             let date = date(i + 7);
             let day = ["일", "월", "화", "수", "목", "금", "토"][date.weekday().num_days_from_sunday() as usize];
-            let val = minutes(i + 7);
+            let val = seconds(i + 7);
             let bar = col()
                 .items_center()
                 .justify_end()
@@ -778,13 +798,14 @@ impl Desk {
                     div()
                         .w(px((card_w / 16.).min(33.)))
                         .rounded(px(6.))
-                        .h(px(if snapshot.is_some() { val as f32 * 78. / peak as f32 } else { val as f32 * 0.86 }))
+                        .h(px(if val == 0 { 2. } else { (val as f32 * 78. / peak as f32).max(4.) }))
                         .bg(rgb(if i == 6 { c.accent } else { mix(c.card, c.accent, 0.31) })),
                 )
                 .child(label(day, 12., 550., c.muted));
-            chart = chart.child(button(bar, ("weekday", i), c, cx, move |s, _, _| {
+            chart = chart.child(button(bar, ("weekday", i), c, cx, move |s, w, cx| {
                 s.calendar_date(date.year(), date.month() as usize, date.day() as usize);
-                s.home_scroll.scroll_to_bottom();
+                s.calendar_focus.focus(w,cx);
+                s.home_scroll.scroll_to_item(1);
             }));
         }
         let base = || card(c).h(px(238.)).w(px(card_w)).p(px(24.));
@@ -795,8 +816,8 @@ impl Desk {
                     .w_full()
                     .mt(px(10.))
                     .gap(px(10.))
-                    .child(label(if snapshot.is_some() { duration(sum) } else { "6시간 20분".into() }, 22., 720., c.ink))
-                    .child(label(trend, 12., 600., c.good))
+                    .child(label(if snapshot.is_some() { elapsed(sum) } else { "6시간 20분".into() }, 22., 720., c.ink))
+                    .child(label(trend, 12., 600., if sum >= previous && previous != 0 { c.good } else { c.muted }))
                     .child(grow())
                     .child(label(format!("{} – {}", date(7).format("%m.%d"), today.format("%m.%d")), 12., 520., c.muted)),
             )
@@ -844,208 +865,5 @@ impl Desk {
         let body = if wide { row() } else { col() };
         body.gap(px(gap)).flex_none().w_full().child(weekly).child(quote)
     }
-    fn journal(&self, width: f32, gap: f32, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let wide = width > 858.;
-        let left = if wide { (width - gap) * 0.575 } else { width };
-        let right = if wide { width - left - gap } else { width };
-        let month = self.month;
-        let year = self.year;
-        let first = NaiveDate::from_ymd_opt(year, month as u32, 1).unwrap();
-        let next = first.checked_add_months(chrono::Months::new(1)).unwrap();
-        let previous = first.checked_sub_months(chrono::Months::new(1)).unwrap();
-        let count = (next - first).num_days() as usize;
-        let start = first.weekday().num_days_from_sunday() as usize;
-        let date = |day| format!("{year:04}-{month:02}-{day:02}");
-        let snapshot = self.lib.local.then_some(&self.lib.activity);
-        let selected = self.day.clamp(1, count);
-        let time = |i: usize| {
-            if let Some(s) = snapshot {
-                s.minutes(&date(i+1))
-            } else if month == 12 {
-                MINUTES.get(i).copied().unwrap_or(0)
-            } else if (i + month).is_multiple_of(4) {
-                0
-            } else {
-                16 + (i * 29 + month * 7) % 83
-            }
-        };
-        let active = (0..count).filter(|&i| time(i) > 0).count();
-        let total = (0..count).map(time).sum::<usize>();
-        let completed = if let Some(s) = snapshot {
-            (1..=count).map(|i| s.completions.get(&date(i)).copied().unwrap_or_default()
-                + s.local_completed.get(&date(i)).copied().unwrap_or_default()).sum()
-        } else if month == 12 { 6 } else { active / 3 };
-        let heading = row()
-            .w_full()
-            .h(px(30.))
-            .gap(px(10.))
-            .mb(px(16.))
-            .child(label("독서 기록", 18., 720., c.ink))
-            .child(grow())
-            .child(button(outline(c).child(label("이번 달", 12., 560., c.muted)), "today", c, cx, |s, _, _| s.today()))
-            .child(button(square("ChevronLeft", c), "prev-month", c, cx, move |s, _, _| {
-                if previous.year() >= 1 { s.calendar_date(previous.year(), previous.month() as usize, 1) }
-            }))
-            .child(label(format!("{year}년 {month}월"), 15., 680., c.ink))
-            .child(button(square("ChevronRight", c), "next-month", c, cx, move |s, _, _| {
-                if next.year() <= 9999 { s.calendar_date(next.year(), next.month() as usize, 1) }
-            }));
-        let mut summary = row().w_full().h(px(51.)).mb(px(18.));
-        for (i, (caption, text)) in
-            [("독서 일수", format!("{active}일")), ("독서 시간", duration(total)), ("완독", format!("{completed}권"))]
-                .into_iter()
-                .enumerate()
-        {
-            if i != 0 {
-                summary = summary.child(rule(c.line, 34.));
-            }
-            summary = summary.child(
-                col()
-                    .flex_1()
-                    .items_center()
-                    .child(label(caption, 12., 530., c.muted))
-                    .child(label(text, 19., 720., c.ink)),
-            );
-        }
-        let week = ["일", "월", "화", "수", "목", "금", "토"];
-        let mut names = row().w_full().h(px(28.));
-        for day in week {
-            names = names.child(center().flex_1().child(label(day, 12., 590., c.muted)));
-        }
-        let mut calendar = card(c).p(px(24.)).w(px(left)).h(px(494.)).child(summary).child(names);
-        for y in 0..(count + start).div_ceil(7) {
-            let mut cells = row().w_full().flex_1().items_stretch().gap(px(5.)).mt(px(5.));
-            for x in 0..7 {
-                let d = y * 7 + x;
-                if d < start || d >= count + start {
-                    cells = cells.child(grow());
-                    continue;
-                }
-                let day = d - start + 1;
-                let min = time(day - 1);
-                let color = if min == 0 { c.panel } else { mix(c.card, c.accent, (0.07 + min as f32 / 220.).min(0.6)) };
-                let cell = col()
-                    .flex_1()
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(rgb(if selected == day { c.accent } else { color }))
-                    .bg(rgb(color))
-                    .px(px(7.))
-                    .py(px(4.))
-                    .child(label(day.to_string(), 12., 650., c.ink))
-                    .when(min > 0, |e| e.child(grow()).child(label(format!("{min}분"), 11., 540., c.ink)));
-                cells = cells.child(button(cell, ("day", day), c, cx, move |s, _, _| s.day = day));
-            }
-            calendar = calendar.child(cells);
-        }
-        let mut key = row().justify_end().w_full().mt(px(12.)).gap(px(4.)).child(label("짧게", 11., 490., c.muted));
-        for i in 1..=5 {
-            key = key.child(dot(10., mix(c.card, c.accent, i as f32 / 10.)).rounded(px(3.)));
-        }
-        calendar = calendar.child(key.child(label("길게", 11., 490., c.muted)));
-        let minutes = time(selected - 1);
-        let mut daily = card(c).p(px(24.)).w_full().h(px(297.)).child(
-            row()
-                .gap(px(6.))
-                .w_full()
-                .mb(px(14.))
-                .child(label(format!("{month}월 {selected}일"), 16., 700., c.ink))
-                .child(label(format!("{}요일", week[(selected - 1 + start) % 7]), 13., 540., c.muted))
-                .child(grow())
-                .child(label(duration(minutes), 16., 710., c.accent)),
-        );
-        if minutes == 0 {
-            daily = daily.child(center().flex_1().child(label("독서 기록이 없습니다.", 13., 530., c.muted)));
-        }
-        let remote = if selected.is_multiple_of(3) { 0 } else { (minutes as f32 * 0.22).round() as usize };
-        let local = minutes - remote;
-        let second = if local > 30 { (local as f32 * 0.34).round() as usize } else { 0 };
-        let entries = if let Some(snap) = snapshot {
-            let list = snap.entries_for_day(&date(selected));
-            if list.is_empty() && minutes > 0 {
-                daily = daily.child(center().flex_1().child(label("현재 서재 밖의 독서 기록입니다.", 13., 530., c.muted)));
-            }
-            list
-        } else {
-            [local - second, second, remote].into_iter().enumerate()
-                .map(|(i, value)| ([0, 3, 4, 8][(selected + 3 + i) % 4], value)).collect()
-        };
-        for (i, (id, value)) in entries.into_iter().take(3).enumerate() {
-            if value == 0 {
-                continue;
-            }
-            let synced = i == 2 && snapshot.is_none();
-            let b = &self.lib.books[id];
-            let node = row()
-                .h(px(69.))
-                .rounded(px(6.))
-                .w_full()
-                .gap(px(11.))
-                .child(if synced {
-                    center().size(px(37.)).child(icon("Smartphone", 21., c.accent))
-                } else {
-                    self.book_cover(id, 37., 55., 4.)
-                })
-                .child(
-                    col()
-                        .flex_1()
-                        .gap(px(3.))
-                        .child(line(if synced { "Readive".into() } else { b.title.clone() }, 14., 640., c.ink))
-                        .child(line(
-                            if synced { "동기화한 일별 합계".into() } else { b.credit() },
-                            12.,
-                            510.,
-                            c.muted,
-                        )),
-                )
-                .child(label(duration(value), 13., 620., c.muted));
-            daily = daily.child(button(node, ("day-book", i), c, cx, move |s, w, cx| {
-                if synced {
-                    s.message("가상 서재의 예시 독서 기록입니다.", cx);
-                } else {
-                    s.pop(Menu::Book(id), w, cx);
-                }
-            }));
-        }
-        let mut goals = card(c).p(px(24.)).w_full().h(px(197. - gap)).child(
-            row().w_full().child(label("월간 목표", 16., 680., c.ink)).child(grow()).child(button(
-                label("목표 수정", 12., 600., c.muted),
-                "goal",
-                c,
-                cx,
-                Self::edit_goal,
-            )),
-        );
-        for (i, (title, value, goal, percent)) in [
-            ("완독", format!("{completed}권"), format!("{}권", self.goals[0]), (completed * 100).checked_div(self.goals[0]).unwrap_or(0)),
-            ("독서 시간", duration(total), duration(self.goals[1]), (total * 100).checked_div(self.goals[1]).unwrap_or(0)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            goals = goals
-                .child(
-                    row()
-                        .w_full()
-                        .mt(px(13.))
-                        .mb(px(6.))
-                        .gap(px(5.))
-                        .child(label(title, 12., 530., c.muted))
-                        .child(grow())
-                        .child(label(value, 13., 670., c.ink))
-                        .child(label(if self.goals[i] > 0 { format!("/ {goal}") } else { "목표 미설정".into() }, 12., 500., c.muted)),
-                )
-                .child(percentage(
-                    percent.min(100) as u8,
-                    right - 50.,
-                    5.,
-                    if i == 0 { c.accent } else { c.good },
-                    (c.line << 8) | 255,
-                ));
-        }
-        let panels = col().w(px(right)).flex_none().gap(px(gap)).child(daily).child(goals);
-        let body = if wide { row() } else { col() };
-        col().w_full().flex_none().child(heading).child(body.gap(px(gap)).child(calendar).child(panels))
-    }
+
 }

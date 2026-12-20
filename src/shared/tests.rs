@@ -347,6 +347,53 @@ fn bidirectional_metadata_list_and_settings_edits_do_not_replace_other_values() 
 }
 
 #[test]
+fn dashboard_filters_devices_epochs_and_roots_and_preserves_missing_titles() -> Result<()> {
+    let Fixture { link, book, _folder } = sandbox(None)?;
+    let path = key(&book)?;
+    let parent = book.parent().unwrap();
+    let db = link.connect(true)?;
+    db.execute_batch("ALTER TABLE local_reading_activity_identity ADD COLUMN source_id TEXT DEFAULT 'here';
+        CREATE TABLE synced_reading_activity_days(local_date,device_id,duration_seconds,page_turn_count,book_keys_json,epoch_id,deleted_at);
+        INSERT INTO synced_reading_activity_days VALUES
+        ('2024-02-29','here',200,0,'[]','active',NULL),
+        ('2024-02-29','tablet',60,1,'[\"1\",\"2\"]','active',NULL),
+        ('2024-02-29','phone',12,3,'[\"1\"]','active',NULL),
+        ('2024-02-29','other',82,5,'[]','active','2024-03-01'),
+        ('2024-02-29','old',251,29,'[]','previous',NULL),
+        ('2999-01-01','future',25,4,'[]','active',NULL);
+        INSERT INTO library_meta VALUES('reading_activity_started_at','2024-02-01T00:00:00Z'),
+          ('readive_reading_activity_synced_at','2024-03-03T00:00:00Z');")?;
+    db.execute("INSERT INTO reading_daily_activity VALUES
+        ('2024-02-29',?1,10.5,'active'),('2024-02-29',?2,4.9,'active'),
+        ('2024-02-29',?1,600,'previous'),('2024-02-28',?1,0,'active')",
+        params![path,key(&parent.join("missing.pdf"))?])?;
+    db.execute("INSERT INTO reading_completions VALUES
+        ('2024-02',?1,'2024-02-29','','active'),('2024-02',?2,'2024-02-29','','active'),
+        ('2024-02',?3,'2024-02-29','','active'),('2024-02',?4,'2024-02-29','','previous')",
+        params![path,key(&parent.join("unlinked.epub"))?,key(&parent.with_extension("bak").join("outside.pdf"))?,path])?;
+    let activity = link.load()?.activity;
+    let date = "2024-02-29";
+    assert!(activity.active("2024-02-28"));
+    assert!(!activity.active("2999-01-01"));
+    assert_eq!(activity.seconds(date),87);
+    assert_eq!(activity.completions[date],2);
+    let entries = activity.entries_for_day(date);
+    assert_eq!(entries.len(),3);
+    assert!(entries[0].completed && entries[0].book == Some(0));
+    assert!(entries[1].book.is_none() && entries[1].missing=="missing");
+    assert!(entries[2].completed && entries[2].seconds==0);
+    assert_eq!(activity.stats.devices["2024-02"],2);
+    let synced = &activity.stats.synced[date];
+    assert_eq!((synced.seconds,synced.books,synced.turns),(72,2,4));
+    assert!(!activity.stats.sync_error);
+    db.execute("UPDATE synced_reading_activity_days SET book_keys_json='invalid' WHERE device_id='tablet'",[])?;
+    let activity = link.load()?.activity;
+    assert_eq!(activity.seconds(date),87);
+    assert!(activity.stats.sync_error);
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires an immutable, validated snapshot and a disposable working copy"]
 fn disposable_full_catalog_round_trip() -> Result<()> {
     let original = PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").context("BM_AUDIT_SNAPSHOT")?);
@@ -359,6 +406,30 @@ fn disposable_full_catalog_round_trip() -> Result<()> {
     for (i,path) in expected.iter().enumerate() {
         ensure!(lib.recent_file(Path::new(path)) == Some(lib.recent[i]),"recent ordering mismatch at {i}");
     }
+    let mut latest = db.prepare("SELECT f.path FROM files f LEFT JOIN reading_file_activity a ON a.path=f.path
+        ORDER BY COALESCE(julianday(a.added_at),julianday(f.mtime / 1000.0,'unixepoch'),0) DESC,f.path")?;
+    let mut rows = latest.query([])?;
+    let mut target = Vec::new();
+    while target.len()<12 {
+        let Some(row) = rows.next()? else { break };
+        if let Some(id) = lib.lookup(Path::new(row.get_ref(0)?.as_str()?)) { target.push(id); }
+    }
+    ensure!(lib.activity.latest == target,"latest shelf mismatch");
+    drop(rows);
+    drop(latest);
+    let mut finished = db.prepare("SELECT f.path FROM reading_states s JOIN files f ON s.file_path=f.path
+        WHERE s.deleted_at='' AND s.status='completed'
+        ORDER BY COALESCE((SELECT MAX(completed_at) FROM reading_completions WHERE path=f.path),s.updated_at) DESC,f.path")?;
+    let mut rows = finished.query([])?;
+    let mut books = Vec::new();
+    while let Some(row) = rows.next()? {
+        if let Some(id) = lib.lookup(Path::new(row.get_ref(0)?.as_str()?)) { books.push(id); }
+    }
+    ensure!(lib.finished == books,"completed shelf mismatch");
+    println!("dashboard latest={} finished={} activity_days={} synced_days={}",target.len(),books.len(),
+        lib.activity.days.len(),lib.activity.stats.synced.len());
+    drop(rows);
+    drop(finished);
     println!("registered={} recent={} outside_recent={} added={} updated={}",lib.registered().len(),lib.recent.len(),
         lib.recent.iter().filter(|&&id|id>=lib.registered().len()).count(),lib.added.len(),lib.updated.len());
     drop(q);

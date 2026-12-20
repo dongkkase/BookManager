@@ -71,23 +71,23 @@
 
 ## <a id="dash"></a>DASH · 대시보드
 
-[dashboard](../../src/dashboard.rs) · [snapshot](../../src/snapshot.rs) · [shared/progress](../../src/shared/progress.rs)
+[dashboard](../../src/dashboard.rs) · [dashboard/continue_reading](../../src/dashboard/continue_reading.rs) · [dashboard/journal](../../src/dashboard/journal.rs) · [snapshot/statistics](../../src/snapshot/statistics.rs) · [shared/progress](../../src/shared/progress.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="dash-01"></a>[DASH-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L59) | P1 | 빈 서재와 기본 화면 | [002](README.screens.md#s002) [048](README.screens.md#s048) | 지원 | 지원 | 빈 서재와 등록 경로 |
-| <a id="dash-02"></a>[DASH-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L60) | P1 | 이어서 읽기 우선순위 | [002](README.screens.md#s002) [033](README.screens.md#s033) | 부분 | 부분 | 현재 읽는 책, 정렬·예외 조건 차이 |
+| <a id="dash-01"></a>[DASH-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L59) | P1 | 빈 서재와 기본 화면 | [002](README.screens.md#s002) [048](README.screens.md#s048) | 지원 | 지원 | 미등록, 연결 끊김, 등록된 빈 서재 구분과 새로고침 |
+| <a id="dash-02"></a>[DASH-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L60) | P1 | 이어서 읽기 우선순위 | [002](README.screens.md#s002) [033](README.screens.md#s033) | 부분 | 지원 | 최근 50건에서 미완독과 읽은 시각 우선, 중복·누락 제외 후 3권 |
 | <a id="dash-03"></a>[DASH-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L61) | P1 | 요약 숫자와 이동 | [002](README.screens.md#s002) [034](README.screens.md#s034) [036](README.screens.md#s036) | 지원 | 지원 | 합계와 목록 간 이동 |
-| <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 최근 추가·완독 목록 |
+| <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 전체 서재 추가일·수정일 기준 최신순, 완독일 기준 각 12권과 페이지 경계 |
 | <a id="dash-05"></a>[DASH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L63) | P1 | 내가 남긴 문장 | [002](README.screens.md#s002) [042](README.screens.md#s042) | 지원 | 지원 | 개별 문장과 위치 열기 |
 | <a id="dash-06"></a>[DASH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L64) | P1 | 하루 추천 후보 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 부분 | 부분 | 날짜와 폴더 중복만 반영 |
 | <a id="dash-07"></a>[DASH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L65) | P1 | 추천 자동 전환 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 부분 | 12초 전환과 재생 정지 |
 | <a id="dash-08"></a>[DASH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L66) | P1 | 추천 취향과 제외 복원 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 없음 | 없음 | — |
 | <a id="dash-09"></a>[DASH-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L67) | P1 | 새로운 추천 애니메이션 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 부분 | 다음 후보 순환, 효과 없음 |
 | <a id="dash-10"></a>[DASH-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L68) | P1 | 추천 표지에서 좌우 탐색 | [002](README.screens.md#s002) [047](README.screens.md#s047) [028](README.screens.md#s028) | 없음 | 없음 | — |
-| <a id="dash-11"></a>[DASH-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L69) | P1 | 월별 달력과 선택 일자 | [043](README.screens.md#s043) [045](README.screens.md#s045) | 지원 | 지원 | 월 이동과 선택일 기록 |
+| <a id="dash-11"></a>[DASH-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L69) | P1 | 월별 달력과 선택 일자 | [043](README.screens.md#s043) [045](README.screens.md#s045) | 지원 | 지원 | 달력·방향키·일별 도서와 완독, 서재 밖 기록과 Readive 합계 |
 | <a id="dash-12"></a>[DASH-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L70) | P1 | 월간 목표 입력과 복구 | [044](README.screens.md#s044) [045](README.screens.md#s045) | 부분 | 지원 | 0~1,000권·0~744시간 입력, 분 단위 DB 저장·충돌 시 편집 유지 |
-| <a id="dash-13"></a>[DASH-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L71) | P1 | 통계 기간과 집계 설명 | [002](README.screens.md#s002) [043](README.screens.md#s043) [045](README.screens.md#s045) | 부분 | 부분 | 읽은 시간과 달력, 상세 기간 없음 |
+| <a id="dash-13"></a>[DASH-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L71) | P1 | 통계 기간과 집계 설명 | [002](README.screens.md#s002) [043](README.screens.md#s043) [045](README.screens.md#s045) | 부분 | 지원 | 주간 비교·월별 그래프·일평균·기록 시작과 동기화 안내 |
 
 ## <a id="tree"></a>TREE · 폴더 탐색
 

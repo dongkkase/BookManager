@@ -11,6 +11,9 @@ use unicode_normalization::{UnicodeNormalization, is_nfc, is_nfd};
 use crate::library::{Book, Collection, Library};
 use crate::metadata::Metadata;
 
+mod statistics;
+pub use statistics::Entry as DayBook;
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Entry {
@@ -93,12 +96,16 @@ pub struct Snapshot {
 #[derive(Default)]
 pub struct Activity {
     pub dates: [HashMap<usize, i64>; 3],
+    pub added_at: Vec<i64>,
+    pub latest: Vec<usize>,
+    pub resume: Option<Vec<usize>>,
+    pub checking: bool,
     pub days: BTreeMap<String, f64>,
     pub local_days: BTreeMap<String, f64>,
     pub completions: BTreeMap<String, usize>,
     pub goals: HashMap<String, [usize; 2]>,
     pub positions: HashMap<usize, String>,
-    pub daily: HashMap<String, Vec<(usize, f64)>>,
+    pub stats: statistics::Statistics,
     pub local_daily: HashMap<String, Vec<(usize, f64)>>,
     pub local_completed: HashMap<String, usize>,
 }
@@ -294,7 +301,8 @@ impl Snapshot {
             "SELECT path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
-                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''), {columns} FROM files"))?;
+                cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''),
+                (SELECT added_at FROM reading_file_activity WHERE path=files.path), {columns} FROM files"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
@@ -311,7 +319,9 @@ impl Snapshot {
                 "EPUB" => snapshot.counts[1] += 1,
                 _ => (),
             }
-            snapshot.metadata.push(&mut labels, |i| text(12 + i));
+            snapshot.metadata.push(&mut labels, |i| text(13 + i));
+            let added = chrono::DateTime::parse_from_rfc3339(text(12)).ok().map_or(0,|d| d.timestamp_millis());
+            lib.activity.added_at.push(added);
             lib.books.push(Book {
                 title,
                 author: display(text(2)),
@@ -354,6 +364,7 @@ impl Snapshot {
                 lib.favorites.push(id);
             }
         }
+        lib.latest_books();
         snapshot.load_activity(db, &mut lib)?;
         lib.snapshot = Some(snapshot);
         Ok(lib)
@@ -376,6 +387,8 @@ impl Snapshot {
              WHERE deleted_at='' ORDER BY last_read_at DESC{tie}"))?;
         let mut rows = query.query([])?;
         for &id in lib.recent.iter().chain(&lib.reading).chain(&lib.finished) { lib.books[id].percent = 0; }
+        lib.activity.checking = false;
+        lib.activity.resume = None;
         lib.activity.dates[0].clear();
         lib.activity.positions.clear();
         lib.recent.clear();
@@ -429,7 +442,7 @@ impl Snapshot {
                 lib.reading.push(id);
             }
         }
-        Self::calendar(db, lib)
+        statistics::load(db, lib)
     }
 
     fn load_activity(&mut self, db: &Connection, lib: &mut Library) -> Result<()> {
@@ -484,30 +497,6 @@ impl Snapshot {
         Ok(())
     }
 
-    fn calendar(db: &Connection, lib: &mut Library) -> Result<()> {
-        let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
-        let filter = if db.table_exists(None, "local_reading_activity_identity")?
-            && db.column_exists(None, "reading_daily_activity", "reading_epoch_id")? {
-            " WHERE reading_epoch_id=(SELECT current_epoch_id FROM local_reading_activity_identity LIMIT 1)"
-        } else { "" };
-        let mut query = db.prepare(&format!("SELECT date,sum(seconds) FROM reading_daily_activity{filter} GROUP BY date"))?;
-        lib.activity.days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        lib.activity.daily.clear();
-        let mut query = db.prepare(&format!("SELECT date,path,sum(seconds) FROM reading_daily_activity{filter} GROUP BY date,path"))?;
-        let mut days = query.query([])?;
-        while let Some(r) = days.next()? {
-            if let Some(id) = item(lib, r.get_ref(1)?.as_str()?) {
-                lib.activity.daily.entry(r.get(0)?).or_default().push((id, r.get(2)?));
-            }
-        }
-        let mut query = db.prepare(&format!("SELECT date,count(*) FROM reading_completions{filter} GROUP BY date"))?;
-        lib.activity.completions = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        let mut query = db.prepare("SELECT month,books,minutes FROM reading_monthly_goals")?;
-        lib.activity.goals = query.query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(())
-    }
-
     fn recommend(&self, lib: &mut Library) {
         let seed = Local::now().date_naive().to_string().bytes().fold(0usize, |n, c| n * 11 + c as usize);
         let mut seen = HashSet::new();
@@ -527,24 +516,6 @@ impl Snapshot {
         if lib.suggestions.is_empty() {
             lib.suggestions.extend(lib.added.iter().copied().take(8));
         }
-    }
-}
-
-impl Activity {
-    pub fn minutes(&self, date: &str) -> usize {
-        let seconds = self.days.get(date).copied().unwrap_or_default()
-            + self.local_days.get(date).copied().unwrap_or_default();
-        if seconds > 0. { (seconds / 60.).round().max(1.) as usize } else { 0 }
-    }
-
-    pub fn entries_for_day(&self, date: &str) -> Vec<(usize, usize)> {
-        let mut items = HashMap::new();
-        for &(id, seconds) in self.daily.get(date).into_iter().flatten().chain(self.local_daily.get(date).into_iter().flatten()) {
-            *items.entry(id).or_insert(0.) += seconds;
-        }
-        let mut sorted = items.into_iter().map(|(id, time)| (id, (time / 60.).round().max(1.) as usize)).collect::<Vec<_>>();
-        sorted.sort_by_key(|&(id, time)| (std::cmp::Reverse(time), id));
-        sorted
     }
 }
 

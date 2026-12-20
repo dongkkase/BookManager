@@ -47,6 +47,32 @@ async function verify() {
         const seed = await library.upsertReadingState(pdf, {
             format: 'pdf', pageIndex: 1, pageCount: 12, status: 'reading',
         });
+        const { readingActivityDate } = await import('../backup/legacy2/electron/readingActivity.js');
+        const today = readingActivityDate();
+        const month = today.slice(0, 7);
+        const { source_id: sourceId, current_epoch_id: epoch } = db.prepare('SELECT * FROM local_reading_activity_identity').get();
+        db.prepare('INSERT INTO reading_daily_activity (date,path,seconds,reading_epoch_id) VALUES (?,?,?,?)')
+            .run(today, pdf, 58.95, epoch);
+        const stamp = new Date().toISOString();
+        for (const [device, seconds, generation, removed] of [
+            [sourceId, 58, epoch, null], ['tablet', 62, epoch, null], ['phone', 8, epoch, null],
+            ['previous', 120, 'old', null], ['removed', 200, epoch, stamp],
+        ]) {
+            db.prepare('INSERT INTO synced_reading_activity_days (device_id,local_date,duration_seconds,page_turn_count,' +
+                'book_keys_json,epoch_id,revision,writer_device_id,updated_at,deleted_at) VALUES (?,?,?,?,?,?,1,?,?,?)')
+                .run(device, today, seconds, 2, JSON.stringify(['reading_book_' + 'a'.repeat(64)]), generation, device, stamp, removed);
+        }
+        const checkJournal = async () => {
+            const old = await lists('dashboard', { month });
+            const day = old.days.find(item => item.date === today);
+            const actual = (await step('organize-journal')).journal;
+            assert.deepEqual(actual, {
+                ...old.totals, date: today, selectedSeconds: day.seconds, bookCount: day.bookCount,
+                syncedSeconds: day.syncedSeconds, syncedBookCount: day.syncedBookCount, pageTurnCount: day.pageTurnCount,
+                devices: old.sync.syncedDevices,
+            });
+            return actual;
+        };
         assert.ok(await library.prepareSearchIndex());
         const env = { ...process.env, BM_NATIVE_PROFILE: join(temp, 'rust'), BM_LEGACY_DATA: source,
             BM_LEGACY_ANNOTATIONS: '', HOME: temp, CFFIXED_USER_HOME: temp };
@@ -75,6 +101,9 @@ async function verify() {
         }
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
+        assert.equal((await checkJournal()).seconds, 128);
+        assert.equal((await step('organize-month')).journal.syncedSeconds, 70);
+        console.log('달력 · 기기 중복과 이전 통계를 제외하고 두 앱의 일별·월별 수치가 일치했습니다.');
         for (const op of ['address', 'go-to', 'invert', 'remember', 'revisit', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
         for (const op of ['links', 'link-check', 'period', 'favorites']) await step('organize-' + op);
         assert.ok(statSync(folder).isDirectory());
@@ -154,6 +183,7 @@ async function verify() {
         assert.deepEqual(await library.listRecentReadingStates(), []);
         assert.equal(db.prepare('SELECT count(*) AS n FROM reading_states').get().n, 2);
         assert.equal(db.prepare('SELECT count(*) AS n FROM files').get().n, 2);
+        assert.equal((await checkJournal()).completedBooks, 1);
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

@@ -63,7 +63,7 @@ impl Desk {
                         s.install_library(lib,false,false,w,cx);
                         if s.browser.route == Route::Dashboard {
                             s.home_scroll.set_offset(position);
-                            (s.year,s.month,s.day) = (year,month,day);
+                            s.calendar_date(year,month,day);
                         }
                     }
                     Ok(None) => s.expire_periods(cx),

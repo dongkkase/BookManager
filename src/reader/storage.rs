@@ -240,6 +240,8 @@ pub fn apply(lib: &mut Library) -> Result<()> {
         }
     }
     lib.notes.reverse();
+    lib.activity.checking = false;
+    lib.activity.resume = None;
     // Older preview profiles stored positions before the daily activity tables existed.
     // Inspecting such a profile must not run a schema migration.
     if lib.shared.is_some() || !db.table_exists(None, "activity")? { return Ok(()); }

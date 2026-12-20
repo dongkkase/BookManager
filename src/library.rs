@@ -721,6 +721,7 @@ impl Library {
         lib.directory_ids = lib.folders.iter().enumerate()
             .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();
         lib.local_dates();
+        lib.latest_books();
         lib.suggestions = lib.added.iter().copied().take(8).collect();
         Ok(lib)
     }
