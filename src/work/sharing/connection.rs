@@ -310,6 +310,11 @@ impl Desk {
         cx.notify();
     }
 
+    pub(in crate::work) fn direct_overlay_open(&self)->bool {
+        let d=&self.work.share.direct;
+        d.prompt.is_some() || d.shipment.is_some()
+    }
+
     pub(crate) fn direct_capture(&mut self,event:&KeyDownEvent,_:&mut Window,cx:&mut Context<Self>) {
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;

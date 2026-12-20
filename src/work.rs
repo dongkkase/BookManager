@@ -4,6 +4,7 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+mod dropped;
 pub(crate) mod limits;
 mod organizer;
 mod metadata;
@@ -182,6 +183,7 @@ pub struct Work {
     cursor:usize,
     commands:UniformListScrollHandle,
     transfer:transfer::Transfer,
+    drops:dropped::Requests,
     previews:[preview::Preview;2],
     rename:renamer::Editor,
     organizer:organizer::Editor,
@@ -200,7 +202,7 @@ impl Work {
             }
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
-            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),
+            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
             share:sharing::Service::new(cx)}
     }
@@ -264,7 +266,7 @@ impl Desk {
     }
 
     pub(crate) fn preview_waiting(&self)->bool {
-        self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
+        self.work.drops.waiting() || self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
             || self.work.imaging.as_ref().is_some_and(imaging::Editor::waiting) || self.work.share.waiting()
     }
 
@@ -281,7 +283,10 @@ impl Desk {
         self.menu=Menu::None;
         self.focus.focus(w,cx);
         self.drag=None;
-        if self.work.tab!=tab{crate::telemetry::menu(tab.id());}
+        if self.work.tab!=tab{
+            self.work.drops.cancel();
+            crate::telemetry::menu(tab.id());
+        }
         self.work.tab=tab;
         if !self.automated && self.workspace.tab_id.as_deref()!=Some(tab.id()) {
             self.workspace.tab_id=Some(tab.id().into());
@@ -309,6 +314,7 @@ impl Desk {
                 Ok(batch)
             },
             move |s,mut batch,w,cx|{
+                if s.menu!=Menu::None || s.transfer_locked() || s.work.tab!=tab {return;}
                 if tab==Tab::Renamer {
                     for item in &mut batch.items {
                         item.pages.optimize=s.work.rename.opts.optimize;
@@ -355,6 +361,7 @@ impl Desk {
                 anyhow::ensure!(signal.finish(),"작업 중단");
                 Ok(files)
             },move |s,files,w,cx|{
+                if s.menu!=Menu::None || s.transfer_locked() {return;}
                 if !files.is_empty() {
                     s.work.incoming=Some(Incoming {tab,files,paths,replace});
                     s.pop(Menu::MetadataScope,w,cx);

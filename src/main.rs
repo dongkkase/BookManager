@@ -131,6 +131,7 @@ enum Menu {
     MetaSave(bool),
     MetaDone,
     WorkReport,
+    DropReport,
     Rename,
     DeleteFiles,
     MoveFiles,
@@ -315,25 +316,6 @@ struct Desk {
     painted: bool,
 }
 impl Desk {
-    fn open_paths(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
-        if self.find.index.busy() { return; }
-        if let Some(book) = paths.iter().find(|p| reading::supported(p) && p.is_file()) {
-            self.open_file(book.clone(), paths.to_vec(), w, cx);
-        } else {
-            let folders = paths.iter().filter(|p| p.is_dir()).cloned().collect::<Vec<_>>();
-            if folders.is_empty() {
-                if let Some(book) = paths.iter().find(|p| reading::supported(p)) {
-                    // The original spelling may differ on a network share.
-                    self.open_file(book.clone(), paths.to_vec(), w, cx);
-                } else {
-                    self.message("지원하는 도서 파일이나 서재 폴더를 선택해 주세요.", cx);
-                }
-            } else {
-                self.load(folders, w, cx);
-            }
-        }
-    }
-
     fn new(mut lib: Library, art: Art, workspace: settings::Workspace, window: &mut Window, cx: &mut Context<Self>, automated: bool) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -546,6 +528,7 @@ impl Desk {
         self.visit(to, true, w, cx);
     }
     fn visit(&mut self, to: Route, push: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_book_drop();
         self.find.restore_selection = false;
         if let Route::Folder(id) = to && self.lib.snapshot.is_some()
             && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
@@ -874,10 +857,18 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.menu==Menu::DropReport {
+            if !event.is_held && !event.prefer_character_input && matches!(key,"enter"|"escape") {
+                self.finish_drop_report(key=="enter",w,cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.menu==Menu::Language {self.language_key(key,w,cx);cx.stop_propagation();return;}
         if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
         if event.prefer_character_input {return;}
         if cmd && key=="," && self.shell_shortcut(event,w) {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
+        if key=="escape" && self.cancel_book_drop() {cx.notify();cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if self.saving_catalog { return; }
         if self.find.index.busy() {
@@ -1225,11 +1216,14 @@ impl Desk {
         }
         root = root.child(content);
         root = root.child(self.footer(cx));
+        self.guard_book_drops();
         if let Some(text) =
             if self.saving_catalog {
                 Some("서재 변경 내용을 저장하고 있습니다…")
             } else if self.pending && !self.lib.roots.is_empty() {
                 Some("서재를 불러오고 있습니다…")
+            } else if self.checking_book_drop() {
+                Some("드롭한 경로를 확인하고 있습니다…    Esc  취소")
             } else if self.opening_book {
                 Some("책을 열고 있습니다. 저장소 연결과 접근 권한을 확인해 주세요.    Esc  취소")
             } else {

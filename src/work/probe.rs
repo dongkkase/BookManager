@@ -5,6 +5,7 @@ impl Desk {
         serde_json::json!({
             "tab":self.work.tab.id(),
             "sharing":self.sharing_probe(),
+            "dropReport":self.work.drops.summary(),
             "prefs":self.preferences_probe(),
             "setup":self.setup_probe(),
             "closing":self.exit_probe(),
@@ -37,6 +38,16 @@ impl Desk {
                     _=>(Tab::Metadata,vec!["Ledger.txt","A.cbz","Notes.epub","Notes.pdf"]),
                 };
                 self.add_work(tab,files.into_iter().map(|s|dir.join(s)).collect(),true,w,cx);
+            }
+            "organize-work-drop-mix"|"organize-work-drop-cover"|"organize-work-drop-rate"|"organize-work-drop-root"=>{
+                let file=self.lib.path(epub).unwrap();
+                let root=file.parent().unwrap().to_owned();
+                let rejected=root.join("Missing.bmignored");
+                let files=if op.ends_with("mix") {vec![root,rejected,file.clone(),file]}
+                    else if op.ends_with("root") {vec![root.clone(),root]}else{vec![root]};
+                self.dropped_books(files,w,cx);
+                if op.ends_with("cover"){self.preview_cover(epub,crate::cover::Source::Book,w,cx);}
+                if op.ends_with("rate"){self.rate_book(epub,w,cx);}
             }
             "organize-work-log-hover"=>{}
             "organize-work-log-change"=>{

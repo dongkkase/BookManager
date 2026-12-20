@@ -174,8 +174,9 @@ impl Desk {
         }).detach();
     }
 
-    fn transfer_locked(&self)->bool {
-        self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() || self.exit.draining()
+    pub(super) fn transfer_locked(&self)->bool {
+        self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy()
+            || self.exit.active() || self.direct_overlay_open() || self.splash.is_some()
     }
 
     pub fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
@@ -195,7 +196,7 @@ impl Desk {
         tr.reset();
         cx.notify();
         if self.menu==Menu::None && self.work.tab==Tab::Tools && target==Some(Tab::Tools)
-            && self.work.job.as_ref().is_some_and(|j|j.accepts_more) && !self.exit.draining() {
+            && self.work.job.as_ref().is_some_and(|j|j.accepts_more) && !self.exit.active() && !self.direct_overlay_open() {
             self.active_tool_files(paths.to_vec(),replace(Tab::Tools,y,109.,self.work_height()),w,cx);
             return;
         }
@@ -205,7 +206,7 @@ impl Desk {
         match target {
             Some(Tab::Folder)=>{
                 self.return_folder(w,cx);
-                self.open_paths(&intake::unique(paths.iter().cloned(),false),w,cx);
+                self.dropped_books(paths.to_vec(),w,cx);
             }
             Some(tab) if tab.slot().is_some()=>{
                 self.receive_work(tab,paths.to_vec(),replace(tab,y,109.,self.work_height()),w,cx);
@@ -233,7 +234,8 @@ impl Desk {
             tr.moved=true;
             let paths=self.selected_work_paths(Some(i));
             if paths.is_empty() {self.cancel_lift(w,cx);return true;}
-            self.work.transfer.files=intake::unique(paths,false);
+            // Defer Unicode folding until we know whether the filename tool is the destination.
+            self.work.transfer.files=intake::unique(paths,true);
         }
         self.schedule_hover(w,cx);
         cx.notify();

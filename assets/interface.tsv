@@ -1175,3 +1175,12 @@ EPUB 제작	Create EPUB	EPUB 制作
 공유	Share	共有
 라이트 모드	Light mode	ライトモード
 사이드바 숨기기	Hide sidebar	サイドバーを隠す
+열 수 없는 항목	Items that couldn’t be opened	開けない項目
+경로 형식을 확인하세요.	Check the path format.	パスの形式を確認してください。
+지원하지 않는 형식	Unsupported format	未対応の形式
+링크 또는 특수 파일	Link or special file	リンクまたは特殊ファイル
+경로를 읽을 수 없음	Cannot read path	パスを読み込めません
+여러 항목 중 첫 번째 파일을 엽니다.	Opening the first file in the selection.	先頭のファイルを開きます。
+도서 {}개 · 폴더 {}개 · 제외 {}개	Books {} · Folders {} · Skipped {}	書籍 {} 冊・フォルダー {} 件・除外 {} 件
+첫 번째 파일 열기	Open first file	先頭のファイルを開く
+드롭한 경로를 확인하고 있습니다…    Esc  취소	Checking dropped paths…    Esc  Cancel	ドロップしたパスを確認しています…    Esc  キャンセル

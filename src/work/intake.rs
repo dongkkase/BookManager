@@ -11,10 +11,29 @@ const MAX_MEMBERS:usize=1_000_000;
 
 pub fn combined(text:&str,preserve:bool)->String {
     let bytes=text.as_bytes();
-    let windows=bytes.len()>2 && ((bytes[0].is_ascii_alphabetic() && bytes[1]==b':' && matches!(bytes[2],b'/'|b'\\'))
-        || bytes.starts_with(b"\\\\") || bytes.starts_with(b"//"));
+    let sep=|c:u8|matches!(c,b'/'|b'\\');
+    let windows=bytes.len()>2 && ((bytes[0].is_ascii_alphabetic() && bytes[1]==b':' && sep(bytes[2]))
+        || sep(bytes[0]) && sep(bytes[1]) && !sep(bytes[2]));
+    // Use this value only to compare. Opening and renaming always use the
+    // original OS spelling, including decomposed Hangul.
     let value=if preserve {text.to_string()} else {text.nfc().collect()};
-    if windows {value.replace('\\',"/").to_lowercase()} else {value}
+    if !windows {return value;}
+    let path=value.replace('\\',"/").to_lowercase();
+    let net;
+    let local=if let Some(rest)=path.strip_prefix("//?/unc/") {
+        net=format!("//{rest}");
+        net.as_str()
+    } else if let Some(rest)=path.strip_prefix("//?/").filter(|s|s.as_bytes().get(1..3)==Some(b":/")) {
+        rest
+    } else {&path};
+    let mut folded=String::with_capacity(local.len());
+    if local.starts_with("//") {folded.push_str("//");}
+    let mut parts=local.split('/').filter(|s|!s.is_empty() && *s!=".");
+    if let Some(root)=parts.next() {
+        folded.push_str(root);
+        for part in parts {folded.push('/');folded.push_str(part);}
+    }
+    folded
 }
 
 pub fn key(path:&Path)->String {combined(&path.to_string_lossy(),false)}

@@ -23,6 +23,14 @@ fn path_policy_preserves_posix_spelling_and_resolves_windows_and_unc() {
     assert_eq!(first.len(),3);
     assert_eq!(first[0].to_str(),Some(format!("/x/{nfd}").as_str()));
     assert_eq!(intake::unique(paths,true).len(),4);
+    let variants=[r"C:\Books\한글",r"\\?\C:\Books\한글","c:/books//./한글/",
+        r"\\?\UNC\Server\Share\한글",r"\/SERVER/share/한글",r"\\server\Share\한글"];
+    let originals=intake::unique(variants.map(PathBuf::from),false);
+    assert_eq!(originals,vec![PathBuf::from(variants[0]),PathBuf::from(variants[3])]);
+    let lifted=intake::unique([PathBuf::from(format!(r"C:\Shelf\{nfd}")),PathBuf::from(r"C:\Shelf\책장")],true);
+    assert_eq!(lifted.len(),2);
+    assert_eq!(intake::unique(lifted,false).len(),1);
+    assert_ne!(intake::combined("/Case",false),intake::combined("/case",false));
     assert_eq!(Tab::resolve("tools",Some(4)),Tab::Tools);
     assert_eq!(Tab::resolve("4",None),Tab::Sharing);
     assert_eq!(Tab::resolve("invalid",Some(5)),Tab::Releases);

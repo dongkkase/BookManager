@@ -449,6 +449,33 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn folder_drops_reject_unknown_paths_and_stop_behind_open_dialogs(){
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let before=app.operation("organize-work-books");
+    let mix=app.operation("organize-work-drop-mix");
+    assert_eq!(mix["work"]["menu"],"DropReport");
+    assert_eq!(mix["work"]["dropReport"],json!([1,1,1]));
+    let cancel=app.operation("organize-key-escape");
+    assert_eq!(cancel["route"],before["route"]);
+    assert!(cancel["work"]["dropReport"].is_null());
+    assert_eq!(cancel["work"]["selected"],before["work"]["selected"]);
+    assert_eq!(app.operation("organize-work-drop-cover")["work"]["menu"],"Cover");
+    assert_eq!(app.operation("organize-cover-close")["route"],before["route"]);
+    assert!(app.operation("organize-work-drop-rate")["rating"].is_number());
+    assert_eq!(app.operation("organize-rating-cancel")["route"],before["route"]);
+    let folder=app.operation("organize-work-drop-root");
+    assert!(folder["route"].as_str().unwrap().starts_with("Folder("));
+    assert_eq!(folder["count"],2);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn rendering_errors_are_isolated_between_windows_and_retry_preserves_the_open_book(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();

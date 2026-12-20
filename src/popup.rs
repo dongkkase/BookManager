@@ -140,6 +140,7 @@ impl Desk {
             Menu::ArtSources=>("표지 검색원",456.,true,568.),
             Menu::ArtSave=>("표지 저장",558.,true,378.),
             Menu::ArtDone=>("표지 저장 결과",616.,true,529.),
+            Menu::DropReport => ("열 수 없는 항목", 528., true, 474.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Settings => ("화면 설정", 319., false, 506.),
@@ -283,6 +284,7 @@ impl Desk {
             Menu::EpubLog|Menu::EpubSize(_)|Menu::EpubReview|Menu::EpubChoices(_)=>return self.epub_dialog(menu,cx),
             Menu::CbzLog(_)|Menu::CbzRecovery|Menu::CbzResolve(_)=>return self.cbz_dialog(menu,cx),
             Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone=>return self.tool_dialog(menu,cx),
+            Menu::DropReport=>return self.drop_report(cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {
                 for (i, (name, _, _)) in ACCENTS.iter().enumerate() {
