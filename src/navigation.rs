@@ -1,0 +1,426 @@
+//! Keep transient selection and scroll state by location, independently of DB row order.
+use super::*;
+use crate::settings::Location;
+use std::{collections::BTreeSet, path::Path};
+use unicode_normalization::UnicodeNormalization;
+
+#[derive(Default)]
+pub struct Navigation {
+    places: VecDeque<(Location, Visit)>,
+    origin: Option<(Location, PathBuf)>,
+    pub cursor: Option<usize>,
+    pub checking: u64,
+    pub outside: Option<(PathBuf, SharedString)>,
+}
+
+#[derive(Default, Clone, PartialEq)]
+struct Conditions {
+    text: String,
+    global: bool,
+    recursive: bool,
+    files_only: bool,
+    filter: Filter,
+    formats: BTreeSet<String>,
+    genre: Option<String>,
+    initial: Option<char>,
+    folded: HashSet<String>,
+}
+
+impl Conditions {
+    fn get(b: &Browser) -> Self {
+        Self { text: b.query.clone(), global: b.global_search, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
+            formats: b.formats.clone(), genre: b.genre.clone(), initial: b.initial_filter, folded: b.folded.clone() }
+    }
+
+    fn apply(&self, b: &mut Browser) {
+        b.query.clone_from(&self.text);
+        b.global_search = self.global;
+        b.recursive = self.recursive;
+        b.files_only = self.files_only;
+        b.filter = self.filter;
+        b.formats.clone_from(&self.formats);
+        b.genre.clone_from(&self.genre);
+        b.initial_filter = self.initial;
+        b.folded.clone_from(&self.folded);
+    }
+}
+
+#[derive(PartialEq, Eq, Hash, Clone, Debug)]
+enum Item {
+    Path(PathBuf),
+    Note(PathBuf, String, bool),
+    Author(String),
+    Collection(String),
+    Sample(Entry),
+}
+
+impl Item {
+    fn capture(e: Entry, lib: &Library) -> Option<Self> {
+        if !lib.local { return Some(Self::Sample(e)); }
+        Some(match e {
+            Entry::Book(i) => Self::Path(lib.path(i)?),
+            Entry::Folder(i) => Self::Path(lib.folders.get(i)?.path.clone()),
+            Entry::Note(i) => {
+                let (id, note) = lib.notes.get(i)?;
+                Self::Note(lib.path(*id)?, note.created_at.clone(), note.bookmark)
+            }
+            Entry::Author(i) => Self::Author(lib.authors.get(i)?.0.clone()),
+            Entry::Collection(i) => Self::Collection(lib.collections.get(i)?.key.clone()),
+        })
+    }
+
+    fn resolve(&self, lib: &Library) -> Option<Entry> {
+        match self {
+            Self::Path(path) => lib.directory(path).map(Entry::Folder).or_else(|| lib.lookup(path).map(Entry::Book)),
+            Self::Note(file, created, bookmark) => {
+                let id = lib.lookup(file)?;
+                lib.notes.iter().position(|(i,n)| *i == id && n.created_at == *created && n.bookmark == *bookmark)
+                    .map(Entry::Note)
+            }
+            Self::Author(name) => lib.authors.iter().position(|(s,_)| s == name).map(Entry::Author),
+            Self::Collection(key) => lib.collections.iter().position(|list| list.key == *key).map(Entry::Collection),
+            Self::Sample(entry) => (!lib.local).then_some(*entry),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Visit {
+    selected: Vec<Item>,
+    active: Option<Item>,
+    offsets: [Option<Point<Pixels>>; 3],
+    filters: Conditions,
+    input: String,
+    origin: Option<(Location, PathBuf)>,
+}
+
+impl Visit {
+    fn snapshot(&mut self, b: &Browser, lib: &Library) {
+        let capture = |ix: usize| Item::capture(*b.entries.get(ix)?, lib);
+        self.filters = Conditions::get(b);
+        self.active = b.selection.active.and_then(capture);
+        self.selected = b.selection.indices.iter().filter_map(|&ix| capture(ix)).collect();
+    }
+
+    fn restore_selection(&self, b: &mut Browser, lib: &Library) {
+        if self.selected.is_empty() { return; }
+        let active = self.active.as_ref().and_then(|key| key.resolve(lib));
+        let mut cursor = None;
+        let mut indices = BTreeSet::new();
+        if self.selected.len() < 128 {
+            let items = self.selected.iter().filter_map(|v| v.resolve(lib)).collect::<HashSet<_>>();
+            for (i, &entry) in b.entries.iter().enumerate() {
+                if items.contains(&entry) {
+                    indices.insert(i);
+                    if Some(entry) == active { cursor = Some(i); }
+                    if indices.len() == items.len() { break; }
+                }
+            }
+        } else {
+            // Resolving each file separately in one huge directory is quadratic.
+            let items = self.selected.iter().collect::<HashSet<_>>();
+            for (i, &entry) in b.entries.iter().enumerate() {
+                if Item::capture(entry, lib).is_some_and(|key| items.contains(&key)) {
+                    indices.insert(i);
+                    if Some(entry) == active { cursor = Some(i); }
+                }
+            }
+        }
+        b.selection = Selection::from_indices(indices, cursor, &b.entries, lib);
+    }
+}
+
+impl Navigation {
+    fn current(&self, b: &Browser, lib: &Library) -> Option<&Visit> {
+        let key = Location::capture(b.route, lib)?;
+        self.places.iter().rev().find(|(k,_)| *k == key).map(|(_,v)| v)
+    }
+    fn remember(&mut self, key: Location, b: &Browser, lib: &Library, offset: Point<Pixels>, input: String) {
+        let mut visit = self.places.iter().position(|(k,_)| *k == key)
+            .and_then(|i| self.places.remove(i)).map(|(_,v)| v).unwrap_or_default();
+        visit.snapshot(b, lib);
+        visit.origin.clone_from(&self.origin);
+        visit.offsets[b.view as usize] = Some(offset);
+        visit.input = input;
+        self.places.push_back((key, visit));
+        let mut count = 0;
+        let keep = self.places.iter().rev().take_while(|(_,v)| {
+            count += v.selected.len();
+            count <= 250_000
+        }).count().clamp(1, 100);
+        while self.places.len() > keep { self.places.pop_front(); }
+    }
+}
+
+pub struct Trail {
+    here: Option<Location>,
+    back: Vec<Location>,
+    forward: Vec<Location>,
+    expanded: Vec<PathBuf>,
+}
+
+impl Trail {
+    pub fn capture(b: &Browser, lib: &Library) -> Self {
+        let ids = |items: &[Route]| items.iter().filter_map(|&r| Location::capture(r, lib)).collect();
+        Self { here: Location::capture(b.route, lib), back: ids(&b.back), forward: ids(&b.forward),
+            expanded: b.expanded.iter().filter_map(|&id| Some(lib.folders.get(id)?.path.clone())).collect() }
+    }
+
+    pub fn apply(self, b: &mut Browser, lib: &Library) -> Option<Route> {
+        let routes = |keys: Vec<Location>| keys.iter().filter_map(|k| k.resolve(lib)).collect();
+        b.back = routes(self.back);
+        b.forward = routes(self.forward);
+        b.expanded.extend(self.expanded.iter().filter_map(|p| lib.directory(p)));
+        self.here?.resolve(lib)
+    }
+}
+
+impl Desk {
+    pub fn remember_visit(&mut self, cx: &App) {
+        let Some(key) = Location::capture(self.browser.route, &self.lib) else { return };
+        if self.browser.route == Route::Dashboard { return; }
+        let offset = self.grid_scroll.0.borrow().base_handle.offset();
+        self.navigation.remember(key, &self.browser, &self.lib, offset, self.search.read(cx).content.to_string());
+    }
+
+    pub fn restore_scroll(&self) {
+        if let Some(offset) = self.navigation.current(&self.browser, &self.lib)
+            .and_then(|v| v.offsets[self.browser.view as usize]) {
+            self.grid_scroll.0.borrow().base_handle.set_offset(offset);
+        }
+    }
+
+    pub fn restore_visit(&mut self, history: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let origin = if history {
+            self.navigation.current(&self.browser, &self.lib).and_then(|v| v.origin.clone())
+        } else {
+            self.navigation.origin.take().filter(|(_,path)| {
+                matches!(self.browser.route, Route::Folder(id) if self.lib.folders[id].path.starts_with(path))
+            })
+        };
+        self.navigation.origin = origin;
+        let Some(visit) = self.navigation.current(&self.browser, &self.lib) else { return };
+        if history {
+            if visit.filters != Conditions::get(&self.browser) {
+                visit.filters.apply(&mut self.browser);
+                self.browser.rebuild(&self.lib);
+            }
+            self.search.update(cx, |t, cx| t.set(&visit.input, w, cx));
+        } else if visit.filters != Conditions::get(&self.browser) {
+            return;
+        }
+        visit.restore_selection(&mut self.browser, &self.lib);
+        self.restore_scroll();
+        if visit.offsets[self.browser.view as usize].is_none() && let Some(i) = self.browser.selection.active {
+            self.grid = self.measure_grid();
+            self.reveal(i, ScrollStrategy::Center);
+        }
+    }
+
+    pub fn enter_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let parent = self.browser.route;
+        let origin = if matches!(parent, Route::Collection(_) | Route::Want | Route::Favorites) {
+            Location::capture(parent, &self.lib).map(|r| (r, self.lib.folders[id].path.clone()))
+        } else { None };
+        self.go(Route::Folder(id), w, cx);
+        if origin.is_some() { self.navigation.origin = origin; }
+    }
+
+    pub fn parent_route(&self, route: Route) -> Route {
+        if let Route::Folder(id) = route
+            && let Some((location, root)) = &self.navigation.origin
+            && self.lib.folders[id].path == *root
+            && let Some(route) = location.resolve(&self.lib) {
+            return route;
+        }
+        route.parent(&self.lib)
+    }
+
+    pub fn navigate_mouse(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu == Menu::None && !self.pending && !self.saving_catalog
+            && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w) {
+            self.history(forward, w, cx);
+            cx.stop_propagation();
+        }
+    }
+}
+
+fn history_key(path: &Path) -> String {
+    let value: String = path.to_string_lossy().nfc().collect();
+    if cfg!(windows) {
+        let path = value.replace('/', "\\").to_lowercase();
+        if path.len() == 3 && path.ends_with(":\\") { path } else { path.trim_end_matches('\\').to_owned() }
+    } else if value == "/" { value } else { value.trim_end_matches('/').to_owned() }
+}
+
+fn path_list(values: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    values.into_iter().filter(|v| v.is_absolute() && seen.insert(history_key(v))).take(15).collect()
+}
+
+fn typed_path(input: &str, current: Option<&Path>) -> Option<PathBuf> {
+    let raw = input.trim();
+    let raw = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+    if raw.is_empty() || raw.len() > 32768 || raw.chars().any(char::is_control) { return None; }
+    if raw.starts_with("file:") { return file_url(raw); }
+    let mut path = PathBuf::from(raw);
+    if let Ok(rest) = path.strip_prefix("~") {
+        path = std::env::home_dir()?.join(rest);
+    }
+    if !path.is_absolute() { path = current?.join(path); }
+    let mut resolved = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => if !resolved.pop() { return None; },
+            std::path::Component::CurDir => {}
+            _ => resolved.push(component),
+        }
+    }
+    resolved.is_absolute().then_some(resolved)
+}
+
+impl Desk {
+    pub fn path_history(&self) -> Vec<PathBuf> {
+        let source = self.workspace.path_history.clone().unwrap_or_else(|| self.lib.snapshot.as_ref()
+            .map(|s| s.display.browse.folder_goto_history.clone()).unwrap_or_default());
+        path_list(source)
+    }
+
+    fn remember_path(&mut self, value: PathBuf) {
+        let history = path_list(std::iter::once(value).chain(self.path_history()));
+        self.workspace.path_history = Some(history);
+        self.workspace.changed = true;
+    }
+
+    pub fn edit_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.form_error = None;
+        self.navigation.cursor = None;
+        self.navigation.outside = None;
+        self.navigation.checking += 1;
+        let path = match self.browser.route {
+            Route::Folder(i) => self.lib.folders[i].path.to_string_lossy().to_string(),
+            _ => String::new(),
+        };
+        self.menu = Menu::GoTo;
+        self.address.update(cx, |t, cx| t.replace_selection(&path, w, cx));
+        self.address.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+
+    pub fn history_path(&mut self, down: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.path_history();
+        if paths.is_empty() { return; }
+        let pos = match self.navigation.cursor {
+            Some(ix) if down => (ix + 1).min(paths.len() - 1),
+            Some(ix) => ix.saturating_sub(1).min(paths.len() - 1),
+            None if down => 0,
+            None => paths.len() - 1,
+        };
+        self.navigation.cursor = Some(pos);
+        self.address.update(cx, |t,cx| t.replace_selection(&paths[pos].to_string_lossy(), w, cx));
+    }
+
+    pub fn goto(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        self.address.update(cx, |t, cx| t.set(&path.to_string_lossy(), w, cx));
+        self.submit_path(w, cx);
+    }
+
+    pub fn submit_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending { return; }
+        self.navigation.outside = None;
+        let current = match self.browser.route {
+            Route::Folder(i) => Some(self.lib.folders[i].path.as_path()),
+            _ => None,
+        };
+        let Some(path) = typed_path(&self.address.read(cx).content, current) else {
+            self.form_error = Some("이동할 폴더 경로를 확인해 주세요.".into());
+            cx.notify();
+            return;
+        };
+        self.navigation.checking += 1;
+        let request = self.navigation.checking;
+        let generation = self.generation;
+        if let Some(i) = self.lib.directory(&path) {
+            self.remember_path(path);
+            self.go(Route::Folder(i), w, cx);
+            return;
+        }
+        if let Some(i) = self.lib.lookup(&path) {
+            self.remember_path(self.lib.folders[self.lib.books[i].folder].path.clone());
+            self.show_book_folder(i, w, cx);
+            return;
+        }
+        let value = self.address.read(cx).content.clone();
+        self.form_error = Some("경로 확인 중…".into());
+        let task = cx.background_spawn(async move { leaf::book_file::locate(&path) });
+        cx.spawn_in(w, async move |view,cx| {
+            let result = task.await;
+            let _ = view.update_in(cx, |s,w,cx| {
+                if s.menu != Menu::GoTo || s.generation != generation || s.navigation.checking != request
+                    || s.address.read(cx).content != value { return; }
+                match result {
+                    Ok((file, info)) if info.is_file() && reading::supported(&file) => {
+                        s.remember_path(file.parent().unwrap().to_owned());
+                        s.open_file(file, vec![], w, cx);
+                    }
+                    Ok((path, info)) if info.is_dir() => {
+                        s.form_error = None;
+                        s.navigation.outside = Some((path, value));
+                    }
+                    _ => s.form_error = Some("해당 경로를 열 수 없습니다. 철자와 접근 권한을 확인하세요.".into()),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub fn connect_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((path, value)) = self.navigation.outside.take() && self.address.read(cx).content == value {
+            self.remember_path(path.clone());
+            self.load(vec![path], w, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{path_list, typed_path, Library, Browser, Sort, Route, Visit};
+    use unicode_normalization::UnicodeNormalization;
+    #[test]
+    fn history_normalizes_korean_deduplicates_and_preserves_latest_fifteen() {
+        let dir = std::env::temp_dir();
+        let paths = path_list([dir.join("서재"), dir.join("서재/".nfd().collect::<String>())]
+            .into_iter().chain((0..20).map(|n| dir.join(n.to_string()))));
+        assert_eq!(paths.len(), 15);
+        assert_eq!(paths[0], dir.join("서재"));
+        assert_eq!(paths[14], dir.join("13"));
+        assert_eq!(typed_path("\"../서재\"", Some(&dir.join("folder"))), Some(dir.join("서재")));
+        assert!(typed_path("", None).is_none());
+        assert!(typed_path("relative", None).is_none());
+    }
+
+    #[test]
+    fn locations_follow_files_after_reindex_and_preserve_shift_anchor() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        for file in ["b.txt", "c.txt", "d.txt"] { std::fs::write(dir.join(file), "책").unwrap(); }
+        let first = Library::local(vec![dir.clone()]).unwrap();
+        let mut browser = Browser { sort: Sort::Title, descending: false, ..Default::default() };
+        browser.visit(Route::All, &first, true);
+        browser.selection.choose(1, false, false, &browser.entries, &first);
+        browser.invert(&first);
+        let mut visit = Visit::default();
+        visit.snapshot(&browser, &first);
+        std::fs::write(dir.join("a.txt"), "새 글").unwrap();
+        std::fs::remove_file(dir.join("d.txt")).unwrap();
+        let second = Library::local(vec![dir]).unwrap();
+        browser.rebuild(&second);
+        visit.restore_selection(&mut browser, &second);
+        assert_eq!(browser.selection.indices, [1].into_iter().collect());
+        assert_eq!(browser.selection.anchor, Some(1));
+        assert_eq!(browser.selection.bytes, 3);
+        browser.invert(&second);
+        assert_eq!(browser.selection.indices, [0,2].into_iter().collect());
+    }
+}

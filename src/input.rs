@@ -700,6 +700,11 @@ impl TextInput {
         self.move_to(value.len(), window, cx);
     }
 
+    pub fn replace_selection(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set(value, window, cx);
+        self.select_all(&SelectAll, window, cx);
+    }
+
     pub fn bind(cx: &mut App) {
         #[cfg(not(target_os = "macos"))]
         cx.bind_keys([

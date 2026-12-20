@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
+pub(crate) mod sort;
+pub(crate) mod table;
+mod export;
+pub(crate) mod disk;
+mod editor;
+pub use table::{Table, Layouts};
+
 pub const FIELDS: [(&str, &str, u16); 24] = [
     ("viewer_reading_status", "읽기", 56),
     ("viewer_bookmark_status", "주석", 56),
@@ -35,6 +42,16 @@ pub struct Column {
     pub key: String,
     pub visible: bool,
     pub width: u16,
+}
+
+impl Column {
+    pub fn index(&self) -> usize {
+        FIELDS.iter().position(|f| f.0 == self.key).unwrap_or(8)
+    }
+    pub fn label(&self) -> &'static str { FIELDS[self.index()].1 }
+    pub fn sort(&self) -> Option<crate::Sort> {
+        (self.index() >= 3).then(|| crate::Sort::from_key(&self.key))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

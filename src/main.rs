@@ -14,6 +14,7 @@ mod reading;
 #[cfg(test)]
 mod checks;
 mod browser;
+mod navigation;
 mod catalog;
 mod dashboard;
 mod input;
@@ -49,6 +50,7 @@ enum Menu {
     Commands,
     Sort,
     Group,
+    GroupList,
     Filter,
     Genres,
     More,
@@ -65,8 +67,9 @@ enum Menu {
     RemoveCollection(usize),
     Settings,
     Folders,
+    GoTo,
     Section,
-    Layout,
+    Columns,
     Recommendations,
     Note(usize),
     ImportNotes,
@@ -86,6 +89,10 @@ enum Drag {
     GridThumb(f32),
     HomeThumb(f32),
     TreeThumb(f32),
+    ColumnWidth(usize, f32, f32),
+    ColumnOrder(usize, f32, Option<usize>),
+    TableScroll(f32, f32),
+    Letters,
 }
 #[derive(Clone, Copy, Default)]
 struct Grid {
@@ -111,8 +118,16 @@ struct Desk {
     file_check: file_check::Dialog,
     art: Art,
     browser: Browser,
+    navigation: navigation::Navigation,
+    table: columns::Table,
+    layout_name: Entity<TextInput>,
+    letters: UniformListScrollHandle,
+    letter_focus: FocusHandle,
+    letter_at: Option<usize>,
+    tree_focus: FocusHandle,
     home_scroll: ScrollHandle,
-    tree_scroll: ScrollHandle,
+    tree_cursor: Option<Route>,
+    tree_scroll: UniformListScrollHandle,
     libs_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     grid_scroll: UniformListScrollHandle,
@@ -120,6 +135,7 @@ struct Desk {
     focus: FocusHandle,
     search: Entity<TextInput>,
     jump: Entity<TextInput>,
+    address: Entity<TextInput>,
     editor: Entity<TextInput>,
     fields: [Entity<TextInput>; 5],
     goal_inputs: [Entity<TextInput>; 2],
@@ -161,6 +177,7 @@ struct Desk {
     status_counter: usize,
     pending: bool,
     generation: usize,
+    measurement: columns::disk::Measurement,
     pictures: HashMap<usize, Option<Picture>>,
     loads: HashSet<usize>,
     cache_order: VecDeque<usize>,
@@ -212,9 +229,17 @@ impl Desk {
             file_check: file_check::Dialog::default(),
             art,
             browser,
+            navigation: navigation::Navigation::default(),
+            table: columns::Table::default(),
+            layout_name: cx.new(|cx| TextInput::new("새 레이아웃 이름", cx)),
+            letters: UniformListScrollHandle::new(),
+            letter_focus: cx.focus_handle(),
+            letter_at: None,
+            tree_focus: cx.focus_handle(),
             focus,
             search,
             jump,
+            address: cx.new(|cx| TextInput::new("폴더나 도서 경로 입력", cx)),
             editor,
             fields,
             goal_inputs: ["권", "시간"].map(|label| cx.new(|cx| TextInput::new(label, cx))),
@@ -224,7 +249,8 @@ impl Desk {
             form_error: None,
             saving_catalog: false,
             home_scroll: ScrollHandle::new(),
-            tree_scroll: ScrollHandle::new(),
+            tree_cursor: None,
+            tree_scroll: UniformListScrollHandle::new(),
             libs_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             grid_scroll: UniformListScrollHandle::new(),
@@ -262,6 +288,7 @@ impl Desk {
             status_counter: 0,
             pending: false,
             generation: 0,
+            measurement: columns::disk::Measurement::default(),
             pictures: HashMap::new(),
             loads: HashSet::new(),
             cache_order: VecDeque::new(),
@@ -345,7 +372,10 @@ impl Desk {
             self.load(vec![self.lib.folders[id].path.clone()], w, cx);
             return;
         }
+        self.remember_visit(cx);
         self.browser.visit(to, &self.lib, push);
+        self.tree_cursor = None;
+        self.letter_at = None;
         if to == Route::Missing { self.find_volumes(w, cx); }
         self.grid_offset = 0;
         cx.on_next_frame(w, |_, _, cx| cx.notify());
@@ -362,8 +392,9 @@ impl Desk {
             self.reveal_folder(id);
         }
         if to == Route::All {
-            self.tree_scroll.scroll_to_bottom();
+            self.tree_scroll.0.borrow().base_handle.scroll_to_bottom();
         }
+        self.restore_visit(!push, w, cx);
         cx.notify();
     }
     fn history(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -379,6 +410,7 @@ impl Desk {
     }
     fn refresh(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.browser.rebuild(&self.lib);
+        self.letter_at = None;
         self.grid_offset = 0;
         self.menu = Menu::None;
         self.grid_scroll = UniformListScrollHandle::new();
@@ -394,7 +426,7 @@ impl Desk {
     }
     fn show_entry(&mut self, item: Entry, w: &mut Window, cx: &mut Context<Self>) {
         match item {
-            Entry::Folder(i) => self.go(Route::Folder(i), w, cx),
+            Entry::Folder(i) => self.enter_folder(i, w, cx),
             Entry::Collection(i) => self.go(Route::Collection(i), w, cx),
             Entry::Author(i) => self.go(Route::Author(i), w, cx),
             Entry::Note(ix) => self.read_note(ix, w, cx),
@@ -405,12 +437,17 @@ impl Desk {
         }
     }
     fn set_view(&mut self, view: View, w: &mut Window, cx: &mut Context<Self>) {
+        self.remember_visit(cx);
         self.browser.view = view;
         self.grid = self.measure_grid();
         self.menu = Menu::None;
-        let active = self.browser.selection.active.unwrap_or_default();
+        let active = self.browser.selection.active;
         self.grid_scroll = UniformListScrollHandle::new();
-        self.reveal(active, ScrollStrategy::Center);
+        if let Some(ix) = active {
+            self.reveal(ix, ScrollStrategy::Center);
+        } else {
+            self.restore_scroll();
+        }
         self.focus.focus(w, cx);
         cx.notify();
     }
@@ -543,6 +580,15 @@ impl Desk {
     }
     fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = false;
+        let same = !startup && !imported && lib.local && self.lib.local
+            && lib.snapshot.is_some() == self.lib.snapshot.is_some();
+        let trail = if same {
+            self.remember_visit(cx);
+            Some(navigation::Trail::capture(&self.browser, &self.lib))
+        } else {
+            self.navigation = navigation::Navigation::default();
+            None
+        };
         if imported || lib.snapshot.is_none() { self.frozen_snapshot = false; }
         self.generation += 1;
         self.duplicates = None;
@@ -575,12 +621,14 @@ impl Desk {
         }
         self.workspace.apply(&mut lib);
         let saved = self.workspace.resume(&lib);
-        let to = added.map_or(saved, Route::Folder);
         self.lib = lib;
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
         self.restore_display(cx);
-        self.tree_scroll = ScrollHandle::new();
+        let previous = trail.and_then(|v| v.apply(&mut self.browser, &self.lib));
+        let to = added.map(Route::Folder).or(previous).unwrap_or(saved);
+        self.tree_scroll = UniformListScrollHandle::new();
+        self.tree_cursor = None;
         self.visit(to, false, w, cx);
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
@@ -659,6 +707,27 @@ impl Desk {
             return;
         }
         if self.saving_catalog { return; }
+        if self.menu == Menu::Columns {
+            if self.layout_name.read(cx).marked_range.is_some() { return; }
+            match key {
+                "enter" => self.apply_layout(w, cx),
+                "escape" => { self.menu = Menu::None; self.focus.focus(w, cx); }
+                _ => return,
+            }
+            cx.notify();
+            return;
+        }
+        if self.menu == Menu::GoTo {
+            if self.address.read(cx).marked_range.is_some() { return; }
+            match key {
+                "enter" => self.submit_path(w, cx),
+                "escape" => { self.menu = Menu::None; self.focus.focus(w, cx); }
+                "up" | "down" => self.history_path(key == "down", w, cx),
+                _ => return,
+            }
+            cx.notify();
+            return;
+        }
         if self.menu == Menu::Goal {
             if self.goal_inputs.iter().any(|field| field.read(cx).marked_range.is_some()) { return; }
             match key {
@@ -713,18 +782,6 @@ impl Desk {
             cx.notify();
             return;
         }
-        if cmd && key == "f" {
-            self.start_search(w, cx);
-            return;
-        }
-        if cmd && key == "k" {
-            self.pop(Menu::Commands, w, cx);
-            return;
-        }
-        if cmd && key == "o" {
-            if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) }
-            return;
-        }
         let search = self.search.focus_handle(cx).is_focused(w);
         let jump = self.jump.focus_handle(cx).is_focused(w);
         if search || jump {
@@ -767,11 +824,18 @@ impl Desk {
         if self.menu != Menu::None {
             return;
         }
+        if self.tree_focus.is_focused(w) && !cmd && !mods.alt && self.tree_key(key, w, cx) { return; }
+        if self.letter_focus.is_focused(w) && !cmd && !mods.alt && self.letter_key(key, w, cx) { return; }
         match key {
+            "f" if cmd => self.start_search(w, cx),
+            "k" if cmd => self.pop(Menu::Commands, w, cx),
+            "l" if cmd => self.edit_path(w, cx),
+            "g" if cmd && mods.shift => self.edit_path(w, cx),
+            "o" if cmd => if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) },
             "f5" => self.rescan(w, cx),
             "left" if mods.alt || cmd => self.history(false, w, cx),
             "right" if mods.alt || cmd => self.history(true, w, cx),
-            "up" if mods.alt || cmd => self.go(self.browser.route.parent(&self.lib), w, cx),
+            "up" if mods.alt || cmd => self.go(self.parent_route(self.browser.route), w, cx),
             "1" | "2" | "3" => {
                 if self.browser.route == Route::Dashboard {
                     self.go(Route::All, w, cx);
@@ -795,6 +859,7 @@ impl Desk {
                 }
             }
             "a" if cmd => self.browser.all(&self.lib),
+            "i" if cmd => self.browser.invert(&self.lib),
             "enter" | "space" => {
                 if let Some(i) = self.browser.selection.active {
                     self.show_entry(self.browser.entries[i], w, cx);
@@ -830,6 +895,7 @@ impl Desk {
 
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.measure_children(cx);
         self.remember_settings(cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
             self.picker = catalog::Picker::default();
@@ -860,9 +926,13 @@ impl Render for Desk {
             .overflow_hidden()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|s,_,w,cx| s.navigate_mouse(false, w, cx)))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|s,_,w,cx| s.navigate_mouse(true, w, cx)))
             .on_mouse_move(cx.listener(Self::dragging))
-            .on_mouse_up(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = None))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, _| s.drag = None))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, cx| { s.drag = None; cx.notify(); }))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
                 s.open_paths(paths.paths(), w, cx);
             }))

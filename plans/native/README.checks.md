@@ -91,19 +91,19 @@
 
 ## <a id="tree"></a>TREE · 폴더 탐색
 
-[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs)
+[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs) · [navigation](../../src/navigation.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="tree-01"></a>[TREE-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L72) | P0 | 그룹형 라이브러리와 트리 연결 | [001](README.screens.md#s001) [003](README.screens.md#s003) [009](README.screens.md#s009) [131](README.screens.md#s131) | 지원 | 지원 | 그룹과 하위 트리 연결 |
 | <a id="tree-02"></a>[TREE-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L73) | P1 | 섹션·표시 개수와 정보 | [001](README.screens.md#s001) [009](README.screens.md#s009) [035](README.screens.md#s035) | 부분 | 부분 | 섹션과 수량 표시 |
-| <a id="tree-03"></a>[TREE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L74) | P1 | 시스템 루트와 바로가기 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) | 없음 | 없음 | — |
-| <a id="tree-04"></a>[TREE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L75) | P0 | 하위 폴더 지연 조회 | [009](README.screens.md#s009) [018](README.screens.md#s018) [024](README.screens.md#s024) | 부분 | 부분 | 메모리 트리, 펼친 폴더 위주 표시 |
-| <a id="tree-05"></a>[TREE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L76) | P0 | 키보드 트리와 선택 드러내기 | [009](README.screens.md#s009) [013](README.screens.md#s013) [018](README.screens.md#s018) | 부분 | 부분 | 현재 폴더 펼치기, 트리 전용 방향키 없음 |
-| <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 없음 | — |
-| <a id="tree-07"></a>[TREE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L78) | P0 | 뒤로·앞으로·상위 폴더 | [009](README.screens.md#s009) [010](README.screens.md#s010) [018](README.screens.md#s018) | 지원 | 지원 | 이전·다음·상위 폴더 |
+| <a id="tree-03"></a>[TREE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L74) | P1 | 시스템 루트와 바로가기 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) | 없음 | 부분 | 홈·문서·다운로드 이동과 폴더 선택. 드라이브 자동 나열 미지원 |
+| <a id="tree-04"></a>[TREE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L75) | P0 | 하위 폴더 지연 조회 | [009](README.screens.md#s009) [018](README.screens.md#s018) [024](README.screens.md#s024) | 부분 | 부분 | 등록된 트리의 보이는 행만 그린다. 디스크 전체 트리 탐색은 제한 |
+| <a id="tree-05"></a>[TREE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L76) | P0 | 키보드 트리와 선택 드러내기 | [009](README.screens.md#s009) [013](README.screens.md#s013) [018](README.screens.md#s018) | 부분 | 지원 | 현재 위치와 키보드 초점 분리, 방향·처음·끝·Enter·Space, 트리 화면 이동 |
+| <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 지원 | ⌘/Ctrl+L, 경로 전체 선택·기록 15개·키보드 이동·실패 시 이전 위치 유지 |
+| <a id="tree-07"></a>[TREE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L78) | P0 | 뒤로·앞으로·상위 폴더 | [009](README.screens.md#s009) [010](README.screens.md#s010) [018](README.screens.md#s018) | 지원 | 지원 | 뒤·앞·상위, 마우스 옆 버튼과 방문 위치별 선택·스크롤 복구 |
 | <a id="tree-08"></a>[TREE-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L79) | P1 | 마지막 위치와 대체 경로 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) [033](README.screens.md#s033) [037](README.screens.md#s037) | 부분 | 부분 | 기존 마지막 폴더·목록과 Rust 방문 위치 복원. 삭제 후 인접 항목 선택 차이 |
-| <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 부분 | 현재 사본 재조회 시 필터 소실 |
+| <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 부분 | F5로 선택·검색·펼침·이력 복구. 등록 서재는 기존 DB, 로컬은 디스크에서 재조회 |
 | <a id="tree-10"></a>[TREE-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L81) | P1 | 패널 폭과 접기 | [001](README.screens.md#s001) [014](README.screens.md#s014) [016](README.screens.md#s016) | 지원 | 지원 | 너비 조절과 섹션 접기 |
 
 ## <a id="scan"></a>SCAN · 갱신과 색인
@@ -122,34 +122,34 @@
 
 ## <a id="list"></a>LIST · 목록과 레이아웃
 
-[shelves](../../src/shelves.rs) · [browser](../../src/browser.rs) · [columns](../../src/columns.rs)
+[shelves](../../src/shelves.rs) · [browser](../../src/browser.rs) · [columns](../../src/columns.rs) · [columns/table](../../src/columns/table.rs) · [columns/editor](../../src/columns/editor.rs) · [columns/export](../../src/columns/export.rs) · [columns/sort](../../src/columns/sort.rs) · [columns/disk](../../src/columns/disk.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="list-01"></a>[LIST-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L89) | P0 | 연속 목록·표지 격자·타일 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [037](README.screens.md#s037) | 지원 | 지원 | 세 가지 보기와 가상 스크롤 |
-| <a id="list-02"></a>[LIST-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L90) | P0 | 그룹과 긴 스크롤 위치 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 부분 | 그룹 렌더링, 방문별 위치 저장 없음 |
+| <a id="list-02"></a>[LIST-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L90) | P0 | 그룹과 긴 스크롤 위치 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 부분 | 방문 위치 및 보기별 스크롤 복원. 그룹별 첫 행 대신 상단 이동·접기 목록 |
 | <a id="list-03"></a>[LIST-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L91) | P1 | 보기별 항목 크기 기억 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) | 부분 | 지원 | 표 10~100, 타일·표지 10~150 독립 조절·복원 |
 | <a id="list-04"></a>[LIST-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L92) | P1 | 선택 없음·결과 없음·빈 폴더 | [006](README.screens.md#s006) [007](README.screens.md#s007) [008](README.screens.md#s008) [009](README.screens.md#s009) | 지원 | 지원 | 빈 상태별 안내 |
-| <a id="list-05"></a>[LIST-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L93) | P0 | 정렬 기준과 방향 | [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 부분 | 수정일·제목 등 7개 |
-| <a id="list-06"></a>[LIST-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L94) | P1 | 폴더 크기 보완 | [009](README.screens.md#s009) [010](README.screens.md#s010) [011](README.screens.md#s011) | 지원 | 지원 | 하위 책 크기 합계 |
-| <a id="list-07"></a>[LIST-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L95) | P1 | 그룹화와 접기 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 부분 | 형식·장르·폴더만 지원 |
-| <a id="list-08"></a>[LIST-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L96) | P1 | 필터·하위 포함·파일만 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [022](README.screens.md#s022) | 부분 | 부분 | 하위 포함과 형식, 파일만 보기 없음 |
-| <a id="list-09"></a>[LIST-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L97) | P1 | 문자 인덱스와 초성 필터 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) | 지원 | 지원 | 초성 필터와 위치 이동 |
-| <a id="list-10"></a>[LIST-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L98) | P1 | 24개 컬럼과 저장 호환 | [011](README.screens.md#s011) [016](README.screens.md#s016) | 부분 | 부분 | 기존 24개 열 설정과 프리셋 해석. 표는 고정 열 |
-| <a id="list-11"></a>[LIST-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L99) | P1 | 표 헤더 폭·순서 직접 변경 | [011](README.screens.md#s011) [016](README.screens.md#s016) | 없음 | 없음 | — |
-| <a id="list-12"></a>[LIST-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L100) | P1 | 이름 있는 레이아웃 관리 | [016](README.screens.md#s016) [017](README.screens.md#s017) | 없음 | 없음 | — |
-| <a id="list-13"></a>[LIST-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L101) | P1 | CSV 내보내기 | [017](README.screens.md#s017) | 없음 | 없음 | — |
-| <a id="list-14"></a>[LIST-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L102) | P1 | 문자 레일에서 연속 탐색 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) | 부분 | 부분 | 문자 클릭 이동, 연속 드래그 없음 |
+| <a id="list-05"></a>[LIST-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L93) | P0 | 정렬 기준과 방향 | [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 지원 | 폴더 우선, 자연순, 생성일·수정일·파일명·제목·서지 정보 정렬, 미상값 뒤 배치 |
+| <a id="list-06"></a>[LIST-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L94) | P1 | 폴더 크기 보완 | [009](README.screens.md#s009) [010](README.screens.md#s010) [011](README.screens.md#s011) | 지원 | 지원 | 직계 하위 폴더의 실제 파일 용량을 별도 계산. 숨김 포함·링크 제외·미완료 구분 |
+| <a id="list-07"></a>[LIST-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L95) | P1 | 그룹화와 접기 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 지원 | 기존 8종과 폴더별 그룹, 일부와 전체 접기·펼치기, 그룹 이동 |
+| <a id="list-08"></a>[LIST-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L96) | P1 | 필터·하위 포함·파일만 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [022](README.screens.md#s022) | 부분 | 지원 | 파일만, 하위 폴더, 메타데이터·독서 상태·확장자 조건 |
+| <a id="list-09"></a>[LIST-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L97) | P1 | 문자 인덱스와 초성 필터 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) | 지원 | 지원 | 한글·가나·다른 문자·숫자·기호별 이동과 추리기 |
+| <a id="list-10"></a>[LIST-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L98) | P1 | 24개 컬럼과 저장 호환 | [011](README.screens.md#s011) [016](README.screens.md#s016) | 부분 | 지원 | 기존 키 24개와 순서·표시·폭·프리셋 불러오기. 이후 레이아웃은 Rust 설정에 저장 |
+| <a id="list-11"></a>[LIST-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L99) | P1 | 표 헤더 폭·순서 직접 변경 | [011](README.screens.md#s011) [016](README.screens.md#s016) | 없음 | 지원 | 머리글 직접 재배치와 폭 조절, 가로 스크롤·Shift 휠 |
+| <a id="list-12"></a>[LIST-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L100) | P1 | 이름 있는 레이아웃 관리 | [016](README.screens.md#s016) [017](README.screens.md#s017) | 없음 | 지원 | 이름 있는 열 구성 저장·편집·적용·삭제, 정렬·그룹 복원 |
+| <a id="list-13"></a>[LIST-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L101) | P1 | CSV 내보내기 | [017](README.screens.md#s017) | 없음 | 지원 | 필터 통과 항목 전체, 접힌 행 포함. 현재 보이는 열 순서·UTF-8 BOM·수식 보호 |
+| <a id="list-14"></a>[LIST-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L102) | P1 | 문자 레일에서 연속 탐색 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) | 부분 | 지원 | 키보드와 포인터 연속 이동, 레일 가장자리 스크롤과 접힌 그룹 펼치기 |
 
 ## <a id="key"></a>KEY · 키보드·선택·드래그
 
-[main](../../src/main.rs) · [browser](../../src/browser.rs)
+[main](../../src/main.rs) · [browser](../../src/browser.rs) · [navigation](../../src/navigation.rs) · [shelves](../../src/shelves.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="key-01"></a>[KEY-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L103) | P0 | 클릭·토글·연속 범위 | [003](README.screens.md#s003) [005](README.screens.md#s005) [013](README.screens.md#s013) | 지원 | 지원 | 클릭·조합키·범위 선택 |
 | <a id="key-02"></a>[KEY-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L104) | P0 | 방향키와 Shift 범위 | [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) [015](README.screens.md#s015) | 지원 | 지원 | 격자와 목록의 Shift 이동 |
-| <a id="key-03"></a>[KEY-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L105) | P0 | 전체·반전·선택 취소 | [003](README.screens.md#s003) [005](README.screens.md#s005) [011](README.screens.md#s011) [013](README.screens.md#s013) [142](README.screens.md#s142) | 부분 | 부분 | 전체 선택·취소, 반전 없음 |
+| <a id="key-03"></a>[KEY-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L105) | P0 | 전체·반전·선택 취소 | [003](README.screens.md#s003) [005](README.screens.md#s005) [011](README.screens.md#s011) [013](README.screens.md#s013) [142](README.screens.md#s142) | 부분 | 지원 | ⌘/Ctrl+A·I, Esc와 필터 범위 |
 | <a id="key-04"></a>[KEY-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L106) | P0 | F1·F2·F3로 보내기 | [003](README.screens.md#s003) [005](README.screens.md#s005) [025](README.screens.md#s025) [142](README.screens.md#s142) | 없음 | 없음 | — |
 | <a id="key-05"></a>[KEY-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L107) | P0 | Enter·더블클릭·숫자키 | [009](README.screens.md#s009) [011](README.screens.md#s011) [013](README.screens.md#s013) [029](README.screens.md#s029) [142](README.screens.md#s142) | 지원 | 지원 | 읽기와 보기 키 |
 | <a id="key-06"></a>[KEY-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L108) | P0 | 출처별 검색과 키 제한 | [018](README.screens.md#s018) [019](README.screens.md#s019) [033](README.screens.md#s033) [040](README.screens.md#s040) [142](README.screens.md#s142) | 부분 | 부분 | 검색·입력 기본 제한 |
@@ -162,12 +162,12 @@
 
 ## <a id="find"></a>FIND · 검색과 태그
 
-[browser](../../src/browser.rs) · [controls](../../src/controls.rs)
+[browser](../../src/browser.rs) · [controls](../../src/controls.rs) · [popup](../../src/popup.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="find-01"></a>[FIND-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L115) | P0 | 검색 범위와 대상 | [007](README.screens.md#s007) [019](README.screens.md#s019) [020](README.screens.md#s020) [033](README.screens.md#s033) | 부분 | 부분 | 전체 및 현재 위치 검색, 대상 미분리 |
-| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 부분 | 원본 검색어 20개와 새 검색어 복원. 개별 삭제 미지원 |
+| <a id="find-02"></a>[FIND-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L116) | P1 | 검색 실행과 최근 검색어 | [019](README.screens.md#s019) [020](README.screens.md#s020) | 부분 | 지원 | 검색 입력과 제출 분리, 기록 20개와 개별 삭제 |
 | <a id="find-03"></a>[FIND-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L117) | P0 | 검색 결과 3,000건 경계 | [007](README.screens.md#s007) [020](README.screens.md#s020) | 부분 | 부분 | 검색 결과 상한 없음 |
 | <a id="find-04"></a>[FIND-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L118) | P0 | 합산 검색의 부분 실패 | [007](README.screens.md#s007) [020](README.screens.md#s020) [021](README.screens.md#s021) | 없음 | 없음 | — |
 | <a id="find-05"></a>[FIND-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L119) | P1 | 내용 색인의 원인별 상태 | [021](README.screens.md#s021) [049](README.screens.md#s049) | 없음 | 없음 | — |
@@ -238,10 +238,10 @@
 | <a id="shelf-03"></a>[SHELF-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L166) | P1 | 최근 추가·업데이트·읽음의 필터 | [033](README.screens.md#s033) [034](README.screens.md#s034) | 부분 | 부분 | 14일 기준, 날짜 조건 없음 |
 | <a id="shelf-04"></a>[SHELF-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L167) | P0 | 읽고 싶은 책 소속 판정 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 기존 목록에서 파일과 폴더를 구분하여 읽고 저장 |
 | <a id="shelf-05"></a>[SHELF-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L168) | P0 | 파일과 폴더를 독립 항목으로 등록 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 기존 목록에서 파일과 폴더를 구분하여 읽고 저장 |
-| <a id="shelf-06"></a>[SHELF-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L169) | P0 | 컬렉션 가상 루트와 공통 목록 | [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 부분 | 공통 목록, 하위 폴더 진입 시 범위 이탈 |
-| <a id="shelf-07"></a>[SHELF-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L170) | P0 | 컬렉션 안팎 복귀 | [036](README.screens.md#s036) [037](README.screens.md#s037) [038](README.screens.md#s038) | 부분 | 부분 | 이전·다음, 선택 위치 복원 제한 |
+| <a id="shelf-06"></a>[SHELF-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L169) | P0 | 컬렉션 가상 루트와 공통 목록 | [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 지원 | 책과 폴더를 가상 루트로 열고 하위에서 상위로 돌아가기 |
+| <a id="shelf-07"></a>[SHELF-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L170) | P0 | 컬렉션 안팎 복귀 | [036](README.screens.md#s036) [037](README.screens.md#s037) [038](README.screens.md#s038) | 부분 | 지원 | 컬렉션과 즐겨찾기·희망 목록의 폴더 진입 출처와 이동 상태 유지 |
 | <a id="shelf-08"></a>[SHELF-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L171) | P1 | 등록·이름 변경·삭제와 추가 | [027](README.screens.md#s027) [036](README.screens.md#s036) [038](README.screens.md#s038) | 지원 | 지원 | 기존 목록 ID로 생성·변경·삭제·다중 등록, 동시 편집 시 보호 |
-| <a id="shelf-09"></a>[SHELF-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L172) | P1 | 재방문과 목록 캐시 | [027](README.screens.md#s027) [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 부분 | DB와 메모리 목록 반영, 외부 변경은 F5로 갱신 |
+| <a id="shelf-09"></a>[SHELF-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L172) | P1 | 재방문과 목록 캐시 | [027](README.screens.md#s027) [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 부분 | 최근 100곳의 위치·검색·선택과 보기별 스크롤 복구. 외부 변경은 F5 |
 | <a id="shelf-10"></a>[SHELF-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L173) | P1 | 즐겨찾기 폴더의 작업 방식 | [018](README.screens.md#s018) [024](README.screens.md#s024) [039](README.screens.md#s039) | 부분 | 부분 | 설정 병합 후 두 앱의 즐겨찾기 경로에 저장, 작업 메뉴 일부 |
 | <a id="shelf-11"></a>[SHELF-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L174) | P0 | 읽음 표시와 진행률 초기화 | [004](README.screens.md#s004) [023](README.screens.md#s023) [024](README.screens.md#s024) [033](README.screens.md#s033) | 없음 | 지원 | 파일·폴더 단위 완독·진도 초기화, 사용 중·미연결 파일 제외, 한 번에 최대 1만 권 |
 

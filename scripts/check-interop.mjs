@@ -72,6 +72,8 @@ async function verify() {
         }
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
+        for (const op of ['address', 'go-to', 'invert', 'remember', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
+        console.log('폴더 · 경로와 선택 복원, 그룹 접기와 펼치기, 레이아웃 저장과 재조회를 확인했습니다.');
         const open = await step('pdf');
         assert.equal(open.saved, seed.pageIndex);
         const turned = await step('next');

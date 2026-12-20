@@ -85,7 +85,7 @@ fn dashboard_and_folder_controls() {
             if line == "DONE" { break; }
             if line.starts_with("CHECK ") || line.starts_with("BM ") { count += 1; }
         }
-        assert_eq!(count, if scenario == "--smoke" { 9 } else { 26 });
+        assert_eq!(count, if scenario == "--smoke" { 9 } else { 35 });
         app.finished();
     }
     assert!(!home.path().join("app/workspace.json").exists());

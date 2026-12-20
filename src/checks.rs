@@ -93,8 +93,14 @@ fn combined_selection_and_navigation_reset() {
 #[test]
 fn filtering_grouping_and_title_search_work_together() {
     let lib = demo();
-    assert_eq!(initial("…깊은 숲"), 'ㄱ');
-    assert_eq!(initial("123권"), '#');
+    assert_eq!(initial("…깊은 숲"), '#');
+    assert_eq!(initial(" 껍질"), 'ㄱ');
+    assert_eq!(initial("쌍"), 'ㅅ');
+    assert_eq!(initial("ガラス"), 'か');
+    assert_eq!(initial("ぢ"), 'た');
+    assert_eq!(initial("Élan"), 'E');
+    assert_eq!(initial("Ёж"), 'Ё');
+    assert_eq!(initial("123권"), '0');
     assert_eq!(initial("SF·판타지"), 'S');
     assert!(lib.books[0].matches("ㅂㅇ ㅎㅎㅈ"));
     assert!(lib.books[0].matches("윤서린 epub"));

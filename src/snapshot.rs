@@ -332,7 +332,11 @@ impl Snapshot {
                 format: pool(&mut strings, text(5)),
                 folder: dir,
                 size: row.get::<_, i64>(6).unwrap_or(0).max(0) as u64,
-                modified: row.get(7).unwrap_or_default(),
+                modified: match row.get::<_, i64>(7).unwrap_or_default() {
+                    ms if ms >= 100_000_000_000 => ms / 1000,
+                    seconds => seconds,
+                },
+                created: 0,
                 pages: row.get(8).unwrap_or_default(),
                 rating: (row.get::<_, f64>(9).unwrap_or_default() * 10.).round().clamp(0., 100.) as u8,
                 incomplete: row.get::<_, i32>(10).unwrap_or_default() == 0,
@@ -626,7 +630,9 @@ mod tests {
         let (browser, width) = Browser::for_library(&lib);
         assert_eq!(width, 131.);
         assert!(browser.descending);
-        assert_eq!(browser.sort, Sort::Title);
+        assert_eq!(browser.sort, Sort::Column(8));
+        assert_eq!(browser.sort.key(), "name");
+        assert_ne!(browser.sort, Sort::from_key("title"));
         assert_eq!(browser.view, View::Grid);
         let display = &mut lib.snapshot.as_mut().unwrap().display;
         display.view = "table".into();

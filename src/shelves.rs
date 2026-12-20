@@ -10,7 +10,7 @@ impl Desk {
             self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
         } else {
             let selected = !self.browser.selection.indices.is_empty();
-            let available = self.height - if self.audio.is_some() { 64. } else { 0. }
+            let available = self.height - self.search_extra() - if self.audio.is_some() { 64. } else { 0. }
                 - if self.extra_bar() { 35. } else { 0. };
             (self.detail_size - if selected { 13. } else { 0. }).min((available - 435.).max(105.))
         }
@@ -22,7 +22,7 @@ impl Desk {
         let detail = self.detail_length();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin =
-            156. + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
+            156. + self.search_extra() + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
             - if self.audio.is_some() { 64. } else { 0. };
         let content = (width - 82.).max(132.);
@@ -81,6 +81,7 @@ impl Desk {
         let last = self.grid;
         let g = self.measure_grid();
         self.grid = g;
+        self.table.clamp(g.width);
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
@@ -107,11 +108,14 @@ impl Desk {
                 cx.notify();
             }),
         );
+        if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
         if rows == 0 {
             self.visible = 0..0;
             let missing = self.browser.route == Route::Missing;
             let text = if missing && self.lib.detecting_gaps {
                 "서재의 시리즈와 권·화 번호를 확인하고 있습니다."
+            } else if !self.browser.groups.is_empty() {
+                "모든 그룹이 접혀 있습니다."
             } else if self.browser.filter_on() {
                 "검색 조건에 맞는 항목이 없습니다."
             } else if missing {
@@ -132,7 +136,10 @@ impl Desk {
                 .gap(px(13.))
                 .child(icon("SearchX", 33., c.edge))
                 .child(label(text, 14., 640., c.muted));
-            if self.browser.filter_on() {
+            if !self.browser.groups.is_empty() {
+                empty = empty.child(button(chip("ChevronDown", "모두 펼치기", c), "expand-groups", c, cx,
+                    |s,w,cx| s.fold_groups(None, false, w, cx)));
+            } else if self.browser.filter_on() {
                 empty = empty.child(button(
                     chip("RotateCcw", "검색 조건 초기화", c),
                     "reset-search",
@@ -165,10 +172,13 @@ impl Desk {
             .track_scroll(&self.grid_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
             list = list.child(items);
-            if !self.browser.initials.is_empty() && g.height > 92. {
-                list = list.child(self.initial_index(g, cx));
-            }
             list = list.child(self.scroll_thumb(&scroll, g.height, 1, cx));
+        }
+        if !self.browser.letters.is_empty() && g.height > 92. {
+            list = list.child(self.initial_index(g, cx));
+        }
+        if is_table && self.table.max(g.width) > 0. {
+            list = list.child(self.table_track(cx));
         }
         results = results.child(list).child(self.status_bar(g.width, cx));
         let mut panel = if self.right_detail { row().items_stretch() } else { col() };
@@ -203,14 +213,55 @@ impl Desk {
         body.child(panel)
     }
 
+    fn letter_jump(&mut self, slot: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(&key) = self.browser.letters.get(slot) else { return; };
+        let Some(ix) = self.browser.reveal_letter(key, &self.lib) else { return; };
+        self.letter_at = Some(slot);
+        self.jump_to(ix, w, cx);
+        self.letters.scroll_to_item(slot, ScrollStrategy::Nearest);
+        self.letter_focus.focus(w, cx);
+        cx.notify();
+    }
+    pub fn letter_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let n = self.browser.initials.len();
+        if n == 0 { return false; }
+        let ix = self.letter_at.unwrap_or_default().min(n-1);
+        let next = match key {
+            "up" | "left" => ix.saturating_sub(1),
+            "down" | "right" => (ix + 1).min(n-1),
+            "home" => 0, "end" => n-1,
+            "enter" | "space" => { self.focus.focus(w,cx); return true; }
+            _ => return false,
+        };
+        self.letter_jump(next,w,cx);
+        true
+    }
+    pub fn letter_pointer(&mut self, y: f32, w: &mut Window, cx: &mut Context<Self>) {
+        let n = self.browser.initials.len();
+        if n == 0 { return; }
+        let step = ((self.grid.height - 30.) / n as f32).clamp(13., 21.);
+        let handle = self.letters.0.borrow().base_handle.clone();
+        let area = handle.bounds();
+        let top = f32::from(area.origin.y);
+        let height = f32::from(area.size.height);
+        let mut offset = -f32::from(handle.offset().y);
+        if y < top + 7. || y > top + height - 7. {
+            offset = (offset + if y < top + 7. { -step } else { step })
+                .clamp(0., f32::from(handle.max_offset().y).max(0.));
+            handle.set_offset(point(px(0.), px(-offset)));
+        }
+        let ix = (((y-top).clamp(0.,height.max(0.))+offset)/step).floor() as usize;
+        if self.letter_at != Some(ix.min(n-1)) { self.letter_jump(ix.min(n-1), w,cx); }
+    }
     fn initial_index(&self, g: Grid, cx: &Context<Self>) -> Div {
         let c = self.c;
         let n = self.browser.initials.len();
         let step = ((g.height - 30.) / n.max(1) as f32).clamp(13., 21.);
         let height = (n as f32 * step + 12.).min(g.height - 14.);
-        let mut index = col()
+        let index = col()
             .id("index-scroll")
-            .overflow_y_scroll()
+            .track_focus(&self.letter_focus)
+            .overflow_hidden()
             .h(px(height))
             .w(px(28.))
             .items_center()
@@ -219,27 +270,30 @@ impl Desk {
             .border_1()
             .border_color(rgb(c.line))
             .bg(rgb(c.panel));
-        let mut keys = self.browser.initials.iter().collect::<Vec<_>>();
-        keys.sort_by_key(|(ch, _)| if library::INITIALS.contains(**ch) { 0 } else { 1 });
-        for (i, (&key, &ix)) in keys.into_iter().enumerate() {
-            index = index.child(button(
-                center().h(px(step)).flex_none().w(px(23.)).rounded(px(6.)).child(label(
-                    key.to_string(),
-                    10.,
-                    680.,
-                    c.muted,
-                )),
-                ("index", i),
-                c,
-                cx,
-                move |s, w, cx| s.jump_to(ix, w, cx),
-            ));
-        }
+        let rail = uniform_list("letters", n, cx.processor(move |s, range: std::ops::Range<usize>,_,cx| {
+            range.map(|i| {
+                let key = s.browser.letters[i];
+                center().id(("index", i)).h(px(step)).flex_none().w(px(25.)).rounded(px(6.))
+                    .when(s.letter_at == Some(i),|n| n.bg(rgb(c.tint))).cursor_pointer()
+                    .child(label(library::initial_label(key),10.,680.,c.muted))
+                    .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx| {
+                        if s.show_initials {
+                            s.browser.initial_filter = Some(key);
+                            s.show_initials = false;
+                            s.refresh(w,cx);
+                        } else {
+                            s.drag = Some(Drag::Letters);
+                            s.letter_jump(i,w,cx);
+                        }
+                        cx.stop_propagation();
+                    }))
+            }).collect::<Vec<_>>()
+        })).size_full().track_scroll(&self.letters);
         div()
             .absolute()
             .right(px(if self.browser.entries.len() <= g.cols { 6. } else { 16. }))
             .top(px((g.height - height) * 0.5))
-            .child(index)
+            .child(index.child(rail))
     }
 
     fn result_row(&mut self, y: usize, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -509,7 +563,7 @@ impl Desk {
                 .child(line(summary, 11., 500., c.muted).mt(px(9.)));
         } else {
             details = details.child(line(entry.info(&self.lib), 12., 530., c.muted)).child(label(
-                bytes(entry.size(&self.lib)),
+                entry.size_label(&self.lib),
                 11.,
                 570.,
                 c.muted,
@@ -531,7 +585,7 @@ impl Desk {
     }
 }
 
-fn format_date(seconds: i64, with_seconds: bool) -> String {
+pub(crate) fn format_date(seconds: i64, with_seconds: bool) -> String {
     let date = DateTime::from_timestamp(seconds, 0).unwrap_or_default().with_timezone(&Local);
     let (d, t) = if with_seconds { ("%Y. %m. %d.", "%I:%M:%S") } else { ("%Y. %m. %d.", "%I:%M") };
     format!(
@@ -542,74 +596,11 @@ fn format_date(seconds: i64, with_seconds: bool) -> String {
     )
 }
 impl Desk {
-    fn columns(&self) -> Vec<(usize, f32)> {
-        let w = self.grid.width - 10.;
-        let mut hide = vec![];
-        if w < 1120. {
-            hide.extend([3, 4]);
-        }
-        if w < 925. {
-            hide.push(7);
-        }
-        if w < 745. {
-            hide.extend([1, 6]);
-        }
-        if w < 520. {
-            hide.extend([0, 8]);
-        }
-        let widths = [56., 56., self.grid.cover + 26., 80., 100., 100., 150., 200., 240., 152.];
-        let mut cols = widths.into_iter().enumerate().filter(|(i, _)| !hide.contains(i)).collect::<Vec<_>>();
-        let used = cols.iter().map(|(_, w)| *w).sum::<f32>();
-        let ratio = (w / used).min(1.);
-        for (_, width) in &mut cols {
-            *width *= ratio;
-        }
-        if w > used {
-            cols.last_mut().unwrap().1 += w - used;
-        }
-        cols
-    }
-    fn table_header(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let mut header =
-            row().w_full().h(px(35.)).flex_none().bg(rgb(c.panel)).border_b_1().border_color(rgb(c.edge));
-        let texts = if self.browser.route == Route::Notes {
-            ["", "", "커버", "구분", "위치", "", "기록일", "제목", "내용", "작가"]
-        } else { ["", "", "커버", if self.lib.local { "시리즈번호" } else { "중복 검사" }, "해상도", "용량",
-            if self.lib.local { "수정일" } else { "생성일" }, "시리즈", "파일명",
-            if self.browser.route == Route::Missing { "누락 권·화" } else { "제목" }] };
-        for (i, width) in self.columns() {
-            let mut node =
-                row().h(px(29.)).w(px(width)).flex_none().gap(px(3.)).pl(px(5.)).overflow_hidden().child(icon(
-                    "GripVertical",
-                    11.,
-                    c.edge,
-                ));
-            if i < 2 {
-                node = node.child(icon(if i == 0 { "BookMarked" } else { "Bookmark" }, 13., c.ink));
-            } else {
-                node = node.child(line(texts[i], 11., 640., c.ink));
-            }
-            let sort = match i {
-                0 => Sort::Progress,
-                1 => Sort::Rating,
-                5 => Sort::Size,
-                6 => Sort::Date,
-                _ => Sort::Title,
-            };
-            if [0, 1, 5, 6, 7, 8, 9].contains(&i) {
-                header = header.child(button(node, ("col", i), c, cx, move |s, w, cx| s.set_sort(sort, w, cx)));
-            } else {
-                header = header.child(node);
-            }
-        }
-        header
-    }
     pub fn set_sort(&mut self, sort: Sort, w: &mut Window, cx: &mut Context<Self>) {
         self.browser.descending = if self.browser.sort == sort {
             !self.browser.descending
         } else {
-            !matches!(sort, Sort::Title | Sort::Author | Sort::Format)
+            matches!(sort, Sort::Date | Sort::Size | Sort::Rating | Sort::Progress | Sort::Column(6))
         };
         self.browser.sort = sort;
         self.refresh(w, cx);
@@ -618,11 +609,12 @@ impl Desk {
         let c = self.c;
         let ink = if selected { c.accent } else { c.ink };
         let muted = if selected { c.accent } else { c.muted };
-        let mut item = row().relative().w(px(cell)).h(px(self.grid.step)).flex_none().when(selected, |e| {
+        let mut item = row().relative().ml(px(-self.table.offset)).h(px(self.grid.step)).flex_none().when(selected, |e| {
             e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
         });
         let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
-        for (i, width) in self.columns() {
+        for column in self.table.saved.columns.iter().filter(|c| c.visible) {
+            let (i, width) = (column.index(), column.width as f32);
             let mut field = row().w(px(width)).flex_none().px(px(5.)).overflow_hidden();
             match i {
                 0 => {
@@ -661,39 +653,21 @@ impl Desk {
                     };
                     field = field.child(line(text, 12., 560., if i == 8 { ink } else { muted }));
                 }
-                3 | 4 => {
-                    if let Entry::Book(id) = entry {
-                        let value = if i == 3 { self.lib.volume(id) } else { self.lib.field(id, Field::Resolution) };
-                        field = field.child(line(value.to_owned(), 11., 540., muted));
-                    }
-                }
-                5 => field = field.justify_end().child(line(bytes(entry.size(&self.lib)), 11., 520., muted)),
-                6 => {
-                    if entry.date(&self.lib) > 0 {
-                        field = field.child(line(format_date(entry.date(&self.lib), false), 10.5, 510., muted));
-                    }
-                }
-                7 => {
-                    let series = match entry {
-                        Entry::Book(id) if self.gap(entry).is_none() => self.lib.series_title(id).to_owned(),
-                        _ => self.display_title(entry),
+                _ => {
+                    let text = match i {
+                        9 if self.gap(entry).is_some() => self.gap(entry).unwrap().label(),
+                        7 if self.gap(entry).is_some() => self.display_title(entry),
+                        _ => columns::table::text(&self.lib, entry, i, false),
                     };
-                    field = field.child(line(series, 11.5, 550., muted));
+                    let primary = matches!(i, 8 | 9);
+                    field = field.when(matches!(i, 3 | 5 | 10 | 11 | 21 | 22), |v| v.justify_end())
+                        .child(line(text, if primary { 12. } else { 11. }, if primary { 600. } else { 530. },
+                            if primary { ink } else { muted }));
                 }
-                8 => {
-                    field = field.child(line(
-                        book.map(|b| b.name()).unwrap_or_else(|| entry.title(&self.lib).to_owned()),
-                        12.,
-                        550.,
-                        ink,
-                    ))
-                }
-                9 => field = field.child(line(self.gap(entry).map_or_else(|| self.display_title(entry), |g| g.label()), 12., 610., ink)),
-                _ => (),
             }
             item = item.child(field);
         }
-        item
+        row().w(px(cell)).h(px(self.grid.step)).overflow_hidden().child(item)
     }
     fn details(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
@@ -842,7 +816,7 @@ impl Desk {
                     c.muted,
                 ));
         } else {
-            text = text.child(line(bytes(entry.size(&self.lib)), 11., 540., c.muted));
+            text = text.child(line(entry.size_label(&self.lib), 11., 540., c.muted));
         }
         let head = if side { col().flex_none().items_center().w_full() } else { row().flex_none() };
         let mut sections =

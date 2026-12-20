@@ -101,6 +101,10 @@ impl Desk {
                 let Some(d) = &mut s.duplicates else { return };
                 if s.menu != Menu::Duplicates || !d.running(&flag) { return; }
                 d.progress = None;
+                if let Some(found) = &report {
+                    s.lib.duplicate_counts = found.subjects.iter()
+                        .map(|item| (item.id, found.matches(item).count())).collect();
+                }
                 d.result = report;
                 cx.notify();
             });

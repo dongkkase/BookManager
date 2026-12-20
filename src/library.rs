@@ -115,6 +115,7 @@ pub struct Book {
     pub publisher: Arc<str>,
     pub size: u64,
     pub modified: i64,
+    pub created: i64,
     pub pages: u32,
     pub percent: u8,
     /// Rating in tenths, where 85 is displayed as 8.5 out of 10.
@@ -172,7 +173,9 @@ pub struct Folder {
     pub direct: Vec<usize>,
     pub count: usize,
     pub bytes: u64,
+    pub disk_size: crate::columns::disk::DiskSize,
     pub latest: i64,
+    pub created: i64,
     pub sample: Vec<usize>,
 }
 #[derive(Default)]
@@ -196,6 +199,7 @@ pub struct Library {
     pub original_details: HashMap<usize, crate::catalog::Details>,
     pub notes: Vec<(usize, Note)>,
     pub searches: Vec<String>,
+    pub duplicate_counts: HashMap<usize, usize>,
     pub authors: Vec<(String, usize)>,
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
@@ -221,15 +225,53 @@ fn initial_char(c: char) -> Option<char> {
     }
 }
 pub fn initial(text: &str) -> char {
-    match text.chars().find_map(initial_char).unwrap_or('#') {
-        'ㄲ' => 'ㄱ',
-        'ㄸ' => 'ㄷ',
-        'ㅃ' => 'ㅂ',
-        'ㅆ' => 'ㅅ',
-        'ㅉ' => 'ㅈ',
-        '0'..='9' => '#',
-        c => c,
+    let Some(first) = text.trim_start().chars().next() else { return '#' };
+    if first.is_ascii() {
+        return match first { '0'..='9' => '0', 'a'..='z' | 'A'..='Z' => first.to_ascii_uppercase(), _ => '#' };
     }
+    const HANGUL: &str = "ㄱㄱㄴㄷㄷㄹㅁㅂㅂㅅㅅㅇㅈㅈㅊㅋㅌㅍㅎ";
+    if ('가'..='힣').contains(&first) {
+        return HANGUL.chars().nth((first as usize - '가' as usize) / 588).unwrap();
+    }
+    let normalized = text.trim_start().nfkc().next().unwrap_or(first);
+    let head = std::iter::once(normalized).nfd().next().unwrap_or(normalized);
+    let code = head as u32;
+    match code {
+        0x1100..=0x1112 => return HANGUL.chars().nth((code - 0x1100) as usize).unwrap(),
+        0x11a8..=0x11c2 => return "ㄱㄱㄱㄴㄴㄴㄷㄹㄹㄹㄹㄹㄹㄹㄹㅁㅂㅂㅅㅅㅇㅈㅊㅋㅌㅍㅎ".chars().nth((code - 0x11a8) as usize).unwrap(),
+        0x3041..=0x30ff | 0x31f0..=0x31ff => {
+            let kana = match code {
+                0x30a1..=0x30f6 => char::from_u32(code - 0x60).unwrap(),
+                0x31f0..=0x31ff => "くしすとぬはひふへほむらりるれろ".chars().nth((code - 0x31f0) as usize).unwrap(),
+                _ => head,
+            };
+            for (label, row) in [
+                ('あ', "ぁあぃいぅうぇえぉお"), ('か', "かきくけこゕゖ"), ('さ', "さしすせそ"), ('た', "たちっつてと"),
+                ('な', "なにぬねの"), ('は', "はひふへほ"), ('ま', "まみむめも"), ('や', "ゃやゅゆょよ"),
+                ('ら', "らりるれろ"), ('わ', "ゎわゐゑをん"),
+            ] { if row.contains(kana) { return label; } }
+        }
+        _ => {}
+    }
+    if normalized.is_numeric() { return '0'; }
+    if !normalized.is_alphabetic() { return '#'; }
+    let letter = if (0x400..=0x52f).contains(&code) { normalized } else { head };
+    letter.to_uppercase().next().unwrap_or(letter)
+}
+
+pub fn initial_label(key: char) -> String {
+    if key == '0' { "0–9".to_owned() } else { key.to_string() }
+}
+
+pub fn initial_order(key: char) -> (u8, char) {
+    let weight = match key {
+        '#' => 0, '0' => 1,
+        'ㄱ'..='ㅎ' => 2, 'ぁ'..='ヿ' => 3,
+        'A'..='Z' | '\u{00c0}'..='\u{024f}' => 4,
+        '\u{0370}'..='\u{03ff}' => 5, '\u{0400}'..='\u{052f}' => 6,
+        _ => 7,
+    };
+    (weight, key)
 }
 pub fn number(value: usize) -> String {
     let mut text = value.to_string();
@@ -401,6 +443,7 @@ impl Library {
                     genre,
                     format,
                     publisher,
+                    created: 0,
                     modified: noon(NaiveDate::parse_from_str(&sample.modified, "%Y.%m.%d").unwrap())
                         - (id % 90) as i64,
                     size: (sample.mb * 1048576.).round() as u64,
@@ -455,6 +498,7 @@ impl Library {
                     publisher,
                     size: (mb * 1048576.).round() as u64,
                     modified: dates[day] - (id % 90) as i64,
+                    created: 0,
                     pages: 144 + (i * 37 % 145 * 2) as u32,
                     percent,
                     marks: if percent > 0 { 1 + (id % 4) as u8 } else { 0 },
@@ -561,6 +605,8 @@ impl Library {
         let mut dir = 0;
         while dir < lib.folders.len() {
             let folder = lib.folders[dir].path.clone();
+            lib.folders[dir].created = folder.metadata().and_then(|m| m.created()).ok()
+                .map_or(0, |d| DateTime::<Local>::from(d).timestamp());
             let mut entries = match fs::read_dir(&folder) {
                 Ok(files) => files.filter_map(|f| f.ok()).collect::<Vec<_>>(),
                 Err(_) => {
@@ -606,6 +652,7 @@ impl Library {
                     publisher: "".into(),
                     size: meta.len(),
                     modified,
+                    created: meta.created().map_or(0, |d| DateTime::<Local>::from(d).timestamp()),
                     pages: 0,
                     percent: 0,
                     marks: 0,

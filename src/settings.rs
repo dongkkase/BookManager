@@ -64,9 +64,9 @@ const PAGES: &[(&str, Route)] = &[
     ("notes", Route::Notes), ("missing", Route::Missing),
 ];
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Debug)]
 #[serde(rename_all = "lowercase")]
-enum Location {
+pub(crate) enum Location {
     Page(String),
     Folder(PathBuf),
     Collection(String),
@@ -97,7 +97,7 @@ impl Location {
         })
     }
 
-    fn capture(route: Route, lib: &Library) -> Option<Self> {
+    pub fn capture(route: Route, lib: &Library) -> Option<Self> {
         Some(match route {
             Route::Folder(i) => Self::Folder(lib.folders.get(i)?.path.clone()),
             Route::Collection(i) => Self::Collection(lib.collections.get(i)?.key.clone()),
@@ -106,7 +106,7 @@ impl Location {
         })
     }
 
-    fn resolve(&self, lib: &Library) -> Option<Route> {
+    pub fn resolve(&self, lib: &Library) -> Option<Route> {
         match self {
             Self::Page(page) => PAGES.iter().find(|(name, _)| name == page).map(|(_, r)| *r),
             Self::Folder(path) => lib.directory(path)
@@ -133,6 +133,7 @@ pub struct Workspace {
     searches: Vec<String>,
     searches_saved: bool,
     pub path_history: Option<Vec<PathBuf>>,
+    pub layouts: Option<columns::Layouts>,
     // Keep separate locations for local folders and the imported catalog.
     locations: [Option<Location>; 2],
     #[serde(skip)]
@@ -256,6 +257,7 @@ impl Workspace {
 
 impl Desk {
     pub fn restore_display(&mut self, cx: &mut Context<Self>) {
+        self.table = columns::Table::restore(&self.workspace, &self.lib);
         if !self.lib.local { return; }
         let motion = self.workspace.motion.unwrap_or_else(|| self.lib.snapshot.as_ref()
             .map(|s| s.display.motion).unwrap_or_default());

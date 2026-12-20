@@ -3,13 +3,16 @@ use super::*;
 impl Desk {
     pub fn crumbs(&self, route: Route) -> Vec<Route> {
         let mut out = vec![route];
-        let mut next = route.parent(&self.lib);
+        let mut next = self.parent_route(route);
         while next != Route::Dashboard {
             out.push(next);
-            next = next.parent(&self.lib);
+            next = self.parent_route(next);
         }
         out.reverse();
         out
+    }
+    pub fn search_extra(&self) -> f32 {
+        if self.width - self.left() < 760. { 46. } else { 0. }
     }
     pub fn path_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -33,7 +36,7 @@ impl Desk {
                 move |s, w, cx| match i {
                     0 => s.history(false, w, cx),
                     1 => s.history(true, w, cx),
-                    _ => s.go(route.parent(&s.lib), w, cx),
+                    _ => s.go(s.parent_route(route), w, cx),
                 },
             ));
         }
@@ -43,7 +46,7 @@ impl Desk {
             "choose-path",
             c,
             cx,
-            Desk::pick,
+            Desk::edit_path,
         ));
         let crumbs = self.crumbs(route);
         let limit = if compact {
@@ -68,7 +71,7 @@ impl Desk {
                 ("crumb", i),
                 c,
                 cx,
-                move |s, w, cx| s.go(part, w, cx),
+                move |s, w, cx| if part == route { s.edit_path(w, cx) } else { s.go(part, w, cx) },
             ));
         }
         bar = bar
@@ -106,7 +109,8 @@ impl Desk {
                 }))
                 .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
-        let search_size = if avail < 680. { avail * 0.34 } else if compact { (avail * 0.44).min(376.) } else { (avail * 0.474).min(710.) };
+        let wrap = self.search_extra() > 0.;
+        let search_size = if wrap { (avail - 68.).max(190.) } else if compact { (avail * 0.44).min(376.) } else { (avail * 0.474).min(710.) };
         let mut search = row()
             .h(px(40.))
             .w(px(search_size))
@@ -122,7 +126,7 @@ impl Desk {
                 .into_iter()
                 .enumerate()
             {
-                if i == 0 && matches!(route, Route::Missing | Route::Notes | Route::Checked(_)) {
+                if i == 0 && !self.browser.can_search_all() {
                     search = search.child(label("목록 내 검색", 12., 570., c.muted).mx(px(10.))).child(rule(c.line, 15.));
                     continue;
                 }
@@ -172,11 +176,11 @@ impl Desk {
             ));
         }
         search = search.child(button(square("History", c).ml(px(5.)), "search-history", c, cx, Desk::start_search));
-        if !compact {
+        if !compact || wrap {
             search = search
                 .child(button(square("Database", c), "search-db", c, cx, |s, w, cx| s.pop(Menu::Libraries, w, cx)));
         }
-        bar.child(search).child(button(
+        let tags = button(
             outline(c)
                 .h(px(40.))
                 .ml(px(6.))
@@ -187,7 +191,12 @@ impl Desk {
             c,
             cx,
             |s, w, cx| s.pop(Menu::Genres, w, cx),
-        ))
+        );
+        if wrap {
+            col().flex_none().w_full().child(bar).child(
+                row().flex_none().h(px(46.)).w_full().px(px(8.)).child(search).child(tags)
+            )
+        } else { bar.child(search).child(tags) }
     }
     pub fn filter_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -258,7 +267,7 @@ impl Desk {
         bar = bar.child(grow());
         if width > 730. {
             bar = bar
-                .child(button(square("Columns3", c), "view-options", c, cx, |s, w, cx| s.pop(Menu::Layout, w, cx)));
+                .child(button(square("Columns3", c), "view-options", c, cx, |s, w, cx| s.edit_layout(None, w, cx)));
         }
         let mut modes =
             row().h(px(32.)).rounded(px(8.)).bg(rgb(c.panel)).p(px(2.)).border_1().border_color(rgb(c.line));
@@ -339,13 +348,13 @@ impl Desk {
             tags = tags.child(label(genre.clone(), 12., 600., c.muted));
         }
         if let Some(ch) = b.initial_filter {
-            tags = tags.child(label(ch.to_string(), 12., 600., c.muted));
+            tags = tags.child(label(library::initial_label(ch), 12., 600., c.muted));
         }
         if self.show_initials {
-            for (i, &ch) in b.initials.keys().enumerate() {
+            for (i, &ch) in b.letters.iter().enumerate().take(108) {
                 tags = tags.child(button(
                     center().flex_none().w(px(22.)).h(px(23.)).rounded(px(5.)).child(label(
-                        ch.to_string(),
+                        library::initial_label(ch),
                         11.,
                         620.,
                         c.ink,
@@ -354,31 +363,77 @@ impl Desk {
                     c,
                     cx,
                     move |s, w, cx| {
-                        s.browser.initial_filter = Some(ch);
+                        s.browser.initial_filter = (s.browser.initial_filter != Some(ch)).then_some(ch);
                         s.show_initials = false;
                         s.refresh(w, cx);
                     },
                 ));
             }
         }
-        for (i, (_, name, n)) in b.groups.iter().enumerate() {
-            let group = name.clone();
+        if !b.groups.is_empty() {
+            tags = tags.child(button(chip("Layers", &format!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
+                "browse-groups", c, cx, |s,w,cx| s.pop(Menu::GroupList,w,cx)));
+        }
+        let top = b.groups.partition_point(|(start,_,_)| *start <= self.visible.start).saturating_sub(1);
+        let start = top.saturating_sub(1).min(b.groups.len().saturating_sub(12));
+        for (i, (_, name, n)) in b.groups.iter().enumerate().skip(start).take(12) {
             let closed = b.folded.contains(name);
             tags = tags.child(button(
                 chip(if closed { "ChevronRight" } else { "ChevronDown" }, &format!("{name}  {}", number(*n)), c)
-                    .h(px(24.)),
+                    .h(px(24.)).max_w(px(230.)).overflow_hidden().when(i == top && !closed, |e| e.bg(rgb(c.tint))),
                 ("sub-group", i),
                 c,
                 cx,
-                move |s, w, cx| {
-                    if !s.browser.folded.remove(&group) {
-                        s.browser.folded.insert(group.clone());
-                    }
-                    s.refresh(w, cx);
-                },
+                move |s, w, cx| s.fold_groups(Some(i), !closed, w, cx),
             ));
         }
         col().flex_none().child(tags)
+    }
+
+    pub fn fold_groups(&mut self, idx: Option<usize>, close: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let b = &mut self.browser;
+        if let Some(i) = idx {
+            let Some((_, name, _)) = b.groups.get(i) else { return; };
+            if close { b.folded.insert(name.clone()); } else { b.folded.remove(name); }
+        } else if close {
+            b.folded.extend(b.groups.iter().map(|g| g.1.clone()));
+        } else { b.folded.clear(); }
+        b.project_groups(&self.lib);
+        self.letter_at = None;
+        self.jump.update(cx, |t,cx| t.reset(w,cx));
+        if self.menu != Menu::GroupList {
+            self.reveal(idx.map(|i| self.browser.groups[i].0).unwrap_or(0), ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
+
+    pub fn group_list(&self, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let heading = row().w_full().h(px(38.)).gap(px(7.))
+            .child(label(format!("{}개", number(self.browser.groups.len())),12.,600.,c.muted))
+            .child(grow())
+            .child(button(chip("ChevronRight", "모두 접기", c), "fold-groups",c,cx,
+                |s,w,cx| s.fold_groups(None, true, w, cx)))
+            .child(button(chip("ChevronDown", "모두 펼치기", c), "unfold-groups",c,cx,
+                |s,w,cx| s.fold_groups(None, false, w, cx)));
+        let groups = uniform_list("group-jump", self.browser.groups.len(),
+            cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
+                range.map(|i| {
+                    let (_, name, size) = &s.browser.groups[i];
+                    let closed = s.browser.folded.contains(name);
+                    let name = row().flex_1().min_w_0().rounded(px(6.)).h(px(32.)).pr(px(8.))
+                        .child(line(name.clone(), 12.5, 600., c.ink)).child(grow())
+                        .child(label(number(*size), 12., 500., c.muted));
+                    row().h(px(36.)).gap(px(5.)).w_full()
+                        .child(button(square(if closed { "ChevronRight" } else { "ChevronDown" }, c),
+                            ("group-fold", i), c, cx, move |s,w,cx| s.fold_groups(Some(i), !closed,w,cx)))
+                        .child(button(name, ("group-go", i), c, cx, move |s,w,cx| {
+                            if closed { s.fold_groups(Some(i), false,w,cx); }
+                            if let Some(&(index,_,_)) = s.browser.groups.get(i) { s.jump_to(index,w,cx); }
+                        }))
+                }).collect::<Vec<_>>()
+            })).w_full().h(px((self.height - 170.).clamp(108., 391.)));
+        col().w_full().flex_none().child(heading).child(groups)
     }
 
     pub fn scale_to(&mut self, offset: f32, _: &mut Window, cx: &mut Context<Self>) {
@@ -401,9 +456,11 @@ impl Desk {
         if b.folders > 0 {
             desc.push_str(&format!("폴더 {}개 · ", number(b.folders)));
         }
-        desc.push_str(&format!("파일 {}개 · {}", number(b.files), bytes(b.total)));
+        let total = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
+        desc.push_str(&format!("파일 {}개 · {total}", number(b.files)));
         if selected > 0 {
-            desc.push_str(&format!(" · 선택 용량 {}", bytes(b.selection.bytes)));
+            let unknown = b.size_unknown && b.selection.indices.iter().any(|&i| b.entries[i].known_size(&self.lib).is_none());
+            desc.push_str(&format!(" · 선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
         }
         let mut bar = row()
             .w_full()

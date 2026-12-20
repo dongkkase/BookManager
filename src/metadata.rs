@@ -20,11 +20,16 @@ pub enum Field {
     Album,
     VolumeCount,
     AgeRating,
+    SeriesGroup,
+    Creators,
+    Imprint,
+    Format,
 }
 
-const COLUMNS: [&str; 14] = [
+const COLUMNS: [&str; 18] = [
     "series", "volume", "number", "publish_date", "isbn", "language", "resolution",
     "summary", "tags", "duration_seconds", "codec", "album", "volume_count", "age_rating",
+    "series_group", "creators", "imprint", "format",
 ];
 
 #[derive(Default)]

@@ -33,6 +33,12 @@ pub enum Entry {
     Author(usize),
 }
 impl Entry {
+    pub fn initial(self, lib: &Library) -> char {
+        initial(match self {
+            Self::Book(i) => crate::columns::sort::file_name(lib, i),
+            _ => self.title(lib),
+        })
+    }
     pub fn book(self, lib: &Library) -> Option<usize> {
         match self {
             Self::Book(i) => Some(i),
@@ -66,11 +72,7 @@ impl Entry {
         }
     }
     pub fn size(self, lib: &Library) -> u64 {
-        match self {
-            Self::Book(i) => lib.books[i].size,
-            Self::Folder(i) => lib.folders[i].bytes,
-            _ => 0,
-        }
+        self.known_size(lib).unwrap_or_default()
     }
     pub fn date(self, lib: &Library) -> i64 {
         match self {
@@ -154,6 +156,7 @@ pub enum Sort {
     Format,
     Rating,
     Progress,
+    Column(usize),
 }
 impl Sort {
     pub fn text(self) -> &'static str {
@@ -165,6 +168,7 @@ impl Sort {
             Self::Format => "형식",
             Self::Rating => "평점",
             Self::Progress => "읽기 진도",
+            Self::Column(i) => crate::columns::FIELDS.get(i).map_or("파일명", |v| v.1),
         }
     }
 }
@@ -175,6 +179,11 @@ pub enum Group {
     Format,
     Genre,
     Directory,
+    Author,
+    AuthorSeries,
+    Series,
+    Title,
+    Publisher,
 }
 impl Group {
     pub fn label(self) -> &'static str {
@@ -183,6 +192,11 @@ impl Group {
             Self::Format => "형식",
             Self::Genre => "장르",
             Self::Directory => "폴더",
+            Self::Author => "작가",
+            Self::AuthorSeries => "작가 + 시리즈",
+            Self::Series => "시리즈",
+            Self::Title => "제목",
+            Self::Publisher => "출판사",
         }
     }
 }
@@ -211,7 +225,7 @@ impl Filter {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Selection {
     pub indices: BTreeSet<usize>,
     pub active: Option<usize>,
@@ -219,6 +233,12 @@ pub struct Selection {
     pub bytes: u64,
 }
 impl Selection {
+    pub fn from_indices(indices: BTreeSet<usize>, active: Option<usize>, entries: &[Entry], lib: &Library) -> Self {
+        let active = active.filter(|i| indices.contains(i)).or_else(|| indices.last().copied());
+        let bytes = indices.iter().map(|&i| entries[i].size(lib)).fold(0u64, u64::saturating_add);
+        Self { indices, active, anchor: active, bytes }
+    }
+
     pub fn choose(&mut self, index: usize, extend: bool, toggle: bool, entries: &[Entry], lib: &Library) {
         if index >= entries.len() {
             return;
@@ -248,6 +268,7 @@ impl Selection {
 }
 
 pub struct Browser {
+    pub revision: u64,
     pub route: Route,
     pub entries: Vec<Entry>,
     pub selection: Selection,
@@ -262,19 +283,26 @@ pub struct Browser {
     pub initial_filter: Option<char>,
     pub global_search: bool,
     pub recursive: bool,
+    pub files_only: bool,
     pub initials: BTreeMap<char, usize>,
+    pub letters: Vec<char>,
+    pub offsets: Vec<usize>,
     pub group: Group,
     pub groups: Vec<(usize, String, usize)>,
+    // The sorted result including collapsed rows. Kept only for grouped views.
+    pub(crate) unfolded: Vec<Entry>,
     pub folded: HashSet<String>,
     pub back: Vec<Route>,
     pub forward: Vec<Route>,
     pub total: u64,
+    pub size_unknown: bool,
     pub files: usize,
     pub folders: usize,
 }
 impl Default for Browser {
     fn default() -> Self {
         Self {
+            revision: 0,
             route: Route::Dashboard,
             entries: Vec::new(),
             selection: Selection::default(),
@@ -289,13 +317,18 @@ impl Default for Browser {
             initial_filter: None,
             global_search: true,
             recursive: false,
+            files_only: false,
             initials: BTreeMap::new(),
+            letters: Vec::new(),
+            offsets: Vec::new(),
             group: Group::Off,
             groups: Vec::new(),
+            unfolded: Vec::new(),
             folded: HashSet::new(),
             back: Vec::new(),
             forward: Vec::new(),
             total: 0,
+            size_unknown: false,
             files: 0,
             folders: 0,
         }
@@ -311,15 +344,9 @@ impl Browser {
                 "table" => View::Table,
                 _ => View::Grid,
             };
-            browser.sort = match s.display.sort.as_str() {
-                "title" | "name" => Sort::Title,
-                "author" | "writer" => Sort::Author,
-                "size" => Sort::Size,
-                "ext" | "type" => Sort::Format,
-                "rating" => Sort::Rating,
-                "progress" => Sort::Progress,
-                _ => Sort::Date,
-            };
+            browser.sort = Sort::from_key(&s.display.sort);
+            browser.group = Group::from_key(&s.display.browse.folder_group_key);
+            browser.global_search = !matches!(s.display.browse.folder_search_scope.as_str(), "folder" | "current");
             browser.descending = s.display.order != "asc";
             width = s.display.width();
         } else if lib.local {
@@ -334,11 +361,13 @@ impl Browser {
         self.query.clear();
         self.formats.clear();
         self.filter = Filter::Off;
+        self.files_only = false;
         self.genre = None;
     }
     pub fn visit(&mut self, target: Route, lib: &Library, push: bool) {
         if push && target != self.route {
             self.back.push(self.route);
+            if self.back.len() > 100 { self.back.remove(0); }
             self.forward.clear();
         }
         if let Route::Folder(i) = target {
@@ -362,27 +391,36 @@ impl Browser {
             bytes: self.entries.iter().map(|e| e.size(lib)).sum(),
         };
     }
+    pub fn invert(&mut self, lib: &Library) {
+        let indices = (0..self.entries.len()).filter(|i| !self.selection.indices.contains(i)).collect();
+        self.selection = Selection::from_indices(indices, None, &self.entries, lib);
+    }
     pub fn filter_on(&self) -> bool {
-        self.filter != Filter::Off
+        self.filter != Filter::Off || self.files_only
             || !self.formats.is_empty()
             || self.initial_filter.is_some()
             || !self.query.is_empty()
             || self.genre.is_some()
     }
     pub fn rebuild(&mut self, lib: &Library) {
+        self.revision = self.revision.wrapping_add(1);
         let mut entries = std::mem::take(&mut self.entries);
         entries.clear();
         self.total = 0;
+        self.size_unknown = false;
         self.files = 0;
         self.folders = 0;
         self.groups.clear();
+        self.offsets.clear();
+        self.letters.clear();
+        self.unfolded = Vec::new();
         self.initials.clear();
         self.selection = Selection::default();
         if self.route == Route::Dashboard {
             return;
         }
         let query = self.query.nfc().collect::<String>().to_lowercase();
-        let whole = !query.is_empty() && self.global_search && !matches!(self.route, Route::Missing | Route::Notes | Route::Checked(_));
+        let whole = !query.is_empty() && self.global_search && self.can_search_all();
         let source = if whole { Route::All } else { self.route };
         let flatten = self.recursive || !query.is_empty();
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
@@ -441,7 +479,8 @@ impl Browser {
             Route::Dashboard => unreachable!(),
         }
         entries.retain(|item| {
-            if self.initial_filter.is_some_and(|c| initial(item.title(lib)) != c) {
+            if self.files_only && matches!(item, Entry::Folder(_)) { return false; }
+            if self.initial_filter.is_some_and(|c| item.initial(lib) != c) {
                 return false;
             }
             if let Some(id) = item.book(lib) {
@@ -490,60 +529,99 @@ impl Browser {
                 | Route::Libraries
         );
         if self.sort != Sort::Date || !self.descending || !preserve_order {
-            entries.sort_by(|&a, &b| {
-                let order = match (a.as_item(lib), b.as_item(lib)) {
-                    (Entry::Folder(_), Entry::Book(_)) => return std::cmp::Ordering::Less,
-                    (Entry::Book(_), Entry::Folder(_)) => return std::cmp::Ordering::Greater,
-                    (Entry::Book(i), Entry::Book(j)) => {
-                        let (x, y) = (&lib.books[i], &lib.books[j]);
-                        match self.sort {
-                            Sort::Title => x.title.cmp(&y.title),
-                            Sort::Date => x.modified.cmp(&y.modified),
-                            Sort::Author => x.author.cmp(&y.author),
-                            Sort::Size => x.size.cmp(&y.size),
-                            Sort::Format => x.format.cmp(&y.format),
-                            Sort::Rating => x.rating.cmp(&y.rating),
-                            Sort::Progress => x.percent.cmp(&y.percent),
-                        }
-                    }
-                    _ => match self.sort {
-                        Sort::Size => a.size(lib).cmp(&b.size(lib)),
-                        Sort::Date => a.date(lib).cmp(&b.date(lib)),
-                        _ => a.title(lib).cmp(b.title(lib)),
-                    },
-                };
-                if self.descending { order.reverse() } else { order }
-            });
+            entries.sort_by(|&a, &b| self.sort.compare(a.as_item(lib), b.as_item(lib), lib, self.descending));
         }
         if self.group != Group::Off {
-            let mut groups = BTreeMap::<&str, Vec<Entry>>::new();
+            let mut groups = BTreeMap::<std::borrow::Cow<str>, Vec<Entry>>::new();
+            let mut directories = Vec::new();
             for item in entries.drain(..) {
-                let key = match (self.group, item.as_item(lib)) {
-                    (Group::Genre, Entry::Book(i)) => &*lib.books[i].genre,
-                    (Group::Directory, Entry::Book(i)) => lib.folders[lib.books[i].folder].name.as_str(),
-                    _ => item.format(lib),
-                };
-                let key = if key.is_empty() { "미분류" } else { key };
-                groups.entry(key).or_default().push(item);
-            }
-            for (label, group) in groups {
-                self.groups.push((entries.len(), label.into(), group.len()));
-                if !self.folded.contains(label) {
-                    entries.extend(group);
+                if matches!(item, Entry::Folder(_)) {
+                    directories.push(item);
+                } else {
+                    groups.entry(self.group.name(lib, item)).or_default().push(item);
                 }
             }
+            entries.extend(directories);
+            let mut groups: Vec<_> = groups.into_iter().collect();
+            groups.sort_by(|a,b| leaf::comic::natural(&a.0, &b.0));
+            for (label, group) in groups {
+                self.offsets.push(entries.len());
+                self.groups.push((entries.len(), label.to_string(), group.len()));
+                entries.extend(group);
+            }
+            if !self.groups.is_empty() {
+                self.unfolded = entries;
+                self.project_groups(lib);
+                return;
+            }
         }
-        for (i, entry) in entries.iter().enumerate() {
-            self.initials.entry(initial(entry.title(lib))).or_insert(i);
+        self.entries = entries;
+        self.summarize(lib);
+    }
+
+    pub fn can_search_all(&self) -> bool {
+        matches!(self.route, Route::All | Route::Libraries | Route::Folder(_))
+    }
+
+    pub fn export_rows(&self) -> &[Entry] {
+        if self.groups.is_empty() { &self.entries } else { &self.unfolded }
+    }
+
+    pub fn reveal_letter(&mut self, key: char, lib: &Library) -> Option<usize> {
+        let row = *self.initials.get(&key)?;
+        let n = self.offsets.partition_point(|&v| v <= row);
+        if n == 0 { return Some(row); }
+        let i = n - 1;
+        if self.folded.remove(&self.groups[i].1) { self.project_groups(lib); }
+        Some(self.groups[i].0 + (row - self.offsets[i]))
+    }
+
+    pub fn project_groups(&mut self, lib: &Library) {
+        let Some(&(mut offset, _, _)) = self.groups.first() else { return; };
+        self.revision = self.revision.wrapping_add(1);
+        let selected: HashSet<_> = self.selection.indices.iter().filter_map(|&i| self.entries.get(i).copied()).collect();
+        let active = self.selection.active.and_then(|i| self.entries.get(i).copied());
+        self.entries.clear();
+        self.entries.extend_from_slice(&self.unfolded[..offset]);
+        for (start, name, count) in &mut self.groups {
+            *start = self.entries.len();
+            let end = offset + *count;
+            if !self.folded.contains(name) {
+                self.entries.extend_from_slice(&self.unfolded[offset..end]);
+            }
+            offset = end;
+        }
+        if !selected.is_empty() {
+            let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
+            let index = active.and_then(|e| self.entries.iter().position(|v| *v == e));
+            self.selection = Selection::from_indices(indices, index, &self.entries, lib);
+        }
+        self.summarize(lib);
+    }
+
+    fn summarize(&mut self, lib: &Library) {
+        if self.initials.is_empty() {
+            let rows = if self.groups.is_empty() { &self.entries } else { &self.unfolded };
+            for (i, entry) in rows.iter().enumerate() {
+                self.initials.entry(entry.initial(lib)).or_insert(i);
+            }
+            self.letters = self.initials.keys().copied().collect();
+            self.letters.sort_unstable_by_key(|&c| crate::library::initial_order(c));
+        }
+        self.total = 0;
+        self.size_unknown = false;
+        self.files = 0;
+        self.folders = 0;
+        for entry in &self.entries {
             self.total = self.total.saturating_add(entry.size(lib));
             match entry {
                 Entry::Folder(j) => {
+                    self.size_unknown |= entry.known_size(lib).is_none();
                     self.folders += 1;
                     self.files += lib.folders[*j].count;
                 }
                 _ => self.files += 1,
             }
         }
-        self.entries = entries;
     }
 }

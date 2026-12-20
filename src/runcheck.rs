@@ -438,6 +438,45 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         25 => {
             assert_eq!(s.menu, Menu::None);
+            key("cmd-l", w, cx);
+        }
+        26 => {
+            assert_eq!(s.menu, Menu::GoTo);
+            assert!(s.address.focus_handle(cx).is_focused(w));
+            key("escape", w, cx);
+        }
+        27 => {
+            assert_eq!(s.menu, Menu::None);
+            key("cmd-i", w, cx);
+        }
+        28 => {
+            assert_eq!(b.selection.indices.len(), b.entries.len());
+            key("cmd-i", w, cx);
+        }
+        29 => {
+            assert!(b.selection.indices.is_empty());
+            s.tree_focus.clone().focus(w,cx);
+        }
+        30 => {
+            assert!(s.tree_focus.is_focused(w));
+            key("home", w,cx);
+        }
+        31 => {
+            assert_eq!(s.tree_cursor,Some(Route::Folder(0)));
+            assert_eq!(b.route,Route::All);
+            key("end", w,cx);
+        }
+        32 => {
+            assert_eq!(s.tree_cursor,Some(Route::All));
+            key("up", w,cx);
+        }
+        33 => {
+            assert_eq!(s.tree_cursor,Some(Route::Libraries));
+            assert_eq!(b.route,Route::All);
+            key("enter", w,cx);
+        }
+        34 => {
+            assert_eq!(b.route,Route::Libraries);
             println!("DONE");
             cx.quit();
             return;

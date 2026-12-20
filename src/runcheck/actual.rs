@@ -191,6 +191,77 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
         "organize-rescan" => s.rescan(w, cx),
+        "organize-address" => {
+            s.edit_path(w, cx);
+            s.goto(s.lib.path(pdf).unwrap(), w, cx);
+            assert!(matches!(s.browser.route, Route::Folder(_)));
+            assert_eq!(s.path_history().len(), 1);
+            assert_eq!(s.browser.selection.active.map(|i| s.browser.entries[i]), Some(Entry::Book(pdf)));
+        }
+        "organize-go-to" => s.edit_path(w, cx),
+        "organize-groups" => {
+            s.browser.group = Group::Format;
+            s.refresh(w,cx);
+            assert_eq!(s.browser.groups.len(), 2);
+            s.pop(Menu::GroupList,w,cx);
+        }
+        "organize-fold" => {
+            s.fold_groups(None, true, w,cx);
+            assert!(s.browser.entries.is_empty());
+            assert_eq!(s.browser.export_rows().len(), 2);
+            s.menu = Menu::None;
+        }
+        "organize-expand" => {
+            s.fold_groups(Some(1),false,w,cx);
+            assert_eq!(s.browser.entries.len(), 1);
+            s.choose(0,false,false,w,cx);
+            s.fold_groups(Some(0),false,w,cx);
+            assert_eq!(s.browser.selection.active, Some(1));
+            s.browser.group = Group::Off;
+            s.refresh(w,cx);
+        }
+        "organize-layout" => {
+            s.set_view(View::Table, w, cx);
+            s.edit_layout(None, w, cx);
+            s.layout_name.update(cx, |t,cx| t.set("독서용", w,cx));
+            s.table.draft.columns.swap(2,8);
+            s.table.draft.columns[2].width = 266;
+        }
+        "organize-layout-save" => {
+            s.apply_layout(w,cx);
+            let chosen = &s.table.saved.named["독서용"];
+            assert_eq!(chosen.columns[2].key, "name");
+            assert_eq!(chosen.columns[2].width, 266);
+        }
+        "organize-layout-right" => {
+            s.table.offset = s.table.max(s.grid.width);
+            assert!(s.table.offset > 0.);
+        }
+        "organize-layout-check" => {
+            assert_eq!(s.table.saved.named["독서용"].columns[2].width, 266);
+            s.set_view(View::Grid, w,cx);
+        }
+        "organize-invert" => {
+            s.menu = Menu::None;
+            s.browser.invert(&s.lib);
+            assert_eq!(s.browser.selection.active.map(|i| s.browser.entries[i]), Some(Entry::Book(epub)));
+        }
+        "organize-remember" => {
+            s.apply_search("pdf".to_owned(), w, cx);
+            assert_eq!(s.browser.entries.len(), 1);
+            s.choose(0, false, false, w, cx);
+            s.go(Route::Dashboard, w, cx);
+            s.history(false, w, cx);
+            assert_eq!(s.browser.query, "pdf");
+            assert_eq!(s.browser.selection.active, Some(0));
+            s.rescan(w, cx);
+        }
+        "organize-recalled" => {
+            assert_eq!(s.browser.query, "pdf");
+            assert_eq!(s.search.read(cx).content.as_ref(), "pdf");
+            assert_eq!(s.browser.selection.active.map(|i| s.browser.entries[i]), Some(Entry::Book(pdf)));
+            s.apply_search(String::new(), w, cx);
+        }
         "organize-history" => {
             s.go(Route::Recent, w, cx);
             s.confirm_history(w, cx);

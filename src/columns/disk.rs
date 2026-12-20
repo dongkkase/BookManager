@@ -1,0 +1,180 @@
+//! Supplement the DB's book totals only for children of the currently open directory.
+use crate::{Browser, Desk, Entry, Library, Route, Selection};
+use gpui::{AppContext, Context};
+use std::{
+    collections::HashSet, fs, io, path::{Path, PathBuf},
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
+};
+
+#[derive(Default, Clone, Copy)]
+pub enum DiskSize {
+    #[default]
+    NotRequested,
+    Pending,
+    Ready(u64),
+    Failed,
+}
+
+impl DiskSize {
+    pub fn value(self, catalog: u64) -> Option<u64> {
+        match self {
+            Self::NotRequested => Some(catalog),
+            Self::Ready(n) => Some(n),
+            Self::Pending | Self::Failed => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Measurement {
+    key: Option<(usize, usize)>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Measurement {
+    fn drop(&mut self) { self.cancel.store(true, Ordering::Relaxed); }
+}
+
+fn disk_size(root: &Path, cancel: &AtomicBool) -> io::Result<u64> {
+    let mut todo = vec![root.to_owned()];
+    let mut total = 0u64;
+    while let Some(dir) = todo.pop() {
+        if cancel.load(Ordering::Relaxed) { return Err(io::ErrorKind::Interrupted.into()); }
+        if !dir.symlink_metadata()?.is_dir() { return Err(io::ErrorKind::InvalidInput.into()); }
+        for item in fs::read_dir(dir)? {
+            if cancel.load(Ordering::Relaxed) { return Err(io::ErrorKind::Interrupted.into()); }
+            let item = item?;
+            let kind = item.file_type()?;
+            if kind.is_dir() {
+                todo.push(item.path());
+            } else if kind.is_file() {
+                let meta = item.metadata()?;
+                if !meta.is_file() { return Err(io::ErrorKind::InvalidData.into()); }
+                total = total.checked_add(meta.len()).ok_or(io::ErrorKind::InvalidData)?;
+            }
+        }
+    }
+    Ok(total)
+}
+
+fn created(path: &Path) -> i64 {
+    path.symlink_metadata().and_then(|m| m.created()).ok().and_then(|d| d.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |n| n.as_secs() as i64)
+}
+
+impl Entry {
+    pub fn known_size(self, lib: &Library) -> Option<u64> {
+        match self {
+            Self::Folder(i) => lib.folders[i].disk_size.value(lib.folders[i].bytes),
+            Self::Book(i) => Some(lib.books[i].size),
+            Self::Note(i) => Some(lib.books[lib.notes[i].0].size),
+            _ => None,
+        }
+    }
+
+    pub fn size_label(self, lib: &Library) -> String {
+        self.known_size(lib).map_or_else(|| "—".to_string(), crate::bytes)
+    }
+}
+
+impl Browser {
+    fn update_stats(&mut self, lib: &Library) {
+        let at = |i| self.entries.get(i).copied();
+        let active = self.selection.active.and_then(at);
+        let anchor = self.selection.anchor.and_then(at);
+        let selected = self.selection.indices.iter().filter_map(|&i| at(i)).collect::<HashSet<_>>();
+        self.rebuild(lib);
+        if !selected.is_empty() {
+            let pos = |item| self.entries.iter().position(|&v| v == item);
+            let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
+            self.selection = Selection::from_indices(indices, active.and_then(pos), &self.entries, lib);
+            self.selection.anchor = anchor.and_then(pos).or(self.selection.active);
+        }
+    }
+}
+
+impl Desk {
+    pub fn measure_children(&mut self, cx: &mut Context<Self>) {
+        let key = match self.browser.route {
+            Route::Folder(dir) if self.lib.local && !self.browser.recursive && self.browser.query.is_empty()
+                && !self.browser.files_only => Some((self.generation, dir)),
+            _ => None,
+        };
+        if self.measurement.key == key { return; }
+        self.measurement.cancel.store(true, Ordering::Relaxed);
+        if let Some((generation, dir)) = self.measurement.key && self.generation == generation {
+            for i in self.lib.folders[dir].children.clone() {
+                if matches!(self.lib.folders[i].disk_size, DiskSize::Pending) {
+                    self.lib.folders[i].disk_size = DiskSize::NotRequested;
+                }
+            }
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.measurement = Measurement { key, cancel: stop.clone() };
+        let Some((generation, dir)) = key else { return };
+        let mut folders: Vec<(usize, PathBuf)> = Vec::new();
+        for i in self.lib.folders[dir].children.clone() {
+            let child = &mut self.lib.folders[i];
+            if matches!(child.disk_size, DiskSize::NotRequested) {
+                child.disk_size = DiskSize::Pending;
+                folders.push((i,child.path.clone()));
+            }
+        }
+        let files: Vec<_> = self.lib.folders[dir].direct.iter().filter(|&&i| self.lib.books[i].created == 0)
+            .filter_map(|&i| self.lib.path(i).map(|p| (i,p))).collect();
+        if folders.is_empty() && files.is_empty() { return; }
+        self.browser.update_stats(&self.lib);
+        let cancel = stop.clone();
+        let work = cx.background_spawn(async move {
+            let files = files.into_iter().take_while(|_| !cancel.load(Ordering::Relaxed))
+                .map(|(i,p)| (i,created(&p))).collect::<Vec<_>>();
+            let dirs = folders.into_iter().take_while(|_| !cancel.load(Ordering::Relaxed)).map(|(i,p)| {
+                let size = disk_size(&p, &cancel).map_or(DiskSize::Failed, DiskSize::Ready);
+                (i, size, created(&p))
+            }).collect::<Vec<_>>();
+            (files, dirs)
+        });
+        cx.spawn(async move |desk,cx| {
+            let (files, folders) = work.await;
+            let _ = desk.update(cx, |s,cx| {
+                if stop.load(Ordering::Relaxed) || s.measurement.key != key || s.generation != generation { return; }
+                for (i,t) in files { s.lib.books[i].created = t; }
+                for (i,size,t) in folders {
+                    let f = &mut s.lib.folders[i];
+                    f.disk_size = size;
+                    f.created = t;
+                }
+                if s.browser.route == Route::Folder(dir) {
+                    s.browser.update_stats(&s.lib);
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn complete_totals_include_hidden_and_unsupported_files_and_skip_links() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let root = home.path();
+        fs::create_dir(root.join("하위"))?;
+        let stop = AtomicBool::new(false);
+        assert_eq!(disk_size(root,&stop)?, 0);
+        fs::write(root.join(".목록"), b"abc")?;
+        fs::write(root.join("하위/b.bin"), b"12345")?;
+        fs::write(root.join("하위/c.pdf"), b"x")?;
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(root, root.join("하위/loop"))?;
+            std::os::unix::fs::symlink(root.join(".목록"), root.join("copy"))?;
+        }
+        assert_eq!(disk_size(root,&stop)?, 9);
+        assert!(disk_size(&root.join("missing"),&stop).is_err());
+        assert_eq!(DiskSize::Failed.value(120),None);
+        stop.store(true,Ordering::Relaxed);
+        assert_eq!(disk_size(root,&stop).unwrap_err().kind(),io::ErrorKind::Interrupted);
+        Ok(())
+    }
+}

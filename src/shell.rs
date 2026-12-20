@@ -112,9 +112,9 @@ impl Desk {
                     cx,
                     move |s, w, cx| match j {
                         0 => s.pick(w, cx),
-                        1 => s.go(Route::All, w, cx),
-                        2 => s.pop(Menu::Folders, w, cx),
-                        3 => s.go(Route::Libraries, w, cx),
+                        1 => s.quick_path("Documents", w, cx),
+                        2 => s.quick_path("Downloads", w, cx),
+                        3 => s.quick_path("", w, cx),
                         _ => s.rescan(w, cx),
                     },
                 ));
@@ -294,79 +294,126 @@ impl Desk {
         nodes.push((Route::All, 0));
         nodes
     }
+    pub fn quick_path(&mut self, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+        self.edit_path(w, cx);
+        if let Some(home) = std::env::home_dir() { self.goto(home.join(name), w, cx); }
+    }
+    pub fn tree_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.sidebar_open || !self.sections[2] { return false; }
+        let nodes = self.tree_nodes();
+        let current = self.tree_cursor.unwrap_or(self.browser.route);
+        let ix = nodes.iter().position(|(route,_)| *route == current).unwrap_or(0);
+        let current = nodes[ix].0;
+        let target = match key {
+            "home" => nodes.first().map(|n| n.0),
+            "end" => nodes.last().map(|n| n.0),
+            "up" => Some(nodes[ix.saturating_sub(1)].0),
+            "down" => nodes.get(ix + 1).map(|n| n.0),
+            "left" | "right" => {
+                let Route::Folder(id) = current else { return true };
+                let dir = &self.lib.folders[id];
+                if key == "left" {
+                    if self.browser.expanded.remove(&id) && !dir.children.is_empty() { None }
+                    else { dir.parent.map(Route::Folder) }
+                } else if self.browser.expanded.insert(id) { None }
+                else { dir.children.first().copied().map(Route::Folder) }
+            }
+            "enter" | "space" => {
+                self.go(current,w,cx);
+                self.tree_cursor = Some(current);
+                self.tree_focus.focus(w,cx);
+                return true;
+            }
+            _ => return false,
+        };
+        self.tree_cursor = Some(target.unwrap_or(current));
+        if let Some(route) = target && let Some(row) = nodes.iter().position(|(r,_)| *r == route) {
+            self.tree_scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+        cx.notify();
+        true
+    }
     pub fn reveal_folder(&mut self, id: usize) {
         if let Some(ix) = self.tree_nodes().iter().position(|(r, _)| *r == Route::Folder(id)) {
-            self.tree_scroll.scroll_to_item(ix);
+            self.tree_scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
     }
     fn tree(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let mut block = col().w_full().flex_1().overflow_hidden().child(self.section_title(2, cx));
+        let block = col().w_full().flex_1().overflow_hidden().child(self.section_title(2, cx));
         if !self.sections[2] {
             return block;
         }
-        let mut tree = col()
-            .size_full()
-            .id("folder-tree")
-            .overflow_y_scroll()
-            .track_scroll(&self.tree_scroll)
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
         let nodes = self.tree_nodes();
-        let tall = f32::from(self.tree_scroll.bounds().size.height);
+        let handle = self.tree_scroll.0.borrow().base_handle.clone();
+        let tall = f32::from(handle.bounds().size.height);
         let need = nodes.len() as f32 * 29. > tall && tall > 0.;
-        for (idx, (route, depth)) in nodes.into_iter().enumerate() {
-            let active = self.browser.route == route;
-            let mut entry = row().h(px(29.)).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
-            let mut item = row()
-                .h_full()
-                .flex_1()
-                .rounded(px(6.))
-                .pl(px(3. + (depth.min(5) as f32) * 25.))
-                .when(active, |n| n.bg(rgb(c.tint)));
-            let (name, title) = match route {
-                Route::Folder(i) => {
-                    let dir = &self.lib.folders[i];
-                    let open = self.browser.expanded.contains(&i);
-                    if dir.children.is_empty() {
-                        item = item.child(row().w(px(21.)).flex_none().justify_end().when(depth > 0, |n| {
-                            n.child(rule(c.edge, 29.)).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
-                        }));
-                    } else {
-                        item = item.child(button(
-                            center().w(px(21.)).h(px(26.)).rounded(px(5.)).child(icon(
-                                if open { "ChevronDown" } else { "ChevronRight" },
-                                12.,
-                                c.muted,
-                            )),
-                            ("tree-toggle", i),
-                            c,
-                            cx,
-                            move |s, _, _| {
-                                if !s.browser.expanded.insert(i) {
-                                    s.browser.expanded.remove(&i);
-                                }
-                            },
-                        ));
-                    }
-                    (if open { "FolderOpen" } else { "Folder" }, dir.name.clone())
-                }
-                _ => {
-                    item = item.child(div().w(px(21.)).flex_none());
-                    ("Monitor", format!("/{}", route.title(&self.lib)))
-                }
-            };
-            item = item.child(icon(name, 15., if depth > 0 { c.muted } else { 0xd08711 })).child(
-                line(title, 12., if active { 680. } else { 550. }, if active { c.accent } else { c.ink }).ml(px(7.)),
-            );
-            entry = entry.child(button(item, ("tree", idx), c, cx, move |s, w, cx| s.go(route, w, cx)));
-            tree = tree.child(entry);
-        }
+        let items = uniform_list("tree-nodes", nodes.len(), cx.processor(move |s,range: std::ops::Range<usize>,w,cx| {
+            let focus = s.tree_focus.is_focused(w).then_some(s.tree_cursor.unwrap_or(s.browser.route));
+            range.map(|idx| {
+                let (route,depth) = nodes[idx];
+                s.tree_row(idx,route,depth,need,focus == Some(route),cx)
+            }).collect::<Vec<_>>()
+        })).size_full().track_scroll(&self.tree_scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
+        let tree = col().size_full().id("folder-tree").track_focus(&self.tree_focus).child(items);
         let mut area = col().relative().flex_1().overflow_hidden().child(tree);
-        if need {
-            area = area.child(self.scroll_thumb(&self.tree_scroll, tall, 2, cx));
-        }
-        block = block.child(area);
-        block
+        if need { area = area.child(self.scroll_thumb(&handle, tall, 2, cx)); }
+        block.child(area)
+    }
+
+    fn tree_row(&self, idx: usize, route: Route, depth: usize, need: bool, focused: bool, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let active = self.browser.route == route;
+        let mut entry = row().h(px(29.)).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
+        let mut item = row()
+            .h_full()
+            .flex_1()
+            .rounded(px(6.))
+            .pl(px(3. + (depth.min(5) as f32) * 25.))
+            .when(focused, |n| n.border_1().border_color(rgb(c.accent)))
+            .when(active, |n| n.bg(rgb(c.tint)));
+        let (name, title) = match route {
+            Route::Folder(i) => {
+                let dir = &self.lib.folders[i];
+                let open = self.browser.expanded.contains(&i);
+                if dir.children.is_empty() {
+                    item = item.child(row().w(px(21.)).flex_none().justify_end().when(depth > 0, |n| {
+                        n.child(rule(c.edge, 29.)).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
+                    }));
+                } else {
+                    item = item.child(button(
+                        center().w(px(21.)).h(px(26.)).rounded(px(5.)).child(icon(
+                            if open { "ChevronDown" } else { "ChevronRight" },
+                            12.,
+                            c.muted,
+                        )),
+                        ("tree-toggle", i),
+                        c,
+                        cx,
+                        move |s, w, cx| {
+                            s.tree_cursor = Some(route);
+                            s.tree_focus.focus(w,cx);
+                            if !s.browser.expanded.insert(i) {
+                                s.browser.expanded.remove(&i);
+                            }
+                        },
+                    ));
+                }
+                (if open { "FolderOpen" } else { "Folder" }, dir.name.clone())
+            }
+            _ => {
+                item = item.child(div().w(px(21.)).flex_none());
+                ("Monitor", format!("/{}", route.title(&self.lib)))
+            }
+        };
+        item = item.child(icon(name, 15., if depth > 0 { c.muted } else { 0xd08711 })).child(
+            line(title, 12., if active { 680. } else { 550. }, if active { c.accent } else { c.ink }).ml(px(7.)),
+        );
+        entry = entry.child(button(item, ("tree", idx), c, cx, move |s, w, cx| {
+            s.go(route, w, cx);
+            s.tree_cursor = Some(route);
+            s.tree_focus.focus(w, cx);
+        }));
+        entry
     }
     pub fn sidebar_view(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
@@ -535,6 +582,25 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
+            Drag::ColumnWidth(slot, start, width) => {
+                if let Some(column) = self.table.saved.columns.get_mut(slot) {
+                    column.width = (width + x - start).round().clamp(40., 600.) as u16;
+                }
+                self.table.clamp(self.grid.width);
+            }
+            Drag::ColumnOrder(slot, start, _) => {
+                if (x-start).abs() > 4. {
+                    let target = self.table.hit(x - self.left());
+                    self.drag = Some(Drag::ColumnOrder(slot, start, Some(target)));
+                }
+            }
+            Drag::TableScroll(start, base) => {
+                let width = (self.grid.width - 16.).max(1.);
+                let thumb = self.table.thumb(width);
+                self.table.offset = base + (x - start) * self.table.max(self.grid.width) / (width - thumb).max(1.);
+                self.table.clamp(self.grid.width);
+            }
+            Drag::Letters => self.letter_pointer(y, w, cx),
             Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).clamp(195., 520.)),
             Drag::Detail => {
                 self.detail_size = if self.right_detail {
@@ -549,7 +615,7 @@ impl Desk {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
-                    _ => self.tree_scroll.clone(),
+                    _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);
                 let (_, h) = thumb_metrics(&scroll, height);
