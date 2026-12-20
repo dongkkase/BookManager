@@ -7,6 +7,17 @@
     <meta name="description" content="NAS 폴더를 BookManager 라이브러리로 등록하고 검색하는 방법입니다. OPDS·Web·WebDAV 공유와 Readive 연결 순서, 같은 네트워크와 PC 실행 조건을 안내합니다.">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="https://dongkkase.github.io/BookManager/guides/nas-library.html">
+    <link rel="alternate" hreflang="x-default" href="https://dongkkase.github.io/BookManager/guides/nas-library.html">
+    <link rel="alternate" hreflang="en" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=en">
+    <link rel="alternate" hreflang="ko" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=ko">
+    <link rel="alternate" hreflang="ja" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=ja">
+    <link rel="alternate" hreflang="zh-Hans" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=zh-Hans">
+    <link rel="alternate" hreflang="zh-Hant" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=zh-Hant">
+    <link rel="alternate" hreflang="fr" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=fr">
+    <link rel="alternate" hreflang="de" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=de">
+    <link rel="alternate" hreflang="es" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=es">
+    <link rel="alternate" hreflang="pt-BR" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=pt-BR">
+    <link rel="alternate" hreflang="it" href="https://dongkkase.github.io/BookManager/guides/nas-library.html?lang=it">
     <meta property="og:type" content="article">
     <meta property="og:locale" content="ko_KR">
     <meta property="og:site_name" content="BookManager">
@@ -21,13 +32,16 @@
     <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/app.png">
     <link rel="icon" type="image/svg+xml" href="../home/mark.svg">
     <link rel="stylesheet" href="../home/site.css?v=2">
-    <link rel="stylesheet" href="guide.css">
+    <link rel="stylesheet" href="guide.css?v=3">
     <link rel="stylesheet" href="../home/motion.css">
-    <script src="../home/preferences.js" defer></script>
+    <script src="../home/preferences.js?v=3" defer></script>
+    <script src="../home/locales.js?v=3" defer></script>
+    <script src="i18n/common.js" defer></script>
+    <script src="i18n/nas.js" defer></script>
+    <script src="guide.js?v=3" defer blocking="render"></script>
     <script src="../vendor/motion-mini.js" defer></script>
     <script src="../home/motion.js"></script>
-    <script src="../home/screens.js" defer></script>
-    <script src="guide.js" defer></script>
+    <script src="../home/screens.js?v=3" defer></script>
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -67,151 +81,169 @@
     </script>
 </head>
 <body class="guide">
-    <a class="skip" href="#content">본문으로 바로가기</a>
+    <a class="skip" data-text="skip" href="#content">본문으로 바로가기</a>
     <header class="wrap header">
-        <a class="brand" href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
-        <nav class="site-nav" aria-label="프로젝트 및 도움말">
-            <a href="../index.html#guides">사용 가이드</a>
-            <a href="https://github.com/dongkkase/BookManager/wiki">전체 설명서</a>
-            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest">다운로드</a>
+        <a class="brand" data-language-link href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
+        <nav class="site-nav" data-label="nav" aria-label="프로젝트 및 도움말">
+            <a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a>
+            <a href="https://github.com/dongkkase/BookManager/wiki" hreflang="ko"><span data-text="wiki">전체 설명서</span><span class="short-name">Wiki</span></a>
+            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest" data-text="download">다운로드</a>
         </nav>
+        <label class="language" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+            <span id="selected-language" aria-hidden="true">한국어</span>
+            <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            <select id="language" autocomplete="off" data-label="language" aria-label="언어 선택">
+                <option value="auto" data-text="auto">자동 선택</option>
+                <option value="en" lang="en">English</option>
+                <option value="ko" lang="ko">한국어</option>
+                <option value="ja" lang="ja">日本語</option>
+                <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+                <option value="fr" lang="fr">Français</option>
+                <option value="de" lang="de">Deutsch</option>
+                <option value="es" lang="es">Español</option>
+                <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                <option value="it" lang="it">Italiano</option>
+            </select>
+        </label>
     </header>
     <main class="wrap" id="content">
         <header class="guide-intro">
-            <p class="eyebrow"><a href="../index.html#guides">사용 가이드</a> <span>03</span></p>
-            <h1>NAS의 책을 등록하고 모바일에서 이용하는 방법</h1>
-            <p class="lead">컴퓨터에서 폴더로 열 수 있는 NAS를 BookManager 라이브러리로 등록하면, PC에 있는 책과 함께 탐색하고 검색할 수 있습니다. 같은 네트워크의 모바일 기기에서는 공유 서버 또는 Readive 연동으로 이용합니다.</p>
-            <p class="updated">최종 수정 <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
+            <p class="eyebrow"><a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a> <span>03</span></p>
+            <h1 id="guide-title" data-text="title">NAS의 책을 등록하고 모바일에서 이용하는 방법</h1>
+            <p class="lead" data-text="lead">컴퓨터에서 폴더로 열 수 있는 NAS를 BookManager 라이브러리로 등록하면, PC에 있는 책과 함께 탐색하고 검색할 수 있습니다. 같은 네트워크의 모바일 기기에서는 공유 서버 또는 Readive 연동으로 이용합니다.</p>
+            <p class="updated"><span data-text="updated">최종 수정</span> <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
         </header>
         <div class="guide-layout">
-            <nav class="toc" aria-label="이 가이드의 목차">
-                <p>이 가이드에서</p>
+            <nav class="toc" aria-labelledby="contents-title">
+                <p id="contents-title" data-text="contents">이 가이드에서</p>
                 <ol>
-                    <li><a href="#prepare">NAS 폴더 준비</a></li>
-                    <li><a href="#register">라이브러리 등록</a></li>
-                    <li><a href="#choose">공유 방식 고르기</a></li>
-                    <li><a href="#connect">모바일 연결 순서</a></li>
-                    <li><a href="#troubleshoot">연결이 안 될 때</a></li>
+                    <li><a href="#prepare" data-text="prepare">NAS 폴더 준비</a></li>
+                    <li><a href="#register" data-text="register">라이브러리 등록</a></li>
+                    <li><a href="#choose" data-text="choose">공유 방식 고르기</a></li>
+                    <li><a href="#connect" data-text="connect">모바일 연결 순서</a></li>
+                    <li><a href="#troubleshoot" data-text="troubleshoot">연결이 안 될 때</a></li>
                 </ol>
             </nav>
-            <article aria-label="NAS 라이브러리 연결 상세 안내">
+            <article aria-labelledby="guide-title">
                 <section id="prepare">
-                    <h2>NAS 폴더 준비</h2>
-                    <p>먼저 Windows 탐색기나 macOS Finder에서 NAS 공유 폴더를 열어 책 파일에 접근할 수 있는지 확인합니다. 컴퓨터에서 열 수 있는 공유 폴더 경로를 등록하세요.</p>
+                    <h2 data-text="prepare">NAS 폴더 준비</h2>
+                    <p data-text="connectFolder">먼저 Windows 탐색기나 macOS Finder에서 NAS 공유 폴더를 열어 책 파일에 접근할 수 있는지 확인합니다. 컴퓨터에서 열 수 있는 공유 폴더 경로를 등록하세요.</p>
                     <div class="table-wrap">
                         <table>
-                            <caption>NAS 경로 예시 — 실제 공유 이름에 맞게 사용하세요</caption>
-                            <thead><tr><th scope="col">환경</th><th scope="col">폴더 경로 예시</th></tr></thead>
+                            <caption data-text="pathsCaption">NAS 경로 예시 — 실제 공유 이름에 맞게 사용하세요</caption>
+                            <thead><tr><th scope="col" data-text="system">환경</th><th scope="col" data-text="path">폴더 경로 예시</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">Windows</th><td><code>Z:\Books</code>처럼 연결한 네트워크 드라이브의 폴더</td></tr>
-                                <tr><th scope="row">macOS</th><td><code>/Volumes/Books</code>처럼 마운트한 공유 폴더</td></tr>
+                                <tr><th scope="row">Windows</th><td data-text="windows"><code>Z:\Books</code>처럼 연결한 네트워크 드라이브의 폴더</td></tr>
+                                <tr><th scope="row">macOS</th><td data-text="mac"><code>/Volumes/Books</code>처럼 마운트한 공유 폴더</td></tr>
                             </tbody>
                         </table>
                     </div>
-                    <p>읽기와 다운로드에는 파일을 읽을 권한이 필요합니다. 압축 파일 정리나 메타데이터 저장에는 해당 NAS 폴더를 수정할 권한도 필요합니다.</p>
+                    <p data-text="permissions">읽기와 다운로드에는 파일을 읽을 권한이 필요합니다. 압축 파일 정리나 메타데이터 저장에는 해당 NAS 폴더를 수정할 권한도 필요합니다.</p>
                 </section>
                 <section id="register">
-                    <h2>라이브러리 등록</h2>
+                    <h2 data-text="register">라이브러리 등록</h2>
                     <ol>
-                        <li><strong>NAS 연결을 확인합니다.</strong> 탐색기 또는 Finder에서 실제 책 파일을 열 수 있는지 확인합니다.</li>
-                        <li><strong>폴더를 등록합니다.</strong> ‘환경 설정’에서 ‘라이브러리’를 엽니다. ‘등록 폴더’ 옆의 ‘추가’를 누르고 연결한 NAS 폴더를 선택합니다.</li>
-                        <li><strong>알아보기 쉬운 이름을 붙입니다.</strong> 등록한 폴더를 선택해 별칭과 그룹을 지정합니다. 오른쪽 ‘라이브러리 미리보기’를 확인한 뒤 ‘적용’을 누릅니다.</li>
-                        <li><strong>스캔 후 탐색합니다.</strong> 폴더 탭에서 등록한 라이브러리를 스캔하고, 표지와 책 정보가 표시되는지 확인합니다.</li>
-                        <li><strong>필요한 책을 찾습니다.</strong> 파일명·폴더명·책 정보로 검색합니다. EPUB·PDF·TXT의 본문 단어로 찾으려면 내용 검색 인덱스를 별도로 만듭니다.</li>
+                        <li data-text="checkNas"><strong>NAS 연결을 확인합니다.</strong> 탐색기 또는 Finder에서 실제 책 파일을 열 수 있는지 확인합니다.</li>
+                        <li data-text="add"><strong>폴더를 등록합니다.</strong> ‘환경 설정’에서 ‘라이브러리’를 엽니다. ‘등록 폴더’ 옆의 ‘추가’를 누르고 연결한 NAS 폴더를 선택합니다.</li>
+                        <li data-text="alias"><strong>알아보기 쉬운 이름을 붙입니다.</strong> 등록한 폴더를 선택해 별칭과 그룹을 지정합니다. 오른쪽 ‘라이브러리 미리보기’를 확인한 뒤 ‘적용’을 누릅니다.</li>
+                        <li data-text="scan"><strong>스캔 후 탐색합니다.</strong> 폴더 탭에서 등록한 라이브러리를 스캔하고, 표지와 책 정보가 표시되는지 확인합니다.</li>
+                        <li data-text="search"><strong>필요한 책을 찾습니다.</strong> 파일명·폴더명·책 정보로 검색합니다. EPUB·PDF·TXT의 본문 단어로 찾으려면 내용 검색 인덱스를 별도로 만듭니다.</li>
                     </ol>
                     <figure>
-                        <a href="screens/library-folder.webp" data-screen="라이브러리 폴더 등록" data-focus=".43 .61">
+                        <a data-shot="first" href="screens/library-folder.webp" data-screen="라이브러리 폴더 등록" data-focus=".43 .61">
                             <img src="screens/library-folder.webp" alt="등록 폴더에 별칭 NAS 만화와 그룹 NAS를 지정하고 라이브러리 미리보기에서 확인하는 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>예시에서는 ‘NAS’ 그룹 안에 ‘NAS 만화’가 표시됩니다. 별칭을 바꿔도 실제 NAS 폴더 이름은 그대로 유지됩니다.</figcaption>
+                        <figcaption data-text="folderCaption">예시에서는 ‘NAS’ 그룹 안에 ‘NAS 만화’가 표시됩니다. 별칭을 바꿔도 실제 NAS 폴더 이름은 그대로 유지됩니다.</figcaption>
                     </figure>
-                    <p>본문 검색은 텍스트를 추출할 수 있는 문서가 대상입니다. OCR이 필요한 스캔 PDF와 이미지형 EPUB은 본문 검색 대상에서 제외됩니다.</p>
+                    <p data-text="index">본문 검색은 텍스트를 추출할 수 있는 문서가 대상입니다. OCR이 필요한 스캔 PDF와 이미지형 EPUB은 본문 검색 대상에서 제외됩니다.</p>
                     <div class="note">
-                        <p><strong>공유 중에는 PC도 켜져 있어야 합니다.</strong> NAS에 책이 있어도 BookManager를 통한 공유와 전송에는 BookManager 및 해당 공유·연동 기능이 실행 중이어야 합니다. PC가 NAS 폴더에 계속 접근할 수 있는지도 확인하세요.</p>
+                        <p data-text="keepRunning"><strong>공유 중에는 PC도 켜져 있어야 합니다.</strong> NAS에 책이 있어도 BookManager를 통한 공유와 전송에는 BookManager 및 해당 공유·연동 기능이 실행 중이어야 합니다. PC가 NAS 폴더에 계속 접근할 수 있는지도 확인하세요.</p>
                     </div>
                 </section>
                 <section id="choose">
-                    <h2>공유 방식 고르기</h2>
+                    <h2 data-text="choose">공유 방식 고르기</h2>
                     <div class="table-wrap">
                         <table>
-                            <caption>사용할 앱에 맞춰 필요한 방식만 켜세요</caption>
-                            <thead><tr><th scope="col">방식</th><th scope="col">용도</th></tr></thead>
+                            <caption data-text="servicesCaption">사용할 앱에 맞춰 필요한 방식만 켜세요</caption>
+                            <thead><tr><th scope="col" data-text="service">방식</th><th scope="col" data-text="purpose">용도</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">OPDS</th><td>OPDS 지원 앱에서 책 목록을 탐색하고 다운로드</td></tr>
-                                <tr><th scope="row">Web</th><td>웹 브라우저에서 라이브러리 탐색·검색·다운로드</td></tr>
-                                <tr><th scope="row">WebDAV</th><td>ComicGlass 등 WebDAV 지원 앱에서 파일 접근</td></tr>
-                                <tr><th scope="row">Readive 연동</th><td>등록한 모바일 기기에서 라이브러리 탐색·가져오기, PC에서 선택한 파일 전송</td></tr>
+                                <tr><th scope="row">OPDS</th><td data-text="opds">OPDS 지원 앱에서 책 목록을 탐색하고 다운로드</td></tr>
+                                <tr><th scope="row">Web</th><td data-text="web">웹 브라우저에서 라이브러리 탐색·검색·다운로드</td></tr>
+                                <tr><th scope="row">WebDAV</th><td data-text="webdav">ComicGlass 등 WebDAV 지원 앱에서 파일 접근</td></tr>
+                                <tr><th scope="row" data-text="readive">Readive 연동</th><td data-text="mobile">등록한 모바일 기기에서 라이브러리 탐색·가져오기, PC에서 선택한 파일 전송</td></tr>
                             </tbody>
                         </table>
                     </div>
-                    <p>연결한 앱마다 지원 파일 형식과 재생 기능이 다릅니다. Readive 연동은 일반 OPDS·Web·WebDAV 서버와 별도로 동작합니다.</p>
+                    <p data-text="serviceNote">연결한 앱마다 지원 파일 형식과 재생 기능이 다릅니다. Readive 연동은 일반 OPDS·Web·WebDAV 서버와 별도로 동작합니다.</p>
                 </section>
                 <section id="connect">
-                    <h2>모바일 연결 순서</h2>
-                    <h3>OPDS·Web·WebDAV로 연결</h3>
+                    <h2 data-text="connect">모바일 연결 순서</h2>
+                    <h3 data-text="standard">OPDS·Web·WebDAV로 연결</h3>
                     <ol>
-                        <li>PC와 모바일 기기를 같은 Wi-Fi 또는 같은 사설 네트워크에 연결합니다.</li>
-                        <li>‘공유 서버’ 탭을 열고 오른쪽 ‘네트워크 및 보안’에서 모바일 기기와 같은 네트워크의 ‘서버 주소’를 선택합니다.</li>
-                        <li>사용할 서버의 포트를 확인합니다. WebDAV를 쓴다면 아이디와 비밀번호도 설정합니다.</li>
-                        <li>필요한 서버만 켜고 ‘실행 중’ 표시를 확인합니다. 주소 옆 복사 버튼을 눌러 URL을 복사합니다.</li>
-                        <li>OPDS·WebDAV는 지원 앱에 주소를 등록하고, Web은 브라우저에서 주소를 엽니다. WebDAV 앱에는 설정한 아이디와 비밀번호를 함께 입력합니다.</li>
+                        <li data-text="network">PC와 모바일 기기를 같은 Wi-Fi 또는 같은 사설 네트워크에 연결합니다.</li>
+                        <li data-text="address">‘공유 서버’ 탭을 열고 오른쪽 ‘네트워크 및 보안’에서 모바일 기기와 같은 네트워크의 ‘서버 주소’를 선택합니다.</li>
+                        <li data-text="port">사용할 서버의 포트를 확인합니다. WebDAV를 쓴다면 아이디와 비밀번호도 설정합니다.</li>
+                        <li data-text="start">필요한 서버만 켜고 ‘실행 중’ 표시를 확인합니다. 주소 옆 복사 버튼을 눌러 URL을 복사합니다.</li>
+                        <li data-text="open">OPDS·WebDAV는 지원 앱에 주소를 등록하고, Web은 브라우저에서 주소를 엽니다. WebDAV 앱에는 설정한 아이디와 비밀번호를 함께 입력합니다.</li>
                     </ol>
-                    <p>직접 NAS 주소를 조합하는 대신 BookManager에 표시된 URL을 사용하세요. HTTPS를 켠 경우 자체 서명 인증서에 대한 허용 절차가 연결 앱에서 필요할 수 있습니다.</p>
+                    <p data-text="direct">직접 NAS 주소를 조합하는 대신 BookManager에 표시된 URL을 사용하세요. HTTPS를 켠 경우 자체 서명 인증서에 대한 허용 절차가 연결 앱에서 필요할 수 있습니다.</p>
                     <figure>
-                        <a href="screens/sharing-servers.webp" data-screen="공유 서버" data-focus=".84 .33">
+                        <a data-shot="second" href="screens/sharing-servers.webp" data-screen="공유 서버" data-focus=".84 .33">
                             <img src="screens/sharing-servers.webp" alt="공유 서버에서 OPDS와 Web은 실행 중이고 WebDAV는 중지된 상태로 서버 주소와 포트를 확인하는 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>OPDS와 Web을 켜 둔 예시입니다. 화면의 192.0.2.10은 데모 주소입니다. 연결할 때는 내 PC의 BookManager에서 복사한 주소를 사용하세요.</figcaption>
+                        <figcaption data-text="sharingCaption">OPDS와 Web을 켜 둔 예시입니다. 화면의 192.0.2.10은 데모 주소입니다. 연결할 때는 내 PC의 BookManager에서 복사한 주소를 사용하세요.</figcaption>
                     </figure>
-                    <h3>Readive로 연결</h3>
+                    <h3 data-text="readiveSteps">Readive로 연결</h3>
                     <ol>
-                        <li>BookManager의 공유 서버 탭에서 ‘리디브 연동’의 LAN 주소를 확인하고 ‘연동 켜기’를 누릅니다.</li>
-                        <li>Readive의 BookManager 연결 화면에서 PC에 표시된 QR 코드를 스캔합니다.</li>
-                        <li>등록이 끝나면 Readive에서 라이브러리를 탐색하거나 필요한 책을 내려받습니다.</li>
-                        <li>PC에서 먼저 보내려면 폴더 탭에서 파일·폴더를 선택하고 ‘리디브로 전송’을 누릅니다. 받을 기기, 저장 폴더와 대상 파일을 확인한 뒤 전송을 시작합니다.</li>
+                        <li data-text="enable">BookManager의 공유 서버 탭에서 ‘리디브 연동’의 LAN 주소를 확인하고 ‘연동 켜기’를 누릅니다.</li>
+                        <li data-text="scanCode">Readive의 BookManager 연결 화면에서 PC에 표시된 QR 코드를 스캔합니다.</li>
+                        <li data-text="browse">등록이 끝나면 Readive에서 라이브러리를 탐색하거나 필요한 책을 내려받습니다.</li>
+                        <li data-text="send">PC에서 먼저 보내려면 폴더 탭에서 파일·폴더를 선택하고 ‘리디브로 전송’을 누릅니다. 받을 기기, 저장 폴더와 대상 파일을 확인한 뒤 전송을 시작합니다.</li>
                     </ol>
-                    <p>QR 코드를 사용할 수 없다면 IP 주소와 포트를 직접 입력하고 양쪽 화면의 16자리 확인 코드가 일치하는지 확인한 뒤 승인합니다. Readive 연동은 HTTPS를 사용하며 기본 포트는 <code>19421</code>입니다. 자세한 등록·전송 방법은 <a href="https://github.com/dongkkase/BookManager/wiki/Readive-연동">Readive 연동 설명서</a>에서 확인할 수 있습니다.</p>
+                    <p data-text="manual">QR 코드를 사용할 수 없다면 IP 주소와 포트를 직접 입력하고 양쪽 화면의 16자리 확인 코드가 일치하는지 확인한 뒤 승인합니다. Readive 연동은 HTTPS를 사용하며 기본 포트는 <code>19421</code>입니다. 자세한 등록·전송 방법은 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/Readive-연동">Readive 연동 설명서</a>에서 확인할 수 있습니다.</p>
                 </section>
                 <section id="troubleshoot">
-                    <h2>연결이 안 될 때</h2>
+                    <h2 data-text="troubleshoot">연결이 안 될 때</h2>
                     <ul>
-                        <li><strong>NAS 연결:</strong> PC에서 NAS 폴더를 열 수 있는지, 네트워크 드라이브가 연결되어 있는지 확인합니다.</li>
-                        <li><strong>앱과 서버 상태:</strong> BookManager와 사용할 서버가 켜져 있는지 확인합니다. Readive는 ‘리디브 연동’ 상태를 확인합니다.</li>
-                        <li><strong>네트워크 주소:</strong> PC와 모바일이 같은 네트워크인지, 복사한 URL이 현재 사용하는 LAN 주소인지 확인합니다.</li>
-                        <li><strong>포트와 인증:</strong> 방화벽에서 해당 포트의 연결을 허용하는지, WebDAV 계정 정보가 맞는지 확인합니다. HTTPS 연결은 인증서 상태도 확인합니다.</li>
+                        <li data-text="nasConnection"><strong>NAS 연결:</strong> PC에서 NAS 폴더를 열 수 있는지, 네트워크 드라이브가 연결되어 있는지 확인합니다.</li>
+                        <li data-text="appStatus"><strong>앱과 서버 상태:</strong> BookManager와 사용할 서버가 켜져 있는지 확인합니다. Readive는 ‘리디브 연동’ 상태를 확인합니다.</li>
+                        <li data-text="lan"><strong>네트워크 주소:</strong> PC와 모바일이 같은 네트워크인지, 복사한 URL이 현재 사용하는 LAN 주소인지 확인합니다.</li>
+                        <li data-text="credentials"><strong>포트와 인증:</strong> 방화벽에서 해당 포트의 연결을 허용하는지, WebDAV 계정 정보가 맞는지 확인합니다. HTTPS 연결은 인증서 상태도 확인합니다.</li>
                     </ul>
-                    <p>이 가이드는 같은 네트워크에서 사용하는 방법을 다룹니다. 외부 인터넷 연결 설정은 포함하지 않습니다. 연결 과정의 오류는 공유 서버 탭의 로그에서도 확인할 수 있습니다.</p>
+                    <p data-text="local">이 가이드는 같은 네트워크에서 사용하는 방법을 다룹니다. 외부 인터넷 연결 설정은 포함하지 않습니다. 연결 과정의 오류는 공유 서버 탭의 로그에서도 확인할 수 있습니다.</p>
                 </section>
                 <section aria-labelledby="next-title">
-                    <h2 id="next-title">함께 보면 좋은 가이드</h2>
+                    <h2 id="next-title" data-text="related">함께 보면 좋은 가이드</h2>
                     <ul>
-                        <li><a href="split-comic-archives.html">만화책 합본 ZIP을 권별 CBZ로 나누는 방법</a></li>
-                        <li><a href="edit-comic-metadata.html">ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</a></li>
+                        <li><a data-language-link href="split-comic-archives.html" data-text="split">만화책 합본 ZIP을 권별 CBZ로 나누는 방법</a></li>
+                        <li><a data-language-link href="edit-comic-metadata.html" data-text="edit">ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</a></li>
                     </ul>
-                    <p>세부 옵션과 단축키는 <a href="https://github.com/dongkkase/BookManager/wiki/공유-서버">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
+                    <p data-text="details">세부 옵션과 단축키는 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/공유-서버">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
                 </section>
                 <section class="download-panel" aria-labelledby="download-title">
-                    <h2 id="download-title">BookManager로 시작하기</h2>
-                    <p>Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
-                    <p><a class="button primary" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
+                    <h2 id="download-title" data-text="downloadTitle">BookManager로 시작하기</h2>
+                    <p data-text="downloadBody">Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
+                    <p><a class="button primary" data-text="getApp" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
                 </section>
             </article>
         </div>
     </main>
     <footer class="wrap">
-        <p>BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
-        <a href="../index.html#guides">모든 사용 가이드</a>
-        <a href="https://github.com/dongkkase/BookManager">GitHub 저장소</a>
+        <p data-text="footer">BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
+        <a data-language-link href="../index.html#guides" data-text="allGuides">모든 사용 가이드</a>
+        <a href="https://github.com/dongkkase/BookManager" data-text="repo">GitHub 저장소</a>
     </footer>
     <dialog id="full-screen" class="media" aria-labelledby="view-title">
         <div class="media-bar">
             <strong id="view-title"></strong>
-            <button id="magnify" aria-pressed="false" aria-label="화면 확대">
+            <button id="magnify" data-label="expand" aria-pressed="false" aria-label="화면 확대">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
             </button>
-            <form method="dialog"><button aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+            <form method="dialog"><button data-label="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
         </div>
         <div id="pan" tabindex="0" role="region" aria-labelledby="view-title">
             <img id="large-screen" alt="">

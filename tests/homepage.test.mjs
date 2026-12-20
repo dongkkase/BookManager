@@ -35,6 +35,64 @@ test('language detection handles regional and script tags, then falls back to En
     assert.equal(preferences.locale('zh_TW'), 'zh-Hant');
 });
 
+test('manual language follows internal links and survives history, storage changes and blocked storage', () => {
+    function openPage(href, storage, previousState = null) {
+        const select = new EventTarget();
+        select.options = ['auto', 'en', ...Object.keys(translations)].map(value => ({ value, textContent: value }));
+        const link = { href: 'https://example.org/BookManager/index.html?ref=nav#guides' };
+        const location = new URL(href);
+        const history = {
+            state: previousState,
+            replaceState(state, unused, url) {
+                this.state = state;
+                location.href = url;
+            }
+        };
+        const window = new EventTarget();
+        const document = Object.assign(new EventTarget(), {
+            documentElement: {},
+            getElementById: id => id === 'language' ? select : {},
+            querySelectorAll: () => [link]
+        });
+        const site = runInNewContext(read('home/preferences.js') + '\nhomePreferences', {
+            URL, Event, history, location, window, document, localStorage: storage, navigator: { languages: ['ja-JP'] }
+        });
+        site.bindLanguage(() => { select.options[0].textContent = 'Auto'; });
+        function choose(value) {
+            select.value = value;
+            select.dispatchEvent(new Event('change'));
+        }
+        return { select, link, location, history, window, choose };
+    }
+
+    const url = 'https://example.org/BookManager/guides/nas-library.html?lang=zh-TW#connect';
+    const storage = {
+        saved: 'fr',
+        getItem() { return this.saved; },
+        setItem(key, value) { this.saved = value; },
+        removeItem() { this.saved = null; }
+    };
+    const page = openPage(url, storage);
+    assert.equal(page.select.value, 'zh-Hant');
+    assert.equal(storage.saved, 'fr');
+    assert.equal(openPage(url, storage, page.history.state).select.value, 'zh-Hant');
+    storage.saved = 'de';
+    assert.equal(openPage(url, storage, page.history.state).select.value, 'de');
+    page.window.dispatchEvent(Object.assign(new Event('storage'), { key: 'bookmanager.site.language' }));
+    assert.equal(page.select.value, 'de');
+    assert.equal(page.link.href, 'https://example.org/BookManager/index.html?ref=nav&lang=de#guides');
+    page.choose('auto');
+    assert.equal(storage.saved, null);
+    assert.equal(page.location.search, '');
+    assert.equal(page.link.hreflang, 'ja');
+    assert.equal(page.link.href, 'https://example.org/BookManager/index.html?ref=nav#guides');
+
+    const blocked = openPage(url, null);
+    blocked.choose('pt-BR');
+    assert.equal(blocked.location.search + blocked.location.hash, '?lang=pt-BR#connect');
+    assert.equal(new URL(blocked.link.href).searchParams.get('lang'), 'pt-BR');
+});
+
 test('only supported desktop devices get a direct download', () => {
     const testPlatforms = [
         [{ userAgentData: { platform: 'Windows' } }, 'windows'],
@@ -120,6 +178,45 @@ test('guides use the same new demo capture for the article and the full-size lin
             assert.match(figure, /width="2160" height="1380"/);
             assert.ok(!captures.has(image), image);
             captures.add(image);
+            for (const prefix of ['en-', 'ja-']) {
+                const localized = image.replace('screens/', 'screens/' + prefix);
+                assert.ok(existsSync(new URL(localized, base)), localized);
+            }
+        }
+    }
+});
+
+test('all three guides translate every field, preserve inline links and list all language URLs', () => {
+    const languages = [...html.matchAll(/<option value="([^"]+)" lang=/g)].map(match => match[1]);
+    const labels = runInNewContext(read('guides/i18n/common.js') + '\nguideLabels');
+    const sitemap = read('sitemap.xml');
+    const guides = [...html.matchAll(/href="(guides\/[^"]+\.html)" data-language-link/g)];
+    assert.equal(guides.length, 3);
+    for (const [, file] of guides) {
+        const guide = read(file);
+        const script = guide.match(/src="(i18n\/(?!common)[\w-]+\.js)"/)[1];
+        const content = runInNewContext(read('guides/' + script) + '\nguideTranslations');
+        const options = [...guide.matchAll(/<option value="([^"]+)" lang=/g)].map(match => match[1]);
+        assert.deepEqual(options, languages);
+        const fields = [...guide.matchAll(/<(\w+)[^>]*data-text="(\w+)"[^>]*>([\s\S]*?)<\/\1>/g)];
+        const keys = [...guide.matchAll(/data-(?:label|text)="(\w+)"/g)].map(match => match[1]);
+        keys.push('description', 'icon', 'firstTitle', 'firstAlt', 'secondTitle', 'secondAlt');
+        for (const [anchor, path] of guide.matchAll(/<a\b[^>]*href="([^"]+\.html(?:#\w+)?)"[^>]*>/g)) {
+            assert.ok(anchor.includes('data-language-link'), path);
+        }
+        for (const lang of languages) {
+            const url = 'https://dongkkase.github.io/BookManager/' + file + '?lang=' + lang;
+            assert.ok(guide.includes('hreflang="' + lang + '" href="' + url + '"'), url);
+            assert.ok(sitemap.includes('<loc>' + url + '</loc>'), url);
+            if (lang === 'ko') continue;
+            assert.deepEqual(Object.keys(content[lang]).sort(), Object.keys(content.en).sort(), file + ' ' + lang);
+            const messages = { ...translations[lang], ...labels[lang], ...content[lang] };
+            for (const key of keys) assert.ok(messages[key]?.trim(), file + ' ' + lang + '.' + key);
+            for (const [, , key, original] of fields) {
+                const links = original.match(/<a /g) || [];
+                const captions = messages[key].match(/\[[^\]]+\]/g) || [];
+                assert.equal(captions.length, links.length, file + ' ' + lang + '.' + key);
+            }
         }
     }
 });

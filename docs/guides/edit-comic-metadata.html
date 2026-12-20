@@ -7,6 +7,17 @@
     <meta name="description" content="BookManager에서 만화책 제목·작가·출판사·권수 정보를 검색하고 ComicInfo.xml로 저장하는 방법입니다. 시리즈 일괄 적용, 표지 교체와 파일별 저장 제한을 안내합니다.">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html">
+    <link rel="alternate" hreflang="x-default" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html">
+    <link rel="alternate" hreflang="en" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=en">
+    <link rel="alternate" hreflang="ko" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=ko">
+    <link rel="alternate" hreflang="ja" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=ja">
+    <link rel="alternate" hreflang="zh-Hans" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=zh-Hans">
+    <link rel="alternate" hreflang="zh-Hant" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=zh-Hant">
+    <link rel="alternate" hreflang="fr" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=fr">
+    <link rel="alternate" hreflang="de" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=de">
+    <link rel="alternate" hreflang="es" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=es">
+    <link rel="alternate" hreflang="pt-BR" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=pt-BR">
+    <link rel="alternate" hreflang="it" href="https://dongkkase.github.io/BookManager/guides/edit-comic-metadata.html?lang=it">
     <meta property="og:type" content="article">
     <meta property="og:locale" content="ko_KR">
     <meta property="og:site_name" content="BookManager">
@@ -21,13 +32,16 @@
     <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/app.png">
     <link rel="icon" type="image/svg+xml" href="../home/mark.svg">
     <link rel="stylesheet" href="../home/site.css?v=2">
-    <link rel="stylesheet" href="guide.css">
+    <link rel="stylesheet" href="guide.css?v=3">
     <link rel="stylesheet" href="../home/motion.css">
-    <script src="../home/preferences.js" defer></script>
+    <script src="../home/preferences.js?v=3" defer></script>
+    <script src="../home/locales.js?v=3" defer></script>
+    <script src="i18n/common.js" defer></script>
+    <script src="i18n/metadata.js" defer></script>
+    <script src="guide.js?v=3" defer blocking="render"></script>
     <script src="../vendor/motion-mini.js" defer></script>
     <script src="../home/motion.js"></script>
-    <script src="../home/screens.js" defer></script>
-    <script src="guide.js" defer></script>
+    <script src="../home/screens.js?v=3" defer></script>
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -67,142 +81,160 @@
     </script>
 </head>
 <body class="guide">
-    <a class="skip" href="#content">본문으로 바로가기</a>
+    <a class="skip" data-text="skip" href="#content">본문으로 바로가기</a>
     <header class="wrap header">
-        <a class="brand" href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
-        <nav class="site-nav" aria-label="프로젝트 및 도움말">
-            <a href="../index.html#guides">사용 가이드</a>
-            <a href="https://github.com/dongkkase/BookManager/wiki">전체 설명서</a>
-            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest">다운로드</a>
+        <a class="brand" data-language-link href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
+        <nav class="site-nav" data-label="nav" aria-label="프로젝트 및 도움말">
+            <a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a>
+            <a href="https://github.com/dongkkase/BookManager/wiki" hreflang="ko"><span data-text="wiki">전체 설명서</span><span class="short-name">Wiki</span></a>
+            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest" data-text="download">다운로드</a>
         </nav>
+        <label class="language" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+            <span id="selected-language" aria-hidden="true">한국어</span>
+            <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            <select id="language" autocomplete="off" data-label="language" aria-label="언어 선택">
+                <option value="auto" data-text="auto">자동 선택</option>
+                <option value="en" lang="en">English</option>
+                <option value="ko" lang="ko">한국어</option>
+                <option value="ja" lang="ja">日本語</option>
+                <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+                <option value="fr" lang="fr">Français</option>
+                <option value="de" lang="de">Deutsch</option>
+                <option value="es" lang="es">Español</option>
+                <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                <option value="it" lang="it">Italiano</option>
+            </select>
+        </label>
     </header>
     <main class="wrap" id="content">
         <header class="guide-intro">
-            <p class="eyebrow"><a href="../index.html#guides">사용 가이드</a> <span>02</span></p>
-            <h1>ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</h1>
-            <p class="lead">BookManager는 만화책 정보를 검색해 같은 시리즈에 일괄 적용하고, ZIP·CBZ·7Z 안에 ComicInfo.xml로 저장합니다. 작가·출판사 같은 공통 정보와 각 권의 제목·권수를 나눠 확인하면 여러 권을 정리하기 쉽습니다.</p>
-            <p class="updated">최종 수정 <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
+            <p class="eyebrow"><a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a> <span>02</span></p>
+            <h1 id="guide-title" data-text="title">ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</h1>
+            <p class="lead" data-text="lead">BookManager는 만화책 정보를 검색해 같은 시리즈에 일괄 적용하고, ZIP·CBZ·7Z 안에 ComicInfo.xml로 저장합니다. 작가·출판사 같은 공통 정보와 각 권의 제목·권수를 나눠 확인하면 여러 권을 정리하기 쉽습니다.</p>
+            <p class="updated"><span data-text="updated">최종 수정</span> <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
         </header>
         <div class="guide-layout">
-            <nav class="toc" aria-label="이 가이드의 목차">
-                <p>이 가이드에서</p>
+            <nav class="toc" aria-labelledby="contents-title">
+                <p id="contents-title" data-text="contents">이 가이드에서</p>
                 <ol>
-                    <li><a href="#formats">파일별 저장 범위</a></li>
-                    <li><a href="#steps">검색부터 저장까지</a></li>
-                    <li><a href="#example">시리즈 일괄 적용 예시</a></li>
-                    <li><a href="#cover">표지를 바꾸는 방법</a></li>
-                    <li><a href="#check">저장 결과 확인</a></li>
+                    <li><a href="#formats" data-text="formats">파일별 저장 범위</a></li>
+                    <li><a href="#steps" data-text="steps">검색부터 저장까지</a></li>
+                    <li><a href="#example" data-text="example">시리즈 일괄 적용 예시</a></li>
+                    <li><a href="#cover" data-text="cover">표지를 바꾸는 방법</a></li>
+                    <li><a href="#check" data-text="check">저장 결과 확인</a></li>
                 </ol>
             </nav>
-            <article aria-label="만화책 메타데이터 편집 상세 안내">
+            <article aria-labelledby="guide-title">
                 <section id="formats">
-                    <h2>파일별 저장 범위</h2>
-                    <p>ComicInfo.xml은 만화책 제목, 시리즈, 작가, 출판사, 줄거리 등을 담는 정보 파일입니다. 메타데이터를 읽는 기능과 원본에 저장하는 기능은 지원 범위가 다릅니다.</p>
+                    <h2 data-text="formats">파일별 저장 범위</h2>
+                    <p data-text="fileScope">ComicInfo.xml은 만화책 제목, 시리즈, 작가, 출판사, 줄거리 등을 담는 정보 파일입니다. 메타데이터를 읽는 기능과 원본에 저장하는 기능은 지원 범위가 다릅니다.</p>
                     <div class="table-wrap">
                         <table>
-                            <caption>만화책 메타데이터 관리 기준</caption>
-                            <thead><tr><th scope="col">파일 형식</th><th scope="col">분석</th><th scope="col">원본 내부 저장</th></tr></thead>
+                            <caption data-text="typeCaption">만화책 메타데이터 관리 기준</caption>
+                            <thead><tr><th scope="col" data-text="format">파일 형식</th><th scope="col" data-text="read">분석</th><th scope="col" data-text="write">원본 내부 저장</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">ZIP, CBZ, 7Z</th><td>지원</td><td>ComicInfo.xml 저장 지원</td></tr>
-                                <tr><th scope="row">RAR, CBR</th><td>지원</td><td>직접 저장 미지원</td></tr>
+                                <tr><th scope="row">ZIP, CBZ, 7Z</th><td data-text="supported">지원</td><td data-text="saveXml">ComicInfo.xml 저장 지원</td></tr>
+                                <tr><th scope="row">RAR, CBR</th><td data-text="supported">지원</td><td data-text="readOnly">직접 저장 미지원</td></tr>
                             </tbody>
                         </table>
                     </div>
-                    <p>RAR·CBR에 정보를 저장해야 한다면 먼저 <a href="split-comic-archives.html">압축 파일 구조 정리에서 CBZ로 변환</a>한 뒤 결과 파일을 추가하세요. EPUB·PDF·TXT·오디오북은 ComicInfo.xml과 다른 방식으로 저장되며, 전체 범위는 <a href="https://github.com/dongkkase/BookManager/wiki/메타데이터-관리">메타데이터 관리 설명서</a>에서 확인할 수 있습니다.</p>
+                    <p data-text="otherFormats">RAR·CBR에 정보를 저장해야 한다면 먼저 <a data-language-link href="split-comic-archives.html">압축 파일 구조 정리에서 CBZ로 변환</a>한 뒤 결과 파일을 추가하세요. EPUB·PDF·TXT·오디오북은 ComicInfo.xml과 다른 방식으로 저장되며, 전체 범위는 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/메타데이터-관리">메타데이터 관리 설명서</a>에서 확인할 수 있습니다.</p>
                     <div class="note">
-                        <p><strong>저장은 실제 파일을 변경합니다.</strong> 원본을 보관하려면 작업 전에 환경 설정의 ‘원본 백업’을 켜세요. 일괄 편집에서 ‘빈 값도 덮어쓰기’를 켜면 기존 정보가 빈 값으로 지워질 수 있습니다.</p>
+                        <p data-text="backup"><strong>저장은 실제 파일을 변경합니다.</strong> 원본을 보관하려면 작업 전에 환경 설정의 ‘원본 백업’을 켜세요. 일괄 편집에서 ‘빈 값도 덮어쓰기’를 켜면 기존 정보가 빈 값으로 지워질 수 있습니다.</p>
                     </div>
                 </section>
                 <section id="steps">
-                    <h2>검색부터 저장까지</h2>
+                    <h2 data-text="steps">검색부터 저장까지</h2>
                     <ol>
-                        <li><strong>편집할 책을 추가합니다.</strong> ‘메타데이터 관리’ 화면에 파일 또는 폴더를 추가하고, 왼쪽 목록에서 책 한 권을 선택합니다.</li>
-                        <li><strong>책 정보를 찾습니다.</strong> 통합검색 또는 개별 검색 소스를 선택하고 작품명을 검색합니다. 결과의 작품명·작가·판본이 원하는 책과 맞는지 확인합니다.</li>
-                        <li><strong>검색 결과를 가져옵니다.</strong> 작품을 고르고 ‘선택’을 누르면 오른쪽 ‘일괄 편집’에 정보가 채워집니다. 제목, 시리즈, 작가, 출판사, 줄거리를 확인하고 필요한 값을 수정합니다.</li>
+                        <li data-text="add"><strong>편집할 책을 추가합니다.</strong> ‘메타데이터 관리’ 화면에 파일 또는 폴더를 추가하고, 왼쪽 목록에서 책 한 권을 선택합니다.</li>
+                        <li data-text="search"><strong>책 정보를 찾습니다.</strong> 통합검색 또는 개별 검색 소스를 선택하고 작품명을 검색합니다. 결과의 작품명·작가·판본이 원하는 책과 맞는지 확인합니다.</li>
+                        <li data-text="select"><strong>검색 결과를 가져옵니다.</strong> 작품을 고르고 ‘선택’을 누르면 오른쪽 ‘일괄 편집’에 정보가 채워집니다. 제목, 시리즈, 작가, 출판사, 줄거리를 확인하고 필요한 값을 수정합니다.</li>
                     </ol>
                     <figure>
-                        <a href="screens/metadata-results.webp" data-screen="메타데이터 검색" data-focus=".51 .43">
+                        <a data-shot="first" href="screens/metadata-results.webp" data-screen="메타데이터 검색" data-focus=".51 .43">
                             <img src="screens/metadata-results.webp" alt="메타데이터 검색에서 도시의 밤 표지와 작가, 출판사를 확인하고 선택하는 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>‘도시의 밤’ 검색 결과에서 표지와 판본을 확인합니다. ‘선택’을 누른 뒤에도 편집한 내용을 파일에 저장하는 단계가 남아 있습니다.</figcaption>
+                        <figcaption data-text="resultsCaption">‘도시의 밤’ 검색 결과에서 표지와 판본을 확인합니다. ‘선택’을 누른 뒤에도 편집한 내용을 파일에 저장하는 단계가 남아 있습니다.</figcaption>
                     </figure>
                     <ol start="4">
-                        <li><strong>적용 대상을 정합니다.</strong> 한 권만 바꾸려면 ‘현재 책 적용’을 누릅니다. ‘시리즈 일괄 적용’은 체크 여부와 관계없이 같은 그룹에서 유형이 같은 책에 공통 정보를 반영합니다.</li>
-                        <li><strong>파일에 저장합니다.</strong> ‘저장’은 현재 책을, ‘모두 저장’은 왼쪽 목록에서 체크한 책만 저장합니다. 버튼에 표시된 수와 대상 파일을 확인한 뒤 누르세요.</li>
+                        <li data-text="apply"><strong>적용 대상을 정합니다.</strong> 한 권만 바꾸려면 ‘현재 책 적용’을 누릅니다. ‘시리즈 일괄 적용’은 체크 여부와 관계없이 같은 그룹에서 유형이 같은 책에 공통 정보를 반영합니다.</li>
+                        <li data-text="save"><strong>파일에 저장합니다.</strong> ‘저장’은 현재 책을, ‘모두 저장’은 왼쪽 목록에서 체크한 책만 저장합니다. 버튼에 표시된 수와 대상 파일을 확인한 뒤 누르세요.</li>
                     </ol>
-                    <p>리디북스, YES24, Google Books, AniList, Comic Vine 등에서 검색할 수 있습니다. 일부 서비스는 환경 설정에 API 키를 입력해야 합니다.</p>
+                    <p data-text="sources">리디북스, YES24, Google Books, AniList, Comic Vine 등에서 검색할 수 있습니다. 일부 서비스는 환경 설정에 API 키를 입력해야 합니다.</p>
                 </section>
                 <section id="example">
-                    <h2>시리즈 일괄 적용 예시</h2>
-                    <p>‘도시의 밤’ 01~04권을 한 번에 편집해 보겠습니다. 시리즈 이름과 작가를 일괄 적용하고 왼쪽에서 저장할 네 권을 체크합니다.</p>
+                    <h2 data-text="example">시리즈 일괄 적용 예시</h2>
+                    <p data-text="editFour">‘도시의 밤’ 01~04권을 한 번에 편집해 보겠습니다. 시리즈 이름과 작가를 일괄 적용하고 왼쪽에서 저장할 네 권을 체크합니다.</p>
                     <figure>
-                        <a href="screens/metadata-series.webp" data-screen="시리즈 일괄 적용" data-focus=".13 .48">
+                        <a data-shot="second" href="screens/metadata-series.webp" data-screen="시리즈 일괄 적용" data-focus=".13 .48">
                             <img src="screens/metadata-series.webp" alt="도시의 밤 네 권이 체크되어 있고 일괄 편집 영역 아래에 모두 저장 4가 표시된 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>아래쪽 ‘시리즈 일괄 대상 4개’는 편집 대상 수이고, ‘모두 저장 · 4’는 저장할 파일 수입니다. 체크를 하나 풀면 저장 대상만 세 권으로 줄어듭니다.</figcaption>
+                        <figcaption data-text="seriesCaption">아래쪽 ‘시리즈 일괄 대상 4개’는 편집 대상 수이고, ‘모두 저장 · 4’는 저장할 파일 수입니다. 체크를 하나 풀면 저장 대상만 세 권으로 줄어듭니다.</figcaption>
                     </figure>
                     <div class="table-wrap">
                         <table>
-                            <caption>같은 시리즈 네 권을 편집할 때</caption>
-                            <thead><tr><th scope="col">구분</th><th scope="col">예시</th><th scope="col">확인 방법</th></tr></thead>
+                            <caption data-text="exampleCaption">같은 시리즈 네 권을 편집할 때</caption>
+                            <thead><tr><th scope="col" data-text="kind">구분</th><th scope="col" data-text="exampleLabel">예시</th><th scope="col" data-text="review">확인 방법</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">공통 정보</th><td>시리즈 ‘도시의 밤’, 작가, 출판사, 장르</td><td>같은 시리즈인지 확인하고 일괄 적용</td></tr>
-                                <tr><th scope="row">권별 정보</th><td>01~04권, 각 권의 부제와 페이지 수</td><td>각 파일을 선택해 개별 확인</td></tr>
+                                <tr><th scope="row" data-text="common">공통 정보</th><td data-text="commonValues">시리즈 ‘도시의 밤’, 작가, 출판사, 장르</td><td data-text="commonReview">같은 시리즈인지 확인하고 일괄 적용</td></tr>
+                                <tr><th scope="row" data-text="individual">권별 정보</th><td data-text="individualValues">01~04권, 각 권의 부제와 페이지 수</td><td data-text="individualReview">각 파일을 선택해 개별 확인</td></tr>
                             </tbody>
                         </table>
                     </div>
-                    <p>파일명에서 제목·권수·화수를 추출하는 자동 입력도 사용할 수 있습니다. 파일명 규칙에 따라 결과가 달라지므로 저장 전에 실제 권수와 맞는지 확인하세요.</p>
+                    <p data-text="extract">파일명에서 제목·권수·화수를 추출하는 자동 입력도 사용할 수 있습니다. 파일명 규칙에 따라 결과가 달라지므로 저장 전에 실제 권수와 맞는지 확인하세요.</p>
                 </section>
                 <section id="cover">
-                    <h2>표지를 바꾸는 방법</h2>
-                    <p>표지 이미지는 ComicInfo.xml의 글자 정보와 별도로 다룹니다. 준비한 이미지를 책에 넣으려면 ‘파일 도구’의 ‘표지 추가 및 교체’를 사용하세요.</p>
+                    <h2 data-text="cover">표지를 바꾸는 방법</h2>
+                    <p data-text="covers">표지 이미지는 ComicInfo.xml의 글자 정보와 별도로 다룹니다. 준비한 이미지를 책에 넣으려면 ‘파일 도구’의 ‘표지 추가 및 교체’를 사용하세요.</p>
                     <ol>
-                        <li>‘표지 추가 및 교체’를 열고 표지를 바꿀 파일을 추가합니다.</li>
-                        <li>같은 표지를 쓸 때는 ‘그룹 일괄 적용’을, 권마다 다른 표지를 쓸 때는 ‘파일별 설정’을 선택합니다.</li>
-                        <li>‘이미지 파일 선택’으로 새 표지를 지정하고 기존 표지와 비교합니다.</li>
-                        <li>‘원본 파일 백업’ 설정과 파일 수를 확인하고 ‘표지 저장’ 버튼을 누릅니다.</li>
+                        <li data-text="startCover">‘표지 추가 및 교체’를 열고 표지를 바꿀 파일을 추가합니다.</li>
+                        <li data-text="chooseScope">같은 표지를 쓸 때는 ‘그룹 일괄 적용’을, 권마다 다른 표지를 쓸 때는 ‘파일별 설정’을 선택합니다.</li>
+                        <li data-text="compare">‘이미지 파일 선택’으로 새 표지를 지정하고 기존 표지와 비교합니다.</li>
+                        <li data-text="saveCover">‘원본 파일 백업’ 설정과 파일 수를 확인하고 ‘표지 저장’ 버튼을 누릅니다.</li>
                     </ol>
-                    <p>표지 편집에서 RAR·CBR은 원본 내부에 직접 저장하지 않고 별도 CBZ를 만듭니다. 형식별 차이는 <a href="https://github.com/dongkkase/BookManager/wiki/표지-편집">표지 편집 설명서</a>를 참고하세요.</p>
+                    <p data-text="rarCover">표지 편집에서 RAR·CBR은 원본 내부에 직접 저장하지 않고 별도 CBZ를 만듭니다. 형식별 차이는 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/표지-편집">표지 편집 설명서</a>를 참고하세요.</p>
                 </section>
                 <section id="check">
-                    <h2>저장 결과 확인</h2>
+                    <h2 data-text="check">저장 결과 확인</h2>
                     <ul>
-                        <li>저장한 파일을 다시 선택해 제목, 시리즈와 권수가 맞는지 확인합니다.</li>
-                        <li>‘모두 저장’ 결과에서 실패하거나 저장하지 못한 파일이 있는지 확인합니다.</li>
-                        <li>Kavita, Komga, YACReader, Panels 등 ComicInfo.xml 지원 앱에서도 활용할 수 있습니다. 표시되는 항목은 각 앱의 지원 범위에 따라 다릅니다.</li>
-                        <li>NAS의 파일을 수정할 때는 해당 폴더의 쓰기 권한과 연결 상태를 확인합니다.</li>
+                        <li data-text="reopen">저장한 파일을 다시 선택해 제목, 시리즈와 권수가 맞는지 확인합니다.</li>
+                        <li data-text="failures">‘모두 저장’ 결과에서 실패하거나 저장하지 못한 파일이 있는지 확인합니다.</li>
+                        <li data-text="readers">Kavita, Komga, YACReader, Panels 등 ComicInfo.xml 지원 앱에서도 활용할 수 있습니다. 표시되는 항목은 각 앱의 지원 범위에 따라 다릅니다.</li>
+                        <li data-text="nasWrite">NAS의 파일을 수정할 때는 해당 폴더의 쓰기 권한과 연결 상태를 확인합니다.</li>
                     </ul>
                 </section>
                 <section aria-labelledby="next-title">
-                    <h2 id="next-title">함께 보면 좋은 가이드</h2>
+                    <h2 id="next-title" data-text="related">함께 보면 좋은 가이드</h2>
                     <ul>
-                        <li><a href="split-comic-archives.html">만화책 합본 ZIP을 권별 CBZ로 나누는 방법</a></li>
-                        <li><a href="nas-library.html">NAS의 책을 등록하고 모바일에서 이용하는 방법</a></li>
+                        <li><a data-language-link href="split-comic-archives.html" data-text="split">만화책 합본 ZIP을 권별 CBZ로 나누는 방법</a></li>
+                        <li><a data-language-link href="nas-library.html" data-text="nas">NAS의 책을 등록하고 모바일에서 이용하는 방법</a></li>
                     </ul>
-                    <p>세부 옵션과 단축키는 <a href="https://github.com/dongkkase/BookManager/wiki/메타데이터-관리">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
+                    <p data-text="details">세부 옵션과 단축키는 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/메타데이터-관리">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
                 </section>
                 <section class="download-panel" aria-labelledby="download-title">
-                    <h2 id="download-title">BookManager로 시작하기</h2>
-                    <p>Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
-                    <p><a class="button primary" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
+                    <h2 id="download-title" data-text="downloadTitle">BookManager로 시작하기</h2>
+                    <p data-text="downloadBody">Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
+                    <p><a class="button primary" data-text="getApp" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
                 </section>
             </article>
         </div>
     </main>
     <footer class="wrap">
-        <p>BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
-        <a href="../index.html#guides">모든 사용 가이드</a>
-        <a href="https://github.com/dongkkase/BookManager">GitHub 저장소</a>
+        <p data-text="footer">BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
+        <a data-language-link href="../index.html#guides" data-text="allGuides">모든 사용 가이드</a>
+        <a href="https://github.com/dongkkase/BookManager" data-text="repo">GitHub 저장소</a>
     </footer>
     <dialog id="full-screen" class="media" aria-labelledby="view-title">
         <div class="media-bar">
             <strong id="view-title"></strong>
-            <button id="magnify" aria-pressed="false" aria-label="화면 확대">
+            <button id="magnify" data-label="expand" aria-pressed="false" aria-label="화면 확대">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
             </button>
-            <form method="dialog"><button aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+            <form method="dialog"><button data-label="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
         </div>
         <div id="pan" tabindex="0" role="region" aria-labelledby="view-title">
             <img id="large-screen" alt="">

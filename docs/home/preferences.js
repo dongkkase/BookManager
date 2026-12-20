@@ -48,5 +48,90 @@ const homePreferences = (() => {
         return null;
     }
 
-    return { locale, automatic, platform };
+    function bindLanguage(render) {
+        const key = 'bookmanager.site.language';
+        const select = document.getElementById('language');
+        const names = new Map([...select.options].map(option => [option.value, option.textContent]));
+        const auto = automatic(
+            navigator.languages?.length ? navigator.languages : [navigator.language],
+            Intl.DateTimeFormat().resolvedOptions().timeZone
+        );
+
+        function localizedURL(href, choice) {
+            const url = new URL(href);
+            if (choice === 'auto') url.searchParams.delete('lang');
+            else url.searchParams.set('lang', choice);
+            return url;
+        }
+
+        function apply(choice) {
+            const lang = choice === 'auto' ? auto : choice;
+            document.documentElement.lang = lang;
+            select.value = choice;
+            document.getElementById('selected-language').textContent = names.get(lang);
+            render(lang, choice);
+            select.options[0].textContent += ' (' + names.get(auto) + ')';
+            for (const link of document.querySelectorAll('a[data-language-link]')) {
+                link.href = localizedURL(link.href, choice).href;
+                link.hreflang = lang;
+            }
+            document.dispatchEvent(new Event('sitelanguagechange'));
+        }
+
+        function savedLanguage() {
+            try {
+                return locale(localStorage.getItem(key));
+            } catch {
+                return null;
+            }
+        }
+
+        let saved = savedLanguage();
+        function change(choice, updateURL = true) {
+            if (location.protocol !== 'file:') {
+                const state = { ...history.state, savedSiteLanguage: saved };
+                const url = updateURL ? localizedURL(location.href, choice) : location.href;
+                history.replaceState(state, '', url);
+            }
+            apply(choice);
+        }
+
+        // A fresh shared link takes priority. Back/forward should honor a newer choice.
+        const previous = history.state?.savedSiteLanguage;
+        const changed = previous !== undefined && previous !== saved;
+        const requested = locale(new URL(location.href).searchParams.get('lang'));
+        change((!changed && requested) || saved || 'auto', changed);
+        select.addEventListener('change', () => {
+            const choice = select.value;
+            try {
+                if (choice === 'auto') localStorage.removeItem(key);
+                else localStorage.setItem(key, choice);
+                saved = locale(choice);
+            } catch {
+                // The explicit choice travels with links even in private browsing.
+            }
+            change(choice);
+        });
+
+        // Respect a shared URL until the user changes the site language in another tab.
+        function syncSavedLanguage() {
+            const next = savedLanguage();
+            if (next === saved) return;
+            saved = next;
+            change(saved || 'auto');
+        }
+        window.addEventListener('hashchange', () => {
+            if (location.protocol !== 'file:' && history.state?.savedSiteLanguage === undefined) {
+                history.replaceState({ ...history.state, savedSiteLanguage: saved }, '', location.href);
+            }
+        });
+        window.addEventListener('storage', event => {
+            if (event.key === key || event.key === null) syncSavedLanguage();
+        });
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) syncSavedLanguage();
+        });
+    }
+
+    return { locale, automatic, platform, bindLanguage };
 })();

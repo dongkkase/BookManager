@@ -10,7 +10,19 @@
 }
 
 .guide nav a { padding: 0; }
-.guide .site-nav { display: flex; }
+.guide .site-nav { display: flex; margin-left: auto; }
+.guide .site-nav a { white-space: nowrap; }
+.guide .short-name { display: none; }
+.guide .language { flex-shrink: 0; }
+.guide:not(:lang(ko)) a[hreflang="ko"]::after {
+    content: "KO";
+    margin-left: .35em;
+    font-size: .68rem;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: .04em;
+    vertical-align: .1em;
+}
 .guide .site-nav [data-download] { color: var(--deep-orange); font-weight: 700; }
 .guide-intro { padding-block: clamp(38px, 5.5vw, 80px) clamp(35px, 4.2vw, 60px); }
 .eyebrow {
@@ -101,7 +113,7 @@
 }
 
 .guide figure img { width: 100%; height: auto; border-radius: inherit; }
-.guide figure span {
+.guide figure a > span {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -116,8 +128,9 @@
     color: var(--deep-orange);
 }
 
-.guide figure a:is(:hover, :focus-visible) span { background: var(--orange); color: white; }
-.guide figcaption { text-align: left; margin-top: 18px; padding-right: 90px; min-height: 36px; font-size: .95rem; color: var(--muted); }
+.guide figure a:is(:hover, :focus-visible) > span { background: var(--orange); color: white; }
+.guide figcaption { text-align: left; margin-top: 18px; padding-right: 124px; min-height: 36px; font-size: .95rem; color: var(--muted); }
+.guide:is(:lang(de), :lang(it)) figcaption { padding-right: 140px; }
 .guide #pan.enlarged img { width: clamp(1360px, 175%, 2160px); }
 .guide article .download-panel {
     padding: clamp(22px, 4vw, 40px);
@@ -139,12 +152,21 @@
     .guide .site-nav a { font-size: .92rem; }
 }
 
-@media (max-width: 620px) {
-    .guide .header { display: block; padding: 20px 0 10px; }
+@media (max-width: 900px) {
+    .guide .header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        row-gap: 6px;
+        padding: 18px 0 10px;
+    }
     .guide .brand { width: fit-content; }
-    .guide .site-nav { margin-top: 8px; }
+    .guide .language { grid-column: 2; grid-row: 1; }
+    .guide .site-nav { grid-column: 1 / -1; margin-left: 0; gap: clamp(12px, 4vw, 25px); }
     .guide .site-nav [data-download] { margin-left: auto; }
     .guide .site-nav a { font-size: .88rem; }
+}
+
+@media (max-width: 620px) {
     .guide .guide-intro h1 { font-size: clamp(1.85rem, 7.15vw, 2.38rem); }
     .guide article { font-size: 1rem; }
     .guide article section + section { margin-top: 38px; padding-top: 38px; }
@@ -156,7 +178,13 @@
     .guide :is(.note, pre) { padding: 14px; }
     .guide pre { font-size: .85rem; }
     .guide figure { margin-block: 22px; }
-    .guide figure span { top: calc(100% + 10px); padding: 5px 8px; font-size: .78rem; border-radius: 7px; }
-    .guide figcaption { margin-top: 12px; padding-right: 72px; font-size: .9rem; }
+    .guide figure a > span { top: calc(100% + 10px); padding: 5px 8px; font-size: .78rem; border-radius: 7px; }
+    .guide figcaption { margin-top: 12px; padding-right: 104px; font-size: .9rem; }
+    .guide:is(:lang(de), :lang(it)) figcaption { padding-right: 120px; }
     .guide footer p { flex-basis: 100%; }
+}
+
+@media (max-width: 460px) {
+    .guide:not(:lang(ko)) .site-nav [data-text="wiki"] { display: none; }
+    .guide:not(:lang(ko)) .short-name { display: inline; }
 }

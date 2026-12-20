@@ -7,6 +7,17 @@
     <meta name="description" content="BookManager에서 만화책 합본 ZIP을 권별 CBZ로 나누는 방법을 안내합니다. 출력 형식, 원본 백업, 결과 파일명과 저장 위치를 확인하고 압축 파일 구조를 정리하세요.">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html">
+    <link rel="alternate" hreflang="x-default" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html">
+    <link rel="alternate" hreflang="en" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=en">
+    <link rel="alternate" hreflang="ko" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=ko">
+    <link rel="alternate" hreflang="ja" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=ja">
+    <link rel="alternate" hreflang="zh-Hans" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=zh-Hans">
+    <link rel="alternate" hreflang="zh-Hant" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=zh-Hant">
+    <link rel="alternate" hreflang="fr" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=fr">
+    <link rel="alternate" hreflang="de" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=de">
+    <link rel="alternate" hreflang="es" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=es">
+    <link rel="alternate" hreflang="pt-BR" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=pt-BR">
+    <link rel="alternate" hreflang="it" href="https://dongkkase.github.io/BookManager/guides/split-comic-archives.html?lang=it">
     <meta property="og:type" content="article">
     <meta property="og:locale" content="ko_KR">
     <meta property="og:site_name" content="BookManager">
@@ -21,13 +32,16 @@
     <meta name="twitter:image" content="https://dongkkase.github.io/BookManager/app.png">
     <link rel="icon" type="image/svg+xml" href="../home/mark.svg">
     <link rel="stylesheet" href="../home/site.css?v=2">
-    <link rel="stylesheet" href="guide.css">
+    <link rel="stylesheet" href="guide.css?v=3">
     <link rel="stylesheet" href="../home/motion.css">
-    <script src="../home/preferences.js" defer></script>
+    <script src="../home/preferences.js?v=3" defer></script>
+    <script src="../home/locales.js?v=3" defer></script>
+    <script src="i18n/common.js" defer></script>
+    <script src="i18n/archives.js" defer></script>
+    <script src="guide.js?v=3" defer blocking="render"></script>
     <script src="../vendor/motion-mini.js" defer></script>
     <script src="../home/motion.js"></script>
-    <script src="../home/screens.js" defer></script>
-    <script src="guide.js" defer></script>
+    <script src="../home/screens.js?v=3" defer></script>
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -67,129 +81,147 @@
     </script>
 </head>
 <body class="guide">
-    <a class="skip" href="#content">본문으로 바로가기</a>
+    <a class="skip" data-text="skip" href="#content">본문으로 바로가기</a>
     <header class="wrap header">
-        <a class="brand" href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
-        <nav class="site-nav" aria-label="프로젝트 및 도움말">
-            <a href="../index.html#guides">사용 가이드</a>
-            <a href="https://github.com/dongkkase/BookManager/wiki">전체 설명서</a>
-            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest">다운로드</a>
+        <a class="brand" data-language-link href="../index.html"><img src="../home/mark.svg" alt="" width="42" height="42">BookManager</a>
+        <nav class="site-nav" data-label="nav" aria-label="프로젝트 및 도움말">
+            <a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a>
+            <a href="https://github.com/dongkkase/BookManager/wiki" hreflang="ko"><span data-text="wiki">전체 설명서</span><span class="short-name">Wiki</span></a>
+            <a data-download href="https://github.com/dongkkase/BookManager/releases/latest" data-text="download">다운로드</a>
         </nav>
+        <label class="language" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+            <span id="selected-language" aria-hidden="true">한국어</span>
+            <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            <select id="language" autocomplete="off" data-label="language" aria-label="언어 선택">
+                <option value="auto" data-text="auto">자동 선택</option>
+                <option value="en" lang="en">English</option>
+                <option value="ko" lang="ko">한국어</option>
+                <option value="ja" lang="ja">日本語</option>
+                <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+                <option value="fr" lang="fr">Français</option>
+                <option value="de" lang="de">Deutsch</option>
+                <option value="es" lang="es">Español</option>
+                <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                <option value="it" lang="it">Italiano</option>
+            </select>
+        </label>
     </header>
     <main class="wrap" id="content">
         <header class="guide-intro">
-            <p class="eyebrow"><a href="../index.html#guides">사용 가이드</a> <span>01</span></p>
-            <h1>만화책 합본 ZIP을 권별 CBZ로 나누는 방법</h1>
-            <p class="lead">BookManager의 ‘압축 파일 구조 정리’는 합본 안의 권별 폴더나 압축 파일을 분석해 각각의 책 파일로 만듭니다. 변환 포맷을 CBZ로 설정하면 권별 CBZ로 정리할 수 있습니다.</p>
-            <p class="updated">최종 수정 <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
+            <p class="eyebrow"><a data-language-link href="../index.html#guides" data-text="guides">사용 가이드</a> <span>01</span></p>
+            <h1 id="guide-title" data-text="title">만화책 합본 ZIP을 권별 CBZ로 나누는 방법</h1>
+            <p class="lead" data-text="lead">BookManager의 ‘압축 파일 구조 정리’는 합본 안의 권별 폴더나 압축 파일을 분석해 각각의 책 파일로 만듭니다. 변환 포맷을 CBZ로 설정하면 권별 CBZ로 정리할 수 있습니다.</p>
+            <p class="updated"><span data-text="updated">최종 수정</span> <time datetime="2026-12-20">2026년 12월 20일</time> · Windows / macOS</p>
         </header>
         <div class="guide-layout">
-            <nav class="toc" aria-label="이 가이드의 목차">
-                <p>이 가이드에서</p>
+            <nav class="toc" aria-labelledby="contents-title">
+                <p id="contents-title" data-text="contents">이 가이드에서</p>
                 <ol>
-                    <li><a href="#prepare">지원 파일과 준비</a></li>
-                    <li><a href="#example">작업 전후 예시</a></li>
-                    <li><a href="#steps">권별로 나누는 순서</a></li>
-                    <li><a href="#check">결과 확인과 제한</a></li>
+                    <li><a href="#prepare" data-text="prepare">지원 파일과 준비</a></li>
+                    <li><a href="#example" data-text="example">작업 전후 예시</a></li>
+                    <li><a href="#steps" data-text="steps">권별로 나누는 순서</a></li>
+                    <li><a href="#check" data-text="check">결과 확인과 제한</a></li>
                 </ol>
             </nav>
-            <article aria-label="합본 ZIP 나누기 상세 안내">
+            <article aria-labelledby="guide-title">
                 <section id="prepare">
-                    <h2>지원 파일과 준비</h2>
-                    <p>Windows 또는 macOS에서 BookManager를 실행합니다. 이미지가 들어 있는 만화책 압축 파일을 준비하세요. EPUB·PDF는 이 작업에 사용할 수 없습니다.</p>
+                    <h2 data-text="prepare">지원 파일과 준비</h2>
+                    <p data-text="introFiles">Windows 또는 macOS에서 BookManager를 실행합니다. 이미지가 들어 있는 만화책 압축 파일을 준비하세요. EPUB·PDF는 이 작업에 사용할 수 없습니다.</p>
                     <div class="table-wrap">
                         <table>
-                            <caption>이 가이드에서 사용하는 입력과 출력</caption>
-                            <thead><tr><th scope="col">항목</th><th scope="col">지원 범위</th></tr></thead>
+                            <caption data-text="ioCaption">이 가이드에서 사용하는 입력과 출력</caption>
+                            <thead><tr><th scope="col" data-text="item">항목</th><th scope="col" data-text="scope">지원 범위</th></tr></thead>
                             <tbody>
-                                <tr><th scope="row">입력 파일</th><td>ZIP, CBZ, RAR, CBR, 7Z</td></tr>
-                                <tr><th scope="row">권 구분</th><td>압축 안의 권별 폴더 또는 권별 ZIP·CBZ 등 분석된 묶음</td></tr>
-                                <tr><th scope="row">출력 파일</th><td>환경 설정의 ‘변환 포맷’을 CBZ로 지정한 권별 파일</td></tr>
+                                <tr><th scope="row" data-text="input">입력 파일</th><td>ZIP, CBZ, RAR, CBR, 7Z</td></tr>
+                                <tr><th scope="row" data-text="volumes">권 구분</th><td data-text="volumeSource">압축 안의 권별 폴더 또는 권별 ZIP·CBZ 등 분석된 묶음</td></tr>
+                                <tr><th scope="row" data-text="output">출력 파일</th><td data-text="outputValue">환경 설정의 ‘변환 포맷’을 CBZ로 지정한 권별 파일</td></tr>
                             </tbody>
                         </table>
                     </div>
                     <div class="note">
-                        <p><strong>원본을 남기려면 먼저 백업을 켜세요.</strong> ‘환경 설정’에서 ‘파일 처리’를 열고 ‘원본 백업’을 켜면 원본 옆 <code>bak</code> 폴더에 백업합니다. 작업 성공 후 원본 압축 파일이 제거될 수 있으므로, 실행 전에 백업 설정과 결과 저장 위치를 확인하세요.</p>
+                        <p data-text="backup"><strong>원본을 남기려면 먼저 백업을 켜세요.</strong> ‘환경 설정’에서 ‘파일 처리’를 열고 ‘원본 백업’을 켜면 원본 옆 <code>bak</code> 폴더에 백업합니다. 작업 성공 후 원본 압축 파일이 제거될 수 있으므로, 실행 전에 백업 설정과 결과 저장 위치를 확인하세요.</p>
                     </div>
                     <figure>
-                        <a href="screens/file-settings.webp" data-screen="파일 처리 설정" data-focus=".79 .31">
+                        <a data-shot="first" href="screens/file-settings.webp" data-screen="파일 처리 설정" data-focus=".79 .31">
                             <img src="screens/file-settings.webp" alt="환경 설정의 파일 처리에서 변환 포맷으로 cbz를 선택하고 원본 백업을 켠 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>파일을 추가하기 전에 변환 포맷과 원본 백업을 설정하고 ‘적용’을 누르세요. 변환 포맷을 바꾸면 기존 작업 목록이 비워집니다.</figcaption>
+                        <figcaption data-text="settingsCaption">파일을 추가하기 전에 변환 포맷과 원본 백업을 설정하고 ‘적용’을 누르세요. 변환 포맷을 바꾸면 기존 작업 목록이 비워집니다.</figcaption>
                     </figure>
                 </section>
                 <section id="example">
-                    <h2>작업 전후 예시</h2>
-                    <p>다음은 권별 폴더가 들어 있는 합본을 나누는 예시입니다. 결과 파일명은 실행 전에 목록에서 확인하고 바꿀 수 있습니다.</p>
-                    <pre><code>작업 전   도시의 밤 01-04.zip
+                    <h2 data-text="example">작업 전후 예시</h2>
+                    <p data-text="exampleLead">다음은 권별 폴더가 들어 있는 합본을 나누는 예시입니다. 결과 파일명은 실행 전에 목록에서 확인하고 바꿀 수 있습니다.</p>
+                    <pre><code><span data-text="before">작업 전</span>   도시의 밤 01-04.zip
           ├─ Vol_01/
           ├─ Vol_02/
           ├─ Vol_03/
           └─ Vol_04/
 
-작업 후   도시의 밤 01권.cbz
+<span data-text="after">작업 후</span>   도시의 밤 01권.cbz
           도시의 밤 02권.cbz
           도시의 밤 03권.cbz
           도시의 밤 04권.cbz</code></pre>
-                    <p>한 압축 파일 안에 권별 ZIP이나 CBZ가 다시 들어 있는 경우에도 내부 압축 파일을 권별 항목으로 분석합니다. 이미 한 권만 들어 있다면 결과도 한 개가 될 수 있습니다.</p>
+                    <p data-text="nested">한 압축 파일 안에 권별 ZIP이나 CBZ가 다시 들어 있는 경우에도 내부 압축 파일을 권별 항목으로 분석합니다. 이미 한 권만 들어 있다면 결과도 한 개가 될 수 있습니다.</p>
                 </section>
                 <section id="steps">
-                    <h2>권별로 나누는 순서</h2>
+                    <h2 data-text="steps">권별로 나누는 순서</h2>
                     <ol>
-                        <li><strong>출력 형식을 설정합니다.</strong> ‘환경 설정’에서 ‘파일 처리’를 열고 ‘변환 포맷’을 <code>cbz</code>로 지정합니다. 원본 백업 설정을 확인하고 ‘적용’을 누릅니다.</li>
-                        <li><strong>파일을 추가합니다.</strong> ‘압축 파일 구조 정리(평탄화)’ 탭에서 ‘파일 추가’ 또는 ‘폴더 추가’를 누릅니다. 파일을 화면에 끌어다 놓을 수도 있습니다.</li>
-                        <li><strong>분석 결과를 펼칩니다.</strong> ‘작업 대상 및 구조’의 상위 행은 작품 그룹, 하위 행은 만들어질 권별 결과 파일입니다. 예상한 권 수와 파일명이 맞는지 확인합니다.</li>
-                        <li><strong>이름과 저장 위치를 정합니다.</strong> ‘완료 저장 경로’를 확인하고, ‘폴더명’과 ‘일괄’ 메뉴로 폴더·권수 표기를 정리합니다. 개별 결과 이름은 하위 행을 선택한 뒤 ‘이름 바꾸기’로 수정할 수 있습니다.</li>
-                        <li><strong>선택한 파일을 처리합니다.</strong> 작업할 원본의 체크 상태를 확인하고 ‘최적화 실행’을 누릅니다.</li>
-                        <li><strong>결과를 열어봅니다.</strong> 결과 로그와 저장 폴더를 확인하고, 생성된 CBZ를 내장 뷰어로 열어 페이지와 순서를 확인합니다.</li>
+                        <li data-text="setFormat"><strong>출력 형식을 설정합니다.</strong> ‘환경 설정’에서 ‘파일 처리’를 열고 ‘변환 포맷’을 <code>cbz</code>로 지정합니다. 원본 백업 설정을 확인하고 ‘적용’을 누릅니다.</li>
+                        <li data-text="add"><strong>파일을 추가합니다.</strong> ‘압축 파일 구조 정리(평탄화)’ 탭에서 ‘파일 추가’ 또는 ‘폴더 추가’를 누릅니다. 파일을 화면에 끌어다 놓을 수도 있습니다.</li>
+                        <li data-text="expandRows"><strong>분석 결과를 펼칩니다.</strong> ‘작업 대상 및 구조’의 상위 행은 작품 그룹, 하위 행은 만들어질 권별 결과 파일입니다. 예상한 권 수와 파일명이 맞는지 확인합니다.</li>
+                        <li data-text="names"><strong>이름과 저장 위치를 정합니다.</strong> ‘완료 저장 경로’를 확인하고, ‘폴더명’과 ‘일괄’ 메뉴로 폴더·권수 표기를 정리합니다. 개별 결과 이름은 하위 행을 선택한 뒤 ‘이름 바꾸기’로 수정할 수 있습니다.</li>
+                        <li data-text="run"><strong>선택한 파일을 처리합니다.</strong> 작업할 원본의 체크 상태를 확인하고 ‘최적화 실행’을 누릅니다.</li>
+                        <li data-text="verify"><strong>결과를 열어봅니다.</strong> 결과 로그와 저장 폴더를 확인하고, 생성된 CBZ를 내장 뷰어로 열어 페이지와 순서를 확인합니다.</li>
                     </ol>
                     <figure>
-                        <a href="screens/archive-volumes.webp" data-screen="압축 파일 구조 정리" data-focus=".15 .33">
+                        <a data-shot="second" href="screens/archive-volumes.webp" data-screen="압축 파일 구조 정리" data-focus=".15 .33">
                             <img src="screens/archive-volumes.webp" alt="도시의 밤 01-04.zip을 체크하고 Vol_01부터 Vol_04까지 권별 CBZ 이름과 저장 경로를 확인하는 화면" width="2160" height="1380" loading="lazy">
-                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg>확대</span>
+                            <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6m0-6-7 7m-5 11H3v-6m0 6 7-7"/></svg><span data-text="zoom">확대</span></span>
                         </a>
-                        <figcaption>‘도시의 밤’ 한 그룹을 체크했습니다. 항목수가 4이고 아래에 01권부터 04권까지 네 개의 CBZ가 표시됩니다.</figcaption>
+                        <figcaption data-text="volumesCaption">‘도시의 밤’ 한 그룹을 체크했습니다. 항목수가 4이고 아래에 01권부터 04권까지 네 개의 CBZ가 표시됩니다.</figcaption>
                     </figure>
                 </section>
                 <section id="check">
-                    <h2>결과 확인과 제한</h2>
+                    <h2 data-text="check">결과 확인과 제한</h2>
                     <ul>
-                        <li><strong>‘항목수’는 페이지 수가 아닙니다.</strong> 분석된 권 또는 묶음 수입니다. 페이지 수는 결과를 뷰어로 열거나 메타데이터 관리에서 확인합니다.</li>
-                        <li><strong>이미지 내용으로 권 경계를 추측하지 않습니다.</strong> 권별 폴더 등 구분할 구조가 없다면, 원하는 권 단위로 나뉘었는지 분석 결과를 먼저 확인해야 합니다.</li>
-                        <li><strong>저장된 이름을 확인하세요.</strong> 파일명에 사용할 수 없는 문자는 정리되며, 기존 결과와 이름이 겹치면 번호가 붙을 수 있습니다.</li>
-                        <li><strong>다른 뷰어에서 읽을 수 있습니다.</strong> 정리한 CBZ는 해당 형식을 지원하는 Kavita, Komga, YACReader, Panels 등에서 활용할 수 있습니다.</li>
+                        <li data-text="count"><strong>‘항목수’는 페이지 수가 아닙니다.</strong> 분석된 권 또는 묶음 수입니다. 페이지 수는 결과를 뷰어로 열거나 메타데이터 관리에서 확인합니다.</li>
+                        <li data-text="structure"><strong>이미지 내용으로 권 경계를 추측하지 않습니다.</strong> 권별 폴더 등 구분할 구조가 없다면, 원하는 권 단위로 나뉘었는지 분석 결과를 먼저 확인해야 합니다.</li>
+                        <li data-text="filename"><strong>저장된 이름을 확인하세요.</strong> 파일명에 사용할 수 없는 문자는 정리되며, 기존 결과와 이름이 겹치면 번호가 붙을 수 있습니다.</li>
+                        <li data-text="readers"><strong>다른 뷰어에서 읽을 수 있습니다.</strong> 정리한 CBZ는 해당 형식을 지원하는 Kavita, Komga, YACReader, Panels 등에서 활용할 수 있습니다.</li>
                     </ul>
-                    <p>권별 정리가 끝났다면 <a href="edit-comic-metadata.html">ComicInfo.xml에 제목·작가·권수 정보를 채우는 방법</a>으로 이어가세요.</p>
+                    <p data-text="editNext">권별 정리가 끝났다면 <a data-language-link href="edit-comic-metadata.html">ComicInfo.xml에 제목·작가·권수 정보를 채우는 방법</a>으로 이어가세요.</p>
                 </section>
                 <section aria-labelledby="next-title">
-                    <h2 id="next-title">함께 보면 좋은 가이드</h2>
+                    <h2 id="next-title" data-text="related">함께 보면 좋은 가이드</h2>
                     <ul>
-                        <li><a href="edit-comic-metadata.html">ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</a></li>
-                        <li><a href="nas-library.html">NAS의 책을 등록하고 모바일에서 이용하는 방법</a></li>
+                        <li><a data-language-link href="edit-comic-metadata.html" data-text="edit">ComicInfo.xml로 만화책 메타데이터를 일괄 편집하는 방법</a></li>
+                        <li><a data-language-link href="nas-library.html" data-text="nas">NAS의 책을 등록하고 모바일에서 이용하는 방법</a></li>
                     </ul>
-                    <p>세부 옵션과 단축키는 <a href="https://github.com/dongkkase/BookManager/wiki/압축-파일-구조-정리">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
+                    <p data-text="details">세부 옵션과 단축키는 <a hreflang="ko" href="https://github.com/dongkkase/BookManager/wiki/압축-파일-구조-정리">Wiki의 전체 사용 설명</a>을 참고하세요.</p>
                 </section>
                 <section class="download-panel" aria-labelledby="download-title">
-                    <h2 id="download-title">BookManager로 시작하기</h2>
-                    <p>Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
-                    <p><a class="button primary" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
+                    <h2 id="download-title" data-text="downloadTitle">BookManager로 시작하기</h2>
+                    <p data-text="downloadBody">Windows와 macOS에서 사용할 수 있는 무료 오픈소스 앱입니다. 사용 중인 컴퓨터에 맞는 최신 버전을 내려받으세요.</p>
+                    <p><a class="button primary" data-text="getApp" data-download href="https://github.com/dongkkase/BookManager/releases/latest">BookManager 다운로드</a></p>
                 </section>
             </article>
         </div>
     </main>
     <footer class="wrap">
-        <p>BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
-        <a href="../index.html#guides">모든 사용 가이드</a>
-        <a href="https://github.com/dongkkase/BookManager">GitHub 저장소</a>
+        <p data-text="footer">BookManager · 내 파일로 만드는 나만의 서재 · MIT 오픈소스</p>
+        <a data-language-link href="../index.html#guides" data-text="allGuides">모든 사용 가이드</a>
+        <a href="https://github.com/dongkkase/BookManager" data-text="repo">GitHub 저장소</a>
     </footer>
     <dialog id="full-screen" class="media" aria-labelledby="view-title">
         <div class="media-bar">
             <strong id="view-title"></strong>
-            <button id="magnify" aria-pressed="false" aria-label="화면 확대">
+            <button id="magnify" data-label="expand" aria-pressed="false" aria-label="화면 확대">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
             </button>
-            <form method="dialog"><button aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+            <form method="dialog"><button data-label="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
         </div>
         <div id="pan" tabindex="0" role="region" aria-labelledby="view-title">
             <img id="large-screen" alt="">

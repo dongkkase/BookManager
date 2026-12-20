@@ -17,6 +17,17 @@
     const title = document.getElementById('view-title');
     let focusX = 0;
     let focusY = 0;
+    let activeLink;
+
+    function updateImage() {
+        const description = activeLink.querySelector('img').alt;
+        title.textContent = activeLink.dataset.screen || description;
+        large.alt = activeLink.dataset.screen ? description : '';
+        large.src = activeLink.href;
+    }
+    document.addEventListener('sitelanguagechange', () => {
+        if (dialog.open && activeLink) updateImage();
+    });
 
     function setZoom(enlarged) {
         magnify.setAttribute('aria-pressed', String(enlarged));
@@ -35,11 +46,9 @@
         link.addEventListener('click', event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
-            const description = link.querySelector('img').alt;
-            title.textContent = link.dataset.screen || description;
+            activeLink = link;
             [focusX, focusY] = (link.dataset.focus || '0 0').split(' ').map(Number);
-            large.alt = link.dataset.screen ? description : '';
-            large.src = link.href;
+            updateImage();
             dialog.showModal();
             setZoom(pan.clientWidth < 900);
         });

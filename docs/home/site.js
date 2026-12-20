@@ -2,14 +2,6 @@
     const byId = id => document.getElementById(id);
     const all = selector => [...document.querySelectorAll(selector)];
     const root = document.documentElement;
-    const language = byId('language');
-    const languageNames = new Map([...language.options].map(item => [item.value, item.textContent]));
-    const preferenceKey = 'bookmanager.site.language';
-    const url = new URL(location.href);
-    const auto = homePreferences.automatic(
-        navigator.languages?.length ? navigator.languages : [navigator.language],
-        Intl.DateTimeFormat().resolvedOptions().timeZone
-    );
     const copy = all('[data-copy]');
     const labels = all('[data-label]');
     const english = { downloadFor: byId('download-label').dataset.format };
@@ -75,14 +67,9 @@
         updateScreen('home/screens/' + lang + '-' + name + '.webp', changing);
     }
 
-    function translate(choice) {
-        const lang = choice === 'auto' ? auto : choice;
+    homePreferences.bindLanguage((lang, choice) => {
         const messages = homeTranslations[lang] || english;
-        root.lang = lang;
-        language.value = choice;
-        byId('selected-language').textContent = languageNames.get(lang);
         for (const el of copy) el.textContent = messages[el.dataset.copy];
-        language.options[0].textContent += ' (' + languageNames.get(auto) + ')';
         for (const el of labels) el.setAttribute('aria-label', messages[el.dataset.label]);
         for (const link of all('[data-readive]')) link.href = lang === 'ko' ? 'readive/' : 'readive/en/';
         for (const meta of all('meta[name="description"], meta[property="og:description"]')) meta.content = messages.pitch;
@@ -96,28 +83,6 @@
             byId('download-label').textContent = messages.downloadFor.replace('{os}', os);
         }
         showView(view);
-    }
-
-    let saved;
-    try {
-        saved = localStorage.getItem(preferenceKey);
-    } catch {
-        // A blocked storage area should not disable language switching.
-    }
-    translate(homePreferences.locale(url.searchParams.get('lang')) || homePreferences.locale(saved) || 'auto');
-    language.addEventListener('change', () => {
-        const choice = language.value;
-        translate(choice);
-        const current = new URL(location.href);
-        if (choice === 'auto') current.searchParams.delete('lang');
-        else current.searchParams.set('lang', choice);
-        try {
-            if (choice === 'auto') localStorage.removeItem(preferenceKey);
-            else localStorage.setItem(preferenceKey, choice);
-        } catch {
-            // An explicit language in the URL still works in private browsing.
-        }
-        if (current.protocol !== 'file:') history.replaceState(null, '', current);
     });
 
     function setSystems(open) {
