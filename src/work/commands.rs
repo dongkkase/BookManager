@@ -10,6 +10,7 @@ enum Action {
     Rename,
     Undo,
     Cleanup,
+    Move(bool),
     Search,
     Location,
     Index,
@@ -39,6 +40,10 @@ impl Desk {
         if self.lib.shared.is_some() && self.work.folder() {
             add("서재 파일","Pencil","이름 바꾸기    ⇧ R",Action::Rename);
             add("서재 파일","Trash2","삭제 기록 정리",Action::Cleanup);
+            if self.browser.selection.active.is_some() {
+                add("서재 파일","FolderInput","라이브러리로 이동",Action::Move(false));
+                add("서재 파일","Folders","책 제목으로 시리즈 분류",Action::Move(true));
+            }
             add("서재 파일","RotateCcw","최근 이름 변경·이동 취소    ⌘ Z",Action::Undo);
         }
         for tab in ORDER.into_iter().filter(|t|t.available()) {
@@ -94,6 +99,11 @@ impl Desk {
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>cx.open_url(url),
             Action::Rename=>self.rename_selection(w,cx),
+            Action::Move(series)=>{
+                if let Some(&entry)=self.browser.selection.active.and_then(|i|self.browser.entries.get(i)) {
+                    self.move_target(entry,series,w,cx);
+                }
+            }
             Action::Cleanup=>self.reconcile_deletions(w,cx),
             Action::Undo=>self.undo_files(w,cx),
             Action::File=>self.pick_book(w,cx),

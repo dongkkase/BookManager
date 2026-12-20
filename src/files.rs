@@ -1,5 +1,8 @@
 //! Selection-aware, reversible operations on the files in a connected library.
 pub(crate) mod engine;
+pub(crate) mod copy;
+pub(crate) mod movement;
+mod move_dialog;
 pub(crate) mod rule;
 
 mod preview;
@@ -10,7 +13,7 @@ mod dialog;
 
 use super::*;
 use std::sync::{Arc,atomic::{AtomicU64,Ordering}};
-use engine::{Plan,Remap,Change};
+use engine::{Plan,Remap};
 use preview::{Source,Preview};
 use rule::Rule;
 use unicode_normalization::UnicodeNormalization;
@@ -19,6 +22,7 @@ pub struct Dialog {
     inputs:[Entity<TextInput>;3],
     sources:Arc<Vec<Source>>,
     pub completed:Option<Remap>,
+    pub movement:Option<move_dialog::MoveDialog>,
     pub deletion:Option<removal::Batch>,
     deleted:Option<removal::Batch>,
     serial:Arc<AtomicU64>,
@@ -42,7 +46,7 @@ impl Dialog {
             }).detach();
         }
         Self {inputs,sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
-            original:None,undo:None,completed:None,deletion:None,deleted:None,pending:false,error:None,preview:Preview::default(),
+            original:None,undo:None,completed:None,movement:None,deletion:None,deleted:None,pending:false,error:None,preview:Preview::default(),
             widths:[234.,234.],scroll:UniformListScrollHandle::new()}
     }
 
@@ -186,10 +190,10 @@ impl Desk {
         let dialog=&self.files;
         if dialog.pending || dialog.error.is_some() || dialog.preview.changes.is_empty() {return;}
         if dialog.undo.is_none() && dialog.last.as_ref()!=Some(&dialog.current(cx)) {self.preview_names(cx);return;}
-        self.apply_paths(dialog.preview.changes.clone(),dialog.undo.clone(),w,cx);
+        self.apply_paths(Plan::new(dialog.preview.changes.clone()),dialog.undo.clone(),w,cx);
     }
 
-    fn apply_paths(&mut self,changes:Vec<Change>,undo:Option<String>,w:&mut Window,cx:&mut Context<Self>) {
+    fn apply_paths(&mut self,plan:Plan,undo:Option<String>,w:&mut Window,cx:&mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {return;};
         if self.audio.is_some() || self.opening_book || self.tracking_reader {
             self.message("열어 둔 책과 오디오 플레이어를 닫아 주세요.",cx);
@@ -198,20 +202,21 @@ impl Desk {
         if self.automated {
             let root=profile::root().parent().unwrap().join("books");
             if !runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false)
-                || changes.iter().any(|m|!m.from.starts_with(&root) || !m.to.starts_with(&root)) {return;}
+                || plan.rows.iter().any(|m|!m.from.starts_with(&root) || !m.to.starts_with(&root)) {return;}
         }
         let title=if undo.is_some() {"최근 변경 취소"} else {"서재 경로 변경"};
         self.run_job(title,w,cx,move|progress|{
-            let plan=Plan::new(changes);
             let map=link.change_paths(&profile::root(),&plan,undo.as_deref(),&progress)?;
             let versions=plan.rows.iter().filter(|m|!m.version.folder).filter_map(|row|
                 Some((snapshot::key(&row.to),import::identity(&row.to).ok()??))).collect::<HashMap<_,_>>();
             Ok((map,versions,plan.rows.len()))
         },move|s,(map,versions,count),w,cx|{
             s.work.remap(&map,&versions);
+            let warning=map.cleanup_warning;
             s.files.completed=Some(map);
             s.rescan(w,cx);
-            s.message(format!("{}개 항목의 경로를 변경했습니다.",number(count)),cx);
+            if warning {s.message("경로를 변경했습니다. 남은 임시 파일과 빈 폴더 정리를 확인하세요.",cx);}
+            else {s.message(format!("{}개 항목의 경로를 변경했습니다.",number(count)),cx);}
         });
     }
 
@@ -242,6 +247,13 @@ impl Desk {
                 self.go(Route::All,w,cx);
                 let slot=self.browser.entries.iter().position(|e|*e==Entry::Book(epub)).unwrap();
                 self.choose(slot,false,false,w,cx);
+            }
+            "organize-files-move"|"organize-files-series"=>{
+                self.move_target(Entry::Book(epub),op.ends_with("-series"),w,cx);
+            }
+            "organize-files-move-apply"=>{
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                self.confirm_moves(w,cx);
             }
             "organize-files-trash"=>{
                 assert_eq!(self.menu,Menu::DeleteFiles);

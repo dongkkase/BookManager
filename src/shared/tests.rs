@@ -802,3 +802,59 @@ mod removal {
         Ok(())
     }
 }
+
+#[cfg(any(target_os="macos",windows))]
+#[test]
+fn library_to_library_move_rebuilds_both_trees_and_restores_folder_membership()->Result<()> {
+    use crate::{files::movement::Draft,work::Progress};
+    let f=sandbox(None)?;
+    let a=f.book.parent().unwrap();
+    let source=a.join("시리즈");
+    let b=a.with_file_name("다른 서재");
+    let target=b.join("시리즈");
+    fs::create_dir_all(&source)?;
+    fs::create_dir(&b)?;
+    let before=source.join(f.book.file_name().unwrap());
+    let after=target.join(f.book.file_name().unwrap());
+    fs::write(&before,b"real source")?;
+    let profile=a.parent().unwrap().join("profile");
+    f.link.patch(|config|{
+        config["libraries"]=json!([a,b]);
+        config["favorites"]=json!([source]);
+        Ok(())
+    })?;
+    f.link.write(|tx|{
+        tx.execute_batch("DROP TABLE library_folders;
+            CREATE TABLE library_folders(library_path,folder_path,parent_path,name,child_folder_count,
+                direct_file_count,recursive_file_count,last_seen_at,PRIMARY KEY(library_path,folder_path));
+            CREATE TABLE dup_target_index(full_path TEXT PRIMARY KEY,target_folder TEXT,name TEXT,size INTEGER,mtime REAL);")?;
+        tx.execute("INSERT INTO library_folders VALUES(?1,?2,?1,'이전',0,1,1,'now')",params![key(a)?,key(&source)?])?;
+        tx.execute("UPDATE files SET path=?1",[key(&before)?])?;
+        tx.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,'date',1)",[key(&source)?])?;
+        tx.execute("INSERT INTO dup_target_index VALUES(?1,?2,'book',11,12)",params![key(&before)?,key(a)?])?;
+        Ok(())
+    })?;
+    let p=Progress::default();
+    let plan=Draft::build(std::slice::from_ref(&source),Some(b.clone()),false,&p)?.plan(true)?;
+    f.link.change_paths(&profile,&plan,None,&p)?;
+    let check=|file:&Path,root:&Path,other:&Path|->Result<()> {
+        let db=f.link.read()?;
+        let folder=file.parent().unwrap();
+        assert_eq!(file_key(&db,file)?,Some(key(file)?));
+        assert!(file.is_file());
+        let values:(String,String,i64)=db.query_row("SELECT library_path,parent_path,direct_file_count
+            FROM library_folders WHERE folder_path=?1",[key(folder)?],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+        assert_eq!(values,(key(root)?,key(root)?,1));
+        assert_eq!(db.query_row("SELECT recursive_file_count FROM library_folders WHERE folder_path=?1",
+            [key(other)?],|r|r.get::<_,i64>(0))?,0);
+        assert_eq!(db.query_row("SELECT target_folder FROM dup_target_index WHERE full_path=?1",
+            [key(file)?],|r|r.get::<_,String>(0))?,key(root)?);
+        assert_eq!(db.query_row("SELECT path FROM reading_list_members",[],|r|r.get::<_,String>(0))?,key(folder)?);
+        Ok(())
+    };
+    check(&after,&b,a)?;
+    let (id,rows)=f.link.undo_paths(&profile)?;
+    f.link.change_paths(&profile,&crate::files::engine::Plan::new(rows),Some(&id),&Progress::default())?;
+    check(&before,a,&b)?;
+    Ok(())
+}

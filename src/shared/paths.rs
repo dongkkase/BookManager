@@ -43,8 +43,8 @@ impl Database {
             ("reading_list_members","path"),("reading_activity_events","path"),
             ("reading_daily_activity","path"),("reading_completions","path"),
             ("reading_wishlist","path"),("reading_collection_items","path"),
-            ("text_metadata_paths","path"),("dup_target_index","full_path"),
-            ("dup_target_index","target_folder"),("library_scan_state","library_path"),
+            ("text_metadata_paths","path"),("dup_target_index","target_folder"),
+            ("dup_target_index","full_path"),("library_scan_state","library_path"),
             ("library_folders","library_path"),("library_folders","folder_path"),
             ("library_folders","parent_path"),
         ];
@@ -62,7 +62,9 @@ impl Database {
         profile::open_private(&file)?;
         ensure!(attach(&db,"history",&file)?,"경로 이력 파일을 열 수 없습니다.");
         db.execute_batch("CREATE TABLE IF NOT EXISTS history.operations(
-            seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,source TEXT NOT NULL,changes BLOB NOT NULL)")?;
+            seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,source TEXT NOT NULL,changes BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS history.directories(operation_id TEXT PRIMARY KEY
+                REFERENCES operations(id) ON DELETE CASCADE,paths BLOB NOT NULL)")?;
         let mut columns=Vec::new();
         for (table,field) in fields {
             if has(&db,table,field)? {columns.push((table,field));}
@@ -146,7 +148,7 @@ fn columns(db:&Connection,fields:&[(&str,&str)],plan:&Plan,map:&Remap,roots:&[Pa
                 let next=if table.starts_with("reader.") || table.starts_with("catalog.") {
                     to.to_string_lossy().nfd().collect::<String>()
                 } else {key(&to)?};
-                let root=if table=="content.documents" && col=="path" {
+                let root=if (table=="content.documents" && col=="path") || (table=="dup_target_index" && col=="full_path") {
                     let path=snapshot::key(&to);
                     roots.iter().filter(|p|path.starts_with(snapshot::key(p))).max_by_key(|p|p.components().count())
                         .map(|r|key(r)).transpose()?
@@ -164,7 +166,8 @@ fn columns(db:&Connection,fields:&[(&str,&str)],plan:&Plan,map:&Remap,roots:&[Pa
             ("reading_states",_)=>format!(",revision=revision+1,updated_at='{}'",timestamp),
             ("library_folders","folder_path") if has(db,table,"name")?=>
                 format!(",name=(SELECT name FROM temp.edits WHERE slot={table}.{col})"),
-            ("dup_target_index","full_path")=>format!(",name=(SELECT name FROM temp.edits WHERE slot={table}.{col})"),
+            ("dup_target_index","full_path")=>format!(",name=(SELECT name FROM temp.edits WHERE slot={table}.{col}),
+                target_folder=COALESCE((SELECT root FROM temp.edits WHERE slot={table}.{col}),target_folder)"),
             ("content.documents","path") if has(db,table,"library_path")?=>
                 format!(",library_path=COALESCE((SELECT root FROM temp.edits WHERE slot={table}.{col}),library_path)"),
             _=>String::new(),
@@ -225,30 +228,91 @@ impl Shared {
         let mut connection=Database::open(self,root)?;
         ensure!(!root.join("deletions.pending.json").try_exists()?,"완료되지 않은 삭제 기록을 먼저 정리하세요.");
         let registered=roots(&settings.value)?;
-        plan.validate(&registered,&[root,&self.0.source,&self.0.backup],progress)?;
-        let map=Remap::build(&plan.rows);
+        let protected=&[root,&self.0.source,&self.0.backup];
+        let mut prepared=crate::files::copy::Prepared::folders(plan,&registered,protected)?;
+        plan.validate(&registered,protected,progress)?;
+        prepared.copy_files(plan,progress,false)?;
+        if let Some(target)=&plan.target {
+            ensure!(registered.iter().any(|p|snapshot::key(p)==snapshot::key(target)),"이동할 서재를 다시 확인하세요.");
+            settings.value["last_library_move_target"]=Value::String(key(target)?);
+        }
+        let mut map=Remap::build(&plan.rows);
         remap_settings(&mut settings.value,&map)?;
         let tx=connection.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source=self.0.source.to_str().context("서재 경로를 확인하세요.")?;
+        let mut cleanup=Vec::new();
         if let Some(id)=undo {
             let row=tx.query_row("SELECT id,changes FROM history.operations WHERE source=?1 ORDER BY seq DESC LIMIT 1",
                 [source],|r|Ok((r.get::<_,String>(0)?,r.get::<_,Vec<u8>>(1)?))).optional()?;
             let reversed=plan.rows.iter().map(Change::reverse).collect::<Vec<_>>();
             ensure!(row.is_some_and(|(last,data)|last==id && serde_json::to_vec(&reversed).ok()==Some(data)),
                 "최근 변경 이력이 달라졌습니다. 다시 확인하세요.");
+            if let Some(json)=tx.query_row("SELECT paths FROM history.directories WHERE operation_id=?1",
+                [id],|r|r.get::<_,Vec<u8>>(0)).optional()? {
+                cleanup=serde_json::from_slice::<Vec<PathBuf>>(&json)?;
+            }
             tx.execute("DELETE FROM history.operations WHERE id=?1",[id])?;
         } else {
             tx.execute("INSERT INTO history.operations(id,source,changes) VALUES(?1,?2,?3)",
-                params![plan.id,source,serde_json::to_vec(&plan.rows)?])?;
+                params![plan.id,source,serde_json::to_vec(&prepared.destination(plan))?])?;
+            if !prepared.dirs.is_empty() {
+                tx.execute("INSERT INTO history.directories VALUES(?1,?2)",params![plan.id,serde_json::to_vec(&prepared.dirs)?])?;
+            }
             tx.execute("DELETE FROM history.operations WHERE source=?1 AND seq NOT IN
                 (SELECT seq FROM history.operations WHERE source=?1 ORDER BY seq DESC LIMIT 30)",[source])?;
         }
-        columns(&tx,&connection.columns,plan,&map,&roots(&settings.value)?,progress)?;
+        let next_roots=roots(&settings.value)?;
+        columns(&tx,&connection.columns,plan,&map,&next_roots,progress)?;
+        let changed=plan.rows.iter().filter(|row|row.from.parent()!=row.to.parent())
+            .flat_map(|row|[row.from.as_path(),row.to.as_path()]).collect::<Vec<_>>();
+        tree::refresh(&tx,&next_roots,&changed,"move")?;
         self.verify_paths()?;
-        plan.execute(root,progress,||settings.commit(||{
+        plan.execute(root,progress,&mut prepared,||settings.commit(||{
             self.verify_paths()?;
             tx.commit().context("서재 저장에 실패하여 이름 변경을 되돌립니다.")
         }))?;
+        if plan.target.is_some() {cleanup.clone_from(&plan.cleanup);}
+        if !cleanup.is_empty() {
+            map.cleanup_warning=self.trim_moved(plan,&next_roots,&cleanup).is_err();
+        }
+        map.cleanup_warning|=root.join("changes.pending.json").exists();
         Ok(map)
+    }
+
+    fn trim_moved(&self,plan:&Plan,roots:&[PathBuf],cleanup:&[PathBuf])->Result<()> {
+        use std::collections::HashSet;
+        let cfg=self.settings()?;
+        let paths=plan.rows.iter().flat_map(|row|row.from.ancestors().skip(1))
+            .map(snapshot::key).collect::<HashSet<_>>();
+        let mut directories=cleanup.iter().filter(|p|paths.contains(&snapshot::key(p)))
+            .collect::<Vec<_>>();
+        directories.sort_by_key(|p|std::cmp::Reverse(p.components().count()));
+        let pins=["favorites","folder_favorites"].iter()
+            .flat_map(|k|cfg.value[*k].as_array().into_iter().flatten())
+            .filter_map(|v|v.as_str().or_else(||v["path"].as_str())).map(|p|snapshot::key(Path::new(p)))
+            .collect::<HashSet<_>>();
+        self.write(|tx|{
+            let mut changed=Vec::new();
+            for folder in directories {
+                let path=snapshot::key(folder);
+                if pins.contains(&path) || !roots.iter().any(|r|path.starts_with(snapshot::key(r)))
+                    || roots.iter().any(|r|snapshot::key(r).starts_with(&path))
+                    || folder.is_symlink() || !folder.is_dir() || crate::files::engine::check_parent(folder).is_err() {
+                    continue;
+                }
+                let value=key(folder)?;
+                let linked:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM reading_list_members WHERE path=?1)",
+                    [&value],|r|r.get(0))?;
+                if linked {continue;}
+                // remove_dir can only remove an empty folder, including when another
+                // process adds a file after the preview. Never recurse from a target.
+                if fs::remove_dir(folder).is_ok() {
+                    tx.execute("DELETE FROM library_folders WHERE folder_path=?1",[&value])?;
+                    changed.push(folder.as_path());
+                }
+            }
+            tree::refresh(tx,roots,&changed,"move")?;
+            Ok(())
+        })
     }
 }

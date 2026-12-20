@@ -132,6 +132,8 @@ impl Shared {
             if !success.is_empty() {
                 cleanup(&tx,&success,&gone)?;
                 prune_settings(&mut settings.value,&gone);
+                let changed=success.iter().map(|v|v.path.as_path()).collect::<Vec<_>>();
+                tree::refresh(&tx,&roots,&changed,"delete")?;
                 self.verify_paths()?;
                 settings.commit(||Ok(tx.commit()?))?;
             }

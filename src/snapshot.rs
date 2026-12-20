@@ -54,6 +54,7 @@ pub struct Browse {
     pub folder_detail_panel_position: String,
     pub folder_last_source: String,
     pub folder_last_collection_id: String,
+    pub last_library_move_target: Option<PathBuf>,
     pub folder_locations: Vec<PathBuf>,
     pub folder_search_history: Vec<String>,
     pub folder_goto_history: Vec<PathBuf>,

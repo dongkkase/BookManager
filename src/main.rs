@@ -65,6 +65,7 @@ enum Menu {
     WorkReport,
     Rename,
     DeleteFiles,
+    MoveFiles,
     Sort,
     Group,
     GroupList,
@@ -1008,6 +1009,7 @@ impl Render for Desk {
         }
         if self.menu!=Menu::Rename {self.files.dismiss();}
         if self.menu!=Menu::DeleteFiles {self.files.deletion=None;}
+        if self.menu!=Menu::MoveFiles {self.files.movement=None;}
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if !matches!(self.menu, Menu::ReadingStatus | Menu::ForgetReading) { self.progress_targets.clear(); }
         if self.menu != Menu::ClearHistory { self.history_reset = None; }

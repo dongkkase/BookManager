@@ -11,6 +11,7 @@ mod progress;
 mod lists;
 mod config;
 mod paths;
+mod tree;
 mod watch;
 pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};

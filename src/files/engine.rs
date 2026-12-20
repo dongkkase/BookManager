@@ -31,6 +31,9 @@ fn file_id(path:&Path)->Result<(u64,u64)> {
 }
 
 impl Version {
+    pub fn volume(&self)->u64 {self.file.0}
+    pub fn size(&self)->u64 {self.size}
+
     pub fn read(path:&Path)->Result<Self> {
         let m=path.symlink_metadata()?;
         ensure!(m.is_file() || m.is_dir(),"일반 파일과 폴더만 변경할 수 있습니다.");
@@ -90,6 +93,7 @@ impl Change {
 pub struct Remap {
     files:HashMap<PathBuf,PathBuf>,
     dirs:HashMap<PathBuf,PathBuf>,
+    pub cleanup_warning:bool,
 }
 
 impl Remap {
@@ -172,10 +176,14 @@ pub fn check_parent(path:&Path)->Result<()> {
 pub struct Plan {
     pub id:String,
     pub rows:Vec<Change>,
+    #[serde(default)]
+    pub target:Option<PathBuf>,
+    #[serde(default)]
+    pub cleanup:Vec<PathBuf>,
 }
 
 impl Plan {
-    pub fn new(rows:Vec<Change>)->Self {Self{id:uuid::Uuid::new_v4().to_string(),rows}}
+    pub fn new(rows:Vec<Change>)->Self {Self{id:uuid::Uuid::new_v4().to_string(),rows,target:None,cleanup:vec![]}}
 
     pub fn validate(&self,roots:&[PathBuf],protected:&[&Path],progress:&Progress)->Result<()> {
         ensure!(!self.rows.is_empty() && self.rows.len()<=250_000,"변경하려는 항목 수를 확인하세요.");
@@ -225,18 +233,27 @@ impl Plan {
         self.rows[i].from.with_file_name(format!(".bm-{}-{i}",self.id))
     }
 
-    pub fn execute<T>(&self,root:&Path,progress:&Progress,commit:impl FnOnce()->Result<T>)->Result<T> {
+    pub fn execute<T>(&self,root:&Path,progress:&Progress,prepared:&mut super::copy::Prepared,commit:impl FnOnce()->Result<T>)->Result<T> {
         let journal=root.join("changes.pending.json");
         ensure!(!journal.try_exists()?,"완료되지 않은 경로 변경 기록을 먼저 확인하세요.");
         let data=serde_json::to_vec(self)?;
         ensure!(data.len()<=128*1024*1024,"경로 변경 기록이 너무 큽니다. 항목을 나눠서 변경하세요.");
         profile::publish(&journal,&data)?;
-        let mut work=Staged{plan:self,staged:0,placed:0,settled:false};
+        let mut work=Staged{plan:self,prepared,staged:0,placed:0,settled:false};
         let outcome=work.transfer(progress).and_then(|_|commit());
         if outcome.is_err() && !work.restore() {
             anyhow::bail!("일부 경로를 복구하지 못했습니다. Rust 프로필의 changes.pending.json을 확인하세요.");
         }
         work.settled=true;
+        if outcome.is_ok() {
+            work.prepared.commit();
+            for &i in work.prepared.copies.keys() {
+                let slot=self.slot(i);
+                if self.rows[i].version.check(&slot).is_err() || fs::remove_file(slot).is_err() {
+                    return outcome;
+                }
+            }
+        }
         let _=fs::remove_file(journal);
         outcome
     }
@@ -244,6 +261,7 @@ impl Plan {
 
 struct Staged<'a> {
     plan:&'a Plan,
+    prepared:&'a mut super::copy::Prepared,
     staged:usize,
     placed:usize,
     settled:bool,
@@ -261,9 +279,15 @@ impl Staged<'_> {
         for (i,row) in self.plan.rows.iter().enumerate() {
             ensure!(!progress.stopped(),"중단");
             progress.mark("새 경로 적용",&label(&row.to),i,self.plan.rows.len());
-            move_exclusive(&self.plan.slot(i),&row.to).context("덮어쓰지 않고 변경할 수 없습니다. 같은 디스크인지 확인하세요.")?;
+            let expected=if let Some(copy)=self.prepared.copies.get_mut(&i) {
+                copy.install(&row.to)?;
+                &copy.version
+            } else {
+                move_exclusive(&self.plan.slot(i),&row.to).context("덮어쓰지 않고 변경할 수 없습니다. 경로를 확인하세요.")?;
+                &row.version
+            };
             self.placed+=1;
-            row.version.check(&row.to)?;
+            expected.check(&row.to)?;
         }
         ensure!(progress.finish(),"중단");
         progress.mark("이력 및 서재 저장","",self.placed,self.placed);
@@ -275,7 +299,9 @@ impl Staged<'_> {
         let mut ok=true;
         for i in (0..self.placed).rev() {
             let row=&self.plan.rows[i];
-            ok &= row.version.check(&row.to).is_ok() && move_exclusive(&row.to,&self.plan.slot(i)).is_ok();
+            ok &= if let Some(copy)=self.prepared.copies.get(&i) {
+                copy.version.check(&row.to).is_ok() && fs::remove_file(&row.to).is_ok()
+            } else {row.version.check(&row.to).is_ok() && move_exclusive(&row.to,&self.plan.slot(i)).is_ok()};
         }
         for i in (0..self.staged).rev() {
             let row=&self.plan.rows[i];

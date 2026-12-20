@@ -170,6 +170,18 @@ async function verify() {
         const id = overview.collections[0].id;
         assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
         console.log('서재 · 서지 정보와 평점, 컬렉션, 읽고 싶은 책을 두 프로세스에서 확인했습니다.');
+        await step('organize-work-books');
+        assert.deepEqual((await step('organize-files-move')).moves, [2, 0, 0]);
+        await step('organize-files-move-apply');
+        const moved = [pdf, epub].map(file => join(folder, 'books', file.split('/').at(-1)));
+        assert.ok(moved.every(path => existsSync(path)) && !existsSync(epub) && !existsSync(pdf));
+        assert.equal((await lists('membership', { id, paths: moved })).memberCount, 2);
+        assert.equal(db.prepare('SELECT direct_file_count FROM library_folders WHERE folder_path=?').get(join(folder, 'books')).direct_file_count, 2);
+        await step('organize-key-undo');
+        await step('organize-files-undo');
+        assert.ok(!existsSync(join(folder, 'books')) && existsSync(pdf) && existsSync(epub));
+        assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
+        console.log('이동 · 새 폴더 생성과 인덱스·컬렉션, 실행 취소 뒤 원본 경로 복원을 확인했습니다.');
         const originalEpub = readFileSync(epub);
         await step('organize-files-single');
         assert.deepEqual((await step('organize-key-rename')).rename, [1, 0, 0]);

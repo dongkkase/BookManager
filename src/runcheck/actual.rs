@@ -157,7 +157,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy()
+            || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -201,6 +201,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let profiles=[0;4];
             notify(json!({
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
+                "moves":s.move_probe(),
                 "deletion":s.files.deletion.as_ref().map(|b|[b.items.len(),b.count,b.failures.len(),b.errors.len()]),
                 "rename":s.files.probe(),"visibleNotes":s.notes_count(),
                 "inspector":s.inspector.probe(),

@@ -28,7 +28,7 @@ fn seconds(raw:std::io::Result<SystemTime>)->i64 {
     raw.ok().and_then(|t|t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0,|d|d.as_secs() as i64)
 }
 
-fn read_row(db:&Connection,path:&Path,fields:&mut Fields)->Result<()> {
+pub(crate) fn read_row(db:&Connection,path:&Path,fields:&mut Fields)->Result<()> {
     const KEYS:&[&str]=&["title","series","series_group","volume","number","writer","creators","penciller",
         "inker","colorist","letterer","cover_artist","editor","publisher","imprint","genre","volume_count",
         "page_count","format","manga","language","rating","age_rating","publish_date","summary","characters",
