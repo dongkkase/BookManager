@@ -35,6 +35,8 @@ impl Button {
             "search-go"|"shortcut-f"=>"검색",
             "search-clear"=>"검색어 지우기",
             "search-history"=>"최근 검색어",
+            "remove-search"=>"검색어 삭제",
+            "clear-searches"=>"기록 지우기",
             "search-db"=>"내용 검색 인덱스",
             "search-scope" if index==0=>"검색 범위",
             "search-scope"=>"검색 대상",

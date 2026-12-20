@@ -170,8 +170,6 @@ pub struct Search {
     pub restore_selection: bool,
     pub index: panel::Index,
     pub tags: tags::Panel,
-    pub history: Option<usize>,
-    pub draft: Option<SharedString>,
 }
 
 impl Search {
@@ -184,23 +182,6 @@ impl Search {
 }
 
 impl Desk {
-    pub fn recall_query(&mut self, down: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let terms = &self.lib.searches;
-        if terms.is_empty() { return; }
-        if self.find.draft.is_none() { self.find.draft = Some(self.search.read(cx).content.clone()); }
-        let index = match (self.find.history,down) {
-            (None,true) => Some(0),
-            (None,false) => Some(terms.len()-1),
-            (Some(i),true) => (i+1 < terms.len()).then_some(i+1),
-            (Some(i),false) => i.checked_sub(1),
-        };
-        self.find.history = index;
-        let text = index.and_then(|i|terms.get(i).map(String::as_str)).or(self.find.draft.as_deref()).unwrap_or("");
-        self.menu = Menu::Search;
-        self.search.update(cx, |t,cx| t.replace_selection(text,w,cx));
-        cx.notify();
-    }
-
     pub fn drive_search(&mut self, cx: &mut Context<Self>) {
         let placeholder = if !self.browser.can_search_all() { "목록 내 검색" }
             else if !self.browser.global_search || !self.lib.local { "제목, 파일명, 작가, 출판사 검색" }

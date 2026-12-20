@@ -68,6 +68,11 @@ impl Desk {
     }
 
     pub fn reveal_book(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.automated {
+            #[cfg(feature="visual-checks")]
+            {self.keys.reveal_requested=self.lib.lookup(&path);}
+            return;
+        }
         let file = cx.background_spawn(async move {
             leaf::book_file::locate(&path).ok().filter(|(_, info)| info.is_file())
         });
@@ -201,18 +206,29 @@ impl Desk {
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
-        let (close,content)=if menu.common_dialog() {
-            self.controls(keyboard::Area::Options,|s|(close(),s.options(menu,cx)))
-        } else if menu.dropdown() {
-            (close(),self.controls(keyboard::Area::Options,|s|s.options(menu,cx)))
-        } else {(close(),self.options(menu,cx))};
+        let (close,clear,content)=if menu.common_dialog() {
+            self.controls(keyboard::Area::Options,|s|(close(),None,s.options(menu,cx)))
+        } else if menu.dropdown() || menu==Menu::Search {
+            let (clear,content)=self.controls(keyboard::Area::Options,|s| {
+                let clear=(menu==Menu::Search && !s.lib.searches.is_empty()).then(||
+                    button(chip("X","기록 지우기",c),"clear-searches",c,cx,|s,w,cx| {
+                        s.lib.searches.clear();
+                        s.query_field().focus_handle(cx).focus(w,cx);
+                        cx.notify();
+                    }));
+                (clear,s.options(menu,cx))
+            });
+            (close(),clear,content)
+        } else {(close(),None,self.options(menu,cx))};
         let heading = row()
             .h(px(41.))
             .flex_none()
             .w_full()
             .pl(px(9.))
             .child(label(title, 14., 690., c.ink))
+            .when(menu==Menu::Search,|n|n.child(label(format!("{}/20",self.lib.searches.len()),11.,560.,c.muted).ml(px(6.))))
             .child(grow())
+            .children(clear)
             .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
         let popup = card(c).bg(rgb(c.card))
             .rounded(c.round(13.))
@@ -225,7 +241,7 @@ impl Desk {
             .child(
                 col()
                     .id(("menu-list", title.len()))
-                    .when(menu.dropdown() || menu.common_dialog(),|n|n.track_scroll(&self.keys.scroll))
+                    .when(menu.dropdown() || menu.common_dialog() || menu==Menu::Search,|n|n.track_scroll(&self.keys.scroll))
                     .w_full()
                     .max_h(px(max_height - 64.))
                     .overflow_y_scroll()
@@ -747,14 +763,11 @@ impl Desk {
                 }
                 for (i, q) in lib.searches.iter().enumerate() {
                     let query = q.clone();
-                    let highlighted = self.find.history==Some(i) && self.search.read(cx).content.as_ref()==q;
-                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q.clone(), highlighted, c, cx, move |s, w, cx| {
+                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q.clone(), false, c, cx, move |s, w, cx| {
                         s.apply_search(query.clone(), w, cx)
                     }))).child(button(square("X", c), ("remove-search", i), c, cx, move |s,w,cx| {
                         if i < s.lib.searches.len() { s.lib.searches.remove(i); }
-                        s.find.history = None;
-                        s.find.draft = None;
-                        s.search.focus_handle(cx).focus(w, cx);
+                        s.query_field().focus_handle(cx).focus(w, cx);
                     })));
                 }
             }

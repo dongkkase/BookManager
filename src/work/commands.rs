@@ -36,7 +36,7 @@ impl Desk {
         !event.is_held && !event.prefer_character_input && !m.alt && !m.shift && m.platform!=m.control
             && self.menu==Menu::None && self.splash.is_none() && !self.pending && !self.work_busy()
             && !self.find.index.busy() && !self.saving_catalog && !self.lifting() && self.drag.is_none()
-            && [&self.focus,&self.tree_focus,&self.calendar_focus,&self.letter_focus].into_iter().any(|h|h.is_focused(w))
+            && (self.keys.focused(w) || [&self.focus,&self.tree_focus,&self.calendar_focus,&self.letter_focus].into_iter().any(|h|h.is_focused(w)))
     }
 
     fn command_list(&self,cx:&App)->Vec<Command> {

@@ -34,7 +34,7 @@ pub(super) fn exercise(op:&str,s:&mut Desk,w:&mut Window,cx:&mut Context<Desk>) 
         "redo"=>"ctrl-shift-z",
         "all"=>"ctrl-a",
         "global"=>"ctrl-k",
-        "enter"|"escape"|"tab"|"up"|"down"|"left"|"right"|"home"|"end"|"backspace"|"delete"|"f1"|"f2"|"f3"|"f5"|"ctrl-z"|"ctrl-y"=>op,
+        "enter"|"escape"|"tab"|"up"|"down"|"left"|"right"|"home"|"end"|"backspace"|"delete"|"f1"|"f2"|"f3"|"f5"|"ctrl-l"|"ctrl-z"|"ctrl-y"=>op,
         _=>panic!("unknown input test"),
     };
     Some(Keystroke::parse_with_os(key,if mac {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap())

@@ -161,7 +161,10 @@ impl Desk {
                     s.apply_search(value, w, cx);
                 }
             }))
-            .child(div().flex_1().min_w_0().overflow_hidden().text_color(rgb(c.ink)).child(self.search.clone()));
+            .child(div().flex_1().min_w_0().overflow_hidden().text_color(rgb(c.ink))
+                .on_mouse_down(MouseButton::Left,cx.listener(|s,_,w,cx|{
+                    if s.menu==Menu::None {s.start_search(w,cx);}
+                })).child(self.search.clone()));
         if !self.browser.query.is_empty() {
             search = search.child(button(square("X", c), "search-clear", c, cx, |s, w, cx| {
                 s.apply_search(String::new(), w, cx)

@@ -1,4 +1,4 @@
-use crate::{Desk,Library,TextInput};
+use crate::{Desk,Library,Menu,Route,TextInput};
 use chrono::{Datelike,Local,Months};
 use gpui::{AppContext,Context,Entity,ScrollHandle};
 use std::collections::{HashMap,HashSet};
@@ -109,8 +109,12 @@ impl Notebook {
         let search = cx.new(|cx|TextInput::new("문장 또는 도서",cx));
         let book_query = cx.new(|cx|TextInput::new("제목 또는 저자 검색",cx));
         cx.observe(&search,|s,field,cx| {
+            if field.read(cx).marked_range.is_some() {return;}
             let value = field.read(cx).content.clone();
             if s.notebook.filter.query != value.as_ref() {
+                if s.browser.route==Route::Notes && s.notebook.feed && s.menu==Menu::Search {
+                    s.menu=Menu::None;
+                }
                 s.notebook.filter.query = value.to_string();
                 s.notebook.change();
                 cx.notify();
@@ -121,6 +125,9 @@ impl Notebook {
             expanded:HashSet::new(),compact:true,limit:PAGE,more_books:8,chart_offset:0,quote_open:false,
             catalog:Catalog::default(),passage:None,failed:None,deleting:None,revision:0,dirty:true }
     }
+
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn applied_query(&self)->&str {&self.filter.query}
 
     pub fn clear_deletion(&mut self) { self.deleting=None; }
 

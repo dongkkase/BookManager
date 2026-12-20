@@ -2,6 +2,8 @@
 //! dialogs retain their field order and the reading window has its own keys.
 mod buttons;
 mod dialog;
+mod library;
+mod history;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use buttons::{checked,click,describe};
@@ -55,6 +57,8 @@ pub(crate) struct Keys {
     history:Vec<Back>,
     shown:Option<Menu>,
     edge:Edge,
+    #[cfg(feature="visual-checks")]
+    pub(crate) reveal_requested:Option<usize>,
     pub scroll:ScrollHandle,
     pub inner:ScrollHandle,
     dialog:Option<dialog::Dialog>,
@@ -72,6 +76,8 @@ impl Keys {
                 .find(|b|b.id==last.id).and_then(|b|b.bounds.get())
         } else {last.bounds}
     }
+
+    pub(crate) fn focused(&self,w:&Window)->bool {self.active(w).is_some()}
 
     fn active(&self,w:&Window) -> Option<&Button> {
         self.groups.iter().find_map(|g|g.active(w))
@@ -182,7 +188,7 @@ impl Desk {
         self.keys.inner=ScrollHandle::new();
         self.keys.dialog=menu.common_dialog().then(||dialog::Dialog::new(cx));
         if menu==Menu::None {self.keys.history.clear();}
-        if !menu.common_dialog() && !menu.dropdown() {
+        if !menu.common_dialog() && !menu.dropdown() && menu!=Menu::Search {
             self.keys.groups[Area::Options as usize]=Group::default();
         }
         let edge=std::mem::take(&mut self.keys.edge);

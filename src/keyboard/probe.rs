@@ -19,6 +19,43 @@ impl Desk {
             self.message(format!("열지 못한 파일 /{}.pdf", "아주긴폴더이름/".repeat(55)),cx);
             return None;
         }
+        if op=="collections" && self.lib.collections.is_empty() {
+            self.lib.collections.push(crate::library::Collection {
+                key:"test".into(),name:"목록".into(),files:vec![0],folders:vec![],original:None,
+            });
+        }
+        if matches!(op,"note-mark"|"note-commit") {
+            assert_eq!(self.browser.route,Route::Notes);
+            self.notebook.search.update(cx,|field,cx| {
+                use gpui::EntityInputHandler;
+                if op=="note-mark" {field.replace_and_mark_text_in_range(None,"ㅎ",Some(1..1),w,cx);}
+                else {field.replace_text_in_range(None,"한",w,cx);}
+            });
+            return None;
+        }
+        let route=match op {
+            "dashboard"=>Some(Route::Dashboard),"notes"=>Some(Route::Notes),"authors"=>Some(Route::Authors),
+            "all"=>Some(Route::All),"collections"=>Some(Route::Collections),_=>None,
+        };
+        if let Some(route)=route {
+            self.go(route,w,cx);
+            return None;
+        }
+        if op=="queries" {
+            assert_eq!(self.menu,Menu::Search);
+            self.lib.searches=(0..20).map(|n|format!("검사 {n}")).collect();
+            self.search.update(cx,|field,cx|{
+                use gpui::EntityInputHandler;
+                field.set("입력",w,cx);
+                field.replace_text_in_range(None," 중",w,cx);
+            });
+            return None;
+        }
+        if op=="directory" {
+            let ix=self.browser.entries.iter().position(|entry|matches!(entry,Entry::Folder(_))).unwrap();
+            self.choose(ix,false,false,w,cx);
+            return None;
+        }
         if op=="book" {
             self.detail=true;
             let ix=self.browser.entries.iter().position(|entry|matches!(entry,Entry::Book(_))).unwrap();
@@ -30,7 +67,8 @@ impl Desk {
             return None;
         }
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"space"|"down"|"up"|"left"|"right"|
-            "escape"|"home"|"end"|"f1"|"f2"|"f3"|"backspace"));
+            "escape"|"home"|"end"|"f1"|"f2"|"f3"|"backspace"|"delete"|"1"|"2"|"3"|
+            "ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
         Some(Keystroke::parse_with_os(op,if cfg!(target_os="macos"){OperatingSystem::Mac}else{OperatingSystem::Windows}).unwrap())
     }
 
@@ -45,9 +83,22 @@ impl Desk {
             Menu::Format=>"format",Menu::None=>"none",Menu::Group=>"group",Menu::Filter=>"filter",Menu::Sort=>"sort",
             Menu::More=>"more",Menu::Context(_)=>"context",Menu::Book(_)=>"book",Menu::Target=>"target",
             Menu::SendTo(_)=>"send",Menu::Columns=>"columns",Menu::Genres=>"genres",Menu::GoTo=>"path",
-            Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
+            Menu::Search=>"queries",Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
         };
         serde_json::json!({
+            "noteApplied":self.notebook.applied_query()=="한",
+            "noteEmpty":self.notebook.applied_query().is_empty(),
+            "inCollection":matches!(self.browser.route,Route::Collection(_)),
+            "noteSearch":self.notebook.search.focus_handle(cx).is_focused(w),
+            "requested":self.keys.reveal_requested.is_some_and(|id|self.browser.selection.active
+                .and_then(|i|self.browser.entries.get(i))==Some(&Entry::Book(id))),
+            "draft":self.search.read(cx).content.as_ref()=="입력 중",
+            "undone":self.search.read(cx).content.as_ref()=="입력",
+            "row":current.and_then(|b|match &b.id {ElementId::NamedInteger(_,i)=>Some(*i),_=>None}),
+            "recents":self.lib.searches.len(),
+            "applied":self.browser.query=="검사 1",
+            "inFolder":matches!(self.browser.route,Route::Folder(_)),
+            "view":format!("{:?}",self.browser.view),
             "dialog":self.keys.dialog.as_ref().is_some_and(|dialog|dialog.contains(w,cx)),
             "address":self.address.focus_handle(cx).is_focused(w),
             "layout":self.layout_name.focus_handle(cx).is_focused(w),

@@ -20,7 +20,7 @@ Shift+Click	Shift+Click	기준점부터 연속 선택	Select a range	範囲選�
 Ctrl+Drag	⌘+Drag	빈 곳에서 추가 영역 선택	Add a rectangle from empty space	空白から範囲を追加選択
 Ctrl+A	⌘+A	전체 선택	Select all	すべて選択
 Ctrl+I	⌘+I	선택 반전	Invert selection	選択を反転
-Enter / Space	Enter / Space	폴더 이동 · 도서 열기 · 누락된 파일의 위치 확인	Enter a folder, open a book or locate a missing file	フォルダ移動・本を開く・見つからないファイルの場所を確認
+Enter / Space	Enter / Space	Enter로 폴더 이동·파일 위치 표시, Space로 도서 열기	Enter to open a folder or show a file, Space to read	Enter でフォルダーを開く・ファイルの場所を表示、Space で本を開く
 Shift+R	Shift+R	이름 변경	Rename	名前変更
 Ctrl+Z	⌘+Z	마지막 이름 변경 취소	Undo last rename	直前の名前変更を取り消す
 Delete / Backspace	Delete / Backspace	파일 삭제 · 모아보기에서 제외	Delete file / remove from shelf	ファイル削除・一覧から除外

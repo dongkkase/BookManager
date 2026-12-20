@@ -461,7 +461,7 @@ fn ime_input_keeps_commands_and_history_in_the_focused_search_field() {
         "field":"composed","focused":true,"menu":true,"marked":true,"applied":false,"selection":0,
     }));
     for op in ["enter","backspace","delete","escape","tab","up","down","left","right","home","end","all",
-        "f1","f2","f3","f5","global","undo","redo"] {
+        "f1","f2","f3","f5","ctrl-l","global","undo","redo"] {
         assert_eq!(run(op),initial,"{op}");
     }
     for (op,text) in [("commit","composed"),("undo","start"),("redo","composed"),
@@ -610,6 +610,94 @@ fn dialog_keyboard_cycles_between_controls_and_fields_and_escapes_one_layer_at_a
     let status=run("long-status");
     assert_eq!(status["hint"],false);
     assert_eq!(run("escape")["selection"],1);
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    fs::create_dir(home.path().join("books/chapter")).unwrap();
+    fs::write(home.path().join("books/chapter/more.pdf"),include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    let mut app=launch();
+    app.operation("");
+    app.operation("root");
+    let mut run=|op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    run("book");
+    let file=run("enter");
+    assert_eq!(file["requested"],true,"{file}");
+    assert_eq!(file["main"],true);
+    for (op,view) in [("1","Table"),("2","Tile"),("3","Grid")] {
+        let changed=run(op);
+        assert_eq!(changed["view"],view);
+        assert_eq!(changed["selection"],1);
+    }
+    run("directory");
+    assert_eq!(run("enter")["inFolder"],true);
+    for source in ["dashboard","notes","authors"] {
+        let state=run(source);
+        for op in ["1","2","3","ctrl-i","ctrl-a","ctrl-z","shift-r","f1","f2","f3","delete","backspace"] {
+            let after=run(op);
+            for field in ["tab","menu","selection","view","inFolder"] {
+                assert_eq!(after[field],state[field],"{source} {op} {field} {after}");
+            }
+        }
+        let found=run("ctrl-f");
+        assert_eq!(found[if source=="notes" {"noteSearch"} else {"search"}],true,"{source} {found}");
+        assert_eq!(run("ctrl-l")["address"],true);
+        assert_eq!(run("escape")["menu"],"none");
+    }
+    run("collections");
+    assert_eq!(run("ctrl-a")["selection"],1);
+    for op in ["f1","f2","f3"] {assert_eq!(run(op)["tab"],true);}
+    assert_eq!(run("enter")["inCollection"],true);
+    run("notes");
+    run("ctrl-f");
+    assert_eq!(run("note-mark")["noteEmpty"],true);
+    assert_eq!(run("ctrl-l")["noteSearch"],true);
+    assert_eq!(run("enter")["recents"],0);
+    assert_eq!(run("note-commit")["noteApplied"],true);
+    assert_eq!(run("enter")["recents"],1);
+    assert_eq!(run("ctrl-f")["menu"],"queries");
+    assert_eq!(run("down")["control"],"option");
+    assert_eq!(run("escape")["noteSearch"],true);
+    run("escape");
+    run("all");
+    assert_eq!(run("ctrl-f")["menu"],"queries");
+    assert_eq!(run("queries")["draft"],true);
+    let item=run("down");
+    assert_eq!(item["control"],"option","{item}");
+    assert_eq!(item["row"],0);
+    assert_eq!(run("up")["search"],true);
+    for index in 0..20 {
+        let selected=run("down");
+        assert_eq!(selected["row"],index,"{selected}");
+        assert_eq!(selected["inView"],true,"{selected}");
+        assert_eq!(selected["draft"],true);
+    }
+    assert_eq!(run("down")["search"],true);
+    run("down");
+    let escape=run("escape");
+    assert_eq!(escape["draft"],true);
+    assert_eq!(escape["menu"],"none");
+    assert_eq!(escape["search"],true);
+    assert_eq!(run("ctrl-z")["undone"],true);
+    assert_eq!(run("down")["row"],0);
+    assert_eq!(run("down")["row"],1);
+    assert_eq!(run("enter")["applied"],true);
+    assert_eq!(run("ctrl-f")["recents"],20);
+    run("down");
+    assert_eq!(run("tab")["control"],"remove-search");
+    assert_eq!(run("enter")["recents"],19);
+    run("down");
+    assert_eq!(run("shift-tab")["control"],"clear-searches");
+    let reset=run("enter");
+    assert_eq!(reset["recents"],0);
+    assert_eq!(reset["search"],true);
+    assert_eq!(reset["applied"],true);
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }

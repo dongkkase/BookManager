@@ -122,7 +122,10 @@ impl Desk {
             }))
             .child(label("주석",20.,740.,c.ink))
             .child(label(crate::interface::translated!("{}개",number(n.catalog.indices.len())),13.,620.,c.accent))
-            .child(field(&n.search,c));
+            .child(field(&n.search,c).on_mouse_down(MouseButton::Left,cx.listener(|s,_,w,cx| {
+                if s.menu==Menu::None && !s.lib.searches.is_empty() {s.start_search(w,cx);}
+            })))
+            .child(button(square("History",c),"note-history",c,cx,Self::start_search));
         if self.lib.local && profile::annotation_source().is_some() {
             first=first.child(button(flag("가져오기",false,c),"import-notes",c,cx,Self::preview_annotations));
         }

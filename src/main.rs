@@ -610,7 +610,7 @@ impl Desk {
                 let dir=self.lib.books[i].folder;
                 if let Some(j)=self.lib.directory(&self.lib.folders[dir].path) {
                     self.go(Route::Folder(j),w,cx);
-                } else if let Some(path)=self.lib.path(i) {cx.reveal_path(&path);}
+                } else if !self.automated && let Some(path)=self.lib.path(i) {cx.reveal_path(&path);}
             }
             Entry::Book(i) => self.read(i, w, cx),
         }
@@ -639,18 +639,23 @@ impl Desk {
             self.lib.searches.insert(0, value.clone());
             self.lib.searches.truncate(20);
         }
+        if self.browser.route==Route::Notes && self.notebook.feed {
+            self.notebook.search.update(cx,|t,cx| t.set(&value,w,cx));
+            self.menu=Menu::None;
+            self.focus.focus(w,cx);
+            cx.notify();
+            return;
+        }
         self.search.update(cx, |t, cx| t.set(&value, w, cx));
         self.browser.query = value;
         self.refresh(w, cx);
     }
     fn start_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.find.history = None;
-        self.find.draft = None;
         if self.browser.route == Route::Dashboard {
             self.go(Route::All, w, cx);
         }
         self.menu = Menu::Search;
-        self.search.focus_handle(cx).focus(w, cx);
+        self.query_field().focus_handle(cx).focus(w, cx);
         cx.notify();
     }
     fn toggle_want(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -879,7 +884,7 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
-        if self.control_key(event,w,cx) {return;}
+        if self.library_shortcut(event,w,cx) || self.control_key(event,w,cx) {return;}
         if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
         if self.result_open(){self.result_keys(event,w,cx);return;}
         if self.guide_keys(event,w,cx){return;}
@@ -1034,8 +1039,8 @@ impl Desk {
             if field.read(cx).marked_range.is_some() {
                 return;
             }
-            if search && matches!(key,"up" | "down") {
-                self.recall_query(key == "down",w,cx);
+            if search && key=="down" && !cmd && !mods.alt {
+                self.begin_query_history(w,cx);
                 return;
             }
             if key == "enter" {
@@ -1081,7 +1086,6 @@ impl Desk {
             "r" if mods.shift && !cmd && !mods.alt=>self.rename_selection(w,cx),
             "z" if cmd && !mods.shift && !mods.alt=>self.undo_files(w,cx),
             "f" if cmd => self.start_search(w, cx),
-            "l" if cmd => self.edit_path(w, cx),
             "g" if cmd && mods.shift => self.edit_path(w, cx),
             "o" if cmd => if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) },
             "f5" => self.rescan(w, cx),
@@ -1089,7 +1093,7 @@ impl Desk {
                 self.send_work_key(match key {"f1"=>0,"f2"=>1,_=>2},w,cx);
             }
             "up" if mods.alt || cmd => self.go(self.parent_route(self.browser.route), w, cx),
-            "1" | "2" | "3" => {
+            "1" | "2" | "3" if !cmd && !mods.shift && !mods.alt => {
                 if self.browser.route == Route::Dashboard {
                     self.go(Route::All, w, cx);
                 }
@@ -1113,9 +1117,11 @@ impl Desk {
             }
             "a" if cmd => self.browser.all(&self.lib),
             "i" if cmd => self.browser.invert(&self.lib),
-            "enter" | "space" => {
+            "enter" | "space" if !event.is_held && !cmd && !mods.alt => {
                 if let Some(i) = self.browser.selection.active {
-                    self.show_entry(self.browser.entries[i], w, cx);
+                    let entry=self.browser.entries[i];
+                    if key=="enter" {self.enter_result(entry,w,cx);}
+                    else {self.show_entry(entry,w,cx);}
                 }
             }
             "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(key,w,cx),

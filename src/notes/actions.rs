@@ -146,13 +146,21 @@ impl Desk {
             cx.notify();
             return true;
         }
-        if self.browser.route!=Route::Notes || !self.notebook.feed || self.menu!=Menu::None { return false; }
+        if self.browser.route!=Route::Notes || !self.notebook.feed || !matches!(self.menu,Menu::None|Menu::Search) { return false; }
         if cmd && key=="f" {
-            self.notebook.search.focus_handle(cx).focus(w,cx);
+            if !self.lib.searches.is_empty() {self.start_search(w,cx);}
+            else {self.notebook.search.focus_handle(cx).focus(w,cx);}
         } else if self.notebook.search.focus_handle(cx).is_focused(w) {
             if self.notebook.search.read(cx).marked_range.is_some() { return true; }
-            if key=="escape" { self.notebook.search.update(cx,|f,cx|f.reset(w,cx)); }
-            if matches!(key,"enter"|"escape") { self.focus.focus(w,cx); }
+            if key=="escape" {
+                self.notebook.search.update(cx,|f,cx|f.reset(w,cx));
+                self.focus.focus(w,cx);
+            } else if key=="enter" {
+                let query=self.notebook.search.read(cx).content.to_string();
+                self.apply_search(query,w,cx);
+            } else if key=="down" && !cmd && !alt {
+                self.begin_query_history(w,cx);
+            }
         } else if !cmd && !alt && !self.tree_focus.is_focused(w) {
             let scroll = &self.notebook.scroll;
             let offset = scroll.offset().y;
