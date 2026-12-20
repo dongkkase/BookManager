@@ -1,6 +1,6 @@
 use super::*;
 
-fn help(text:impl crate::interface::Caption,c:Colors)->Div {
+pub(super) fn help(text:impl crate::interface::Caption,c:Colors)->Div {
     div().text_size(px(interface::size(12.5))).line_height(px(interface::size(20.))).font(interface::ui_font(500.)).text_color(rgb(c.muted)).child(text.caption())
 }
 
@@ -41,6 +41,7 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
+        Viewer(i)=>(launch::viewer::TITLES[i],""),
         Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
         Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
             "표지를 분석할 서비스와 모델, API 키를 관리합니다.","같은 뜻으로 쓰이는 태그를 대표 태그로 묶습니다.",
@@ -104,6 +105,7 @@ impl Desk {
         let p=&self.prefs;
         let v=&p.draft;
         let a=&v.archive;
+        if let PrefAction::Viewer(index)=action {return self.viewer_row(index,p.focus==Focus::Body(i),cx);}
         let (title,caption)=details(action,p);
         let text=col().gap(px(4.)).flex_1().child(label(title,14.,620.,c.ink).whitespace_normal())
             .when(!caption.is_empty(),|n|n.child(help(caption,c)));
@@ -206,6 +208,7 @@ impl Desk {
         match p.page {
             1=>pane=pane.child(help("압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.",c)),
             2=>pane=pane.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
+            3=>pane=pane.child(help("형식별로 외부 뷰어를 선택합니다. 경로를 비워 두면 내장 뷰어로 열립니다.",c)),
             6=>pane=pane.child(help("책 제목, 본문, 파일 경로와 검색어를 포함하지 않습니다. 두 앱이 설정을 공유합니다. 현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",c)),
             7=>pane=pane.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
             _=>{}

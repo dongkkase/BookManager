@@ -7,6 +7,7 @@ pub fn supported(path: &std::path::Path) -> bool {
 enum Prepared {
     Reader(Box<reader::Opened>),
     Audio(Box<audio::Prepared>),
+    External{shared:bool,recorded:bool},
 }
 
 impl Desk {
@@ -199,19 +200,23 @@ impl Desk {
     }
 
     pub fn read(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
-        self.read_from(id, None, w, cx);
+        self.read_from(id,None,false,w,cx);
+    }
+
+    pub(crate) fn read_internal(&mut self,id:usize,w:&mut Window,cx:&mut Context<Self>){
+        self.read_from(id,None,true,w,cx);
     }
 
     pub fn read_note(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
         let Some((id, note)) = self.lib.notes.get(ix) else { return };
         if self.lib.local {
-            self.read_from(*id, Some(note.clone()), w, cx);
+            self.read_from(*id,Some(note.clone()),true,w,cx);
         } else {
             self.pop(Menu::Note(ix), w, cx);
         }
     }
 
-    fn read_from(&mut self, id: usize, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
+    fn read_from(&mut self, id: usize, note: Option<library::Note>, internal: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.lib.path(id).filter(|p| supported(p)) else {
             self.pop(Menu::Book(id), w, cx);
             return;
@@ -221,7 +226,7 @@ impl Desk {
             let file = self.lib.books[i].file.as_deref()?;
             supported(file).then(|| folder.path.join(file))
         }).collect();
-        self.open_at(path, queue, note, w, cx);
+        self.open_at(path,queue,note,internal,w,cx);
     }
 
     pub fn pick_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -240,21 +245,35 @@ impl Desk {
     }
 
     pub fn open_file(&mut self, path: PathBuf, queue: Vec<PathBuf>, w: &mut Window, cx: &mut Context<Self>) {
-        self.open_at(path, queue, None, w, cx);
+        self.open_at(path,queue,None,false,w,cx);
     }
 
-    fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
+    fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, internal: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
         if audio::supports(&path) && self.audio.is_some() {
             self.select_track(path,false,cx);
             return;
         }
+        let external=if internal {None}else{self.external_viewer(&path)};
+        let dispatch=external.is_some();
+        if dispatch && (self.saving_catalog || self.pending) {
+            self.message("서재 작업이 끝난 뒤 다시 열어 주세요.",cx);
+            return;
+        }
+        if dispatch {self.saving_catalog=true;}
+        let already_open=reader::open_path(cx).is_some_and(|p|snapshot::key(&p)==snapshot::key(&path));
+        let simulate=self.automated;
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
         let shared = self.lib.shared.clone();
         self.open_request += 1;
         let request = self.open_request;
         let candidate = self.lib.checked.as_ref().and_then(|r| r.candidate(self.lib.lookup(&path)?));
         let file = cx.background_spawn(async move {
+            if let Some(viewer)=external && let Some(book)=launch::viewer::open(&viewer,&path,simulate)? {
+                let tracked=shared.is_some() && !already_open;
+                let recorded=already_open || shared.as_ref().is_none_or(|db|db.record_external_open(&book).is_ok());
+                return Ok(Prepared::External{shared:tracked,recorded});
+            }
             if audio::supports(&path) {
                 audio::prepare(path, queue, snapshot, shared).map(|a| Prepared::Audio(Box::new(a)))
             } else {
@@ -267,7 +286,7 @@ impl Desk {
         cx.spawn_in(w, async move |view, cx| {
             cx.background_executor().timer(Duration::from_millis(550)).await;
             let _ = view.update(cx, |s, cx| {
-                if s.open_request == request {
+                if !dispatch && s.open_request == request {
                     s.opening_book = true;
                     cx.notify();
                 }
@@ -276,6 +295,7 @@ impl Desk {
         cx.spawn_in(w, async move |view, cx| {
             let result = file.await;
             let _ = view.update_in(cx, |s, w, cx| {
+                if dispatch {s.saving_catalog=false;cx.notify();}
                 if request != s.open_request {
                     return;
                 }
@@ -284,17 +304,24 @@ impl Desk {
                 match result.and_then(|session| match session {
                     Prepared::Reader(book) => reader::show(*book, s.automated, cx).map(|()| s.track_reader(w, cx)),
                     Prepared::Audio(audio) => s.start_audio(*audio, w, cx),
+                    Prepared::External{shared,recorded}=>{
+                        let notice=interface::tr("외부 뷰어에서 열었습니다.");
+                        if !recorded {s.message(interface::tr("외부 뷰어로 열었지만 읽기 기록은 저장하지 못했습니다.").to_owned(),cx);}
+                        else if shared {s.progress_changed(notice.to_owned(),w,cx);}
+                        else {s.message(notice.to_owned(),cx);}
+                        Ok(())
+                    }
                 }) {
                     Ok(()) => {},
                     Err(err) => {
-                        if s.automated {
+                        if s.automated && !dispatch {
                             println!("BM {{\"stage\":\"failed\",\"step\":\"open\"}}");
                         }
                         if candidate.is_some() && err.downcast_ref::<std::io::Error>()
                             .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
                             s.message("등록 경로에 파일이 없습니다. 책을 우클릭해 다른 서재의 일치 후보를 확인하세요.", cx);
                         } else {
-                            s.message(err.to_string(), cx);
+                            s.message(interface::tr(&err.to_string()).to_owned(), cx);
                         }
                     }
                 }

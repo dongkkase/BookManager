@@ -1020,3 +1020,26 @@ Supertonic 낭독 스타일	Supertonic reading styles	Supertonic 読み上げス
 변경 {}개 · 원본 유지 {}개	{} changed · {} kept	{} 件変更・{} 件維持
 이미지 변경 {}쪽 · WebP 변환 {}쪽	{} pages changed · {} converted to WebP	画像変更 {} ページ・WebP 変換 {} ページ
 메타데이터로 보내기 ({})	Send to metadata ({})	メタデータに送る ({})
+뷰어 선택	Select viewer	ビューアを選択
+형식별로 외부 뷰어를 선택합니다. 경로를 비워 두면 내장 뷰어로 열립니다.	Select a viewer for each format. Leave the path blank to use the built-in reader.	形式ごとに外部ビューアを選びます。空欄の場合は内蔵ビューアで開きます。
+다른 창에서 같은 형식의 뷰어를 바꿨습니다. 다시 불러온 뒤 확인하세요.	Another window changed this viewer. Reload to review the change.	別のウィンドウで同じ形式のビューアが変更されました。再読み込みしてください。
+뷰어 경로 설정을 확인하세요.	Check the viewer paths.	ビューアのパスを確認してください。
+내장 뷰어	Built-in reader	内蔵ビューア
+외부 뷰어로 읽기	Open in external viewer	外部ビューアで読む
+소속 폴더 열기	Open containing folder	保存先のフォルダを開く
+Finder에서 보기	Show in Finder	Finder に表示
+탐색기에서 보기	Show in File Explorer	エクスプローラーに表示
+뷰어 프로그램의 전체 경로를 선택하세요.	Select the full path to a viewer.	ビューアのフルパスを選択してください。
+설정한 뷰어를 찾을 수 없습니다. 경로를 다시 선택하세요.	Viewer not found. Select it again in Settings.	ビューアが見つかりません。設定で選び直してください。
+뷰어로 사용할 응용 프로그램을 선택하세요.	Select a viewer application.	ビューアに使うアプリを選択してください。
+뷰어로 사용할 실행 파일을 선택하세요.	Select the viewer executable.	ビューアの実行ファイルを選択してください。
+실행 권한이 있는 뷰어를 선택하세요.	Choose a viewer with execute permission.	実行権限のあるビューアを選択してください。
+북매니저는 비워 두면 내장 뷰어로 열립니다.	Leave this blank to use BookManager.	BookManager を使うには空欄のままにしてください。
+프로그램 경로의 문자를 확인하세요.	Check the characters in the application path.	アプリのパスの文字を確認してください。
+책 파일을 찾을 수 없습니다. 저장 위치를 확인하세요.	Book not found. Check the file location.	本のファイルが見つかりません。保存場所を確認してください。
+열 수 있는 책 파일을 선택하세요.	Choose a supported book file.	対応している本のファイルを選んでください。
+책을 읽을 수 없습니다. 파일 권한을 확인하세요.	Cannot read the book. Check file permissions.	本を読み取れません。ファイルの権限を確認してください。
+외부 뷰어를 실행할 수 없습니다.	Could not launch the external viewer.	外部ビューアを起動できませんでした。
+외부 뷰어가 책을 열지 못했습니다.	The external viewer could not open this book.	外部ビューアでこの本を開けませんでした。
+외부 뷰어에서 열었습니다.	Opened in the external viewer.	外部ビューアで開きました。
+외부 뷰어로 열었지만 읽기 기록은 저장하지 못했습니다.	Opened in the external viewer. Reading history could not be saved.	外部ビューアで開きましたが、読書履歴を保存できませんでした。

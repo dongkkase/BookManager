@@ -3,6 +3,8 @@
 use std::path::Path;
 use anyhow::{Result,ensure};
 
+pub(crate) mod viewer;
+
 pub(crate) fn folder(path:&Path,simulate:bool)->Result<()> {
     ensure!(path.is_absolute() && path.is_dir(),"저장 폴더를 찾을 수 없습니다.");
     if simulate {return Ok(());}

@@ -8,6 +8,7 @@ mod values;
 mod view;
 mod keys;
 mod language;
+mod viewers;
 mod notices;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -41,7 +42,7 @@ enum List {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Reader,Api,Voice,
+    Show(List),Play,Listen,Data,Native,Screen,Library,Viewer(usize),Reader,Api,Voice,
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -55,6 +56,7 @@ pub(crate) struct Panel {
     saving:bool,
     ready:bool,
     confirm_reset:Option<bool>,
+    choosing_viewer:bool,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -75,7 +77,7 @@ pub(crate) struct Panel {
 
 impl Panel {
     fn dirty(&self)->bool {self.draft!=self.saved}
-    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.loading}
+    fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
         self.focus=Focus::Pages;
@@ -100,7 +102,7 @@ impl Panel {
                 all
             }
             2=>vec![Library],
-            3=>vec![Reader],
+            3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader]).collect(),
             4=>vec![Api],
             5=>vec![Voice],
             6=>vec![Errors,Usage],
@@ -167,8 +169,13 @@ impl Desk {
 
     pub(crate) fn restore_preferences(&mut self){
         if self.prefs.opened || self.prefs.saving {return;}
-        let current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
+        let mut current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
             .or(self.workspace.native_preferences.as_ref()).cloned().unwrap_or_default();
+        if self.lib.shared.is_none() {
+            // An imported snapshot cannot nominate programs to execute.
+            current.viewer_paths=self.workspace.native_preferences.as_ref()
+                .map(|v|v.viewer_paths.clone()).unwrap_or_default();
+        }
         self.prefs.saved=current.clone();
         self.prefs.draft=current;
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
@@ -371,6 +378,11 @@ impl Desk {
             }
             Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
+            Viewer(index)=>{
+                if delta<0 {self.clear_viewer(index);}
+                else {self.pick_viewer(index,w,cx);}
+                return;
+            }
             Data|Native=>{
                 let requested=if action==Native {profile::root()}else{p.data.clone()};
                 let revision=p.revision;

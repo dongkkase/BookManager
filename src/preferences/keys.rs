@@ -55,6 +55,7 @@ impl Desk {
             if let Some(&action)=actions.get(i){
                 let step=match k {
                     "enter"|"space"=>1,
+                    "delete"|"backspace" if matches!(action,PrefAction::Viewer(_))=>-1,
                     "left"|"down"|"-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
                     "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
                     "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,

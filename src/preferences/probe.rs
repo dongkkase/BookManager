@@ -10,6 +10,8 @@ impl Desk {
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
             "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
+            "viewerDraft":launch::viewer::TYPES.map(|t|p.draft.viewer_paths.contains_key(t)),
+            "viewerSaved":launch::viewer::TYPES.map(|t|p.saved.viewer_paths.contains_key(t)),
             "reset":p.confirm_reset,"counts":self.task_counts(),"pass":p.draft.pass_skip_meta,
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
@@ -48,6 +50,26 @@ impl Desk {
             "data"=>self.preference_action(PrefAction::Data,1,w,cx),
             "platform"=>self.preference_action(PrefAction::Native,1,w,cx),
             "reader"=>self.prefs.set_page(3),
+            "viewer-comic"|"viewer-epub"|"viewer-pdf"|"viewer-text"=>{
+                let index=launch::viewer::TYPES.iter().position(|&t|t==&op[7..]).unwrap();
+                let path=profile::root().parent().unwrap().join(format!("{} Reader.app",launch::viewer::TYPES[index]));
+                self.set_viewer(index,launch::viewer::validate(&path));
+            }
+            "clear-pdf"=>self.preference_action(PrefAction::Viewer(2),-1,w,cx),
+            "open-pdf"|"open-comic"|"open-text"|"open-epub"=>{
+                assert!(!self.prefs.opened && !self.saving_catalog);
+                let name=match op {
+                    "open-pdf"=>"Sample - one & two.PDF",
+                    "open-comic"=>"Trial 01.CBR",
+                    "open-text"=>"Outside.MD",
+                    _=>"Sample.epub",
+                };
+                let mut dir=profile::root().parent().unwrap().to_owned();
+                if op!="open-text" {dir.push("books");}
+                let file=dir.join(name);
+                assert!(self.external_viewer(&file).is_some());
+                self.open_file(file,Vec::new(),w,cx);
+            }
             "voice"=>self.prefs.set_page(5),
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
             "listen"=>self.preference_action(PrefAction::Listen,1,w,cx),

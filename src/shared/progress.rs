@@ -228,6 +228,30 @@ impl Progress {
 }
 
 impl Shared {
+    // An external application reports no page turns. Keep the locator exactly
+    // as stored (including fields from other clients) and touch the timestamp.
+    pub(crate) fn record_external_open(&self,path:&Path)->Result<()> {
+        let kind=crate::reader::kind(path).context("지원하지 않는 형식입니다.")?;
+        let config=import::settings(&self.0.source.join("config.json"),&self.0.source)?;
+        let normalized=snapshot::key(path);
+        let retain=!config["libraries"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .any(|p|normalized.starts_with(snapshot::key(Path::new(p))));
+        self.write(|tx|{
+            let timestamp=now();
+            if let Some(current)=state_path(tx,path)? {
+                ensure!(tx.execute("UPDATE reading_states SET format=?1, last_read_at=?2, updated_at=?2,
+                    revision=revision+1, deleted_at='', retain_outside_library=max(retain_outside_library,?3),
+                    status=CASE WHEN status='unread' THEN 'reading' ELSE status END WHERE file_path=?4",
+                    params![kind,timestamp,retain,current])?==1,"읽기 기록이 바뀌었습니다.");
+                return Ok(());
+            }
+            let key=file_key(tx,path)?.unwrap_or(key(path)?);
+            let locator=json!({"kind":"page","pageIndex":0,"scrollPercent":0});
+            save_record(tx,&key,ReadingRecord{kind,locator:&locator,page:0,total:0,scroll:0.,
+                position:0.,duration:0.,status:"reading",last_read:&timestamp,timestamp:&timestamp,retain,was_complete:false})
+        })
+    }
+
     pub fn history(&self) -> Result<History> { History::read(&self.read()?) }
 
     pub fn clear_history(&self, expected: History) -> Result<usize> {

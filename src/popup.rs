@@ -1,6 +1,10 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn reveal_title()->&'static str {
+    if cfg!(target_os="macos") {"Finder에서 보기"}else if cfg!(windows) {"탐색기에서 보기"}else{"파일 위치 보기"}
+}
+
 pub(crate) fn item(
     id: usize,
     name: &'static str,
@@ -45,6 +49,20 @@ impl Desk {
             self.grid = self.measure_grid();
             self.reveal(ix, ScrollStrategy::Center);
         }
+    }
+
+    fn open_containing_directory(&mut self,path:PathBuf,cx:&mut Context<Self>) {
+        let simulate=self.automated;
+        let task=cx.background_spawn(async move {
+            let (actual,info)=leaf::book_file::locate(&path)?;
+            anyhow::ensure!(info.is_file());
+            launch::folder(actual.parent().ok_or_else(||anyhow::anyhow!("상위 폴더 없음"))?,simulate)
+        });
+        cx.spawn(async move|s,cx|{
+            if task.await.is_err(){
+                let _=s.update(cx,|s,cx|s.message("파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.",cx));
+            }
+        }).detach();
     }
 
     pub fn reveal_book(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
@@ -526,7 +544,7 @@ impl Desk {
                         ));
                     if lib.local {
                         body =
-                            body.child(item(2, "Monitor", "파일 위치 보기", false, c, cx, move |s, _, cx| {
+                            body.child(item(2, "Monitor", reveal_title(), false, c, cx, move |s, _, cx| {
                                 cx.reveal_path(&s.lib.folders[id].path)
                             }))
                             .child(item(usize::MAX, "Layers", "컬렉션에 추가·제외", false, c, cx,
@@ -1010,10 +1028,16 @@ impl Desk {
                         s.pop(Menu::Book(id), w, cx)
                     }));
                 }
+                if let Some(path)=self.lib.path(id){
+                    body=body.child(item(101_015,"FolderOpen","소속 폴더 열기",false,c,cx,move |s,_,cx|s.open_containing_directory(path.clone(),cx)));
+                }
                 if let Some(path) = self.lib.path(id).filter(|p| reading::supported(p)) {
+                    if self.external_viewer(&path).is_some(){
+                        body=body.child(item(101_016,"ExternalLink","외부 뷰어로 읽기",false,c,cx,move|s,w,cx|s.read(id,w,cx)));
+                    }
                     let (icon, action) = if audio::supports(&path) { ("Headphones", "오디오북 열기") } else { ("BookOpen", "내장 뷰어로 읽기") };
                     body = body.child(item(5, icon, action, false, c, cx, move |s, w, cx| {
-                        s.read(id, w, cx)
+                        s.read_internal(id, w, cx)
                     }));
                 }
                 if self.lib.shared.is_some() {
@@ -1028,7 +1052,7 @@ impl Desk {
                 }
                 if id >= self.lib.registered().len() {
                     if let Some(file) = self.lib.path(id) {
-                        body = body.child(item(1,"Monitor","파일 위치 보기",false,c,cx,move|s,w,cx|
+                        body = body.child(item(1,"Monitor",reveal_title(),false,c,cx,move|s,w,cx|
                             s.reveal_book(file.clone(),w,cx)));
                     }
                     if b.want {
@@ -1067,7 +1091,7 @@ impl Desk {
                         move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
                     .child(item(8, "FolderSearch", "선택 도서 중복 검사", false, c, cx,
                         move |s, w, cx| s.duplicate_dialog(Some(id), w, cx)))
-                    .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |s, w, cx| {
+                    .child(item(1, "Monitor", reveal_title(), false, c, cx, move |s, w, cx| {
                         s.reveal_book(file.clone(), w, cx)
                     }));
                 }
