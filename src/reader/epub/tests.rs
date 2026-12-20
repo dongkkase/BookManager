@@ -49,6 +49,27 @@ fn only_unambiguous_local_zip_resources_are_repaired() {
 }
 
 #[test]
+fn preview_respects_opf_cover_and_skips_large_later_chapters() {
+    let opf = br#"<package><metadata><meta name="cover" content="old"/></metadata>
+        <manifest>
+            <item id="cover" href="incorrect.svg" media-type="image/svg+xml" properties="cover-image"/>
+            <item id="old" href="Art%20page.svg" media-type="image/svg+xml"/>
+            <item id="a" href="large.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="a"/></spine></package>"#;
+    let large = "테스트".repeat(90_000);
+    let file = archive(&[
+        ("META-INF/container.xml", br#"<container><rootfile full-path="OPS/book.opf"/></container>"#),
+        ("OPS/book.opf", opf), ("OPS/Art page.svg", ART), ("OPS/incorrect.svg", b"bad"),
+        ("OPS/large.xhtml", large.as_bytes()),
+    ]);
+    let mut zip = zip::ZipArchive::new(Cursor::new(&file)).unwrap();
+    assert_eq!(declared_cover(&mut zip).as_deref(), Some("OPS/Art page.svg"));
+    let page = Document::first_page(file, Size { w: 240., h: 280. }).unwrap();
+    assert!(page.width <= 240 && page.height <= 280);
+    assert!(page.pixels.as_chunks::<4>().0.iter().any(|p| p[2] > 120 && p[0] < 100));
+}
+
+#[test]
 fn missing_spine_item_and_metadata_cover_keep_the_body_addressable() {
     let cover=r#"<item id="cover" href="Art.svg" media-type="image/svg+xml" properties="cover-image"/>"#;
     let doc=Document::new(book("<p>본문</p>",cover,&[]),Layout::default()).unwrap();

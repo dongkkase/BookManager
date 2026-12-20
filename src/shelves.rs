@@ -318,7 +318,7 @@ impl Desk {
             .bg(rgb(c.soft));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
-            if self.lib.local && self.pictures.get(&id).and_then(Option::as_ref).is_none() {
+            if self.lib.local && width < 44. && self.pictures.get(&id).and_then(Option::as_ref).is_none() {
                 pic = pic.child(self.file_art(width, height, false));
             } else {
                 pic = pic.child(self.book_cover(id, width, height, 3.));

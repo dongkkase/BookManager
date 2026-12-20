@@ -181,7 +181,9 @@ fn native_collections_persist_across_restarts() {
     app.operation("organize-new");
     assert_eq!(app.operation("organize-enter")["stats"][2], 1);
     assert_eq!(app.operation("organize-wishes")["stats"][3], 2);
-    assert_eq!(app.operation("organize-open")["count"], 2);
+    let collection = app.operation("organize-open");
+    assert_eq!(collection["count"], 2);
+    assert_eq!(collection["covers"], 2);
     app.operation("organize-rename");
     app.operation("organize-enter");
     app.operation("organize-edit");

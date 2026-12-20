@@ -219,7 +219,7 @@ impl Desk {
         let wide = width > 790.;
         let gap = (available * 0.019).clamp(15., 28.).round();
         let height = (available * 0.235).clamp(260., 360.).round();
-        let body_h = self.height - 91.;
+        let body_h = self.height - 91. - if self.audio.is_some() { 64. } else { 0. };
         let top = row()
             .w_full()
             .h(px(38.))

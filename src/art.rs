@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     fs::File,
-    io::{Cursor, Read},
+    io::{Cursor, Read, Seek},
     path::Path,
     sync::Arc,
 };
@@ -66,13 +66,44 @@ impl Art {
 
 // A local cover is an optional preview. Never extract to disk or follow archive paths.
 pub fn local_cover(path: &Path) -> Option<Picture> {
+    std::panic::catch_unwind(|| preview(path)).ok().flatten()
+}
+
+fn native_page(mut file: File, pdf: bool) -> Option<Picture> {
+    use leaf::{Size, Source};
+    let limit = if pdf { 16 * 1024 * 1024 } else { 4 * 1024 * 1024 };
+    if file.metadata().ok()?.len() > limit { return None; }
+    file.rewind().ok()?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > limit { return None; }
+    let bounds = Size { w: 300., h: 450. };
+    let page = if pdf {
+        let pdf = leaf::pdf::Pdf::new(bytes).ok()?;
+        let mut source = leaf::pdf::Document::new(&pdf).ok()?;
+        source.render(0, source.meta().sizes.first()?.fit(bounds)).ok()?
+    } else {
+        leaf::epub::Document::first_page(bytes, bounds).ok()?
+    };
+    // Native reader rasters already use the BGRA order required by GPUI.
+    let raster = RgbaImage::from_raw(page.width, page.height, page.pixels)?;
+    Some(Arc::new(RenderImage::new([Frame::new(raster)])))
+}
+
+fn preview(path: &Path) -> Option<Picture> {
+    use unicode_normalization::UnicodeNormalization;
     const MAX: u64 = 12 * 1024 * 1024;
+    if !path.symlink_metadata().ok()?.is_file() { return None; }
     let file = File::open(path).ok()?;
+    let ext = path.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("pdf") { return native_page(file, true); }
+    let epub = ext.eq_ignore_ascii_case("epub");
     let mut archive = zip::ZipArchive::new(file).ok()?;
     if archive.len() > 15_000 {
         return None;
     }
-    let ix = archive
+    let preferred = if epub { leaf::epub::declared_cover(&mut archive) } else { None };
+    let choice = archive
         .file_names()
         .enumerate()
         .filter_map(|(i, name)| {
@@ -84,17 +115,22 @@ pub fn local_cover(path: &Path) -> Option<Picture> {
             {
                 return None;
             }
-            let rank = if basename.starts_with("cover.") {
+            let rank = if preferred.as_ref().is_some_and(|p| p.chars().eq(name.nfc())) {
                 0
-            } else if basename.contains("cover") {
+            } else if basename.starts_with("cover.") {
                 1
-            } else {
+            } else if basename.contains("cover") {
                 2
+            } else {
+                3
             };
             Some((rank, lower, i))
         })
-        .min()?
-        .2;
+        .min();
+    if epub && choice.as_ref().is_none_or(|(rank, _, _)| *rank == 3) {
+        return native_page(archive.into_inner(), false);
+    }
+    let ix = choice?.2;
     let entry = archive.by_index(ix).ok()?;
     if entry.size() > MAX || !entry.is_file() {
         return None;

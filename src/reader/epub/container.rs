@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use percent_encoding::percent_decode_str;
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
@@ -155,9 +155,44 @@ fn ncx_links(path:&str,doc:&str) -> Vec<(String,String,u8)> {
     }).collect()
 }
 
+fn cover_item(node: roxmltree::Node, cover_id: Option<&str>) -> bool {
+    node.attribute("media-type").is_some_and(|v| v.starts_with("image/")) && (
+        cover_id.is_some_and(|id| node.attribute("id") == Some(id))
+            || node.attribute("properties").is_some_and(|p| p.split_whitespace().any(|v| v == "cover-image"))
+    )
+}
+
+// Large EPUBs can have many chapters. Read just the two manifests before
+// choosing a thumbnail, without loading the whole book into the dashboard.
+pub fn declared_cover<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<String> {
+    let mut read = |name: &str, limit: u64| {
+        let entry = zip.by_name(name).ok()?;
+        if entry.size() > limit { return None; }
+        let mut buffer = Vec::new();
+        entry.take(limit + 1).read_to_end(&mut buffer).ok()?;
+        (buffer.len() as u64 <= limit).then(|| decode(&buffer))
+    };
+    let container = read("META-INF/container.xml", 128 * 1024)?;
+    let document = roxmltree::Document::parse(&container).ok()?;
+    let opf = resolve("", document.descendants().find_map(|n| n.attribute("full-path"))?)?;
+    let package = read(&opf, 2 * 1024 * 1024)?;
+    let opts = roxmltree::ParsingOptions { nodes_limit: 100_000, ..Default::default() };
+    let xml = roxmltree::Document::parse_with_options(&package, opts).ok()?;
+    let id = xml.descendants().find(|n| n.has_tag_name("meta") && n.attribute("name") == Some("cover"))
+        .and_then(|n| n.attribute("content"));
+    let item = xml.descendants().filter(|n| n.has_tag_name("item") && cover_item(*n, id))
+        .min_by_key(|n| n.attribute("id") != id)?;
+    resolve(&opf, item.attribute("href")?)
+}
+
 impl Package {
     pub fn new(bytes:Vec<u8>) -> Result<Self> {
+        Self::read(bytes, false)
+    }
+
+    pub(super) fn read(bytes: Vec<u8>, preview: bool) -> Result<Self> {
         let mut archive=Archive::new(bytes)?;
+        if preview { archive.remaining = 12 * 1024 * 1024; }
         let container=archive.string("META-INF/container.xml")?;
         let xml=roxmltree::Document::parse(&container)?;
         let opf=xml.descendants().find_map(|n|n.attribute("full-path"))
@@ -182,8 +217,7 @@ impl Package {
             }
             if mime.contains("ncx") || path.ends_with(".ncx") {ncx=Some(path.clone());}
             let Some(actual) = archive.canonical(&path) else {continue};
-            if mime.starts_with("image/") && (cover_id==Some(id) ||
-                (cover.is_none() && item.attribute("properties").is_some_and(|p|p.split_whitespace().any(|v|v=="cover-image")))) {
+            if (cover.is_none() || cover_id == Some(id)) && cover_item(item, cover_id) {
                 cover=Some(actual.to_string());
             }
             if mime=="text/css" || actual.to_ascii_lowercase().ends_with(".css") {
@@ -192,11 +226,12 @@ impl Package {
             manifest.insert(id,(actual.to_string(),mime));
         }
         let mut toc=vec![];
-        if let Some(path)=nav && let Ok(doc)=archive.string(&path) {toc=nav_links(&path,&doc);}
-        if toc.is_empty() && let Some(path)=ncx && let Ok(doc)=archive.string(&path) {toc=ncx_links(&path,&doc);}
+        if !preview && let Some(path)=nav && let Ok(doc)=archive.string(&path) {toc=nav_links(&path,&doc);}
+        if !preview && toc.is_empty() && let Some(path)=ncx && let Ok(doc)=archive.string(&path) {toc=ncx_links(&path,&doc);}
         let mut spine=vec![];
         let mut total=0;
         for item in xml.descendants().filter(|n|n.has_tag_name("itemref")) {
+            if preview && (!spine.is_empty() || cover.is_some()) { break; }
             let Some((path,mime))=item.attribute("idref").and_then(|k|manifest.get(k)) else {continue};
             let mut leading_bom = false;
             let html=if mime.starts_with("image/") {
@@ -204,7 +239,7 @@ impl Package {
                     .replace('&',"&amp;").replace('"',"&quot;");
                 format!("<body style=\"margin:0;text-align:center\"><img src=\"/{src}\"/></body>")
             } else {
-                let bytes = archive.data(path,8*1024*1024)
+                let bytes = archive.data(path, if preview { 128 * 1024 } else { 8 * 1024 * 1024 })
                     .context("본문을 읽지 못했습니다. 암호화되거나 손상된 EPUB인지 확인하세요.")?;
                 leading_bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
                 decode(&bytes)
@@ -243,8 +278,9 @@ impl Package {
         paths.dedup();
         // A long series can have a separate CSS path for every chapter. Limit
         // decompressed and retained bytes independently of the number of paths.
-        let mut css_budget=32*1024*1024;
+        let mut css_budget=if preview { 512 * 1024 } else { 32 * 1024 * 1024 };
         for path in paths {
+            if preview && (css_budget == 0 || styles.len() == 16) { break; }
             if let Ok(bytes)=archive.data(&path,(8*1024*1024).min(css_budget)) {
                 css_budget-=bytes.len();
                 let mut data=decode(&bytes);

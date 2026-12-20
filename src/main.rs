@@ -559,7 +559,7 @@ impl Desk {
         }
         let book = &self.lib.books[id];
         let cover = self.lib.snapshot.as_ref().and_then(|s| s.cover(id));
-        let path = if self.lib.snapshot.is_none() && matches!(&*book.format, "ZIP" | "CBZ" | "EPUB") {
+        let path = if self.lib.snapshot.is_none() && matches!(&*book.format, "ZIP" | "CBZ" | "EPUB" | "PDF") {
             self.lib.path(id)
         } else {
             None

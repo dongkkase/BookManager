@@ -17,6 +17,7 @@ mod audit;
 use crate::{Chapter,Letter,Meta,Raster,Rect,Size,Source,Text};
 use anyhow::{Context,Result,ensure};
 use container::{Package,resolve};
+pub use container::declared_cover;
 use flow::Typesetter;
 use font::{Fonts,Glyph,Painter,UNDERLINE};
 use picture::Pictures;
@@ -102,7 +103,16 @@ fn rectangle(pix:&mut Pixmap,r:Rect,ink:u32,scale:f32) {
 
 impl Document {
     pub fn new(bytes:Vec<u8>,layout:Layout)->Result<Self> {
-        let mut package=Package::new(bytes)?;
+        Self::with_package(Package::new(bytes)?, layout)
+    }
+
+    pub fn first_page(bytes: Vec<u8>, bounds: Size) -> Result<Raster> {
+        let mut doc = Self::with_package(Package::read(bytes, true)?, Layout::default())?;
+        let page = doc.meta.sizes.first().context("EPUB 첫 쪽이 없습니다.")?;
+        doc.render(0, page.fit(bounds))
+    }
+
+    fn with_package(mut package: Package, layout: Layout) -> Result<Self> {
         let fonts=Fonts::new(&mut package);
         let mut doc=Self {package,fonts,pictures:Pictures::default(),painter:Painter::default(),
             pages:vec![],meta:Meta{sizes:Arc::from([]),toc:Arc::from([]),locators:Arc::from([]),added_cover:false},layout};

@@ -173,6 +173,34 @@ fn local_folder_uses_real_paths_and_does_not_modify_books() {
 }
 
 #[test]
+fn local_doc_previews_read_just_a_page_without_touching_the_library() {
+    let root = std::env::current_dir().unwrap().join("examples/books");
+    for path in [root.join("01 Coast.pdf"), root.join("02 바다를 걷는 시간.epub")] {
+        assert!(crate::art::local_cover(&path).is_some());
+    }
+}
+
+#[test]
+fn declared_epub_cover_takes_priority_over_a_misleading_file_name() {
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let dir = Scratch::new("manifest-cover");
+    let file = dir.0.join("book.epub");
+    let mut output = ZipWriter::new(fs::File::create(&file).unwrap());
+    for (name, data) in [
+        ("META-INF/container.xml", br#"<container><rootfile full-path="OPS/book.opf"/></container>"#.as_slice()),
+        ("OPS/book.opf", br#"<package><manifest><item id="j" media-type="image/png" href="jacket%20image.png" properties="cover-image"/></manifest></package>"#),
+        ("OPS/cover.png", b"incorrect image"),
+        ("OPS/jacket image.png", include_bytes!("../assets/app.png")),
+    ] {
+        output.start_file(name, SimpleFileOptions::default()).unwrap();
+        output.write_all(data).unwrap();
+    }
+    output.finish().unwrap();
+    assert!(crate::art::local_cover(&file).is_some());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+}
+
+#[test]
 fn local_cover_checks_the_archive_without_extracting() {
     use zip::{ZipWriter, write::SimpleFileOptions};
     let dir = Scratch::new("art");
