@@ -189,6 +189,8 @@ impl Session {
         match (method,path) {
             ("GET","jobs")=>respond(self.jobs(&device)?),
             ("POST","opds-bind")=>respond(self.bind_download(req,&device,&body)?),
+            ("POST","reading-activity")=>respond(self.activity(req,&device,&body)?),
+            ("POST","reading")=>respond(self.readings(req,&device,&body)?),
             ("POST","ratings")=>respond(self.ratings(req,&device,&body)?),
             ("GET","destination-requests")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?.list(&device)),
             ("POST",p) if p.starts_with("destinations/")=>respond(self.destinations.lock().map_err(|_|Fault(409,"destination_unavailable"))?

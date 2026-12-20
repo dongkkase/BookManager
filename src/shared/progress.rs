@@ -136,6 +136,29 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
     if kind == "comic" && let Some(offset) = state.get("nativeScrollFraction") {
         locator["comicScrollPosition"] = json!({"pageIndex":page, "offsetRatio":offset});
     }
+    save_record(db,path,ReadingRecord{
+        kind,locator:&locator,page,total,scroll:fraction*100.,position,duration,status,last_read,
+        timestamp:&timestamp,retain,was_complete:last.as_ref().is_some_and(|v|v.0=="completed"),
+    })
+}
+
+pub(crate) struct ReadingRecord<'a> {
+    pub kind:&'a str,
+    pub locator:&'a Value,
+    pub page:i64,
+    pub total:i64,
+    pub scroll:f64,
+    pub position:f64,
+    pub duration:f64,
+    pub status:&'a str,
+    pub last_read:&'a str,
+    pub timestamp:&'a str,
+    pub retain:bool,
+    pub was_complete:bool,
+}
+
+pub(crate) fn save_record(db:&Connection,path:&str,record:ReadingRecord<'_>)->Result<()> {
+    let ReadingRecord{kind,locator,page,total,scroll,position,duration,status,last_read,timestamp,retain,was_complete}=record;
     let device = match device(db)? {
         Some(existing) => existing,
         None => {
@@ -158,8 +181,8 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
         revision=reading_states.revision+1, deleted_at='',
         retain_outside_library=max(reading_states.retain_outside_library,excluded.retain_outside_library)",
         params![Uuid::new_v4().to_string(), path, kind, locator.to_string(), page, total,
-            fraction*100., position, duration, status, last_read, timestamp, device, retain])?;
-    if complete && !last.is_some_and(|v| v.0 == "completed") {
+            scroll, position, duration, status, last_read, timestamp, device, retain])?;
+    if status=="completed" && !was_complete {
         let date = Local::now().date_naive().to_string();
         db.execute("INSERT OR IGNORE INTO reading_completions(month,path,date,completed_at,reading_epoch_id)
             VALUES(?1,?2,?3,?4,?5)", params![&date[..7], path, date, timestamp, epoch(db)?])?;

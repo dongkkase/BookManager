@@ -97,6 +97,11 @@ impl Store {
 
     pub fn snapshot(&self)->Result<Arc<Value>> {Ok(self.current()?.1.clone())}
 
+    pub fn inspect<T>(&self,action:impl FnOnce(&Value)->Result<T>)->Result<T> {
+        let guard=self.current()?;
+        action(&guard.1)
+    }
+
     pub fn edit<T>(&self,change:impl FnOnce(&mut Value)->Result<T>)->Result<T> {
         let mut guard=self.current()?;
         let lock=profile::open_private(&self.home.join(".bookmanager.lock"))?;

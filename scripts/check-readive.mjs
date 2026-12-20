@@ -131,6 +131,8 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     await checkDesktopTransfer({source,folder,original,home,txn,token,control,check});
     const { checkReadingExchange } = await import('./check-reading-exchange.mjs');
     await checkReadingExchange({source,folder,original,home,txn,token,config,library});
+    const { checkReadingActivity } = await import('./check-reading-activity.mjs');
+    await checkReadingActivity({source,original,token,txn,library});
     assert.ok((await control('revoke')).confirm);
     assert.ok(!(await control('cancel')).confirm);
     assert.deepEqual((await txn(200,'jobs',undefined,token)).jobs.map(j=>j.id),[state.jobs[1].id]);

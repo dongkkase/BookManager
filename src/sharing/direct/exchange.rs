@@ -5,6 +5,9 @@ use std::{collections::{HashMap,HashSet},path::{Path,PathBuf}};
 use rusqlite::{Connection,OptionalExtension,params};
 
 mod ratings;
+mod reading;
+mod position;
+mod activity;
 
 const MAX_SAFE:u64=9_007_199_254_740_991;
 const UNREGISTERED:Fault=Fault(403,"unshared_reading_item");
@@ -64,7 +67,19 @@ fn current(link:&Shared,item:&Value,rating:bool)->bool {
     transfer::plan::open(link,None,&asset).is_ok()
 }
 
+fn writer_order(left:&str,right:&str)->std::cmp::Ordering {
+    // Device identifiers use the URL-safe alphabet. Compare the base
+    // characters first, then case, as in the desktop's localeCompare.
+    let weight=|c:u8|match c {b'_'=>0,b'-'=>1,_=>c.to_ascii_lowercase()};
+    left.bytes().map(weight).cmp(right.bytes().map(weight)).then_with(||right.cmp(left))
+}
+
 impl Session {
+    fn notify_reading(&self) {
+        if let Ok(mut changes)=self.exchange.changes.lock(){changes.progress=true;}
+        let _=self.events.try_send("연결된 기기와 독서 기록을 갱신했습니다.");
+    }
+
     fn connected(&self,req:&Query)->Result<()> {
         guard!(self.active.load(Ordering::Acquire) && !net::disconnected(req),409,"catalog_cancelled");
         Ok(())

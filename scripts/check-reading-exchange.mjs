@@ -17,7 +17,7 @@ export async function checkReadingExchange({source, folder, original, home, txn,
         const path=join(dir,name);
         writeFileSync(path,content);
         const {size,mtimeMs}=statSync(path);
-        await library.upsertFileInfo({path,size,mtime:mtimeMs,title:'같은 제목',ext:'.txt'});
+        await library.upsertFileInfo({path,size,mtime:mtimeMs,title:'같은 제목',ext:path.slice(path.lastIndexOf('.'))});
         return {path,size,sha256:hash(content)};
     };
     const first=await make('한글.txt','A short story.');
@@ -79,5 +79,7 @@ export async function checkReadingExchange({source, folder, original, home, txn,
     await txn(409,op,second,original);
     assert.deepEqual((await api('ratings',{itemIds:[other.itemId],records:[]})).records,[]);
     assert.equal((await api('ratings',{itemIds:[a.itemId],records:[]})).records[0].rating,7);
+    const { checkReadingPositions } = await import('./check-reading-positions.mjs');
+    await checkReadingPositions({a,first,source,original,token,library,api,load,txn,config,make});
     console.log('OPDS 연결과 평점 · 같은 제목, 원본 교체, 범위 해제, 중복 요청, 두 앱의 충돌 처리 통과');
 }

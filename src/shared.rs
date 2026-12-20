@@ -21,6 +21,12 @@ pub(crate) mod scan;
 mod watch;
 pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};
+pub(crate) use progress::{ReadingRecord,save_record};
+
+pub(crate) fn progress_key(db:&Connection,path:&Path)->Result<String> {
+    if let Some(found)=progress::state_path(db,path)? {return Ok(found);}
+    Ok(file_key(db,path)?.unwrap_or(key(path)?))
+}
 pub(crate) use lists::{ListEdit, mark_metadata};
 
 #[cfg(test)]
