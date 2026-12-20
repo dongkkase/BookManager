@@ -51,10 +51,11 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
                     op if organize && s.lib.snapshot.is_none() && op.starts_with("organize-") => {
-                        if op == "organize-enter" {
+                        if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab") {
+                            let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", _ => "enter" };
                             let desk = cx.entity();
                             w.on_next_frame(move |w, cx| {
-                                w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+                                w.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
                                 desk.update(cx, |_, cx| ready(operation, w, cx, None));
                             });
                             cx.notify();
@@ -182,6 +183,40 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        "organize-edit" => {
+            s.go(Route::All, w, cx);
+            s.edit_book(pdf, w, cx);
+            assert!(s.fields[0].focus_handle(cx).is_focused(w));
+            for (field, value) in s.fields.iter().zip(["함께 걷는 해안", "테스트 작가", "여행", "책방", "8.5"]) {
+                field.update(cx, |input, cx| input.set(value, w, cx));
+            }
+        }
+        "organize-author" => assert!(s.fields[1].focus_handle(cx).is_focused(w)),
+        "organize-check" => {
+            let book = &s.lib.books[pdf];
+            assert_eq!(book.title, "함께 걷는 해안");
+            assert_eq!(book.rating, 85);
+            assert!(book.matches("함께 작가 여행 책방"));
+            assert_eq!(s.lib.authors, [("테스트 작가".to_string(), 1)]);
+            s.go(Route::Author(0), w, cx);
+        }
+        "organize-reset" => {
+            s.edit_book(pdf, w, cx);
+            s.fill_details(pdf, true, w, cx);
+        }
+        "organize-restored" => {
+            assert_eq!(s.browser.route, Route::Authors);
+            assert!(s.lib.authors.is_empty() && s.lib.original_details.is_empty());
+            assert_eq!(s.lib.books[pdf].rating, 0);
+            assert!(s.lib.books[pdf].incomplete);
+        }
+        "organize-long" => {
+            s.edit_book(pdf, w, cx);
+            s.fields[0].update(cx, |field, cx| field.set(&"긴 책 제목과 저자 이름 ".repeat(10), w, cx));
+            s.fields[4].update(cx, |field, cx| field.set("10.5", w, cx));
+            s.save_details(pdf, w, cx);
+            assert!(s.form_error.is_some());
+        }
         "organize-choose" => {
             s.go(Route::All, w, cx);
             for (i, id) in [pdf, epub].into_iter().enumerate() {

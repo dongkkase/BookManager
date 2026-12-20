@@ -52,6 +52,7 @@ enum Menu {
     Scope,
     Search,
     Book(usize),
+    EditBook(usize),
     Context(usize),
     PickCollection,
     Collection(usize),
@@ -108,6 +109,7 @@ struct Desk {
     search: Entity<TextInput>,
     jump: Entity<TextInput>,
     editor: Entity<TextInput>,
+    fields: [Entity<TextInput>; 5],
     picker: catalog::Picker,
     form_error: Option<String>,
     saving_catalog: bool,
@@ -168,6 +170,8 @@ impl Desk {
         let search = cx.new(|cx| TextInput::new("제목, 파일명, 작가, 출판사 검색", cx));
         let jump = cx.new(|cx| TextInput::new("1", cx));
         let editor = cx.new(|cx| TextInput::new("컬렉션 이름", cx));
+        let fields = ["제목", "저자", "장르", "출판사", "0~10점 · 예시 8.5"]
+            .map(|label| cx.new(|cx| TextInput::new(label, cx)));
         workspace.apply(&mut lib);
         let (browser, thumb_size) = Browser::for_library(&lib);
         let autoplay = true;
@@ -187,6 +191,7 @@ impl Desk {
             search,
             jump,
             editor,
+            fields,
             picker: catalog::Picker::default(),
             form_error: None,
             saving_catalog: false,
@@ -597,6 +602,28 @@ impl Desk {
             w.remove_window();
             return;
         }
+        if self.saving_catalog { return; }
+        if let Menu::EditBook(id) = self.menu {
+            if self.fields.iter().any(|input| input.read(cx).marked_range.is_some()) { return; }
+            match key {
+                "tab" => {
+                    let active = self.fields.iter().position(|f| f.focus_handle(cx).is_focused(w)).unwrap_or(0);
+                    let count = self.fields.len();
+                    let next = (active + if mods.shift { count - 1 } else { 1 }) % count;
+                    self.fields[next].focus_handle(cx).focus(w, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+                "enter" => self.save_details(id, w, cx),
+                "escape" => {
+                    self.menu = Menu::None;
+                    self.focus.focus(w, cx);
+                    cx.notify();
+                }
+                _ => (),
+            }
+            return;
+        }
         if matches!(self.menu, Menu::NewCollection | Menu::RenameCollection(_)) {
             if self.editor.read(cx).marked_range.is_none() {
                 if key == "enter" {
@@ -909,6 +936,7 @@ fn main() -> anyhow::Result<()> {
             "roots": lib.roots.len(), "folders": lib.folders.len(), "files": lib.books.len(),
             "indexed": lib.roots.iter().map(|&id| lib.folders[id].count).sum::<usize>(),
             "metadata_strings": lib.snapshot.as_ref().map(|s| s.metadata.shared_strings()),
+            "edited_books": lib.original_details.len(),
             "pdf": lib.books.iter().filter(|b| &*b.format=="PDF").count(),
             "epub": lib.books.iter().filter(|b| &*b.format=="EPUB").count(),
             "readable_extensions": lib.books.iter().filter(|b| b.file.as_deref().is_some_and(reading::supported)).count(),

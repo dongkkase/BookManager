@@ -7,6 +7,8 @@ use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 use unicode_normalization::UnicodeNormalization;
 
 mod lists;
+mod details;
+pub use details::Details;
 pub use lists::Picker;
 
 fn connect(root: &Path) -> Result<Connection> {
@@ -23,6 +25,10 @@ fn connect(root: &Path) -> Result<Connection> {
          INSERT OR IGNORE INTO catalog_state VALUES(1,0);
          CREATE TABLE IF NOT EXISTS collections (
              id TEXT PRIMARY KEY, name TEXT
+         );
+         CREATE TABLE IF NOT EXISTS book_edits (
+             path TEXT PRIMARY KEY, title TEXT, author TEXT, genre TEXT,
+             publisher TEXT, rating INTEGER CHECK(rating BETWEEN 0 AND 100)
          );
          CREATE TABLE IF NOT EXISTS members (
              list_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
@@ -122,6 +128,7 @@ fn apply(lib: &mut Library, root: &Path) -> Result<()> {
         list.update_members(&edits[0], false);
         list.update_members(&edits[1], true);
     }
+    details::load(&tx, lib, &mut resolver)?;
     lib.catalog_revision = revision;
     lib.collections = lists;
     lib.update_wishes(&wishes[0], false);

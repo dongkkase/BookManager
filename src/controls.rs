@@ -15,6 +15,7 @@ impl Desk {
         let c = self.c;
         let avail = self.width - self.left();
         let compact = avail < 890.;
+        let action = |name, text: &str| if avail < 680. { square(name, c).bg(rgb(c.tint)) } else { chip(name, text, c) };
         let mut bar =
             row().w_full().flex_none().h(px(51.)).pt(px(10.)).px(px(if compact { 8. } else { 19. })).gap(px(3.));
         let route = self.browser.route;
@@ -74,14 +75,14 @@ impl Desk {
             .child(path)
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
         if route == Route::Collections && self.lib.local {
-            bar = bar.child(button(chip("Plus", "새 컬렉션", c), "new-list", c, cx, Self::new_collection));
+            bar = bar.child(button(action("Plus", "새 컬렉션"), "new-list", c, cx, Self::new_collection));
         } else if let Route::Collection(i) = route && self.lib.local {
-            bar = bar.child(button(chip("Layers", "컬렉션 관리", c), "manage-list", c, cx,
+            bar = bar.child(button(action("Layers", "컬렉션 관리"), "manage-list", c, cx,
                 move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
         } else if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
-            bar = bar.child(button(chip("Copy", "목록 복사", c), "copy-gaps", c, cx, Self::copy_gaps));
+            bar = bar.child(button(action("Copy", "목록 복사"), "copy-gaps", c, cx, Self::copy_gaps));
         } else if route == Route::Notes && self.lib.local && profile::annotation_source().is_some() {
-            bar = bar.child(button(chip("TextQuote", "주석 가져오기", c), "import-notes", c, cx, Self::preview_annotations));
+            bar = bar.child(button(action("TextQuote", "주석 가져오기"), "import-notes", c, cx, Self::preview_annotations));
         } else if !compact {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
             let star = center().size(px(30.)).rounded(px(6.)).child(icon(
@@ -99,7 +100,7 @@ impl Desk {
                 }))
                 .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
-        let search_size = if compact { (avail * 0.44).min(376.) } else { (avail * 0.474).min(710.) };
+        let search_size = if avail < 680. { avail * 0.34 } else if compact { (avail * 0.44).min(376.) } else { (avail * 0.474).min(710.) };
         let mut search = row()
             .h(px(40.))
             .w(px(search_size))

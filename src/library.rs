@@ -193,6 +193,7 @@ pub struct Library {
     pub summaries: HashMap<usize, String>,
     pub collections: Vec<Collection>,
     pub catalog_revision: i64,
+    pub original_details: HashMap<usize, crate::catalog::Details>,
     pub notes: Vec<(usize, Note)>,
     pub searches: Vec<String>,
     pub authors: Vec<(String, usize)>,
@@ -265,8 +266,18 @@ impl Library {
         }
         id
     }
-    pub(crate) fn index(&mut self) {
+    pub(crate) fn index_authors(&mut self) {
         let mut authors = HashMap::<&str, usize>::new();
+        for b in &self.books {
+            if !b.author.is_empty() {
+                *authors.entry(&b.author).or_default() += 1;
+            }
+        }
+        self.authors = authors.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
+        self.authors.sort_unstable();
+    }
+
+    pub(crate) fn index(&mut self) {
         for (id, b) in self.books.iter().enumerate() {
             let dir = &mut self.folders[b.folder];
             dir.direct.push(id);
@@ -285,12 +296,8 @@ impl Library {
             if b.percent == 100 {
                 self.finished.push(id);
             }
-            if !b.author.is_empty() {
-                *authors.entry(&b.author).or_default() += 1;
-            }
         }
-        self.authors = authors.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
-        self.authors.sort_unstable();
+        self.index_authors();
         for id in (0..self.folders.len()).rev() {
             if let Some(p) = self.folders[id].parent {
                 let (ancestors, descendants) = self.folders.split_at_mut(id);

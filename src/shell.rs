@@ -436,7 +436,7 @@ impl Desk {
                 row()
                     .gap(px(5.))
                     .child(icon(if self.lib.local { "ShieldCheck" } else { "Monitor" }, 13., c.good))
-                    .child(label(if self.lib.snapshot.is_some() { "내 서재 사본" } else if self.lib.local { "읽기 전용" } else { "가상 서재" }, 11., 530., c.good)),
+                    .child(label(if self.lib.snapshot.is_some() { "내 서재 사본" } else if self.lib.local { "원본 읽기 전용" } else { "가상 서재" }, 11., 530., c.good)),
                 "source",
                 c,
                 cx,

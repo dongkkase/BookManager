@@ -57,6 +57,7 @@ impl Desk {
             Menu::Layout | Menu::More => ("보기 설정", 260., false, 424.),
             Menu::Search => ("최근 검색어", 358., false, 357.),
             Menu::Book(_) => ("도서 정보", 536., true, 574.),
+            Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
             Menu::PickCollection => ("컬렉션에 담기", 391., true, 473.),
             Menu::Collection(_) => ("컬렉션 관리", 362., true, 281.),
             Menu::NewCollection => ("새 컬렉션", 381., true, 224.),
@@ -634,6 +635,30 @@ impl Desk {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
+            Menu::EditBook(id) => {
+                body = body.p(px(8.)).gap(px(10.))
+                    .child(line(self.lib.books[id].name(), 12., 540., c.muted));
+                for (index, name) in ["제목", "저자", "장르", "출판사", "평점"].into_iter().enumerate() {
+                    let input = self.fields[index].clone();
+                    body = body.child(row().w_full().gap(px(10.))
+                        .child(label(name, 12.5, 600., c.ink).w(px(53.)).flex_none())
+                        .child(row().flex_1().min_w_0().p(px(9.)).bg(rgb(c.soft)).rounded(px(7.))
+                            .border_1().border_color(rgb(c.line)).child(input)));
+                }
+                body = body.child(label(self.form_error.clone().unwrap_or_else(||
+                    "이 앱에만 저장합니다. 원본 파일과 기존 앱 정보는 유지됩니다.".into()),
+                    12., 520., if self.form_error.is_some() { c.accent } else { c.muted }));
+                let mut actions = row().w_full().gap(px(8.));
+                if self.lib.original_details.contains_key(&id) {
+                    actions = actions.child(button(chip("RotateCcw", "원래 값 불러오기", c), "reset-details", c, cx,
+                        move |s, w, cx| s.fill_details(id, true, w, cx)));
+                }
+                body = body.child(actions.child(grow())
+                    .child(button(outline(c).child(label("취소", 12., 560., c.muted)), "cancel-details", c, cx,
+                        |s, w, cx| { s.menu = Menu::None; s.focus.focus(w, cx); }))
+                    .child(button(chip("Save", "저장", c), "save-details", c, cx,
+                        move |s, w, cx| s.save_details(id, w, cx))));
+            }
             Menu::PickCollection => {
                 let count = self.picker.entries.len();
                 body = body
@@ -798,7 +823,9 @@ impl Desk {
                     }));
                 }
                 if let Some(file) = self.lib.path(id) {
-                    body = body.child(item(6, "Layers", "컬렉션에 추가·제외", false, c, cx,
+                    body = body.child(item(7, "Pencil", "도서 정보 편집", false, c, cx,
+                        move |s, w, cx| s.edit_book(id, w, cx)))
+                    .child(item(6, "Layers", "컬렉션에 추가·제외", false, c, cx,
                         move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
                     .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
                         cx.reveal_path(&file)

@@ -10,7 +10,9 @@ impl Desk {
             self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
         } else {
             let selected = !self.browser.selection.indices.is_empty();
-            (self.detail_size - if selected { 13. } else { 0. }).min((self.height - 375.).max(115.))
+            let available = self.height - if self.audio.is_some() { 64. } else { 0. }
+                - if self.extra_bar() { 35. } else { 0. };
+            (self.detail_size - if selected { 13. } else { 0. }).min((available - 435.).max(105.))
         }
     }
     fn extra_bar(&self) -> bool {
@@ -21,18 +23,21 @@ impl Desk {
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin =
             156. + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
-        let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail };
+        let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
+            - if self.audio.is_some() { 64. } else { 0. };
         let content = (width - 82.).max(132.);
         let requested = self.thumb_size;
         let (cols, cover, step) = match self.browser.view {
             View::Grid => {
+                let limit = ((height - 68.) / 1.5).max(45.);
+                let requested = requested.min(limit);
                 let n = ((content + 18.) / (requested + 18.)).floor().max(1.);
-                let cover = ((content + 18.) / n - 18.).min(requested * 1.1).floor().max(40.);
+                let cover = ((content + 18.) / n - 18.).min(requested * 1.1).min(limit).floor().max(40.);
                 (n as usize, cover, (cover * 1.5).round() + 68.)
             }
             View::Tile => {
                 let n = ((content + 16.) / (requested * 3.2 + 46.)).floor().max(1.);
-                let cover = (requested * 0.836).round();
+                let cover = (requested * 0.836).min(((height - 33.) / 1.5).max(45.)).round();
                 (n as usize, cover, (cover * 1.5).round() + 33.)
             }
             View::Table => {
