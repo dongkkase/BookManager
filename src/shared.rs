@@ -13,6 +13,7 @@ pub(crate) mod metadata;
 mod lists;
 mod config;
 mod providers;
+pub(crate) mod voice;
 mod paths;
 mod tree;
 pub(crate) mod scan;

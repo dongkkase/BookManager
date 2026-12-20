@@ -151,6 +151,7 @@ impl Reader {
         if cmd==Cmd::Close {
             self.stop_reading();
             self.voice.open=false;
+            self.voice.history=Default::default();
             self.voice.import+=1;
             self.panel=Panel::None;
             self.voice.changed=Some(Instant::now());
@@ -165,7 +166,18 @@ impl Reader {
         if !self.voice.ready {self.load_voice(cmd,w,cx);return;}
         match cmd {
             Cmd::Open|Cmd::Close|Cmd::Stop=>{}
+            Cmd::Manage=>{
+                self.stop_reading();
+                self.panel=Panel::None;
+                crate::narration::manage::open(self.session.shared.clone(),Colors::new(false,0),self.automated,cx);
+            }
             Cmd::Play|Cmd::Move(_)|Cmd::Preview(_)=>{
+                if cmd==Cmd::Play && matches!(self.panel,Panel::Selection(_)) &&
+                    matches!(self.voice.settings.engine,Engine::Openai|Engine::Google) {
+                    self.panel=Panel::None;
+                    self.message("재생을 누르면 선택한 문장이 클라우드 음성 서비스로 전송됩니다.",cx);
+                    return;
+                }
                 if let Err(e)=self.voice_start(cmd,w,cx) {self.message(e.to_string(),cx);}
             }
             Cmd::Sheet(sheet)=>{

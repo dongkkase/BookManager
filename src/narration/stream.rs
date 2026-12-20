@@ -1,10 +1,11 @@
 //! Each reading pass owns its request and reply queues. Replacing the pass
 //! disconnects both queues, so even a late synthesis cannot start playback.
-use super::options::{Engine,Options};
+use super::{options::{Engine,Options},history::{History,Key,Samples},cloud};
+use crate::shared::Shared;
 use anyhow::{Context,Result,ensure};
 use crossbeam_channel::{Receiver,Sender,bounded};
 use leaf::neural::{self,Session,Quotes,Stop};
-use rodio::{DeviceSinkBuilder,MixerDeviceSink,Player};
+use rodio::{DeviceSinkBuilder,MixerDeviceSink,Player,Decoder,Source};
 use std::{sync::Arc,thread};
 
 pub(crate) struct Page {
@@ -36,14 +37,14 @@ impl Drop for Stream {
 }
 
 impl Stream {
-    pub fn new(options:Arc<Options>,silent:bool)->Result<Self> {
+    pub fn new(options:Arc<Options>,silent:bool,link:Option<Shared>,history:History)->Result<Self> {
         let (tx,pages)=bounded(4);
         let (output,replies)=bounded(3);
         let (keep,release)=bounded::<()>(0);
         let cancel=Stop::default();
         let stop=cancel.clone();
         thread::Builder::new().name("reader-voice".into()).spawn(move||{
-            let mut engine=Renderer::default();
+            let mut engine=Renderer{link,history,..Renderer::default()};
             for page in pages {
                 if let Err(e)=engine.process(&options,silent,page,&output,&stop) {
                     let _=output.send(Err(e));
@@ -52,6 +53,7 @@ impl Stream {
             }
             // Release CPU model weights even if the last audio is still playing.
             drop(engine.worker.take());
+            drop(engine.remote.take());
             drop(output);
             if engine.output.is_some() {let _=release.recv();}
         })?;
@@ -71,6 +73,10 @@ impl Stream {
 struct Renderer {
     output:Option<(MixerDeviceSink,Arc<Player>)>,
     worker:Option<Session>,
+    remote:Option<cloud::Remote>,
+    credential:Option<Key>,
+    history:History,
+    link:Option<Shared>,
     quotes:Quotes,
 }
 
@@ -88,25 +94,61 @@ impl Renderer {
     fn process(&mut self,o:&Options,silent:bool,p:Page,replies:&Sender<Result<Packet>>,stop:&Stop)->Result<()> {
         let send=|audio,last|replies.send(Ok(Packet{page:p.page,audio,last})).map_err(|_|anyhow::anyhow!("낭독 중단"));
         if silent {return send(Audio::Silent,true);}
-        match o.engine {
-            Engine::System=>send(Audio::Text(p.text),true),
-            Engine::Supertonic=>{
+        if o.engine==Engine::System {return send(Audio::Text(p.text),true);}
+        let mut local=vec![];
+        let mut remote=vec![];
+        let mut credential=String::new();
+        let (key,count)=if o.engine==Engine::Supertonic {
+            local=o.supertonic_reading.requests(&p.text,&o.supertonic_voice,"ko",&mut self.quotes);
+            ensure!(local.len()<=1024,"한 번에 읽을 구간이 너무 많습니다.");
+            let parts=local.iter().map(|r|(&r.part.text,&r.lang,&r.part.voice,r.part.speed,r.part.effect,
+                r.part.custom_style.as_ref().map(|v|&v.id),r.trailing)).collect::<Vec<_>>();
+            (Key::new(&(&o.supertonic_reading,parts))?,local.len())
+        } else {
+            credential=self.link.as_ref().context("공유 서재에서 음성 인증 정보를 설정하세요.")?.voice_key(o.engine)?;
+            let current=Key::new(&credential)?;
+            ensure!(self.credential.is_none_or(|old|old==current),"음성 인증 정보가 바뀌었습니다. 다시 재생하세요.");
+            self.credential=Some(current);
+            remote=cloud::pieces(&p.text,o.engine==Engine::Google);
+            (Key::new(&(o.engine,&o.google_voice,&o.openai_voice,&credential,&p.text))?,remote.len())
+        };
+        if count==0 {return send(Audio::Silent,true);}
+        ensure!(count<=1024,"한 번에 읽을 구간이 너무 많습니다.");
+        let hit=self.history.get(key);
+        let mut saved=Vec::new();
+        let mut samples=0;
+        for i in 0..count {
+            let clip=if let Some(items)=&hit {
+                items[i].clone()
+            } else if o.engine==Engine::Supertonic {
                 if self.worker.is_none() {
                     ensure!(neural::model::installed(&super::model_dir()),"Supertonic 3 모델 설치를 확인하세요.");
                     self.worker=Some(Session::start(stop.clone())?);
                 }
-                let items=o.supertonic_reading.requests(&p.text,&o.supertonic_voice,"ko",&mut self.quotes);
-                let count=items.len();
-                if count==0 {return send(Audio::Silent,true);}
-                for (i,item) in items.iter().enumerate() {
-                    let pcm=self.worker.as_mut().unwrap().render(item)?;
-                    send(Audio::Samples(self.speaker()?,pcm,neural::RATE as u32,1),i+1==count)?;
-                }
-                Ok(())
-            }
-            Engine::Google|Engine::Openai=>anyhow::bail!("클라우드 음성 설정을 확인하세요."),
+                Samples{data:self.worker.as_mut().unwrap().render(&local[i])?.into(),rate:neural::RATE as u32,channels:1}
+            } else {
+                if self.remote.is_none() {self.remote=Some(cloud::Remote::open(o,&credential,stop.clone())?);}
+                let mp3=self.remote.as_mut().unwrap().call(remote[i].as_bytes())?;
+                decode(mp3)?
+            };
+            samples+=clip.data.len();
+            send(Audio::Samples(self.speaker()?,clip.data.to_vec(),clip.rate,clip.channels),i+1==count)?;
+            if hit.is_none() && samples<=12<<20 {saved.push(clip);}
+            else {saved.clear();}
         }
+        if saved.len()==count {self.history.store(key,saved);}
+        Ok(())
     }
+}
+
+fn decode(bytes:Vec<u8>)->Result<Samples> {
+    let decoder=Decoder::try_from(std::io::Cursor::new(bytes)).context("수신한 음성을 재생할 수 없습니다.")?;
+    let channels=decoder.channels().get();
+    let rate=decoder.sample_rate().get();
+    ensure!((8000..=96000).contains(&rate) && (1..=2).contains(&channels),"오디오 형식을 확인하세요.");
+    let data:Vec<_>=decoder.take((16<<20)+1).collect();
+    ensure!(!data.is_empty() && data.len()<=16<<20 && data.iter().all(|s|s.is_finite()),"오디오의 길이나 형식을 확인하세요.");
+    Ok(Samples{data:data.into(),rate,channels})
 }
 
 #[cfg(test)]
@@ -115,7 +157,7 @@ mod tests {
     #[test]
     fn silent_pass_releases_queues_without_accessing_audio_or_models()->Result<()> {
         let opts=Arc::new(Options::parse(&serde_json::json!({"engine":"supertonic"}),100));
-        let mut stream=Stream::new(opts,true)?;
+        let mut stream=Stream::new(opts,true,None,History::default())?;
         for page in [1,3,5,9] {stream.queue(Page{page,text:"test".into()})?;}
         stream.finish();
         for index in [1,3,5,9] {

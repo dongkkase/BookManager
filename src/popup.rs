@@ -122,7 +122,7 @@ impl Desk {
             Menu::ArtDone=>("표지 저장 결과",616.,true,529.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
-            Menu::Settings => ("화면 설정", 319., false, 467.),
+            Menu::Settings => ("화면 설정", 319., false, 506.),
             Menu::Sort => ("정렬", 225., false, 378.),
             Menu::Group => ("그룹화", 206., false, 212.),
             Menu::GroupList => ("그룹 이동", 432., true, 506.),
@@ -319,7 +319,10 @@ impl Desk {
                         body = body.child(item(4 + index, "Layers", title, *cx.global::<settings::Motion>() == mode,
                             c, cx, move |s, _, cx| s.set_motion(mode, cx)));
                     }
-                    body = body.child(sep()).child(item(17,"Search","메타데이터 검색 설정…",false,c,cx,Self::metadata_preferences));
+                    body = body.child(sep()).child(item(17,"Search","메타데이터 검색 설정…",false,c,cx,Self::metadata_preferences))
+                        .child(item(18,"Headphones","음성 읽기…",false,c,cx,|s,_,cx|{
+                            narration::manage::open(s.lib.shared.clone(),s.c,s.automated,cx);
+                        }));
                 } else {
                     body = body.child(item(20, "Columns3", "컬럼과 레이아웃…", false, c, cx,
                         |s,w,cx| s.edit_layout(None, w, cx)))

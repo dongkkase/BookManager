@@ -1218,6 +1218,7 @@ fn file_url(value: &str) -> Option<PathBuf> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--content-worker"] { return find::serve(); }
+    if args == ["--speech-service"] {return narration::cloud::serve();}
     if args == ["--supertonic-worker"] {return leaf::neural::serve(&narration::model_dir());}
     if args == ["--writer-search-worker"] {return writer::search::serve();}
     if args == ["--text-search-worker"] {return cleaner::search::serve();}

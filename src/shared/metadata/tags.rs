@@ -5,6 +5,7 @@ use std::{collections::HashSet,fs::File,io};
 use sha2::{Sha256,Digest};
 use disk::Stamp;
 mod disk;
+pub(crate) use disk::space;
 mod journal;
 pub(crate) use journal::{Pending,location,pending};
 mod selection;

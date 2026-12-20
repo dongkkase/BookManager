@@ -1541,6 +1541,33 @@ async function verify() {
             assert.ok(!selection.voice.state[0] && selection.page===nextPair.page);
             await run('press-return');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const auth = async op => (await run('press-auth-' + op)).press.auth;
+            const cfg = () => JSON.parse(readFileSync(join(source, 'config.json'), 'utf8'));
+            const old = cfg().api_keys || {};
+            await run('home');
+            assert.deepEqual((await auth('open')).present, [false,false]);
+            assert.ok((await auth('download')).confirm);
+            assert.ok(!(await auth('back')).confirm);
+            assert.ok((await auth('progress')).busy);
+            assert.ok((await auth('error')).corrupt);
+            assert.ok((await auth('complete')).valid);
+            assert.deepEqual((await auth('key')).edited,[true,false]);
+            await auth('invalid');
+            const conflict = await auth('save');
+            assert.ok(conflict.notice && conflict.edited.every(Boolean));
+            assert.deepEqual(cfg().api_keys || {},old);
+            await auth('undo');
+            assert.deepEqual((await auth('save')).present,[true,false]);
+            assert.deepEqual(cfg().api_keys,{...old,tts_openai_key:'fixture-only'});
+            await auth('close');
+            assert.deepEqual((await auth('open')).present,[true,false]);
+            await auth('delete');
+            assert.deepEqual((await auth('save')).present,[false,false]);
+            assert.deepEqual(cfg().api_keys,{...old,tts_openai_key:''});
+            await auth('close');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

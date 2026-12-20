@@ -10,7 +10,7 @@ pub(super) enum Sheet { #[default] Voices,Rate,Style }
 
 #[derive(Clone,Copy,PartialEq)]
 pub(super) enum Cmd {
-    Open,Close,Play,Stop,Move(i32),Auto,Sheet(Sheet),Rate(i32),Value(i32),Pick(Engine,usize),
+    Open,Close,Manage,Play,Stop,Move(i32),Auto,Sheet(Sheet),Rate(i32),Value(i32),Pick(Engine,usize),
     Preview(Option<usize>),Reset,Allow(usize),Advanced(usize),RoleVoice(usize,i32),
     Preset(usize,i32),Speed(usize,i32),Pause(usize,i32),Import(usize),Clear(usize),
     Steps(i32),Effects(usize),Volume(i32),Maximum(i32),Soften,
@@ -67,11 +67,11 @@ impl Pass {
         self.speech.toggle();
     }
 
-    fn play(&mut self,audio:Audio,o:&Options,silent:bool)->Result<()> {
+    fn play(&mut self,audio:Audio,o:&Options,voices:&[Voice],silent:bool)->Result<()> {
         match audio {
             Audio::Silent=>self.silent_until=Some(Instant::now()+Duration::from_millis(if silent {750}else{50})),
             Audio::Text(s)=>{
-                anyhow::ensure!(!silent && self.speech.start(&s,(o.rate*100.).round() as i32,&o.voice_uri),
+                anyhow::ensure!(!silent && self.speech.start(&s,(o.rate*100.).round() as i32,o.system_voice(&s,voices)),
                     "시스템에서 선택한 낭독 음성을 사용할 수 없습니다.");
                 self.grace=Some(Instant::now()+Duration::from_millis(175));
             }
@@ -92,6 +92,7 @@ pub(super) struct Bar {
     pub sheet:Sheet,
     pub voices:Vec<Voice>,
     pub settings:Arc<Options>,
+    history:crate::narration::history::History,
     pub ready:bool,
     pub advanced:[bool;3],
     pub changed:Option<Instant>,
@@ -106,7 +107,7 @@ pub(super) struct Bar {
 impl Default for Bar {
     fn default()->Self {
         Self{open:false,sheet:Sheet::Voices,voices:vec![],settings:Arc::new(Options::parse(&Value::Null,100)),
-            ready:false,advanced:[false;3],changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0}
+            history:Default::default(),ready:false,advanced:[false;3],changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0}
     }
 }
 
@@ -181,7 +182,7 @@ impl Reader {
         anyhow::ensure!(!self.reflowing && self.count()>0,"본문을 준비하고 있습니다.");
         self.cancel_motion(w,cx);
         self.scroller.stop();
-        let stream=Stream::new(o.clone(),self.automated)?;
+        let stream=Stream::new(o.clone(),self.automated,self.session.shared.clone(),self.voice.history.clone())?;
         let mut pass=Pass{stream,current:self.page,mode,advance:o.auto_advance && mode==Mode::Read,
             paused:false,next:Some(from),direction,waiting:false,queued:0,held:None,played:false,
             player:None,speech:Default::default(),grace:None,silent_until:None};
@@ -233,7 +234,7 @@ impl Reader {
                 pass.held=Some(packet);
                 return Ok(true);
             }
-            pass.play(packet.audio,&self.voice.settings,self.automated)?;
+            pass.play(packet.audio,&self.voice.settings,&self.voice.voices,self.automated)?;
             if packet.last {
                 pass.queued=pass.queued.saturating_sub(1);
                 self.read_more(&mut pass)?;

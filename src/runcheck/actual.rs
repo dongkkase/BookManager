@@ -164,6 +164,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.on_next_frame(w, move |s, w, cx| {
         s.inspect_selection(cx);
         s.work_tick(w,cx);
+        #[cfg(feature="visual-checks")]
+        if crate::narration::manage::waiting(cx) {ready(stage,w,cx,first);return;}
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
@@ -189,6 +191,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             #[cfg(feature = "visual-checks")]
             if let Some(path) = std::env::var_os("BM_GPUI_PICTURES") {
+                if let Some(op)=stage.strip_prefix("organize-tool-writer-press-auth-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
+                    crate::narration::manage::capture(&PathBuf::from(&path).join(format!("auth-{op}.png")),cx);
+                }
                 if let Some(op)=stage.strip_prefix("organize-tool-writer-press-voice-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
                     reader::preview::capture(&PathBuf::from(&path).join(format!("proof-{op}.png")),cx);
                 }

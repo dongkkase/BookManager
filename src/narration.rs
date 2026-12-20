@@ -3,6 +3,10 @@
 mod reading;
 pub(crate) mod options;
 pub(crate) mod stream;
+pub(crate) mod cloud;
+pub(crate) mod history;
+mod installer;
+pub(crate) mod manage;
 pub(crate) use reading::Replacements;
 
 use regex::Regex;

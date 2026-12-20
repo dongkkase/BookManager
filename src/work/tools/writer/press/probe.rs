@@ -7,7 +7,7 @@ impl Desk {
         let p=&t.press;
         let code=p.source.is_some().then(||p.pane.read(cx).text().to_string());
         let hash=code.as_ref().map(|v|crate::shared::metadata::hex_digest(&Sha256::digest(v.as_bytes())));
-        json!({"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.published,"warnings":p.report.warnings,"errors":p.report.errors,
+        json!({"auth":crate::narration::manage::state(cx),"viewer":crate::reader::preview::report(cx),"source":hash,"published":p.published,"warnings":p.report.warnings,"errors":p.report.errors,
             "ready":t.session.as_ref().is_some_and(|s|p.ready(s)),"position":t.css.read(cx).head()})
     }
 
@@ -15,6 +15,7 @@ impl Desk {
         match op {
             "press-viewer"=>self.key(&KeyDownEvent{keystroke:Keystroke::parse("ctrl-alt-shift-w").unwrap(),
                 is_held:false,prefer_character_input:false},w,cx),
+            op if op.starts_with("press-auth-")=>crate::narration::manage::exercise(&op[11..],self.lib.shared.clone(),self.c,cx),
             op if op.starts_with("press-voice-")=>crate::reader::preview::voice_probe(&op[12..],cx),
             "press-last"=>crate::reader::preview::last(cx),
             "press-return"=>crate::reader::preview::close(cx),

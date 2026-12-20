@@ -29,6 +29,12 @@ pub(crate) struct Voice {
     pub name:String,
 }
 
+impl Voice {
+    pub fn supports(&self,language:&str)->bool {
+        self.lang.split(['-','_']).next().is_some_and(|code|code.eq_ignore_ascii_case(language))
+    }
+}
+
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
 pub(crate) struct Options {
@@ -86,6 +92,11 @@ impl Options {
         }
     }
 
+    pub fn system_voice<'a>(&'a self,text:&str,voices:&[Voice])->&'a str {
+        let lang=leaf::neural::language(text,"ko");
+        if voices.iter().any(|v|v.id==self.voice_uri && (v.lang.is_empty() || v.supports(lang))) {&self.voice_uri} else {""}
+    }
+
     pub fn preview(&self,voices:&[Voice])->&'static str {
         let lang=match self.engine {
             Engine::System=>voices.iter().find(|v|v.id==self.voice_uri).map_or("ko",|v|&v.lang),
@@ -107,6 +118,15 @@ pub(crate) fn voice_name(code:&str)->&'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_or_mismatched_voices_fall_back_to_the_language_default() {
+        let v=Options::parse(&serde_json::json!({"voiceURI":"sample"}),100);
+        let voices=[Voice{id:"sample".into(),name:"A".into(),lang:"en_US".into()}];
+        assert_eq!(v.system_voice("test",&voices),"sample");
+        assert_eq!(v.system_voice("읽기",&voices),"");
+        assert_eq!(v.system_voice("test",&[]),"");
+    }
+
     #[test]
     fn inherited_style_round_trips_without_ever_saving_secrets() {
         let s=Options::parse(&serde_json::json!({"engine":"supertonic","rate":3,"voiceURI":"첫 음성",

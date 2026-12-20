@@ -68,7 +68,8 @@ impl Reader {
         let body=col().id("tts-list").w_full().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.panel_scroll).gap(px(8.));
         match sheet {
             Sheet::Voices=>panel.child(body.child(self.voices_list(cx))).child(row().flex_none().gap(px(7.))
-                .child(line(format!("{} · {}",o.engine.title(),o.label(&self.voice.voices)),12.,600.,INK).flex_1())
+                .child(button(cx,"voice-config",Cmd::Manage,"음성 설정",false))
+                .child(line(o.label(&self.voice.voices),12.,600.,INK).flex_1())
                 .child(button(cx,"voice-demo",Cmd::Preview(None),if self.voice.preview.is_some() {"미리 듣기 정지"}else{"미리 듣기"},true))),
             Sheet::Rate=>panel.child(body.child(adjust(cx,0,"배속",format!("{:.2}×",o.rate),Cmd::Rate(-1),Cmd::Rate(1)))
                 .child(row().gap(px(4.)).children([50,75,100,125,150,200].map(|r|
@@ -90,16 +91,26 @@ impl Reader {
                     .child(line(name,12.,if active {650.}else{500.},if active {BLUE}else{INK}).flex_1())
                     .child(label(info.to_owned(),11.,500.,MUTED))).hover(|n|n.bg(rgb(TINT)))
         };
+        let lang=self.places(self.page).into_iter().filter_map(|p|self.text_at(p.index))
+            .find(|page|page.value.chars().any(char::is_alphabetic))
+            .map_or("ko",|page|leaf::neural::language(&page.value,"ko"));
         let mut list=col().w_full().flex_none().pr(px(4.)).gap(px(3.));
         let mut engines=[Engine::System,Engine::Supertonic,Engine::Openai,Engine::Google];
         engines.sort_by_key(|e|*e!=o.engine);
         for e in engines {
             list=list.child(title(e.title()));
+            if matches!(e,Engine::Google|Engine::Openai) {
+                list=list.child(hint("재생 시 이 서비스로 낭독 문장을 전송합니다. 이용 요금이 발생할 수 있습니다."));
+            }
             match e {
                 Engine::System=>{
                     list=list.child(item(e,0,"기본 음성".into(),"시스템",o.voice_uri.is_empty()));
-                    if bar.voices.is_empty() {list=list.child(hint("설치된 음성 목록을 확인할 수 없습니다."));}
-                    for (i,v) in bar.voices.iter().enumerate() {
+                    if !bar.voices.iter().any(|v|v.supports(lang)) {
+                        list=list.child(hint("현재 언어와 일치하는 시스템 음성을 찾지 못했습니다."));
+                    } else if !o.voice_uri.is_empty() && !bar.voices.iter().any(|v|v.id==o.voice_uri && v.supports(lang)) {
+                        list=list.child(hint("저장된 음성이 현재 언어와 달라 기본 음성을 사용합니다."));
+                    }
+                    for (i,v) in bar.voices.iter().enumerate().filter(|(_,v)|v.lang.is_empty() || v.supports(lang)) {
                         list=list.child(item(e,i+1,v.name.clone(),&v.lang,o.voice_uri==v.id));
                     }
                 }

@@ -123,7 +123,7 @@ pub(super) fn sync(path:&Path)->Result<()> {
 pub(super) fn sync(_path:&Path)->Result<()> {Ok(())}
 
 #[cfg(unix)]
-pub(super) fn space(folder:&Path)->Result<u64> {
+pub(crate) fn space(folder:&Path)->Result<u64> {
     use std::{ffi::CString,os::unix::ffi::OsStrExt};
     let path=CString::new(folder.as_os_str().as_bytes())?;
     let mut data=std::mem::MaybeUninit::uninit();
@@ -136,7 +136,7 @@ pub(super) fn space(folder:&Path)->Result<u64> {
 }
 
 #[cfg(windows)]
-pub(super) fn space(folder:&Path)->Result<u64> {
+pub(crate) fn space(folder:&Path)->Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path=folder.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
