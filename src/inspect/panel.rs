@@ -130,6 +130,9 @@ impl Desk {
         let mut body=col().w_full().min_w_0().gap(px(6.));
         if !side {body=body.flex_1();}
         body=body.child(lines(dir.path.to_string_lossy().into_owned(),c));
+        if dir.transient {
+            return body.child(lines(crate::interface::tr("폴더를 열면 바로 아래의 도서와 폴더를 확인할 수 있습니다.").to_owned(),c));
+        }
         if !self.lib.local {
             return body.child(lines(crate::interface::translated!("하위 폴더 {}개 · 도서 {}권",number(dir.children.len()),number(dir.count)),c));
         }

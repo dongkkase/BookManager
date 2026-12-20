@@ -482,7 +482,7 @@ impl Browser {
             Route::All => entries.extend((0..lib.registered().len()).map(Entry::Book)),
             Route::Libraries => entries.extend(lib.roots.iter().copied().map(Entry::Folder)),
             Route::Folder(i) => {
-                if flatten {
+                if flatten && !lib.folders[i].transient {
                     entries.extend(
                         lib.registered()
                             .iter()
@@ -675,13 +675,14 @@ impl Browser {
         self.size_unknown = false;
         self.files = 0;
         self.folders = 0;
+        let direct_only=matches!(self.route,Route::Folder(id) if lib.folders[id].transient);
         for entry in &self.entries {
             self.total = self.total.saturating_add(entry.size(lib));
             match entry {
                 Entry::Folder(j) => {
                     self.size_unknown |= entry.known_size(lib).is_none();
                     self.folders += 1;
-                    self.files += lib.folders[*j].count;
+                    if !direct_only && !lib.folders[*j].transient {self.files+=lib.folders[*j].count;}
                 }
                 _ => self.files += 1,
             }

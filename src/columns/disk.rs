@@ -65,6 +65,7 @@ fn created(path: &Path) -> i64 {
 impl Entry {
     pub fn known_size(self, lib: &Library) -> Option<u64> {
         match self {
+            Self::Folder(i) if lib.folders[i].transient => None,
             Self::Folder(i) => lib.folders[i].disk_size.value(lib.folders[i].bytes),
             Self::Book(i) => Some(lib.books[i].size),
             Self::Note(i) => Some(lib.books[lib.notes[i].0].size),
@@ -96,7 +97,7 @@ impl Browser {
 impl Desk {
     pub fn measure_children(&mut self, cx: &mut Context<Self>) {
         let key = match self.browser.route {
-            Route::Folder(dir) if self.lib.local && !self.browser.recursive && self.browser.query.is_empty()
+            Route::Folder(dir) if self.lib.local && !self.lib.folders[dir].transient && !self.browser.recursive && self.browser.query.is_empty()
                 && !self.browser.files_only => Some((self.generation, dir)),
             _ => None,
         };
@@ -115,7 +116,7 @@ impl Desk {
         let mut folders: Vec<(usize, PathBuf)> = Vec::new();
         for i in self.lib.folders[dir].children.clone() {
             let child = &mut self.lib.folders[i];
-            if matches!(child.disk_size, DiskSize::NotRequested) {
+            if !child.transient && matches!(child.disk_size, DiskSize::NotRequested) {
                 child.disk_size = DiskSize::Pending;
                 folders.push((i,child.path.clone()));
             }

@@ -82,7 +82,7 @@ impl Desk {
                     c,
                     cx,
                     move |s, w, cx| match j {
-                        0 => s.pick(w, cx),
+                        0 => s.quick_path("Desktop", w, cx),
                         1 => s.quick_path("Documents", w, cx),
                         2 => s.quick_path("Downloads", w, cx),
                         3 => s.quick_path("", w, cx),
@@ -266,12 +266,13 @@ impl Desk {
             nodes.push((Route::Folder(i), depth));
             if s.browser.expanded.contains(&i) {
                 for &child in &s.lib.folders[i].children {
+                    if s.lib.folders[i].transient && !s.lib.folders[child].transient {continue;}
                     collect(s, nodes, child, depth + 1);
                 }
             }
         }
         let mut nodes = Vec::new();
-        for &i in &self.lib.roots {
+        for &i in self.lib.roots.iter().chain(&self.directories.roots) {
             collect(self, &mut nodes, i, 0);
         }
         nodes.push((Route::Libraries, 0));
@@ -279,8 +280,15 @@ impl Desk {
         nodes
     }
     pub fn quick_path(&mut self, name: &str, w: &mut Window, cx: &mut Context<Self>) {
-        self.edit_path(w, cx);
-        if let Some(home) = std::env::home_dir() { self.goto(home.join(name), w, cx); }
+        use crate::sidebar::places::Shortcut;
+        let shortcut=match name {
+            "Desktop"=>Shortcut::Desktop,"Documents"=>Shortcut::Documents,
+            "Downloads"=>Shortcut::Downloads,_=>Shortcut::Home,
+        };
+        if let Some(path)=shortcut.location() {
+            if self.lib.local {self.browse_here(path,w,cx);}
+            else {self.edit_path(w,cx);self.goto(path,w,cx);}
+        } else {self.message("이 폴더의 시스템 경로를 확인하지 못했습니다.",cx);}
     }
     pub fn tree_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.sidebar_open || !self.sections[2] { return false; }
@@ -297,10 +305,14 @@ impl Desk {
                 let Route::Folder(id) = current else { return true };
                 let dir = &self.lib.folders[id];
                 if key == "left" {
-                    if self.browser.expanded.remove(&id) && !dir.children.is_empty() { None }
-                    else { dir.parent.map(Route::Folder) }
-                } else if self.browser.expanded.insert(id) { None }
-                else { dir.children.first().copied().map(Route::Folder) }
+                    if self.browser.expanded.contains(&id) && (!dir.children.is_empty() || self.directories.busy(id)) {
+                        self.expand_directory(id,false,w,cx);
+                        None
+                    } else {dir.parent.map(Route::Folder)}
+                } else if !self.browser.expanded.contains(&id) || self.directories.failed(id) {
+                    self.expand_directory(id,true,w,cx);
+                    None
+                } else {dir.children.first().copied().map(Route::Folder)}
             }
             "enter" | "space" => {
                 self.go(current,w,cx);
@@ -359,14 +371,16 @@ impl Desk {
             Route::Folder(i) => {
                 let dir = &self.lib.folders[i];
                 let open = self.browser.expanded.contains(&i);
-                if dir.children.is_empty() {
+                let busy=self.directories.busy(i);
+                let failed=self.directories.failed(i);
+                if dir.children.is_empty() && !(dir.transient && (self.directories.unknown(i) || busy || failed)) {
                     item = item.child(row().w(px(21.)).flex_none().justify_end().when(depth > 0, |n| {
                         n.child(rule(c.edge, interface::row_height(29.))).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
                     }));
                 } else {
                     item = item.child(button(
                         center().w(px(21.)).h(px(26.)).rounded(px(5.)).child(icon(
-                            if open { "ChevronDown" } else { "ChevronRight" },
+                            if busy || failed {"RefreshCw"} else if open {"ChevronDown"} else {"ChevronRight"},
                             12.,
                             c.muted,
                         )),
@@ -376,13 +390,12 @@ impl Desk {
                         move |s, w, cx| {
                             s.tree_cursor = Some(route);
                             s.tree_focus.focus(w,cx);
-                            if !s.browser.expanded.insert(i) {
-                                s.browser.expanded.remove(&i);
-                            }
+                            s.expand_directory(i,failed || !open,w,cx);
                         },
                     ));
                 }
-                (if open { "FolderOpen" } else { "Folder" }, dir.name.clone())
+                (if failed {"AlertCircle"} else if dir.transient && depth==0 {"Monitor"}
+                    else if open {"FolderOpen"} else {"Folder"},dir.name.clone())
             }
             _ => {
                 item = item.child(div().w(px(21.)).flex_none());

@@ -74,7 +74,7 @@ impl Desk {
         let mut paths=Vec::new();
         for e in catalog::Picker::selected(entry,&self.browser,&self.lib) {
             match e {
-                Entry::Folder(i) if folder && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
+                Entry::Folder(i) if folder && !self.lib.folders[i].transient && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
                 Entry::Book(i) if !folder && i<self.lib.registered().len()=>{
                     if let Some(path)=self.lib.path(i) {paths.push(path);}
                 }

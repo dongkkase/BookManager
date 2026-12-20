@@ -264,6 +264,13 @@ impl Desk {
         }
     }
 
+    pub(crate) fn rebuild_directory(&mut self) {
+        let mut saved=Visit::default();
+        saved.snapshot(&self.browser,&self.lib);
+        self.browser.rebuild(&self.lib);
+        saved.restore_selection(&mut self.browser,&self.lib);
+    }
+
     pub fn enter_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         let parent = self.browser.route;
         let origin = if matches!(parent, Route::Collection(_) | Route::Want | Route::Favorites) {
@@ -418,6 +425,13 @@ impl Desk {
             });
         }).detach();
         cx.notify();
+    }
+
+    pub(crate) fn browse_address(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if let Some((path,value))=self.navigation.outside.take() && self.address.read(cx).content==value {
+            self.remember_path(&path,cx);
+            self.browse_here(path,w,cx);
+        }
     }
 
     pub fn connect_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {

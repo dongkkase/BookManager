@@ -1,6 +1,9 @@
 //! The dashboard stays pinned. The other nine entries have independent visibility and order.
 use super::*;
 pub(crate) mod libraries;
+pub(crate) mod directories;
+pub(crate) mod places;
+mod scan;
 use serde::{Serialize,Deserialize};
 use serde_json::Value;
 use std::collections::BTreeSet;

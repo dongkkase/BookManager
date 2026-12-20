@@ -105,7 +105,7 @@ impl Desk {
         let mut paths=vec![];
         for e in &entries {
             match *e {
-                Entry::Folder(i) if entries.len()==1=>paths.push(self.lib.folders[i].path.clone()),
+                Entry::Folder(i) if entries.len()==1 && !self.lib.folders[i].transient=>paths.push(self.lib.folders[i].path.clone()),
                 Entry::Book(i) if i<self.lib.registered().len()=>{
                     if let Some(p)=self.lib.path(i) {paths.push(p);}
                 }

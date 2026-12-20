@@ -125,7 +125,11 @@ impl Desk {
                     .and_then(|i|self.browser.entries.get(i).copied()),
             _=>None,
         };
-        let target=active.filter(|e|self.lib.local && matches!(e,Entry::Folder(_)|Entry::Book(_)))
+        let target=active.filter(|e|self.lib.local && match e {
+            Entry::Book(_)=>true,
+            Entry::Folder(i)=>!self.lib.folders[*i].transient,
+            _=>false,
+        })
             .map(|e|(e,self.generation,self.lib.catalog_revision));
         if self.inspector.target==target {return;}
         self.inspector=Inspector::default();

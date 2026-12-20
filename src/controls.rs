@@ -542,7 +542,9 @@ impl Desk {
                 }
             }))
             .child(grow());
-        if let Some((id,text))=self.changed_folder() {
+        if !self.browser.entries.is_empty() && let Some(status)=self.directory_notice(true,cx) {
+            bar=bar.child(status);
+        } else if let Some((id,text))=self.changed_folder() {
             bar=bar.child(button(chip("RefreshCw",text,c),"disk-delta",c,cx,
                 move|s,w,cx|s.select_scan(id,false,w,cx)));
         }

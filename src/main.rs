@@ -263,6 +263,7 @@ struct Desk {
     tree_focus: FocusHandle,
     home_scroll: ScrollHandle,
     tree_cursor: Option<Route>,
+    directories: sidebar::directories::Tree,
     tree_scroll: UniformListScrollHandle,
     libs_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
@@ -408,6 +409,7 @@ impl Desk {
             inspector: Default::default(),
             home_scroll: ScrollHandle::new(),
             tree_cursor: None,
+            directories: sidebar::directories::Tree::default(),
             tree_scroll: UniformListScrollHandle::new(),
             libs_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
@@ -462,6 +464,7 @@ impl Desk {
             visible: 0..0,
             painted: false,
         };
+        view.install_places();
         view.restore_archive_options();
         view.restore_preferences();
         view.restore_tab();
@@ -549,7 +552,7 @@ impl Desk {
         self.cancel_book_drop();
         self.find.restore_selection = false;
         if let Route::Folder(id) = to && self.lib.snapshot.is_some()
-            && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
+            && !self.lib.folders[id].transient && self.lib.folders[id].parent.is_none() && !self.lib.roots.contains(&id) {
             self.load(vec![self.lib.folders[id].path.clone()], w, cx);
             return;
         }
@@ -578,6 +581,7 @@ impl Desk {
             self.tree_scroll.0.borrow().base_handle.scroll_to_bottom();
         }
         self.restore_visit(!push, w, cx);
+        self.visit_directory(w,cx);
         self.check_location(cx);
         cx.notify();
     }
@@ -830,6 +834,7 @@ impl Desk {
         self.workspace.apply(&mut lib);
         let saved = self.workspace.resume(&lib);
         self.lib = lib;
+        self.install_places();
         self.schedule_volumes(w,cx);
         self.restore_archive_options();
         self.restore_preferences();
@@ -858,6 +863,11 @@ impl Desk {
         self.after_file_deletion(w,cx);
     }
     fn rescan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {return;}
+        if let Route::Folder(id)=self.browser.route && self.lib.folders[id].transient {
+            self.refresh_directory(id,w,cx);
+            return;
+        }
         if self.lib.snapshot.is_some() {
             self.replace_catalog(vec![], true, w, cx);
         } else if self.lib.local {

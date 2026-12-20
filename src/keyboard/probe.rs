@@ -32,6 +32,10 @@ impl Desk {
             self.pop(Menu::DetailActions(id),w,cx);
             return None;
         }
+        if let Some(name)=op.strip_prefix("disk-") {
+            self.exercise_directory(name,w,cx);
+            return None;
+        }
         if op=="stacked-tools" {
             assert!(self.catalog_open());
             self.preview_test_language("ko",130);
@@ -154,6 +158,7 @@ impl Desk {
                 r.top()>=card_viewport.top()-px(1.) && r.bottom()<=card_viewport.bottom()+px(1.)),
             "cardScroll":f32::from(-self.keys.catalog_scroll.offset().y),
             "libraryRows":self.lib.roots.len(),
+            "disk":self.directory_report(),
             "picker":self.picker.entries.len(),
             "progress":self.progress_targets.len(),
             "actions":options.entries.iter().filter(|b|b.present()).map(|b|match &b.id {

@@ -253,7 +253,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let busy=s.waiting_exit_probe(&stage);
         #[cfg(not(feature="visual-checks"))]
         let busy=s.work_busy();
-        if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
+        if !s.painted || s.directories.pending() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || s.history_writing() || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())

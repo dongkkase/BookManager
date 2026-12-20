@@ -70,6 +70,7 @@ impl Desk {
     pub fn check_location(&mut self,cx:&mut Context<Self>) {
         if self.lib.shared.is_none() || self.pending || self.work_busy() || self.automated {return;}
         let Route::Folder(id)=self.browser.route else {return;};
+        if self.lib.folders[id].transient {return;}
         let generation=self.generation;
         if self.registry.history.generation!=generation {
             self.registry.history=History::default();

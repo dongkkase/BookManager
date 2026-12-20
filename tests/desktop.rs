@@ -926,6 +926,69 @@ fn tool_cards_follow_keyboard_focus_open_each_destination_and_restore_the_trigge
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn disk_tree_expands_one_level_streams_cancels_and_keeps_registered_selection_separate() {
+    let temp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=temp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let loose=home.join("loose");
+    fs::create_dir(&loose).unwrap();
+    fs::create_dir(home.join("empty")).unwrap();
+    for i in 0..10 {
+        let dir=loose.join(format!("level-{i}"));
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("child.txt"),"텍본").unwrap();
+    }
+    for i in 0..104 {fs::write(loose.join(format!("book-{i}.txt")),"테스트").unwrap();}
+    let mut app=App::launch(&home,&["--window-check","--folder",home.join("books").to_str().unwrap(),
+        "--reader-check",home.join("test.json").to_str().unwrap()]);
+    app.operation("");
+    let mut key=|op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    assert_eq!(key("disk-roots")["sidebar"]["disk"]["roots"],3);
+    let opened=key("disk-expand")["sidebar"]["disk"].clone();
+    assert_eq!(opened["children"],10);
+    assert_eq!(opened["open"],true);
+    assert_eq!(opened["visited"],0);
+    assert_eq!(key("disk-collapse")["sidebar"]["disk"]["open"],false);
+    assert_eq!(key("disk-empty")["sidebar"]["disk"]["error"],"none");
+    assert_eq!(key("disk-gone")["sidebar"]["disk"]["error"],"missing");
+    fs::create_dir(home.join("gone")).unwrap();
+    fs::write(home.join("gone/new.txt"),"복원").unwrap();
+    let retried=key("disk-retry")["sidebar"]["disk"].clone();
+    assert_eq!(retried["error"],"none");
+    assert_eq!(retried["files"],1);
+    let stopped=key("disk-cancel")["sidebar"]["disk"].clone();
+    assert_eq!(stopped["error"],"stopped");
+    let first=key("disk-retry")["sidebar"]["disk"].clone();
+    assert_eq!(first["files"],104);
+    assert_eq!(first["folders"],10);
+    assert_eq!(key("ctrl-a")["selection"],114);
+    fs::remove_file(loose.join("book-0.txt")).unwrap();
+    fs::write(loose.join("book-1.txt"),"본문을 변경했습니다.").unwrap();
+    fs::write(loose.join("new.txt"),"새 책").unwrap();
+    let refreshed=key("disk-retry");
+    assert_eq!(refreshed["selection"],113);
+    assert_eq!(refreshed["sidebar"]["disk"]["files"],104);
+    for i in 0..10 {
+        let layer=key(&format!("disk-level-{i}"))["sidebar"]["disk"].clone();
+        assert_eq!(layer["files"],1);
+        assert_eq!(layer["registered"],2);
+    }
+    let last=key("disk-history")["sidebar"]["disk"].clone();
+    assert_eq!(last["visited"],8);
+    assert_eq!(last["oldest"],false);
+    fs::write(loose.join("after.txt"),"추가").unwrap();
+    assert_eq!(key("disk-select")["sidebar"]["disk"]["files"],105);
+    let other=key("disk-late");
+    assert_eq!(other["selection"],2);
+    assert_eq!(other["sidebar"]["disk"]["active"],false);
+    assert_eq!(other["sidebar"]["disk"]["files"],2);
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

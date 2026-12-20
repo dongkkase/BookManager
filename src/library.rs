@@ -183,6 +183,7 @@ impl Book {
 
 #[derive(Default)]
 pub struct Folder {
+    pub transient: bool,
     pub name: String,
     pub group: String,
     pub parent: Option<usize>,
@@ -348,21 +349,31 @@ impl Library {
         if let Some(id) = self.directory(path) { return Some(id); }
         let id = self.folders.len();
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().nfc().collect();
-        self.folders.push(Folder { path: path.to_owned(),name,..Default::default() });
+        self.folders.push(Folder { path: path.to_owned(),name,transient:true,..Default::default() });
         self.directory_ids.insert(crate::snapshot::key(path),id);
         Some(id)
     }
 
     pub fn outside_book(&mut self, path: &Path) -> Option<usize> {
+        self.unregistered_book(path,None)
+    }
+
+    pub(crate) fn unregistered_book(&mut self,path:&Path,parent_id:Option<usize>)->Option<usize> {
         if !path.is_absolute() || path.components().any(|c|c == std::path::Component::ParentDir) { return None; }
         let key = crate::snapshot::key(path);
-        if let Some(&id) = self.outside.get(&key) { return Some(id); }
+        if let Some(&id) = self.outside.get(&key) {
+            if let Some(folder)=parent_id {self.books[id].folder=folder;}
+            return Some(id);
+        }
         let parent = path.parent()?;
         let title = path.file_stem()?.to_string_lossy().nfc().collect();
-        let folder = self.folders.len();
-        self.folders.push(Folder {
-            name: parent.file_name().unwrap_or_default().to_string_lossy().nfc().collect(),
-            path: parent.to_owned(), ..Default::default()
+        let folder = parent_id.unwrap_or_else(|| {
+            let id=self.folders.len();
+            self.folders.push(Folder {
+                name: parent.file_name().unwrap_or_default().to_string_lossy().nfc().collect(),
+                path: parent.to_owned(), transient:true, ..Default::default()
+            });
+            id
         });
         let id = self.books.len();
         self.books.push(Book {

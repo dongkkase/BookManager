@@ -55,7 +55,7 @@ impl Desk {
                     Entry::Book(i) if i<self.lib.registered().len()=>{
                         if let Some(path)=self.lib.path(i) {paths.push(path);}
                     }
-                    Entry::Folder(i) if !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
+                    Entry::Folder(i) if !self.lib.folders[i].transient && !self.lib.roots.contains(&i)=>paths.push(self.lib.folders[i].path.clone()),
                     _=>{self.message("등록 루트와 서재 밖 항목은 제외하고 선택하세요.",cx);return;}
                 }
             }

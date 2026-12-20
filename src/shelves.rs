@@ -126,7 +126,10 @@ impl Desk {
             .on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
         let map=self.shelf_rows();
-        if map.grouped() {
+        if rows==0 && let Some(notice)=self.directory_notice(false,cx) {
+            self.visible=0..0;
+            list=list.child(notice);
+        } else if map.grouped() {
             let items=self.grouped_list(&map,g,&scroll,w,cx);
             list=list.child(items).child(self.scroll_thumb(&scroll,g.height,1,cx));
         } else if rows == 0 {
@@ -795,7 +798,7 @@ impl Desk {
                     .child(line(
                         entry.note(&self.lib).map(|n| n.label()).or_else(|| gap.map(|g| g.label()))
                             .or_else(|| book.map(|b| b.author.clone()))
-                            .or_else(||if let Entry::Folder(id)=entry {Some(interface::translated!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
+                            .or_else(||if let Entry::Folder(id)=entry && !self.lib.folders[id].transient {Some(interface::translated!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
                             .unwrap_or_else(|| entry.info(&self.lib)),
                         12.,
                         640.,

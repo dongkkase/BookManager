@@ -517,7 +517,7 @@ impl Desk {
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
                     if lib.local {body=body.child(item(100_003,"FolderInput","선택 항목 보내기  ›",false,c,cx,move |s,w,cx|s.pop(Menu::SendTo(Entry::Folder(id)),w,cx)));}
-                    if lib.shared.is_some() {
+                    if lib.shared.is_some() && !dir.transient {
                         body=body.child(item(101_014,"Send","리디브로 전송",false,c,cx,move |s,w,cx|s.deliver_target(Entry::Folder(id),w,cx)));
                         if lib.roots.contains(&id) {
                             body=body.child(item(101_007,"LibraryBig","라이브러리 관리 및 갱신",false,c,cx,
@@ -736,7 +736,8 @@ impl Desk {
                         .bg(rgb(c.soft)).rounded(px(7.)).border_1().border_color(rgb(c.accent))
                         .child(self.address.clone()))
                         .child(button(chip("ChevronRight", "이동", c), "submit-path", c, cx, Self::submit_path)))
-                    .child(row().w_full().gap(px(5.))
+                    .child(row().w_full().gap(px(5.)).flex_wrap()
+                        .child(button(chip("Monitor","바탕화면",c),"goto-desktop",c,cx,|s,w,cx|s.quick_path("Desktop",w,cx)))
                         .child(button(chip("House", "홈", c), "goto-home", c, cx, |s,w,cx| s.quick_path("", w, cx)))
                         .child(button(chip("FileText", "문서", c), "goto-docs", c, cx, |s,w,cx| s.quick_path("Documents", w, cx)))
                         .child(button(chip("ArrowDownToLine", "다운로드", c), "goto-downloads", c, cx, |s,w,cx| s.quick_path("Downloads", w, cx)))
@@ -747,7 +748,9 @@ impl Desk {
                 } else if let Some((path, value)) = &self.navigation.outside && &self.address.read(cx).content == value {
                     body = body.child(hint("현재 서재 밖의 폴더입니다. 로컬로 열면 기존 DB는 그대로 두고 이 폴더와 하위 폴더를 탐색합니다.", c))
                         .child(label(path.to_string_lossy().to_string(), 12., 600., c.ink).w_full().whitespace_normal())
-                        .child(button(chip("Folders", "로컬 서재로 열기", c), "goto-local", c, cx, Self::connect_path));
+                        .child(row().gap(px(8.)).flex_wrap()
+                            .child(button(chip("FolderOpen","이 폴더만 탐색",c),"goto-here",c,cx,Self::browse_address))
+                            .child(button(chip("Folders", "로컬 서재로 열기", c), "goto-local", c, cx, Self::connect_path)));
                 }
                 let history = self.path_history();
                 body = body.child(sep()).child(row().w_full().pl(px(6.)).child(label("최근 이동 경로", 12., 630., c.muted))
@@ -1095,6 +1098,13 @@ impl Desk {
                     }
                 }
                 if id >= self.lib.registered().len() {
+                    if self.lib.folders[b.folder].direct.contains(&id) {
+                        if let Some(file)=self.lib.path(id) {
+                            body=body.child(item(1,"Monitor",reveal_title(),false,c,cx,
+                                move|s,w,cx|s.reveal_book(file.clone(),w,cx)));
+                        }
+                        return body.child(hint("등록하지 않은 폴더입니다. 전체 서재 목록에는 포함하지 않습니다.",c));
+                    }
                     if let Some(file) = self.lib.path(id) {
                         body = body.child(item(1,"Monitor",reveal_title(),false,c,cx,move|s,w,cx|
                             s.reveal_book(file.clone(),w,cx)));

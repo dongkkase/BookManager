@@ -3698,3 +3698,14 @@ Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 
 선택한 한 권만 열고 나머지 {}개는 제외했습니다.	Opened the selected book and skipped {} other items.	選択した1冊だけを開き、他の{}件は除外しました。
 이 도구에서 지원하지 않는 항목 {}개를 제외했습니다.	Skipped {} items this tool does not support.	このツールに対応しない{}件を除外しました。
 첫 TXT 파일을 열고 나머지 {}개는 제외했습니다.	Opened the first TXT file and skipped {} other items.	最初のTXTファイルを開き、他の{}件は除外しました。
+바탕화면	Desktop	デスクトップ
+이 폴더만 탐색	Browse this folder	このフォルダーのみ参照
+이 폴더의 시스템 경로를 확인하지 못했습니다.	Could not locate this system folder.	このシステムフォルダーが見つかりませんでした。
+폴더를 읽고 있습니다.	Reading folder…	フォルダーを読み込んでいます。
+폴더를 찾지 못했습니다. 경로와 연결 상태를 확인하세요.	Folder not found. Check the path and connection.	フォルダーが見つかりません。パスと接続を確認してください。
+이 폴더에 접근할 권한이 없습니다.	Access to this folder was denied.	このフォルダーへのアクセス権限がありません。
+이 폴더를 읽을 수 없습니다. 연결 상태를 확인하세요.	Could not read this folder. Check the connection.	フォルダーを読み込めません。接続を確認してください。
+폴더 읽기를 중단했습니다.	Stopped reading this folder.	フォルダーの読み込みを中止しました。
+읽지 못한 항목 {}개	Could not read {} items	読み込めなかった項目 {}件
+등록하지 않은 폴더입니다. 전체 서재 목록에는 포함하지 않습니다.	This folder is unregistered. Its books stay out of All Books.	このフォルダーは未登録です。全書籍の一覧には含まれません。
+폴더를 열면 바로 아래의 도서와 폴더를 확인할 수 있습니다.	Open this folder to see its immediate contents.	フォルダーを開くと直下の書籍とフォルダーが表示されます。
