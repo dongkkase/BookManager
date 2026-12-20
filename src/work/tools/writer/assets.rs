@@ -73,7 +73,7 @@ impl Desk {
         });
     }
 
-    fn choose_writer_assets(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn choose_writer_assets(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
         let Some(s)=&self.studio().session else {return;};
         let owner=s.work.id.clone();

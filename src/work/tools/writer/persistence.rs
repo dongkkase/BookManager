@@ -22,6 +22,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        self.writer_inspect_tick(w,cx);
         if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {self.studio_mut().presets.sync(w,cx);}
         if let Some(q)=self.studio_mut().quick.take() && self.menu==Menu::None {self.quick_format(q,w,cx);}
         self.writer_search_tick(w,cx);
@@ -70,6 +71,7 @@ impl Desk {
     }
 
     pub(super) fn writer_save(&mut self,save_as:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if !self.studio().inspector.valid() {self.message("책 정보와 스타일에서 잘못된 입력을 수정하세요.",cx);return;}
         let Some(s)=&self.studio().session else {return;};
         if let Some(path)=&s.work.saved_path && !save_as && s.work.saved_hash.is_some() {
             self.writer_target(path.clone(),false,w,cx);

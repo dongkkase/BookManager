@@ -31,7 +31,7 @@ impl Desk {
         let at=t.body.read(cx).range().start;
         let mut commands=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(panel,name)) in [(Panel::Chapters,"책 구성"),(Panel::Elements,"요소"),(Panel::Assets,"자료"),(Panel::Properties,"속성")].into_iter().enumerate() {
-            let on = !t.focus && (t.left==Some(panel) || t.right==Some(panel));
+            let on = !t.focus && (t.left==Some(panel) || panel==Panel::Properties && t.right.is_some());
             commands=commands.child(button(toggle(on,name,c),("write-panel",j),c,cx,move|s,_,cx|s.writer_panel(panel,cx)));
         }
         commands=commands.child(rule(c.line,18.).mx(px(3.)))
@@ -117,8 +117,7 @@ impl Desk {
         }
         main=main.child(self.writer_body(s,cx));
         if !t.focus && t.right.is_some() && (!narrow || t.left.is_none()) {
-            main=main.child(div().id("write-right").h_full().w(px(223.)).flex_none().bg(rgb(c.card)).border_l_1()
-                .border_color(rgb(c.line)).overflow_y_scroll().child(self.chapter_details(s,cx)));
+            main=main.child(self.writer_inspector(s,cx));
         }
         let mut layout=col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line));
         if !t.focus {layout=layout.child(self.writer_tools(s,cx)).child(hairline(c.line));}

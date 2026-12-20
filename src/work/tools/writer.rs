@@ -19,6 +19,7 @@ mod typography;
 mod table;
 mod elements;
 mod presets;
+mod inspector;
 mod assets;
 mod plain;
 mod changes;
@@ -52,7 +53,7 @@ enum Dialog {
 
 enum Exit {Transfer(Launch),Home,Quit}
 #[derive(Clone,Copy,PartialEq)]
-enum Panel {Chapters,Elements,Assets,Properties}
+enum Panel {Chapters,Elements,Assets,Properties,Styles,Book}
 
 struct Session {
     work:Recovery,
@@ -94,6 +95,7 @@ pub(super) struct Editor {
     typography:typography::Form,
     matrix:table::Matrix,
     presets:presets::Manager,
+    inspector:inspector::Inspector,
     inline:elements::Inlines,
     quick:Option<crate::manuscript::Quick>,
     blank:Option<crate::writer::blank::Plan>,
@@ -137,12 +139,12 @@ impl Editor {
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
-            inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),
+            inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
-    pub(super) fn waiting(&self)->bool {self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
+    pub(super) fn waiting(&self)->bool {self.inspector.waiting() || self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
         for record in &mut self.records {if let Some(path)=&mut record.saved_path {map.update(path);}}
@@ -151,6 +153,7 @@ impl Editor {
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
         self.session=None;
         self.presets.reset(w,cx);
+        self.inspector.reset(w,cx);
         self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();

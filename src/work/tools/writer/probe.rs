@@ -17,6 +17,7 @@ impl Desk {
             "block":doc.and_then(|s|s.current().content.content.first().map(|n|n.kind.as_str())),
             "hitTest":t.body.read(cx).position_check(),
             "presets":t.presets.probe(cx),
+            "book":self.book_report(),
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
@@ -25,6 +26,7 @@ impl Desk {
         match op.trim_start_matches("organize-tool-writer-") {
             next if next.starts_with("preset-")=>self.preset_probe(next,w,cx),
             "stamped"=>self.writer_target(folder.join("Stamped.bmepub"),true,w,cx),
+            next if next.starts_with("book-")=>self.book_probe(next,folder,w,cx),
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
             "epub"=>self.open_tool(Tool::Writer,vec![folder.join("Incoming.epub")],w,cx),
             "plain"=>self.open_tool(Tool::Writer,vec![folder.join("Manuscript.txt")],w,cx),
