@@ -29,6 +29,7 @@ mod media;
 pub(crate) use media::video;
 pub(crate) mod soundtrack;
 pub(crate) mod tts;
+pub(crate) mod css;
 mod package;
 mod recovery;
 #[cfg(test)]

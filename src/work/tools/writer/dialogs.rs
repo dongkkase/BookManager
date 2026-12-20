@@ -12,6 +12,7 @@ impl Desk {
                     t.input.update(cx,|v,cx|v.set(s.current().name(),w,cx));
                 }
                 Dialog::Css(local)=>{
+                    t.sheets.clear();
                     let text=if local {&s.current().css} else {&s.project().common_css};
                     t.css.update(cx,|m,cx|m.load(ropey::Rope::from_str(text),0..0,w,cx));
                 }
@@ -40,6 +41,10 @@ impl Desk {
     }
 
     pub(super) fn close_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Css(_)) {
+            self.exit_sheet(w,cx);
+            return;
+        }
         if self.menu==Menu::Writer && self.studio().dialog==Dialog::Pronunciation {
             self.cancel_voice(false,w,cx);
             return;
@@ -57,7 +62,9 @@ impl Desk {
         else if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
     }
 
-    fn writer_css(&mut self,local:bool,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn writer_css(&mut self,local:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.studio().sheets.prompt() {return;}
+        if self.studio().sheets.open() {self.use_sheet(false,w,cx);return;}
         let t=self.studio_mut();
         let Some(s)=&mut t.session else {return;};
         let css=t.css.read(cx).text();
@@ -77,7 +84,8 @@ impl Desk {
             s.last_type=None;
             t.changed();
         }
-        self.close_writer_prompt(w,cx);
+        self.dismiss_tool_menu(w,cx);
+        self.studio().body.focus_handle(cx).focus(w,cx);
     }
 
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -127,7 +135,8 @@ impl Desk {
             Dialog::Merge=>("장 합치기",518.,true,345.),
             Dialog::Shortcuts=>("EPUB 제작 단축키",498.,true,491.),
             Dialog::Overwrite=>("기존 파일 확인",488.,true,216.),
-            Dialog::Css(local)=>(if local {"현재 장 CSS"} else {"책 공통 CSS"},768.,true,555.),
+            Dialog::Css(_) if self.studio().sheets.open()=>("CSS 프리셋",943f32.min(self.width-36.),true,650.),
+            Dialog::Css(local)=>(if local {"현재 장 CSS"} else {"책 공통 CSS"},840f32.min(self.width-36.),true,613.),
         }
     }
 
@@ -219,11 +228,7 @@ impl Desk {
                 form=form.child(muted("이 위치의 기존 프로젝트를 현재 원고로 교체합니다.",c));
                 confirm="덮어쓰기";
             }
-            Dialog::Css(_)=>{
-                form=form.child(muted("적용한 CSS는 원고와 함께 저장됩니다. 본문과 별도로 실행 취소할 수 있습니다.",c))
-                    .child(card(c).w_full().h(px((self.height-235.).clamp(180.,351.))).overflow_hidden().child(t.css.clone()));
-                confirm="적용";
-            }
+            Dialog::Css(local)=>return self.sheet_panel(local,cx),
             Dialog::Shortcuts=>{
                 cancel=false;
                 let cmd=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};

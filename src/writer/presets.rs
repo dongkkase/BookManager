@@ -7,6 +7,8 @@ use serde::de::DeserializeOwned;
 use std::{fs,io::Write};
 
 mod paragraph;
+mod style;
+pub(crate) use style::Style;
 mod template;
 pub(crate) use paragraph::Format;
 pub(crate) use template::Template;

@@ -20,7 +20,7 @@ impl Desk {
             "book":self.book_report(),
             "picture":self.figure_report(),
             "media":self.media_report(),
-            "voice":self.voice_report(cx),
+            "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),
             "cells":cells,
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
@@ -31,6 +31,7 @@ impl Desk {
             "stamped"=>self.writer_target(folder.join("Stamped.bmepub"),true,w,cx),
             next if next.starts_with("book-")=>self.book_probe(next,folder,w,cx),
             next if next.starts_with("pic-")=>self.figure_probe(next,folder,w,cx),
+            next if next.starts_with("sheet-")=>self.exercise_sheet(next,folder,w,cx),
             next if next.starts_with("voice-")=>self.exercise_voice(next,folder,w,cx),
             next if next.starts_with("clip-")=>self.exercise_media(next,folder,w,cx),
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),

@@ -1,0 +1,147 @@
+//! Resource-free author CSS. The editor can save unfinished sheets, but only
+//! checked text is passed to an EPUB, a reader preview, or the preset library.
+use super::*;
+use cssparser::{Token as T,Parser,ParserInput,ParseError};
+use std::ops::Range;
+
+mod rules;
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct Problem {
+    pub offset:usize,
+    pub resource:bool,
+}
+
+impl Problem {
+    pub fn position(self,source:&str)->(usize,usize) {
+        let before=&source[..self.offset];
+        (1+before.matches('\n').count(),1+before.rsplit('\n').next().unwrap_or_default().encode_utf16().count())
+    }
+
+    pub fn message(self,source:&str)->String {
+        let (line,column)=self.position(source);
+        let reason=if self.resource {"외부 참조나 허용되지 않은 규칙을 제거하세요."} else {"선택자·속성·값과 괄호를 확인하세요."};
+        format!("{line}행 {column}열 · {reason}")
+    }
+}
+
+#[derive(Clone,Copy)]
+pub(crate) enum Color {Name,Property,String,Value,Comment,Rule}
+
+#[derive(Default)]
+pub(crate) struct Code {
+    pub styles:Vec<(Range<usize>,Color)>,
+    pub pairs:Vec<(usize,usize)>,
+    pub error:Option<Problem>,
+}
+
+struct Word<'i> {
+    token:T<'i>,
+    start:usize,
+    end:usize,
+    nested:Vec<Word<'i>>,
+    index:usize,
+}
+
+fn invalid(offset:usize)->Problem {Problem{offset,resource:false}}
+
+type Checked<V>=std::result::Result<V,Problem>;
+
+impl Code {
+    fn tokenize<'i>(&mut self,p:&mut Parser<'i,'_>,source:&str,depth:usize)->Checked<Vec<Word<'i>>> {
+        if depth>48 {return Err(invalid(p.position().byte_index()));}
+        let mut words=vec![];
+        loop {
+            let start=p.position().byte_index();
+            let Ok(token)=p.next_including_whitespace_and_comments().cloned() else {break;};
+            let end=p.position().byte_index();
+            let text=&source[start..end];
+            let mut pair=None;
+            let mut forbid=false;
+            let color=match &token {
+                T::WhiteSpace(_)=>continue,
+                T::Comment(_)=>{
+                    if !text.ends_with("*/") || text.len()<4 {return Err(invalid(start));}
+                    self.styles.push((start..end,Color::Comment));
+                    continue;
+                }
+                T::QuotedString(_)=>{
+                    if text.len()<2 || text.as_bytes().last()!=text.as_bytes().first()
+                        || text.as_bytes()[..text.len()-1].iter().rev().take_while(|&&b|b==b'\\').count()%2==1 {return Err(invalid(start));}
+                    Color::String
+                }
+                T::BadString(_)|T::BadUrl(_)|T::CloseParenthesis|T::CloseSquareBracket|T::CloseCurlyBracket=>return Err(invalid(start)),
+                T::UnquotedUrl(_)=>{forbid=true;Color::String}
+                T::AtKeyword(name)=>{
+                    forbid= !matches!(name.to_ascii_lowercase().as_str(),"media"|"supports"|"page");
+                    Color::Rule
+                }
+                T::Function(name)=>{
+                    forbid=matches!(name.to_ascii_lowercase().as_str(),"url"|"src"|"image"|"image-set"|"-webkit-image-set"|"expression");
+                    pair=Some(b')');
+                    Color::Rule
+                }
+                T::SquareBracketBlock=>{pair=Some(b']');Color::Value}
+                T::ParenthesisBlock=>{pair=Some(b')');Color::Value}
+                T::CurlyBracketBlock=>{pair=Some(b'}');Color::Value}
+                T::Number{..}|T::Dimension{..}|T::Percentage{..}|T::Hash(_)|T::IDHash(_)=>Color::Value,
+                _=>Color::Name,
+            };
+            let index=self.styles.len();
+            self.styles.push((start..end,color));
+            if forbid {return Err(Problem{offset:start,resource:true});}
+            let mut nested=vec![];
+            if let Some(want)=pair {
+                let (inside,last)=p.parse_nested_block(|q|{
+                    let inner=self.tokenize(q,source,depth+1).map_err(|e|q.new_custom_error(e))?;
+                    Ok((inner,q.position().byte_index()))
+                }).map_err(|e:ParseError<'_,Problem>|match e.kind {
+                    cssparser::ParseErrorKind::Custom(e)=>e,
+                    _=>invalid(start),
+                })?;
+                if source.as_bytes().get(last)!=Some(&want) {return Err(invalid(start));}
+                self.pairs.push((end-1,last));
+                self.styles.push((last..last+1,Color::Value));
+                nested=inside;
+            }
+            words.push(Word{token,start,end,nested,index});
+        }
+        Ok(words)
+    }
+
+    fn parse(source:&str,ids:Option<&HashMap<String,String>>,edits:&mut Vec<(Range<usize>,String)>)->Self {
+        let mut code=Self::default();
+        let mut input=ParserInput::new(source);
+        let mut parser=Parser::new(&mut input);
+        let result=code.tokenize(&mut parser,source,0).and_then(|words|{
+            code.rules(&words,ids,edits)
+        });
+        code.error=result.err();
+        code
+    }
+
+    pub fn inspect(source:&str)->Self {Self::parse(source,None,&mut vec![])}
+
+    pub fn validate(source:&str)->Result<()> {
+        if let Some(problem)=Self::inspect(source).error {bail!("{}",problem.message(source));}
+        Ok(())
+    }
+}
+
+pub(super) fn remap(source:&str,map:&HashMap<String,String>)->Result<String> {
+    if map.is_empty() || source.is_empty() {return Ok(source.to_string());}
+    let mut edits=vec![];
+    let code=Code::parse(source,Some(map),&mut edits);
+    if let Some(problem)=code.error {bail!("장 CSS · {}",problem.message(source));}
+    let mut out=String::with_capacity(source.len());
+    let mut offset=0;
+    for (range,text) in edits {
+        out.push_str(&source[offset..range.start]);
+        out.push_str(&text);
+        offset=range.end;
+    }
+    out.push_str(&source[offset..]);
+    Ok(out)
+}

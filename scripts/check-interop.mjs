@@ -1210,6 +1210,47 @@ async function verify() {
             await run('close');
             console.log('낭독 교정 · 발음 사전과 구간 지정을 함께 취소·복원하고 기존 제작기의 낭독문과 대조했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const { validatePresetLibrary, BUILTIN_CSS_PRESETS } = await import('../backup/legacy2/electron/epubEditor/cssPresets.js');
+            const { inspectProject } = await import('../backup/legacy2/electron/epubEditor/model.js');
+            await run('home');
+            await run('new');
+            await run('type');
+            const length = (await run('css')).sheets.length;
+            assert.ok(length > 0);
+            const seed = await run('sheet-seed');
+            assert.deepEqual([seed.menu,seed.sheets.saved],['Writer',0]);
+            const kept = await run('sheet-save');
+            assert.deepEqual([kept.menu,kept.sheets.saved],['Writer',1]);
+            const list = validatePresetLibrary(JSON.parse(readFileSync(join(temp,'rust','epub-editor','css-presets.json'))));
+            assert.equal(list.presets[0].name,'넉넉한 본문');
+            assert.equal((await run('dismiss')).sheets.saved,null);
+            await run('sheet-browse');
+            assert.ok((await run('yes')).sheets.length > length);
+            assert.equal((await run('sheet-undo')).sheets.length,length);
+            assert.ok((await run('sheet-redo')).sheets.length > length);
+            await run('sheet-undo');
+            assert.equal((await run('yes')).css,length);
+            assert.equal((await run('sheet-invalid')).sheets.invalid,true);
+            assert.ok((await run('yes')).sheets.local > 0);
+            assert.equal((await run('sheet-reopen')).sheets.invalid,true);
+            assert.equal((await run('sheet-browse')).sheets.saved,1);
+            assert.equal((await run('sheet-replace')).sheets.confirm,true);
+            assert.equal((await run('sheet-reset')).sheets.invalid,false);
+            assert.equal((await run('sheet-undo')).sheets.invalid,true);
+            await run('sheet-redo');
+            await run('yes');
+            assert.equal((await run('sheet-export')).saved,true);
+            const book = await openProjectPackage(join(folder,'Css.bmepub'),join(temp,'verify-css'));
+            assert.equal(book.commonCss,list.presets[0].css);
+            assert.equal(book.chapters[0].css,BUILTIN_CSS_PRESETS[0].css);
+            assert.equal(inspectProject(book).filter(e=>e.code.startsWith('CSS_')).length,0);
+            await run('back');
+            await run('close');
+            console.log('CSS · 사용자 프리셋과 초안 보존, 외부 참조 오류, 공통·장별 추가·교체·취소 및 복원까지 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

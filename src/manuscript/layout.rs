@@ -63,7 +63,7 @@ impl Part {
             page.format(start..end,width,run)
         } else {
             paper::Format{indent:px(0.),width,align:0.,step:px(STEP),gap:px(0.),before:px(0.),size:style.font_size.to_pixels(w.rem_size()),
-                runs:vec![run],marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
+                runs:editor.code_runs(start..end,run),marker:String::new(),object:None,metrics:vec![],first:px(0.),justify:false}
         };
         let rich=(!fmt.metrics.is_empty() && fmt.object.is_none()).then(||typeset::Typeset::new(&content,&fmt,w));
         let shape=if rich.is_some() {WrappedLine::default()} else {

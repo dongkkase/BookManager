@@ -17,11 +17,15 @@ impl Desk {
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {
+            if matches!(t.dialog,Dialog::Css(_)) && t.sheets.composing(cx) {return true;}
             if t.dialog==Dialog::Pronunciation && t.voice.composing(cx) {return true;}
             if matches!(t.dialog,Dialog::Media{..}) && t.media.composing(cx) {return true;}
             if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() || t.typography.field.read(cx).marked_range.is_some() {return true;}
             match key {
                 "escape"=>self.close_writer_prompt(w,cx),
+                "s" if cmd && !event.is_held && matches!(t.dialog,Dialog::Css(_))=>{
+                    if t.sheets.open() {self.store_sheet(false,w,cx);} else {self.apply_writer_prompt(w,cx);}
+                }
                 "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Imported|Dialog::Merge|Dialog::Typography(_)))=>self.apply_writer_prompt(w,cx),
                 "tab" if !matches!(t.dialog,Dialog::Css(_))=>{}
                 _=>return true,
@@ -35,6 +39,7 @@ impl Desk {
             if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}
             match key {
                 "m" if cmd && alt && shift && !event.is_held=>self.writer_prompt(Dialog::Merge,w,cx),
+                "s" if cmd && alt && !event.is_held=>self.writer_prompt(Dialog::Css(shift),w,cx),
                 "s" if cmd && !event.is_held=>self.writer_save(shift,w,cx),
                 "o" if cmd && !event.is_held=>self.pick_project(w,cx),
                 "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),

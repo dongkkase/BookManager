@@ -23,6 +23,7 @@ mod inspector;
 mod illustration;
 mod media;
 mod tts;
+mod sheets;
 mod assets;
 mod plain;
 mod changes;
@@ -102,6 +103,7 @@ pub(super) struct Editor {
     presets:presets::Manager,
     inspector:inspector::Inspector,
     illustration:illustration::Form,
+    sheets:sheets::Sheets,
     voice:tts::Voice,
     media:media::Form,
     inline:elements::Inlines,
@@ -125,7 +127,8 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         let body=cx.new(Manuscript::author);
-        let css=cx.new(|cx|Manuscript::new(Default::default(),false,false,cx));
+        let css=cx.new(Manuscript::stylesheet);
+        cx.observe(&css,|_,_,cx|cx.notify()).detach();
         cx.subscribe(&body,|s,_,event,cx|s.writer_signal(event,cx)).detach();
         cx.observe(&body,|s,_,cx|{if s.work.tools.current==Tool::Writer {cx.notify();}}).detach();
         let mut field=|name:&str|{
@@ -148,7 +151,7 @@ impl Editor {
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
-            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),
+            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
@@ -166,6 +169,7 @@ impl Editor {
         self.illustration.clear();
         self.media.clear();
         self.voice.reset();
+        self.sheets.clear();
         self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();

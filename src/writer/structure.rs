@@ -1,6 +1,5 @@
 use super::*;
 use crate::writer::flow::inline_range;
-use regex::Regex;
 
 type Nodes=Vec<Arc<Node>>;
 type Halves=(Option<Arc<Node>>,Option<Arc<Node>>);
@@ -38,21 +37,6 @@ fn cut(node:&Arc<Node>,path:&[usize],offset:usize)->Result<Halves> {
     let mut right=b.into_iter().collect::<Vec<_>>();
     right.extend_from_slice(&node.content[i+1..]);
     Ok((rebuild(node,left,0),rebuild(node,right,right_index)))
-}
-
-fn css_ids(css:&str,map:&HashMap<String,String>)->String {
-    if map.is_empty() {return css.into();}
-    static ID:LazyLock<Regex>=LazyLock::new(||Regex::new(r"#([a-zA-Z][a-zA-Z0-9_-]*)").unwrap());
-    let mut out=String::new();
-    for section in css.split_inclusive('}') {
-        if let Some((selector,body))=section.split_once('{') {
-            out.push_str(&ID.replace_all(selector,|caps:&regex::Captures<'_>|map.get(&caps[1])
-                .map_or_else(||caps[0].to_string(),|v|format!("#{v}"))));
-            out.push('{');
-            out.push_str(body);
-        } else {out.push_str(section);}
-    }
-    out
 }
 
 fn with_marks(root:&mut Arc<Node>,change:&impl Fn(&Mark)->Option<Mark>) {
@@ -188,7 +172,7 @@ impl Project {
         let previous=std::mem::replace(&mut next.id,uid("c"));
         let mut ids=Ids::default();
         ids.assign(&mut next.content,true)?;
-        next.css=css_ids(&next.css,&ids.renamed);
+        next.css=css::remap(&next.css,&ids.renamed)?;
         next.title=self.next_title(&next.title,true);
         let id=next.id.clone();
         let mut copy=Arc::new(next);
@@ -220,7 +204,7 @@ impl Project {
             else if self.chapters.iter().any(|v|v.title==first) {self.next_title(&first,false)} else {first};
         let mut next=Chapter::new(&title);
         next.content=after;
-        next.css=css_ids(&old.css,&ids.renamed);
+        next.css=css::remap(&old.css,&ids.renamed)?;
         next.in_toc=old.in_toc;
         next.validate()?;
         let id=next.id.clone();
@@ -258,7 +242,7 @@ impl Project {
             }
             let start=boundary(&mut blocks);
             ids.used.insert(start.clone());
-            let css=css_ids(&chapter.css,&ids.renamed);
+            let css=css::remap(&chapter.css,&ids.renamed)?;
             if !css.trim().is_empty() {styles.retain(|v|v!=&css);styles.push(css);}
             targets.insert(chapter.id.clone(),(start,std::mem::take(&mut ids.renamed)));
             chapters.extend(blocks);

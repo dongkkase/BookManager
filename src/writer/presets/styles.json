@@ -1,0 +1,38 @@
+[
+    {
+        "id": "builtin-reading",
+        "name": "본문 · 읽기 간격",
+        "description": "문단 간격, 첫 줄 들여쓰기, 줄 간격을 설정합니다.",
+        "css": "p {\n    line-height: 1.8;\n    margin: 0 0 0.8em;\n    text-indent: 1em;\n    orphans: 2;\n    widows: 2;\n}\n"
+    },
+    {
+        "id": "builtin-heading",
+        "name": "제목 · 구분선",
+        "description": "제목 간격과 제목 바로 뒤의 페이지 나눔을 조정합니다.",
+        "css": "h1, h2, h3 {\n    line-height: 1.4;\n    margin: 1.5em 0 0.7em;\n    break-after: avoid;\n    page-break-after: avoid;\n}\nh2 {\n    border-bottom: 1px solid #b8bdb7;\n    padding-bottom: 0.4em;\n}\n"
+    },
+    {
+        "id": "builtin-quote",
+        "name": "인용 · 강조 상자",
+        "description": "인용에 배경색과 왼쪽 테두리를 적용합니다.",
+        "css": "blockquote {\n    margin: 1.2em 0;\n    padding: 0.8em 1em;\n    border-left: 3px solid #789d87;\n    background-color: #f2f5f2;\n    color: #303b33;\n}\nblockquote p {\n    text-indent: 0;\n    margin: 0;\n}\n"
+    },
+    {
+        "id": "builtin-table",
+        "name": "표 · 기본 테두리",
+        "description": "표 테두리, 셀 간격과 머리글 배경을 설정합니다.",
+        "css": "table {\n    border-collapse: collapse;\n    width: 100%;\n    margin: 1em 0;\n}\nth, td {\n    border: 1px solid #aeb5b0;\n    padding: 0.6em;\n    vertical-align: top;\n}\nth {\n    background-color: #e8eee9;\n    color: #24362b;\n}\nth p, td p {\n    text-indent: 0;\n    margin: 0;\n}\n"
+    },
+    {
+        "id": "builtin-figure",
+        "name": "이미지 · 캡션",
+        "description": "이미지 크기와 캡션 정렬을 조정합니다.",
+        "css": "figure {\n    break-inside: avoid;\n    page-break-inside: avoid;\n}\nfigure img {\n    max-width: 100%;\n    height: auto;\n}\nfigcaption {\n    font-size: 0.85em;\n    line-height: 1.5;\n    text-align: center;\n    margin-top: 0.5em;\n}\n"
+    },
+    {
+        "id": "builtin-footnote",
+        "name": "각주 · 구분선",
+        "description": "각주 영역의 구분선과 글자 간격을 설정합니다.",
+        "css": ".footnotes {\n    margin-top: 2em;\n    padding-top: 1em;\n    border-top: 1px solid #aeb5b0;\n    font-size: 0.85em;\n    line-height: 1.6;\n}\n.footnotes p {\n    text-indent: 0;\n    margin-bottom: 0.6em;\n}\n"
+    }
+]

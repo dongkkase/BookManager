@@ -7,6 +7,7 @@ use ropey::Rope;
 use std::{ops::Range,rc::Rc};
 use crate::style::{Colors,row,center,label};
 mod document;
+mod code;
 mod layout;
 mod paint;
 mod paper;
@@ -66,6 +67,7 @@ pub(crate) struct Manuscript {
     matches:Rc<Vec<Range<usize>>>,
     issues:Rc<Vec<Range<usize>>>,
     dark:bool,
+    code:Option<crate::writer::css::Code>,
     author:bool,
     escape_tab:bool,
     at_divider:bool,
@@ -81,7 +83,7 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,code:None,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
@@ -94,6 +96,7 @@ impl Manuscript {
         self.paired=None;
         self.matches=Rc::default();
         self.issues=Rc::default();
+        self.parse_code();
         self.show(selection,false,w,cx);
         w.notify_text_input_changed(&self.focus);
     }
@@ -148,6 +151,7 @@ impl Manuscript {
     fn changed(&mut self,edit:Edit,w:&mut Window,cx:&mut Context<Self>) {
         self.matches=Rc::default();
         self.issues=Rc::default();
+        self.parse_code();
         self.moved(false,w,cx);
         w.notify_text_input_changed(&self.focus);
         if self.author {
