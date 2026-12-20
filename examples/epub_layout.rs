@@ -1,11 +1,17 @@
 //! Compare local samples. Neither traces nor page rasters are public report files.
-use anyhow::{Result, ensure, Context};
-use leaf::{epub::{Document, Layout}, Size, Source};
-use serde_json::{Value,json};
-use std::{env, fs, path::Path, os::unix::fs::PermissionsExt, time::Instant};
-use unicode_normalization::UnicodeNormalization;
+#[cfg(not(unix))]
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!("EPUB 조판 비교 도구는 macOS의 전용 임시 폴더에서 실행하세요.")
+}
 
-fn main() -> Result<()> {
+#[cfg(unix)]
+fn main() -> anyhow::Result<()> {
+    use anyhow::{Result, ensure, Context};
+    use leaf::{epub::{Document, Layout}, Size, Source};
+    use serde_json::{Value,json};
+    use std::{env, fs, path::Path, os::unix::fs::PermissionsExt, time::Instant};
+    use unicode_normalization::UnicodeNormalization;
+
     let cwd = env::current_dir()?.canonicalize()?;
     ensure!(cwd.starts_with("/private/") && cwd.metadata()?.permissions().mode() & 0o077 == 0,
         "Use the private temporary workspace");
