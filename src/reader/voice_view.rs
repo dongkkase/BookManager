@@ -3,7 +3,7 @@ use crate::{narration::options::{Engine,GOOGLE,OPENAI,voice_name},reader::voice:
 use leaf::neural::{VOICES,PRESETS};
 use Action::Voice;
 
-fn button(cx:&Context<Reader>,id:impl Into<ElementId>,cmd:Cmd,text:impl Into<SharedString>,on:bool)->Stateful<Div> {
+fn button(cx:&Context<Reader>,id:impl Into<ElementId>,cmd:Cmd,text:impl crate::interface::Caption,on:bool)->Stateful<Div> {
     tap(cx,id,Voice(cmd),center().flex_none().min_w_0().h(px(30.)).px(px(8.)).rounded(px(7.))
         .bg(rgb(if on {TINT}else{GREY})).child(line(text,12.,600.,if on {BLUE}else{INK})))
         .hover(|n|n.bg(rgb(0xd7e7ff)))
@@ -39,7 +39,7 @@ impl Reader {
                 .child(tool(cx,"tts-next","ChevronRight",Voice(Cmd::Move(1)),false,self.neighbor(self.page,1).is_some())))
             .when(!tiny,|n|n.child(col().min_w(px(74.)).gap(px(1.))
                 .child(label(status,11.,600.,if running {BLUE}else{MUTED}))
-                .child(label(format!("{} / {}쪽",self.page+1,self.count()),10.,500.,MUTED))))
+                .child(label(crate::interface::translated!("{} / {}쪽",self.page+1,self.count()),10.,500.,MUTED))))
             .child(tap(cx,"tts-voices",Voice(Cmd::Sheet(Sheet::Voices)),cluster().min_w_0().overflow_hidden()
                 .w(px(if tiny {110.}else if narrow {150.}else{204.})).gap(px(5.)).px(px(9.))
                 .child(line(if tiny {o.label(&bar.voices)} else {format!("{} · {}",o.engine.title(),o.label(&bar.voices))},12.,600.,INK).flex_1())
@@ -89,7 +89,7 @@ impl Reader {
                 row().flex_none().h(px(32.)).w_full().rounded(px(6.)).px(px(8.)).gap(px(7.))
                     .when(active,|d|d.bg(rgb(TINT)).child(icon("Check",13.,BLUE)))
                     .child(line(name,12.,if active {650.}else{500.},if active {BLUE}else{INK}).flex_1())
-                    .child(label(info.to_owned(),11.,500.,MUTED))).hover(|n|n.bg(rgb(TINT)))
+                    .child(label(crate::interface::tr(info).to_owned(),11.,500.,MUTED))).hover(|n|n.bg(rgb(TINT)))
         };
         let lang=self.places(self.page).into_iter().filter_map(|p|self.text_at(p.index))
             .find(|page|page.value.chars().any(char::is_alphabetic))

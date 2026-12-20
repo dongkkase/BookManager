@@ -69,11 +69,11 @@ impl Entry {
     }
     pub fn format(self, lib: &Library) -> &str {
         match self {
-            Self::Folder(_) => "폴더",
+            Self::Folder(_) => crate::interface::tr("폴더"),
             Self::Book(i) => &lib.books[i].format,
             Self::Note(i) => &lib.books[lib.notes[i].0].format,
-            Self::Collection(_) => "컬렉션",
-            Self::Author(_) => "저자",
+            Self::Collection(_) => crate::interface::tr("컬렉션"),
+            Self::Author(_) => crate::interface::tr("저자"),
         }
     }
     pub fn size(self, lib: &Library) -> u64 {
@@ -124,33 +124,33 @@ impl Entry {
             }
             Self::Folder(_) => "폴더".into(),
             Self::Collection(i) => {
-                format!("도서 {}권 · 폴더 {}개", lib.collections[i].files.len(), lib.collections[i].folders.len())
+                crate::interface::translated!("도서 {}권 · 폴더 {}개", lib.collections[i].files.len(), lib.collections[i].folders.len())
             }
-            Self::Author(i) => format!("저자 · {}권", lib.authors[i].1),
+            Self::Author(i) => crate::interface::translated!("저자 · {}권", lib.authors[i].1),
         }
     }
 }
 impl Route {
     pub fn title(self, lib: &Library) -> &str {
         match self {
-            Self::All => "전체 도서",
-            Self::Libraries => "서재",
-            Self::Dashboard => "대시보드",
+            Self::All => crate::interface::tr("전체 도서"),
+            Self::Libraries => crate::interface::tr("서재"),
+            Self::Dashboard => crate::interface::tr("대시보드"),
             Self::Folder(i) => &lib.folders[i].name,
-            Self::Favorites => "즐겨찾기",
-            Self::Collections => "컬렉션",
+            Self::Favorites => crate::interface::tr("즐겨찾기"),
+            Self::Collections => crate::interface::tr("컬렉션"),
             Self::Collection(i) => &lib.collections[i].name,
-            Self::Recent => "최근 읽음",
-            Self::Added => "최근 추가됨",
-            Self::Updated => "최근 업데이트 됨",
-            Self::Want => "읽고 싶은 책",
-            Self::Finished => "완독한 책",
-            Self::Reading => "읽는 중",
-            Self::Authors => "저자",
+            Self::Recent => crate::interface::tr("최근 읽음"),
+            Self::Added => crate::interface::tr("최근 추가됨"),
+            Self::Updated => crate::interface::tr("최근 업데이트 됨"),
+            Self::Want => crate::interface::tr("읽고 싶은 책"),
+            Self::Finished => crate::interface::tr("완독한 책"),
+            Self::Reading => crate::interface::tr("읽는 중"),
+            Self::Authors => crate::interface::tr("저자"),
             Self::Author(i) => &lib.authors[i].0,
-            Self::Notes => "주석",
-            Self::Missing => "누락 권수 확인",
-            Self::Checked(tab) => crate::file_check::TABS[tab],
+            Self::Notes => crate::interface::tr("주석"),
+            Self::Missing => crate::interface::tr("누락 권수 확인"),
+            Self::Checked(tab) => crate::interface::tr(crate::file_check::TABS[tab]),
         }
     }
     pub fn parent(self, lib: &Library) -> Self {

@@ -55,14 +55,15 @@ pub(crate) struct Status {
 
 impl Status {
     pub fn text(&self)->String {
-        if !self.label.is_empty() {return self.label.into();}
-        let Some(t)=self.checked else {return "미스캔".into();};
+        use crate::interface::{tr,format};
+        if !self.label.is_empty() {return tr(self.label).into();}
+        let Some(t)=self.checked else {return tr("미스캔").into();};
         let d=(chrono::Utc::now().timestamp()-t).max(0);
         match d {
-            0..60=>"방금 전".into(),
-            60..3600=>format!("{}분 전",d/60),
-            3600..86400=>format!("{}시간 전",d/3600),
-            _=>format!("{}일 전",d/86400),
+            0..60=>tr("방금 전").into(),
+            60..3600=>format("{}분 전",&[&(d/60).to_string()]),
+            3600..86400=>format("{}시간 전",&[&(d/3600).to_string()]),
+            _=>format("{}일 전",&[&(d/86400).to_string()]),
         }
     }
 }

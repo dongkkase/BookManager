@@ -7,6 +7,7 @@ use anyhow::Result;
 mod values;
 mod view;
 mod keys;
+mod language;
 mod notices;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -30,6 +31,9 @@ enum Focus {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum List {
+    Language,
+    Font,
+    Scale,
     Sound,
     Format,
     Compression,
@@ -53,6 +57,9 @@ pub(crate) struct Panel {
     revision:u64,
     returning:bool,
     data:PathBuf,
+    fonts:Vec<String>,
+    lang_index:usize,
+    preview_language:bool,
     selected:Option<(List,usize)>,
     expanded:Option<usize>,
     focus:Focus,
@@ -79,7 +86,7 @@ impl Panel {
         use PrefAction::*;
         match self.page {
             0=>{
-                let mut all=vec![Play];
+                let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Play];
                 if self.draft.archive.play_sound {all.extend([Show(List::Sound),Listen]);}
                 all.push(Data);
                 if self.data!=profile::root() {all.push(Native);}
@@ -99,8 +106,17 @@ impl Panel {
             _=>(0..notices::all().len()).map(Notice).collect(),
         }
     }
-    fn titles(&self,list:List)->Vec<&'static str>{
+    fn fonts_for_panel(&mut self,cx:&App) {
+        self.fonts=interface::fonts(cx).to_vec();
+        let name=&self.draft.font_family;
+        if !self.fonts.iter().any(|n|n.eq_ignore_ascii_case(name)){self.fonts.push(name.clone());}
+    }
+
+    fn titles(&self,list:List)->Vec<&str>{
         match list {
+            List::Font=>self.fonts.iter().map(String::as_str).collect(),
+            List::Language=>interface::LANGUAGES.iter().map(|v|v.1).collect(),
+            List::Scale=>vec!["80%","85%","90%","95%","100%","105%","110%","115%","120%","125%","130%","135%","140%","145%","150%","155%"],
             List::Sound=>sound::SOUNDS.iter().map(|v|v.0).collect(),
             List::Format=>vec!["변환 안 함","ZIP","CBZ","CBR","7z"],
             List::Compression=>vec!["자동 (추천)","빠름","최대 압축"],
@@ -109,6 +125,9 @@ impl Panel {
     fn index(&self,list:List)->usize {
         let a=&self.draft.archive;
         match list {
+            List::Font=>self.fonts.iter().position(|s|s.eq_ignore_ascii_case(&self.draft.font_family)),
+            List::Language=>Some(interface::language(&self.draft.language)),
+            List::Scale=>Some(((self.draft.font_scale.clamp(80,155)-80)/5) as usize),
             List::Sound=>sound::SOUNDS.iter().position(|v|v.0==a.sound),
             List::Format=>work::renamer::FORMATS.iter().position(|&v|v==a.format),
             List::Compression=>work::renamer::MODES.iter().position(|&v|v==a.compression),
@@ -117,6 +136,12 @@ impl Panel {
     fn select(&mut self,list:List,index:usize){
         let a=&mut self.draft.archive;
         match list {
+            List::Font=>self.draft.font_family=self.fonts[index].clone(),
+            List::Language=>{
+                self.draft.language=interface::LANGUAGES[index].0.to_owned();
+                self.preview_language=true;
+            }
+            List::Scale=>self.draft.font_scale=80+index as u16*5,
             List::Sound=>a.sound=sound::SOUNDS[index].0.into(),
             List::Format=>a.format=work::renamer::FORMATS[index].to_owned(),
             List::Compression=>a.compression=work::renamer::MODES[index].to_owned(),
@@ -134,7 +159,7 @@ impl Panel {
 
 impl Desk {
     pub(crate) fn preference_waiting(&self)->bool {
-        self.prefs.opened && (self.prefs.loading || self.prefs.saving)
+        (self.prefs.opened && self.prefs.loading) || self.prefs.saving
     }
 
     pub(crate) fn restore_preferences(&mut self){
@@ -161,6 +186,7 @@ impl Desk {
         let waiting=self.archive_preferences_pending();
         let p=&mut self.prefs;
         p.waiting_archive=waiting;
+        p.preview_language=false;
         if waiting {
             p.ready=false;
             p.loading=true;
@@ -172,6 +198,8 @@ impl Desk {
         let Some(link)=self.lib.shared.clone() else {
             p.ready=true;
             p.draft=p.saved.clone();
+            p.loading=false;
+            p.fonts_for_panel(cx);
             return;
         };
         p.loading=true;
@@ -189,6 +217,7 @@ impl Desk {
                         p.saved=config.clone();
                         p.draft=config;
                         p.data=data;
+                        p.fonts_for_panel(cx);
                         p.ready=true;
                     }
                     Err(_)=>p.error=Some("기존 설정을 읽지 못했습니다. 저장 폴더와 권한을 확인하세요.".into()),
@@ -199,6 +228,9 @@ impl Desk {
     }
 
     pub(crate) fn preference_tick(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        let p=&self.prefs;
+        let lang=if p.opened && p.preview_language {&p.draft.language}else{&p.saved.language};
+        interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
         if !self.prefs.opened {return;}
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
             self.read_preferences(cx);
@@ -256,12 +288,14 @@ impl Desk {
     fn preference_result(&mut self,submitted:Values,result:Result<Values>,_w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         p.saving=false;
+        let p_was_open=p.opened;
         match result {
             Ok(saved)=>{
                 let restart=saved.hardware_acceleration!=p.saved.hardware_acceleration;
                 let reset=saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
                 p.saved=saved.clone();
+                if p.opened {p.fonts_for_panel(cx);}
                 p.status=Some(if p.dirty(){"적용했습니다. 저장 중 편집한 항목은 아직 적용 전입니다."}
                     else if restart{"적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."}
                     else if reset{"적용했습니다. 작업 목록에 새 설정을 반영했습니다."}
@@ -272,7 +306,14 @@ impl Desk {
                     snap.display.browse.panel_options=Some(saved);
                 }
             }
-            Err(e)=>p.error=Some(format!("설정을 저장하지 못했습니다. {e}")),
+            Err(e)=>{
+                p.preview_language=false;
+                p.error=Some(format!("{} {}",interface::tr("설정을 저장하지 못했습니다."),interface::tr(&e.to_string())));
+            }
+        }
+        if !p_was_open {
+            if let Some(e)=self.prefs.error.take(){self.message(e,cx);}
+            self.prefs.draft=self.prefs.saved.clone();
         }
         cx.notify();
     }

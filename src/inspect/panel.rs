@@ -154,10 +154,10 @@ impl Desk {
         let c=self.c;
         let count=b.selection.indices.len();
         let active=b.selection.active.map(|i|b.entries[i]);
-        let mut body=col().gap(px(8.)).child(label(format!("항목 {}개 선택",number(count)),17.,700.,c.ink))
-            .child(line(format!("전체 크기  ·  {}",bytes(b.selection.bytes)),12.,560.,c.muted));
+        let mut body=col().gap(px(8.)).child(label(crate::interface::translated!("항목 {}개 선택",number(count)),17.,700.,c.ink))
+            .child(line(crate::interface::translated!("전체 크기  ·  {}",bytes(b.selection.bytes)),12.,560.,c.muted));
         if let Some(entry)=active {
-            body=body.child(line(format!("{} 외 {}개",entry.display(&self.lib,b.route),number(count-1)),12.,560.,c.muted));
+            body=body.child(line(crate::interface::translated!("{} 외 {}개",entry.display(&self.lib,b.route),number(count-1)),12.,560.,c.muted));
             if self.lib.local {
                 let actions=if side {col()} else {row()};
                 body=body.child(actions.gap(px(6.)).child(button(chip("Layers","컬렉션",c),"selection-collection",c,cx,

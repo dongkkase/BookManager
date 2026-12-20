@@ -35,9 +35,10 @@ impl Desk {
         let mut commands=Vec::new();
         let query:String=self.work.command.read(cx).content.nfc().collect::<String>().to_lowercase();
         let mut add=|group:&'static str,icon:&'static str,text:&str,action:Action|{
-            let target=format!("{group} {text}").to_lowercase();
+            let translated=interface::tr(text);
+            let target=format!("{group} {text} {} {translated}",interface::tr(group)).to_lowercase();
             if query.split_whitespace().all(|token|target.contains(token)) {
-                commands.push(Command {group,icon,title:text.into(),action});
+                commands.push(Command {group,icon,title:translated.into(),action});
             }
         };
         if self.lib.shared.is_some() && self.work.folder() {

@@ -1,6 +1,6 @@
 use super::*;
 use super::input::Action;
-use gpui::{div,img,rgb,rgba,Div,ElementId,MouseButton,Stateful,SharedString,ObjectFit,IntoElement,FontWeight};
+use gpui::{div,img,rgb,rgba,Div,ElementId,MouseButton,Stateful,ObjectFit,IntoElement,FontWeight};
 
 #[path="guide.rs"]
 mod guide;
@@ -357,7 +357,7 @@ impl Render for Reader {
             .map_or(1.,|t|(t.elapsed().as_secs_f32()/0.145).min(1.));
         if transition<1. {w.request_animation_frame();} else {self.voice.changed=None;}
         let mut root=col().relative().size_full().overflow_hidden().bg(rgb(WHITE))
-            .font_family("BM Reader 500").text_size(px(13.)).text_color(rgb(INK))
+            .font(crate::interface::ui_font(500.)).text_size(px(crate::interface::size(13.))).text_color(rgb(INK))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_mouse_move(cx.listener(Self::mouse_move))
@@ -399,7 +399,7 @@ impl Render for Reader {
             let text=if error {"독서 기록 저장 실패".to_string()}else{self.notice.as_ref().unwrap().0.clone()};
             root=root.child(at(0.,self.top()+self.stage().h-60.,self.viewport.w,36.).flex().justify_center()
                 .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
-                    .child(label(text,13.,600.,WHITE))));
+                    .child(label(crate::interface::tr(&text).to_owned(),13.,600.,WHITE))));
         }
         if self.interaction.modal() {root=root.child(self.interaction_view(cx));}
         if self.automated {self.probe_render(w,cx);}

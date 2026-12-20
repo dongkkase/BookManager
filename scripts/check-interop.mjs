@@ -1820,6 +1820,11 @@ async function verify() {
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkPreferences({run,config,source});
         }
+        {
+            const { checkLanguage } = await import('../scripts/check-language.mjs');
+            const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
+            await checkLanguage({run,config,source});
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

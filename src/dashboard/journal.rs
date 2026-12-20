@@ -1,6 +1,6 @@
 use super::*;
 
-const WEEK: [&str;7] = ["일","월","화","수","목","금","토"];
+use crate::interface::translated;
 
 struct Month {
     first: NaiveDate,
@@ -119,7 +119,7 @@ impl Desk {
                 s.calendar_focus.focus(w,cx);
             }))
         } else { heading.child(square("ChevronLeft",c).opacity(0.33)) };
-        heading = heading.child(label(format!("{}년 {}월",first.year(),first.month()),15.,680.,c.ink));
+        heading = heading.child(label(translated!("{}년 {}월",first.year(),first.month()),15.,680.,c.ink));
         heading = if next <= today {
             heading.child(button(square("ChevronRight",c),"next-month",c,cx,move |s,w,cx| {
                 if next.month() == today.month() && next.year() == today.year() { s.today(); }
@@ -140,7 +140,7 @@ impl Desk {
             )),
         );
         for (i, (title, value, goal, percent)) in [
-            ("완독", format!("{completed}권"), format!("{}권", self.goals[0]), (completed * 100).checked_div(self.goals[0]).unwrap_or(0)),
+            ("완독", translated!("{}권",completed), translated!("{}권", self.goals[0]), (completed * 100).checked_div(self.goals[0]).unwrap_or(0)),
             ("독서 시간", elapsed(total), duration(self.goals[1]), total.saturating_mul(100).checked_div(self.goals[1].saturating_mul(60)).unwrap_or(0)),
         ]
         .into_iter()
@@ -156,7 +156,7 @@ impl Desk {
                         .child(label(title, 12., 530., c.muted))
                         .child(grow())
                         .child(label(value, 13., 670., c.ink))
-                        .child(label(if self.goals[i] > 0 { format!("/ {goal}") } else { "목표 미설정".into() }, 12., 500., c.muted)),
+                        .child(label(if self.goals[i] > 0 { format!("/ {goal}") } else { interface::tr("목표 미설정").into() }, 12., 500., c.muted)),
                 )
                 .child(percentage(
                     percent.min(100) as u8,
@@ -182,14 +182,14 @@ impl Desk {
         let c = self.c;
         let mut summary = row().w_full().h(px(51.)).mb(px(14.));
         for (i,(caption,value)) in [
-            ("독서 일수",format!("{}일",month.active)),("독서 시간",elapsed(month.total)),("완독",format!("{}권",month.completed))
+            ("독서 일수",translated!("{}일",month.active)),("독서 시간",elapsed(month.total)),("완독",translated!("{}권",month.completed))
         ].into_iter().enumerate() {
             if i != 0 { summary = summary.child(rule(c.line,34.)); }
             summary = summary.child(col().flex_1().items_center().child(label(caption,12.,530.,c.muted))
                 .child(label(value,19.,720.,c.ink)));
         }
         let mut names = row().w_full().h(px(26.));
-        for day in WEEK { names = names.child(center().flex_1().child(label(day,12.,590.,c.muted))); }
+        for day in 0..7 { names = names.child(center().flex_1().child(label(interface::weekday(day).to_owned(),12.,590.,c.muted))); }
         let mut grid = card(c).p(px(22.)).w(px(width)).h(px(494.)).child(summary).child(names);
         for y in 0..(month.days.len() + month.offset).div_ceil(7) {
             let mut cells = row().w_full().flex_1().items_stretch().gap(px(5.)).mt(px(5.));
@@ -207,9 +207,9 @@ impl Desk {
                     .px(px(if width<525. { 4. } else { 7. })).py(px(3.))
                     .child(label(day.to_string(),12.,650.,if selected { c.accent } else { c.ink }));
                 if item.active || item.completed>0 {
-                    let caption = if !item.active { format!("{}권",item.completed) }
+                    let caption = if !item.active { translated!("{}권",item.completed) }
                         else if item.seconds<60 { elapsed(item.seconds) }
-                        else { format!("{}분",item.seconds/60) };
+                        else { translated!("{}분",item.seconds/60) };
                     node = node.child(grow()).child(line(caption,11.,550.,c.ink));
                 }
                 cells = if day>month.limit { cells.child(node.opacity(0.38)) }
@@ -233,8 +233,8 @@ impl Desk {
         let day = &month.days[selected-1];
         let mut panel = card(c).p(px(22.)).w_full().h(px(297.)).child(
             row().gap(px(6.)).w_full().mb(px(12.))
-                .child(label(format!("{}월 {selected}일",month.first.month()),16.,700.,c.ink))
-                .child(label(format!("{}요일",WEEK[(selected-1+month.offset)%7]),13.,540.,c.muted))
+                .child(label(translated!("{}월 {}일",month.first.month(),selected),16.,700.,c.ink))
+                .child(label(translated!("{}요일",interface::weekday(selected-1+month.offset)),13.,540.,c.muted))
                 .child(grow()).child(label(elapsed(day.seconds),16.,710.,c.accent)));
         let mut entries = self.lib.activity.entries_for_day(&day.date);
         let mut sync = self.lib.activity.stats.synced.get(&day.date).map(|s| (s.seconds,s.books,s.turns));
@@ -273,14 +273,14 @@ impl Desk {
             } else { list.child(row) };
         }
         if entries.len()>20 {
-            list = list.child(label(format!("외 {}권",entries.len()-20),12.,530.,c.muted).my(px(4.)));
+            list = list.child(label(translated!("외 {}권",entries.len()-20),12.,530.,c.muted).my(px(4.)));
         }
         panel = panel.child(list);
         if let Some((seconds,books,turns)) = sync {
             panel = panel.child(row().mt(px(7.)).gap(px(9.)).w_full().h(px(43.)).flex_none().rounded(px(7.)).bg(rgb(c.tint))
                 .px(px(10.)).child(icon("Smartphone",17.,c.accent))
                 .child(col().flex_1().min_w_0().child(line("Readive",13.,650.,c.ink))
-                    .child(line(format!("동기화 합계 · {}권 · {}번 넘김",number(books),number(turns)),11.,520.,c.muted)))
+                    .child(line(translated!("동기화 합계 · {}권 · {}번 넘김",number(books),number(turns)),11.,520.,c.muted)))
                 .child(label(elapsed(seconds),13.,650.,c.accent)));
         }
         panel
@@ -303,10 +303,10 @@ impl Desk {
             } else { graph.child(target.opacity(0.45)) };
         }
         let avg = month.total.checked_div(month.active).unwrap_or_default();
-        let caption = if month.total>0 && avg==0 { "1분 미만".into() } else { elapsed(avg) };
+        let caption = if month.total>0 && avg==0 { interface::tr("1분 미만").into() } else { elapsed(avg) };
         let mut info = card(c).w_full().p(px(20.)).mt(px(14.))
             .child(row().w_full().child(label("일별 독서 시간",15.,680.,c.ink)).child(grow())
-                .child(label(format!("읽은 날 평균 {caption}"),13.,610.,c.muted)))
+                .child(label(translated!("읽은 날 평균 {}",caption),13.,610.,c.muted)))
             .child(graph)
             .child(row().justify_between().w_full().mt(px(4.)).mb(px(12.))
                 .child(label("1",11.,520.,c.muted)).child(label(month.days.len().div_ceil(2).to_string(),11.,520.,c.muted))
@@ -314,11 +314,11 @@ impl Desk {
             .child(label("독서 일수에는 이 기기와 Readive에 기록이 있는 날을 포함합니다.",12.,530.,c.muted))
             .child(label("다른 기기의 시간은 일별 합계에만 더합니다. 완독 수는 현재 서재 기준입니다.",12.,530.,c.muted));
         let mut notes = Vec::new();
-        if let Some(date) = date_label(&stats.started,"%Y.%m.%d") { notes.push(format!("기록 시작 {date}")); }
+        if let Some(date) = date_label(&stats.started,"%Y.%m.%d") { notes.push(translated!("기록 시작 {}",date)); }
         if let Some(value) = stats.devices.get(&month.first.format("%Y-%m").to_string()) {
-            notes.push(format!("동기화한 기기 {value}대"));
+            notes.push(translated!("동기화한 기기 {}대",value));
         }
-        if let Some(date) = date_label(&stats.last_sync,"%Y.%m.%d %H:%M") { notes.push(format!("마지막 동기화 {date}")); }
+        if let Some(date) = date_label(&stats.last_sync,"%Y.%m.%d %H:%M") { notes.push(translated!("마지막 동기화 {}",date)); }
         if !notes.is_empty() { info = info.child(line(notes.join("  ·  "),12.,600.,c.ink).mt(px(6.))); }
         info
     }

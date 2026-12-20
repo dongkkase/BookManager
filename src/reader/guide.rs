@@ -152,8 +152,8 @@ impl Reader {
                 .child(label(title,13.,600.,if self.help_topic==0 {BLUE}else{INK}));
             body=body.child(row().when(compact,|n|n.flex_col().items_start().gap(px(6.))).w_full().py(px(13.)).pr(px(12.))
                 .flex_none().border_b_1().border_color(rgb(HAIR)).child(caption)
-                .child(div().when(!compact,|n|n.flex_1().min_w_0()).text_size(px(13.)).line_height(px(20.)).text_color(rgb(MUTED))
-                    .child(explanation)));
+                .child(div().when(!compact,|n|n.flex_1().min_w_0()).text_size(px(crate::interface::size(13.))).line_height(px(crate::interface::size(20.))).text_color(rgb(MUTED))
+                    .child(crate::interface::tr(explanation))));
         }
         let panel=at((self.viewport.w-width)*0.5,(self.viewport.h-height)*0.5,width,height)
             .flex().flex_col().gap(px(13.)).bg(rgb(WHITE)).rounded(px(16.)).p(px(20.)).occlude()

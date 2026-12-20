@@ -1,7 +1,15 @@
 use super::*;
 
-fn help(text:impl Into<SharedString>,c:Colors)->Div {
-    div().text_size(px(12.5)).line_height(px(20.)).font_family("BM Reader 500").text_color(rgb(c.muted)).child(text.into())
+fn help(text:impl crate::interface::Caption,c:Colors)->Div {
+    div().text_size(px(interface::size(12.5))).line_height(px(interface::size(20.))).font(interface::ui_font(500.)).text_color(rgb(c.muted)).child(text.caption())
+}
+
+fn choice_name(list:List,name:&str)->String {
+    match list {
+        List::Format|List::Compression=>interface::tr(name).to_owned(),
+        List::Font if name=="Default"=>interface::tr("기본값").into(),
+        _=>name.to_owned(),
+    }
 }
 
 fn toggle(enabled:bool,c:Colors)->Div {
@@ -12,6 +20,9 @@ fn toggle(enabled:bool,c:Colors)->Div {
 fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
     use PrefAction::*;
     let (title,caption)=match action{
+        Show(List::Language)=>("언어","적용하기 전에 화면 번역을 확인할 수 있습니다."),
+        Show(List::Font)=>("앱 글꼴","기본 글꼴과 설치한 글꼴 중에서 선택합니다."),
+        Show(List::Scale)=>("표시 배율","뷰어의 본문과 편집 중인 책의 글자 크기는 유지됩니다."),
         Play=>("작업 완료 알림음","파일 처리가 끝나면 선택한 소리를 재생합니다."),
         Show(List::Sound)=>("알림음","다른 소리를 선택하면 미리 들을 수 있습니다."),
         Listen=>("미리 듣기","선택한 알림음을 한 번 재생합니다."),
@@ -25,21 +36,21 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Webp=>("전체 WebP 변환","압축 파일 안의 이미지를 WebP로 변환합니다."),
         Quality=>("이미지 품질","1~100% 사이에서 선택합니다. WebP는 100%에서 무손실로 저장합니다."),
         Show(List::Compression)=>("압축 수준","내부 파일명 변경 시 사용할 압축 수준을 선택합니다."),
-        Threads=>return ("동시 처리 수",format!("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",values::cores(),values::core_limit(values::cores()))),
+        Threads=>return ("동시 처리 수",interface::format("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",&[&values::cores().to_string(),&values::core_limit(values::cores()).to_string()])),
         Acceleration=>("하드웨어 가속","변경한 설정은 앱을 다시 시작한 뒤 반영됩니다."),
         Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
         Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
-        Api=>return (API[p.section],["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
+        Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
             "표지를 분석할 서비스와 모델, API 키를 관리합니다.","같은 뜻으로 쓰이는 태그를 대표 태그로 묶습니다.",
-            "표시할 검색 결과와 제외할 장르, 태그를 정합니다.","확인 후 검색 결과 캐시만 비웁니다."][p.section].into()),
+            "표시할 검색 결과와 제외할 장르, 태그를 정합니다.","확인 후 검색 결과 캐시만 비웁니다."][p.section]).into()),
         Voice=>("음성 읽기와 API 키","기본 음성, 클라우드와 로컬 음성, 발음과 재생 설정을 관리합니다."),
         Errors=>("오류 보고","앱의 안정성 개선을 위해 오류 유형, 앱 버전과 운영체제 정보를 포함할 수 있습니다."),
         Usage=>("사용 통계","언어와 기능 사용 횟수 등 앱 개선에 필요한 통계를 포함할 수 있습니다."),
         Notice(i)=>return (notices::all()[i].0,String::new()),
     };
-    (title,caption.into())
+    (title,interface::tr(caption).into())
 }
 
 impl Desk {
@@ -53,7 +64,7 @@ impl Desk {
             let n=row().flex_none().h(px(39.)).px(px(10.)).gap(px(9.)).rounded(px(8.)).border_1()
                 .border_color(if on && p.focus==Focus::Pages {rgb(c.accent)}else{rgba(0)})
                 .when(on,|n|n.bg(rgb(c.tint))).child(icon(name,16.,ink))
-                .child(label(text,13.,if on{670.}else{550.},ink)).when(!compact,|n|n.w_full());
+                .child(line(text,13.,if on{670.}else{550.},ink)).when(!compact,|n|n.w_full());
             let n=if i==4 && !compact {n.child(grow()).child(icon(if on{"ChevronDown"}else{"ChevronRight"},13.,c.muted))}else{n};
             list=list.child(button(n,("pref-page",i),c,cx,move |s,_,_|s.prefs.set_page(i)));
             if i==4 && on && !compact {
@@ -66,7 +77,7 @@ impl Desk {
             if p.page==4 {nav=nav.child(self.preference_subnav(true,cx));}
             nav
         }else{
-            col().w(px(213.)).h_full().p(px(12.)).flex_none().bg(rgb(c.soft)).border_r_1().border_color(rgb(c.line))
+            col().w(px((213.*interface::scale().max(1.)+if interface::current()>0 {20.}else{0.}).min(340.))).h_full().p(px(12.)).flex_none().bg(rgb(c.soft)).border_r_1().border_color(rgb(c.line))
                 .child(list.gap(px(5.)).w_full().id("pref-side").overflow_y_scroll())
         }
     }
@@ -79,7 +90,7 @@ impl Desk {
             let on=p.section==i;
             let node=row().h(px(30.)).gap(px(7.)).flex_none().rounded(px(6.)).px(px(7.))
                 .border_1().border_color(if on && p.focus==Focus::Sections {rgb(c.accent)}else{rgba(0)})
-                .child(dot(2.5,if on {c.accent}else{c.edge})).child(label(title,12.,if on{650.}else{540.},if on {c.accent}else{c.muted}));
+                .child(dot(2.5,if on {c.accent}else{c.edge})).child(line(title,12.,if on{650.}else{540.},if on {c.accent}else{c.muted}));
             tabs=tabs.child(button(node,("pref-section",i),c,cx,move|s,_,_|{
                 s.prefs.section=i;
                 s.prefs.focus=Focus::Sections;
@@ -112,7 +123,7 @@ impl Desk {
             Errors=>panel.child(toggle(v.telemetry_error_reports,c)),
             Usage=>panel.child(toggle(v.telemetry_usage_stats,c)),
             Show(list)=>panel.child(outline(c).max_w(px(if self.width<740. {150.}else{218.}))
-                .child(line(p.titles(list)[p.index(list)],12.5,600.,c.ink)).child(icon("ChevronDown",14.,c.muted))),
+                .child(line(choice_name(list,p.titles(list)[p.index(list)]),12.5,600.,c.ink)).child(icon("ChevronDown",14.,c.muted))),
             Listen=>panel.child(chip("Play","미리 듣기",c)),
             Native|Data=>panel.child(chip("FolderOpen","폴더 열기",c)),
             Notice(n)=>panel.child(icon(if p.expanded==Some(n){"ChevronUp"}else{"ChevronDown"},15.,c.muted)),
@@ -131,6 +142,17 @@ impl Desk {
         let mut node=col().w_full().flex_none().gap(px(8.));
         if separate {node=node.child(panel);}
         else{node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));}
+        if action==Show(List::Scale) {
+            let size=14.*v.font_scale as f32/100.;
+            let name=&v.font_family;
+            let mut example=col().p(px(14.)).gap(px(7.)).rounded(px(8.)).bg(rgb(c.soft)).child(
+                div().font(interface::preview(name,cx)).text_size(px(size.round())).line_height(px((size*1.6).round()))
+                    .text_color(rgb(c.ink)).child("가나다  BookManager  あいう  123"));
+            if !interface::fonts(cx).iter().any(|f|f.eq_ignore_ascii_case(name)) {
+                example=example.child(help("설치되지 않은 글꼴입니다. 기본 글꼴로 표시합니다.",c));
+            }
+            node=node.child(example);
+        }
         if let Notice(n)=action && p.expanded==Some(n){
             let mut copy=col().w_full().flex_none().bg(rgb(c.soft)).p(px(14.)).rounded(px(8.));
             for section in notices::all()[n].1.split("\n\n"){
@@ -153,7 +175,8 @@ impl Desk {
             range.map(|n|{
                 let current=s.prefs.index(list)==n;
                 let row=row().h(px(36.)).w_full().rounded(px(6.)).px(px(9.)).gap(px(8.))
-                    .when(n==selected,|e|e.bg(rgb(c.tint))).child(line(titles[n],13.,600.,if current {c.accent}else{c.ink}).flex_1())
+                    .when(n==selected,|e|e.bg(rgb(c.tint))).child(line(choice_name(list,titles[n]),13.,600.,if current {c.accent}else{c.ink}).flex_1())
+                    .when(list==List::Font,|e|e.child(label(if n<interface::BUNDLED.len(){"기본 제공"}else if n<interface::fonts(cx).len(){"시스템"}else{"미설치"},10.,510.,c.muted)))
                     .when(current,|e|e.child(icon("Check",15.,c.accent)));
                 button(row,("pref-choice",n),c,cx,move|s,_,_|s.preference_choose(list,n))
             }).collect::<Vec<_>>()
@@ -178,7 +201,7 @@ impl Desk {
         if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
         match p.page {
             1=>pane=pane.child(help("압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.",c)),
-            2=>pane=pane.child(help(format!("등록된 라이브러리 {}개",number(self.lib.roots.len())),c)),
+            2=>pane=pane.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
             6=>pane=pane.child(help("책 제목, 본문, 파일 경로와 검색어를 포함하지 않습니다. 두 앱이 설정을 공유합니다. 현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",c)),
             7=>pane=pane.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
             _=>{}
@@ -209,7 +232,7 @@ impl Desk {
             let msg=p.status.as_deref().unwrap_or(if p.saving {"설정을 저장하고 있습니다."}
                 else if p.dirty() {"적용하지 않은 변경이 있습니다."}
                 else if self.lib.shared.is_some() {"기존 서재와 설정 공유 중"}else{"Rust 앱에만 저장"});
-            bottom=bottom.child(help(msg.to_owned(),c).flex_1());
+            bottom=bottom.child(help(interface::tr(msg).to_owned(),c).flex_1());
         }
         let apply=outline(c).bg(rgb(c.accent)).px(px(18.)).h(px(36.)).child(label(if p.saving{"저장 중"}else{"적용"},13.,660.,0xffffff))
             .when(p.focus==Focus::Apply,|n|n.border_2().border_color(rgb(c.ink)));

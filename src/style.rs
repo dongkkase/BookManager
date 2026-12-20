@@ -93,23 +93,17 @@ pub fn center() -> Div {
 pub fn grow() -> Div {
     div().flex_1().min_w_0()
 }
-pub fn label(text: impl Into<SharedString>, size: f32, weight: f32, color: u32) -> Div {
-    let family = match weight.round() as u16 {
-        0..=548 => "BM Reader 500",
-        549..=639 => "BM Reader 600",
-        640..=749 => "BM Reader 700",
-        _ => "BM Reader 800",
-    };
+pub fn label(text: impl crate::interface::Caption, size: f32, weight: f32, color: u32) -> Div {
+    let size=crate::interface::size(size);
     div()
-        .font_family(family)
+        .font(crate::interface::ui_font(weight))
         .text_size(px(size))
-        .font_weight(FontWeight(weight))
         .line_height(px((size * 1.44).round()))
         .text_color(rgb(color))
         .whitespace_nowrap()
-        .child(text.into())
+        .child(text.caption())
 }
-pub fn line(text: impl Into<SharedString>, size: f32, weight: f32, color: u32) -> Div {
+pub fn line(text: impl crate::interface::Caption, size: f32, weight: f32, color: u32) -> Div {
     label(text, size, weight, color).min_w_0().truncate()
 }
 pub fn icon(name: &'static str, size: f32, color: u32) -> Svg {
@@ -183,7 +177,7 @@ pub fn chip(name: &'static str, text: &str, c: Colors) -> Div {
         .gap(px(5.))
         .bg(rgb(c.tint))
         .child(icon(name, 14., c.accent))
-        .child(label(text.to_owned(), 12., 620., c.accent))
+        .child(label(crate::interface::tr(text).to_owned(), 12., 620., c.accent))
 }
 pub fn dot(size: f32, color: u32) -> Div {
     div().size(px(size)).rounded_full().flex_none().bg(rgb(color))

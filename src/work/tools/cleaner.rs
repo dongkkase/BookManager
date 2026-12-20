@@ -134,7 +134,7 @@ fn hint(value:impl Into<String>,c:Colors)->Div {
     div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(c.muted)).child(value.into())
 }
 
-fn toggle(on:bool,title:impl Into<SharedString>,c:Colors)->Div {
+fn toggle(on:bool,title:impl crate::interface::Caption,c:Colors)->Div {
     outline(c).px(px(7.)).h(px(26.)).rounded(px(6.))
         .when(on,|d|d.bg(rgb(mix(c.good,c.card,0.9))).border_color(rgb(mix(c.good,c.card,0.6))))
         .child(label(title,11.5,600.,if on {c.good} else {c.ink}))

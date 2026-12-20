@@ -7,8 +7,8 @@ fn title(name:&'static str)->Div {
     label(name,13.,700.,BLUE).flex_none().mt(px(5.))
 }
 
-fn hint(s:impl Into<SharedString>)->Div {
-    div().text_size(px(11.)).line_height(px(18.)).text_color(rgb(MUTED)).child(s.into())
+fn hint(s:impl crate::interface::Caption)->Div {
+    div().text_size(px(crate::interface::size(11.))).line_height(px(crate::interface::size(18.))).text_color(rgb(MUTED)).child(s.caption())
 }
 
 fn subtitle(name:&'static str)->Div {label(name,12.,600.,INK).flex_none()}
@@ -305,7 +305,7 @@ impl Reader {
         let previous=Lookup::Preview(provider).parent().unwrap_or(Lookup::Menu);
         let mut body=col().id("lookup-result").flex_1().min_h_0().w_full().gap(px(14.)).p(px(18.))
             .overflow_y_scroll().track_scroll(&self.panel_scroll)
-            .child(hint(format!("선택한 글 · {}",provider.host())))
+            .child(hint(crate::interface::translated!("선택한 글 · {}",provider.host())))
             .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(GREY))
                 .text_size(px(14.)).line_height(px(23.)).text_color(rgb(INK)).child(selected));
         let status=match &self.lookup.state {
@@ -400,8 +400,9 @@ impl Reader {
             Panel::Find=>{
                 if self.finding {list=list.child(hint("본문을 검색하고 있습니다…"));}
                 else if !self.results.is_empty() {
-                    let suffix=if self.results.len()==search::LIMIT {" · 최대 200건"}else{""};
-                    list=list.child(hint(format!("검색 결과 {}건{suffix}",self.results.len())));
+                    let mut count=crate::interface::translated!("검색 결과 {}건",self.results.len());
+                    if self.results.len()==search::LIMIT {count.push(' ');count.push_str(crate::interface::tr("· 최대 200건"));}
+                    list=list.child(hint(count));
                 }
                 if self.results.is_empty() && !self.finding {
                     list=list.child(hint(if self.search.read(cx).content.is_empty() {"검색어를 입력하고 Enter를 누르세요."}

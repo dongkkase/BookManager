@@ -6,7 +6,9 @@ impl Desk {
         let p=&self.prefs;
         let a=&p.draft.archive;
         json!({"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
-            "section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
+            "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
+            "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
+            "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()})
@@ -15,6 +17,19 @@ impl Desk {
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            "quick"=>self.open_language(w,cx),
+            "langs"=>self.preference_action(PrefAction::Show(List::Language),1,w,cx),
+            "fonts"=>self.preference_action(PrefAction::Show(List::Font),1,w,cx),
+            "scales"=>self.preference_action(PrefAction::Show(List::Scale),1,w,cx),
+            "english"=>self.preference_choose(List::Language,1),
+            "japanese"=>self.preference_choose(List::Language,2),
+            "korean"=>self.preference_choose(List::Language,0),
+            "jua"=>self.preference_choose(List::Font,2),
+            "normal"=>{self.preference_choose(List::Scale,4);self.preference_choose(List::Font,1);}
+            "large"=>self.preference_choose(List::Scale,15),
+            "small"=>self.preference_choose(List::Scale,0),
+            "snapshot"|"english-saved"|"japanese-saved"|"general-large"|"english-home"=>{},
+            _ if self.menu==Menu::Language=>self.language_key(op,w,cx),
             "open"=>self.pop(Menu::Preferences,w,cx),
             "read"=>self.read_preferences(cx),
             "cancel"=>self.close_preferences(w,cx),

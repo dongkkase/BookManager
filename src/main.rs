@@ -23,6 +23,7 @@ mod import;
 mod profile;
 mod settings;
 mod preferences;
+mod interface;
 mod launch;
 mod snapshot;
 mod shared;
@@ -149,6 +150,7 @@ enum Menu {
     RemoveCollection(usize),
     Settings,
     Preferences,
+    Language,
     Folders,
     GoTo,
     Section,
@@ -490,10 +492,13 @@ impl Desk {
         .detach();
     }
     fn left(&self) -> f32 {
-        if self.sidebar_open { self.sidebar.min((self.width * 0.4).max(175.)) } else { 0. }
+        if !self.sidebar_open {return 0.;}
+        let minimum=175.+(interface::scale()-1.).max(0.)*if interface::current()==0 {105.}else{180.};
+        self.sidebar.max(minimum).min((self.width*0.4).max(175.))
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving_catalog || self.work_busy() {return;}
+        if menu==Menu::Preferences && self.preference_waiting(){return;}
         self.find.option = None;
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
@@ -838,6 +843,7 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.menu==Menu::Language {self.language_key(key,w,cx);cx.stop_propagation();return;}
         if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
         if cmd && key=="," && self.menu==Menu::None {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
@@ -1137,9 +1143,9 @@ impl Render for Desk {
             .size_full()
             .bg(rgb(c.bg))
             .text_color(rgb(c.ink))
-            .font_family("BM Reader 500")
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .font(interface::ui_font(500.))
+            .text_size(px(interface::size(13.)))
+            .line_height(px(interface::size(18.)))
             .font_weight(FontWeight(500.))
             .relative()
             .overflow_hidden()
@@ -1191,7 +1197,7 @@ impl Render for Desk {
                         .rounded(px(12.))
                         .bg(rgb(c.ink))
                         .shadow(shadow(0x0000002b, 4., 20.))
-                        .child(label(text.to_string(), 13., 620., c.bg)),
+                        .child(label(interface::tr(text).to_owned(), 13., 620., c.bg)),
                 ),
             );
         }
@@ -1382,6 +1388,12 @@ fn main() -> anyhow::Result<()> {
                 Cow::Borrowed(include_bytes!("../assets/Reader600.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/Reader700.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/Reader800.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/Jua-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothic-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothic-Bold.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothic-ExtraBold.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothicCoding-Regular.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothicCoding-Bold.ttf").as_slice()),
             ])
             .expect("Noto Sans KR");
         let (lib, error, loading) = if !automated && !loader.is_finished() {

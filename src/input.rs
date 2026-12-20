@@ -545,7 +545,7 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), style.color.opacity(0.72))
+            (crate::interface::tr(&input.placeholder).to_owned().into(), style.color.opacity(0.72))
         } else {
             (content, style.color)
         };
@@ -705,8 +705,8 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .h(self.paragraph.as_ref().map_or(px(20.),|s|s.height))
-            .line_height(px(20.))
+            .h(self.paragraph.as_ref().map_or(px(crate::interface::size(20.)),|s|s.height))
+            .line_height(px(if self.paragraph.is_some(){20.}else{crate::interface::size(20.)}))
             .overflow_hidden()
             .when(self.paragraph.is_some(),|d|d.child(paragraph::Area{input:cx.entity()}))
             .when(self.paragraph.is_none(),|d|d.child(TextElement { input: cx.entity() }))

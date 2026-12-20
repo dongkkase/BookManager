@@ -10,7 +10,7 @@ impl Desk {
             .w(px(if self.sidebar_open { self.left().max(205.) } else { 212. }))
             .flex_none()
             .child(icon("Brand", 26., c.accent))
-            .child(line("BookManager", 17., 710., c.ink).font_family("Helvetica Neue"))
+            .child(line("BookManager", 17., 710., c.ink).font_family("Helvetica Neue").text_size(px(17.)).line_height(px(25.)))
             .child(grow())
             .child(button(
                 square(if self.sidebar_open { "PanelLeftClose" } else { "PanelLeftOpen" }, c).bg(rgb(c.tint)),
@@ -20,15 +20,18 @@ impl Desk {
                 |s, _, _| s.sidebar_open = !s.sidebar_open,
             ));
         let tabs=self.work_tabs(cx);
+        let show_menu_title=self.width>1000. && interface::scale()<=1.25;
+        let command=if show_menu_title {chip("Grid2X2","전체 메뉴",c).mr(px(5.)).px(px(12.))}
+            else{square("Grid2X2",c).bg(rgb(c.tint))};
         let mut controls = row().flex_none().gap(px(3.)).pr(px(18.)).child(button(
-            chip("Grid2X2", "전체 메뉴", c).mr(px(5.)).px(px(12.)),
+            command,
             "menu",
             c,
             cx,
             |s, w, cx| s.pop(Menu::Commands, w, cx),
         ));
         for (i, name) in
-            ["RefreshCw", "Palette", if c.dark { "Sun" } else { "Moon" }, "Keyboard", "Info", "Settings"]
+            ["RefreshCw", "Palette", if c.dark { "Sun" } else { "Moon" }, "Keyboard", "Info", "Languages", "Settings"]
                 .into_iter()
                 .enumerate()
         {
@@ -38,6 +41,7 @@ impl Desk {
                 2 => s.c = Colors::new(!s.c.dark, s.accent),
                 3 => s.pop(Menu::Help, w, cx),
                 4 => s.pop(Menu::About, w, cx),
+                5 => s.open_language(w,cx),
                 _ => s.pop(Menu::Preferences, w, cx),
             }));
         }
@@ -63,7 +67,7 @@ impl Desk {
                 .gap(px(9.))
                 .rounded(px(6.))
                 .child(icon(if self.sections[i] { "ChevronDown" } else { "ChevronRight" }, 13., c.muted))
-                .child(label(["모아보기", "라이브러리", "폴더"][i], 11., 690., c.muted)),
+                .child(line(["모아보기", "라이브러리", "폴더"][i], 11., 690., c.muted)),
             ("section", i),
             c,
             cx,
@@ -115,7 +119,8 @@ impl Desk {
             .child(self.section_title(0, cx));
         let route = Route::Dashboard;
         let selected = self.browser.route == route;
-        let link = row().w_full().h(px(28.)).flex_none().pl(px(10.)).gap(px(9.)).rounded(px(6.))
+        let link_height=interface::row_height(28.);
+        let link = row().w_full().h(px(link_height)).flex_none().pl(px(10.)).gap(px(9.)).rounded(px(6.))
             .when(selected,|n|n.bg(rgb(c.tint)))
             .child(icon("LayoutDashboard",14.,if selected {c.accent} else {c.muted}))
             .child(label("대시보드",12.,if selected {680.} else {550.},c.ink));
@@ -140,7 +145,7 @@ impl Desk {
             };
             let active = self.browser.route == route;
             let mut node = row()
-                .h(px(28.))
+                .h(px(link_height))
                 .w_full()
                 .rounded(px(6.))
                 .gap(px(9.))
@@ -155,11 +160,11 @@ impl Desk {
             }
             links = links.child(button(node, ("shortcut", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
         }
-        let rows = (((self.height - 440.) * 0.61 / 28.).floor()).clamp(3., 10.);
+        let rows = (((self.height - 440.) * 0.61 / link_height).floor()).clamp(3., 10.);
         block.child(
             col()
                 .id("short-links")
-                .mt(px(2.)).max_h(px((rows - 1.) * 28.))
+                .mt(px(2.)).max_h(px((rows - 1.) * link_height))
                 .overflow_y_scroll()
                 .track_scroll(&self.sidebar_scroll)
                 .child(links),
@@ -201,7 +206,7 @@ impl Desk {
             }
             let mut desc = row()
                 .gap(px(2.))
-                .h(px(16.))
+                .h(px(interface::row_height(16.)))
                 .child(icon("Folder", 10., c.muted))
                 .child(label(number(dir.children.len()), 10., 540., c.muted))
                 .child(icon("File", 10., c.muted).ml(px(5.)))
@@ -218,7 +223,7 @@ impl Desk {
                     s.root_actions(id,w,cx);
                     cx.stop_propagation();
                 }))
-                .h(px(39.))
+                .h(px(interface::row_height(interface::row_height(39.))))
                 .flex_none()
                 .rounded(px(6.))
                 .w_full()
@@ -324,7 +329,7 @@ impl Desk {
         let nodes = self.tree_nodes();
         let handle = self.tree_scroll.0.borrow().base_handle.clone();
         let tall = f32::from(handle.bounds().size.height);
-        let need = nodes.len() as f32 * 29. > tall && tall > 0.;
+        let need = nodes.len() as f32 * interface::row_height(29.) > tall && tall > 0.;
         let items = uniform_list("tree-nodes", nodes.len(), cx.processor(move |s,range: std::ops::Range<usize>,w,cx| {
             let focus = s.tree_focus.is_focused(w).then_some(s.tree_cursor.unwrap_or(s.browser.route));
             range.map(|idx| {
@@ -341,7 +346,7 @@ impl Desk {
     fn tree_row(&self, idx: usize, route: Route, depth: usize, need: bool, focused: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let active = self.browser.route == route;
-        let mut entry = row().h(px(29.)).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
+        let mut entry = row().h(px(interface::row_height(29.))).w_full().flex_none().pr(px(if need { 10. } else { 0. }));
         let mut item = row()
             .h_full()
             .flex_1()
@@ -355,7 +360,7 @@ impl Desk {
                 let open = self.browser.expanded.contains(&i);
                 if dir.children.is_empty() {
                     item = item.child(row().w(px(21.)).flex_none().justify_end().when(depth > 0, |n| {
-                        n.child(rule(c.edge, 29.)).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
+                        n.child(rule(c.edge, interface::row_height(29.))).child(div().w(px(11.)).h(px(1.)).bg(rgb(c.edge)))
                     }));
                 } else {
                     item = item.child(button(
@@ -458,7 +463,7 @@ impl Desk {
         let c = self.c;
         let audio=self.audio.is_some();
         let servers=self.service_count();
-        let space=self.width-if audio {340.}else{0.}-if servers>0 {96.}else{0.};
+        let space=(self.width-if audio {340.}else{0.}-if servers>0 {130.}else{0.})/interface::scale().max(1.);
         let mut bottom = row()
             .h(px(if audio {53.}else{35.}))
             .w_full()
@@ -481,14 +486,14 @@ impl Desk {
             .child(dot(2., c.ink))
             .child(icon("CircleCheck", 15., c.accent))
             .child(line(
-                format!("도서 {}권 · 라이브러리 {}개", number(self.lib.registered().len()), self.lib.roots.len()),
+                interface::library_summary(self.lib.registered().len(),self.lib.roots.len()),
                 11.,
                 630.,
                 c.muted,
             ))
             .child(grow())
             .when(servers>0,|n|n.child(button(row().gap(px(6.)).child(icon("Server",14.,c.good))
-                .child(label(format!("서버 {servers}개 실행 중"),11.,620.,c.good)),"active-servers",c,cx,Self::open_services)))
+                .child(label(interface::format("서버 {}개 실행 중",&[&servers.to_string()]),11.,620.,c.good)),"active-servers",c,cx,Self::open_services)))
             .when(space>=610.,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
         for (i, (name, title, menu, min)) in [
             ("Keyboard", "단축키", Menu::Help, 940.),

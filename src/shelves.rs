@@ -29,22 +29,23 @@ impl Desk {
         let size = self.scales[self.browser.view as usize];
         let (cols, cover, step) = match self.browser.view {
             View::Grid => {
-                let limit = ((height - 68.) / 1.5).max(45.);
+                let caption_height=68.+2.*(interface::size(17.)-17.);
+                let limit = ((height - caption_height) / 1.5).max(45.);
                 let requested = (72. + size * 0.52 + (size - 75.).max(0.)).round().min(limit);
                 let n = ((content + 18.) / (requested + 18.)).floor().max(1.);
                 let cover = ((content + 18.) / n - 18.).min(requested * 1.1).min(limit).floor().max(40.);
-                (n as usize, cover, (cover * 1.5).round() + 68.)
+                (n as usize, cover, (cover * 1.5).round() + caption_height)
             }
             View::Tile => {
-                let desired = (234. + size * 1.8).round().max(260.);
+                let desired = ((234. + size * 1.8)*interface::scale().max(1.)).round().max(260.);
                 let n = ((content + 16.) / (desired + 16.)).floor().max(1.);
                 let cover = (52. + size * 0.56).round().min(((content + 16.) / n - 16.) * 0.36)
                     .min(((height - 30.) / 1.5).max(45.));
-                (n as usize, cover, ((cover * 1.5).round() + 30.).max(123.))
+                (n as usize, cover, ((cover * 1.5).round() + 30.).max(30.+interface::size(93.)))
             }
             View::Table => {
                 let cover = (32. + size * 0.28).round() / 1.5;
-                (1, cover, (36. + size * 0.42).round())
+                (1, cover, interface::row_height((36. + size * 0.42).round()))
             }
         };
         Grid { cols, cover, step, origin, width, height }
@@ -391,7 +392,7 @@ impl Desk {
                 pic = pic.child(tags);
                 if let Some(&hits)=self.lib.duplicate_counts.get(&id).filter(|&&v|v>0) {
                     pic=pic.child(pill().absolute().left(px(4.)).bottom(px(if selected && show_count && b.rating>0 {27.} else {7.})).bg(rgb(0x855006))
-                        .child(label(format!("후보 {}",number(hits)),10.,700.,0xffffff)));
+                        .child(label(interface::translated!("후보 {}",number(hits)),10.,700.,0xffffff)));
                 }
                 if self.show_progress && b.percent > 0 {
                     pic = pic.child(
@@ -507,17 +508,18 @@ impl Desk {
             .child(self.picture(entry, cover, height, selected, true))
             .child(
                 line(self.display_title(entry), 12., 660., if selected { c.accent } else { c.ink })
-                    .line_height(px(17.))
+                    .line_height(px(interface::size(17.)))
                     .mt(px(7.)),
             )
-            .child(line(subtitle, 11., 520., c.muted).line_height(px(17.)).mt(px(2.)))
+            .child(line(subtitle, 11., 520., c.muted).line_height(px(interface::size(17.))).mt(px(2.)))
     }
     fn tile(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
         let c = self.c;
         let height = (cover * 1.5).round() + 1.;
+        let body_height=height.max(interface::size(93.));
         let mut details = col()
             .flex_1()
-            .h(px(height))
+            .h(px(body_height))
             .pt(px(3.))
             .child(line(self.display_title(entry), 13., 680., c.ink).mb(px(7.)));
         if let Some(i) = entry.book(&self.lib) {
@@ -537,7 +539,7 @@ impl Desk {
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
-            if let Some(&n)=self.lib.duplicate_counts.get(&i) {counts.push_str(&format!(" · 중복 후보 {}건",number(n)));}
+            if let Some(&n)=self.lib.duplicate_counts.get(&i) {counts.push_str(&format!(" · {}",interface::translated!("중복 후보 {}건",number(n))));}
             let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
                 .unwrap_or_else(|| "줄거리 정보가 없습니다.".to_owned());
             details = details
@@ -554,7 +556,7 @@ impl Desk {
         }
         row()
             .w(px(cell))
-            .h(px(height + 20.))
+            .h(px(body_height + 20.))
             .flex_none()
             .rounded(px(8.))
             .border_1()
@@ -574,7 +576,7 @@ pub(crate) fn format_date(seconds: i64, with_seconds: bool) -> String {
     format!(
         "{} {} {}",
         date.format(d),
-        if date.format("%p").to_string() == "PM" { "오후" } else { "오전" },
+        interface::tr(if date.format("%p").to_string() == "PM" { "오후" } else { "오전" }),
         date.format(t)
     )
 }
@@ -627,7 +629,7 @@ impl Desk {
                 _ if let Some(note) = entry.note(&self.lib) => {
                     let text = match i {
                         3 => note.kind().to_owned(),
-                        4 => format!("{}쪽", note.page),
+                        4 => interface::translated!("{}쪽", note.page),
                         6 => note.date.clone(),
                         7 => entry.title(&self.lib).to_owned(),
                         8 => note.snippet(),
@@ -771,7 +773,7 @@ impl Desk {
                     .child(line(
                         entry.note(&self.lib).map(|n| n.label()).or_else(|| gap.map(|g| g.label()))
                             .or_else(|| book.map(|b| b.author.clone()))
-                            .or_else(||if let Entry::Folder(id)=entry {Some(format!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
+                            .or_else(||if let Entry::Folder(id)=entry {Some(interface::translated!("도서 {}권",number(self.lib.folders[id].count)))} else {None})
                             .unwrap_or_else(|| entry.info(&self.lib)),
                         12.,
                         640.,
@@ -851,7 +853,7 @@ impl Desk {
                         duration.unwrap_or_default()
                     } else if pages > 0 {
                         let m = pages.div_ceil(3);
-                        if m >= 60 { format!("{}시간 {}분", m / 60, m % 60) } else { format!("{m}분") }
+                        if m>=60 {interface::translated!("{}시간 {}분",m/60,m%60)}else{interface::translated!("{}분",m)}
                     } else {
                         "-".into()
                     },

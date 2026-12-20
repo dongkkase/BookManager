@@ -1,8 +1,8 @@
 use super::*;
 use crate::popup::item;
 
-fn description(text:impl Into<SharedString>,c:Colors)->Div {
-    div().text_size(px(12.)).line_height(px(19.)).text_color(rgb(c.muted)).child(text.into())
+fn description(text:impl crate::interface::Caption,c:Colors)->Div {
+    div().text_size(px(12.)).line_height(px(19.)).text_color(rgb(c.muted)).child(text.caption())
 }
 
 impl Desk {

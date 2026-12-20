@@ -6,11 +6,11 @@ mod continue_reading;
 
 const MINUTES: [usize; 17] = [28, 0, 66, 85, 0, 91, 80, 0, 83, 0, 34, 56, 27, 70, 46, 85, 62];
 fn duration(n: usize) -> String {
-    if n < 60 { format!("{n}분") } else { format!("{}시간 {}분", n / 60, n % 60) }
+    if n<60 {interface::format("{}분",&[&n.to_string()])}else{interface::format("{}시간 {}분",&[&(n/60).to_string(),&(n%60).to_string()])}
 }
 
 fn elapsed(seconds: usize) -> String {
-    if (1..60).contains(&seconds) { "1분 미만".into() } else { duration(seconds / 60) }
+    if (1..60).contains(&seconds) { interface::tr("1분 미만").into() } else { duration(seconds / 60) }
 }
 
 impl Desk {
@@ -223,7 +223,7 @@ impl Desk {
                 .child(line(text, scale * 30., 650., ink).font_family("AppleMyungjo").line_height(px(scale * 44.)));
         }
         if !b.author.is_empty() {
-            jacket = jacket.child(line(format!("{} 지음", b.author), scale * 17., 500., ink).mt(px(scale * 10.)));
+            jacket = jacket.child(line(interface::format("{} 지음",&[&b.author]), scale * 17., 500., ink).mt(px(scale * 10.)));
         }
         jacket.child(
             line(if series { last.to_owned() } else { b.format.to_string() }, scale * 21., 600., ink)
@@ -433,7 +433,7 @@ impl Desk {
             .child(button(
                 center()
                     .h(px(38.))
-                    .w(px(108.))
+                    .min_w(px(108.)).px(px(12.))
                     .gap(px(7.))
                     .rounded(px(9.))
                     .bg(rgb(0xffffff))
@@ -542,18 +542,21 @@ impl Desk {
         let n = self.lib.suggestions.len();
         let wide = width > 351.;
         let pad = if wide { 24. } else { 16. };
+        let shuffle=if width>=pad*2.+84.+[190.,227.,239.][interface::current()]*interface::scale() {
+            chip("Shuffle","새로운 추천",c)
+        }else{square("Shuffle",c).bg(rgb(c.tint))};
         let title = row()
             .w_full()
             .gap(px(7.))
             .flex_none()
             .h(px(30.))
             .child(icon("Sparkles", 16., c.accent))
-            .child(label("오늘의 추천", 17., 720., c.ink))
+            .child(line("오늘의 추천", 17., 720., c.ink))
             .child(grow())
             .child(button(square("SlidersHorizontal", c).w(px(24.)).when(self.daily.filtered(),|n|n.bg(rgb(c.tint))), "rec-settings", c, cx, |s, w, cx| {
                 s.open_preferences(w,cx)
             }))
-            .child(button(chip("Shuffle", "새로운 추천", c).when(self.daily.loading(),|d|d.opacity(0.5)),
+            .child(button(shuffle.when(self.daily.loading(),|d|d.opacity(0.5)),
                 "shuffle", c, cx, Self::shuffle_daily));
         let mut panel = card(c).id("today-recommendation").track_focus(&self.daily.focus)
             .on_hover(cx.listener(|s,hover:&bool,_,_|s.daily.hover(*hover)))
@@ -622,9 +625,9 @@ impl Desk {
     }
     fn totals(&self, width: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let compact = width <= 790.;
+        let compact = width <= 790. * interface::scale().max(1.);
         let mut strip = col()
-            .h(px(if compact { 146. } else { 82. }))
+            .h(px(if compact { 2.*interface::row_height(73.) } else { 82. }))
             .w_full()
             .flex_none()
             .rounded(px(16.))
@@ -655,7 +658,7 @@ impl Desk {
                 .rounded(px(12.))
                 .gap(px(if width > 900. { 15. } else { 9. }))
                 .px(px(if width > 1000. { 27. } else { 10. }))
-                .when(width > 420., |e| {
+                .when(width > 420.*interface::scale(), |e| {
                     e.child(
                         center()
                             .size(px(45.))
@@ -668,7 +671,7 @@ impl Desk {
                 .child(col().min_w_0().child(line(title, 12., 530., c.muted)).child(
                     line(number(value), if width < 790. { 18. } else { 22. }, 750., c.ink).line_height(px(28.)),
                 ))
-                .when(width > 960. && i > 0, |e| e.child(grow()).child(icon("ChevronRight", 12., c.muted)));
+                .when(width > 960.*interface::scale() && i > 0, |e| e.child(grow()).child(icon("ChevronRight", 12., c.muted)));
             cells = cells.child(button(cell, ("count", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
         }
         strip.child(cells)
@@ -785,16 +788,16 @@ impl Desk {
         let previous = (0..7).map(seconds).sum::<usize>();
         let peak = (7..14).map(seconds).max().unwrap_or(0).max(1).div_ceil(1200) * 1200;
         let trend = if snapshot.is_none() {
-            "이전 7일 대비 +12%".into()
+            interface::tr("이전 7일 대비 +12%").to_owned()
         } else if previous == 0 {
-            "이전 7일 기록 없음".into()
+            interface::tr("이전 7일 기록 없음").to_owned()
         } else {
-            format!("이전 7일 대비 {:+.0}%", sum as f64 / previous as f64 * 100. - 100.)
+            interface::format("이전 7일 대비 {}%", &[&format!("{:+.0}",sum as f64 / previous as f64 * 100. - 100.)])
         };
         let mut chart = row().items_end().flex_1().w_full().gap(px(12.)).mt(px(12.));
         for i in 0..7 {
             let date = date(i + 7);
-            let day = ["일", "월", "화", "수", "목", "금", "토"][date.weekday().num_days_from_sunday() as usize];
+            let day = interface::weekday(date.weekday().num_days_from_sunday() as usize);
             let val = seconds(i + 7);
             let bar = col()
                 .items_center()
@@ -808,7 +811,7 @@ impl Desk {
                         .h(px(if val == 0 { 2. } else { (val as f32 * 78. / peak as f32).max(4.) }))
                         .bg(rgb(if i == 6 { c.accent } else { mix(c.card, c.accent, 0.31) })),
                 )
-                .child(label(day, 12., 550., c.muted));
+                .child(label(day.to_owned(), 12., 550., c.muted));
             chart = chart.child(button(bar, ("weekday", i), c, cx, move |s, w, cx| {
                 s.calendar_date(date.year(), date.month() as usize, date.day() as usize);
                 s.calendar_focus.focus(w,cx);

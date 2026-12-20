@@ -394,7 +394,7 @@ impl Desk {
             }
         }
         if !b.groups.is_empty() {
-            tags = tags.child(button(chip("Layers", &format!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
+            tags = tags.child(button(chip("Layers", &interface::translated!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
                 "browse-groups", c, cx, |s,w,cx| s.pop(Menu::GroupList,w,cx)));
         }
         let top = b.groups.partition_point(|(start,_,_)| *start <= self.visible.start).saturating_sub(1);
@@ -433,7 +433,7 @@ impl Desk {
     pub fn group_list(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let heading = row().w_full().h(px(38.)).gap(px(7.))
-            .child(label(format!("{}개", number(self.browser.groups.len())),12.,600.,c.muted))
+            .child(label(interface::translated!("{}개", number(self.browser.groups.len())),12.,600.,c.muted))
             .child(grow())
             .child(button(chip("ChevronRight", "모두 접기", c), "fold-groups",c,cx,
                 |s,w,cx| s.fold_groups(None, true, w, cx)))
@@ -477,17 +477,20 @@ impl Desk {
         let selected = b.selection.indices.len();
         let mut desc = String::new();
         if b.folders > 0 {
-            desc.push_str(&format!("폴더 {}개 · ", number(b.folders)));
+            desc.push_str(&interface::translated!("폴더 {}개",number(b.folders)));
+            desc.push_str(" · ");
         }
         let total = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
         if b.route==Route::Authors {
-            desc=format!("저자 {}명",number(b.entries.len()));
+            desc=interface::translated!("저자 {}명",number(b.entries.len()));
         } else {
-            desc.push_str(&format!("파일 {}개 · {total}", number(b.files)));
+            desc.push_str(&interface::translated!("파일 {}개",number(b.files)));
+            desc.push_str(&format!(" · {total}"));
         }
         if selected > 0 && b.route!=Route::Authors {
             let unknown = b.size_unknown && b.selection.indices.iter().any(|&i| b.entries[i].known_size(&self.lib).is_none());
-            desc.push_str(&format!(" · 선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
+            desc.push_str(" · ");
+            desc.push_str(&interface::translated!("선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
         }
         let mut bar = row()
             .w_full()
@@ -501,7 +504,7 @@ impl Desk {
             .border_color(rgb(c.line))
             .child(button(square("PanelRight", c), "toggle-side", c, cx, |s, _, _| s.toggle_right()))
             .child(line(desc, 11., 520., c.muted));
-        let text = if selected == 0 { "전체 선택".to_owned() } else { format!("{}개 선택", number(selected)) };
+        let text = if selected == 0 { interface::tr("전체 선택").to_owned() } else { interface::translated!("{}개 선택", number(selected)) };
         let selection = row()
             .gap(px(5.))
             .h(px(24.))

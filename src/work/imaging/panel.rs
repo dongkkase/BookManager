@@ -2,13 +2,13 @@ use super::*;
 use super::recipe::{FILTERS,BORDERS};
 use pointer::Anchor;
 
-fn choice(id:usize,text:impl Into<SharedString>,on:bool,action:Action,c:Colors,cx:&Context<Desk>)->Stateful<Div> {
+fn choice(id:usize,text:impl crate::interface::Caption,on:bool,action:Action,c:Colors,cx:&Context<Desk>)->Stateful<Div> {
     let node=label(text,12.,if on {670.} else {550.},if on {c.accent} else {c.muted}).flex_none()
         .py(px(7.)).px(px(10.)).rounded(px(7.)).bg(rgb(if on {c.tint} else {c.panel}));
     button(node,("edit-option",id),c,cx,move |s,w,cx|s.image_action(action,w,cx))
 }
 
-fn heading(text:impl Into<SharedString>,c:Colors)->Div {
+fn heading(text:impl crate::interface::Caption,c:Colors)->Div {
     label(text,13.,670.,c.ink).mt(px(4.))
 }
 

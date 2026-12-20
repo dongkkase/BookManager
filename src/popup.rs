@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 pub(crate) fn item(
     id: usize,
     name: &'static str,
-    text: impl Into<String>,
+    text: impl crate::interface::Caption,
     on: bool,
     c: Colors,
     cx: &Context<Desk>,
@@ -21,7 +21,7 @@ pub(crate) fn item(
             .rounded(px(7.))
             .when(on, |n| n.bg(rgb(c.tint)))
             .child(icon(name, 15., if on { c.accent } else { c.muted }))
-            .child(line(text.into(), 12.5, if on { 640. } else { 530. }, ink))
+            .child(line(text, 12.5, if on { 640. } else { 530. }, ink))
             .child(grow())
             .when(on, |n| n.child(icon("Check", 14., c.accent))),
         ("option", id),
@@ -35,7 +35,7 @@ pub(crate) fn item(
     )
 }
 fn hint(text: &'static str, c: Colors) -> Div {
-    div().w_full().flex_none().text_size(px(12.)).line_height(px(20.)).text_color(rgb(c.muted)).p(px(9.)).child(text)
+    div().w_full().flex_none().text_size(px(interface::size(12.))).line_height(px(interface::size(20.))).text_color(rgb(c.muted)).p(px(9.)).child(interface::tr(text))
 }
 impl Desk {
     pub fn show_book_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -68,6 +68,7 @@ impl Desk {
         let menu = self.menu;
         if menu==Menu::Preferences{return self.preferences_view(cx);}
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
+            Menu::Language=>("언어",216.,false,196.),
             Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
             Menu::Root(_)=>("라이브러리",289.,false,480.),
             Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
@@ -249,6 +250,7 @@ impl Desk {
         let sep = || hairline(c.line).my(px(5.));
         match menu {
             Menu::Registry=>return self.registry_screen(cx),
+            Menu::Language=>return self.language_options(cx),
             Menu::Root(id)=>return self.root_options(id,cx),
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
@@ -510,7 +512,7 @@ impl Desk {
                             |s,_,cx|s.remove_favorites(cx)));
                     }
                     body = body
-                        .child(item(0, "FolderOpen", &dir.name, false, c, cx, move |s, w, cx| {
+                        .child(item(0, "FolderOpen", dir.name.clone(), false, c, cx, move |s, w, cx| {
                             s.enter_folder(id, w, cx)
                         }))
                         .child(item(
@@ -544,7 +546,7 @@ impl Desk {
                         body = body.child(item(
                             idx + 8,
                             "Folder",
-                            &lib.folders[child].name,
+                            lib.folders[child].name.clone(),
                             false,
                             c,
                             cx,
@@ -669,7 +671,7 @@ impl Desk {
                 if values.is_empty() { body = body.child(hint("표시할 정보가 없습니다.", c)); }
                 for (i,v) in values.into_iter().enumerate() {
                     let value = v.to_owned();
-                    body = body.child(item(i+1,"File",v,b.formats.contains(v),c,cx,
+                    body = body.child(item(i+1,"File",value.clone(),b.formats.contains(v),c,cx,
                         move |s,w,cx| s.filter_format(&value,w,cx)));
                 }
             }
@@ -745,7 +747,7 @@ impl Desk {
                 for (i, q) in lib.searches.iter().enumerate() {
                     let query = q.clone();
                     let highlighted = self.find.history==Some(i) && self.search.read(cx).content.as_ref()==q;
-                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q, highlighted, c, cx, move |s, w, cx| {
+                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q.clone(), highlighted, c, cx, move |s, w, cx| {
                         s.apply_search(query.clone(), w, cx)
                     }))).child(button(square("X", c), ("remove-search", i), c, cx, move |s,w,cx| {
                         if i < s.lib.searches.len() { s.lib.searches.remove(i); }
@@ -814,7 +816,7 @@ impl Desk {
             Menu::PickCollection => {
                 let count = self.picker.entries.len();
                 body = body
-                    .child(label(format!("선택한 항목 {}개", number(count)), 13., 650., c.ink).p(px(9.)))
+                    .child(label(interface::translated!("선택한 항목 {}개",number(count)), 13., 650., c.ink).p(px(9.)))
                     .child(item(0, "Plus", "새 컬렉션에 추가", false, c, cx,
                         |s, w, cx| s.edit_collection(None, w, cx)))
                     .child(hairline(c.line).my(px(4.)));
