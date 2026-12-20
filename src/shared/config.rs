@@ -42,7 +42,9 @@ impl Shared {
     // settings mutex. Installed copies also get a final file identity check.
     fn lock_file(&self) -> Result<PathBuf> {
         let cwd = std::env::current_dir()?;
-        if cwd.join("backup/legacy2/electron/developmentConfig.js").is_file() {
+        // Unit tests use separate library copies. A shared developer lock would
+        // serialize unrelated fixtures and compete with the running application.
+        if !cfg!(test) && cwd.join("backup/legacy2/electron/developmentConfig.js").is_file() {
             let dir = cwd.join(".cache");
             ensure!(!dir.is_symlink(), "설정 잠금 경로를 확인하세요.");
             fs::create_dir_all(&dir)?;

@@ -158,6 +158,11 @@ impl Desk {
     }
 
     pub fn external_drop(&mut self,paths:&[PathBuf],w:&mut Window,cx:&mut Context<Self>) {
+        if self.work.tab==Tab::Tools && self.menu==Menu::None && self.work.job.as_ref().is_some_and(|j|j.accepts_more) {
+            let replace=replace(Tab::Tools,f32::from(w.mouse_position().y),109.,self.work_height());
+            self.active_tool_files(paths.to_vec(),replace,w,cx);
+            return;
+        }
         if self.work_busy() || self.saving_catalog || self.pending {return;}
         let tr=&mut self.work.transfer;
         tr.point=w.mouse_position();

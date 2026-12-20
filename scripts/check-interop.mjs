@@ -659,6 +659,90 @@ async function verify() {
             await step('organize-tool-leave');
             console.log('파일명 · 모호한 후보, 충돌, 숨김, 직접 수정, 분할 목록과 변경·복원 후 공유 서재와 읽던 위치를 확인했습니다.');
         }
+        {
+            const dir = join(folder, 'CBZ');
+            mkdirSync(dir);
+            const files = [1, 3, 5].map(n => join(dir, '같은 시리즈 ' + n + '권.cbz'));
+            const cbzInfo = file => parseComicInfoXml(new Zip(file).readAsText('ComicInfo.xml'));
+            for (const [i, file] of files.entries()) {
+                const z = new Zip();
+                z.addZipComment('keep');
+                z.addFile('01.png', page);
+                if (i !== 2) z.addFile('ComicInfo.xml', Buffer.from('<ComicInfo><Writer>작가</Writer><Genre>액션, 삭제</Genre><Tags>태그2, TaG, 태그10, TAG</Tags><Count>12</Count><Pages><Page Image="0"/></Pages></ComicInfo>'));
+                z.writeZip(file);
+            }
+            const initial = readFileSync(files[0]);
+            const { size, mtimeMs } = statSync(files[0]);
+            await library.upsertFileInfo({ path: files[0], size, mtime: mtimeMs, title: '기존 제목', writer: '작가', genre: '액션, 삭제' });
+            const row = () => db.prepare('SELECT title,writer,genre,tags,volume,volume_count FROM files WHERE path=?').get(library.normalizeFilePath(files[0]));
+            const tags = async op => (await step(op.startsWith('organize-') ? op : 'organize-tool-cbz-' + op)).work.tools.tags;
+            const save = () => tags('organize-key-meta-save');
+            let t = await tags('start');
+            assert.deepEqual([t.found,t.scanned,t.selected,t.genres,t.tags,t.backup], [3,2,0,2,4,true]);
+            assert.equal((await tags('registered')).checked, 0);
+            assert.equal((await tags('all')).checked, 1);
+            assert.equal((await tags('given')).checked, 1);
+            assert.equal((await tags('scan')).scanned, 2);
+            await tags('genre');
+            await tags('pick');
+            assert.equal((await tags('filter')).selected, 2);
+            assert.equal((await save()).preview, 2);
+            assert.equal((await tags('backup')).preview, null);
+            assert.deepEqual(readFileSync(files[0]), initial);
+            await tags('backup');
+            assert.equal((await save()).preview, 2);
+            t = await save();
+            assert.deepEqual([t.saved,t.errors,t.warnings], [2,0,0]);
+            assert.equal(cbzInfo(files[0]).Genre, '액션');
+            assert.equal(cbzInfo(files[0]).Tags, '태그2, 태그10, TAG');
+            assert.equal(row().genre, '액션');
+            assert.equal(row().tags, cbzInfo(files[0]).Tags);
+            assert.equal(row().title, '기존 제목');
+            assert.equal(row().writer, '작가');
+            assert.ok(readFileSync(files[0]).subarray(0, initial.length).equals(initial));
+            const backups = readdirSync(join(dir, 'bak'));
+            assert.equal(backups.length, 2);
+            assert.ok(backups.some(sub => {
+                const p = join(dir, 'bak', sub, '같은 시리즈 1권.cbz');
+                return existsSync(p) && readFileSync(p).equals(initial);
+            }));
+            await step('organize-key-escape');
+            await tags('scan');
+            t = await tags('switch');
+            assert.deepEqual([t.add,t.auto,t.selected,t.checked,t.scanned], [true,false,0,1,3]);
+            await tags('backup');
+            await tags('add');
+            await tags('auto');
+            assert.equal((await save()).preview, 3);
+            t = await save();
+            assert.deepEqual([t.saved,t.errors,t.warnings], [3,0,0]);
+            assert.equal(cbzInfo(files[0]).Genre, '액션, 판타지');
+            assert.equal(cbzInfo(files[0]).Tags, '태그2, 태그10, TAG, 로맨스/일상, 완결');
+            for (const [i,file] of files.entries()) {
+                const z = new Zip(file);
+                assert.equal(Number(cbzInfo(file).Count), 5);
+                assert.equal(Number(cbzInfo(file).Volume), 2*i+1);
+                assert.deepEqual(z.readFile('01.png'), page);
+                assert.equal(z.getZipComment(), 'keep');
+                assert.equal(z.getEntries().length, 2);
+            }
+            assert.equal(Number(row().volume_count), 5);
+            assert.equal(Number(row().volume), 1);
+            assert.equal(readdirSync(join(dir, 'bak')).length, 2);
+            await step('organize-key-escape');
+            assert.equal((await tags('pending')).pending, 0);
+            await step('organize-key-escape');
+            assert.equal((await tags('invalid')).provided, 1);
+            for (let i=0; i<58; ++i) mkdirSync(join(folder, 'Boxes', 'T' + i), { recursive: true });
+            assert.equal((await tags('many')).pages, 2);
+            assert.equal((await tags('next')).page, 1);
+            t = await tags('search');
+            assert.deepEqual([t.visible,t.page,t.checked], [1,0,58]);
+            assert.equal((await tags('exclude')).checked, 57);
+            await step('organize-key-escape');
+            await step('organize-tool-leave');
+            console.log('장르·태그 · 선택과 미리보기 무효화, 추가·제거와 자동 번호, 원본·백업·XML·서재 보존을 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

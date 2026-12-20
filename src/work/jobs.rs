@@ -50,6 +50,7 @@ impl Progress {
 }
 
 pub struct Job {
+    pub(super) accepts_more:bool,
     title:&'static str,
     signal:Progress,
     started:Instant,
@@ -78,7 +79,7 @@ impl Desk {
         self.drag=None;
         self.status=None;
         let signal=Progress::default();
-        self.work.job=Some(Job {title,signal:signal.clone(),started:Instant::now()});
+        self.work.job=Some(Job {title,accepts_more:false,signal:signal.clone(),started:Instant::now()});
         let marker=signal.cancelled.clone();
         cx.spawn(async move |view,cx|loop {
             cx.background_executor().timer(Duration::from_millis(80)).await;

@@ -937,3 +937,13 @@ fn library_to_library_move_rebuilds_both_trees_and_restores_folder_membership()-
     check(&before,a,&b)?;
     Ok(())
 }
+
+#[test]
+fn unrelated_test_libraries_do_not_hold_each_others_settings_lock()->Result<()> {
+    let first=sandbox(None)?;
+    let second=sandbox(None)?;
+    let _guard=first.link.settings()?;
+    second.link.patch(|value|{value["other"]=json!(true);Ok(())})?;
+    assert!(second.link.settings()?.value["other"]==true);
+    Ok(())
+}

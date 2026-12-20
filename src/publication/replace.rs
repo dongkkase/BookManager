@@ -25,6 +25,10 @@ impl Replacement {
     pub fn prepare(path: &Path, before: &Identity, backup: bool,
         edit: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<Self> {
         ensure!(path.is_absolute(), "도서 경로가 올바르지 않습니다.");
+        if super::extension(path)=="cbz" {
+            let marker=super::packed::tags::marker(path)?;
+            ensure!(!marker.try_exists()? && !marker.is_symlink(),"진행 중이거나 미확정인 태그 작업을 먼저 확인하세요.");
+        }
         check(path, before)?;
         let stat = fs::symlink_metadata(path)?;
         ensure!(!stat.permissions().readonly(), "읽기 전용 파일입니다.");

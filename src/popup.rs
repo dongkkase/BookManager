@@ -96,6 +96,9 @@ impl Desk {
             Menu::OrgConfirm=>("압축 평탄화 실행",538.,true,392.),
             Menu::OrgDone=>("압축 평탄화 완료",516.,true,350.),
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
+            Menu::CbzLog(errors)=>(if errors {"검사에서 제외된 경로"} else {"장르·태그 작업 결과"},690.,true,560.),
+            Menu::CbzRecovery=>("중단된 작업 확인",690.,true,552.),
+            Menu::CbzResolve(_)=>("중단된 파일 확인 및 복구",552.,true,342.),
             Menu::ToolLeave=>("파일 도구 닫기",480.,true,235.),
             Menu::OptimizeEdit(_)=>("파일명 직접 수정",547.,true,272.),
             Menu::OptimizeConfirm(undo)=>(if undo {"최근 파일명 변경 취소"} else {"파일명 변경 확인"},533.,true,312.),
@@ -245,6 +248,7 @@ impl Desk {
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
             Menu::OptimizeEdit(_)|Menu::OptimizeConfirm(_)|Menu::OptimizeClear|Menu::OptimizeLog(_)=>return self.optimizer_dialog(menu,cx),
+            Menu::CbzLog(_)|Menu::CbzRecovery|Menu::CbzResolve(_)=>return self.cbz_dialog(menu,cx),
             Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone=>return self.tool_dialog(menu,cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::Palette => {

@@ -17,7 +17,7 @@ fn cards()->[Vec<Card>;3] {
     [
         vec![later("텍본 정리기","FileText"),later("EPUB 제작","BookOpen"),tool(Tool::Names)],
         vec![link(Tab::Organizer),link(Tab::Renamer),tool(Tool::Cover),later("EPUB 용량 최적화","Package")],
-        vec![later("장르·태그 정리","Tags"),later("장르·태그 추가","Plus"),link(Tab::Metadata)],
+        vec![tool(Tool::RemoveTags),tool(Tool::AddTags),link(Tab::Metadata)],
     ]
 }
 

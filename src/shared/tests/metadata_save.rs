@@ -247,3 +247,5 @@ fn verify_artwork(link:&Shared,folder:&Path,profile:&Path,txt:&Path,pic:&crate::
     assert_eq!(position["locator"]["comicScrollPosition"],json!({"pageIndex":2,"offsetRatio":0.37}));
     Ok(())
 }
+
+mod cbz_tags;

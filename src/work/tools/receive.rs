@@ -1,6 +1,14 @@
 use super::*;
 
 impl Desk {
+    pub(super) fn intake_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
+        operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
+        done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
+        if self.work_busy() {return;}
+        self.run_job(title,w,cx,operation,done);
+        if let Some(job)=&mut self.work.job {job.accepts_more=true;}
+    }
+
     pub(in crate::work) fn open_tool(&mut self,tool:Tool,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
         self.launch_tool(Launch{tool,paths,folder:true,replace:false},w,cx);
     }
@@ -23,7 +31,12 @@ impl Desk {
             return;
         }
         self.select_tab(Tab::Tools,w,cx);
-        if self.work.tools.current!=launch.tool && (!self.work.queues[SLOT].files.is_empty() || !self.work.tools.optimizer.paths.is_empty()) {
+        if launch.tool.cbz() && self.work.tools.current.cbz() {
+            self.tag_intake(launch,w,cx);
+            return;
+        }
+        if self.work.tools.current!=launch.tool && (!self.work.queues[SLOT].files.is_empty()
+            || !self.work.tools.optimizer.paths.is_empty() || self.work.tools.tags.active(cx)) {
             self.work.tools.leave=Some(launch);
             self.pop(Menu::ToolLeave,w,cx);
             return;
@@ -42,9 +55,10 @@ impl Desk {
             self.clear_tool_workspace(w,cx);
             self.work.tools.current=launch.tool;
         }
+        if launch.tool.cbz() {self.tag_intake(launch,w,cx);return;}
         if launch.paths.is_empty() {cx.notify();return;}
         match launch.tool {
-            Tool::Home=>{},
+            Tool::Home|Tool::AddTags|Tool::RemoveTags=>{},
             Tool::Names=>self.optimizer_intake(launch,w,cx),
             Tool::Cover=>self.cover_intake(launch,w,cx),
         }
@@ -54,13 +68,14 @@ impl Desk {
         self.work.queues[SLOT]=Queue::default();
         self.work.tools.covers.reset(w,cx);
         self.work.tools.optimizer.clear();
+        self.work.tools.tags.clear(w,cx);
     }
 
     fn cover_intake(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         let paths=intake::unique(launch.paths,false);
         let link=self.lib.shared.clone();
         let threads=self.work.rename.opts.max_threads;
-        self.run_job("표지를 확인하고 있습니다",w,cx,move |p|{
+        self.intake_job("표지를 확인하고 있습니다",w,cx,move |p|{
             let mut images=vec![];
             let mut books=vec![];
             for path in paths {

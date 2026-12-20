@@ -10,6 +10,7 @@ use serde_json::json;
 mod text;
 mod cover;
 pub(crate) mod artwork;
+pub(crate) mod tags;
 use crate::publication::artwork::Change;
 mod record;
 

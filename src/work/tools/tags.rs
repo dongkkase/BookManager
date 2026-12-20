@@ -1,0 +1,200 @@
+use super::*;
+use crate::{files::engine,shared::metadata::tags as batch,publication::metadata::get};
+use unicode_normalization::UnicodeNormalization;
+use anyhow::ensure;
+mod actions;
+mod panel;
+mod items;
+mod dialogs;
+#[cfg(feature="visual-checks")]
+mod probe;
+
+const PAGE:usize=50;
+const KEYS:[&str;2]=["장르","태그"];
+
+fn key(value:&str)->String {value.trim().nfkc().collect::<String>().to_lowercase()}
+
+struct Target {
+    path:PathBuf,
+    name:String,
+    search:String,
+    checked:bool,
+}
+
+impl Target {
+    fn new(path:PathBuf,alias:Option<String>)->Self {
+        let checked=alias.is_none();
+        let name=alias.unwrap_or_else(||engine::label(&path));
+        let search=key(&format!("{name}\n{}",path.display()));
+        Self{path,name,checked,search}
+    }
+}
+
+struct Log {
+    path:PathBuf,
+    note:String,
+    backup:Option<PathBuf>,
+    ok:bool,
+}
+
+struct Summary {
+    lines:Vec<Log>,
+    saved:usize,
+    errors:usize,
+    skipped:usize,
+    warnings:usize,
+    blocked:bool,
+}
+
+pub(super) struct Editor {
+    library:bool,
+    add:bool,
+    provided:Vec<Target>,
+    libraries:Vec<Target>,
+    folded:bool,
+    page:usize,
+    search:Entity<TextInput>,
+    query:Entity<TextInput>,
+    values:[Entity<TextInput>;2],
+    raw:[String;2],
+    auto:bool,
+    backup:bool,
+    filter:usize,
+    details:bool,
+    examples:bool,
+    selection:[HashSet<String>;2],
+    scan:Option<Arc<batch::Scan>>,
+    plan:Option<batch::Plan>,
+    result:Option<Summary>,
+    recovery:Vec<batch::Pending>,
+    recovery_page:usize,
+    body:ScrollHandle,
+    targets:ScrollHandle,
+    visible:Vec<usize>,
+    needle:String,
+}
+
+impl Editor {
+    pub(super) fn new(cx:&mut Context<Desk>)->Self {
+        let search=cx.new(|cx|TextInput::new("이름 또는 전체 경로 검색",cx));
+        let query=cx.new(|cx|TextInput::new("장르·태그 검색",cx));
+        let values=["추가할 장르를 쉼표로 구분","추가할 태그를 쉼표로 구분"]
+            .map(|label|cx.new(|cx|TextInput::new(label,cx)));
+        cx.observe(&search,|s,field,cx|{
+            let t=&mut s.work.tools.tags;
+            let term=key(&field.read(cx).content);
+            if term!=t.needle {t.needle=term;t.page=0;t.filter_paths();}
+            cx.notify();
+        }).detach();
+        cx.observe(&query,|_,_,cx|cx.notify()).detach();
+        for (i,input) in values.iter().enumerate() {
+            cx.observe(input,move|s,value,cx|{
+                let t=&mut s.work.tools.tags;
+                let content=value.read(cx).content.as_ref();
+                if content!=t.raw[i] {t.plan=None;t.raw[i]=content.to_owned();}
+                cx.notify();
+            }).detach();
+        }
+        Self{library:false,add:false,provided:vec![],libraries:vec![],folded:false,page:0,search,query,
+            values,raw:Default::default(),auto:false,backup:true,filter:0,details:false,examples:false,selection:Default::default(),
+            scan:None,plan:None,result:None,recovery:vec![],recovery_page:0,body:ScrollHandle::new(),targets:ScrollHandle::new(),
+            visible:vec![],needle:String::new()}
+    }
+
+    fn rows(&self)->&[Target] {if self.library {&self.libraries} else {&self.provided}}
+    fn rows_mut(&mut self)->&mut Vec<Target> {if self.library {&mut self.libraries} else {&mut self.provided}}
+    fn checked(&self)->usize {self.rows().iter().filter(|t|t.checked).count()}
+    fn pages(&self)->usize {self.visible.len().div_ceil(PAGE).max(1)}
+    fn selected(&self)->usize {self.selection.iter().map(HashSet::len).sum()}
+
+    pub(super) fn active(&self,cx:&Context<Desk>)->bool {
+        !self.provided.is_empty() || self.libraries.iter().any(|v|v.checked) || self.auto ||
+            self.values.iter().any(|v|!v.read(cx).content.is_empty())
+    }
+
+    fn input(&self,cx:&Context<Desk>)->batch::Input {
+        if self.add {
+            batch::Input::Add{values:std::array::from_fn(|i|self.values[i].read(cx).content.to_string()),auto:self.auto}
+        } else {batch::Input::Remove(self.selection.clone())}
+    }
+
+    fn invalidate(&mut self) {
+        self.scan=None;
+        self.plan=None;
+        self.selection=Default::default();
+        self.body.set_offset(Point::default());
+    }
+
+    fn filter_paths(&mut self) {
+        self.visible=self.rows().iter().enumerate().filter(|(_,item)|item.search.contains(&self.needle))
+            .map(|(i,_)|i).collect();
+        self.page=self.page.min(self.pages()-1);
+        self.targets.set_offset(Point::default());
+    }
+
+    fn use_libraries(&mut self,on:bool) {
+        self.library=on;
+        self.invalidate();
+        self.page=0;
+        self.filter_paths();
+    }
+
+    pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        for input in [&self.query,&self.search,&self.values[0],&self.values[1]] {
+            input.update(cx,|v,cx|v.set("",w,cx));
+        }
+        self.needle.clear();
+        self.add=false;
+        self.provided.clear();
+        self.libraries.clear();
+        self.auto=false;
+        self.backup=true;
+        self.folded=false;
+        self.details=false;
+        self.examples=false;
+        self.filter=0;
+        self.recovery.clear();
+        self.result=None;
+        self.use_libraries(false);
+    }
+
+    pub(super) fn remap(&mut self,map:&engine::Remap) {
+        for item in self.provided.iter_mut().chain(self.libraries.iter_mut()) {
+            if let Some(path)=map.find(&item.path) {
+                item.path=path;
+                item.name=engine::label(&item.path);
+                item.search=key(&item.path.to_string_lossy());
+            }
+        }
+        self.invalidate();
+        self.filter_paths();
+    }
+
+    fn update_targets(&mut self,paths:Vec<PathBuf>,replace:bool) {
+        if replace {self.provided.clear();}
+        let mut exists=self.provided.iter().enumerate().map(|(i,t)|(snapshot::key(&t.path),i)).collect::<HashMap<_,_>>();
+        for path in paths {
+            let at=exists.entry(snapshot::key(&path)).or_insert(self.provided.len());
+            if let Some(item)=self.provided.get_mut(*at) {item.checked=true;}
+            else {self.provided.push(Target::new(path,None));}
+        }
+        self.folded=false;
+        self.use_libraries(false);
+    }
+
+    fn select(&mut self,index:Option<usize>,exclude:bool) {
+        let checked=self.checked();
+        let library=self.library;
+        let rows=self.rows_mut();
+        if let Some(i)=index {
+            if !library && exclude {rows.remove(i);}
+            else if let Some(item)=rows.get_mut(i) {item.checked= !item.checked;}
+        } else if exclude && !library {rows.retain(|v|!v.checked);}
+        else {
+            let on=checked<rows.len();
+            for row in rows {row.checked=on;}
+        }
+        self.invalidate();
+        self.filter_paths();
+    }
+}

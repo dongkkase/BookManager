@@ -195,7 +195,7 @@ impl Desk {
         if roots.is_empty() {return;}
         let (omit,old)=if replace {(Default::default(),vec![])} else {(tool.ignored.clone(),tool.list.rows.clone())};
         let rules=tool.rules.clone();
-        self.run_job("분리된 한글 파일명을 검사하고 있습니다",w,cx,move |p|{
+        self.intake_job("분리된 한글 파일명을 검사하고 있습니다",w,cx,move |p|{
             let list=Listing::scan(&roots,&rules,&omit,old,&p)?;
             ensure!(p.finish(),"검사를 중단했습니다.");
             Ok((roots,rules,list))

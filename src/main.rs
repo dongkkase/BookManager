@@ -73,6 +73,9 @@ enum Menu {
     OptimizeEdit(usize),
     OptimizeConfirm(bool),
     OptimizeClear,
+    CbzLog(bool),
+    CbzRecovery,
+    CbzResolve(usize),
     OptimizeLog(bool),
     ArtGroup(usize),
     ArtImage(bool),
@@ -773,7 +776,7 @@ impl Desk {
         self.tree_cursor = None;
         let notice=self.menu;
         self.visit(to, false, w, cx);
-        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone|Menu::OptimizeLog(_)) {self.menu=notice;}
+        if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone|Menu::OptimizeLog(_)|Menu::CbzLog(_)) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {

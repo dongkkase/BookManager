@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 mod catalog;
 mod covers;
 mod optimizer;
+mod tags;
 mod receive;
 #[cfg(feature="visual-checks")]
 mod probe;
@@ -15,9 +16,11 @@ pub(super) enum Tool {
     Home,
     Names,
     Cover,
+    RemoveTags,
+    AddTags,
 }
 
-pub(super) const ACTIVE:[Tool;2]=[Tool::Names,Tool::Cover];
+pub(super) const ACTIVE:[Tool;4]=[Tool::Names,Tool::Cover,Tool::RemoveTags,Tool::AddTags];
 const SLOT:usize=3;
 
 impl Tool {
@@ -25,13 +28,18 @@ impl Tool {
         match self {
             Self::Home=>"파일 도구",
             Self::Names=>"파일명 최적화",
+            Self::RemoveTags=>"장르/태그 일괄 제거",
+            Self::AddTags=>"장르/태그 일괄 추가",
             Self::Cover=>"표지 추가 및 교체",
         }
     }
 
     pub(super) fn icon(self)->&'static str {
-        match self {Self::Home=>"Wrench",Self::Names=>"FilePenLine",Self::Cover=>"Image"}
+        match self {Self::Home=>"Wrench",Self::Names=>"FilePenLine",Self::Cover=>"Image",
+            Self::RemoveTags=>"Tags",Self::AddTags=>"Plus"}
     }
+
+    fn cbz(self)->bool {matches!(self,Self::RemoveTags|Self::AddTags)}
 
     pub(super) fn accepts_files(self)->bool {self!=Self::Home}
 }
@@ -52,12 +60,13 @@ pub(super) struct Bench {
     height:f32,
     covers:covers::Editor,
     optimizer:optimizer::Optimizer,
+    tags:tags::Editor,
 }
 
 impl Bench {
     pub(super) fn new(cx:&mut Context<Desk>)->Self {
         Self{current:Tool::Home,leave:None,queue:VecDeque::new(),receive:None,width:0.,height:0.,
-            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx)}
+            covers:covers::Editor::new(cx),optimizer:optimizer::Optimizer::new(cx),tags:tags::Editor::new(cx)}
     }
 
     pub(super) fn waiting(&self)->bool {self.covers.busy()}
@@ -65,6 +74,7 @@ impl Bench {
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         self.covers.remap(map);
         self.optimizer.remap(map);
+        self.tags.remap(map);
     }
 }
 
@@ -73,6 +83,7 @@ impl Desk {
         match self.work.tools.current {
             Tool::Home=>self.tool_catalog(cx),
             Tool::Names=>self.optimizer_workspace(cx),
+            Tool::RemoveTags|Tool::AddTags=>self.tag_workspace(cx),
             Tool::Cover=>self.cover_workspace(cx),
         }
     }
@@ -127,6 +138,7 @@ impl Desk {
         }
         match self.work.tools.current {
             Tool::Names=>self.optimizer_key(event,w,cx),
+            Tool::RemoveTags|Tool::AddTags=>self.cbz_key(event,w,cx),
             Tool::Cover=>self.cover_tool_key(event,w,cx),
             Tool::Home=>self.menu==Menu::None && !(key=="k" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)),
         }

@@ -14,7 +14,7 @@ pub fn get<'a>(fields:&'a Fields,k:&str)->&'a str {
     fields.get(k).map(String::as_str).unwrap_or("")
 }
 
-fn xml_text(text:&str)->Result<String> {
+pub(super) fn xml_text(text:&str)->Result<String> {
     ensure!(!text.chars().any(|c|c.is_control() && !matches!(c,'\n'|'\r'|'\t') || matches!(c,'\u{fffe}'|'\u{ffff}')),
         "메타데이터에 저장할 수 없는 문자가 있습니다.");
     Ok(text.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;"))

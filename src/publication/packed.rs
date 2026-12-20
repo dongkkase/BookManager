@@ -8,6 +8,7 @@ use std::{
 use zip::ZipArchive;
 
 pub(crate) mod rewrite;
+pub(crate) mod tags;
 
 pub const MAX_XML: u64 = 8 << 20;
 
@@ -102,7 +103,20 @@ fn directory(file: &mut File, zip: &mut ZipArchive<File>) -> Result<(Vec<Record>
         entry.end = limit;
         limit = entry.local;
     }
-    ensure!(limit == 0, "ZIP 앞에 추가 데이터가 있습니다.");
+    if limit!=0 {
+        // In a CBZ with ComicInfo first, an append-only edit retires the
+        // original local record. No other preamble is accepted.
+        file.seek(SeekFrom::Start(0))?;
+        let mut local=[0u8;30];
+        file.read_exact(&mut local)?;
+        let n=word(&local,26);
+        ensure!(local.starts_with(b"PK\x03\x04") && word(&local,6)&1==0 && matches!(word(&local,8),0|8)
+            && 30+(n+word(&local,28)) as u64+long(&local,18)<=limit,"ZIP 앞에 추가 데이터가 있습니다.");
+        let mut name=vec![0;n];
+        file.read_exact(&mut name)?;
+        ensure!(name.rsplit(|&b|b==b'/').next().is_some_and(|v|v.eq_ignore_ascii_case(b"ComicInfo.xml"))
+            && records.iter().any(|r|r.name.as_bytes()==name),"ZIP 앞의 항목이 교체된 만화 정보와 다릅니다.");
+    }
     Ok((records, tail))
 }
 
@@ -110,7 +124,7 @@ fn write_data(output: &mut File, name: &str, data: &[u8], old: Option<&[u8]>) ->
     encode_data(output,name,data,old,Some(Compression::fast()))
 }
 
-fn encode_data(output:&mut File,name:&str,data:&[u8],old:Option<&[u8]>,level:Option<Compression>)->Result<Vec<u8>> {
+fn encode_data(output:&mut (impl Write+Seek),name:&str,data:&[u8],old:Option<&[u8]>,level:Option<Compression>)->Result<Vec<u8>> {
     ensure!(name.len() < u16::MAX as usize && !name.is_empty() && !name.starts_with('/')
         && !name.contains(['\\', ':', '\0']) && !name.split('/').any(|s|matches!(s, ""|"."|"..")),
         "압축 항목 이름이 올바르지 않습니다.");
