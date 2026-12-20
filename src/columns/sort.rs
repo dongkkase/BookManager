@@ -49,6 +49,7 @@ impl Sort {
     pub fn key(self) -> &'static str {
         match self {
             Self::Date => "modified", Self::Title => "title", Self::Author => "author",
+            Self::Activity => "activity",
             Self::Size => "size", Self::Format => "ext", Self::Rating => "rating",
             Self::Progress => "progress",
             Self::Column(i) => super::FIELDS.get(i).map_or("name", |v| v.0),
@@ -105,7 +106,7 @@ impl Sort {
                 if !unknown.is_eq() { return unknown; }
                 match self {
                     Self::Title => natural(&a.title, &b.title),
-                    Self::Date => a.modified.cmp(&b.modified),
+                    Self::Date | Self::Activity => a.modified.cmp(&b.modified),
                     Self::Size => a.size.cmp(&b.size),
                     Self::Format => a.format.cmp(&b.format),
                     Self::Author => natural(author(lib, i), author(lib, j)),

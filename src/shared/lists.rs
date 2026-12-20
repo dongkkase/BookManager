@@ -29,8 +29,12 @@ impl Shared {
             }
             if change.remove {
                 let mut q = db.prepare("SELECT path,is_directory FROM reading_list_members WHERE list_id=?1")?;
-                let current = q.query_map([&id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?
-                    .collect::<rusqlite::Result<BTreeSet<_>>>()?;
+                let mut current = BTreeSet::new();
+                let mut rows = q.query([&id])?;
+                while let Some(row) = rows.next()? {
+                    ensure!(current.insert((key(Path::new(row.get_ref(0)?.as_str()?))?,row.get::<_,bool>(1)?)),
+                        "같은 경로의 등록이 여러 개 있습니다. 목록을 확인하세요.");
+                }
                 let expected = change.paths.iter().map(|(p, dir)| Ok((key(p)?, *dir))).collect::<Result<BTreeSet<_>>>()?;
                 ensure!(current == expected, "목록 구성이 변경되었거나 연결되지 않은 항목이 있습니다. F5로 다시 확인하세요.");
                 ensure!(db.execute("DELETE FROM reading_lists WHERE id=?1 AND kind='collection'", [&id])? == 1,
@@ -54,11 +58,21 @@ impl Shared {
             let mut add = db.prepare("INSERT OR IGNORE INTO reading_list_members(list_id,path,added_at,is_directory)
                 VALUES(?1,?2,?3,?4)")?;
             let mut remove = db.prepare("DELETE FROM reading_list_members WHERE list_id=?1 AND path=?2 AND is_directory=?3")?;
+            let mut existing = db.prepare("SELECT path,is_directory FROM reading_list_members
+                WHERE list_id=?1 AND path IN (?2,?3) LIMIT 2")?;
             for (path, folder) in change.paths {
-                let p = if *folder || !change.include { key(path)? }
-                    else { file_key(db, path)?.context("서재에서 도서가 이동됐습니다. 다시 확인하세요.")? };
-                if change.include { add.execute(params![id, p, when, folder])?; }
-                else { remove.execute(params![id, p, folder])?; }
+                let normalized = key(path)?;
+                let mut rows = existing.query(params![id, normalized, normalized.nfc().collect::<String>()])?;
+                if let Some(row) = rows.next()? {
+                    ensure!(row.get::<_,bool>(1)? == *folder, "파일과 폴더 구분이 변경되었습니다. F5로 다시 확인하세요.");
+                    let saved: String = row.get(0)?;
+                    ensure!(rows.next()?.is_none(), "같은 경로의 등록이 여러 개 있습니다.");
+                    if !change.include { remove.execute(params![id,saved,folder])?; }
+                } else if change.include {
+                    let p = if *folder { normalized }
+                        else { file_key(db,path)?.context("서재에서 도서가 이동됐습니다. 다시 확인하세요.")? };
+                    add.execute(params![id,p,when,folder])?;
+                }
             }
             Ok(())
         })?;

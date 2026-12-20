@@ -76,6 +76,9 @@ async function verify() {
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
         for (const op of ['address', 'go-to', 'invert', 'remember', 'revisit', 'recalled', 'groups', 'fold', 'expand', 'layout', 'layout-save', 'layout-right', 'rescan', 'layout-check']) await step('organize-' + op);
+        for (const op of ['links', 'link-check', 'period', 'favorites']) await step('organize-' + op);
+        assert.ok(statSync(folder).isDirectory());
+        console.log('모아보기 · 순서·표시 설정, 일자별 검색과 정렬 복원, 즐겨찾기 폴더 복귀와 등록 해제를 확인했습니다.');
         console.log('폴더 · 경로와 선택 복원, 그룹 접기와 펼치기, 레이아웃 저장과 재조회를 확인했습니다.');
         await body.upsertDocumentTokens({ path: epub, library_path: folder, status: 'ok' }, ['조약돌검사', 'pdf']);
         assert.equal((await step('organize-content')).count, 1);
@@ -142,7 +145,7 @@ async function verify() {
         await library.upsertReadingState(pdf, {
             pageIndex: 0, status: 'reading', locator: { kind: 'page', pageIndex: 0, scrollPercent: 0 },
         });
-        const fresh = await step('organize-rescan');
+        const fresh = await step('organize-sync');
         assert.ok(fresh.shared && fresh.stats[2] === 0 && fresh.finished === 1);
         assert.equal((await step('pdf')).saved, 0);
         await step('close');

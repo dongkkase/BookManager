@@ -99,7 +99,7 @@ impl Desk {
             Menu::Context(_) => ("도서 작업", 260., false, 385.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::GoTo => ("경로 이동", 555., true, 473.),
-            Menu::Section => ("모아보기", 244., false, 289.),
+            Menu::Section => ("모아보기", 268., false, 446.),
             Menu::Goal => ("월간 목표", 376., true, 270.),
             Menu::ReadingStatus => ("읽기 상태 변경", 384., true, 330.),
             Menu::ForgetReading => ("선택한 기록 제거", 404., true, 260.),
@@ -183,7 +183,8 @@ impl Desk {
         let mut body = col().flex_none().w_full().gap(px(2.));
         let sep = || hairline(c.line).my(px(5.));
         match menu {
-            Menu::Commands | Menu::Section => {
+            Menu::Section => return self.link_options(cx),
+            Menu::Commands => {
                 for (i, (name, to)) in [
                     ("LayoutDashboard", Route::Dashboard),
                     ("LibraryBig", Route::All),
@@ -199,7 +200,7 @@ impl Desk {
                         .child(item(i, name, to.title(lib), to == b.route, c, cx, move |s, w, cx| s.go(to, w, cx)));
                 }
                 if menu == Menu::Commands {
-                    if lib.local && !lib.books.is_empty() {
+                    if lib.local && !lib.registered().is_empty() {
                         body = body.child(item(17, "FolderOpen", "서재 파일 연결 검사", false, c, cx,
                             |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
                         let all = self.browser.route == Route::Dashboard;
@@ -480,9 +481,13 @@ impl Desk {
                 };
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
+                    if b.route == Route::Favorites && !b.selection.indices.is_empty() {
+                        body = body.child(item(100_002,"Star","선택한 즐겨찾기 제거",false,c,cx,
+                            |s,_,cx|s.remove_favorites(cx)));
+                    }
                     body = body
                         .child(item(0, "FolderOpen", &dir.name, false, c, cx, move |s, w, cx| {
-                            s.go(Route::Folder(id), w, cx)
+                            s.enter_folder(id, w, cx)
                         }))
                         .child(item(
                             1,
@@ -537,6 +542,10 @@ impl Desk {
                     .child(item(6, "FolderPlus", "폴더 열기", false, c, cx, Self::pick));
             }
             Menu::Sort => {
+                if b.route.recent().is_some() {
+                    body = body.child(item(26,if b.sort == Sort::Activity && b.descending { "ArrowDown" } else { "ArrowUp" },
+                        b.route.activity_label(),b.sort == Sort::Activity,c,cx,|s,w,cx|s.set_sort(Sort::Activity,w,cx)));
+                }
                 for (i, sort) in
                     [Sort::Date, Sort::Column(8), Sort::Title, Sort::Column(6), Sort::Author, Sort::Size,
                         Sort::Format, Sort::Rating, Sort::Progress, Sort::Column(7), Sort::Column(10), Sort::Column(11),
@@ -623,16 +632,12 @@ impl Desk {
                         s.refresh(w, cx);
                     }))
                     .child(item(11, "RotateCcw", "필터 초기화", false, c, cx, |s,w,cx| {
-                        s.browser.filter = Filter::Off;
-                        s.browser.files_only = false;
-                        s.browser.formats.clear();
-                        s.browser.initial_filter = None;
-                        s.refresh(w, cx);
+                        s.reset_list(w,cx);
                     }));
             }
             Menu::Genres => return self.tag_options(cx),
             Menu::Format => {
-                let values = lib.books.iter().map(|b| &*b.format).filter(|v| !v.is_empty()).collect::<BTreeSet<_>>();
+                let values = lib.registered().iter().map(|b| &*b.format).filter(|v| !v.is_empty()).collect::<BTreeSet<_>>();
                 body = body.child(item(0, "RotateCcw", "모두 표시", false, c, cx, |s, w, cx| {
                     s.browser.formats.clear();
                     s.refresh(w, cx);
@@ -947,6 +952,27 @@ impl Desk {
                 if self.lib.shared.is_some() {
                     body = body.child(item(10, "BookMarked", "읽기 상태 변경", false, c, cx,
                         move |s, w, cx| s.progress_dialog(Entry::Book(id), w, cx)));
+                    if self.browser.route == Route::Recent {
+                        body = body.child(item(11,"History","최근 기록에서 제거",false,c,cx,move |s,w,cx| {
+                            s.progress_targets = vec![id];
+                            s.pop(Menu::ForgetReading,w,cx);
+                        }));
+                    }
+                }
+                if id >= self.lib.registered().len() {
+                    if let Some(file) = self.lib.path(id) {
+                        body = body.child(item(1,"Monitor","파일 위치 보기",false,c,cx,move|s,w,cx|
+                            s.reveal_book(file.clone(),w,cx)));
+                    }
+                    if b.want {
+                        body = body.child(item(12,"Bookmark","읽고 싶은 책에서 제외",false,c,cx,
+                            move |s,w,cx|s.save_wishes(Entry::Book(id),false,w,cx)));
+                    }
+                    if matches!(self.browser.route,Route::Collection(_)) {
+                        body = body.child(item(13,"Layers","컬렉션에 추가·제외",false,c,cx,
+                            move |s,w,cx|s.pick_collection(Entry::Book(id),w,cx)));
+                    }
+                    return body.child(hint("현재 등록된 서재에서 찾을 수 없는 항목입니다.",c));
                 }
                 if let Some(candidate) = self.lib.checked.as_ref().and_then(|r| r.candidate(id)) {
                     body = body.child(item(9, "FolderSearch", "다른 서재의 일치 후보 보기", false, c, cx,

@@ -57,7 +57,7 @@ impl Desk {
             catalog::Picker::selected(Entry::Book(id), &self.browser, &self.lib).iter()
                 .filter_map(|e| e.book(&self.lib)).collect::<Vec<_>>()
         } else if self.browser.route == Route::Dashboard {
-            (0..self.lib.books.len()).collect()
+            (0..self.lib.registered().len()).collect()
         } else {
             let mut seen = HashSet::new();
             self.browser.entries.iter().filter_map(|e| e.book(&self.lib))

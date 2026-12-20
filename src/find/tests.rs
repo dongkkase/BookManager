@@ -142,10 +142,10 @@ fn existing_index_matches_the_existing_catalog() -> Result<()> {
     assert_eq!(info.len(),lib.resolve_many(&info).len());
     let total = eligible(&lib).len();
     let mut tags = super::tags::Counts::default();
-    for i in 0..lib.books.len() { tags.add(&lib,i); }
+    for i in 0..lib.registered().len() { tags.add(&lib,i); }
     let counts = tags.finish();
-    assert_eq!(counts.total,lib.books.len());
-    assert_eq!(counts.values[15].iter().map(|v| v.1).sum::<usize>(),lib.books.len());
+    assert_eq!(counts.total,lib.registered().len());
+    assert_eq!(counts.values[15].iter().map(|v| v.1).sum::<usize>(),lib.registered().len());
     println!("tag_categories={} tag_values={}",counts.values.iter().filter(|v| !v.is_empty()).count(),
         counts.values.iter().map(Vec::len).sum::<usize>());
     println!("indexed={} searchable={} eligible={} text_hits={} info_hits={}",status.total,status.searchable,total,hits.0.len(),info.len());

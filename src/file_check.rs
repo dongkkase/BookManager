@@ -112,7 +112,7 @@ impl Desk {
 
     pub fn file_options(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let total = self.lib.books.len();
+        let total = self.lib.registered().len();
         let mut body = col().w_full().p(px(8.)).gap(px(10.)).flex_none();
         let d = &self.file_check;
         if !d.checking() && self.lib.checked.is_none() {

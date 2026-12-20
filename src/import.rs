@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{fs, io::ErrorKind, path::{Path, PathBuf}, time::SystemTime};
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Identity {
     pub(crate) size: u64,
     time: SystemTime,
@@ -35,14 +35,22 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
     ensure!(attrs.size <= 64 * 1024 * 1024, "기존 설정 파일이 너무 큽니다.");
     let raw: Value = serde_json::from_slice(&fs::read(config)?)?;
     let mut out = json!({});
-    for field in ["libraries", "favorites", "folder_favorites"] {
+    let mut names = serde_json::Map::new();
+    for field in ["libraries", "folder_favorites", "favorites"] {
         out[field] = Value::Array(raw[field].as_array().into_iter().flatten().filter_map(|v| {
-            let s = v.as_str()?;
+            let s = v.as_str().or_else(|| {
+                if field == "libraries" { None } else { v["path"].as_str() }
+            })?;
             let path = Path::new(s);
-            (path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir))
-                .then(|| Value::String(s.to_owned()))
+            if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) { return None; }
+            if let Some(name) = v["name"].as_str().or_else(|| v["alias"].as_str())
+                .map(str::trim).filter(|name| !name.is_empty() && name.len() <= 4096) {
+                names.entry(s).or_insert_with(|| Value::String(name.to_owned()));
+            }
+            Some(Value::String(s.to_owned()))
         }).collect());
     }
+    if !names.is_empty() { out["favorite_names"] = Value::Object(names); }
     ensure!(out["libraries"].as_array().is_some_and(|a| !a.is_empty()), "기존 앱에 등록된 서재가 없습니다.");
     out["library_entries"] = Value::Array(raw["library_entries"].as_array().into_iter().flatten()
         .filter_map(|entry| Some(json!({

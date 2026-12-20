@@ -1,0 +1,98 @@
+//! Poll cheap file identities, not the full catalog. Never replace an edit in progress.
+use super::*;
+use crate::{Desk,Menu,Route,reader};
+use gpui::{App,AppContext,Context as ViewContext,Window,Focusable};
+use import::Identity;
+
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(crate) struct Revision([Option<Identity>;3]);
+
+impl Shared {
+    pub(super) fn revision(&self) -> Result<Revision> {
+        self.verify_paths()?;
+        let home = &self.0.source;
+        Ok(Revision([identity(&home.join("library.db"))?,identity(&home.join("library.db-wal"))?,
+            identity(&home.join("config.json"))?]))
+    }
+
+    pub(super) fn changed(&self, previous: Option<&Revision>) -> Result<Option<Library>> {
+        let current = self.revision()?;
+        if previous == Some(&current) { return Ok(None); }
+        let lib = self.load()?;
+        // When both processes save concurrently, retry after the next activation
+        // instead of painting an intermediate catalog over a more recent edit.
+        if lib.source_version.as_ref() != Some(&self.revision()?) { return Ok(None); }
+        Ok(Some(lib))
+    }
+}
+
+impl Desk {
+    fn can_refresh(&self, w: &Window, cx: &App) -> bool {
+        self.lib.shared.is_some() && self.menu == Menu::None && !self.pending && !self.saving_catalog
+            && !self.opening_book && self.drag.is_none() && !self.find.index.busy() && !self.table.exporting
+            && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w)
+            && !matches!(self.browser.route,Route::Checked(_)) && !self.lib.detecting_gaps
+            && !self.tracking_reader && (w.is_window_active() || self.automated)
+    }
+
+    pub fn refresh_if_changed(&mut self, w: &mut Window, cx: &mut ViewContext<Self>) {
+        if self.checking_changes || !self.can_refresh(w,cx) { return; }
+        let Some(link) = self.lib.shared.clone() else { return };
+        self.checking_changes = true;
+        let before = self.lib.source_version.clone();
+        let generation = self.generation;
+        let revision = self.lib.catalog_revision;
+        let reader_version = reader::version();
+        let task = cx.background_spawn(async move {
+            let mut updated = link.changed(before.as_ref())?;
+            if let Some(lib) = &mut updated { reader::storage::apply(lib)?; }
+            Ok::<_,anyhow::Error>(updated)
+        });
+        cx.spawn_in(w,async move |desk,cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx,|s,w,cx| {
+                s.checking_changes = false;
+                if s.generation != generation || s.lib.catalog_revision != revision
+                    || reader::version() != reader_version || !s.can_refresh(w,cx) { return; }
+                match result {
+                    Ok(Some(mut lib)) => {
+                        lib.sidebar_links = s.lib.sidebar_links.clone();
+                        lib.annotations_deferred = s.lib.annotations_deferred;
+                        let position = s.home_scroll.offset();
+                        let (year,month,day) = (s.year,s.month,s.day);
+                        s.install_library(lib,false,false,w,cx);
+                        if s.browser.route == Route::Dashboard {
+                            s.home_scroll.set_offset(position);
+                            (s.year,s.month,s.day) = (year,month,day);
+                        }
+                    }
+                    Ok(None) => s.expire_periods(cx),
+                    Err(_) => {
+                        if !s.change_warning {
+                            s.message("공유 서재를 갱신할 수 없어 이전 목록을 유지합니다. F5로 다시 확인하세요.",cx);
+                            s.change_warning = true;
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub fn watch_library(window: &mut Window, cx: &mut ViewContext<Self>) {
+        cx.observe_window_activation(window,|s,w,cx| {
+            if w.is_window_active() { s.refresh_if_changed(w,cx); }
+        }).detach();
+        cx.spawn_in(window,async move |desk,cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(60)).await;
+                if desk.update_in(cx,|s,w,cx| {
+                    if s.lib.shared.is_some() { s.refresh_if_changed(w,cx); }
+                    else if w.is_window_active() && s.menu == Menu::None && s.lib.local && !s.pending {
+                        s.expire_periods(cx);
+                    }
+                }).is_err() { break; }
+            }
+        }).detach();
+    }
+}

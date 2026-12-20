@@ -65,7 +65,7 @@ impl Table {
     }
 }
 
-pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool) -> String {
+pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> String {
     let id = entry.book(lib);
     let b = id.map(|id| &lib.books[id]);
     match i {
@@ -82,8 +82,8 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool) -> String {
             return if time > 0 { shelves::format_date(time, false) } else { String::new() };
         }
         7 if !lib.local && let Some(j) = id => return lib.series_title(j).to_owned(),
-        8 => return b.map_or_else(|| entry.title(lib).to_owned(), |b| b.name()),
-        9 => return entry.title(lib).to_owned(),
+        8 => return b.map_or_else(|| entry.display(lib,route).to_owned(), |b| b.name()),
+        9 => return entry.display(lib,route).to_owned(),
         17 if let Entry::Folder(id) = entry => return lib.folders[id].path.parent()
             .map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
         18 => return b.map(|b| format!(".{}", b.format.to_lowercase())).unwrap_or_default(),
@@ -103,6 +103,7 @@ impl Desk {
 
     pub fn end_drag(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Shortcut(from,_,to)) => self.move_link(from,to,cx),
             Some(Drag::ColumnOrder(slot, start, target)) => {
                 if let Some(target) = target {
                     self.table.reorder(slot, target);

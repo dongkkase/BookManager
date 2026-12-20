@@ -236,7 +236,7 @@ impl Desk {
             .px(px(9.))
             .rounded(px(6.))
             .bg(rgb(c.tint))
-            .child(label(b.sort.text(), 11.5, 620., c.accent))
+            .child(label(b.sort_label(), 11.5, 620., c.accent))
             .child(icon(if b.descending { "ArrowDown" } else { "ArrowUp" }, 14., c.accent));
         bar = bar
             .child(button(filter, "filters", c, cx, |s, w, cx| s.pop(Menu::Filter, w, cx)))
@@ -341,7 +341,9 @@ impl Desk {
             .border_color(rgb(c.line))
             .id("tags")
             .overflow_x_scroll();
-        if b.filter_on() {
+        if b.route.recent().is_some() {
+            tags = tags.child(self.period_buttons(cx));
+        } else if b.filter_on() {
             tags = tags.child(button(chip("X", "조건 해제", c).h(px(24.)), "clear-all", c, cx, |s, w, cx| {
                 s.browser.reset_filters();
                 s.apply_search(String::new(), w, cx);

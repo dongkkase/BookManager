@@ -226,6 +226,7 @@ impl Desk {
                         if s.lib.shared.is_some() {
                             s.lib.updated.retain(|&i| i != id);
                             s.lib.updated.insert(0, id);
+                            s.lib.activity.dates[2].insert(id,chrono::Utc::now().timestamp_millis());
                             s.lib.updated.truncate(1000);
                         }
                         if author_changed { update_authors(&mut s.lib, &mut s.browser); }

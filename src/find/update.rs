@@ -41,7 +41,7 @@ impl Progress {
 
 pub fn eligible(lib: &Library) -> Vec<Book> {
     let roots: HashMap<_,_> = lib.roots.iter().enumerate().map(|(i,id)| (*id,i)).collect();
-    lib.books.iter().enumerate().filter_map(|(i,book)| {
+    lib.registered().iter().enumerate().filter_map(|(i,book)| {
         if !matches!(book.format.as_ref(),"TXT"|"PDF"|"EPUB") { return None; }
         let path = lib.path(i)?;
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();

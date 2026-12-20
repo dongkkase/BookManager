@@ -16,6 +16,7 @@ pub struct Navigation {
 #[derive(Default, Clone, PartialEq)]
 struct Conditions {
     text: String,
+    recent: Option<(u8,Sort,bool)>,
     global: bool,
     target: find::Target,
     recursive: bool,
@@ -29,12 +30,18 @@ struct Conditions {
 
 impl Conditions {
     fn get(b: &Browser) -> Self {
-        Self { text: b.query.clone(), global: b.global_search, target: b.target, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
+        Self { text: b.query.clone(), recent: b.route.recent().map(|_|(b.period,b.sort,b.descending)),
+            global: b.global_search, target: b.target, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
             formats: b.formats.clone(), tags: b.tags.clone(), initial: b.initial_filter, folded: b.folded.clone() }
     }
 
     fn apply(&self, b: &mut Browser) {
         b.query.clone_from(&self.text);
+        if let Some((days,sort,desc)) = self.recent {
+            b.period = days;
+            b.sort = sort;
+            b.descending = desc;
+        }
         b.global_search = self.global;
         b.target = self.target;
         b.recursive = self.recursive;
@@ -73,7 +80,7 @@ impl Item {
 
     fn resolve(&self, lib: &Library) -> Option<Entry> {
         match self {
-            Self::Path(path) => lib.directory(path).map(Entry::Folder).or_else(|| lib.lookup(path).map(Entry::Book)),
+            Self::Path(path) => lib.directory(path).map(Entry::Folder).or_else(|| lib.recent_file(path).map(Entry::Book)),
             Self::Note(file, created, bookmark) => {
                 let id = lib.lookup(file)?;
                 lib.notes.iter().position(|(i,n)| *i == id && n.created_at == *created && n.bookmark == *bookmark)
@@ -202,7 +209,7 @@ impl Desk {
         };
         self.navigation.origin = origin;
         let Some(visit) = self.navigation.current(&self.browser, &self.lib) else { return };
-        if history {
+        if history || self.browser.route.recent().is_some() {
             if visit.filters != Conditions::get(&self.browser) {
                 visit.filters.apply(&mut self.browser);
                 self.browser.rebuild(&self.lib);

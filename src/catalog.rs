@@ -108,7 +108,7 @@ fn apply(lib: &mut Library, root: &Path) -> Result<()> {
             let entry = if item.get::<_, bool>(1)? {
                 lib.directory(path).map(Entry::Folder)
             } else {
-                resolver.book(lib, path).map(Entry::Book)
+                resolver.book(lib, path).or_else(||lib.outside.get(&snapshot::key(path)).copied()).map(Entry::Book)
             };
             if let Some(entry) = entry { edits[usize::from(item.get::<_, bool>(2)?)].push(entry); }
         }

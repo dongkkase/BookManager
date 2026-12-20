@@ -44,20 +44,40 @@ impl Shared {
     }
 
     pub fn favorite(&self, path: &Path, add: bool) -> Result<()> {
-        let item = key(path)?;
+        self.favorites(&[path], add)
+    }
+
+    pub fn favorites(&self, targets: &[&Path], add: bool) -> Result<()> {
+        let edit = targets.iter().map(|p| key(p)).collect::<Result<std::collections::BTreeSet<_>>>()?;
+        if edit.is_empty() { return Ok(()); }
         self.patch(|raw| {
-            let mut paths = Vec::<String>::new();
-            for name in ["favorites", "folder_favorites"] {
+            let mut entries = Vec::<Value>::new();
+            let mut seen = std::collections::HashMap::<String,usize>::new();
+            for name in ["folder_favorites", "favorites"] {
                 if let Some(list) = raw.get(name) {
                     for value in list.as_array().context("기존 즐겨찾기를 확인해 주세요.")? {
-                        let p = value.as_str().context("기존 즐겨찾기 경로를 확인해 주세요.")?;
-                        if key(Path::new(p))? != item && !paths.iter().any(|s| s == p) { paths.push(p.to_owned()); }
+                        let path = value.as_str().or_else(||value["path"].as_str())
+                            .context("기존 즐겨찾기 경로를 확인해 주세요.")?;
+                        let id = key(Path::new(path))?;
+                        if !add && edit.contains(&id) { continue; }
+                        if let Some(&slot) = seen.get(&id) {
+                            if value.is_object() && entries[slot].is_string() { entries[slot] = value.clone(); }
+                        } else {
+                            seen.insert(id,entries.len());
+                            entries.push(value.clone());
+                        }
                     }
                 }
             }
-            if add { paths.push(item); }
-            raw["favorites"] = serde_json::to_value(&paths)?;
-            raw["folder_favorites"] = serde_json::to_value(&paths)?;
+            if add {
+                for item in edit {
+                    if !seen.contains_key(&item) { entries.push(Value::String(item)); }
+                }
+            }
+            // The config manager normalizes both keys from the first nonempty one.
+            // Keep names and other legacy fields intact even on its next save.
+            raw["favorites"] = Value::Array(entries.clone());
+            raw["folder_favorites"] = Value::Array(entries);
             Ok(())
         })
     }

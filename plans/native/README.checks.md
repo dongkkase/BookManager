@@ -229,20 +229,20 @@
 
 ## <a id="shelf"></a>SHELF · 모아보기
 
-[catalog/lists](../../src/catalog/lists.rs) · [browser](../../src/browser.rs) · [shared/lists](../../src/shared/lists.rs) · [shared/progress](../../src/shared/progress.rs) · [shared/config](../../src/shared/config.rs)
+[sidebar](../../src/sidebar.rs) · [recent](../../src/recent.rs) · [browser](../../src/browser.rs) · [navigation](../../src/navigation.rs) · [catalog/lists](../../src/catalog/lists.rs) · [shared/lists](../../src/shared/lists.rs) · [shared/progress](../../src/shared/progress.rs) · [shared/config](../../src/shared/config.rs) · [shared/watch](../../src/shared/watch.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="shelf-01"></a>[SHELF-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L164) | P1 | 고정 대시보드와 모아보기 맞춤 | [001](README.screens.md#s001) [035](README.screens.md#s035) | 부분 | 부분 | 대시보드 고정, 메뉴 편집 없음 |
-| <a id="shelf-02"></a>[SHELF-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L165) | P1 | 최근 읽음 50건과 기록만 제거 | [033](README.screens.md#s033) [034](README.screens.md#s034) | 부분 | 지원 | 최근 50건·개별 제거·전체 건수 확인 후 기존 앱과 같은 삭제 표시. 서재 밖 항목은 생략 |
-| <a id="shelf-03"></a>[SHELF-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L166) | P1 | 최근 추가·업데이트·읽음의 필터 | [033](README.screens.md#s033) [034](README.screens.md#s034) | 부분 | 부분 | 14일 기준, 날짜 조건 없음 |
-| <a id="shelf-04"></a>[SHELF-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L167) | P0 | 읽고 싶은 책 소속 판정 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 기존 목록에서 파일과 폴더를 구분하여 읽고 저장 |
-| <a id="shelf-05"></a>[SHELF-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L168) | P0 | 파일과 폴더를 독립 항목으로 등록 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 기존 목록에서 파일과 폴더를 구분하여 읽고 저장 |
+| <a id="shelf-01"></a>[SHELF-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L164) | P1 | 고정 대시보드와 모아보기 맞춤 | [001](README.screens.md#s001) [035](README.screens.md#s035) | 부분 | 지원 | 대시보드 고정·기존 9개 항목의 숨김과 순서 복원, 드래그·키보드 편집 |
+| <a id="shelf-02"></a>[SHELF-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L165) | P1 | 최근 읽음 50건과 기록만 제거 | [033](README.screens.md#s033) [034](README.screens.md#s034) | 부분 | 지원 | 직접 열었던 외부 항목과 미독 초기화를 포함한 최근 50건, 개별·전체 확인 및 DB 반영 |
+| <a id="shelf-03"></a>[SHELF-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L166) | P1 | 최근 추가·업데이트·읽음의 필터 | [033](README.screens.md#s033) [034](README.screens.md#s034) | 부분 | 지원 | 각 화면의 기준일과 기간·확장자·상태·정렬·입력 복원, 서재 범위 안의 1,000개 상한 |
+| <a id="shelf-04"></a>[SHELF-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L167) | P0 | 읽고 싶은 책 소속 판정 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 기존 DB 소속과 선택 경로별 판정. 혼합 선택의 추가·제거와 저장 시 현재 소속 확인 |
+| <a id="shelf-05"></a>[SHELF-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L168) | P0 | 파일과 폴더를 독립 항목으로 등록 | [023](README.screens.md#s023) [024](README.screens.md#s024) [027](README.screens.md#s027) [037](README.screens.md#s037) | 지원 | 지원 | 폴더·파일 독립 등록. 연결이 끊긴 항목도 유형 유지, 파일과 폴더가 바뀌면 저장 중단 |
 | <a id="shelf-06"></a>[SHELF-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L169) | P0 | 컬렉션 가상 루트와 공통 목록 | [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 지원 | 책과 폴더를 가상 루트로 열고 하위에서 상위로 돌아가기 |
 | <a id="shelf-07"></a>[SHELF-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L170) | P0 | 컬렉션 안팎 복귀 | [036](README.screens.md#s036) [037](README.screens.md#s037) [038](README.screens.md#s038) | 부분 | 지원 | 컬렉션과 즐겨찾기·희망 목록의 폴더 진입 출처와 이동 상태 유지 |
 | <a id="shelf-08"></a>[SHELF-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L171) | P1 | 등록·이름 변경·삭제와 추가 | [027](README.screens.md#s027) [036](README.screens.md#s036) [038](README.screens.md#s038) | 지원 | 지원 | 기존 목록 ID로 생성·변경·삭제·다중 등록, 동시 편집 시 보호 |
-| <a id="shelf-09"></a>[SHELF-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L172) | P1 | 재방문과 목록 캐시 | [027](README.screens.md#s027) [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 부분 | 최근 100곳의 위치·검색·선택과 보기별 스크롤 복구. 외부 변경은 F5 |
-| <a id="shelf-10"></a>[SHELF-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L173) | P1 | 즐겨찾기 폴더의 작업 방식 | [018](README.screens.md#s018) [024](README.screens.md#s024) [039](README.screens.md#s039) | 부분 | 부분 | 설정 병합 후 두 앱의 즐겨찾기 경로에 저장, 작업 메뉴 일부 |
+| <a id="shelf-09"></a>[SHELF-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L172) | P1 | 재방문과 목록 캐시 | [027](README.screens.md#s027) [036](README.screens.md#s036) [037](README.screens.md#s037) | 부분 | 지원 | 현재 서재의 항목 ID를 재사용하고 창 복귀·1분 주기·F5에 변경 반영. 위치별 선택·스크롤을 별도 보관 |
+| <a id="shelf-10"></a>[SHELF-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L173) | P1 | 즐겨찾기 폴더의 작업 방식 | [018](README.screens.md#s018) [024](README.screens.md#s024) [039](README.screens.md#s039) | 부분 | 지원 | 경로와 별칭을 보존하고 뒤로·상위 복귀, 선택 항목 등록만 해제 |
 | <a id="shelf-11"></a>[SHELF-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L174) | P0 | 읽음 표시와 진행률 초기화 | [004](README.screens.md#s004) [023](README.screens.md#s023) [024](README.screens.md#s024) [033](README.screens.md#s033) | 없음 | 지원 | 파일·폴더 단위 완독·진도 초기화, 사용 중·미연결 파일 제외, 한 번에 최대 1만 권 |
 
 ## <a id="auth"></a>AUTH · 저자와 주석

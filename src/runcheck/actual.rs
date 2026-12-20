@@ -138,7 +138,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         let home = s.browser.route == Route::Dashboard;
-        if !s.painted || s.pending || s.saving_catalog || s.lib.detecting_gaps
+        if !s.painted || s.pending || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -174,11 +174,11 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
-                "stats":[s.lib.books.len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
+                "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
                 "offline": s.lib.offline.len(),
                 "duplicates": s.duplicates.as_ref().and_then(duplicates::Dialog::counts),
                 "availability": s.lib.checked.as_ref().map(|r| &r.counts),
-                "count": if home {s.lib.books.len()} else {s.browser.entries.len()},
+                "count": if home {s.lib.registered().len()} else {s.browser.entries.len()},
                 "viewport":[s.width,s.height], "dpr":w.scale_factor(),
                 "listToReady": listed.elapsed().as_micros() as f64 / 1000.,
                 "covers": if home {s.pictures.values().filter(|p| p.is_some()).count()} else {covers},
@@ -192,6 +192,66 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
         "organize-rescan" => s.rescan(w, cx),
+        "organize-sync" => {
+            s.menu = Menu::None;
+            s.focus.focus(w,cx);
+            s.refresh_if_changed(w,cx);
+            assert!(s.checking_changes);
+        }
+        "organize-links" => {
+            s.go(Route::Dashboard,w,cx);
+            s.sections[0] = false;
+            s.pop(Menu::Section,w,cx);
+            s.popup_origin = point(px(208.),px(81.));
+            assert!(s.link_key("down",false,cx));
+            assert_eq!(s.links().visible().next().unwrap().1,Route::Collections);
+            s.link_key("space",false,cx);
+            assert_eq!(s.links().visible().count(),8);
+        }
+        "organize-link-check" => {
+            assert_eq!(s.menu,Menu::Section);
+            s.link_key("space",false,cx);
+            s.move_link(1,0,cx);
+            assert_eq!(s.links().visible().next().unwrap().1,Route::Favorites);
+            s.link_key("escape",false,cx);
+            s.sections[0] = true;
+            s.go(Route::Added,w,cx);
+            assert_eq!(s.browser.period,14);
+            s.browser.period = 1;
+            s.browser.formats.insert("PDF".to_owned());
+            s.set_sort(Sort::Title,w,cx);
+            s.apply_search("pdf".to_owned(),w,cx);
+            s.search.update(cx,|field,cx|field.set("검색 전",w,cx));
+            s.go(Route::Updated,w,cx);
+            assert_eq!(s.browser.period,14);
+            assert!(s.browser.formats.is_empty());
+            s.go(Route::Added,w,cx);
+            assert_eq!(s.browser.period,1);
+            assert_eq!(s.browser.sort,Sort::Title);
+            assert!(s.browser.formats.contains("PDF"));
+            assert_eq!(s.browser.query,"pdf");
+            assert_eq!(s.search.read(cx).content.as_ref(),"검색 전");
+        }
+        "organize-period" => {
+            s.reset_list(w,cx);
+            assert!(!s.browser.filter_on());
+            assert_eq!(s.browser.sort,Sort::Activity);
+            assert_eq!(s.browser.period,14);
+            assert!(s.search.read(cx).content.is_empty());
+        }
+        "organize-favorites" => {
+            s.go(Route::Favorites,w,cx);
+            assert_eq!(s.browser.entries.len(),1);
+            s.show_entry(s.browser.entries[0],w,cx);
+            assert_eq!(s.parent_route(s.browser.route),Route::Favorites);
+            s.history(false,w,cx);
+            s.browser.all(&s.lib);
+            s.remove_favorites(cx);
+            assert!(s.browser.entries.is_empty());
+            s.toggle_favorite(s.lib.roots[0],cx);
+            assert_eq!(s.browser.entries.len(),1);
+            s.go(Route::All,w,cx);
+        }
         "organize-address" => {
             s.edit_path(w, cx);
             s.goto(s.lib.path(pdf).unwrap(), w, cx);

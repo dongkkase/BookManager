@@ -76,7 +76,7 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(lib: &Library) -> Self {
-        let files = lib.books.iter().enumerate().map(|(id, b)| (lib.path(id).unwrap_or_default(), b.size)).collect();
+        let files = lib.registered().iter().enumerate().map(|(id, b)| (lib.path(id).unwrap_or_default(), b.size)).collect();
         let mut roots = lib.roots.iter().map(|&id| snapshot::key(&lib.folders[id].path)).collect::<Vec<_>>();
         roots.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
         Self { roots, files }

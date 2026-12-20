@@ -12,6 +12,7 @@ mod snapshot;
 mod shared;
 mod reader;
 mod reading;
+mod recent;
 #[cfg(test)]
 mod checks;
 mod browser;
@@ -24,6 +25,7 @@ mod shelves;
 mod controls;
 mod columns;
 mod shell;
+mod sidebar;
 mod popup;
 mod style;
 mod runcheck;
@@ -95,6 +97,7 @@ enum Drag {
     ColumnWidth(usize, f32, f32),
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
+    Shortcut(usize, f32, usize),
     Letters,
 }
 #[derive(Clone, Copy, Default)]
@@ -113,6 +116,8 @@ struct Desk {
     automated: bool,
     frozen_snapshot: bool,
     tracking_reader: bool,
+    checking_changes: bool,
+    change_warning: bool,
     open_request: u64,
     opening_book: bool,
     annotation_batch: Option<reader::legacy::Batch>,
@@ -154,6 +159,7 @@ struct Desk {
     sidebar: f32,
     sidebar_open: bool,
     sections: [bool; 3],
+    link_cursor: usize,
     detail: bool,
     right_detail: bool,
     detail_size: f32,
@@ -235,6 +241,8 @@ impl Desk {
             automated,
             frozen_snapshot: false,
             tracking_reader: false,
+            checking_changes: false,
+            change_warning: false,
             open_request: 0,
             opening_book: false,
             annotation_batch: None,
@@ -276,6 +284,7 @@ impl Desk {
             sidebar: 224.,
             sidebar_open: true,
             sections: [true, true, true],
+            link_cursor: 0,
             detail: true,
             right_detail: false,
             detail_size: 184.,
@@ -326,6 +335,7 @@ impl Desk {
         }
         if !automated {
             Self::watch_settings(cx);
+            Self::watch_library(window,cx);
             cx.spawn_in(window, async |view, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(12)).await;
@@ -601,6 +611,7 @@ impl Desk {
     }
     fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = false;
+        self.change_warning = false;
         let same = !startup && !imported && lib.local && self.lib.local
             && lib.snapshot.is_some() == self.lib.snapshot.is_some();
         let trail = if same {
@@ -657,7 +668,7 @@ impl Desk {
         } else if let Some(text) = self.lib.sync.message() {
             self.message(text, cx);
         } else if imported {
-            self.message(format!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.books.len())), cx);
+            self.message(format!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.registered().len())), cx);
         } else if !self.lib.offline.is_empty() {
             self.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
@@ -733,6 +744,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.menu == Menu::Section && self.link_key(key,mods.shift,cx) { return; }
         if self.search_option(key,w,cx) { return; }
         if self.menu == Menu::Genres {
             if self.tag_text.read(cx).marked_range.is_some() { return; }
@@ -906,6 +918,8 @@ impl Desk {
                     self.show_entry(self.browser.entries[i], w, cx);
                 }
             }
+            "delete" | "backspace" if self.browser.route == Route::Favorites && !self.browser.selection.indices.is_empty() =>
+                self.remove_favorites(cx),
             "backspace" => self.history(false, w, cx),
             "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
                 if !self.browser.entries.is_empty() =>
@@ -1134,13 +1148,13 @@ fn main() -> anyhow::Result<()> {
         anyhow::ensure!(lib.snapshot.is_some(), "서재 사본이 없습니다.");
         let mut report = serde_json::json!({
             "elapsed_ms": started.elapsed().as_millis(),
-            "roots": lib.roots.len(), "folders": lib.folders.len(), "files": lib.books.len(),
+            "roots": lib.roots.len(), "folders": lib.folders.len() - lib.outside.len(), "files": lib.registered().len(),
             "indexed": lib.roots.iter().map(|&id| lib.folders[id].count).sum::<usize>(),
             "metadata_strings": lib.snapshot.as_ref().map(|s| s.metadata.shared_strings()),
             "edited_books": lib.original_details.len(),
-            "pdf": lib.books.iter().filter(|b| &*b.format=="PDF").count(),
-            "epub": lib.books.iter().filter(|b| &*b.format=="EPUB").count(),
-            "readable_extensions": lib.books.iter().filter(|b| b.file.as_deref().is_some_and(reading::supported)).count(),
+            "pdf": lib.registered().iter().filter(|b| &*b.format=="PDF").count(),
+            "epub": lib.registered().iter().filter(|b| &*b.format=="EPUB").count(),
+            "readable_extensions": lib.registered().iter().filter(|b| b.file.as_deref().is_some_and(reading::supported)).count(),
             "favorites":lib.favorites.len(), "recent":lib.recent.len(), "finished":lib.finished.len(),
             "reading":lib.reading.len(), "collections":lib.collections.len(), "wanted":lib.wishes(),
             "added":lib.added.len(), "updated":lib.updated.len()

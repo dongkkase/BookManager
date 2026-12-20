@@ -40,7 +40,8 @@ impl Desk {
 
     fn use_preset(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.table.draft.named.get(key) else { return };
-        self.browser.sort = Sort::from_key(&p.sort_key);
+        self.browser.sort = if p.sort_key == "activity" && self.browser.route.recent().is_some() { Sort::Activity }
+            else { Sort::from_key(&p.sort_key) };
         self.browser.descending = p.sort_order == "desc";
         self.browser.group = Group::from_key(&p.group_key);
         self.browser.folded.clear();

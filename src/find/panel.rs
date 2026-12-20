@@ -53,7 +53,7 @@ impl Desk {
         let generation = self.generation;
         let source = Source::new(&self.lib);
         panel.by_kind = [0;3];
-        for b in &self.lib.books {
+        for b in self.lib.registered() {
             match b.format.as_ref() {
                 "EPUB" => panel.by_kind[0] += 1, "PDF" => panel.by_kind[1] += 1,
                 "TXT" => panel.by_kind[2] += 1, _ => {}

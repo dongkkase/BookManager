@@ -9,7 +9,7 @@ impl Desk {
         self.tag_text.update(cx, |t,cx| t.reset(w,cx));
         self.tag_text.focus_handle(cx).focus(w,cx);
         let generation = self.generation;
-        let length = self.lib.books.len();
+        let length = self.lib.registered().len();
         let only = if !self.browser.can_search_all() {
             Some(self.browser.export_rows().iter().filter_map(|e|e.book(&self.lib)).collect::<HashSet<_>>())
         } else { None };

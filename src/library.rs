@@ -106,6 +106,7 @@ pub struct Seed {
     annotations: BTreeMap<usize, Vec<Note>>,
     recent_searches: Vec<String>,
 }
+#[derive(Default)]
 pub struct Book {
     pub title: String,
     pub author: String,
@@ -181,9 +182,14 @@ pub struct Folder {
 #[derive(Default)]
 pub struct Library {
     pub books: Vec<Book>,
+    // Directly opened files have stable display IDs but are not part of the
+    // registered collection. These records are appended after the catalog.
+    pub outside: HashMap<PathBuf,usize>,
     pub folders: Vec<Folder>,
     pub roots: Vec<usize>,
     pub favorites: Vec<usize>,
+    pub favorite_names: HashMap<usize,String>,
+    pub sidebar_links: crate::sidebar::Arrangement,
     pub recent: Vec<usize>,
     pub added: Vec<usize>,
     pub updated: Vec<usize>,
@@ -205,6 +211,7 @@ pub struct Library {
     pub snapshot: Option<crate::snapshot::Snapshot>,
     pub sync: crate::import::Sync,
     pub shared: Option<crate::shared::Shared>,
+    pub source_version: Option<crate::shared::Revision>,
     pub annotations_deferred: bool,
     pub activity: crate::snapshot::Activity,
     pub directory_ids: HashMap<PathBuf, usize>,
@@ -299,6 +306,45 @@ pub fn bytes(value: u64) -> String {
 }
 
 impl Library {
+    pub fn registered(&self) -> &[Book] {
+        &self.books[..self.books.len()-self.outside.len()]
+    }
+
+    pub fn recent_file(&self, path: &Path) -> Option<usize> {
+        self.lookup(path).or_else(|| self.outside.get(&crate::snapshot::key(path)).copied())
+    }
+
+    pub fn reference_folder(&mut self, path: &Path) -> Option<usize> {
+        if !path.is_absolute() || path.components().any(|c| c == std::path::Component::ParentDir) { return None; }
+        if let Some(id) = self.directory(path) { return Some(id); }
+        let id = self.folders.len();
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().nfc().collect();
+        self.folders.push(Folder { path: path.to_owned(),name,..Default::default() });
+        self.directory_ids.insert(crate::snapshot::key(path),id);
+        Some(id)
+    }
+
+    pub fn outside_book(&mut self, path: &Path) -> Option<usize> {
+        if !path.is_absolute() || path.components().any(|c|c == std::path::Component::ParentDir) { return None; }
+        let key = crate::snapshot::key(path);
+        if let Some(&id) = self.outside.get(&key) { return Some(id); }
+        let parent = path.parent()?;
+        let title = path.file_stem()?.to_string_lossy().nfc().collect();
+        let folder = self.folders.len();
+        self.folders.push(Folder {
+            name: parent.file_name().unwrap_or_default().to_string_lossy().nfc().collect(),
+            path: parent.to_owned(), ..Default::default()
+        });
+        let id = self.books.len();
+        self.books.push(Book {
+            folder, title, file: Some(path.to_owned()), incomplete: true,
+            format: path.extension().unwrap_or_default().to_string_lossy().to_uppercase().into(),
+            ..Default::default()
+        });
+        self.outside.insert(key,id);
+        Some(id)
+    }
+
     pub fn empty() -> Self {
         Self { local: true, ..Default::default() }
     }
@@ -315,7 +361,7 @@ impl Library {
     }
     pub(crate) fn index_authors(&mut self) {
         let mut authors = HashMap::<&str, usize>::new();
-        for b in &self.books {
+        for b in self.registered() {
             if !b.author.is_empty() {
                 *authors.entry(&b.author).or_default() += 1;
             }
@@ -513,6 +559,12 @@ impl Library {
         }
         lib.index();
         let mut seen = HashSet::new();
+        let now = chrono::Utc::now().timestamp_millis();
+        for (slot,list) in [&lib.recent,&lib.added,&lib.updated].into_iter().enumerate() {
+            for (index,&id) in list.iter().enumerate() {
+                lib.activity.dates[slot].insert(id,now-(index as i64 * 13 * crate::recent::DAY / list.len() as i64));
+            }
+        }
         lib.reading = lib
             .recent
             .iter()
@@ -668,10 +720,7 @@ impl Library {
         lib.index();
         lib.directory_ids = lib.folders.iter().enumerate()
             .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();
-        lib.added = (0..lib.books.len()).collect();
-        lib.added.sort_by_key(|&id| std::cmp::Reverse(lib.books[id].modified));
-        lib.updated = lib.added.iter().copied().take(1000).collect();
-        lib.added.truncate(1000);
+        lib.local_dates();
         lib.suggestions = lib.added.iter().copied().take(8).collect();
         Ok(lib)
     }

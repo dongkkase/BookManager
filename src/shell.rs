@@ -146,26 +146,31 @@ impl Desk {
             .border_b_1()
             .border_color(rgb(c.line))
             .child(self.section_title(0, cx));
+        let route = Route::Dashboard;
+        let selected = self.browser.route == route;
+        let link = row().w_full().h(px(28.)).flex_none().pl(px(10.)).gap(px(9.)).rounded(px(6.))
+            .when(selected,|n|n.bg(rgb(c.tint)))
+            .child(icon("LayoutDashboard",14.,if selected {c.accent} else {c.muted}))
+            .child(label("대시보드",12.,if selected {680.} else {550.},c.ink));
+        let block = block.child(button(link,("shortcut",0usize),c,cx,move |s,w,cx|s.go(route,w,cx)));
         if !self.sections[0] {
             return block;
         }
         let mut links = col().flex_none();
-        for (i, (route, name, count)) in [
-            (Route::Dashboard, "LayoutDashboard", 0),
-            (Route::Favorites, "FolderHeart", lib.favorites.len()),
-            (Route::Collections, "Layers", lib.collections.len()),
-            (Route::Recent, "Clock3", lib.recent.len().min(50)),
-            (Route::Added, "History", lib.added.len()),
-            (Route::Updated, "RefreshCw", lib.updated.len()),
-            (Route::Want, "Bookmark", lib.wishes()),
-            (Route::Authors, "Users", lib.authors.len()),
-            (Route::Notes, "TextQuote", lib.notes.len()),
-            (Route::Missing, "Search", if lib.local { lib.gaps.as_ref().map_or(0, |g| g.len()) }
-                else if self.browser.route == Route::Dashboard { 0 } else { 3 }),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i,route,name) in self.links().visible() {
+            let count = match route {
+                Route::Favorites => lib.favorites.len(),
+                Route::Collections => lib.collections.len(),
+                Route::Recent => lib.recent.len().min(50),
+                Route::Added => lib.added.len(),
+                Route::Updated => lib.updated.len(),
+                Route::Want => lib.wishes(),
+                Route::Authors => lib.authors.len(),
+                Route::Notes => lib.notes.len(),
+                Route::Missing if lib.local => lib.gaps.as_ref().map_or(0, |g| g.len()),
+                Route::Missing if self.browser.route != Route::Dashboard => 3,
+                _ => 0,
+            };
             let active = self.browser.route == route;
             let mut node = row()
                 .h(px(28.))
@@ -174,7 +179,6 @@ impl Desk {
                 .gap(px(9.))
                 .pl(px(10.))
                 .pr(px(9.))
-                .when(i == 1, |n| n.mt(px(2.)))
                 .when(active, |n| n.bg(rgb(c.tint)))
                 .child(icon(name, 14., if active { c.accent } else { c.muted }))
                 .child(line(route.title(lib).to_owned(), 12., if active { 680. } else { 550. }, c.ink))
@@ -188,7 +192,7 @@ impl Desk {
         block.child(
             col()
                 .id("short-links")
-                .max_h(px(rows * 28. + 2.))
+                .mt(px(2.)).max_h(px((rows - 1.) * 28.))
                 .overflow_y_scroll()
                 .track_scroll(&self.sidebar_scroll)
                 .child(links),
@@ -492,7 +496,7 @@ impl Desk {
             .child(dot(2., c.ink))
             .child(icon("CircleCheck", 15., c.accent))
             .child(line(
-                format!("도서 {}권 · 라이브러리 {}개", number(self.lib.books.len()), self.lib.roots.len()),
+                format!("도서 {}권 · 라이브러리 {}개", number(self.lib.registered().len()), self.lib.roots.len()),
                 11.,
                 630.,
                 c.muted,
@@ -600,6 +604,7 @@ impl Desk {
                 self.table.offset = base + (x - start) * self.table.max(self.grid.width) / (width - thumb).max(1.);
                 self.table.clamp(self.grid.width);
             }
+            Drag::Shortcut(slot, start, _) => self.drag_link(slot,start,y),
             Drag::Letters => self.letter_pointer(y, w, cx),
             Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).clamp(195., 520.)),
             Drag::Detail => {

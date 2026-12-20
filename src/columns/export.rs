@@ -20,14 +20,14 @@ fn cell(out: &mut impl Write, text: &str) -> std::io::Result<()> {
     out.write_all(b"\"")
 }
 
-fn chunk(lib: &Library, entries: &[Entry], columns: &[Column], header: bool) -> Vec<u8> {
+fn chunk(lib: &Library, entries: &[Entry], columns: &[Column], header: bool, route: crate::Route) -> Vec<u8> {
     let mut out = Vec::new();
     let visible: Vec<_> = columns.iter().filter(|v| v.visible).collect();
     let mut row = |entry: Option<Entry>| {
         for (index, col) in visible.iter().enumerate() {
             if index > 0 { out.push(b','); }
             if let Some(e) = entry {
-                cell(&mut out, &table::text(lib, e, col.index(), true)).unwrap();
+                cell(&mut out, &table::text(lib, e, col.index(), true, route)).unwrap();
             } else { cell(&mut out, col.label()).unwrap(); }
         }
         out.extend_from_slice(b"\r\n");
@@ -92,7 +92,7 @@ impl Desk {
                     let bytes = desk.update(cx, |s,_| {
                         ensure!(s.generation == generation && s.browser.revision == revision && s.browser.export_rows().len() == count,
                             "목록이 변경되어 내보내기를 취소했습니다.");
-                        Ok::<_,anyhow::Error>(chunk(&s.lib, &s.browser.export_rows()[start..(start+400).min(count)], &layout, start==0))
+                        Ok::<_,anyhow::Error>(chunk(&s.lib, &s.browser.export_rows()[start..(start+400).min(count)], &layout, start==0, s.browser.route))
                     })??;
                     output = cx.background_executor().spawn(async move {
                         output.temp.write_all(&bytes)?;
@@ -137,7 +137,7 @@ mod tests {
         let mut cols = Layouts::default().columns;
         cols.swap(5,9);
         for (i,c) in cols.iter_mut().enumerate() { c.visible = i == 5 || i == 9; }
-        let text = String::from_utf8(chunk(&lib,browser.export_rows(),&cols,true))?;
+        let text = String::from_utf8(chunk(&lib,browser.export_rows(),&cols,true,browser.route))?;
         assert_eq!(text, "\"제목\",\"크기\"\r\n\"목록2\",\"6\"\r\n\"목록10\",\"6\"\r\n");
         Ok(())
     }

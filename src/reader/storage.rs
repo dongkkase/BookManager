@@ -180,7 +180,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     } else {
         crate::snapshot::open_immutable(&path)?
     };
-    let mut query = db.prepare("SELECT book,field,json FROM storage WHERE book<>'' ORDER BY updated")?;
+    let mut query = db.prepare("SELECT book,field,json,updated FROM storage WHERE book<>'' ORDER BY updated")?;
     let mut rows = query.query([])?;
     lib.notes.clear();
     for b in &mut lib.books {
@@ -209,6 +209,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                 }
                 lib.recent.retain(|&i| i != id);
                 lib.recent.insert(0, id);
+                lib.activity.dates[0].insert(id,row.get(3)?);
                 lib.reading.retain(|&i| i != id);
                 lib.finished.retain(|&i| i != id);
                 if b.percent == 100 {

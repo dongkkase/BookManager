@@ -605,7 +605,7 @@ impl Desk {
             .overflow_hidden();
         let mut cells = row().flex_1().w_full();
         for (i, (title, name, color, value, route)) in [
-            ("소장 도서", "LibraryBig", c.accent, self.lib.books.len(), Route::All),
+            ("소장 도서", "LibraryBig", c.accent, self.lib.registered().len(), Route::All),
             ("최근 추가됨", "Clock3", c.accent, self.lib.added.len(), Route::Added),
             ("컬렉션", "Layers", c.good, self.lib.collections.len(), Route::Collections),
             ("읽고 싶은 책", "Bookmark", c.gold, self.lib.wishes(), Route::Want),

@@ -62,6 +62,11 @@ impl Entry {
             Self::Author(i) => &lib.authors[i].0,
         }
     }
+    pub fn display(self, lib: &Library, route: Route) -> &str {
+        if route == Route::Favorites && let Self::Folder(i) = self
+            && let Some(alias) = lib.favorite_names.get(&i) { return alias; }
+        self.title(lib)
+    }
     pub fn format(self, lib: &Library) -> &str {
         match self {
             Self::Folder(_) => "폴더",
@@ -150,6 +155,7 @@ pub enum View {
 pub enum Sort {
     #[default]
     Date,
+    Activity,
     Title,
     Author,
     Size,
@@ -162,6 +168,7 @@ impl Sort {
     pub fn text(self) -> &'static str {
         match self {
             Self::Date => "수정일",
+            Self::Activity => "최근 활동",
             Self::Title => "제목",
             Self::Author => "작가",
             Self::Size => "용량",
@@ -274,6 +281,8 @@ pub struct Browser {
     pub selection: Selection,
     pub expanded: HashSet<usize>,
     pub sort: Sort,
+    pub folder_sort: Option<(Sort,bool)>,
+    pub period: u8,
     pub descending: bool,
     pub view: View,
     pub formats: BTreeSet<String>,
@@ -310,6 +319,8 @@ impl Default for Browser {
             selection: Selection::default(),
             expanded: HashSet::new(),
             sort: Sort::Date,
+            folder_sort: None,
+            period: 0,
             descending: true,
             view: View::Grid,
             formats: BTreeSet::new(),
@@ -365,6 +376,7 @@ impl Browser {
     }
 
     pub fn reset_filters(&mut self) {
+        self.list_defaults();
         self.initial_filter = None;
         self.query.clear();
         self.formats.clear();
@@ -385,6 +397,12 @@ impl Browser {
                 node = lib.folders[id].parent;
             }
         }
+        if target.recent().is_some() {
+            self.folder_sort.get_or_insert((self.sort,self.descending));
+        } else if let Some((sort,descending)) = self.folder_sort.take() {
+            self.sort = sort;
+            self.descending = descending;
+        }
         self.route = target;
         self.reset_filters();
         self.folded.clear();
@@ -404,7 +422,7 @@ impl Browser {
         self.selection = Selection::from_indices(indices, None, &self.entries, lib);
     }
     pub fn filter_on(&self) -> bool {
-        self.filter != Filter::Off || self.files_only
+        self.filter != Filter::Off || self.files_only || self.period != self.route.default_period()
             || !self.formats.is_empty()
             || self.initial_filter.is_some()
             || !self.query.is_empty()
@@ -437,12 +455,12 @@ impl Browser {
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
         match source {
             Route::All if indexed => books(&self.matches.as_ref().unwrap().ids),
-            Route::All => entries.extend((0..lib.books.len()).map(Entry::Book)),
+            Route::All => entries.extend((0..lib.registered().len()).map(Entry::Book)),
             Route::Libraries => entries.extend(lib.roots.iter().copied().map(Entry::Folder)),
             Route::Folder(i) => {
                 if flatten {
                     entries.extend(
-                        lib.books
+                        lib.registered()
                             .iter()
                             .enumerate()
                             .filter(|(_, b)| lib.under(b.folder, i))
@@ -465,7 +483,7 @@ impl Browser {
             Route::Reading => books(&lib.reading),
             Route::Authors => entries.extend((0..lib.authors.len()).map(Entry::Author)),
             Route::Author(i) => entries.extend(
-                lib.books
+                lib.registered()
                     .iter()
                     .enumerate()
                     .filter(|(_, b)| b.author == lib.authors[i].0)
@@ -490,6 +508,7 @@ impl Browser {
             }
             Route::Dashboard => unreachable!(),
         }
+        let cutoff = self.period_cutoff(chrono::Utc::now().timestamp_millis());
         entries.retain(|item| {
             if self.files_only && matches!(item, Entry::Folder(_)) { return false; }
             if self.initial_filter.is_some_and(|c| item.initial(lib) != c) {
@@ -497,6 +516,7 @@ impl Browser {
             }
             if let Some(id) = item.book(lib) {
                 let b = &lib.books[id];
+                if cutoff.is_some_and(|t| source.date(lib,id) < t) { return false; }
                 let gap = (source == Route::Missing).then(|| lib.gaps.as_ref()?.get(&id)).flatten();
                 if !indexed && !query.is_empty() && !b.matches(&query)
                     && !gap.is_some_and(|g| g.title.to_lowercase().contains(&query) || g.label().contains(&query))
@@ -523,16 +543,14 @@ impl Browser {
                 self.formats.is_empty()
                     && self.filter == Filter::Off
                     && !self.tags.active()
-                    && (query.is_empty() || item.title(lib).to_lowercase().contains(&query))
+                    && (query.is_empty() || item.title(lib).to_lowercase().contains(&query)
+                        || item.display(lib,source).to_lowercase().contains(&query))
             }
         });
         if whole && !indexed { entries.truncate(crate::find::LIMIT); }
         let preserve_order = matches!(
             source,
-            Route::Recent
-                | Route::Reading
-                | Route::Updated
-                | Route::Added
+            Route::Reading
                 | Route::Finished
                 | Route::Authors
                 | Route::Collections
@@ -541,7 +559,14 @@ impl Browser {
                 | Route::Favorites
                 | Route::Libraries
         );
-        if self.sort != Sort::Date || !self.descending || !preserve_order {
+        if self.sort == Sort::Activity {
+            self.sort_by_activity(&mut entries,lib);
+        } else if source == Route::Favorites && matches!(self.sort,Sort::Title | Sort::Column(8)) {
+            entries.sort_by(|&a,&b| {
+                let order = leaf::comic::natural(a.display(lib,source),b.display(lib,source));
+                if self.descending { order.reverse() } else { order }
+            });
+        } else if self.sort != Sort::Date || !self.descending || !preserve_order {
             entries.sort_by(|&a, &b| self.sort.compare(a.as_item(lib), b.as_item(lib), lib, self.descending));
         }
         if self.group != Group::Off {

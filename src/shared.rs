@@ -10,6 +10,8 @@ use unicode_normalization::UnicodeNormalization;
 mod progress;
 mod lists;
 mod config;
+mod watch;
+pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};
 pub(crate) use lists::{ListEdit, mark_metadata};
 
@@ -165,6 +167,7 @@ impl Shared {
         let before = identity(&config)?;
         let prefs = import::settings(&config, &self.0.source)?;
         let mut db = self.read()?;
+        let version = self.revision()?;
         let tx = db.transaction()?;
         tx.prepare("SELECT item_id, revision, device_id, updated_at, retain_outside_library FROM reading_states LIMIT 0")?;
         tx.prepare("SELECT name_key FROM reading_lists LIMIT 0")?;
@@ -172,6 +175,7 @@ impl Shared {
         tx.commit()?;
         ensure!(identity(&config)? == before, "기존 서재의 설정이 변경됐습니다.");
         lib.shared = Some(self.clone());
+        lib.source_version = Some(version);
         lib.sync = Sync::Shared;
         Ok(lib)
     }

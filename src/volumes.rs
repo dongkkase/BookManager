@@ -58,7 +58,7 @@ fn parse(name: &str) -> Option<(String, char, u32, u32)> {
 }
 
 fn inputs(lib: &Library) -> Vec<Input> {
-    lib.books.iter().enumerate().filter_map(|(id, b)| {
+    lib.registered().iter().enumerate().filter_map(|(id, b)| {
         let stem = b.file.as_deref().and_then(Path::file_stem)?.to_str()?;
         if !stem.bytes().any(|b| b.is_ascii_digit()) { return None; }
         Some(Input {

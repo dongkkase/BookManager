@@ -212,6 +212,122 @@ fn exercise_catalog(link: &Shared, book: &Path) -> Result<()> {
 }
 
 #[test]
+fn dates_are_limited_after_scope_and_shortcuts_do_not_expand_the_catalog() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let outside = link.0.source.join("외부 폴더");
+    link.favorite(&outside,true)?;
+    let before = link.load()?;
+    assert!(link.changed(before.source_version.as_ref())?.is_none());
+    link.write(|db| {
+        let timestamp = now();
+        let inside = (chrono::Utc::now()-chrono::Duration::days(3)).to_rfc3339_opts(chrono::SecondsFormat::Millis,true);
+        let mut insert = db.prepare("INSERT INTO files(path,ext) VALUES(?1,'.epub')")?;
+        let mut activity = db.prepare("INSERT INTO reading_file_activity(path,added_at,updated_at) VALUES(?1,?2,?3)")?;
+        for i in 0..1001 {
+            let p = key(&outside.join(format!("{i}.epub")))?;
+            insert.execute([&p])?;
+            activity.execute(params![p,timestamp,timestamp])?;
+        }
+        activity.execute(params![key(&fixture.book)?,inside,timestamp])?;
+        Ok(())
+    })?;
+    let lib = link.changed(before.source_version.as_ref())?.context("expected a changed library")?;
+    assert_eq!(lib.registered().len(),1);
+    assert_eq!(lib.updated,[0]);
+    assert_eq!(lib.added,[0]);
+    assert!(lib.activity.dates[1][&0] < lib.activity.dates[2][&0]);
+    assert!(link.changed(lib.source_version.as_ref())?.is_none());
+    Ok(())
+}
+
+#[test]
+fn missing_members_keep_exact_file_and_directory_types_across_reloads() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let folder = link.0.source.join("오프라인").join("미분류");
+    let file = folder.join("사라진 책.epub");
+    link.write(|db| {
+        db.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,'',1)",[folder.to_str()])?;
+        db.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,'',0)",[file.to_str()])?;
+        Ok(())
+    })?;
+    let lib = link.load()?;
+    assert_eq!(lib.registered().len(),1);
+    assert_eq!(lib.wishes(),2);
+    assert_eq!(lib.folder_wishes,[lib.directory(&folder).unwrap()]);
+    assert_eq!(lib.wanted,[lib.recent_file(&file).unwrap()]);
+    let update = |path,dir| link.list(ListEdit {
+        key:"wishlist", name:None, expected_name:None, paths:&[(path,dir)], include:false, remove:false
+    });
+    assert!(update(folder.clone(),false).is_err());
+    update(folder,true)?;
+    let lib = link.load()?;
+    assert!(lib.folder_wishes.is_empty());
+    assert_eq!(lib.wanted,[lib.recent_file(&file).unwrap()]);
+    update(file,false)?;
+    assert_eq!(link.load()?.wishes(),0);
+    Ok(())
+}
+
+#[test]
+fn recent_includes_direct_files_without_adding_them_to_the_catalog() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let file = link.0.source.join("외부 파일.pdf");
+    fs::write(&file,b"example")?;
+    let mut reader = Progress::begin(link,&file)?.unwrap().0;
+    reader.save("pdf",&json!({"pageCount":12,"pageIndex":3}),3.)?;
+    let db = link.read()?;
+    assert_eq!(db.query_row("SELECT retain_outside_library FROM reading_states",[],|row|row.get::<_,u8>(0))?,1);
+    assert_eq!(db.query_row("SELECT count(*) FROM files",[],|r|r.get::<_,usize>(0))?,1);
+    let lib = link.load()?;
+    assert_eq!(lib.registered().len(),1);
+    assert_eq!(lib.recent.len(),1);
+    assert_eq!(lib.recent_file(&file),Some(lib.recent[0]));
+    assert!(lib.lookup(&file).is_none());
+    assert!(lib.reading.is_empty());
+    let mut browser = crate::Browser::default();
+    browser.visit(crate::Route::All,&lib,true);
+    assert_eq!(browser.entries,vec![crate::Entry::Book(0)]);
+    assert_eq!(Progress::begin(link,&file)?.unwrap().1["pageIndex"],3);
+    link.update_reading(std::slice::from_ref(&file),Update::Reset)?;
+    let fresh = link.load()?;
+    assert_eq!(fresh.books[fresh.recent[0]].percent,0);
+    link.update_reading(std::slice::from_ref(&file),Update::Forget)?;
+    assert!(link.load()?.recent.is_empty());
+    assert!(file.is_file());
+    Ok(())
+}
+
+#[test]
+fn named_favorites_survive_mixed_entries_and_multi_remove_only_touches_the_registration() -> Result<()> {
+    let fixture = sandbox(None)?;
+    let link = &fixture.link;
+    let root = fixture.book.parent().unwrap();
+    let a = root.join("첫 폴더");
+    let b = root.join("두 번째");
+    fs::create_dir_all(&a)?;
+    fs::create_dir_all(&b)?;
+    let favorite = json!({"path":a,"name":"서가 별명","unchanged":123});
+    link.patch(|prefs| {
+        prefs["favorites"] = json!([a,b]);
+        prefs["folder_favorites"] = json!([favorite]);
+        Ok(())
+    })?;
+    link.favorite(root,true)?;
+    let lib = link.load()?;
+    assert_eq!(lib.favorites.len(),3);
+    assert_eq!(lib.favorite_names[&lib.favorites[0]],"서가 별명");
+    link.favorites(&[root,&b],false)?;
+    let prefs: Value = serde_json::from_slice(&fs::read(link.0.source.join("config.json"))?)?;
+    assert_eq!(prefs["folder_favorites"],json!([favorite]));
+    assert_eq!(prefs["favorites"],prefs["folder_favorites"]);
+    assert!(a.is_dir() && b.is_dir());
+    Ok(())
+}
+
+#[test]
 fn bidirectional_metadata_list_and_settings_edits_do_not_replace_other_values() -> Result<()> {
     let fixture = sandbox(None)?;
     let folder = fixture.book.parent().unwrap();
@@ -235,6 +351,19 @@ fn bidirectional_metadata_list_and_settings_edits_do_not_replace_other_values() 
 fn disposable_full_catalog_round_trip() -> Result<()> {
     let original = PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").context("BM_AUDIT_SNAPSHOT")?);
     let fixture = sandbox(Some(&original))?;
+    let lib = fixture.link.load()?;
+    let db = fixture.link.read()?;
+    let mut q = db.prepare("SELECT file_path FROM reading_states WHERE deleted_at='' ORDER BY last_read_at DESC, updated_at DESC LIMIT 50")?;
+    let expected = q.query_map([], |r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    assert_eq!(expected.len(),lib.recent.len());
+    for (i,path) in expected.iter().enumerate() {
+        ensure!(lib.recent_file(Path::new(path)) == Some(lib.recent[i]),"recent ordering mismatch at {i}");
+    }
+    println!("registered={} recent={} outside_recent={} added={} updated={}",lib.registered().len(),lib.recent.len(),
+        lib.recent.iter().filter(|&&id|id>=lib.registered().len()).count(),lib.added.len(),lib.updated.len());
+    drop(q);
+    drop(db);
+    drop(lib);
     exercise_catalog(&fixture.link, &fixture.book)?;
     let db = fixture.link.read()?;
     let mut find = db.prepare("SELECT 1 FROM files_search_fts JOIN files_search_ids ids

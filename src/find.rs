@@ -106,7 +106,7 @@ impl ResultSet {
         let mut ids = Vec::new();
         if lib.snapshot.is_none() && request.target == Target::All {
             let query = request.query.nfc().collect::<String>().to_lowercase();
-            ids.extend(lib.books.iter().enumerate().filter_map(|(i,b)| b.matches(&query).then_some(i)).take(LIMIT+1));
+            ids.extend(lib.registered().iter().enumerate().filter_map(|(i,b)| b.matches(&query).then_some(i)).take(LIMIT+1));
         }
         let mut used = ids.iter().copied().collect::<HashSet<_>>();
         for id in lib.resolve_many(&found.paths) {

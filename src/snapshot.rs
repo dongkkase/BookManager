@@ -8,7 +8,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use unicode_normalization::{UnicodeNormalization, is_nfc, is_nfd};
 
-use crate::library::{Book, Collection, Library, Folder};
+use crate::library::{Book, Collection, Library};
 use crate::metadata::Metadata;
 
 #[derive(Deserialize, Default)]
@@ -26,6 +26,7 @@ struct Preferences {
     library_entries: Vec<Entry>,
     favorites: Vec<PathBuf>,
     folder_favorites: Vec<PathBuf>,
+    favorite_names: HashMap<PathBuf,String>,
     thumbnail_directory: PathBuf,
     app_color_mode: String,
     app_accent: String,
@@ -91,6 +92,7 @@ pub struct Snapshot {
 
 #[derive(Default)]
 pub struct Activity {
+    pub dates: [HashMap<usize, i64>; 3],
     pub days: BTreeMap<String, f64>,
     pub local_days: BTreeMap<String, f64>,
     pub completions: BTreeMap<String, usize>,
@@ -243,20 +245,6 @@ fn init_folders(db: &Connection, prefs: &Preferences, lib: &mut Library) -> Resu
     while let Some(row) = rows.next()? {
         folder(lib, &mut index, Path::new(row.get_ref(0)?.as_str()?));
     }
-    for source in prefs.folder_favorites.iter().chain(&prefs.favorites) {
-        let path = key(source);
-        if path.is_absolute() {
-            let id = *index.entry(path.clone()).or_insert_with(|| {
-                let id = lib.folders.len();
-                let name = display(path.file_name().unwrap_or_default().to_string_lossy().as_ref());
-                lib.folders.push(Folder { path: source.clone(), name, ..Default::default() });
-                id
-            });
-            if !lib.favorites.contains(&id) {
-                lib.favorites.push(id);
-            }
-        }
-    }
     Ok(index)
 }
 
@@ -296,7 +284,7 @@ impl Snapshot {
         };
         let mut snapshot = Self { root, _lease: lease, display: settings, thumbnails: prefs.thumbnail_directory, ..Self::default() };
         let count = db.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, usize>(0))?;
-        lib.books.try_reserve_exact(count)?;
+        lib.books.try_reserve_exact(count.saturating_add(50))?;
         snapshot.covers.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
         let columns = Metadata::columns(db)?;
@@ -358,6 +346,14 @@ impl Snapshot {
         }
         lib.index();
         lib.directory_ids = dirs;
+        // Paths outside active roots may be shortcuts and list members. Adding
+        // these before decoding files would incorrectly register their children.
+        for source in prefs.folder_favorites.iter().chain(&prefs.favorites) {
+            if let Some(id) = lib.reference_folder(source) && !lib.favorites.contains(&id) {
+                if let Some(name) = prefs.favorite_names.get(source) { lib.favorite_names.insert(id,display(name)); }
+                lib.favorites.push(id);
+            }
+        }
         snapshot.load_activity(db, &mut lib)?;
         lib.snapshot = Some(snapshot);
         Ok(lib)
@@ -373,19 +369,31 @@ impl Snapshot {
     }
 
     fn read_progress(db: &Connection, lib: &mut Library) -> Result<()> {
-        let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
-        let mut query = db.prepare(
+        let tie = if db.column_exists(None,"reading_states","updated_at")? { ", updated_at DESC" } else { "" };
+        let mut query = db.prepare(&format!(
             "SELECT file_path, status, page_index, page_count, scroll_percent,
-             position_seconds, duration_seconds, locator_json FROM reading_states
-             WHERE deleted_at='' AND status != 'unread' ORDER BY last_read_at DESC")?;
+             position_seconds, duration_seconds, locator_json, last_read_at FROM reading_states
+             WHERE deleted_at='' ORDER BY last_read_at DESC{tie}"))?;
         let mut rows = query.query([])?;
-        for &id in &lib.recent { lib.books[id].percent = 0; }
+        for &id in lib.recent.iter().chain(&lib.reading).chain(&lib.finished) { lib.books[id].percent = 0; }
+        lib.activity.dates[0].clear();
         lib.activity.positions.clear();
         lib.recent.clear();
         lib.reading.clear();
         lib.finished.clear();
         while let Some(row) = rows.next()? {
-            let Some(id) = item(lib, row.get_ref(0)?.as_str()?) else { continue };
+            let path = Path::new(row.get_ref(0)?.as_str()?);
+            let file = lib.lookup(path);
+            let Some(id) = file.or_else(|| {
+                if lib.recent.len() < 50 { lib.outside_book(path) } else { None }
+            }) else { continue };
+            if lib.recent.len() < 50 {
+                lib.recent.push(id);
+                if let Ok(date) = chrono::DateTime::parse_from_rfc3339(row.get_ref(8)?.as_str().unwrap_or("")) {
+                    lib.activity.dates[0].insert(id,date.timestamp_millis());
+                }
+            }
+            if row.get_ref(1)?.as_str()? == "unread" { continue; }
             let b = &mut lib.books[id];
             let index = row.get::<_, u32>(2).unwrap_or_default();
             let pages = row.get::<_, u32>(3).unwrap_or_default();
@@ -414,7 +422,7 @@ impl Snapshot {
                 b.format.to_string()
             };
             lib.activity.positions.insert(id, position);
-            lib.recent.push(id);
+            if file.is_none() { continue; }
             if b.percent == 100 {
                 lib.finished.push(id);
             } else {
@@ -428,14 +436,18 @@ impl Snapshot {
         Self::read_progress(db, lib)?;
         let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
         let cutoff = (Utc::now() - Duration::days(14)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        for column in ["added_at", "updated_at"] {
+        for (slot,column) in [(1,"added_at"), (2,"updated_at")] {
             let mut query = db.prepare(&format!(
-                "SELECT a.path FROM reading_file_activity a JOIN files f ON f.path=a.path
-                 WHERE a.{column}>=?1 ORDER BY a.{column} DESC, a.path LIMIT 1000"))?;
+                "SELECT a.path, a.{column} FROM reading_file_activity a JOIN files f ON f.path=a.path
+                 WHERE a.{column}>=?1 ORDER BY a.{column} DESC, a.path"))?;
             let mut rows = query.query([&cutoff])?;
             while let Some(row) = rows.next()? {
-                if let Some(id) = item(lib, row.get_ref(0)?.as_str()?) {
-                    if column == "added_at" { lib.added.push(id) } else { lib.updated.push(id) }
+                if let Some(id) = item(lib, row.get_ref(0)?.as_str()?)
+                    && let Ok(time) = chrono::DateTime::parse_from_rfc3339(row.get_ref(1)?.as_str().unwrap_or("")) {
+                    lib.activity.dates[slot].insert(id,time.timestamp_millis());
+                    let list = if slot == 1 { &mut lib.added } else { &mut lib.updated };
+                    list.push(id);
+                    if list.len() == 1000 { break; }
                 }
             }
         }
@@ -451,10 +463,10 @@ impl Snapshot {
             while let Some(member) = rows.next()? {
                 let path = member.get_ref(0)?.as_str()?;
                 if member.get::<_, bool>(1)? {
-                    if let Some(id) = lib.directory(Path::new(path)) {
+                    if let Some(id) = lib.reference_folder(Path::new(path)) {
                         set.folders.push(id);
                     }
-                } else if let Some(id) = item(lib, path) {
+                } else if let Some(id) = item(lib,path).or_else(|| lib.outside_book(Path::new(path))) {
                     set.files.push(id);
                 }
             }
@@ -499,7 +511,7 @@ impl Snapshot {
     fn recommend(&self, lib: &mut Library) {
         let seed = Local::now().date_naive().to_string().bytes().fold(0usize, |n, c| n * 11 + c as usize);
         let mut seen = HashSet::new();
-        let n = lib.books.len();
+        let n = lib.registered().len();
         for i in 0..n {
             let id = (seed + i * 7919) % n;
             let book = &lib.books[id];

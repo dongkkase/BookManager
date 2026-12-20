@@ -24,6 +24,8 @@ pub struct Progress {
     link: Shared,
     path: String,
     version: Option<(String, i64)>,
+    indexed: bool,
+    retain: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,13 @@ pub enum Update {
 fn version(db: &Connection, path: &str) -> Result<Option<(String, i64)>> {
     Ok(db.query_row("SELECT item_id,revision FROM reading_states WHERE file_path=?1", [path],
         |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
+fn state_path(db: &Connection, path: &Path) -> Result<Option<String>> {
+    let normalized = key(path)?;
+    Ok(db.query_row("SELECT file_path FROM reading_states WHERE file_path IN (?1,?2,?3)
+        ORDER BY file_path=?1 DESC, last_read_at DESC LIMIT 1",
+        params![path.to_str(),normalized,normalized.nfc().collect::<String>()], |r| r.get(0)).optional()?)
 }
 
 fn epoch(db: &Connection) -> Result<String> {
@@ -80,7 +89,7 @@ pub(super) fn activity(db: &Connection, path: &str, from: i64, to: i64) -> Resul
     Ok(())
 }
 
-fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<Update>) -> Result<()> {
+fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<Update>, retain: bool) -> Result<()> {
     let last: Option<(String, String)> = db.query_row(
         "SELECT status,last_read_at FROM reading_states WHERE file_path=?1", [path],
         |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
@@ -126,16 +135,17 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
     db.execute("INSERT INTO reading_states(item_id,file_path,format,locator_json,page_index,page_count,
         scroll_percent,position_seconds,duration_seconds,status,last_read_at,updated_at,device_id,
         revision,deleted_at,retain_outside_library)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,1,'',0)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,1,'',?14)
         ON CONFLICT(file_path) DO UPDATE SET
         format=excluded.format, locator_json=excluded.locator_json, page_index=excluded.page_index,
         page_count=excluded.page_count, scroll_percent=excluded.scroll_percent,
         position_seconds=excluded.position_seconds, duration_seconds=excluded.duration_seconds,
         status=excluded.status, last_read_at=excluded.last_read_at, updated_at=excluded.updated_at,
         device_id=coalesce(nullif(reading_states.device_id,''), excluded.device_id),
-        revision=reading_states.revision+1, deleted_at=''",
+        revision=reading_states.revision+1, deleted_at='',
+        retain_outside_library=max(reading_states.retain_outside_library,excluded.retain_outside_library)",
         params![Uuid::new_v4().to_string(), path, kind, locator.to_string(), page, total,
-            fraction*100., position, duration, status, last_read, timestamp, device])?;
+            fraction*100., position, duration, status, last_read, timestamp, device, retain])?;
     if complete && !last.is_some_and(|v| v.0 == "completed") {
         let date = Local::now().date_naive().to_string();
         db.execute("INSERT OR IGNORE INTO reading_completions(month,path,date,completed_at,reading_epoch_id)
@@ -146,13 +156,21 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
 
 impl Progress {
     pub fn begin(link: &Shared, path: &Path) -> Result<Option<(Self, Value)>> {
+        let config = import::settings(&link.0.source.join("config.json"),&link.0.source)?;
+        let normalized = snapshot::key(path);
+        let retain = !config["libraries"].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .any(|p|normalized.starts_with(snapshot::key(Path::new(p))));
         let mut db = link.read()?;
         let tx = db.transaction()?;
-        let Some(path) = file_key(&tx, path)? else { return Ok(None) };
+        let indexed = file_key(&tx,path)?;
+        let (path,indexed) = if let Some(p) = indexed { (p,true) } else {
+            if !crate::reading::supported(path) || !path.is_file() || path.is_symlink() { return Ok(None); }
+            (state_path(&tx,path)?.unwrap_or(key(path)?),false)
+        };
         let current = version(&tx, &path)?;
         let state = Snapshot::state_from(&tx, Path::new(&path))?.unwrap_or_default();
         tx.commit()?;
-        Ok(Some((Self { link: link.clone(), path, version: current }, state)))
+        Ok(Some((Self { link: link.clone(), path, version: current, indexed, retain }, state)))
     }
 
     pub fn save(&mut self, kind: &str, state: &Value, elapsed: f64) -> Result<()> {
@@ -161,9 +179,9 @@ impl Progress {
         self.version = self.link.write(|tx| {
             ensure!(version(tx, &self.path)? == self.version,
                 "다른 창에서 독서 위치를 변경했습니다. 책을 다시 열어 주세요.");
-            ensure!(file_key(tx, Path::new(&self.path))?.as_ref() == Some(&self.path),
+            ensure!(!self.indexed || file_key(tx, Path::new(&self.path))?.as_ref() == Some(&self.path),
                 "서재에서 도서 경로가 변경됐습니다.");
-            store(tx, &self.path, kind, state, None)?;
+            store(tx, &self.path, kind, state, None,self.retain)?;
             if ms > 0 { activity(tx, &self.path, end.saturating_sub(ms), end)?; }
             version(tx, &self.path)
         })?;
@@ -191,14 +209,28 @@ impl Shared {
                 coalesce(nullif(r.duration_seconds,0), f.duration_seconds,0)
                 FROM files f LEFT JOIN reading_states r ON f.path=r.file_path WHERE f.path=?1")?;
             for path in paths {
-                let key = file_key(tx, path)?.context("서재에서 도서 경로가 변경됐습니다.")?;
+                if action == Update::Forget {
+                    let Some(existing) = state_path(tx,path)? else { continue };
+                    store(tx,&existing,"",&Value::Null,Some(action),false)?;
+                    continue;
+                }
+                let indexed = file_key(tx,path)?;
+                let key = if let Some(k) = indexed { k } else {
+                    let old = state_path(tx,path)?.context("서재에서 도서 경로가 변경됐습니다.")?;
+                    let previous = tx.query_row("SELECT page_count,duration_seconds,format FROM reading_states
+                        WHERE file_path=? AND deleted_at=''",[&old],|r| Ok((json!({
+                        "pageCount":r.get::<_,i64>(0)?, "durationSeconds":r.get::<_,f64>(1)?
+                    }),r.get::<_,String>(2)?)))?;
+                    store(tx,&old,&previous.1,&previous.0,Some(action),false)?;
+                    continue;
+                };
                 let kind = if crate::audio::supports(path) { "audio" }
                     else { crate::reader::kind(path).context("지원하지 않는 형식입니다.")? };
                 let state = lookup.query_row([&key], |row| Ok(json!({
                     "pageCount":row.get::<_,i64>(0).unwrap_or_default(),
                     "durationSeconds":row.get::<_,f64>(1).unwrap_or_default()
                 })))?;
-                store(tx, &key, kind, &state, Some(action))?;
+                store(tx, &key, kind, &state, Some(action),false)?;
             }
             Ok(())
         })

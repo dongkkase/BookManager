@@ -16,7 +16,7 @@ impl Desk {
         }
     }
     fn extra_bar(&self) -> bool {
-        self.show_initials || self.browser.filter_on() || self.browser.group != Group::Off
+        self.show_initials || self.browser.filter_on() || self.browser.group != Group::Off || self.browser.route.recent().is_some()
     }
     pub fn measure_grid(&self) -> Grid {
         let detail = self.detail_length();
@@ -504,7 +504,7 @@ impl Desk {
         pic
     }
     fn display_title(&self, entry: Entry) -> String {
-        self.gap(entry).map_or_else(|| entry.title(&self.lib).to_owned(), |g| g.title.clone())
+        self.gap(entry).map_or_else(|| entry.display(&self.lib,self.browser.route).to_owned(), |g| g.title.clone())
     }
     fn thumbnail(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
         let c = self.c;
@@ -602,7 +602,7 @@ impl Desk {
         self.browser.descending = if self.browser.sort == sort {
             !self.browser.descending
         } else {
-            matches!(sort, Sort::Date | Sort::Size | Sort::Rating | Sort::Progress | Sort::Column(6))
+            matches!(sort, Sort::Activity | Sort::Date | Sort::Size | Sort::Rating | Sort::Progress | Sort::Column(6))
         };
         self.browser.sort = sort;
         self.refresh(w, cx);
@@ -659,7 +659,7 @@ impl Desk {
                     let text = match i {
                         9 if self.gap(entry).is_some() => self.gap(entry).unwrap().label(),
                         7 if self.gap(entry).is_some() => self.display_title(entry),
-                        _ => columns::table::text(&self.lib, entry, i, false),
+                        _ => columns::table::text(&self.lib, entry, i, false,self.browser.route),
                     };
                     let primary = matches!(i, 8 | 9);
                     field = field.when(matches!(i, 3 | 5 | 10 | 11 | 21 | 22), |v| v.justify_end())

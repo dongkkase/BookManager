@@ -136,6 +136,7 @@ pub struct Workspace {
     searches_saved: bool,
     pub path_history: Option<Vec<PathBuf>>,
     pub layouts: Option<columns::Layouts>,
+    pub sidebar_links: Option<sidebar::Arrangement>,
     // Keep separate locations for local folders and the imported catalog.
     locations: [Option<Location>; 2],
     #[serde(skip)]
@@ -330,6 +331,7 @@ impl Desk {
             self.lib.favorites.push(id);
         } else {
             self.lib.favorites.retain(|&i| i != id);
+            self.lib.favorite_names.remove(&id);
         }
         if self.lib.local && self.lib.shared.is_none() {
             self.workspace.favorites.insert(self.lib.folders[id].path.clone(), adding);
@@ -341,16 +343,40 @@ impl Desk {
         self.message(if adding { "즐겨찾기에 추가했습니다." } else { "즐겨찾기에서 제거했습니다." }, cx);
     }
 
+    pub fn remove_favorites(&mut self, cx: &mut Context<Self>) {
+        if self.browser.route != Route::Favorites { return; }
+        let ids: HashSet<_> = self.browser.selection.indices.iter().filter_map(|&ix| {
+            let Entry::Folder(id) = self.browser.entries.get(ix)? else { return None };
+            Some(*id)
+        }).collect();
+        if ids.is_empty() { return; }
+        let paths: Vec<_> = ids.iter().map(|&id| self.lib.folders[id].path.as_path()).collect();
+        if let Some(link) = &self.lib.shared {
+            if let Err(error) = link.favorites(&paths,false) {
+                self.message(format!("즐겨찾기 저장 실패 · {error}"),cx);
+                return;
+            }
+        } else if self.lib.local {
+            for path in paths { self.workspace.favorites.insert(path.to_owned(),false); }
+            self.workspace.changed = true;
+        }
+        self.lib.favorites.retain(|id| !ids.contains(id));
+        self.lib.favorite_names.retain(|id,_| !ids.contains(id));
+        self.browser.rebuild(&self.lib);
+        self.message(format!("즐겨찾기에서 폴더 {}개를 제외했습니다.",ids.len()),cx);
+    }
+
     fn capture_settings(&mut self) {
         if self.automated || !self.lib.local || self.pending || self.workspace.target.is_none() { return; }
         self.workspace.remember_route(self.browser.route, &self.lib);
+        let (sort,descending) = self.browser.base_sort();
         let display = Display {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
             detail_size: self.detail_size, thumb_size: self.thumb_size, show_initials: self.show_initials,
             scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,
-            view: self.browser.view, sort: self.browser.sort, descending: self.browser.descending,
+            view: self.browser.view, sort, descending,
             group: self.browser.group, global_search: self.browser.global_search, target: self.browser.target, recursive: self.browser.recursive,
         };
         if self.workspace.display != Some(display) && (!self.lib.roots.is_empty() || self.workspace.display.is_some()) {

@@ -1,4 +1,4 @@
-//! Only read BookManager's reader keys, from an in-memory copy of its Local Storage.
+//! Read only selected BookManager keys, from an in-memory copy of its Local Storage.
 use super::{Mark, storage};
 use crate::{import::{identity, Identity}, library::Library, profile};
 use anyhow::{Context, Result, ensure};
@@ -71,12 +71,29 @@ fn string(bytes: &[u8]) -> Option<String> {
 }
 
 fn prefix(origin: &str, field: &str, latin: bool) -> Vec<u8> {
+    storage_key(origin, &format!("bookmanager-viewer-{field}:"),latin)
+}
+
+fn storage_key(origin: &str, name: &str, latin: bool) -> Vec<u8> {
     let mut key = format!("_{origin}\0").into_bytes();
     key.push(u8::from(latin));
-    let name = format!("bookmanager-viewer-{field}:");
     if latin { key.extend(name.bytes()); }
     else { key.extend(name.encode_utf16().flat_map(u16::to_le_bytes)); }
     key
+}
+
+fn preference(db: &mut DB, name: &str) -> Value {
+    for origin in ORIGINS {
+        for latin in [true,false] {
+            if let Some(bytes) = db.get(&storage_key(origin,name,latin))
+                && bytes.len() <= 64 * 1024
+                && let Some(s) = string(&bytes)
+                && let Ok(value) = serde_json::from_str(&s) {
+                return value;
+            }
+        }
+    }
+    Value::Null
 }
 
 #[derive(Default, Serialize)]
@@ -120,10 +137,13 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
 pub struct Records {
     skipped: usize,
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
+    links: crate::sidebar::Arrangement,
 }
 
 fn collect(db: &mut DB) -> Result<Records> {
-    let mut data = Records::default();
+    let links = crate::sidebar::Arrangement::imported(&preference(db,crate::sidebar::ORDER),
+        &preference(db,crate::sidebar::VISIBLE));
+    let mut data = Records { links, ..Default::default() };
     let mut iter = db.new_iter()?;
     let mut size = 0usize;
     for origin in ORIGINS {
@@ -187,7 +207,10 @@ pub fn scan() -> Result<Records> {
 
 pub fn sync(lib: &mut Library) {
     if profile::annotation_source().is_none() || !lib.local { return; }
-    if scan().and_then(|records| records.for_library(lib).save()).is_err() {
+    if scan().and_then(|mut records| {
+        lib.sidebar_links = std::mem::take(&mut records.links);
+        records.for_library(lib).save()
+    }).is_err() {
         lib.annotations_deferred = true;
     }
 }
@@ -296,6 +319,8 @@ mod tests {
         put("https://example.org", "highlights", &path, json!([{"text":"제외"}]));
         put("file://", "highlights", &books.join("outside.epub"), quote.clone());
         put("file://", "other", &path, quote.clone());
+        source.put(&storage_key("file://",crate::sidebar::ORDER,true),&strings(r#"["authors","collections"]"#,true)).unwrap();
+        source.put(&storage_key("file://",crate::sidebar::VISIBLE,false),&strings(r#"{"collections":false}"#,false)).unwrap();
         source.flush().unwrap();
         source.close().unwrap();
         drop(source);
@@ -306,7 +331,10 @@ mod tests {
         }
         let before = inventory(&store).unwrap();
         let mut copy = copy_in_memory(&store).unwrap();
-        let batch = collect(&mut copy).unwrap().for_library(&lib);
+        let records = collect(&mut copy).unwrap();
+        assert_eq!(records.links.visible().count(),8);
+        assert_eq!(records.links.visible().next().unwrap().1,crate::Route::Authors);
+        let batch = records.for_library(&lib);
         assert_eq!(batch.counts.books, 1);
         assert_eq!(batch.counts.bookmarks, 1);
         assert_eq!(batch.counts.highlights, 1);
