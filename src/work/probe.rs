@@ -38,6 +38,7 @@ impl Desk {
                 };
                 self.add_work(tab,files.into_iter().map(|s|dir.join(s)).collect(),true,w,cx);
             }
+            "organize-work-log-hover"=>{}
             "organize-work-log-change"=>{
                 let q=&mut self.work.queues[1];
                 q.files[1].pages.rows[0].manual=Some("Changed.png".into());
@@ -125,6 +126,21 @@ impl Desk {
         let movement=|position|PlatformInput::MouseMove(MouseMoveEvent {position,pressed_button:Some(MouseButton::Left),modifiers});
         let up=|position|PlatformInput::MouseUp(MouseUpEvent {position,button:MouseButton::Left,click_count:1,modifiers});
         match op {
+            "organize-gesture-over-renamer"|"organize-gesture-over-sharing"=>{
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                let tab=if op.ends_with("sharing"){Tab::Sharing}else{Tab::Renamer};
+                let position=self.work.transfer.tab_center(tab);
+                let path=profile::root().parent().unwrap().join("books/WorkLog/A.cbz");
+                let paths=ExternalPaths([path.clone(),path].into_iter().collect());
+                events.push(PlatformInput::FileDrop(FileDropEvent::Entered{position,paths}));
+                events.push(PlatformInput::FileDrop(FileDropEvent::Pending{position}));
+            }
+            "organize-gesture-end-renamer"|"organize-gesture-end-sharing"=>{
+                let tab=if op.ends_with("sharing"){Tab::Sharing}else{Tab::Renamer};
+                let position=self.work.transfer.tab_center(tab);
+                events.push(up(position));
+                events.push(PlatformInput::FileDrop(FileDropEvent::Ended));
+            }
             "organize-gesture-area"=>{events.push(down(start));events.push(movement(end));}
             "organize-gesture-add"=>{
                 let from=p(28.,f32::from(area.size.height)-100.);

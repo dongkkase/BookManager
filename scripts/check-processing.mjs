@@ -34,7 +34,21 @@ export async function checkProcessing({source,folder,config,step,root}) {
         target_format:'none',flatten_folders:false,file_processing_log_enabled:false,file_processing_log_detailed:true,
         hardware_acceleration:true,renamer_archive_compression:'auto',renamer_default_cap_opt:false,renamer_default_exif_opt:false});
     try {
-        await run('work-log-org');
+        const beforeDrop=await run('work-log-org');
+        await run('gesture-over-sharing');
+        await new Promise(resolve=>setTimeout(resolve,420));
+        const rejected=await run('gesture-end-sharing');
+        assert.equal(rejected.tab,'organizer');
+        assert.deepEqual(rejected.queues,beforeDrop.queues);
+        await run('gesture-over-renamer');
+        await new Promise(resolve=>setTimeout(resolve,420));
+        const hovered=await run('work-log-hover');
+        assert.equal(hovered.tab,'renamer');
+        assert.deepEqual(hovered.queues,beforeDrop.queues);
+        const delivered=await run('gesture-end-renamer');
+        assert.equal(delivered.queues[1][0],beforeDrop.queues[1][0]+1);
+        assert.equal(delivered.queues[1][3],0);
+        assert.ok(!delivered.dragging);
         await run('work-log-ren');
         await run('work-log-meta');
         assert.ok((await run('work-log-fields')).metadata.draft);

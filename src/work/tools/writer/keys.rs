@@ -75,7 +75,7 @@ impl Desk {
                 "o" if cmd && !event.is_held=>self.pick_project(w,cx),
                 "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),
                 _ if field.is_some()=>return true,
-                "k" if cmd=>return false,
+                "k" if cmd=>{}
                 "enter" if cmd && !event.is_held=>self.writer_chapter(chapters::Change::Split,w,cx),
                 "escape" if t.focus=>self.studio_mut().focus=false,
                 "f" if cmd && shift=>self.studio_mut().focus = !t.focus,

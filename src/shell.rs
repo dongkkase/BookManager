@@ -1,41 +1,41 @@
 use super::*;
 
 impl Desk {
-    pub fn header(&self, cx: &Context<Self>) -> Div {
+    pub fn header(&self, w:&Window, cx: &Context<Self>) -> Div {
         let c = self.c;
+        let (tabs,brand_width,show_menu_title)=self.work_tabs(w,cx);
         let brand = row()
             .pl(px(18.))
             .pr(px(10.))
             .gap(px(7.))
-            .w(px(if self.sidebar_open { self.left().max(205.) } else { 212. }))
+            .w(px(brand_width))
             .flex_none()
             .child(icon("Brand", 26., c.accent))
             .child(line("BookManager", 17., 710., c.ink).font_family("Helvetica Neue").text_size(px(17.)).line_height(px(25.)))
             .child(grow())
-            .child(button(
+            .child(explain(button(
                 square(if self.sidebar_open { "PanelLeftClose" } else { "PanelLeftOpen" }, c).bg(rgb(c.tint)),
                 "panel",
                 c,
                 cx,
                 |s, _, _| s.sidebar_open = !s.sidebar_open,
-            ));
-        let tabs=self.work_tabs(cx);
-        let show_menu_title=self.width>1000. && interface::scale()<=1.25;
+            ),if self.sidebar_open {"사이드바 숨기기"}else{"사이드바 표시"},c));
         let command=if show_menu_title {chip("Grid2X2","전체 메뉴",c).mr(px(5.)).px(px(12.))}
             else{square("Grid2X2",c).bg(rgb(c.tint))};
-        let mut controls = row().flex_none().gap(px(3.)).pr(px(18.)).child(button(
+        let mut controls = row().flex_none().gap(px(3.)).pr(px(18.)).child(explain(button(
             command,
             "menu",
             c,
             cx,
             |s, w, cx| s.pop(Menu::Commands, w, cx),
-        ));
-        for (i, name) in
-            ["RefreshCw", "Palette", if c.dark { "Sun" } else { "Moon" }, "Keyboard", "Info", "Languages", "Settings"]
+        ),"전체 메뉴",c));
+        for (i, (name,description)) in
+            [("RefreshCw","새로고침"),("Palette","테마 색상"),if c.dark {("Sun","라이트 모드")}else{("Moon","다크 모드")},
+                ("Keyboard","단축키"),("Info","BookManager 정보"),("Languages","언어"),("Settings","설정")]
                 .into_iter()
                 .enumerate()
         {
-            controls = controls.child(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
+            controls = controls.child(explain(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
                 0 => s.rescan(w, cx),
                 1 => s.pop(Menu::Palette, w, cx),
                 2 => s.c = Colors::new(!s.c.dark, s.accent),
@@ -43,7 +43,7 @@ impl Desk {
                 4 => s.pop(Menu::About, w, cx),
                 5 => s.open_language(w,cx),
                 _ => s.pop(Menu::Preferences, w, cx),
-            }));
+            }),description,c));
         }
         row()
             .w_full()
@@ -462,8 +462,13 @@ impl Desk {
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let audio=self.audio.is_some();
-        let servers=self.service_count();
-        let space=(self.width-if audio {340.}else{0.}-if servers>0 {130.}else{0.})/interface::scale().max(1.);
+        let services=self.running_services();
+        let scale=interface::scale().max(1.);
+        let room=(self.width-if audio {360.}else{0.})/scale;
+        let servers=services.len();
+        let compact=room<420.;
+        let named=room>=420.+56.*servers as f32;
+        let space=room-if servers==0 {0.}else if named {38.+56.*servers as f32}else{143.};
         let mut bottom = row()
             .h(px(if audio {53.}else{35.}))
             .w_full()
@@ -483,17 +488,24 @@ impl Desk {
                 cx,
                 |s, w, cx| s.pop(Menu::Libraries, w, cx),
             ))
-            .child(dot(2., c.ink))
+            .when(!compact,|bar|bar.child(dot(2., c.ink))
             .child(icon("CircleCheck", 15., c.accent))
             .child(line(
                 interface::library_summary(self.lib.registered().len(),self.lib.roots.len()),
                 11.,
                 630.,
                 c.muted,
-            ))
+            )))
             .child(grow())
-            .when(servers>0,|n|n.child(button(row().gap(px(6.)).child(icon("Server",14.,c.good))
-                .child(label(interface::format("서버 {}개 실행 중",&[&servers.to_string()]),11.,620.,c.good)),"active-servers",c,cx,Self::open_services)))
+            .when(servers>0,|n|{
+                let text=if named {services.iter().map(|(name,_)|*name).collect::<Vec<_>>().join(" · ")}
+                    else if compact {servers.to_string()}
+                    else {interface::format("서버 {}개 실행 중",&[&servers.to_string()])};
+                let tip=services.iter().map(|(name,url)|format!("{name}   {url}")).collect::<Vec<_>>().join("\n");
+                let item=row().gap(px(6.)).px(px(5.)).h(px(25.)).rounded(px(5.))
+                    .child(icon("Server",14.,c.good)).child(label(text,11.,620.,c.good));
+                n.child(explain(button(item,"active-servers",c,cx,Self::open_services),tip,c))
+            })
             .when(space>=610.,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
         for (i, (name, title, menu, min)) in [
             ("Keyboard", "단축키", Menu::Help, 940.),

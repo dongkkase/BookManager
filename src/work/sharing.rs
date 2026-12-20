@@ -338,7 +338,19 @@ impl Desk {
 }
 
 impl Desk {
-    pub(crate) fn service_count(&self)->usize {self.work.share.count()+usize::from(self.work.share.direct.running())}
+    pub(crate) fn running_services(&self)->Vec<(&'static str,&str)> {
+        let service=&self.work.share;
+        let mut active=Vec::new();
+        for (kind,server) in Protocol::ALL.into_iter().zip(&service.started) {
+            if let Some(s)=server.as_ref().filter(|s|s.running()) {
+                active.push((kind.title(),s.url.as_str()));
+            }
+        }
+        if let Some(url)=service.direct.running_url() {
+            active.push(("ReaDive",url));
+        }
+        active
+    }
 
     pub(crate) fn service_writing(&self)->bool{
         let service=&self.work.share;
@@ -372,7 +384,7 @@ impl Desk {
     #[cfg(feature="visual-checks")]
     pub(super) fn sharing_probe(&self)->serde_json::Value {
         let m=&self.work.share;
-        serde_json::json!({"ready":m.enabled(),"started":m.count(),"masked":!m.visible,"events":m.logs.len(),
+        serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),
             "error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
     }
 

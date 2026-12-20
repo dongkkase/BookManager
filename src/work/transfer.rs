@@ -16,6 +16,7 @@ pub(super) struct Transfer {
     external:bool,
     hovering:Option<Tab>,
     epoch:u64,
+    deadline:Option<Instant>,
     moved:bool,
     pub(super) area:Option<Area>,
 }
@@ -37,11 +38,42 @@ impl Transfer {
         })
     }
 
+    #[cfg(feature="visual-checks")]
+    pub(super) fn tab_center(&self,tab:Tab)->Point<Pixels> {
+        self.tabs[ORDER.iter().position(|t|t==&tab).unwrap()].get().unwrap().center()
+    }
+
+    fn eligible(&self)->Option<Tab> {
+        self.target().filter(|t|*t==Tab::Folder || t.slot().is_some())
+    }
+
+    fn destination(&self,current:Tab)->Option<Tab> {
+        // A header gap, shortcut or non-file tab is never an implicit drop
+        // onto the queue that happens to be visible underneath it.
+        if self.point.y<px(56.) {self.eligible()} else {Some(current)}
+    }
+
+    fn arm(&mut self,current:Tab,now:Instant)->Option<u64> {
+        let target=self.eligible();
+        if self.hovering==target {return None;}
+        self.hovering=target;
+        self.epoch=self.epoch.wrapping_add(1);
+        self.deadline=target.filter(|&t|t!=current).map(|_|now+HOVER);
+        self.deadline.map(|_|self.epoch)
+    }
+
+    fn due(&mut self,epoch:u64,now:Instant,allowed:bool)->Option<Tab> {
+        if self.epoch!=epoch || now<self.deadline? {return None;}
+        self.deadline=None;
+        self.hovering.filter(|t|allowed && self.eligible()==Some(*t))
+    }
+
     fn reset(&mut self) {
         self.files.clear();
         self.start=None;
         self.external=false;
         self.hovering=None;
+        self.deadline=None;
         self.epoch=self.epoch.wrapping_add(1);
     }
 
@@ -129,27 +161,25 @@ impl Desk {
     pub fn dragged_item(&self)->bool {self.work.transfer.moved}
 
     fn schedule_hover(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let state=&mut self.work.transfer;
-        let target=state.target();
-        if state.hovering==target {return;}
-        state.hovering=target;
-        state.epoch=state.epoch.wrapping_add(1);
-        let epoch=state.epoch;
-        let Some(tab)=target.filter(|t|*t!=self.work.tab) else {return;};
+        let Some(epoch)=self.work.transfer.arm(self.work.tab,Instant::now()) else {return;};
         cx.spawn_in(w,async move |view,cx|{
             cx.background_executor().timer(HOVER).await;
             let _=view.update_in(cx,|s,w,cx|{
-                let tr=&s.work.transfer;
-                if tr.epoch==epoch && tr.hovering==Some(tab) && tr.target()==Some(tab)
-                    && (!tr.external || cx.has_active_drag()) && s.menu==Menu::None {
+                let allowed=s.menu==Menu::None && !s.transfer_locked()
+                    && (!s.work.transfer.external || cx.has_active_drag());
+                if let Some(tab)=s.work.transfer.due(epoch,Instant::now(),allowed) {
                     s.select_tab(tab,w,cx);
                 }
             });
         }).detach();
     }
 
+    fn transfer_locked(&self)->bool {
+        self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() || self.exit.draining()
+    }
+
     pub fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
-        if self.menu!=Menu::None || self.work_busy() || self.saving_catalog || self.pending {return;}
+        if self.menu!=Menu::None || self.transfer_locked() {return;}
         let tr=&mut self.work.transfer;
         tr.point=e.event.position;
         tr.external=true;
@@ -158,27 +188,27 @@ impl Desk {
     }
 
     pub fn external_drop(&mut self,paths:&[PathBuf],w:&mut Window,cx:&mut Context<Self>) {
-        if self.work.tab==Tab::Tools && self.menu==Menu::None && self.work.job.as_ref().is_some_and(|j|j.accepts_more) {
-            let replace=replace(Tab::Tools,f32::from(w.mouse_position().y),109.,self.work_height());
-            self.active_tool_files(paths.to_vec(),replace,w,cx);
-            return;
-        }
-        if self.work_busy() || self.saving_catalog || self.pending {return;}
         let tr=&mut self.work.transfer;
         tr.point=w.mouse_position();
-        let target=tr.target().unwrap_or(self.work.tab);
+        let target=tr.destination(self.work.tab);
         let y=f32::from(tr.point.y);
         tr.reset();
         cx.notify();
-        if self.drop_writer_text(paths,w,cx) {return;}
-        match self.menu {
-            Menu::AuthorEdit(_)=>self.author_drop(paths,cx),
-            Menu::None if target==Tab::Folder=>{
+        if self.menu==Menu::None && self.work.tab==Tab::Tools && target==Some(Tab::Tools)
+            && self.work.job.as_ref().is_some_and(|j|j.accepts_more) && !self.exit.draining() {
+            self.active_tool_files(paths.to_vec(),replace(Tab::Tools,y,109.,self.work_height()),w,cx);
+            return;
+        }
+        if self.transfer_locked() || self.drop_writer_text(paths,w,cx) {return;}
+        if let Menu::AuthorEdit(_)=self.menu {self.author_drop(paths,cx);return;}
+        if self.menu!=Menu::None {return;}
+        match target {
+            Some(Tab::Folder)=>{
                 self.return_folder(w,cx);
                 self.open_paths(&intake::unique(paths.iter().cloned(),false),w,cx);
             }
-            Menu::None if target.slot().is_some()=>{
-                self.receive_work(target,paths.to_vec(),replace(target,y,109.,self.work_height()),w,cx);
+            Some(tab) if tab.slot().is_some()=>{
+                self.receive_work(tab,paths.to_vec(),replace(tab,y,109.,self.work_height()),w,cx);
             }
             _=>{}
         }
@@ -189,10 +219,11 @@ impl Desk {
     }
 
     pub fn pointer_motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        let locked=self.transfer_locked();
         let tr=&mut self.work.transfer;
         tr.point=e.position;
         if tr.start.is_none() && tr.area.is_none() {return false;}
-        if e.pressed_button!=Some(MouseButton::Left) || self.menu!=Menu::None {
+        if e.pressed_button!=Some(MouseButton::Left) || self.menu!=Menu::None || locked {
             self.cancel_lift(w,cx);
             return true;
         }
@@ -221,6 +252,7 @@ impl Desk {
         });
         let paths=std::mem::take(&mut self.work.transfer.files);
         self.work.transfer.reset();
+        if self.menu!=Menu::None || self.transfer_locked() {cx.notify();return true;}
         if let Some(tab)=tab.filter(|t|t.slot().is_some()) {
             self.receive_work(tab,paths,false,w,cx);
         } else {self.return_folder(w,cx);}
@@ -247,6 +279,7 @@ impl Desk {
         let c=self.c;
         let mut overlay=div().absolute().size_full().left_0().top_0();
         if tr.external {
+            if tr.point.y<px(56.) || self.menu!=Menu::None {return None;}
             let tab=self.work.tab;
             if tab==Tab::Tools && !self.work.tools.current.accepts_files() {return None;}
             tab.slot()?;
@@ -300,7 +333,55 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use super::{replace,Tab,HOVER,Duration};
+    use super::{Bounds,Duration,Instant,HOVER,ORDER,Tab,Transfer,point,px,replace,size};
+
+    fn fixture()->Transfer {
+        let tr=Transfer::default();
+        for (i,cell) in tr.tabs.iter().enumerate(){
+            cell.set(Some(Bounds::new(point(px(i as f32*60.),px(0.)),size(px(55.),px(56.)))));
+        }
+        tr
+    }
+
+    #[test]
+    fn hover_uses_one_deadline_per_target_and_aborts_on_lock_or_exit(){
+        let mut tr=fixture();
+        let start=Instant::now();
+        tr.point=point(px(75.),px(30.));
+        let first=tr.arm(Tab::Folder,start).unwrap();
+        let just_before=start+Duration::from_millis(349);
+        assert!(tr.arm(Tab::Folder,just_before).is_none());
+        assert!(tr.due(first,just_before,true).is_none());
+        tr.point.x=px(135.);
+        let second=tr.arm(Tab::Folder,just_before).unwrap();
+        assert!(tr.due(first,start+HOVER,true).is_none());
+        assert_eq!(tr.due(second,just_before+HOVER,true),Some(Tab::Renamer));
+        assert!(tr.due(second,just_before+HOVER,true).is_none());
+        tr.reset();
+        let delayed=tr.arm(Tab::Folder,start).unwrap();
+        assert!(tr.due(delayed,start+HOVER,false).is_none());
+        assert!(tr.due(delayed,start+HOVER,true).is_none());
+        tr.reset();
+        let ended=tr.arm(Tab::Folder,start).unwrap();
+        tr.reset();
+        assert!(tr.due(ended,start+HOVER,true).is_none());
+    }
+
+    #[test]
+    fn header_rejects_gaps_and_non_file_tabs_without_falling_through(){
+        let mut tr=fixture();
+        for (i,tab) in ORDER.into_iter().enumerate(){
+            tr.point=point(px(i as f32*60.+17.),px(30.));
+            let expected=(i<=4).then_some(tab);
+            assert_eq!(tr.destination(Tab::Organizer),expected);
+            assert_eq!(tr.arm(Tab::Sharing,Instant::now()).is_some(),expected.is_some());
+            tr.point.x+=px(40.);
+            assert!(tr.destination(Tab::Organizer).is_none());
+            assert!(tr.arm(Tab::Sharing,Instant::now()).is_none());
+        }
+        tr.point.y=px(109.);
+        assert_eq!(tr.destination(Tab::Organizer),Some(Tab::Organizer));
+    }
 
     #[test]
     fn replacement_excludes_header_and_the_thirty_percent_boundary() {

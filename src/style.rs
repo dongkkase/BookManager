@@ -157,6 +157,31 @@ pub fn button(
 pub fn square(name: &'static str, c: Colors) -> Div {
     center().size(px(30.)).flex_none().rounded(px(7.)).child(icon(name, 15., c.muted))
 }
+
+struct Explanation(SharedString, Colors);
+
+impl Render for Explanation {
+    fn render(&mut self, w:&mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let c=self.1;
+        col().max_w((w.viewport_size().width-px(32.)).min(px(590.))).gap(px(3.))
+            .px(px(10.)).py(px(6.)).rounded(px(7.)).border_1().border_color(rgb(c.line))
+            .bg(rgb(c.card)).shadow(shadow(0x10213d24,4.,10.))
+            .children(self.0.lines().map(|text|line(text.to_owned(),12.,560.,c.ink)))
+    }
+}
+
+pub fn explain(node:Stateful<Div>, text:impl crate::interface::Caption, c:Colors)->Stateful<Div> {
+    let content=text.caption();
+    node.tooltip(move|_,cx|cx.new(|_|Explanation(content.clone(),c)).into())
+}
+
+pub fn caption_width(w:&Window, key:&str, size:f32, weight:f32)->f32 {
+    let text=crate::interface::tr(key);
+    let run=TextRun{len:text.len(),font:crate::interface::ui_font(weight),color:rgb(0).into(),
+        background_color:None,underline:None,strikethrough:None};
+    let shaped=w.text_system().shape_line(text.to_owned().into(),px(crate::interface::size(size)),&[run],None);
+    f32::from(shaped.width).ceil()
+}
 pub fn outline(c: Colors) -> Div {
     center()
         .flex_none()

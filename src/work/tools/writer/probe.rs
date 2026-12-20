@@ -7,6 +7,7 @@ impl Desk {
         let cells=doc.and_then(|s|s.flow.table(&s.current().content,&t.body.read(cx).range()).ok())
             .map(|g|[g.grid.rows,g.grid.columns,g.grid.cells.len(),g.area.top,g.area.left]);
         json!({"recent":t.records.len(),"menu":format!("{:?}",self.menu),
+            "composing":t.body.read(cx).composing(),"finding":t.find.open,
             "dialog":format!("{:?}",t.dialog),"open":doc.is_some(),"index":doc.map(|s|s.i),
             "chapters":doc.map(|s|s.project().chapters.len()),"assets":doc.map(|s|s.project().assets.len()),
             "dirty":doc.is_some_and(|s|s.work.dirty()),"saved":doc.is_some_and(|s|s.work.saved_hash.is_some()),
@@ -55,6 +56,9 @@ impl Desk {
             "edge-start"=>self.studio().body.update(cx,|m,cx|m.enter_chapter(true,w,cx)),
             "edge-end"=>self.studio().body.update(cx,|m,cx|m.enter_chapter(false,w,cx)),
             "long-body"=>self.studio().body.update(cx,|m,cx|m.insert(&"해가 저물자 서쪽 창이 물들었다.\n".repeat(190),w,cx)),
+            "shortcut"=>self.launch_writer_shortcut(w,cx),
+            "compose"=>self.studio().body.update(cx,|m,cx|m.replace_and_mark_text_in_range(None,"ㅎ",None,w,cx)),
+            "uncompose"=>self.studio().body.update(cx,|m,cx|m.replace_text_in_range(None,"",w,cx)),
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
             "epub"=>self.open_tool(Tool::Writer,vec![folder.join("Incoming.epub")],w,cx),
             "plain"=>self.open_tool(Tool::Writer,vec![folder.join("Manuscript.txt")],w,cx),

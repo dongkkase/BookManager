@@ -14,6 +14,7 @@ mod jobs;
 mod sharing;
 pub(crate) mod renamer;
 mod panel;
+mod heading;
 mod commands;
 mod preview;
 mod images;

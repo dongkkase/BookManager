@@ -1171,3 +1171,7 @@ BookManager 화면을 표시하지 못했습니다.	Unable to display BookManage
 오류 보고와 사용 통계 서비스가 연결되어 있습니다.	Error reporting and usage statistics are connected.	エラー報告と利用統計の送信先が設定されています。
 두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.	Both apps share these settings. Book titles, text, file paths, searches, API keys and raw errors are excluded.	両アプリで設定を共有します。書名、本文、ファイルパス、検索語、APIキー、エラーの原文は送信しません。
 사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.	Usage statistics include a random installation ID. Turning them off and applying removes the Rust ID and clears queued statistics.	利用統計にはランダムなインストールIDを含みます。オフにして適用するとRust版のIDと送信待ちの統計を削除します。
+EPUB 제작	Create EPUB	EPUB 制作
+공유	Share	共有
+라이트 모드	Light mode	ライトモード
+사이드바 숨기기	Hide sidebar	サイドバーを隠す

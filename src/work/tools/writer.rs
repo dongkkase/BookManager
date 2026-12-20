@@ -168,7 +168,12 @@ impl Editor {
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
-    pub(super) fn waiting(&self)->bool {self.device.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
+    pub(super) fn waiting(&self)->bool {
+        // Composition deliberately defers autosave until the next IME input.
+        let saving=self.due.is_some() && !self.session.as_ref().is_some_and(|s|s.composing);
+        self.device.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving
+            || self.find.pending || saving || self.session.as_ref().is_some_and(|v|v.reload)
+    }
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
         for record in &mut self.records {if let Some(path)=&mut record.saved_path {map.update(path);}}

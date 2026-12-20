@@ -12,32 +12,6 @@ fn field(label_text:&str,value:String,c:Colors)->Div {
 }
 
 impl Desk {
-    pub fn work_tabs(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let room=self.width-if self.sidebar_open {self.left().max(205.)}else{212.}
-            -if self.width>1000. && interface::scale()<=1.25 {390.}else{302.};
-        let scale=interface::scale().max(1.);
-        let full=215.+[320.,457.,461.][interface::current()]*scale;
-        let compact=room<full;
-        let symbols=room<195.+[151.,219.,239.][interface::current()]*scale;
-        let mut tabs=row().h_full().flex_1().min_w_0().gap(px(if compact {2.} else {8.})).overflow_hidden();
-        for (i,tab) in ORDER.into_iter().enumerate().filter(|(_,t)|t.available()) {
-            let active=self.work.tab==tab;
-            let ink=if active {c.accent} else {c.muted};
-            let title=if compact {match tab {
-                Tab::Organizer=>"평탄화",Tab::Renamer=>"내부 이름",Tab::Metadata=>"정보",Tab::Tools=>"도구",_=>tab.name(),
-            }} else {tab.name()};
-            let item=row().relative().gap(px(5.)).px(px(5.)).flex_none().h_full()
-                .child(icon(tab.icon(),15.,ink)).when(!symbols || active && room>332.,|e|e.child(label(title,12.5,if active {680.} else {560.},ink)))
-                .when(active,|n|n.child(div().absolute().bottom_0().left(px(4.)).right(px(4.)).h(px(2.)).bg(rgb(c.accent))));
-            tabs=tabs.child(self.tab_target(item,tab,i,cx));
-        }
-        if self.width>=1220. && room>=full+110.*scale {
-            tabs=tabs.child(button(chip("BookOpen","책 열기",c),"open-book",c,cx,Self::pick_book));
-        }
-        tabs
-    }
-
     pub(super) fn work_toolbar(&self,slot:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let q=&self.work.queues[slot];

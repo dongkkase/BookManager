@@ -48,6 +48,10 @@ impl Panel {
         self.clear();
         server
     }
+    pub(super) fn running_url(&self)->Option<&str> {
+        self.server.as_ref().filter(|v|v.running()).map(|v|v.url.as_str())
+    }
+
     pub fn running(&self)->bool {self.server.as_ref().is_some_and(|v|v.running())}
 
     fn set(&mut self,i:usize,text:&str,w:&mut Window,cx:&mut App) {

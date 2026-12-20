@@ -876,7 +876,8 @@ impl Desk {
         }
         if self.menu==Menu::Language {self.language_key(key,w,cx);cx.stop_propagation();return;}
         if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
-        if cmd && key=="," && self.menu==Menu::None {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
+        if event.prefer_character_input {return;}
+        if cmd && key=="," && self.shell_shortcut(event,w) {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
         if self.saving_catalog { return; }
         if self.find.index.busy() {
@@ -892,10 +893,14 @@ impl Desk {
         if self.menu==Menu::Registry {self.registration_key(key,mods.alt,mods.shift,cmd,w,cx);return;}
         if self.menu==Menu::Rename {self.rename_key(key,mods.shift,w,cx);return;}
         if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
+        if key=="k" && cmd && self.shell_shortcut(event,w) {
+            self.pop(Menu::Commands,w,cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.menu==Menu::None && !self.work.folder() {
-            if key=="k" && cmd {self.pop(Menu::Commands,w,cx);}
-            else if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
-            else if let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
+            if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
+            else if self.focus.is_focused(w) && let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
             return;
         }
         if self.menu==Menu::Cover {
@@ -1063,7 +1068,6 @@ impl Desk {
             "r" if mods.shift && !cmd && !mods.alt=>self.rename_selection(w,cx),
             "z" if cmd && !mods.shift && !mods.alt=>self.undo_files(w,cx),
             "f" if cmd => self.start_search(w, cx),
-            "k" if cmd => self.pop(Menu::Commands, w, cx),
             "l" if cmd => self.edit_path(w, cx),
             "g" if cmd && mods.shift => self.edit_path(w, cx),
             "o" if cmd => if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) },
@@ -1205,7 +1209,7 @@ impl Desk {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, w, cx| {s.drag=None;s.cancel_lift(w,cx);cx.notify();}))
             .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
-            .child(self.header(cx));
+            .child(self.header(w,cx));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();
         if self.work.folder() && self.sidebar_open {
             content = content.child(self.sidebar_view(cx));
