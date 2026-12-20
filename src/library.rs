@@ -205,6 +205,7 @@ pub struct Library {
     pub offline: Vec<PathBuf>,
     pub gaps: Option<std::collections::BTreeMap<usize, crate::volumes::Gap>>,
     pub detecting_gaps: bool,
+    pub checked: Option<crate::file_check::Results>,
 }
 
 fn initial_char(c: char) -> Option<char> {

@@ -144,6 +144,7 @@ impl Workspace {
     }
 
     fn remember_route(&mut self, route: Route, lib: &Library) {
+        if matches!(route, Route::Checked(_)) { return; }
         if self.last_route == Some(route) || !lib.local || lib.roots.is_empty() { return; }
         self.last_route = Some(route);
         let place = Location::capture(route, lib);

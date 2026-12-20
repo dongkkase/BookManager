@@ -191,6 +191,36 @@ fn duplicate_dialog_checks_selected_books_and_refreshes_the_live_directory() {
 
 #[test]
 #[ignore = "requires a desktop session"]
+fn file_check_distinguishes_missing_and_changed_and_reuses_the_list() {
+    let home = tempfile::tempdir().unwrap();
+    let books = home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf = books.join("첫째.pdf");
+    let epub = books.join("둘째.epub");
+    fs::write(&pdf, include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest = home.path().join("test.json");
+    fs::write(&manifest, json!({ "pdf": pdf, "epub": epub, "organize": true }).to_string()).unwrap();
+    let mut app = App::launch(home.path(), &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()]);
+    assert_eq!(app.operation("")["count"], 2);
+    assert!(app.operation("organize-files")["availability"].is_null());
+    assert_eq!(app.operation("organize-verify")["availability"]["matched"], 2);
+    fs::remove_file(&epub).unwrap();
+    fs::write(&pdf, b"changed").unwrap();
+    let result = app.operation("organize-verify");
+    assert_eq!(result["availability"]["missing"], 1);
+    assert_eq!(result["availability"]["changed"], 1);
+    assert_eq!(app.operation("organize-browse")["count"], 1);
+    assert_eq!(app.operation("organize-files")["availability"]["missing"], 1);
+    fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    assert_eq!(app.operation("organize-verify")["availability"]["missing"], 0);
+    assert_eq!(fs::read(&pdf).unwrap(), b"changed");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
 fn native_collections_persist_across_restarts() {
     let home = tempfile::tempdir().unwrap();
     let books = home.path().canonicalize().unwrap().join("books");

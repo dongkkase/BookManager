@@ -21,6 +21,7 @@ pub enum Route {
     Author(usize),
     Notes,
     Missing,
+    Checked(usize),
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, PartialOrd, Ord)]
@@ -123,6 +124,7 @@ impl Route {
             Self::Author(i) => &lib.authors[i].0,
             Self::Notes => "주석",
             Self::Missing => "누락 권수 확인",
+            Self::Checked(tab) => crate::file_check::TABS[tab],
         }
     }
     pub fn parent(self, lib: &Library) -> Self {
@@ -380,7 +382,7 @@ impl Browser {
             return;
         }
         let query = self.query.nfc().collect::<String>().to_lowercase();
-        let whole = !query.is_empty() && self.global_search && !matches!(self.route, Route::Missing | Route::Notes);
+        let whole = !query.is_empty() && self.global_search && !matches!(self.route, Route::Missing | Route::Notes | Route::Checked(_));
         let source = if whole { Route::All } else { self.route };
         let flatten = self.recursive || !query.is_empty();
         let mut books = |list: &[usize]| entries.extend(list.iter().copied().map(Entry::Book));
@@ -426,6 +428,9 @@ impl Browser {
                 entries.extend(list.folders.iter().copied().map(Entry::Folder));
             }
             Route::Notes => entries.extend((0..lib.notes.len()).map(Entry::Note)),
+            Route::Checked(tab) => {
+                if let Some(results) = &lib.checked { entries.extend(results.books(tab).map(Entry::Book)); }
+            }
             Route::Missing => {
                 if !lib.local {
                     entries.extend([4, 8, 13].map(Entry::Book));

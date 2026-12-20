@@ -140,6 +140,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.saving_catalog || s.lib.detecting_gaps
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
+            || s.file_check.checking()
             || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
             ready(stage, w, cx, first);
             return;
@@ -174,6 +175,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "stats":[s.lib.books.len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
                 "offline": s.lib.offline.len(),
                 "duplicates": s.duplicates.as_ref().and_then(duplicates::Dialog::counts),
+                "availability": s.lib.checked.as_ref().map(|r| &r.counts),
                 "count": if home {s.lib.books.len()} else {s.browser.entries.len()},
                 "viewport":[s.width,s.height], "dpr":w.scale_factor(),
                 "listToReady": listed.elapsed().as_micros() as f64 / 1000.,
@@ -188,6 +190,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
         "organize-rescan" => s.rescan(w, cx),
+        "organize-files" => s.pop(Menu::FileCheck, w, cx),
+        "organize-verify" => s.check_files(w, cx),
+        "organize-browse" => s.browse_check(w, cx),
         "organize-duplicate" => s.duplicate_dialog(Some(pdf), w, cx),
         "organize-compare" => s.check_duplicates(w, cx),
         "organize-check-list" => {

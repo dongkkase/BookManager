@@ -2,23 +2,78 @@
 //! distinguishes composed and decomposed names, retry only a unique, canonically
 //! equivalent regular file in the very same directory.
 use std::{
+    collections::HashMap,
+    ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 use unicode_normalization::UnicodeNormalization;
 
-fn equivalent(name: &str, names: impl Iterator<Item = io::Result<PathBuf>>) -> io::Result<PathBuf> {
-    let normalized: String = name.nfd().collect();
-    let mut found = None;
-    for other in names {
-        let path = other?;
-        let Some(actual) = path.file_name().and_then(|s| s.to_str()) else { continue };
-        if actual.nfd().eq(normalized.chars()) && found.replace(path).is_some() {
-            return Err(io::Error::new(ErrorKind::InvalidData, "표기가 같은 파일이 여러 개입니다."));
-        }
+#[derive(Default)]
+struct Names(HashMap<String, Option<OsString>>);
+
+impl Names {
+    fn add(&mut self, name: OsString) {
+        let Some(actual) = name.to_str() else { return };
+        self.0.entry(actual.nfd().collect()).and_modify(|s| *s = None).or_insert(Some(name));
     }
-    found.ok_or_else(|| io::Error::from(ErrorKind::NotFound))
+
+    fn equivalent(&self, name: &OsStr) -> io::Result<&OsStr> {
+        let key: String = name.to_str().ok_or(ErrorKind::NotFound)?.nfd().collect();
+        self.0.get(&key).ok_or(ErrorKind::NotFound)?.as_deref().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidData, "표기가 같은 파일이 여러 개입니다.")
+        })
+    }
+}
+
+/// Scoped to one lookup or verification pass. A disconnected share can have
+/// thousands of missing entries under one parent, so list that parent once.
+pub struct Directory {
+    path: PathBuf,
+    names: OnceLock<io::Result<Names>>,
+}
+
+impl Directory {
+    fn new(path: PathBuf) -> Self {
+        Self { path, names: OnceLock::new() }
+    }
+
+    pub fn root(path: &Path) -> io::Result<Self> {
+        if !path.symlink_metadata()?.is_dir() { return Err(ErrorKind::InvalidData.into()); }
+        Ok(Self::new(path.to_owned()))
+    }
+
+    fn resolve(&self, name: &OsStr) -> io::Result<(PathBuf, Metadata)> {
+        if Path::new(name).file_name() != Some(name) { return Err(ErrorKind::InvalidInput.into()); }
+        let exact = self.path.join(name);
+        match exact.symlink_metadata() {
+            Ok(info) => return Ok((exact, info)),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let names = self.names.get_or_init(|| {
+            let mut names = Names::default();
+            for entry in fs::read_dir(&self.path)? { names.add(entry?.file_name()); }
+            Ok(names)
+        }).as_ref().map_err(io::Error::kind)?;
+        let other = self.path.join(names.equivalent(name)?);
+        let info = other.symlink_metadata()?;
+        Ok((other, info))
+    }
+
+    pub fn folder(&self, name: &OsStr) -> io::Result<Self> {
+        let (path, info) = self.resolve(name)?;
+        if !info.is_dir() { return Err(ErrorKind::InvalidData.into()); }
+        Ok(Self::new(path))
+    }
+
+    pub fn file(&self, name: &OsStr) -> io::Result<(PathBuf, Metadata)> {
+        let (path, info) = self.resolve(name)?;
+        if !info.is_file() { return Err(ErrorKind::InvalidData.into()); }
+        Ok((path, info))
+    }
 }
 
 pub fn locate(path: &Path) -> io::Result<(PathBuf, Metadata)> {
@@ -27,12 +82,21 @@ pub fn locate(path: &Path) -> io::Result<(PathBuf, Metadata)> {
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    let dir = path.parent().ok_or(ErrorKind::NotFound)?;
-    let name = path.file_name().and_then(|s| s.to_str()).ok_or(ErrorKind::NotFound)?;
-    let other = equivalent(name, fs::read_dir(dir)?.map(|e| e.map(|entry| entry.path())))?;
-    let meta = other.symlink_metadata()?;
-    if !meta.is_file() { return Err(ErrorKind::InvalidData.into()); }
-    Ok((other, meta))
+    let mut dir = path.parent().ok_or(ErrorKind::NotFound)?;
+    let mut missing = Vec::new();
+    let mut parent = loop {
+        let base = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        match Directory::root(base) {
+            Ok(found) => break found,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                missing.push(dir.file_name().ok_or(ErrorKind::NotFound)?);
+                dir = dir.parent().ok_or(ErrorKind::NotFound)?;
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    for name in missing.into_iter().rev() { parent = parent.folder(name)?; }
+    parent.file(path.file_name().ok_or(ErrorKind::NotFound)?)
 }
 
 pub fn open(path: &Path) -> io::Result<File> {
@@ -59,10 +123,14 @@ mod tests {
     #[test]
     fn fallback_is_exact_except_for_unicode_normalization() {
         let nfd: String = "하늘 1.epub".nfd().collect();
-        let paths = |entries: &[&str]| entries.iter().map(|s| Ok(PathBuf::from(s))).collect::<Vec<_>>().into_iter();
-        assert_eq!(equivalent("하늘 1.epub", paths(&["하늘 2.epub", &nfd])).unwrap(), PathBuf::from(&nfd));
-        assert_eq!(equivalent("하늘 1.epub", paths(&[&nfd, "하늘 1.epub"])).unwrap_err().kind(), ErrorKind::InvalidData);
-        assert_eq!(equivalent("하늘 1.epub", paths(&["하늘 1.EPUB", "하늘 01.epub", "하늘1.epub"])).unwrap_err().kind(), ErrorKind::NotFound);
+        let name = OsStr::new("하늘 1.epub");
+        let mut names = Names::default();
+        for other in ["하늘 1.EPUB", "하늘 2.epub", "하늘 01.epub", "하늘1.epub"] { names.add(other.into()); }
+        assert_eq!(names.equivalent(name).unwrap_err().kind(), ErrorKind::NotFound);
+        names.add(nfd.clone().into());
+        assert_eq!(names.equivalent(name).unwrap(), OsStr::new(&nfd));
+        names.add(name.to_owned());
+        assert_eq!(names.equivalent(name).unwrap_err().kind(), ErrorKind::InvalidData);
     }
 
     #[test]
@@ -77,6 +145,19 @@ mod tests {
         assert!(locate(&root.path().join("다른소리.txt")).is_err());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
         assert_eq!(fs::read_to_string(actual).unwrap(), "내용");
+    }
+
+    #[test]
+    fn folder_names_must_match_component_by_component() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("구름/하늘".nfd().collect::<String>());
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("소리.txt"), "내용").unwrap();
+        assert_eq!(crate::load_text(&temp.path().join("구름/하늘/소리.txt")).unwrap(), "내용".as_bytes());
+        let root = Directory::root(temp.path()).unwrap();
+        assert!(root.folder(OsStr::new("..")).is_err());
+        assert!(root.folder(OsStr::new("구름/하늘")).is_err());
+        assert!(root.folder(OsStr::new("구름1")).is_err());
     }
 
     #[test]

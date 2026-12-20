@@ -2,6 +2,7 @@ mod art;
 mod audio;
 mod volumes;
 mod duplicates;
+mod file_check;
 mod metadata;
 mod import;
 mod profile;
@@ -68,6 +69,7 @@ enum Menu {
     Note(usize),
     ImportNotes,
     Duplicates,
+    FileCheck,
     Goal,
     About,
 }
@@ -100,6 +102,7 @@ struct Desk {
     annotation_batch: Option<reader::legacy::Batch>,
     importing_notes: bool,
     duplicates: Option<duplicates::Dialog>,
+    file_check: file_check::Dialog,
     art: Art,
     browser: Browser,
     home_scroll: ScrollHandle,
@@ -160,7 +163,12 @@ impl Desk {
         } else {
             let folders = paths.iter().filter(|p| p.is_dir()).cloned().collect::<Vec<_>>();
             if folders.is_empty() {
-                self.message("지원하는 도서 파일이나 서재 폴더를 선택해 주세요.", cx);
+                if let Some(book) = paths.iter().find(|p| reading::supported(p)) {
+                    // The original spelling may differ on a network share.
+                    self.open_file(book.clone(), paths.to_vec(), w, cx);
+                } else {
+                    self.message("지원하는 도서 파일이나 서재 폴더를 선택해 주세요.", cx);
+                }
             } else {
                 self.load(folders, w, cx);
             }
@@ -189,6 +197,7 @@ impl Desk {
             annotation_batch: None,
             importing_notes: false,
             duplicates: None,
+            file_check: file_check::Dialog::default(),
             art,
             browser,
             focus,
@@ -515,6 +524,7 @@ impl Desk {
         self.pending = false;
         self.generation += 1;
         self.duplicates = None;
+        self.file_check = file_check::Dialog::default();
         self.annotation_batch = None;
         self.importing_notes = false;
         self.open_request += 1;
@@ -787,6 +797,7 @@ impl Render for Desk {
         }
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if self.menu != Menu::Duplicates { self.duplicates = None; }
+        if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         let c = self.c;
         self.painted = true;
         let size_before = (self.width, self.height);
@@ -882,7 +893,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] | --version\nBookManager --check-annotations | --import-annotations");
+        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] [--check-files] | --version\nBookManager --check-annotations | --import-annotations");
         return Ok(());
     }
     for (i, flag) in args.iter().enumerate() {
@@ -907,11 +918,12 @@ fn main() -> anyhow::Result<()> {
     let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     let do_import = args.iter().any(|a| a == "--import-library");
     let check_volumes = args.iter().any(|a| a == "--check-volumes");
+    let check_files = args.iter().any(|a| a == "--check-files");
     let import_annotations = args.iter().any(|a| a == "--import-annotations");
     let check_annotations = args.iter().any(|a| a == "--check-annotations");
     anyhow::ensure!(!(import_annotations && check_annotations)
         && !(do_import && (check_annotations || import_annotations)), "주석 검사와 가져오기는 따로 실행하세요.");
-    let catalog_check = check_volumes || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
+    let catalog_check = check_volumes || check_files || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
     let demo = args.iter().any(|a| a == "--demo");
     let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
@@ -969,6 +981,11 @@ fn main() -> anyhow::Result<()> {
         });
         if check_volumes {
             report["missing_volumes"] = volumes::check(&lib);
+        }
+        if check_files {
+            let start = Instant::now();
+            report["availability"] = file_check::verify(&lib)?;
+            report["availability_ms"] = serde_json::json!(start.elapsed().as_millis());
         }
         if check_annotations || import_annotations {
             let batch = reader::legacy::scan()?.for_library(&lib);

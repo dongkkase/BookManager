@@ -115,6 +115,7 @@ impl Desk {
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
         self.open_request += 1;
         let request = self.open_request;
+        let candidate = self.lib.checked.as_ref().and_then(|r| r.candidate(self.lib.lookup(&path)?));
         let file = cx.background_spawn(async move {
             if audio::supports(&path) {
                 audio::prepare(path, queue, snapshot).map(|a| Prepared::Audio(Box::new(a)))
@@ -151,7 +152,12 @@ impl Desk {
                         if s.automated {
                             println!("BM {{\"stage\":\"failed\",\"step\":\"open\"}}");
                         }
-                        s.message(err.to_string(), cx);
+                        if candidate.is_some() && err.downcast_ref::<std::io::Error>()
+                            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+                            s.message("등록 경로에 파일이 없습니다. 책을 우클릭해 다른 서재의 일치 후보를 확인하세요.", cx);
+                        } else {
+                            s.message(err.to_string(), cx);
+                        }
                     }
                 }
                 cx.notify();

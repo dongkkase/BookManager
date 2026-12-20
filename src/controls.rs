@@ -81,6 +81,9 @@ impl Desk {
                 move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
         } else if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
             bar = bar.child(button(action("Copy", "목록 복사"), "copy-gaps", c, cx, Self::copy_gaps));
+        } else if matches!(route, Route::Checked(_)) {
+            bar = bar.child(button(action("FolderSearch", "검사 결과"), "files-return", c, cx,
+                |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
         } else if route == Route::Notes && self.lib.local && profile::annotation_source().is_some() {
             bar = bar.child(button(action("TextQuote", "주석 가져오기"), "import-notes", c, cx, Self::preview_annotations));
         } else if !compact {
@@ -116,7 +119,7 @@ impl Desk {
                 .into_iter()
                 .enumerate()
             {
-                if i == 0 && matches!(route, Route::Missing | Route::Notes) {
+                if i == 0 && matches!(route, Route::Missing | Route::Notes | Route::Checked(_)) {
                     search = search.child(label("목록 내 검색", 12., 570., c.muted).mx(px(10.))).child(rule(c.line, 15.));
                     continue;
                 }

@@ -64,6 +64,39 @@ impl Fixture {
 }
 
 #[test]
+fn file_check_reads_only_registered_metadata_and_prints_totals_without_names() {
+    let fx = Fixture::new();
+    fs::create_dir(&fx.library).unwrap();
+    let db = Connection::open(fx.source.join("library.db")).unwrap();
+    db.execute("UPDATE files SET size=3", []).unwrap();
+    let other = fx.library.join("제목 비공개.pdf");
+    db.execute("INSERT INTO files(path,ext,size) VALUES(?1,'.pdf',6)", [other.to_string_lossy()]).unwrap();
+    drop(db);
+    let original = fs::read(fx.source.join("library.db")).unwrap();
+    assert_eq!(fx.import()["files"], 2);
+    let snapshot = fs::read(fx.current().join("library.db")).unwrap();
+    let check = || {
+        let output = fx.run("--check-files");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(!text.contains("제목 비공개") && !text.contains("가나다") && !text.contains("a.epub"));
+        serde_json::from_str::<Value>(&text).unwrap()["availability"].clone()
+    };
+    assert_eq!(check()["counts"]["missing"], 2);
+    fs::write(fx.library.join("a.epub"), b"abc").unwrap();
+    fs::write(&other, b"abcde").unwrap();
+    let result = check();
+    assert_eq!(result["counts"]["total"], 2);
+    assert_eq!(result["formats"]["epub"]["matched"], 1);
+    assert_eq!(result["formats"]["pdf"]["changed"], 1);
+    assert_eq!(result["counts"]["missing"], 0);
+    assert!(result.get("findings").is_none());
+    assert_eq!(fs::read(&other).unwrap(), b"abcde");
+    assert_eq!(fs::read(fx.source.join("library.db")).unwrap(), original);
+    assert_eq!(fs::read(fx.current().join("library.db")).unwrap(), snapshot);
+}
+
+#[test]
 fn wal_import_is_isolated_and_excludes_credentials() {
     let fx = Fixture::new();
     let db = Connection::open(fx.source.join("library.db")).unwrap();

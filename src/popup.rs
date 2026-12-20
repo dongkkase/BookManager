@@ -38,6 +38,15 @@ fn hint(text: &'static str, c: Colors) -> Div {
     div().w_full().flex_none().text_size(px(12.)).line_height(px(20.)).text_color(rgb(c.muted)).p(px(9.)).child(text)
 }
 impl Desk {
+    pub fn show_book_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.go(Route::Folder(self.lib.books[id].folder), w, cx);
+        if let Some(ix) = self.browser.entries.iter().position(|e| *e == Entry::Book(id)) {
+            self.choose(ix, false, false, w, cx);
+            self.grid = self.measure_grid();
+            self.reveal(ix, ScrollStrategy::Center);
+        }
+    }
+
     pub fn reveal_book(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         let file = cx.background_spawn(async move {
             leaf::book_file::locate(&path).ok().filter(|(_, info)| info.is_file())
@@ -82,6 +91,7 @@ impl Desk {
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
+            Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
             Menu::Context(_) => ("도서 작업", 260., false, 385.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::Section => ("모아보기", 244., false, 289.),
@@ -180,6 +190,8 @@ impl Desk {
                 }
                 if menu == Menu::Commands {
                     if lib.local && !lib.books.is_empty() {
+                        body = body.child(item(17, "FolderOpen", "서재 파일 연결 검사", false, c, cx,
+                            |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
                         let all = self.browser.route == Route::Dashboard;
                         if all || b.entries.iter().any(|e| e.book(lib).is_some()) {
                             body = body.child(item(16, "FolderSearch",
@@ -766,6 +778,7 @@ impl Desk {
                 }
             }
             Menu::Duplicates => return self.duplicate_options(cx),
+            Menu::FileCheck => return self.file_options(cx),
             Menu::ImportNotes => {
                 let Some(batch) = &self.annotation_batch else {
                     return body.child(hint("현재 서재와 기존 주석을 대조하고 있습니다.", c));
@@ -810,10 +823,9 @@ impl Desk {
             }
             Menu::Context(id) | Menu::Book(id) => {
                 let b = &self.lib.books[id];
-                let folder = b.folder;
                 if menu == Menu::Book(id) {
                     let summary = self.lib.summary(id)
-                        .unwrap_or_else(|| format!("{} · {}", self.lib.folders[folder].name, b.date()));
+                        .unwrap_or_else(|| format!("{} · {}", self.lib.folders[b.folder].name, b.date()));
                     let mut details = col()
                         .flex_1()
                         .gap(px(6.))
@@ -859,6 +871,10 @@ impl Desk {
                         s.read(id, w, cx)
                     }));
                 }
+                if let Some(candidate) = self.lib.checked.as_ref().and_then(|r| r.candidate(id)) {
+                    body = body.child(item(9, "FolderSearch", "다른 서재의 일치 후보 보기", false, c, cx,
+                        move |s, w, cx| s.show_book_folder(candidate, w, cx)));
+                }
                 if let Some(file) = self.lib.path(id) {
                     body = body.child(item(7, "Pencil", "도서 정보 편집", false, c, cx,
                         move |s, w, cx| s.edit_book(id, w, cx)))
@@ -872,12 +888,7 @@ impl Desk {
                 }
                 body = body
                     .child(item(2, "FolderOpen", "포함된 폴더로 이동", false, c, cx, move |s, w, cx| {
-                        s.go(Route::Folder(folder), w, cx);
-                        if let Some(ix) = s.browser.entries.iter().position(|e| *e == Entry::Book(id)) {
-                            s.choose(ix, false, false, w, cx);
-                            s.grid = s.measure_grid();
-                            s.reveal(ix, ScrollStrategy::Center);
-                        }
+                        s.show_book_folder(id, w, cx);
                     }));
                 body = if self.lib.local {
                     self.wish_options(body, Entry::Book(id), cx)
