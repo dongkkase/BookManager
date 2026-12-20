@@ -190,6 +190,7 @@ enum Drag {
     GridThumb(f32),
     HomeThumb(f32),
     TreeThumb(f32),
+    ReleaseThumb(f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter(usize,f32,usize),
@@ -472,7 +473,7 @@ impl Desk {
             });
             cx.observe_window_activation(window,|s,w,cx|{
                 if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
-                else {s.association_return(cx);}
+                else {s.association_return(cx);s.releases_on_focus(cx);}
             }).detach();
             Self::watch_settings(cx);
             Self::watch_library(window,cx);
@@ -891,6 +892,7 @@ impl Desk {
         }
         if self.menu==Menu::None && !self.work.folder() {
             if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
+            else if self.work.tab==work::Tab::Releases {self.release_key(event,w,cx);}
             else if self.focus.is_focused(w) && let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
             return;
         }
@@ -1148,6 +1150,7 @@ impl Desk {
         self.drive_search(cx);
         self.remember_settings(cx);
         self.work_tick(w,cx);
+        self.release_tick(w,cx);
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
             self.picker = catalog::Picker::default();
         }
@@ -1538,6 +1541,7 @@ fn main() -> anyhow::Result<()> {
                 cx.new(move |cx| {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
                     desk.frozen_snapshot = frozen;
+                    desk.start_releases(!demo && !use_copy && !invalid_settings,cx);
                     if pending || error.is_some() {
                         if let Some(v)=language {
                             interface::sync(&v.language,&v.font_family,v.font_scale,cx);

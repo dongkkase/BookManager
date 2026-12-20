@@ -5,6 +5,26 @@ use anyhow::{Result,ensure};
 
 pub(crate) mod viewer;
 
+pub(crate) fn browser(link:&str)->bool {
+    if link.len()>8192 || link.chars().any(|c|c.is_control() || c.is_whitespace() || c=='\\'){return false;}
+    let Ok(url)=url::Url::parse(link) else{return false;};
+    if !matches!(url.scheme(),"http"|"https") || url.host_str().is_none()
+        || url.password().is_some() || !url.username().is_empty() || url.port().is_some(){return false;}
+    #[cfg(windows)]
+    {
+        use windows::{core::{PCWSTR,w},Win32::UI::{Shell::ShellExecuteW,WindowsAndMessaging::SW_SHOWNORMAL}};
+        let arg:Vec<_>=url.as_str().encode_utf16().chain([0]).collect();
+        // Both strings are NUL-terminated for the lifetime of the ShellExecute call.
+        let result=unsafe{ShellExecuteW(None,w!("open"),PCWSTR(arg.as_ptr()),None,None,SW_SHOWNORMAL)};
+        result.0 as isize>32
+    }
+    #[cfg(not(windows))]
+    {
+        let program=if cfg!(target_os="macos"){"/usr/bin/open"}else{"xdg-open"};
+        std::process::Command::new(program).arg(url.as_str()).output().is_ok_and(|v|v.status.success())
+    }
+}
+
 pub(crate) fn folder(path:&Path,simulate:bool)->Result<()> {
     ensure!(path.is_absolute() && path.is_dir(),"저장 폴더를 찾을 수 없습니다.");
     if simulate {return Ok(());}

@@ -107,6 +107,8 @@ impl Desk {
             let show=layout.full || layout.short || layout.active && active;
             let item=row().relative().gap(px(5.)).px(px(5.)).flex_none().h_full()
                 .child(icon(e.symbol(),15.,ink))
+                .when(matches!(e,EntryPoint::Tab(_,Tab::Releases)) && self.unread_releases(),|n|
+                    n.child(dot(6.,c.accent).absolute().top(px(12.)).right(px(1.))))
                 .when(show,|el|el.child(label(title,12.5,if active {680.}else{560.},ink)))
                 .when(active,|el|el.child(div().absolute().bottom_0().left(px(4.)).right(px(4.)).h(px(2.)).bg(rgb(c.accent))));
             let node=match e {

@@ -13,6 +13,7 @@ pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
 mod sharing;
+mod releases;
 pub(crate) mod renamer;
 mod panel;
 mod heading;
@@ -66,7 +67,7 @@ impl Tab {
         }
     }
 
-    fn available(self)->bool {matches!(self,Self::Folder|Self::Sharing) || self.slot().is_some()}
+    fn available(self)->bool {matches!(self,Self::Folder|Self::Sharing|Self::Releases) || self.slot().is_some()}
 
     fn icon(self)->&'static str {
         match self {
@@ -189,6 +190,7 @@ pub struct Work {
     organizer:organizer::Editor,
     metadata:metadata::Editor,
     share:sharing::Service,
+    releases:releases::Releases,
 }
 
 impl Work {
@@ -204,7 +206,7 @@ impl Work {
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
-            share:sharing::Service::new(cx)}
+            share:sharing::Service::new(cx),releases:Default::default()}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
@@ -266,7 +268,7 @@ impl Desk {
     }
 
     pub(crate) fn preview_waiting(&self)->bool {
-        self.work.drops.waiting() || self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
+        self.releases_moving() || self.work.drops.waiting() || self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
             || self.work.imaging.as_ref().is_some_and(imaging::Editor::waiting) || self.work.share.waiting()
     }
 

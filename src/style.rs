@@ -170,6 +170,10 @@ impl Render for Explanation {
     }
 }
 
+pub(crate) fn explanation(text:String,c:Colors,cx:&mut App)->AnyView{
+    cx.new(|_|Explanation(text.into(),c)).into()
+}
+
 pub fn explain(node:Stateful<Div>, text:impl crate::interface::Caption, c:Colors)->Stateful<Div> {
     let content=text.caption();
     node.tooltip(move|_,cx|cx.new(|_|Explanation(content.clone(),c)).into())

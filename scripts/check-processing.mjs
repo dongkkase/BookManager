@@ -39,13 +39,17 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await new Promise(resolve=>setTimeout(resolve,420));
         const rejected=await run('gesture-end-sharing');
         assert.equal(rejected.tab,'organizer');
+        assert.deepEqual(rejected.delivery,[beforeDrop.delivery[0]+1,null,false]);
         assert.deepEqual(rejected.queues,beforeDrop.queues);
         await run('gesture-over-renamer');
         await new Promise(resolve=>setTimeout(resolve,420));
         const hovered=await run('work-log-hover');
         assert.equal(hovered.tab,'renamer');
+        assert.ok(hovered.dragging);
         assert.deepEqual(hovered.queues,beforeDrop.queues);
         const delivered=await run('gesture-end-renamer');
+        assert.deepEqual(delivered.delivery,[rejected.delivery[0]+1,'renamer',false]);
+        assert.equal(delivered.menu,'None');
         assert.equal(delivered.queues[1][0],beforeDrop.queues[1][0]+1);
         assert.equal(delivered.queues[1][3],0);
         assert.ok(!delivered.dragging);

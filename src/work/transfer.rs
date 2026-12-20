@@ -10,6 +10,8 @@ type Rect=Rc<Cell<Option<Bounds<Pixels>>>>;
 #[derive(Default)]
 pub(super) struct Transfer {
     tabs:[Rect;7],
+    #[cfg(feature="visual-checks")]
+    pub(super) deliveries:(usize,Option<&'static str>,bool),
     point:Point<Pixels>,
     start:Option<(Point<Pixels>,usize)>,
     files:Vec<PathBuf>,
@@ -194,6 +196,10 @@ impl Desk {
         let target=tr.destination(self.work.tab);
         let y=f32::from(tr.point.y);
         tr.reset();
+        #[cfg(feature="visual-checks")]
+        {
+            self.work.transfer.deliveries=(self.work.transfer.deliveries.0+1,target.map(Tab::id),self.transfer_locked());
+        }
         cx.notify();
         if self.menu==Menu::None && self.work.tab==Tab::Tools && target==Some(Tab::Tools)
             && self.work.job.as_ref().is_some_and(|j|j.accepts_more) && !self.exit.active() && !self.direct_overlay_open() {

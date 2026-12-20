@@ -36,6 +36,7 @@ impl Desk {
                 .enumerate()
         {
             controls = controls.child(explain(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
+                0 if s.work.tab==work::Tab::Releases => s.refresh_releases(cx),
                 0 => s.rescan(w, cx),
                 1 => s.pop(Menu::Palette, w, cx),
                 2 => s.c = Colors::new(!s.c.dark, s.accent),
@@ -571,6 +572,7 @@ impl Desk {
                             s.drag = Some(match index {
                                 0 => Drag::HomeThumb(grab),
                                 1 => Drag::GridThumb(grab),
+                                3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -627,10 +629,11 @@ impl Desk {
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
-            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) => {
+            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
+                    Drag::ReleaseThumb(_) => self.release_scroll(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);

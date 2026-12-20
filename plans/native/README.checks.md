@@ -37,14 +37,14 @@
 
 ## <a id="nav"></a>NAV · 작업 전환과 메뉴
 
-[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [popup](../../src/popup.rs) · [work](../../src/work.rs) · [work/heading](../../src/work/heading.rs) · [work/commands](../../src/work/commands.rs) · [work/transfer](../../src/work/transfer.rs) · [work/sharing](../../src/work/sharing.rs) · [work/tools/writer/shortcuts](../../src/work/tools/writer/shortcuts.rs) · [work/panel](../../src/work/panel.rs) · [work/intake](../../src/work/intake.rs) · [work/dropped](../../src/work/dropped.rs) · [work/tools/optimizer](../../src/work/tools/optimizer.rs)
+[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [popup](../../src/popup.rs) · [work](../../src/work.rs) · [work/heading](../../src/work/heading.rs) · [work/commands](../../src/work/commands.rs) · [work/transfer](../../src/work/transfer.rs) · [work/sharing](../../src/work/sharing.rs) · [work/tools/writer/shortcuts](../../src/work/tools/writer/shortcuts.rs) · [work/panel](../../src/work/panel.rs) · [work/intake](../../src/work/intake.rs) · [work/dropped](../../src/work/dropped.rs) · [work/tools/optimizer](../../src/work/tools/optimizer.rs) · [work/releases](../../src/work/releases.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="nav-01"></a>[NAV-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L34) | P1 | 주 작업의 위치 | [001](README.screens.md#s001) [002](README.screens.md#s002) [003](README.screens.md#s003) | 부분 | 부분 | 폴더·압축 평탄화·내부 파일명 변경·메타데이터·파일 도구·공유 서버와 제작 바로가기. 업데이트 탭은 준비 중 |
+| <a id="nav-01"></a>[NAV-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L34) | P1 | 주 작업의 위치 | [001](README.screens.md#s001) [002](README.screens.md#s002) [003](README.screens.md#s003) | 부분 | 지원 | 기존 순서의 7개 작업 탭과 EPUB 제작 바로가기. 창·번역·배율별로 긴 이름, 짧은 이름과 아이콘 조합 |
 | <a id="nav-02"></a>[NAV-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L35) | P1 | EPUB 제작 바로가기 | [001](README.screens.md#s001) [090](README.screens.md#s090) [100](README.screens.md#s100) | 없음 | 지원 | 전용 버튼과 파일 도구에서 같은 편집기로 복귀. 원고·커서·미저장 상태와 기존 탭 식별자 유지 |
 | <a id="nav-03"></a>[NAV-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L36) | P1 | 전체 메뉴와 화면 찾기 | [001](README.screens.md#s001) [142](README.screens.md#s142) | 부분 | 지원 | 전체 메뉴에서 현재 실행 가능한 화면·명령 검색, 방향키·Enter·Esc |
-| <a id="nav-04"></a>[NAV-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L37) | P0 | 첫 진입과 탭 복귀 | [001](README.screens.md#s001) [011](README.screens.md#s011) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) | 부분 | 부분 | 기존 ID·구 순번 복원, 탭별 스크롤·체크·미저장 편집 보존, 전환 후 지연 저장. 업데이트 탭은 준비 중 |
+| <a id="nav-04"></a>[NAV-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L37) | P0 | 첫 진입과 탭 복귀 | [001](README.screens.md#s001) [011](README.screens.md#s011) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) | 부분 | 지원 | 기존 ID·구 순번 복원, 탭별 스크롤·체크·미저장 편집 보존, 전환 후 지연 저장과 첫 드롭 수신 |
 | <a id="nav-05"></a>[NAV-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L38) | P0 | 공통 파일 툴바 | [001](README.screens.md#s001) [005](README.screens.md#s005) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) [090](README.screens.md#s090) | 없음 | 지원 | 파일·폴더 추가, 전체·일부 체크, 선택 제외 및 목록 비우기 확인 |
 | <a id="nav-06"></a>[NAV-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L39) | P0 | 상단 탭 드래그와 호버 | [001](README.screens.md#s001) [025](README.screens.md#s025) [057](README.screens.md#s057) [068](README.screens.md#s068) [079](README.screens.md#s079) [090](README.screens.md#s090) | 없음 | 지원 | 파일을 받는 5개 탭만 350ms 유지 시 전환. 대상 교체·이탈·잠금·수신 시 예약 무효화, 헤더 빈 곳 및 공유·업데이트는 전송 차단 |
 | <a id="nav-07"></a>[NAV-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L40) | P1 | 하단 부채꼴 세 카드 | [003](README.screens.md#s003) [005](README.screens.md#s005) [025](README.screens.md#s025) | 없음 | 지원 | 선택 항목과 원래 경로를 고정해 하단 세 작업 카드 또는 탭에 전달 |
@@ -564,15 +564,15 @@
 
 ## <a id="rel"></a>REL · 업데이트와 도움말
 
-[popup](../../src/popup.rs)
+[work/releases](../../src/work/releases.rs) · [work/releases/feed](../../src/work/releases/feed.rs) · [work/releases/markup](../../src/work/releases/markup.rs) · [work/releases/scroll](../../src/work/releases/scroll.rs) · [work/releases/view](../../src/work/releases/view.rs) · [work/releases/pictures](../../src/work/releases/pictures.rs) · [launch](../../src/launch.rs) · [popup](../../src/popup.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="rel-01"></a>[REL-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L419) | P1 | 릴리즈 조회·오프라인·갱신 | [140](README.screens.md#s140) | 없음 | 없음 | — |
-| <a id="rel-02"></a>[REL-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L420) | P1 | 새 소식 표시와 읽음 | [001](README.screens.md#s001) [140](README.screens.md#s140) | 없음 | 없음 | — |
-| <a id="rel-03"></a>[REL-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L421) | P1 | 버전 목록과 본문 연동 | [140](README.screens.md#s140) | 없음 | 없음 | — |
-| <a id="rel-04"></a>[REL-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L422) | P1 | Markdown·이미지·외부 링크 | [140](README.screens.md#s140) | 없음 | 없음 | — |
-| <a id="rel-05"></a>[REL-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L423) | P2 | 소개 항목에서 화면으로 이동 | [140](README.screens.md#s140) | 없음 | 없음 | — |
+| <a id="rel-01"></a>[REL-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L419) | P1 | 릴리즈 조회·오프라인·갱신 | [140](README.screens.md#s140) | 없음 | 지원 | 시작·30분·5분 경과 후 포커스 복귀와 F5. 동시 조회 방지, 오프라인 사본·빈 결과와 오류 구분 |
+| <a id="rel-02"></a>[REL-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L420) | P1 | 새 소식 표시와 읽음 | [001](README.screens.md#s001) [140](README.screens.md#s140) | 없음 | 지원 | 기존 확인 키 가져오기, 최근 7일 알림과 활성 창 표시 시 읽음, 탭 이탈 전 강조와 최근 200건 보관 |
+| <a id="rel-03"></a>[REL-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L421) | P1 | 버전 목록과 본문 연동 | [140](README.screens.md#s140) | 없음 | 지원 | 연속 본문과 버전 목록 동기화, 동작 줄이기·직접 스크롤, 이미지 로드 후 위치 복원 |
+| <a id="rel-04"></a>[REL-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L422) | P1 | Markdown·이미지·외부 링크 | [140](README.screens.md#s140) | 없음 | 지원 | 목록·강조·코드·링크·크기 지정 이미지. 이미지 실패 시 원문 링크와 외부 열기 실패 안내 |
+| <a id="rel-05"></a>[REL-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L423) | P2 | 소개 항목에서 화면으로 이동 | [140](README.screens.md#s140) | 없음 | 지원 | 연결 가능한 본문 제목의 작업 탭으로 이동. 첨부 원문과 외부 링크 별도 처리 |
 | <a id="rel-06"></a>[REL-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L424) | P0 | 업데이트 가능 여부와 확인 대화상자 | [140](README.screens.md#s140) [141](README.screens.md#s141) | 없음 | 없음 | — |
 | <a id="rel-07"></a>[REL-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L425) | P0 | 설치 가능 환경과 오류 | [141](README.screens.md#s141) | 없음 | 없음 | — |
 | <a id="rel-08"></a>[REL-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L426) | P0 | 실제 진행 정보와 종료 시점 | [141](README.screens.md#s141) | 없음 | 없음 | — |

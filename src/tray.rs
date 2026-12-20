@@ -57,6 +57,8 @@ fn small_icon(bytes:&[u8],template:bool)->Option<Vec<u8>>{
     Some(output.into_inner())
 }
 
+pub(crate) fn main_visible(w:&Window)->bool {platform::visible(w)}
+
 pub(crate) fn reveal(w:&mut Window,cx:&mut App,automated:bool){
     platform::restore(w,automated);
     if !automated {

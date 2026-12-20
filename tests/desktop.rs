@@ -449,6 +449,60 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let mut run=|op:&str| app.operation(&format!("organize-work-news-{op}"))["work"]["releases"].clone();
+    let seed=run("seed");
+    assert_eq!(seed["sections"],json!(["folder","metadata"]));
+    assert_eq!(seed["count"],6);
+    assert_eq!(seed["unread"],2);
+    for op in ["background","hidden"]{
+        let hidden=run(op);
+        assert_eq!(hidden["read"],0);
+        assert_eq!(hidden["unread"],2);
+    }
+    let active=run("focus");
+    assert_eq!(active["read"],6);
+    assert_eq!(active["unread"],0);
+    assert_eq!(active["fresh"],2);
+    let second=run("second");
+    assert_eq!(second["active"],1);
+    let enlarged=run("image");
+    assert_eq!(enlarged["active"],1);
+    for field in ["position","limit"] {
+        assert!(enlarged[field].as_f64().unwrap()>second[field].as_f64().unwrap());
+    }
+    let last=run("last");
+    assert_eq!(last["active"],5);
+    assert!((last["position"].as_f64().unwrap()-last["limit"].as_f64().unwrap()).abs()<2.);
+    let top=run("first");
+    assert_eq!(top["active"],0);
+    assert!(top["position"].as_f64().unwrap()<2.);
+    assert_eq!(run("pending")["busy"],true);
+    let failed=run("offline");
+    assert_eq!(failed["error"],true);
+    assert_eq!(failed["cached"],true);
+    assert_eq!(failed["busy"],false);
+    assert_eq!(failed["count"],6);
+    let empty=run("empty");
+    assert_eq!(empty["count"],0);
+    assert_eq!(empty["cached"],false);
+    assert_eq!(empty["error"],false);
+    assert_eq!(run("restore")["count"],6);
+    let away=app.operation("organize-work-news-goto");
+    assert_eq!(away["work"]["tab"],"metadata");
+    assert_eq!(away["work"]["releases"]["fresh"],0);
+    assert_eq!(app.operation("organize-work-news-focus")["work"]["releases"]["fresh"],0);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn folder_drops_reject_unknown_paths_and_stop_behind_open_dialogs(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

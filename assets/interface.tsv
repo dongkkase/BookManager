@@ -1184,3 +1184,27 @@ EPUB 제작	Create EPUB	EPUB 制作
 도서 {}개 · 폴더 {}개 · 제외 {}개	Books {} · Folders {} · Skipped {}	書籍 {} 冊・フォルダー {} 件・除外 {} 件
 첫 번째 파일 열기	Open first file	先頭のファイルを開く
 드롭한 경로를 확인하고 있습니다…    Esc  취소	Checking dropped paths…    Esc  Cancel	ドロップしたパスを確認しています…    Esc  キャンセル
+업데이트 목록을 가져오지 못했습니다. 네트워크 연결을 확인하세요.	Couldn’t get updates. Check your network connection.	更新情報を取得できません。ネットワーク接続を確認してください。
+GitHub의 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.	GitHub request limit reached. Try again later.	GitHub のリクエスト上限に達しました。しばらくしてから再試行してください。
+업데이트 응답을 읽지 못했습니다. 잠시 후 다시 시도하세요.	Couldn’t read the update response. Try again later.	更新情報を読み取れません。しばらくしてから再試行してください。
+이 실행 환경에서는 자동으로 업데이트를 조회하지 않습니다.	Automatic update checks are off in this environment.	この実行環境では更新情報を自動取得しません。
+허용되지 않은 외부 주소입니다.	This external address isn’t allowed.	この外部アドレスは許可されていません。
+검사 중에는 외부 페이지를 열지 않습니다.	External pages stay closed during tests.	検証中は外部ページを開きません。
+브라우저를 열지 못했습니다. 기본 브라우저와 주소를 확인하세요.	Couldn’t open the page. Check your default browser and the address.	ページを開けません。既定のブラウザーとアドレスを確認してください。
+이미지 원문 열기	Open original image	元の画像を開く
+사전 공개	Pre-release	プレリリース
+등록된 릴리스 내용이 없습니다.	No release notes were provided.	このリリースには説明がありません。
+나머지 내용은 원문에서 확인하세요.	Open the original for the rest.	続きは原文をご覧ください。
+{} 열기	Open {}	{}を開く
+GitHub에서 원문 보기	View on GitHub	GitHub で原文を見る
+버전 목록	Versions	バージョン一覧
+업데이트 목록 새로고침	Refresh updates	更新情報を再取得
+릴리스 노트	Release notes	リリースノート
+도움말	Help	ヘルプ
+저장된 목록	Saved copy	保存済みの一覧
+확인 중…	Checking…	確認中…
+GitHub에서 보기	View on GitHub	GitHub で見る
+읽음 기록을 저장할 수 없어 이번 실행 동안만 유지합니다.	Read status could not be saved. It will last for this session.	既読状態を保存できないため、今回のみ保持します。
+업데이트 목록을 불러오고 있습니다…	Loading updates…	更新情報を取得しています…
+업데이트 목록을 표시할 수 없습니다.	Updates are unavailable.	更新情報を表示できません。
+아직 공개된 릴리스가 없습니다.	No releases have been published yet.	公開されたリリースはまだありません。

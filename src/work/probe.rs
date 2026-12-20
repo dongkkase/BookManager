@@ -5,6 +5,7 @@ impl Desk {
         serde_json::json!({
             "tab":self.work.tab.id(),
             "sharing":self.sharing_probe(),
+            "releases":self.release_report(),
             "dropReport":self.work.drops.summary(),
             "prefs":self.preferences_probe(),
             "setup":self.setup_probe(),
@@ -21,6 +22,7 @@ impl Desk {
             "tools":self.tool_probe(cx),
             "selected":self.browser.selection.indices.len(),
             "dragging":self.lifting(),
+            "delivery":self.work.transfer.deliveries,
             "active":self.browser.selection.active,
             "visible":self.visible.clone().last(),
             "cursor":self.work.cursor,
@@ -63,6 +65,7 @@ impl Desk {
             "organize-work-shelf"=>self.return_folder(w,cx),
             op if op.starts_with("organize-work-setup-")=>self.exercise_setup(&op["organize-work-setup-".len()..],w,cx),
             op if op.starts_with("organize-work-prefs-")=>self.exercise_preferences(&op["organize-work-prefs-".len()..],w,cx),
+            action if action.starts_with("organize-work-news-")=>self.exercise_releases(&action["organize-work-news-".len()..],w,cx),
             "organize-work-sharing"=>self.open_services(w,cx),
             op if op.starts_with("organize-work-service-")=>self.exercise_service(&op[22..],w,cx),
             "organize-work-books"=>{

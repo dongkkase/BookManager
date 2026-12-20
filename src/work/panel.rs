@@ -123,6 +123,7 @@ impl Desk {
         let c=self.c;
         let tab=self.work.tab;
         if tab==Tab::Sharing {return self.sharing_view(cx);}
+        if tab==Tab::Releases {return self.releases_view(cx);}
         if tab==Tab::Tools {return self.tools_screen(cx);}
         if tab==Tab::Renamer {return self.rename_screen(cx);}
         let slot=tab.slot().expect("active queue");

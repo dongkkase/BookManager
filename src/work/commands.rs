@@ -116,7 +116,7 @@ impl Desk {
             Action::Tool(t)=>self.open_tool(t,vec![],w,cx),
             Action::Go(to)=>self.go(to,w,cx),
             Action::Popup(menu)=>self.pop(menu,w,cx),
-            Action::Web(url)=>cx.open_url(url),
+            Action::Web(url)=>self.open_help_link(url,cx),
             Action::Libraries=>self.library_setup(w,cx),
             Action::Refresh(id)=>self.refresh_selected(id,w,cx),
             Action::Rename=>self.rename_selection(w,cx),
