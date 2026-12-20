@@ -1,5 +1,7 @@
 //! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
 mod container;
+mod screen;
+pub use screen::Screen;
 mod css;
 mod flow;
 mod decor;
@@ -55,6 +57,7 @@ struct Page {
     paper:u32,
     pictures:Vec<(usize,Rect)>,
     tall_artwork:bool,
+    consumed:f32,
     decor:Vec<(Rect,decor::Surface)>,
     wall:Option<decor::Surface>,
     glyphs:Vec<Glyph>,
@@ -66,7 +69,7 @@ struct Page {
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![]}
+        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty()}

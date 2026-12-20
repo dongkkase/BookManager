@@ -36,6 +36,7 @@ impl Press {
 
 impl Desk {
     pub(super) fn writer_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.studio().device.open {self.studio_mut().device.close(w,cx);}
         if self.studio().press.source.is_some() {
             self.studio_mut().press.reset(w,cx);
             self.studio().body.focus_handle(cx).focus(w,cx);
@@ -80,7 +81,8 @@ impl Desk {
 
     pub(super) fn restore_writer_focus(&self,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio();
-        if t.press.source.is_some() {t.press.pane.focus_handle(cx).focus(w,cx);}
+        if t.device.open {self.focus.focus(w,cx);}
+        else if t.press.source.is_some() {t.press.pane.focus_handle(cx).focus(w,cx);}
         else {t.body.focus_handle(cx).focus(w,cx);}
     }
 
@@ -178,6 +180,7 @@ impl Desk {
         let Some(issue)=self.studio().press.report.issues.get(index) else {return;};
         let spot=issue.spot.clone();
         self.dismiss_tool_menu(w,cx);
+        if self.studio().device.open {self.writer_device(w,cx);}
         if self.studio().press.source.is_some() {self.writer_source(w,cx);}
         if let Some(i)=spot.chapter() {self.writer_choose(i,w,cx);}
         let narrow=self.width<980.;

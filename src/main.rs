@@ -828,7 +828,7 @@ impl Desk {
             return;
         }
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
-        if cmd && matches!(key, "q" | "w") {
+        if cmd && !mods.alt && matches!(key, "q" | "w") {
             if self.saving_catalog || self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx) { return; }
             w.remove_window();
             return;

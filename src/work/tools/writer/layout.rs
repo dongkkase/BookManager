@@ -42,6 +42,7 @@ impl Desk {
             .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
             .child(button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
             .child(button(toggle(false,"템플릿",c),"write-templates",c,cx,|s,w,cx|s.open_presets(presets::Page::Templates,false,w,cx)))
+            .child(button(toggle(false,"미리보기",c),"write-device",c,cx,Self::writer_device))
             .child(button(toggle(false,"XHTML",c),"write-source",c,cx,Self::writer_source))
             .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
             .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
@@ -116,6 +117,9 @@ impl Desk {
         let t=self.studio();
         let Some(s)=&t.session else {return self.writer_home(cx);};
         let c=self.c;
+        if t.device.open {
+            return col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line)).child(self.device_area(s,cx));
+        }
         if t.press.source.is_some() {
             return col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line)).child(self.source_area(s,cx));
         }

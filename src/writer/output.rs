@@ -82,3 +82,16 @@ pub(crate) fn source(p:&Project,i:usize)->Result<String> {
     valid_xml(&html)?;
     Ok(html)
 }
+
+impl Book {
+    pub fn screen(&self,i:usize)->Result<leaf::epub::Screen> {
+        let p=&self.project;
+        let html=source(p,i)?;
+        let ch=&p.chapters[i];
+        let mut styles=vec![("EPUB/styles/book.css".into(),styles::book(p).into())];
+        if !ch.css.is_empty() {styles.push((format!("EPUB/styles/{}.css",ch.id),ch.css.as_str().into()));}
+        let resources=p.assets.iter().filter_map(|a|
+            Some((format!("EPUB/assets/{}",a.filename()),self.resources.get(&a.id)?.clone()))).collect();
+        Ok(leaf::epub::Screen{path:format!("EPUB/text/{}.xhtml",ch.id),html,styles,resources})
+    }
+}

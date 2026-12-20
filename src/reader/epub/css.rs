@@ -333,17 +333,33 @@ pub fn family_name(raw:&str)->String {
     output.to_lowercase()
 }
 
-fn media_ok(query:&str, layout:Layout) -> bool {
-    let width = layout.width-2.*layout.pad_x;
-    query.split(',').any(|group| {
+fn media_ok(query:&str,layout:Layout)->bool {
+    let width=layout.width-2.*layout.pad_x;
+    let height=layout.height-2.*layout.pad_y;
+    let orientation=if width>height {"landscape"} else {"portrait"};
+    query.to_ascii_lowercase().split(',').any(|group|{
         let group=group.trim();
-        if group.starts_with("print") || group.contains("amzn-") || group.contains("prefers-") {return false;}
-        for (name,is_min) in [("min-width:",true),("max-width:",false)] {
-            if let Some((_,value)) = group.split_once(name)
-                && let Some(px) = length(value.split(')').next().unwrap_or(""),16.,width,16.)
-                && if is_min {width<px} else {width>px} {return false;}
-        }
-        true
+        let (negate,group)=group.strip_prefix("not ").map_or((false,group),|s|(true,s.trim()));
+        let mut parts=group.split('(');
+        let medium=parts.next().unwrap_or_default().trim();
+        let enabled=matches!(medium.trim_start_matches("only ").trim_end_matches("and").trim(),""|"all"|"screen");
+        let matches=enabled && parts.all(|test|{
+            let Some((condition,tail))=test.split_once(')') else {return false;};
+            if !matches!(tail.trim(),""|"and") {return false;}
+            let Some((name,value))=condition.split_once(':') else {return false;};
+            let (name,value)=(name.trim(),value.trim());
+            let dimension=match name {
+                "orientation"=>return value==orientation,
+                "min-width"|"max-width"|"width"=>width,
+                "min-height"|"max-height"|"height"=>height,
+                _=>return false,
+            };
+            let Some(bound)=length(value,16.,dimension,16.) else {return false;};
+            if name.starts_with("min-") {dimension>=bound}
+            else if name.starts_with("max-") {dimension<=bound}
+            else {(dimension-bound).abs()<0.01}
+        });
+        matches!=negate
     })
 }
 
@@ -371,7 +387,7 @@ fn read_rules(css:&str, layout:Option<Layout>) -> Vec<(String, String)> {
         if matches!(c,'\''|'"'){quoted=Some(c);continue;}
         if c=='{' {
             names=stripped[start..i].rsplit(';').next().unwrap_or_default().trim();
-            let enabled=*scopes.last().unwrap() && (!names.starts_with("@media")
+            let enabled=*scopes.last().unwrap() && (!names.get(..6).is_some_and(|s|s.eq_ignore_ascii_case("@media"))
                 || layout.is_none_or(|l|media_ok(&names[6..],l)));
             scopes.push(enabled);
             start=i+1;

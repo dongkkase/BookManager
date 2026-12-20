@@ -68,6 +68,7 @@ impl Desk {
         let n=s.project().chapters.len();
         let header=row().w_full().gap(px(6.)).flex_wrap().flex_none()
             .child(button(toggle(false,"본문",c),"source-back",c,cx,Self::writer_source))
+            .child(button(toggle(false,"미리보기",c),"source-preview",c,cx,Self::writer_device))
             .child(toggle(true,"XHTML",c))
             .child(button(toggle(false,"공통 CSS",c),"source-common",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
             .child(button(toggle(false,"현재 장 CSS",c),"source-current",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)))

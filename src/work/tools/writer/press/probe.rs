@@ -13,7 +13,8 @@ impl Desk {
 
     pub(in crate::work::tools::writer) fn exercise_press(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         match op {
-            "press-viewer"=>self.proof_reader(w,cx),
+            "press-viewer"=>self.key(&KeyDownEvent{keystroke:Keystroke::parse("ctrl-alt-shift-w").unwrap(),
+                is_held:false,prefer_character_input:false},w,cx),
             "press-last"=>crate::reader::preview::last(cx),
             "press-return"=>crate::reader::preview::close(cx),
             "press-source"|"press-body"=>self.writer_source(w,cx),

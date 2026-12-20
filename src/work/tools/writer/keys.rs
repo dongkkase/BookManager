@@ -8,16 +8,19 @@ impl Desk {
         let shift=k.modifiers.shift;
         let alt=k.modifiers.alt;
         if self.menu==Menu::None && self.studio().session.is_some() && !self.studio().body.read(cx).composing() {
-            let source=self.studio().press.source.is_some();
+            let device=self.studio().device.open;
+            let source=self.studio().press.source.is_some() || device;
             let hot=cmd && alt && !shift && !event.is_held;
             match key {
                 "w" if cmd && alt && shift && !event.is_held=>self.proof_reader(w,cx),
-                "escape" if source=>self.writer_source(w,cx),
+                "w" if hot=>self.writer_device(w,cx),
+                "escape" if source && !device=>self.writer_source(w,cx),
                 "u" if hot=>self.writer_source(w,cx),
                 "e"|"v" if hot=>self.check_publication(key=="e",w,cx),
                 "s" if source && cmd && alt && !event.is_held=>self.writer_prompt(Dialog::Css(shift),w,cx),
                 "s" if source && cmd && !event.is_held=>self.writer_save(shift,w,cx),
                 "0" if source && alt && !cmd=>self.writer_prompt(Dialog::Shortcuts,w,cx),
+                _ if device=>return self.device_keys(event,w,cx),
                 _ if source=>return true,
                 _=>return self.writer_edit_key(event,w,cx),
             }

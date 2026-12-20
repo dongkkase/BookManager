@@ -1,6 +1,7 @@
 //! Independent GPUI reader. Shared progress is written on the storage worker.
 pub mod storage;
 mod worker;
+pub(crate) use worker::texture;
 #[cfg(target_os = "macos")]
 pub(crate) mod speech;
 #[cfg(windows)]

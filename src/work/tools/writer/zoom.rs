@@ -19,7 +19,7 @@ impl Desk {
     fn writer_turn(&mut self,forward:bool,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio();
         let Some(s)=&t.session else {return;};
-        if self.menu!=Menu::None || t.leaving || s.composing || t.press.source.is_some() {return;}
+        if self.menu!=Menu::None || t.leaving || s.composing || t.device.open || t.press.source.is_some() {return;}
         let Some(i)=s.i.checked_add_signed(if forward {1} else {-1}).filter(|&i|i<s.project().chapters.len()) else {return;};
         self.writer_choose(i,w,cx);
         self.studio().body.update(cx,|m,cx|m.enter_chapter(forward,w,cx));

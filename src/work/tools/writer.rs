@@ -26,6 +26,7 @@ mod tts;
 mod sheets;
 mod zoom;
 mod press;
+mod device;
 mod assets;
 mod plain;
 mod changes;
@@ -111,6 +112,7 @@ pub(super) struct Editor {
     inspector:inspector::Inspector,
     illustration:illustration::Form,
     press:press::Press,
+    device:device::Device,
     sheets:sheets::Sheets,
     voice:tts::Voice,
     media:media::Form,
@@ -159,12 +161,12 @@ impl Editor {
             session:None,displayed:None,positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
-            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),
+            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),device:device::Device::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
-    pub(super) fn waiting(&self)->bool {self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
+    pub(super) fn waiting(&self)->bool {self.device.waiting() || self.voice.busy() || self.inspector.waiting() || self.writing || self.leaving || self.find.pending || self.due.is_some() || self.session.as_ref().is_some_and(|v|v.reload)}
     pub(super) fn remap(&mut self,map:&crate::files::engine::Remap) {
         if let Some(s)=&mut self.session && let Some(path)=&mut s.work.saved_path {map.update(path);}
         for record in &mut self.records {if let Some(path)=&mut record.saved_path {map.update(path);}}
@@ -179,6 +181,7 @@ impl Editor {
         self.voice.reset();
         self.sheets.clear();
         self.press.reset(w,cx);
+        self.device.reset(w,cx);
         self.displayed=None;
         self.positions.clear();
         self.zoom_menu=false;

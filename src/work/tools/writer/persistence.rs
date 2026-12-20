@@ -23,6 +23,7 @@ impl Desk {
         }
         self.writer_sync(w,cx);
         if self.source_tick(w,cx) {return;}
+        self.device_tick(w,cx);
         self.chapter_tick(w,cx);
         self.voice_tick(w,cx);
         self.writer_inspect_tick(w,cx);

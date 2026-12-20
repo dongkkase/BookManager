@@ -268,6 +268,7 @@ impl Flow<'_,'_,'_> {
         if blank || !self.page.empty() {
             let mut next=Page::new(self.section,self.offset,self.paper);
             next.wall=self.page.wall;
+            self.page.consumed=if explicit {self.engine.layout.height} else {self.y};
             self.engine.pages.push(std::mem::replace(&mut self.page,next));
             ensure!(self.engine.pages.len()<80_000,"EPUB 쪽수 제한을 넘었습니다.");
         }

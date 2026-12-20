@@ -7,8 +7,13 @@ use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
 
+enum Storage {
+    Zip(ZipArchive<Cursor<crate::BookBytes>>),
+    Editing(Vec<Arc<[u8]>>),
+}
+
 pub struct Archive {
-    zip: ZipArchive<Cursor<crate::BookBytes>>,
+    storage: Storage,
     entries: HashMap<String,usize>,
     folded: HashMap<String,Option<String>>,
     remaining: usize,
@@ -69,7 +74,14 @@ impl Archive {
             }).or_insert_with(|| Some(name.clone()));
             entries.entry(name).or_insert(i);
         }
-        Ok(Self{zip,entries,folded,remaining:256*1024*1024,package_path:String::new()})
+        Ok(Self{storage:Storage::Zip(zip),entries,folded,remaining:256*1024*1024,package_path:String::new()})
+    }
+
+    /// Keys are local publication paths. No lookup on the host filesystem.
+    pub(super) fn editing(files:Vec<(String,Arc<[u8]>)>)->Self {
+        let (entries,values)=files.into_iter().enumerate().map(|(i,(name,data))|((name,i),data)).unzip();
+        Self{storage:Storage::Editing(values),entries,folded:HashMap::new(),
+            remaining:256*1024*1024,package_path:"EPUB/package.opf".into()}
     }
 
     // Prefer an exact ZIP entry. Only repair a case mismatch when unambiguous.
@@ -97,8 +109,17 @@ impl Archive {
     pub fn data(&mut self, path:&str, max:usize) -> Result<Vec<u8>> {
         let key=self.canonical(path).context("책의 내부 리소스가 없습니다.")?;
         let index=*self.entries.get(key).context("책의 내부 리소스가 없습니다.")?;
-        let file=self.zip.by_index(index)?;
         let limit=max.min(self.remaining);
+        let zip=match &mut self.storage {
+            Storage::Zip(zip)=>zip,
+            Storage::Editing(values)=>{
+                let bytes=values.get(index).context("미리보기 자료를 찾지 못했습니다.")?;
+                ensure!(bytes.len()<=limit,"EPUB 내부 리소스가 제한 크기를 초과했습니다.");
+                self.remaining-=bytes.len();
+                return Ok(bytes.to_vec());
+            }
+        };
+        let file=zip.by_index(index)?;
         ensure!(file.size()<=limit as u64,"EPUB 내부 리소스가 제한 크기를 초과했습니다.");
         let mut out=Vec::with_capacity(file.size() as usize);
         file.take(limit as u64+1).read_to_end(&mut out)?;
