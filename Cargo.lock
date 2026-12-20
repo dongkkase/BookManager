@@ -602,6 +602,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-normalization",
  "unicode-segmentation",
+ "uuid",
  "zip",
 ]
 

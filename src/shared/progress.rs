@@ -1,0 +1,220 @@
+use super::*;
+use chrono::{DateTime, Days, Local, TimeZone, Utc};
+use serde_json::json;
+use uuid::Uuid;
+
+// The legacy list shows 50 rows, but its clear command affects *all* rows,
+// including books outside the current roots. Confirm the complete count and
+// check the exact revisions again before soft-deleting any of them.
+#[derive(PartialEq, Eq)]
+pub struct History(Vec<(String, i64)>);
+
+impl History {
+    fn read(db: &Connection) -> Result<Self> {
+        let mut query = db.prepare("SELECT item_id,revision FROM reading_states WHERE deleted_at='' ORDER BY item_id")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(Self(rows.collect::<rusqlite::Result<_>>()?))
+    }
+
+    pub fn count(&self) -> usize { self.0.len() }
+}
+
+#[derive(Clone)]
+pub struct Progress {
+    link: Shared,
+    path: String,
+    version: Option<(String, i64)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Update {
+    Read,
+    Reset,
+    Forget,
+}
+
+fn version(db: &Connection, path: &str) -> Result<Option<(String, i64)>> {
+    Ok(db.query_row("SELECT item_id,revision FROM reading_states WHERE file_path=?1", [path],
+        |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
+fn epoch(db: &Connection) -> Result<String> {
+    Ok(db.query_row("SELECT current_epoch_id FROM local_reading_activity_identity LIMIT 1", [], |r| r.get(0))?)
+}
+
+fn add_interval(db: &Connection, path: &str, epoch: &str, mut from: i64, to: i64) -> Result<()> {
+    while from < to {
+        let date = DateTime::from_timestamp_millis(from).context("독서 시간을 확인하세요.")?
+            .with_timezone(&Local).date_naive();
+        let end = date.checked_add_days(Days::new(1)).and_then(|day| day.and_hms_opt(0, 0, 0))
+            .and_then(|midnight| Local.from_local_datetime(&midnight).earliest())
+            .map(|next| next.timestamp_millis()).filter(|n| *n > from).unwrap_or(to).min(to);
+        db.execute("INSERT INTO reading_daily_activity(date,path,seconds,reading_epoch_id)
+            VALUES(?1,?2,?3,?4) ON CONFLICT(date,path,reading_epoch_id)
+            DO UPDATE SET seconds=seconds+excluded.seconds",
+            params![date.to_string(), path, (end - from) as f64 / 1000., epoch])?;
+        from = end;
+    }
+    Ok(())
+}
+
+// Match Electron's per-book union of intervals. Sessions in two windows must
+// not inflate totals. A local midnight splits the interval into two dates.
+pub(super) fn activity(db: &Connection, path: &str, from: i64, to: i64) -> Result<()> {
+    ensure!(from < to && to.saturating_sub(from) <= 60_000, "독서 시간을 확인하세요.");
+    let epoch = epoch(db)?;
+    let mut rows = db.prepare_cached("SELECT started_at,ended_at FROM reading_activity_events
+        WHERE path=?1 AND reading_epoch_id=?2 AND ended_at>?3 AND started_at<?4 ORDER BY started_at")?;
+    let mut cursor = from;
+    let intervals = rows.query_map(params![path, &epoch, from, to],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
+    for pair in intervals {
+        let (a, b) = pair?;
+        if a > cursor { add_interval(db, path, &epoch, cursor, a)?; }
+        cursor = cursor.max(b);
+        if cursor >= to { break; }
+    }
+    if cursor < to { add_interval(db, path, &epoch, cursor, to)?; }
+    db.execute("INSERT INTO reading_activity_events(event_id,path,started_at,ended_at,reading_epoch_id)
+        VALUES(?1,?2,?3,?4,?5)", params![Uuid::new_v4().to_string(), path, from, to, epoch])?;
+    Ok(())
+}
+
+fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<Update>) -> Result<()> {
+    let last: Option<(String, String)> = db.query_row(
+        "SELECT status,last_read_at FROM reading_states WHERE file_path=?1", [path],
+        |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+    let timestamp = now();
+    if action == Some(Update::Forget) {
+        db.execute("UPDATE reading_states SET deleted_at=?1, updated_at=?1, revision=revision+1
+            WHERE file_path=?2 AND deleted_at=''", params![timestamp, path])?;
+        return Ok(());
+    }
+    let last_read = last.as_ref().filter(|_| action.is_some()).map_or(&timestamp, |v| &v.1);
+    let total = state["pageCount"].as_i64().unwrap_or(0).clamp(0, u32::MAX as i64);
+    let duration = state["durationSeconds"].as_f64().unwrap_or_default().max(0.);
+    let complete = state["completed"] == true || action == Some(Update::Read);
+    let status = if complete { "completed" } else if action == Some(Update::Reset) { "unread" } else { "reading" };
+    let page = if action == Some(Update::Read) { (total - 1).max(0) }
+        else { state["pageIndex"].as_i64().unwrap_or(0).clamp(0, (total - 1).max(0)) };
+    let position = if action == Some(Update::Read) { duration }
+        else { state["positionSeconds"].as_f64().unwrap_or(0.).max(0.) };
+    let fraction = if complete { 1. } else if kind == "audio" && duration > 0. { (position / duration).min(1.) }
+        else { page as f64 / (total - 1).max(1) as f64 };
+    let mut locator = if kind == "audio" {
+        json!({"kind":"audio-time","positionSeconds":position})
+    } else if action.is_some() || matches!(kind, "epub" | "text") {
+        json!({"kind":"normalized", "normalizedPosition":fraction})
+    } else {
+        json!({"kind":"page","pageIndex":page,"scrollPercent":fraction*100.})
+    };
+    for attr in ["nativeAnchor", "nativeAddedCover", "nativeScrollFraction"] {
+        if let Some(value) = state.get(attr) { locator[attr] = value.clone(); }
+    }
+    if kind == "comic" && let Some(offset) = state.get("nativeScrollFraction") {
+        locator["comicScrollPosition"] = json!({"pageIndex":page, "offsetRatio":offset});
+    }
+    let device = match device(db)? {
+        Some(existing) => existing,
+        None => {
+            let id = Uuid::new_v4().to_string();
+            db.execute("INSERT INTO library_meta(key,value) VALUES('reading_device_id',?1)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value", [&id])?;
+            id
+        }
+    };
+    db.execute("INSERT INTO reading_states(item_id,file_path,format,locator_json,page_index,page_count,
+        scroll_percent,position_seconds,duration_seconds,status,last_read_at,updated_at,device_id,
+        revision,deleted_at,retain_outside_library)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,1,'',0)
+        ON CONFLICT(file_path) DO UPDATE SET
+        format=excluded.format, locator_json=excluded.locator_json, page_index=excluded.page_index,
+        page_count=excluded.page_count, scroll_percent=excluded.scroll_percent,
+        position_seconds=excluded.position_seconds, duration_seconds=excluded.duration_seconds,
+        status=excluded.status, last_read_at=excluded.last_read_at, updated_at=excluded.updated_at,
+        device_id=coalesce(nullif(reading_states.device_id,''), excluded.device_id),
+        revision=reading_states.revision+1, deleted_at=''",
+        params![Uuid::new_v4().to_string(), path, kind, locator.to_string(), page, total,
+            fraction*100., position, duration, status, last_read, timestamp, device])?;
+    if complete && !last.is_some_and(|v| v.0 == "completed") {
+        let date = Local::now().date_naive().to_string();
+        db.execute("INSERT OR IGNORE INTO reading_completions(month,path,date,completed_at,reading_epoch_id)
+            VALUES(?1,?2,?3,?4,?5)", params![&date[..7], path, date, timestamp, epoch(db)?])?;
+    }
+    Ok(())
+}
+
+impl Progress {
+    pub fn begin(link: &Shared, path: &Path) -> Result<Option<(Self, Value)>> {
+        let mut db = link.read()?;
+        let tx = db.transaction()?;
+        let Some(path) = file_key(&tx, path)? else { return Ok(None) };
+        let current = version(&tx, &path)?;
+        let state = Snapshot::state_from(&tx, Path::new(&path))?.unwrap_or_default();
+        tx.commit()?;
+        Ok(Some((Self { link: link.clone(), path, version: current }, state)))
+    }
+
+    pub fn save(&mut self, kind: &str, state: &Value, elapsed: f64) -> Result<()> {
+        let end = state["updatedAt"].as_i64().unwrap_or_else(|| Utc::now().timestamp_millis());
+        let ms = (elapsed.clamp(0., 60.) * 1000.).round() as i64;
+        self.version = self.link.write(|tx| {
+            ensure!(version(tx, &self.path)? == self.version,
+                "다른 창에서 독서 위치를 변경했습니다. 책을 다시 열어 주세요.");
+            ensure!(file_key(tx, Path::new(&self.path))?.as_ref() == Some(&self.path),
+                "서재에서 도서 경로가 변경됐습니다.");
+            store(tx, &self.path, kind, state, None)?;
+            if ms > 0 { activity(tx, &self.path, end.saturating_sub(ms), end)?; }
+            version(tx, &self.path)
+        })?;
+        Ok(())
+    }
+}
+
+impl Shared {
+    pub fn history(&self) -> Result<History> { History::read(&self.read()?) }
+
+    pub fn clear_history(&self, expected: History) -> Result<usize> {
+        self.write(|tx| {
+            ensure!(History::read(tx)? == expected, "독서 이력이 바뀌었습니다. 내역을 다시 확인해 주세요.");
+            let count = tx.execute("UPDATE reading_states SET deleted_at=?1,updated_at=?1,revision=revision+1
+                WHERE deleted_at=''", [now()])?;
+            ensure!(count == expected.count(), "처리할 수 없는 기록이 있습니다.");
+            Ok(count)
+        })
+    }
+
+    pub fn update_reading(&self, paths: &[PathBuf], action: Update) -> Result<()> {
+        ensure!(!paths.is_empty() && paths.len() <= 10_000, "한 번에 1만 권까지 선택할 수 있습니다.");
+        self.write(|tx| {
+            let mut lookup = tx.prepare_cached("SELECT coalesce(nullif(r.page_count,0),f.page_count,0),
+                coalesce(nullif(r.duration_seconds,0), f.duration_seconds,0)
+                FROM files f LEFT JOIN reading_states r ON f.path=r.file_path WHERE f.path=?1")?;
+            for path in paths {
+                let key = file_key(tx, path)?.context("서재에서 도서 경로가 변경됐습니다.")?;
+                let kind = if crate::audio::supports(path) { "audio" }
+                    else { crate::reader::kind(path).context("지원하지 않는 형식입니다.")? };
+                let state = lookup.query_row([&key], |row| Ok(json!({
+                    "pageCount":row.get::<_,i64>(0).unwrap_or_default(),
+                    "durationSeconds":row.get::<_,f64>(1).unwrap_or_default()
+                })))?;
+                store(tx, &key, kind, &state, Some(action))?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn goal(&self, month: &str, expected: Option<[usize; 2]>, goal: [usize; 2]) -> Result<()> {
+        ensure!(chrono::NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d").is_ok()
+            && month.len() == 7 && goal[0] <= 1000 && goal[1] <= 744 * 60, "월간 목표 범위를 확인하세요.");
+        self.write(|tx| {
+            let current = tx.query_row("SELECT books,minutes FROM reading_monthly_goals WHERE month=?1",
+                [month], |row| Ok([row.get(0)?, row.get(1)?])).optional()?;
+            ensure!(current == expected, "다른 창에서 월간 목표를 변경했습니다. F5로 다시 확인하세요.");
+            tx.execute("INSERT INTO reading_monthly_goals(month,books,minutes) VALUES(?1,?2,?3)
+                ON CONFLICT(month) DO UPDATE SET books=excluded.books, minutes=excluded.minutes",
+                params![month, goal[0], goal[1]])?;
+            Ok(())
+        })
+    }
+}

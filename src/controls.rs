@@ -76,6 +76,9 @@ impl Desk {
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
         if route == Route::Collections && self.lib.local {
             bar = bar.child(button(action("Plus", "새 컬렉션"), "new-list", c, cx, Self::new_collection));
+        } else if route == Route::Recent && self.lib.shared.is_some() {
+            bar = bar.child(button(action("Trash2", "기록 비우기"), "clear-history", c, cx, Self::confirm_history))
+                .child(button(square("RefreshCw", c), "refresh-recent", c, cx, Self::rescan));
         } else if let Route::Collection(i) = route && self.lib.local {
             bar = bar.child(button(action("Layers", "컬렉션 관리"), "manage-list", c, cx,
                 move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
@@ -380,7 +383,12 @@ impl Desk {
 
     pub fn scale_to(&mut self, offset: f32, _: &mut Window, cx: &mut Context<Self>) {
         let top = self.visible.start;
-        self.thumb_size = (55. + (offset.clamp(0., 118.) / 118.) * 116.).round();
+        let limit = if self.browser.view == View::Table { 100. } else { 150. };
+        let scale = (10. + (offset.clamp(0., 118.) / 118.) * (limit - 10.)).round();
+        self.scales[self.browser.view as usize] = scale;
+        if self.browser.view == View::Grid {
+            self.thumb_size = (72. + scale * 0.52 + (scale - 75.).max(0.)).round();
+        }
         self.grid = self.measure_grid();
         self.reveal(top, ScrollStrategy::Top);
         cx.notify();
@@ -430,7 +438,8 @@ impl Desk {
             .child(grow());
         if width > 735. {
             let start = self.left() + width - 340.;
-            let point = (self.thumb_size - 55.) / 116. * 118.;
+            let limit = if b.view == View::Table { 100. } else { 150. };
+            let point = (self.scales[b.view as usize] - 10.) / (limit - 10.) * 118.;
             let slider = row()
                 .w(px(118.))
                 .h(px(26.))
@@ -474,8 +483,9 @@ impl Desk {
     }
 
     pub fn toggle_right(&mut self) {
+        self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
         self.right_detail = !self.right_detail;
         self.detail = true;
-        self.detail_size = if self.right_detail { 306. } else { 184. };
+        self.detail_size = self.detail_sizes[usize::from(self.right_detail)];
     }
 }

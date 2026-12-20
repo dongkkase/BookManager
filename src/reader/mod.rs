@@ -1,4 +1,4 @@
-//! A second, fully GPUI window. The library and imported snapshot are read-only.
+//! Independent GPUI reader. Shared progress is written on the storage worker.
 pub mod storage;
 mod worker;
 #[cfg(target_os = "macos")]
@@ -47,6 +47,10 @@ thread_local! {
 
 pub fn version()->u64 {VERSION.load(Ordering::Acquire)}
 pub fn active()->bool {ACTIVE.get().is_some()}
+
+pub fn open_path(cx: &App) -> Option<PathBuf> {
+    Some(ACTIVE.get()?.1.read(cx).ok()?.session.path().to_owned())
+}
 
 pub fn update_motion(cx: &mut App) {
     if let Some((_, window)) = ACTIVE.get() {
@@ -132,6 +136,9 @@ pub struct Session {
     index:usize,
     kind:&'static str,
     snapshot:Option<PathBuf>,
+    _snapshot_lock: Option<std::fs::File>,
+    shared: Option<crate::shared::Shared>,
+    progress: Option<crate::shared::Progress>,
     resume:Value,
     prefs:Preferences,
     marks:Vec<Mark>,
@@ -194,7 +201,8 @@ impl Opened {
     }
 }
 
-pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Result<Opened> {
+pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
+    shared: Option<crate::shared::Shared>) -> Result<Opened> {
     let mut kind=kind(&path).context("지원하는 책 파일을 선택하세요.")?;
     paths.retain(|p|self::kind(p).is_some() && p.parent()==path.parent());
     if !paths.contains(&path){paths.push(path.clone());}
@@ -215,15 +223,23 @@ pub fn prepare(path:PathBuf,mut paths:Vec<PathBuf>,snapshot:Option<PathBuf>)->Re
     };
     let lock = storage::annotation_lock()?;
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
-    let mut session=Session{paths:paths.into(),index,kind,snapshot,resume:Value::Null,
+    let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
+    let mut session=Session{paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
         requested_mark: None, _reading_lock: Some(lock),
         prefs:Preferences::default(),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
-        session.resume=Snapshot::reading_state(root,&path)?.unwrap_or_default();
+        if session.shared.is_none() {
+            session.resume=Snapshot::reading_state(root,&path)?.unwrap_or_default();
+        }
         let config:Value=serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
         if let Some(mode)=config["motion_preference"].as_str(){session.motion=mode.to_owned();}
     }
     storage::restore(&mut session)?;
+    if let Some(link) = &session.shared
+        && let Some((progress, state)) = crate::shared::Progress::begin(link, &path)? {
+        session.resume = state;
+        session.progress = Some(progress);
+    }
     if kind == "text" { session.prefs.optimized = true; }
     Ok(Opened(session,bytes))
 }
@@ -515,7 +531,7 @@ mod cover_tests {
     fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
         let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
             created_at:String::new(),imported:None};
-        let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None,
+        let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
             requested_mark:None,_reading_lock:None,
             resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),
             marks:vec![mark.clone()],highlights:vec![mark],motion:"full".into()};

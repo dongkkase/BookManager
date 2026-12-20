@@ -26,23 +26,25 @@ impl Desk {
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
             - if self.audio.is_some() { 64. } else { 0. };
         let content = (width - 82.).max(132.);
-        let requested = self.thumb_size;
+        let size = self.scales[self.browser.view as usize];
         let (cols, cover, step) = match self.browser.view {
             View::Grid => {
                 let limit = ((height - 68.) / 1.5).max(45.);
-                let requested = requested.min(limit);
+                let requested = (72. + size * 0.52 + (size - 75.).max(0.)).round().min(limit);
                 let n = ((content + 18.) / (requested + 18.)).floor().max(1.);
                 let cover = ((content + 18.) / n - 18.).min(requested * 1.1).min(limit).floor().max(40.);
                 (n as usize, cover, (cover * 1.5).round() + 68.)
             }
             View::Tile => {
-                let n = ((content + 16.) / (requested * 3.2 + 46.)).floor().max(1.);
-                let cover = (requested * 0.836).min(((height - 33.) / 1.5).max(45.)).round();
-                (n as usize, cover, (cover * 1.5).round() + 33.)
+                let desired = (234. + size * 1.8).round().max(260.);
+                let n = ((content + 16.) / (desired + 16.)).floor().max(1.);
+                let cover = (52. + size * 0.56).round().min(((content + 16.) / n - 16.) * 0.36)
+                    .min(((height - 30.) / 1.5).max(45.));
+                (n as usize, cover, ((cover * 1.5).round() + 30.).max(123.))
             }
             View::Table => {
-                let cover = (requested * 0.31).round();
-                (1, cover, (cover * 1.5).round() + 17.)
+                let cover = (32. + size * 0.28).round() / 1.5;
+                (1, cover, (36. + size * 0.42).round())
             }
         };
         Grid { cols, cover, step, origin, width, height }

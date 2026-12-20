@@ -154,7 +154,7 @@ impl Desk {
             (Route::Dashboard, "LayoutDashboard", 0),
             (Route::Favorites, "FolderHeart", lib.favorites.len()),
             (Route::Collections, "Layers", lib.collections.len()),
-            (Route::Recent, "Clock3", lib.recent.len()),
+            (Route::Recent, "Clock3", lib.recent.len().min(50)),
             (Route::Added, "History", lib.added.len()),
             (Route::Updated, "RefreshCw", lib.updated.len()),
             (Route::Want, "Bookmark", lib.wishes()),
@@ -436,7 +436,7 @@ impl Desk {
                 row()
                     .gap(px(5.))
                     .child(icon(if self.lib.local { "ShieldCheck" } else { "Monitor" }, 13., c.good))
-                    .child(label(if self.lib.snapshot.is_some() { "내 서재 사본" } else if self.lib.local { "원본 읽기 전용" } else { "가상 서재" }, 11., 530., c.good)),
+                    .child(label(if self.lib.shared.is_some() { "기존 DB 공유 중" } else if self.lib.snapshot.is_some() { "서재 사본" } else if self.lib.local { "로컬 서재" } else { "가상 서재" }, 11., 530., c.good)),
                 "source",
                 c,
                 cx,
@@ -535,13 +535,14 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
-            Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).min(440.)),
+            Drag::Sidebar => self.sidebar = x.clamp(195., (self.width * 0.4).clamp(195., 520.)),
             Drag::Detail => {
                 self.detail_size = if self.right_detail {
-                    (self.width - x).clamp(230., (self.width - self.left()) * 0.5)
+                    (self.width - x).clamp(230., ((self.width - self.left()) * 0.5).clamp(230., 640.))
                 } else {
-                    (self.height - 35. - y).clamp(120., (self.height - 300.).max(125.))
-                }
+                    (self.height - 35. - y).clamp(112., (self.height - 300.).clamp(120., 420.))
+                };
+                self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
             Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) => {

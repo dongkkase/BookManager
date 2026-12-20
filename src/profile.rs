@@ -1,4 +1,5 @@
-//! The main Rust build, the experimental app and Electron use separate data directories.
+//! The Rust profile owns local preferences and recovery copies. The primary
+//! catalog is shared with the existing app unless an isolated profile is used.
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File, OpenOptions},

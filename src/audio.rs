@@ -63,6 +63,7 @@ pub struct Prepared {
     queue: Vec<PathBuf>,
     status: Status,
     decoder: Stream,
+    progress: Option<shared::Progress>,
 }
 
 fn stream(path: &Path, seconds: f64) -> Result<Stream> {
@@ -75,16 +76,25 @@ fn stream(path: &Path, seconds: f64) -> Result<Stream> {
     Ok(source)
 }
 
-pub fn prepare(path: PathBuf, mut queue: Vec<PathBuf>, snapshot: Option<PathBuf>) -> Result<Prepared> {
+pub fn prepare(path: PathBuf, mut queue: Vec<PathBuf>, snapshot: Option<PathBuf>,
+    shared: Option<shared::Shared>) -> Result<Prepared> {
     let key = path.to_string_lossy().nfd().collect::<String>();
     let mut decoder = stream(&path, 0.)?;
-    let previous = match reader::storage::audio_resume(&key)? {
+    let mut previous = match reader::storage::audio_resume(&key)? {
         Some(state) => state,
         None => match snapshot {
             Some(root) => snapshot::Snapshot::reading_state(&root, &path)?.unwrap_or_default(),
             None => Value::Null,
         },
     };
+    let mut progress = None;
+    if let Some(link) = shared
+        && let Some((record, state)) = shared::Progress::begin(&link, &path)? {
+        for name in ["positionSeconds", "durationSeconds", "completed"] {
+            previous[name] = state[name].clone();
+        }
+        progress = Some(record);
+    }
     let duration = decoder.total_duration().map(|d| d.as_secs_f64()).unwrap_or_else(||
         previous["durationSeconds"].as_f64().unwrap_or_default().max(0.));
     let mut position = previous["positionSeconds"].as_f64().unwrap_or_default().max(0.);
@@ -102,7 +112,7 @@ pub fn prepare(path: PathBuf, mut queue: Vec<PathBuf>, snapshot: Option<PathBuf>
     queue.push(path.clone());
     queue.sort_by(|a, b| leaf::comic::natural(&a.to_string_lossy(), &b.to_string_lossy()).then(a.cmp(b)));
     queue.dedup();
-    Ok(Prepared { key, path, queue, status, decoder })
+    Ok(Prepared { key, path, queue, status, decoder, progress })
 }
 
 struct Transport {
@@ -110,6 +120,7 @@ struct Transport {
     key: String,
     status: Status,
     decoder: Option<Stream>,
+    progress: Option<shared::Progress>,
     player: Option<Player>,
     output: Option<MixerDeviceSink>,
     origin: f64,
@@ -206,7 +217,7 @@ impl Transport {
 
     fn save(&mut self) -> Result<()> {
         if self.changed {
-            reader::storage::audio_save(&self.key, &self.status.json(), self.elapsed)?;
+            reader::storage::audio_save(&self.key, &self.status.json(), self.elapsed, self.progress.as_mut())?;
             self.changed = false;
             self.elapsed = 0.;
         }
@@ -244,6 +255,10 @@ pub struct Audio {
     worker: Option<thread::JoinHandle<()>>,
 }
 
+impl Audio {
+    pub fn path(&self) -> &Path { &self.queue[self.index] }
+}
+
 impl Drop for Audio {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Stop);
@@ -253,10 +268,10 @@ impl Drop for Audio {
 
 impl Desk {
     pub fn start_audio(&mut self, prepared: Prepared, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let Prepared { key, path, queue, status, decoder } = prepared;
+        let Prepared { key, path, queue, status, decoder, progress } = prepared;
         let index = queue.iter().position(|p| *p == path).unwrap();
         let title = path.file_name().unwrap_or_default().to_string_lossy().nfc().collect();
-        let transport = Transport { path, key, status, decoder: Some(decoder), player: None, output: None,
+        let transport = Transport { path, key, status, progress, decoder: Some(decoder), player: None, output: None,
             origin: status.position, elapsed: 0., tick: Instant::now(), changed: false };
         let (commands, rx) = crossbeam_channel::bounded(32);
         let (tx, events) = async_channel::bounded(16);
@@ -286,7 +301,7 @@ impl Desk {
 
     pub fn stop_audio(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.audio = None;
-        if reader::storage::apply(&mut self.lib).is_err() { self.message("오디오 기록을 불러오지 못했습니다.", cx); }
+        if reader::storage::refresh(&mut self.lib).is_err() { self.message("오디오 기록을 불러오지 못했습니다.", cx); }
         if matches!(self.browser.route, Route::Reading | Route::Recent | Route::Finished) { self.refresh(w, cx); }
         cx.notify();
     }

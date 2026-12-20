@@ -6,7 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{fs, io::ErrorKind, path::{Path, PathBuf}, time::SystemTime};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Identity {
     pub(crate) size: u64,
     time: SystemTime,
@@ -30,7 +30,7 @@ pub(crate) fn identity(file: &Path) -> Result<Option<Identity>> {
     }))
 }
 
-fn settings(config: &Path, source: &Path) -> Result<Value> {
+pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
     let attrs = identity(config)?.context("기존 앱의 설정 파일이 없습니다.")?;
     ensure!(attrs.size <= 64 * 1024 * 1024, "기존 설정 파일이 너무 큽니다.");
     let raw: Value = serde_json::from_slice(&fs::read(config)?)?;
@@ -50,16 +50,44 @@ fn settings(config: &Path, source: &Path) -> Result<Value> {
             "alias": entry["alias"].as_str().unwrap_or(""),
             "group": entry["group"].as_str().unwrap_or(""),
         }))).collect());
-    for field in ["motion_preference", "app_color_mode", "app_accent", "folder_view_mode", "folder_sort_order", "folder_sort_key"] {
-        if let Some(word) = raw[field].as_str() {
+    for field in ["motion_preference", "app_color_mode", "app_accent", "folder_view_mode", "folder_sort_order",
+        "folder_sort_key", "folder_group_key", "folder_search_scope", "folder_detail_panel_position",
+        "folder_last_source", "folder_last_collection_id", "app_background", "app_style", "app_radius", "font_family"] {
+        if let Some(word) = raw[field].as_str().filter(|s| s.len() <= 512) {
             out[field] = Value::String(word.to_owned());
         }
     }
-    if let Some(size) = raw["folder_item_scales"]["thumbnail"].as_f64() {
-        out["folder_item_scales"] = json!({"thumbnail": size.clamp(1., 100.)});
+    for key in ["folder_left_panel_width", "folder_detail_panel_height", "folder_detail_panel_width",
+        "font_scale", "app_surface_brightness", "app_surface_opacity", "app_top_glow", "app_pattern_scale",
+        "width", "height", "x", "y", "viewer_x", "viewer_y", "viewer_width", "viewer_height"] {
+        if let Some(n) = raw[key].as_i64() { out[key] = json!(n); }
     }
+    for key in ["is_maximized", "viewer_is_maximized"] {
+        if let Some(b) = raw[key].as_bool() { out[key] = json!(b); }
+    }
+    for key in ["thumbnail", "tile", "table"] {
+        if let Some(size) = raw["folder_item_scales"][key].as_f64() {
+            out["folder_item_scales"][key] = json!(size.clamp(10., if key == "table" { 100. } else { 150. }));
+        }
+    }
+    let mut places = Vec::new();
+    for key in ["folder_last_path", "last_folder_path", "last_selected_folder_path", "last_selected_library"] {
+        if let Some(path) = raw[key].as_str().filter(|p| Path::new(p).is_absolute() && p.len() <= 32768)
+            && !places.contains(&path) {
+            places.push(path);
+        }
+    }
+    out["folder_locations"] = json!(places);
+    for (key, max) in [("folder_search_history", 20), ("folder_goto_history", 15)] {
+        let mut seen = std::collections::HashSet::new();
+        let entries = raw[key].as_array().into_iter().flatten().filter_map(Value::as_str)
+            .map(str::trim).filter(|s| !s.is_empty() && s.len() <= 32768)
+            .filter(|s| key == "folder_search_history" || Path::new(s).is_absolute())
+            .filter(|s| seen.insert(*s)).take(max).collect::<Vec<_>>();
+        out[key] = json!(entries);
+    }
+    crate::columns::import(&raw, &mut out);
     out["thumbnail_directory"] = json!(source.join("thumbnails"));
-    out["imported_at"] = json!(chrono::Utc::now().to_rfc3339());
     Ok(out)
 }
 
@@ -132,7 +160,15 @@ fn import_reading(previous: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn from_source(source: &Path, target: &Path, previous: Option<&Path>) -> Result<Library> {
+fn revision(source: &Path) -> Result<Value> {
+    let base = identity(&source.join("library.db"))?.context("기존 데이터베이스가 없습니다.")?;
+    let wal = identity(&source.join("library.db-wal"))?.filter(|i| i.size > 0);
+    ensure!(identity(&source.join("library.db-journal"))?.is_none_or(|j| j.size == 0),
+        "기존 앱에서 저장 중입니다.");
+    Ok(serde_json::to_value((base, wal))?)
+}
+
+fn from_source(source: &Path, target: &Path, previous: Option<&Path>, automatic: bool) -> Result<Library> {
     let source = source.canonicalize().context("기존 서재 데이터 폴더를 찾지 못했습니다.")?;
     ensure!(!target.starts_with(&source) && !source.starts_with(target), "원본과 별개의 폴더를 지정하세요.");
     profile::ensure_private(target)?;
@@ -142,47 +178,148 @@ pub fn from_source(source: &Path, target: &Path, previous: Option<&Path>) -> Res
     lock.try_lock().context("다른 창에서 서재를 가져오는 중입니다.")?;
     let config = source.join("config.json");
     let before = identity(&config)?;
-    let prefs = settings(&config, &source)?;
+    let mut prefs = settings(&config, &source)?;
+    let version = revision(&source)?;
+    prefs["source_revision"] = version.clone();
+    let current = if automatic { snapshot::current()? } else { None };
+    let mut reusable = None;
+    if let Some(root) = &current {
+        let mut saved: Value = serde_json::from_slice(&fs::read(root.join("preferences.json"))?)?;
+        ensure!(saved["thumbnail_directory"] == prefs["thumbnail_directory"],
+            "연결된 원본이 달라졌습니다. 라이브러리 메뉴에서 다시 가져오세요.");
+        if saved["source_revision"] == version {
+            if let Some(fields) = saved.as_object_mut() { fields.remove("imported_at"); }
+            if saved == prefs && identity(&config)? == before && revision(&source)? == version
+                && let Ok(lib) = Snapshot::load(root.to_owned()) {
+                return Ok(lib);
+            }
+            let previous = root.join("library.db");
+            if previous.is_file() && !previous.is_symlink() && saved != prefs {
+                reusable = Some(previous);
+            }
+        }
+    }
+    prefs["imported_at"] = json!(chrono::Utc::now().to_rfc3339());
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
-    let staging = builder.prefix("snapshot-").tempdir_in(&target)?;
-    let path = copy_database(&source, staging.path(), "library.db").context("서재 DB 가져오기에 실패했습니다.")?;
-    ensure!(identity(&config)? == before, "복사하는 동안 설정이 변경됐습니다. 잠시 후 다시 시도하세요.");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o400))?;
+    let prefix = if automatic { "snapshot-auto-" } else { "snapshot-" };
+    let staging = builder.prefix(prefix).tempdir_in(&target)?;
+    let name = staging.path().file_name().unwrap().to_string_lossy();
+    let shared = reusable.is_some_and(|path| fs::hard_link(path, staging.path().join("library.db")).is_ok());
+    if !shared {
+        let path = copy_database(&source, staging.path(), "library.db").context("서재 DB 가져오기에 실패했습니다.")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o400))?;
+        }
+        #[cfg(not(unix))]
+        drop(path);
     }
-    #[cfg(not(unix))]
-    drop(path);
+    if automatic {
+        profile::publish(&staging.path().join(".native-auto"), name.as_bytes())?;
+    }
     profile::publish(&staging.path().join("preferences.json"), &serde_json::to_vec(&prefs)?)?;
-    let lib = Snapshot::load(staging.path().to_owned()).context("기존 서재 구조를 읽을 수 없습니다.")?;
+    let mut lib = Snapshot::load(staging.path().to_owned()).context("기존 서재 구조를 읽을 수 없습니다.")?;
+    ensure!(identity(&config)? == before && revision(&source)? == version,
+        "복사하는 동안 기존 데이터가 변경됐습니다. 잠시 후 다시 시도하세요.");
     if let Some(old) = previous {
         import_reading(old, &target).context("이전 Rust판의 독서 기록을 가져올 수 없습니다.")?;
     }
-    let name = staging.path().file_name().unwrap().to_string_lossy();
     profile::publish(&target.join("current"), name.as_bytes())?;
-    let _ = staging.keep();
+    let published = staging.keep();
+    if automatic {
+        lib.sync = Sync::Updated;
+        retire_copies(&target, &published, current.as_deref());
+    }
     Ok(lib)
 }
 
 pub fn refresh() -> Result<Library> {
     let source = profile::source().context("기존 앱의 데이터 위치를 확인하세요.")?;
-    from_source(&source, &profile::root(), profile::previous().as_deref())
+    from_source(&source, &profile::root(), profile::previous().as_deref(), false)
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sync {
+    #[default]
+    Current,
+    Shared,
+    Updated,
+    Offline,
+    Deferred,
+}
+
+impl Sync {
+    pub fn message(self) -> Option<&'static str> {
+        match self {
+            Self::Current | Self::Shared => None,
+            Self::Updated => Some("기존 서재의 최신 데이터를 반영했습니다."),
+            Self::Offline => Some("기존 서재가 연결되지 않아 마지막으로 확인한 서재를 열었습니다."),
+            Self::Deferred => Some("기존 데이터 갱신을 보류하고 직전 서재를 열었습니다. 저장이 끝나면 F5로 다시 확인하세요."),
+        }
+    }
 }
 
 pub fn open_or_import() -> Result<Option<Library>> {
-    if let Some(root) = snapshot::current()? {
-        return Snapshot::load(root).map(Some);
+    let current = snapshot::current()?;
+    let source = profile::source();
+    let mut state = Sync::Current;
+    if let Some(source) = source {
+        if source.join("config.json").is_file() && source.join("library.db").is_file() {
+            match from_source(&source, &profile::root(), profile::previous().as_deref(), true) {
+                Ok(lib) => return Ok(Some(lib)),
+                Err(e) if current.is_none() => return Err(e),
+                Err(_) => state = Sync::Deferred,
+            }
+        } else {
+            state = Sync::Offline;
+        }
     }
-    if profile::source().is_some_and(|p| p.join("config.json").is_file() && p.join("library.db").is_file()) {
-        return refresh().map(Some);
+    let Some(root) = current else { return Ok(None); };
+    let mut lib = Snapshot::load(root)?;
+    lib.sync = state;
+    Ok(Some(lib))
+}
+
+pub fn hold(root: &Path) -> Result<Option<fs::File>> {
+    let marker = root.join(".native-auto");
+    if identity(&marker)?.is_none() { return Ok(None); }
+    let file = fs::File::open(marker)?;
+    file.try_lock_shared()?;
+    Ok(Some(file))
+}
+
+// Only our cache generations are replaceable. Manual imports and directories
+// with extra files are never pruned. A library or reader can pin its generation.
+fn retire_copies(target: &Path, published: &Path, previous: Option<&Path>) {
+    let Ok(entries) = fs::read_dir(target) else { return };
+    for item in entries.flatten() {
+        let path = item.path();
+        if path == published || Some(path.as_path()) == previous || path.is_symlink() || !path.is_dir() { continue; }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()).filter(|s| s.starts_with("snapshot-auto-"))
+            else { continue };
+        let marker = path.join(".native-auto");
+        if marker.is_symlink() || !marker.is_file() || !marker.metadata().is_ok_and(|m| m.len() <= 128)
+            || fs::read(&marker).ok().as_deref() != Some(name.as_bytes()) { continue; }
+        let Ok(file) = profile::open_private(&marker) else { continue };
+        if file.try_lock().is_err() { continue; }
+        let files = ["library.db", "preferences.json", ".native-auto"].map(|s| path.join(s));
+        if files.iter().any(|p| p.is_symlink() || !p.is_file())
+            || !fs::read_dir(&path).is_ok_and(|mut dir| dir.all(|e| e.is_ok_and(|v| files.contains(&v.path())))) {
+            continue;
+        }
+        if fs::remove_file(&files[0]).is_ok() && fs::remove_file(&files[1]).is_ok() {
+            drop(file);
+            let _ = fs::remove_file(marker);
+            let _ = fs::remove_dir(path);
+        }
     }
-    Ok(None)
 }
 
 #[cfg(test)]

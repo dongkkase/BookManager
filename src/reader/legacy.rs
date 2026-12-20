@@ -185,6 +185,13 @@ pub fn scan() -> Result<Records> {
         .map_err(|_| anyhow::anyhow!("기존 앱의 주석 저장소를 읽을 수 없습니다."))?
 }
 
+pub fn sync(lib: &mut Library) {
+    if profile::annotation_source().is_none() || !lib.local { return; }
+    if scan().and_then(|records| records.for_library(lib).save()).is_err() {
+        lib.annotations_deferred = true;
+    }
+}
+
 fn preserve_before_import(db: &Connection, dir: &Path) -> Result<()> {
     let backup = dir.join("Reader.pre-annotations.sqlite");
     if let Some(existing) = identity(&backup)? {

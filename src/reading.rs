@@ -10,6 +10,139 @@ enum Prepared {
 }
 
 impl Desk {
+    pub fn confirm_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog { return; }
+        let Some(link) = self.lib.shared.clone() else { return };
+        if reader::active() || self.audio.is_some() {
+            self.message("열린 책과 오디오북을 닫은 뒤 다시 시도하세요.", cx);
+            return;
+        }
+        self.saving_catalog = true;
+        let task = cx.background_spawn(async move { link.history() });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, w, cx| {
+                s.saving_catalog = false;
+                match result {
+                    Err(e) => s.message(e.to_string(), cx),
+                    Ok(records) if records.count() == 0 => s.message("비울 독서 기록이 없습니다.", cx),
+                    Ok(records) if s.browser.route == Route::Recent => {
+                        s.history_reset = Some(records);
+                        s.pop(Menu::ClearHistory, w, cx);
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub fn clear_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.browser.route != Route::Recent { return; }
+        let (Some(link), Some(expected)) = (self.lib.shared.clone(), self.history_reset.take()) else { return };
+        if reader::active() || self.audio.is_some() || self.opening_book {
+            self.message("열린 책과 오디오북을 닫은 뒤 다시 시도하세요.", cx);
+            return;
+        }
+        self.saving_catalog = true;
+        let task = cx.background_spawn(async move { link.clear_history(expected) });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, w, cx| {
+                s.saving_catalog = false;
+                match result {
+                    Err(e) => s.message(e.to_string(), cx),
+                    Ok(count) => s.progress_changed(format!("읽기 기록 {}건을 비웠습니다.", number(count)), w, cx),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn progress_changed(&mut self, notice: String, w: &mut Window, cx: &mut Context<Self>) {
+        if snapshot::Snapshot::reload_progress(&mut self.lib).is_err() {
+            self.message("저장을 마쳤습니다. F5로 최신 상태를 확인하세요.", cx);
+        } else {
+            self.hero = 0;
+            self.refresh(w, cx);
+            self.message(notice, cx);
+        }
+    }
+
+    pub fn progress_dialog(&mut self, target: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.lib.shared.is_none() { return; }
+        let mut stack = catalog::Picker::selected(target, &self.browser, &self.lib);
+        let mut seen = HashSet::new();
+        let mut books = vec![];
+        while let Some(entry) = stack.pop() {
+            if !seen.insert(entry) { continue; }
+            match entry {
+                Entry::Folder(id) => {
+                    let folder = &self.lib.folders[id];
+                    stack.extend(folder.direct.iter().copied().map(Entry::Book));
+                    stack.extend(folder.children.iter().copied().map(Entry::Folder));
+                }
+                Entry::Book(id) if self.lib.path(id).is_some_and(|p| supported(&p)) => books.push(id),
+                _ => {}
+            }
+            if books.len() > 10_000 {
+                self.message("한 번에 1만 권까지 읽기 상태를 변경할 수 있습니다.", cx);
+                return;
+            }
+        }
+        if books.is_empty() {
+            self.message("진행률을 변경할 수 있는 책이 없습니다.", cx);
+            return;
+        }
+        self.progress_targets = books;
+        self.pop(Menu::ReadingStatus, w, cx);
+    }
+
+    pub fn change_progress(&mut self, action: shared::Update, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.progress_targets.is_empty() { return; }
+        let Some(link) = self.lib.shared.clone() else { return };
+        let active = reader::open_path(cx);
+        let playing = self.audio.as_ref().map(|a| a.path());
+        let paths = self.progress_targets.iter().filter_map(|&id| self.lib.path(id))
+            .filter(|p| Some(p) != active.as_ref() && Some(p.as_path()) != playing).collect::<Vec<_>>();
+        let busy = self.progress_targets.len() - paths.len();
+        if paths.is_empty() {
+            self.message("선택한 책의 뷰어나 오디오북을 닫은 뒤 다시 시도하세요.", cx);
+            return;
+        }
+        self.saving_catalog = true;
+        let task = cx.background_spawn(async move {
+            let total = paths.len();
+            let ready = paths.into_iter().filter(|p| action == shared::Update::Forget
+                || leaf::book_file::locate(p).is_ok_and(|(path, meta)| meta.is_file() && !path.is_symlink()))
+                .collect::<Vec<_>>();
+            let mut completed = 0;
+            let mut issue = None;
+            for chunk in ready.chunks(500) {
+                match link.update_reading(chunk, action) {
+                    Ok(()) => completed += chunk.len(),
+                    Err(e) => { issue = Some(e); break; }
+                }
+            }
+            let mut notice = format!("읽기 상태 변경 {}권", number(completed));
+            if busy > 0 { notice.push_str(&format!(" · 열린 책 {busy}권 제외")); }
+            if ready.len() != total { notice.push_str(&format!(" · 파일 확인 불가 {}권", total - ready.len())); }
+            if let Some(e) = issue { notice.push_str(&format!(" · 중단됨 · {e}")); }
+            notice
+        });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, w, cx| {
+                s.saving_catalog = false;
+                s.progress_changed(result, w, cx);
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
     pub fn preview_annotations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.importing_notes {
             self.message("이미 주석을 확인하고 있습니다.", cx);
@@ -50,7 +183,7 @@ impl Desk {
                 s.importing_notes = false;
                 match result {
                     Ok(stats) => {
-                        if reader::storage::apply(&mut s.lib).is_err() {
+                        if reader::storage::refresh(&mut s.lib).is_err() {
                             s.message("저장 후 주석을 표시할 수 없습니다. 서재를 새로 고쳐 주세요.", cx);
                             return;
                         }
@@ -113,14 +246,15 @@ impl Desk {
     fn open_at(&mut self, path: PathBuf, queue: Vec<PathBuf>, note: Option<library::Note>, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
         let snapshot = self.lib.snapshot.as_ref().map(|s| s.root.clone());
+        let shared = self.lib.shared.clone();
         self.open_request += 1;
         let request = self.open_request;
         let candidate = self.lib.checked.as_ref().and_then(|r| r.candidate(self.lib.lookup(&path)?));
         let file = cx.background_spawn(async move {
             if audio::supports(&path) {
-                audio::prepare(path, queue, snapshot).map(|a| Prepared::Audio(Box::new(a)))
+                audio::prepare(path, queue, snapshot, shared).map(|a| Prepared::Audio(Box::new(a)))
             } else {
-                reader::prepare(path, queue, snapshot).and_then(|mut book| {
+                reader::prepare(path, queue, snapshot, shared).and_then(|mut book| {
                     if let Some(note) = note { book.go_to_note(&note)?; }
                     Ok(Prepared::Reader(Box::new(book)))
                 })
@@ -184,7 +318,7 @@ impl Desk {
                         return true;
                     }
                     version = reader::version();
-                    if reader::storage::apply(&mut s.lib).is_err() {
+                    if reader::storage::refresh(&mut s.lib).is_err() {
                         s.message("독서 기록을 반영할 수 없습니다.", cx);
                     }
                     s.hero = 0;

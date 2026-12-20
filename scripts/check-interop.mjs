@@ -1,0 +1,148 @@
+// Run the existing database implementation with its own SQLite ABI. No UI,
+// startup or migration code from the archived application touches a real profile.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const archived = join(root, 'backup/legacy2/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
+const executable = join(root, 'dist/BookManager QA.app/Contents/MacOS/BookManager');
+
+async function verify() {
+    const { LibraryDB } = await import('../backup/legacy2/electron/database/library_db.js');
+    const { readingListsRequest } = await import('../backup/legacy2/electron/readingLists.js');
+    const temp = mkdtempSync(join(realpathSync(tmpdir()), 'bm-interop-'));
+    const source = join(temp, 'catalog');
+    const folder = join(temp, 'books');
+    const fixture = join(temp, 'selection.json');
+    const library = new LibraryDB({ dbPath: join(source, 'library.db') });
+    const lists = (operation, args) => readingListsRequest(library, { operation, ...args }, [folder]);
+    let child;
+    try {
+        mkdirSync(folder, { mode: 0o700 });
+        mkdirSync(source, { mode: 0o700 });
+        const db = library.getConnection();
+        const selection = { organize: true };
+        for (const file of readdirSync(join(root, 'examples/books'))) {
+            const format = extname(file).slice(1);
+            if (!['pdf', 'epub'].includes(format)) continue;
+            const path = join(folder, file);
+            copyFileSync(join(root, 'examples/books', file), path);
+            const { size, mtimeMs } = statSync(path);
+            await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: format.toUpperCase() });
+            selection[format] = library.normalizeFilePath(path);
+        }
+        const { pdf, epub } = selection;
+        assert.ok(pdf && epub);
+        writeFileSync(fixture, JSON.stringify(selection));
+        writeFileSync(join(source, 'config.json'), JSON.stringify({ libraries: [folder], favorites: [folder] }));
+        const seed = await library.upsertReadingState(pdf, {
+            format: 'pdf', pageIndex: 1, pageCount: 12, status: 'reading',
+        });
+        assert.ok(await library.prepareSearchIndex());
+        const env = { ...process.env, BM_NATIVE_PROFILE: join(temp, 'rust'), BM_LEGACY_DATA: source,
+            BM_LEGACY_ANNOTATIONS: '', HOME: temp, CFFIXED_USER_HOME: temp };
+        for (const key of ['BM_READER_PICTURES', 'BM_GPUI_PICTURES', 'ELECTRON_RUN_AS_NODE']) delete env[key];
+        child = spawn(executable, ['--linked-fixture', '--reader-check', fixture], {
+            cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
+        });
+        const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+        async function step(command) {
+            if (command) child.stdin.write(command + '\n');
+            const expected = command || 'dashboard';
+            const deadline = setTimeout(() => child.kill(), 25000);
+            try {
+                for (;;) {
+                    const { done, value } = await lines.next();
+                    if (done) throw new Error('GPUI 검사 중단 · ' + expected);
+                    if (!value.startsWith('BM ')) continue;
+                    const result = JSON.parse(value.slice(3));
+                    assert.equal(result.stage, expected);
+                    assert.ok(!result.error);
+                    return result;
+                }
+            } finally {
+                clearTimeout(deadline);
+            }
+        }
+        const first = await step();
+        assert.ok(first.shared && first.reading === 1 && first.count === 2);
+        const open = await step('pdf');
+        assert.equal(open.saved, seed.pageIndex);
+        const turned = await step('next');
+        assert.equal(turned.saved, 2);
+        await step('close');
+        const [saved] = await library.listReadingStatesByPaths([pdf]);
+        assert.equal(saved.itemId, seed.itemId);
+        assert.equal(saved.deviceId, seed.deviceId);
+        assert.equal(saved.pageIndex, 2);
+        assert.ok(saved.revision > seed.revision);
+        console.log('PDF · 기존 앱의 위치에서 이어 읽고 같은 항목의 다음 쪽을 저장했습니다.');
+        await step('epub');
+        await step('next');
+        await step('close');
+        const [location] = await library.listReadingStatesByPaths([epub]);
+        assert.equal(location.format, 'epub');
+        assert.equal(location.locator.kind, 'normalized');
+        assert.ok(location.locator.nativeAnchor);
+        await step('organize-finish');
+        assert.equal((await library.listReadingStatesByPaths([epub]))[0].status, 'completed');
+        assert.ok(db.prepare('SELECT COUNT(*) AS n FROM reading_completions WHERE path=?').get(epub).n === 1);
+        console.log('EPUB · 본문 위치와 완독 기록을 기존 앱에서 확인했습니다.');
+        for (const op of ['organize-edit', 'organize-enter', 'organize-check',
+            'organize-choose', 'organize-new', 'organize-enter', 'organize-wishes']) await step(op);
+        const row = db.prepare('SELECT title,writer,rating FROM files WHERE path=?').get(pdf);
+        assert.equal(row.title, '함께 걷는 해안');
+        assert.equal(row.writer, '테스트 작가');
+        assert.equal(Number(row.rating), 8.5);
+        const overview = await lists('overview');
+        assert.equal(overview.collections[0].count, 2);
+        assert.ok(overview.wishlistCount >= 1);
+        const id = overview.collections[0].id;
+        assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 2);
+        console.log('서재 · 서지 정보와 평점, 컬렉션, 읽고 싶은 책을 두 프로세스에서 확인했습니다.');
+        await lists('delete', { id });
+        await library.upsertReadingState(pdf, {
+            pageIndex: 0, status: 'reading', locator: { kind: 'page', pageIndex: 0, scrollPercent: 0 },
+        });
+        const fresh = await step('organize-rescan');
+        assert.ok(fresh.shared && fresh.stats[2] === 0 && fresh.finished === 1);
+        assert.equal((await step('pdf')).saved, 0);
+        await step('close');
+        assert.equal((await step('organize-history')).count, 2);
+        assert.equal((await step('organize-history-clear')).count, 0);
+        assert.deepEqual(await library.listRecentReadingStates(), []);
+        assert.equal(db.prepare('SELECT count(*) AS n FROM reading_states').get().n, 2);
+        assert.equal(db.prepare('SELECT count(*) AS n FROM files').get().n, 2);
+        const done = once(child, 'exit');
+        child.stdin.end('quit\n');
+        assert.equal((await done)[0], 0);
+        assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+        assert.deepEqual(db.pragma('foreign_key_check'), []);
+        assert.deepEqual(JSON.parse(readFileSync(join(source, 'config.json'))).libraries, [folder]);
+        console.log('재연결 · 기존 앱에서 바꾼 위치와 목록을 Rust가 반영했고 무결성 검사도 통과했습니다.');
+    } finally {
+        if (child && child.exitCode === null && child.signalCode === null) {
+            const done = once(child, 'exit');
+            child.kill();
+            await done;
+        }
+        library.close();
+        rmSync(temp, { recursive: true, force: true });
+    }
+}
+
+if (!process.versions.electron) {
+    assert.ok(existsSync(archived) && existsSync(executable), 'macOS용 기존 개발 환경과 별도 QA 빌드가 필요합니다.');
+    const check = spawnSync(archived, [fileURLToPath(import.meta.url)], {
+        cwd: root, stdio: 'inherit', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
+    process.exitCode = check.status ?? 1;
+} else {
+    await verify();
+}

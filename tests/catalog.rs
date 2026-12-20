@@ -1,4 +1,4 @@
-//! The app must never open the source catalog with a SQLite connection.
+//! Snapshot import and validation must never open a live SQLite connection.
 use std::{fs, path::PathBuf, process::{Command, Output}};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -61,6 +61,101 @@ impl Fixture {
     fn current(&self) -> PathBuf {
         self.profile.join(fs::read_to_string(self.profile.join("current")).unwrap().trim())
     }
+
+    fn sync(&self, expected: &str) -> Value {
+        let result = self.run("--sync-library");
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let stats: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(stats["sync"], expected);
+        stats
+    }
+}
+
+#[test]
+fn automatic_reuse_tracks_the_wal_preserves_edits_and_recovers_offline() {
+    let fx = Fixture::new();
+    let db = Connection::open(fx.source.join("library.db")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    assert_eq!(fx.sync("updated")["files"], 1);
+    let first = fx.current();
+    fx.sync("current");
+    assert_eq!(first, fx.current());
+    let file = fx.library.join("a.epub");
+    let reader = Connection::open(fx.profile.join("Reader.sqlite")).unwrap();
+    reader.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field))").unwrap();
+    reader.execute("INSERT INTO storage VALUES(?1,'state',?2,1)",
+        [file.to_str().unwrap(), r#"{"pageCount":20,"pageIndex":4}"#]).unwrap();
+    let main = fs::read(fx.source.join("library.db")).unwrap();
+    db.execute("INSERT INTO files(path,ext) VALUES(?1,'.pdf')", [fx.library.join("b.pdf").to_str().unwrap()]).unwrap();
+    let wal = fs::read(fx.source.join("library.db-wal")).unwrap();
+    let updated = fx.sync("updated");
+    assert_eq!(updated["files"], 2);
+    assert_eq!(updated["reading"], 1);
+    assert_eq!(fs::read(fx.source.join("library.db")).unwrap(), main);
+    assert_eq!(fs::read(fx.source.join("library.db-wal")).unwrap(), wal);
+    let second = fx.current();
+    assert_ne!(first, second);
+    let cfg = fx.source.join("config.json");
+    let before = fs::read(&cfg).unwrap();
+    fs::write(&cfg, b"{").unwrap();
+    assert_eq!(fx.sync("deferred")["files"], 2);
+    assert_eq!(second, fx.current());
+    fs::remove_file(&cfg).unwrap();
+    assert_eq!(fx.sync("offline")["files"], 2);
+    fs::write(&cfg, before).unwrap();
+    fx.sync("current");
+    assert_eq!(second, fx.current());
+    assert!(first.is_dir());
+}
+
+#[test]
+fn changed_settings_use_the_safe_subset_and_keep_manual_and_in_use_copies() {
+    let fx = Fixture::new();
+    fx.import();
+    let manual = fx.current();
+    let config = fx.source.join("config.json");
+    let mut raw: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    raw["folder_goto_history"] = json!([fx.library, fx.library, "not-a-path"]);
+    raw["folder_search_history"] = json!(["  사서  ", "사서", "", 5, "저자"]);
+    raw["folder_left_panel_width"] = json!(246);
+    raw["folder_last_path"] = json!(fx.library);
+    raw["folder_column_layout"] = json!([{"key":"name","width":280,"secret":"not-imported"}]);
+    fs::write(&config, raw.to_string()).unwrap();
+    fx.sync("updated");
+    let private = fx.current();
+    let prefs = fs::read_to_string(private.join("preferences.json")).unwrap();
+    assert!(!prefs.contains("not-imported"));
+    let prefs: Value = serde_json::from_str(&prefs).unwrap();
+    assert_eq!(prefs["folder_search_history"], json!(["사서","저자"]));
+    assert_eq!(prefs["folder_goto_history"], json!([fx.library]));
+    assert_eq!(prefs["folder_locations"], json!([fx.library]));
+    assert_eq!(prefs["folder_column_layout"][2]["width"], 280);
+    let in_use = fs::File::open(private.join(".native-auto")).unwrap();
+    in_use.try_lock_shared().unwrap();
+    let mut change = |size| {
+        raw["folder_left_panel_width"] = json!(size);
+        fs::write(&config, raw.to_string()).unwrap();
+        fx.sync("updated");
+        fx.current()
+    };
+    let shared = change(275);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(private.join("library.db").metadata().unwrap().ino(),
+            shared.join("library.db").metadata().unwrap().ino());
+    }
+    fs::write(shared.join("unrelated"), b"keep").unwrap();
+    let old = change(320);
+    change(330);
+    assert!(private.join("library.db").is_file());
+    assert!(manual.join("library.db").is_file());
+    assert!(old.join("preferences.json").is_file());
+    drop(in_use);
+    change(340);
+    assert!(!old.exists() && !private.exists());
+    assert_eq!(fs::read(shared.join("unrelated")).unwrap(), b"keep");
+    assert!(manual.join("library.db").is_file());
 }
 
 #[test]

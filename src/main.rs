@@ -8,6 +8,7 @@ mod import;
 mod profile;
 mod settings;
 mod snapshot;
+mod shared;
 mod reader;
 mod reading;
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod input;
 mod library;
 mod shelves;
 mod controls;
+mod columns;
 mod shell;
 mod popup;
 mod style;
@@ -71,6 +73,9 @@ enum Menu {
     Duplicates,
     FileCheck,
     Goal,
+    ReadingStatus,
+    ForgetReading,
+    ClearHistory,
     About,
 }
 #[derive(Clone, Copy)]
@@ -96,6 +101,7 @@ struct Desk {
     workspace: settings::Workspace,
     audio: Option<audio::Audio>,
     automated: bool,
+    frozen_snapshot: bool,
     tracking_reader: bool,
     open_request: u64,
     opening_book: bool,
@@ -116,6 +122,9 @@ struct Desk {
     jump: Entity<TextInput>,
     editor: Entity<TextInput>,
     fields: [Entity<TextInput>; 5],
+    goal_inputs: [Entity<TextInput>; 2],
+    progress_targets: Vec<usize>,
+    history_reset: Option<shared::History>,
     picker: catalog::Picker,
     form_error: Option<String>,
     saving_catalog: bool,
@@ -127,6 +136,8 @@ struct Desk {
     detail: bool,
     right_detail: bool,
     detail_size: f32,
+    detail_sizes: [f32; 2],
+    scales: [f32; 3],
     thumb_size: f32,
     show_initials: bool,
     grid_offset: usize,
@@ -191,6 +202,7 @@ impl Desk {
             workspace,
             audio: None,
             automated,
+            frozen_snapshot: false,
             tracking_reader: false,
             open_request: 0,
             opening_book: false,
@@ -205,6 +217,9 @@ impl Desk {
             jump,
             editor,
             fields,
+            goal_inputs: ["권", "시간"].map(|label| cx.new(|cx| TextInput::new(label, cx))),
+            progress_targets: Vec::new(),
+            history_reset: None,
             picker: catalog::Picker::default(),
             form_error: None,
             saving_catalog: false,
@@ -222,6 +237,8 @@ impl Desk {
             detail: true,
             right_detail: false,
             detail_size: 184.,
+            detail_sizes: [184., 355.],
+            scales: [75.; 3],
             thumb_size,
             show_initials: false,
             grid_offset: 0,
@@ -240,7 +257,7 @@ impl Desk {
             day: 17,
             year: 2026,
             month: 12,
-            goals: [10, 20],
+            goals: [10, 1200],
             status: None,
             status_counter: 0,
             pending: false,
@@ -260,6 +277,7 @@ impl Desk {
             if initial == Route::Missing { view.find_volumes(window, cx); }
         }
         if view.lib.catalog_revision < 0 { view.message(catalog::READ_ERROR, cx); }
+        if let Some(text) = view.lib.sync.message() { view.message(text, cx); }
         if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
             view.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
@@ -401,7 +419,7 @@ impl Desk {
         if !value.is_empty() {
             self.lib.searches.retain(|term| term != &value);
             self.lib.searches.insert(0, value.clone());
-            self.lib.searches.truncate(12);
+            self.lib.searches.truncate(20);
         }
         self.search.update(cx, |t, cx| t.set(&value, w, cx));
         self.browser.query = value;
@@ -493,16 +511,19 @@ impl Desk {
         self.status = None;
         cx.notify();
         let local = !paths.is_empty();
+        let frozen = self.frozen_snapshot;
         let task = cx.background_spawn(async move {
-            let mut lib = if import {
-                import::refresh()
-            } else if use_copy {
+            let mut lib = if use_copy && frozen && !import {
                 snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("서재 사본을 찾을 수 없습니다."))?)
+            } else if use_copy {
+                if import { drop(import::refresh()?); }
+                shared::open()?.ok_or_else(|| anyhow::anyhow!("서재 사본을 찾을 수 없습니다."))
             } else if local {
                 Library::restore(paths)
             } else {
                 Ok(Library::demo())
             }?;
+            if use_copy { reader::legacy::sync(&mut lib); }
             reader::storage::apply(&mut lib)?;
             catalog::load(&mut lib, &profile::root(), false)?;
             Ok::<_, anyhow::Error>(lib)
@@ -522,6 +543,7 @@ impl Desk {
     }
     fn install_library(&mut self, mut lib: Library, imported: bool, startup: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.pending = false;
+        if imported || lib.snapshot.is_none() { self.frozen_snapshot = false; }
         self.generation += 1;
         self.duplicates = None;
         self.file_check = file_check::Dialog::default();
@@ -562,8 +584,10 @@ impl Desk {
         self.visit(to, false, w, cx);
         if self.lib.catalog_revision < 0 {
             self.message(catalog::READ_ERROR, cx);
+        } else if let Some(text) = self.lib.sync.message() {
+            self.message(text, cx);
         } else if imported {
-            self.message(format!("내 서재에 {}권을 가져왔습니다.", number(self.lib.books.len())), cx);
+            self.message(format!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.books.len())), cx);
         } else if !self.lib.offline.is_empty() {
             self.message(format!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
@@ -635,6 +659,21 @@ impl Desk {
             return;
         }
         if self.saving_catalog { return; }
+        if self.menu == Menu::Goal {
+            if self.goal_inputs.iter().any(|field| field.read(cx).marked_range.is_some()) { return; }
+            match key {
+                "enter" => self.save_goal(w, cx),
+                "escape" => { self.menu = Menu::None; self.focus.focus(w, cx); }
+                "tab" => {
+                    let next = usize::from(self.goal_inputs[0].focus_handle(cx).is_focused(w));
+                    self.goal_inputs[next].focus_handle(cx).focus(w, cx);
+                    cx.stop_propagation();
+                }
+                _ => return,
+            }
+            cx.notify();
+            return;
+        }
         if let Menu::EditBook(id) = self.menu {
             if self.fields.iter().any(|input| input.read(cx).marked_range.is_some()) { return; }
             match key {
@@ -796,6 +835,8 @@ impl Render for Desk {
             self.picker = catalog::Picker::default();
         }
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
+        if !matches!(self.menu, Menu::ReadingStatus | Menu::ForgetReading) { self.progress_targets.clear(); }
+        if self.menu != Menu::ClearHistory { self.history_reset = None; }
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         let c = self.c;
@@ -893,7 +934,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --import-library | --catalog-check [--check-volumes] [--check-files] | --version\nBookManager --check-annotations | --import-annotations");
+        println!("BookManager [--open FILE] [--folder DIR] [--demo | --snapshot]\nBookManager --shared-check | --sync-library | --import-library | --catalog-check [--check-volumes] [--check-files] | --version\nBookManager --check-annotations | --import-annotations");
         return Ok(());
     }
     for (i, flag) in args.iter().enumerate() {
@@ -917,14 +958,20 @@ fn main() -> anyhow::Result<()> {
     });
     let paths = args.windows(2).filter(|p| p[0] == "--folder").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     let do_import = args.iter().any(|a| a == "--import-library");
+    let sync = args.iter().any(|a| a == "--sync-library");
+    let shared = args.iter().any(|a| a == "--shared-check");
     let check_volumes = args.iter().any(|a| a == "--check-volumes");
     let check_files = args.iter().any(|a| a == "--check-files");
     let import_annotations = args.iter().any(|a| a == "--import-annotations");
     let check_annotations = args.iter().any(|a| a == "--check-annotations");
     anyhow::ensure!(!(import_annotations && check_annotations)
         && !(do_import && (check_annotations || import_annotations)), "주석 검사와 가져오기는 따로 실행하세요.");
-    let catalog_check = check_volumes || check_files || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
+    anyhow::ensure!(!sync || !(do_import || check_annotations || import_annotations), "서재 갱신과 강제 가져오기는 따로 실행하세요.");
+    anyhow::ensure!(!shared || !(do_import || sync || check_annotations || import_annotations), "공유 DB 검사는 따로 실행하세요.");
+    let catalog_check = shared || sync || check_volumes || check_files || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
+    let fixture = runcheck::shared_fixture(&args)?;
+    let frozen = use_copy || (automated && !fixture);
     let demo = args.iter().any(|a| a == "--demo");
     let mut files = args.windows(2).filter(|p| p[0] == "--open").map(|p| PathBuf::from(&p[1])).collect::<Vec<_>>();
     if !automated {
@@ -947,17 +994,23 @@ fn main() -> anyhow::Result<()> {
     let loader = std::thread::spawn(move || {
         let mut lib = if do_import {
             import::refresh()?
+        } else if sync {
+            import::open_or_import()?.ok_or_else(|| anyhow::anyhow!("연결된 기존 서재가 없습니다."))?
+        } else if shared || fixture {
+            shared::open()?.ok_or_else(|| anyhow::anyhow!("연결된 기존 서재가 없습니다."))?
         } else if use_copy {
             snapshot::Snapshot::load(snapshot::current()?.ok_or_else(|| anyhow::anyhow!("가져온 서재가 없습니다. 먼저 --import-library를 실행하세요."))?)?
         } else if let Some(roots) = saved {
             Library::restore(roots)?
         } else if open_home {
-            import::open_or_import()?.unwrap_or_else(Library::empty)
+            shared::open()?.unwrap_or_else(Library::empty)
         } else if paths.is_empty() {
             Library::demo()
         } else {
             Library::local(paths)?
         };
+        if fixture { anyhow::ensure!(lib.shared.is_some(), "임시 공유 DB에 연결하지 못했습니다."); }
+        if (open_home || sync) && lib.snapshot.is_some() { reader::legacy::sync(&mut lib); }
         reader::storage::apply(&mut lib).map_err(|e| e.context("독서 기록을 반영할 수 없습니다."))?;
         catalog::load(&mut lib, &profile::root(), catalog_check || do_import || automated)?;
         Ok::<_, anyhow::Error>(lib)
@@ -979,6 +1032,11 @@ fn main() -> anyhow::Result<()> {
             "reading":lib.reading.len(), "collections":lib.collections.len(), "wanted":lib.wishes(),
             "added":lib.added.len(), "updated":lib.updated.len()
         });
+        if shared || sync {
+            report["sync"] = serde_json::to_value(lib.sync)?;
+            report["linked"] = serde_json::json!(lib.shared.is_some());
+            report["notes"] = serde_json::json!(lib.notes.len());
+        }
         if check_volumes {
             report["missing_volumes"] = volumes::check(&lib);
         }
@@ -1065,6 +1123,7 @@ fn main() -> anyhow::Result<()> {
                 w.set_window_title("BookManager");
                 cx.new(move |cx| {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
+                    desk.frozen_snapshot = frozen;
                     desk.pending = pending;
                     if invalid_settings { desk.message("저장한 설정을 읽지 못했습니다. 설정 파일을 보존합니다.", cx); }
                     if let Some(message) = error { desk.message(message, cx); }

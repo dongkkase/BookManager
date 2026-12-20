@@ -74,6 +74,7 @@ impl Resolver {
 pub const READ_ERROR: &str = "Catalog.sqlite를 읽을 수 없어 변경 전 서재를 엽니다. 저장은 일시 중지됩니다.";
 
 pub fn load(lib: &mut Library, root: &Path, strict: bool) -> Result<()> {
+    if lib.shared.is_some() { return Ok(()); }
     if let Err(error) = apply(lib, root) {
         if strict { return Err(error.context(READ_ERROR)); }
         lib.catalog_revision = -1;
@@ -251,7 +252,7 @@ impl ListChange {
                 lists.last_mut().unwrap()
             }
         };
-        list.preserve();
+        if lib.shared.is_none() { list.preserve(); }
         if let Some(name) = self.name { list.name = name; }
         list.update_members(&self.entries, self.include);
         None

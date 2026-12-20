@@ -13,7 +13,7 @@ impl Desk {
         self.day = day;
         if self.lib.local {
             let [books, minutes] = self.lib.activity.goals.get(&format!("{year:04}-{month:02}")).copied().unwrap_or_default();
-            self.goals = [books, minutes.div_ceil(60)];
+            self.goals = [books, minutes];
         }
     }
 
@@ -23,17 +23,60 @@ impl Desk {
             self.calendar_date(now.year(), now.month() as usize, now.day() as usize);
         } else {
             self.calendar_date(2026, 12, 17);
-            self.goals = [10, 20];
+            self.goals = [10, 1200];
         }
     }
 
-    pub fn remember_goal(&mut self) {
-        if self.lib.local {
-            let month = format!("{:04}-{:02}", self.year, self.month);
-            self.lib.activity.goals.insert(month.clone(), [self.goals[0], self.goals[1] * 60]);
-            self.workspace.goals.insert(month, self.goals);
-            self.workspace.changed = true;
+    pub fn edit_goal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.form_error = None;
+        self.pop(Menu::Goal, w, cx);
+        let values = [self.goals[0].to_string(), format!("{:.3}", self.goals[1] as f64 / 60.)
+            .trim_end_matches('0').trim_end_matches('.').to_owned()];
+        for (field, value) in self.goal_inputs.iter().zip(values) {
+            field.update(cx, |t, cx| t.set(&value, w, cx));
         }
+        self.goal_inputs[0].focus_handle(cx).focus(w, cx);
+    }
+
+    pub fn save_goal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pending || self.saving_catalog || self.menu != Menu::Goal { return; }
+        let books = self.goal_inputs[0].read(cx).content.trim().parse::<usize>().ok().filter(|n| *n <= 1000);
+        let hours = self.goal_inputs[1].read(cx).content.trim().parse::<f64>().ok().filter(|n| (0.0..=744.).contains(n));
+        let (Some(books), Some(hours)) = (books, hours) else {
+            self.form_error = Some("0~1,000권, 0~744시간 범위로 입력하세요.".into());
+            cx.notify();
+            return;
+        };
+        let goal = [books, (hours * 60.).round() as usize];
+        let month = format!("{:04}-{:02}", self.year, self.month);
+        let expected = self.lib.activity.goals.get(&month).copied();
+        let shared = self.lib.shared.clone();
+        self.saving_catalog = true;
+        let task = cx.background_spawn(async move {
+            if let Some(link) = shared { link.goal(&month, expected, goal)?; }
+            Ok::<_, anyhow::Error>(month)
+        });
+        cx.spawn_in(w, async move |desk, cx| {
+            let result = task.await;
+            let _ = desk.update_in(cx, |s, w, cx| {
+                s.saving_catalog = false;
+                match result {
+                    Ok(month) => {
+                        s.goals = goal;
+                        s.lib.activity.goals.insert(month.clone(), goal);
+                        if s.lib.local && s.lib.shared.is_none() {
+                            s.workspace.precise_goals.insert(month, goal);
+                            s.workspace.changed = true;
+                        }
+                        s.menu = Menu::None;
+                        s.focus.focus(w, cx);
+                    }
+                    Err(error) => s.form_error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
     }
 
     pub fn book_cover(&self, id: usize, width: f32, height: f32, radius: f32) -> Div {
@@ -971,12 +1014,12 @@ impl Desk {
                 "goal",
                 c,
                 cx,
-                |s, w, cx| s.pop(Menu::Goal, w, cx),
+                Self::edit_goal,
             )),
         );
         for (i, (title, value, goal, percent)) in [
             ("완독", format!("{completed}권"), format!("{}권", self.goals[0]), (completed * 100).checked_div(self.goals[0]).unwrap_or(0)),
-            ("독서 시간", duration(total), format!("{}시간", self.goals[1]), (total * 100).checked_div(self.goals[1] * 60).unwrap_or(0)),
+            ("독서 시간", duration(total), duration(self.goals[1]), (total * 100).checked_div(self.goals[1]).unwrap_or(0)),
         ]
         .into_iter()
         .enumerate()

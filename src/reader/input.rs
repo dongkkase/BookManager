@@ -163,7 +163,8 @@ impl Reader {
         let Some(path)=self.session.paths.get(index).cloned() else {return;};
         let queue=self.session.paths.to_vec();
         let snapshot=self.session.snapshot.clone();
-        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot)});
+        let shared = self.session.shared.clone();
+        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot,shared)});
         let automated=self.automated;
         cx.spawn_in(w,async move |weak,cx|{
             match task.await {

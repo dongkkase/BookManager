@@ -83,6 +83,36 @@ impl Details {
         })
     }
 
+    pub(crate) fn save_shared(&self, link: &crate::shared::Shared, path: &Path, expected: &Self) -> Result<()> {
+        link.write(|tx| {
+            let key = crate::shared::file_key(tx, path)?.ok_or_else(|| anyhow::anyhow!("등록된 도서를 찾을 수 없습니다."))?;
+            let current = tx.query_row("SELECT coalesce(title,''),coalesce(writer,''),coalesce(genre,''),
+                coalesce(publisher,''),cast(coalesce(nullif(rating_override,''),rating,0) AS REAL), has_metadata
+                FROM files WHERE path=?1", [&key], |row| {
+                let text = |i: usize| row.get::<_, String>(i).map(|s| s.nfc().collect::<String>());
+                let mut title = text(0)?;
+                if title.trim().is_empty() {
+                    title = path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect();
+                }
+                Ok(Self { title, author: text(1)?, genre: text(2)?, publisher: text(3)?,
+                    rating: (row.get::<_, f64>(4)? * 10.).round().clamp(0., 100.) as u8,
+                    incomplete: row.get::<_, i32>(5).unwrap_or_default() == 0 })
+            })?;
+            ensure!(&current == expected, "기존 앱에서 도서 정보를 변경했습니다. F5로 다시 확인하세요.");
+            let values = self.values();
+            let original = current.values();
+            for (index, column) in ["title", "writer", "genre", "publisher"].into_iter().enumerate() {
+                if values[index] == original[index] { continue; }
+                tx.execute(&format!("UPDATE files SET {column}=?1,has_metadata=1,metadata_override=1 WHERE path=?2"),
+                    params![values[index], key])?;
+            }
+            if current.rating != self.rating {
+                tx.execute("UPDATE files SET rating=?1,rating_override=?1 WHERE path=?2", params![values[4], key])?;
+            }
+            crate::shared::mark_metadata(tx, &key)
+        })
+    }
+
     fn install(self, lib: &mut Library, id: usize) {
         let original = Self::original(lib, id);
         if self == original { lib.original_details.remove(&id); } else { lib.original_details.insert(id, original); }
@@ -171,9 +201,16 @@ impl Desk {
         cx.notify();
         if edited == Details::from(&self.lib.books[id]) { return; }
         let revision = self.lib.catalog_revision;
+        let current = Details::from(&self.lib.books[id]);
+        let shared = self.lib.shared.clone();
         self.saving_catalog = true;
         let task = cx.background_spawn(async move {
-            edited.save(&profile::root(), revision, &path, &base).map(|_| edited)
+            if let Some(link) = shared {
+                edited.save_shared(&link, &path, &current)?;
+            } else {
+                edited.save(&profile::root(), revision, &path, &base)?;
+            }
+            Ok::<_, anyhow::Error>(edited)
         });
         cx.spawn_in(w, async move |view, cx| {
             let result = task.await;
@@ -185,6 +222,11 @@ impl Desk {
                         let author_changed = edited.author != s.lib.books[id].author;
                         s.lib.catalog_revision += 1;
                         edited.install(&mut s.lib, id);
+                        if s.lib.shared.is_some() {
+                            s.lib.updated.retain(|&i| i != id);
+                            s.lib.updated.insert(0, id);
+                            s.lib.updated.truncate(1000);
+                        }
                         if author_changed { update_authors(&mut s.lib, &mut s.browser); }
                         if s.browser.route != Route::Dashboard {
                             s.refresh(w, cx);

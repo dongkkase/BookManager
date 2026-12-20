@@ -1,0 +1,167 @@
+//! The existing catalog owns shared book, list and progress data. A validated
+//! snapshot is the fallback. This module never creates or migrates the source DB.
+use crate::{import::{self, Sync, identity}, library::Library, profile, snapshot::{self, Snapshot}};
+use anyhow::{Context, Result, ensure};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde_json::Value;
+use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use unicode_normalization::UnicodeNormalization;
+
+mod progress;
+mod lists;
+mod config;
+pub use progress::{Progress, Update, History};
+pub(crate) use lists::{ListEdit, mark_metadata};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone)]
+pub struct Shared(Arc<Binding>);
+
+struct Binding {
+    source: PathBuf,
+    backup: PathBuf,
+    device: Option<String>,
+    #[cfg(unix)]
+    file: (u64, u64),
+}
+
+fn device(db: &Connection) -> Result<Option<String>> {
+    Ok(db.query_row("SELECT NULLIF(value,'') FROM library_meta WHERE key='reading_device_id'",
+        [], |r| r.get(0)).optional()?.flatten())
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn key(path: &Path) -> Result<String> {
+    ensure!(path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir),
+        "등록된 경로를 확인해 주세요.");
+    let text = path.to_str().context("경로를 읽을 수 없습니다.")?;
+    ensure!(text.len() <= 131072 && !text.contains('\0'), "경로를 읽을 수 없습니다.");
+    if cfg!(target_os = "macos") { Ok(text.nfd().collect()) } else { Ok(text.to_owned()) }
+}
+
+// Prefer the stored spelling. Do not join two distinct files with similar names.
+pub(crate) fn file_key(db: &Connection, path: &Path) -> Result<Option<String>> {
+    let normalized = key(path)?;
+    let exact = path.to_str().unwrap();
+    let mut find = db.prepare_cached("SELECT path FROM files WHERE path IN (?1,?2,?3) ORDER BY path=?1 DESC LIMIT 2")?;
+    let matches = find.query_map(params![exact, normalized, normalized.nfc().collect::<String>()],
+        |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    ensure!(matches.len() < 2 || matches[0] == exact, "비슷한 도서 경로가 두 개 이상 있습니다.");
+    Ok(matches.into_iter().next())
+}
+
+impl Shared {
+    fn bind(source: PathBuf, backup: PathBuf) -> Result<Self> {
+        let settings: Value = serde_json::from_slice(&fs::read(backup.join("preferences.json"))?)?;
+        ensure!(settings["thumbnail_directory"].as_str().map(Path::new) == Some(&source.join("thumbnails")),
+            "기존 서재의 연결 경로가 달라졌습니다.");
+        let readonly = snapshot::open(&backup)?;
+        let device = device(&readonly)?;
+        #[cfg(unix)]
+        let file = {
+            use std::os::unix::fs::MetadataExt;
+            let stat = source.join("library.db").symlink_metadata()?;
+            let copy = backup.join("library.db").symlink_metadata()?;
+            ensure!((stat.dev(), stat.ino()) != (copy.dev(), copy.ino()), "서재 복구본이 원본과 연결되어 있습니다.");
+            (stat.dev(), stat.ino())
+        };
+        let bound = Self(Arc::new(Binding {
+            source, backup, device,
+            #[cfg(unix)]
+            file,
+        }));
+        bound.verify_paths()?;
+        Ok(bound)
+    }
+
+    fn verify_paths(&self) -> Result<()> {
+        let dir = &self.0.source;
+        ensure!(!dir.is_symlink() && dir.is_dir() && !self.0.backup.is_symlink()
+            && self.0.backup.join("library.db").is_file() && !self.0.backup.join("library.db").is_symlink(),
+            "서재 연결 또는 복구 사본을 확인하세요.");
+        let db = dir.join("library.db").symlink_metadata()?;
+        ensure!(db.is_file() && db.len() >= 512, "기존 서재 DB를 찾을 수 없습니다.");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            ensure!((db.dev(), db.ino()) == self.0.file, "서재 DB가 교체되었습니다. F5로 다시 연결하세요.");
+        }
+        for name in ["library.db-wal", "library.db-shm", "library.db-journal"] {
+            identity(&dir.join(name))?;
+        }
+        Ok(())
+    }
+
+    fn connect(&self, write: bool) -> Result<Connection> {
+        self.verify_paths()?;
+        let mode = if write { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
+        let db = Connection::open_with_flags(self.0.source.join("library.db"), mode
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_millis(1500))?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;
+            PRAGMA temp_store=MEMORY; PRAGMA cache_size=-4096; PRAGMA mmap_size=0;")?;
+        if !write { db.execute_batch("PRAGMA query_only=ON;")?; }
+        ensure!(self.0.device.is_none() || device(&db)? == self.0.device, "기존 서재 식별자가 바뀌었습니다.");
+        self.verify_paths()?;
+        Ok(db)
+    }
+
+    pub(crate) fn read(&self) -> Result<Connection> { self.connect(false) }
+
+    pub(crate) fn write<T>(&self, action: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        let mut db = self.connect(true).context("기존 서재 DB에 접근할 수 없습니다.")?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)
+            .context("기존 앱에서 저장 중입니다. 잠시 후 다시 시도하세요.")?;
+        let value = action(&tx)?;
+        self.verify_paths()?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    fn load(&self) -> Result<Library> {
+        let config = self.0.source.join("config.json");
+        let before = identity(&config)?;
+        let prefs = import::settings(&config, &self.0.source)?;
+        let mut db = self.read()?;
+        let tx = db.transaction()?;
+        tx.prepare("SELECT item_id, revision, device_id, updated_at, retain_outside_library FROM reading_states LIMIT 0")?;
+        tx.prepare("SELECT name_key FROM reading_lists LIMIT 0")?;
+        let mut lib = Snapshot::decode(self.0.backup.clone(), &serde_json::to_vec(&prefs)?, &tx)?;
+        tx.commit()?;
+        ensure!(identity(&config)? == before, "기존 서재의 설정이 변경됐습니다.");
+        lib.shared = Some(self.clone());
+        lib.sync = Sync::Shared;
+        Ok(lib)
+    }
+}
+
+pub fn open() -> Result<Option<Library>> {
+    let Some(source) = profile::source() else { return import::open_or_import(); };
+    let Some(source) = source.canonicalize().ok().filter(|d| d.join("library.db").is_file()) else {
+        return import::open_or_import();
+    };
+    let mut backup = snapshot::current()?;
+    if backup.as_ref().is_none_or(|p| {
+        fs::read(p.join("preferences.json")).ok().and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            .is_none_or(|meta| meta["source_revision"].is_null())
+    }) {
+        let Some(lib) = import::open_or_import()? else { return Ok(None) };
+        if matches!(lib.sync, Sync::Offline | Sync::Deferred) { return Ok(Some(lib)); }
+        backup = snapshot::current()?;
+    }
+    let root = backup.context("서재를 연결하기 전 복구 사본이 필요합니다.")?;
+    match Shared::bind(source, root.clone()).and_then(|link| link.load()) {
+        Ok(lib) => Ok(Some(lib)),
+        Err(error) => {
+            eprintln!("기존 서재 연결 보류 · {error}");
+            let mut lib = Snapshot::load(root)?;
+            lib.sync = Sync::Deferred;
+            Ok(Some(lib))
+        }
+    }
+}

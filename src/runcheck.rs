@@ -2,6 +2,28 @@
 use super::*;
 use std::sync::Arc;
 
+pub fn shared_fixture(args: &[String]) -> anyhow::Result<bool> {
+    if !args.iter().any(|a| a == "--linked-fixture") { return Ok(false); }
+    anyhow::ensure!(cfg!(feature = "visual-checks"), "공유 테스트 전용 빌드가 필요합니다.");
+    let test = args.windows(2).find(|p| p[0] == "--reader-check")
+        .ok_or_else(|| anyhow::anyhow!("임시 서재 검사 파일이 필요합니다."))?;
+    let manifest = PathBuf::from(&test[1]).canonicalize()?;
+    let dir = manifest.parent().unwrap_or(&manifest);
+    let source = dir.join("catalog");
+    anyhow::ensure!(dir.parent() == Some(std::env::temp_dir().canonicalize()?.as_path())
+        && dir.file_name().is_some_and(|s| s.to_string_lossy().starts_with("bm-interop-"))
+        && profile::source().as_ref() == Some(&source)
+        && source.canonicalize()? == source && profile::annotation_source().is_none()
+        && profile::root() == dir.join("rust") && !profile::root().is_symlink()
+        && !source.join("library.db").is_symlink(), "격리된 임시 서재만 사용할 수 있습니다.");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        anyhow::ensure!(source.join("library.db").metadata()?.nlink() == 1, "DB 링크는 허용하지 않습니다.");
+    }
+    Ok(true)
+}
+
 const SEQUENCE: &[&str] = &[
     "home",
     "folder",

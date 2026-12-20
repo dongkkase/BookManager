@@ -41,6 +41,10 @@ struct Display {
     right_detail: bool,
     detail_size: f32,
     thumb_size: f32,
+    #[serde(default)]
+    scales: Option<[f32; 3]>,
+    #[serde(default)]
+    detail_sizes: Option<[f32; 2]>,
     show_initials: bool,
     show_pages: bool,
     show_progress: bool,
@@ -70,6 +74,29 @@ enum Location {
 }
 
 impl Location {
+    fn imported(lib: &Library) -> Option<Route> {
+        let saved = &lib.snapshot.as_ref()?.display.browse;
+        Some(match saved.folder_last_source.as_str() {
+            "dashboard" => Route::Dashboard,
+            "authors" => Route::Authors,
+            "completed" => Route::Finished,
+            "favorites" => Route::Favorites,
+            "recent-reading" => Route::Recent,
+            "recent-added" => Route::Added,
+            "recent-updated" => Route::Updated,
+            "wishlist" => Route::Want,
+            "annotations" => Route::Notes,
+            "collections" => Route::Collections,
+            "collection" => {
+                let id = format!("legacy:{}", saved.folder_last_collection_id.trim());
+                Self::Collection(id).resolve(lib)?
+            }
+            _ => saved.folder_locations.iter()
+                .find_map(|p| Self::Folder(p.clone()).resolve(lib))
+                .or_else(|| (!saved.folder_locations.is_empty()).then(|| lib.roots.first().copied().map(Route::Folder)).flatten())?,
+        })
+    }
+
     fn capture(route: Route, lib: &Library) -> Option<Self> {
         Some(match route {
             Route::Folder(i) => Self::Folder(lib.folders.get(i)?.path.clone()),
@@ -102,7 +129,10 @@ pub struct Workspace {
     pub favorites: BTreeMap<PathBuf, bool>,
     pub wishes: BTreeMap<PathBuf, bool>,
     pub goals: BTreeMap<String, [usize; 2]>,
+    pub precise_goals: BTreeMap<String, [usize; 2]>,
     searches: Vec<String>,
+    searches_saved: bool,
+    pub path_history: Option<Vec<PathBuf>>,
     // Keep separate locations for local folders and the imported catalog.
     locations: [Option<Location>; 2],
     #[serde(skip)]
@@ -133,7 +163,7 @@ impl Workspace {
         };
         let route = if lib.local && !lib.roots.is_empty() {
             self.locations[usize::from(lib.snapshot.is_some())].as_ref()
-                .and_then(|place| place.resolve(lib)).unwrap_or(default)
+                .and_then(|place| place.resolve(lib)).or_else(|| Location::imported(lib)).unwrap_or(default)
         } else {
             default
         };
@@ -164,7 +194,11 @@ impl Workspace {
             None => Self::default(),
         };
         saved.folders.retain(|p| p.is_absolute());
-        saved.searches.truncate(12);
+        saved.searches.truncate(20);
+        if let Some(paths) = &mut saved.path_history {
+            paths.retain(|p| p.is_absolute());
+            paths.truncate(15);
+        }
         saved.previous = bytes;
         saved.target = Some(path);
         Ok(saved)
@@ -190,21 +224,32 @@ impl Workspace {
 
     pub fn apply(&self, lib: &mut Library) {
         if !lib.local { return; }
-        for (path, &state) in &self.favorites {
+        for (path, &state) in self.favorites.iter().filter(|_| lib.shared.is_none()) {
             let Some(id) = lib.directory(path) else { continue };
             lib.favorites.retain(|&i| i != id);
             if state { lib.favorites.push(id); }
         }
         for (path, &state) in &self.wishes {
+            if lib.shared.is_some() { break; }
             let Some(id) = lib.lookup(path) else { continue };
             if lib.wish_edits.contains(&id) { continue; }
             lib.books[id].want = state;
             lib.wanted.retain(|&i| i != id);
             if state { lib.wanted.push(id); }
         }
-        lib.searches.clone_from(&self.searches);
+        if !self.searches_saved && self.searches.is_empty() && let Some(s) = &lib.snapshot {
+            lib.searches.clone_from(&s.display.browse.folder_search_history);
+        } else {
+            lib.searches.clone_from(&self.searches);
+        }
         for (month, &[count, hours]) in &self.goals {
+            if lib.shared.is_some() { break; }
             lib.activity.goals.insert(month.clone(), [count.min(999), hours.min(999) * 60]);
+        }
+        if lib.shared.is_none() {
+            for (month, &[books, minutes]) in &self.precise_goals {
+                lib.activity.goals.insert(month.clone(), [books.min(1000), minutes.min(50000)]);
+            }
         }
     }
 }
@@ -226,6 +271,12 @@ impl Desk {
             self.right_detail = ui.right_detail;
             self.detail_size = ui.detail_size.clamp(120., 1920.);
             self.thumb_size = ui.thumb_size.clamp(55., 171.);
+            self.scales = ui.scales.unwrap_or_else(|| {
+                let s = if self.thumb_size < 111. { (self.thumb_size - 72.) / 0.52 } else { (self.thumb_size + 3.) / 1.52 };
+                [s.clamp(10., 100.), s.clamp(10., 150.), s.clamp(10., 150.)]
+            });
+            self.detail_sizes = ui.detail_sizes.unwrap_or([184., 355.]);
+            self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             self.show_initials = ui.show_initials;
             self.show_pages = ui.show_pages;
             self.show_progress = ui.show_progress;
@@ -238,6 +289,18 @@ impl Desk {
         } else if let Some(snapshot) = &self.lib.snapshot {
             self.accent = snapshot.display.accent;
             self.c = Colors::new(snapshot.display.dark, self.accent);
+            let saved = &snapshot.display.browse;
+            self.sidebar = saved.folder_left_panel_width.unwrap_or(224.).clamp(220., 520.);
+            self.right_detail = saved.folder_detail_panel_position == "right";
+            self.detail_sizes = [
+                saved.folder_detail_panel_height.unwrap_or(184.).clamp(112., 420.),
+                saved.folder_detail_panel_width.unwrap_or(355.).clamp(300., 640.),
+            ];
+            self.detail_size = self.detail_sizes[usize::from(self.right_detail)];
+            self.scales = snapshot.display.scales.map(|v| v.unwrap_or(75.));
+        }
+        for (slot, value) in self.scales.iter_mut().enumerate() {
+            *value = value.clamp(10., if slot == 0 { 100. } else { 150. });
         }
     }
 
@@ -253,12 +316,17 @@ impl Desk {
 
     pub fn toggle_favorite(&mut self, id: usize, cx: &mut Context<Self>) {
         let adding = !self.lib.favorites.contains(&id);
+        if let Some(link) = &self.lib.shared
+            && let Err(error) = link.favorite(&self.lib.folders[id].path, adding) {
+            self.message(format!("즐겨찾기 저장 실패 · {error}"), cx);
+            return;
+        }
         if adding {
             self.lib.favorites.push(id);
         } else {
             self.lib.favorites.retain(|&i| i != id);
         }
-        if self.lib.local {
+        if self.lib.local && self.lib.shared.is_none() {
             self.workspace.favorites.insert(self.lib.folders[id].path.clone(), adding);
             self.workspace.changed = true;
         }
@@ -275,6 +343,7 @@ impl Desk {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
             detail_size: self.detail_size, thumb_size: self.thumb_size, show_initials: self.show_initials,
+            scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,
             view: self.browser.view, sort: self.browser.sort, descending: self.browser.descending,
             group: self.browser.group, global_search: self.browser.global_search, recursive: self.browser.recursive,
@@ -285,6 +354,7 @@ impl Desk {
         }
         if self.workspace.searches != self.lib.searches && !self.lib.roots.is_empty() {
             self.workspace.searches.clone_from(&self.lib.searches);
+            self.workspace.searches_saved = true;
             self.workspace.changed = true;
         }
     }

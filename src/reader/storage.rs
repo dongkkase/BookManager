@@ -1,4 +1,4 @@
-//! A small per-Native-profile overlay. Never write to the imported snapshot or book files.
+//! Keep viewer-specific data local. A linked book commits its shared state to the existing catalog.
 use super::{Session,Preferences,Mark};
 use anyhow::{Result,ensure};
 use serde_json::Value;
@@ -63,13 +63,16 @@ pub(super) struct Record {
     pub elapsed:f64,
 }
 
-fn write(db:&mut Connection,book:&str,kind:&str,record:Record)->Result<()> {
+fn write(db:&mut Connection,book:&str,kind:&str,record:Record, progress:Option<&mut crate::shared::Progress>)->Result<()> {
+    let linked = progress.is_some();
+    let remote = progress.map(|p| p.save(kind, &record.state, record.elapsed)).transpose();
     let prefs=format!("prefs:{kind}");
-    save_fields(db, book, &record.state, record.elapsed, &[
+    save_fields(db, book, &record.state, record.elapsed, linked, &[
         (book,"bookmarks",serde_json::to_string(&record.marks)?),
         (book,"highlights",serde_json::to_string(&record.highlights)?),
         ("",prefs.as_str(),serde_json::to_string(&record.prefs)?),
-    ])
+    ])?;
+    remote.map(|_| ())
 }
 
 pub fn audio_resume(book: &str) -> Result<Option<Value>> {
@@ -79,13 +82,16 @@ pub fn audio_resume(book: &str) -> Result<Option<Value>> {
     Ok(state.map(|v| serde_json::from_str(&v)).transpose()?)
 }
 
-pub fn audio_save(book: &str, state: &Value, elapsed: f64) -> Result<()> {
-    save_fields(&mut connect()?, book, state, elapsed, &[])?;
+pub fn audio_save(book: &str, state: &Value, elapsed: f64, progress: Option<&mut crate::shared::Progress>) -> Result<()> {
+    let linked = progress.is_some();
+    let remote = progress.map(|p| p.save("audio", state, elapsed)).transpose();
+    save_fields(&mut connect()?, book, state, elapsed, linked, &[])?;
+    remote?;
     super::VERSION.fetch_add(1, std::sync::atomic::Ordering::Release);
     Ok(())
 }
 
-fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, fields: &[(&str, &str, String)]) -> Result<()> {
+fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, linked: bool, fields: &[(&str, &str, String)]) -> Result<()> {
     let tx=db.transaction()?;
     let timestamp=Local::now();
     let date=timestamp.date_naive().to_string();
@@ -97,10 +103,10 @@ fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, fie
              ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated",
             params![key,field,json,timestamp.timestamp_millis()])?;
     }
-    if state["completed"].as_bool()==Some(true) {
+    if !linked && state["completed"].as_bool()==Some(true) {
         tx.execute("INSERT OR IGNORE INTO completed (book,date) VALUES (?1,?2)",params![book,date])?;
     }
-    if elapsed>0. {
+    if !linked && elapsed>0. {
         tx.execute(
             "INSERT INTO activity(date,book,seconds) VALUES (?1,?2,?3)
              ON CONFLICT(date,book) DO UPDATE SET seconds=seconds+excluded.seconds",
@@ -123,12 +129,13 @@ impl Writer {
         let (tx,rx)=crossbeam_channel::unbounded();
         let book=session.key();
         let kind=session.kind;
+        let mut progress = session.progress.clone();
         let failed=Arc::new(AtomicBool::new(false));
         let flag=failed.clone();
         let handle=std::thread::spawn(move ||{
             let Ok(mut db)=connect() else {flag.store(true,Ordering::Relaxed);return;};
             while let Ok(record)=rx.recv() {
-                if write(&mut db,&book,kind,record).is_err() {
+                if write(&mut db,&book,kind,record,progress.as_mut()).is_err() {
                     flag.store(true,Ordering::Relaxed);
                 } else {
                     super::VERSION.fetch_add(1, Ordering::Release);
@@ -150,6 +157,11 @@ impl Writer {
 
 impl Drop for Writer {
     fn drop(&mut self) {self.finish();}
+}
+
+pub fn refresh(lib: &mut Library) -> Result<()> {
+    crate::snapshot::Snapshot::reload_progress(lib)?;
+    apply(lib)
 }
 
 pub fn apply(lib: &mut Library) -> Result<()> {
@@ -179,7 +191,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
         let b = &mut lib.books[id];
         let v: Value = serde_json::from_str(row.get_ref(2)?.as_str()?).unwrap_or_default();
         match row.get_ref(1)?.as_str()? {
-            "state" => {
+            "state" if lib.shared.is_none() => {
                 let count = v["pageCount"].as_u64().unwrap_or_default();
                 if let Some(seconds) = v["positionSeconds"].as_f64() {
                     let duration = v["durationSeconds"].as_f64().unwrap_or_default();
@@ -229,7 +241,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     lib.notes.reverse();
     // Older preview profiles stored positions before the daily activity tables existed.
     // Inspecting such a profile must not run a schema migration.
-    if !db.table_exists(None, "activity")? { return Ok(()); }
+    if lib.shared.is_some() || !db.table_exists(None, "activity")? { return Ok(()); }
     let mut local = std::collections::HashMap::<String, Vec<(usize, f64)>>::new();
     let mut query = db.prepare("SELECT date,book,seconds FROM activity")?;
     let mut active = query.query([])?;

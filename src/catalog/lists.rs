@@ -56,9 +56,9 @@ fn forget(b: &mut Browser, deleted: usize) {
 }
 
 fn list_name(value: &str, lib: &Library, editing: Option<usize>) -> anyhow::Result<String> {
-    let name: String = value.trim().nfc().collect();
-    anyhow::ensure!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control),
-        "컬렉션 이름을 한 줄로 1~80자 입력하세요.");
+    let name: String = value.split_whitespace().collect::<Vec<_>>().join(" ").nfc().collect();
+    anyhow::ensure!(!name.is_empty() && name.encode_utf16().count() <= 100 && !value.chars().any(char::is_control),
+        "컬렉션 이름을 한 줄로 1~100자 입력하세요.");
     let normalized = name.to_lowercase();
     anyhow::ensure!(!lib.collections.iter().enumerate().any(|(i, c)|
         editing != Some(i) && c.name.trim().nfc().collect::<String>().to_lowercase() == normalized),
@@ -151,10 +151,15 @@ impl Desk {
 
     pub(crate) fn clear_collection(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         let list = &self.lib.collections[i];
-        if list.imported() && list.original.is_none() { return; }
+        let shared = self.lib.shared.is_some();
+        if list.imported() && list.original.is_none() && !shared { return; }
         let mut change = ListChange::new(list.key.clone());
         change.clear = true;
-        let message = if list.imported() { "가져온 컬렉션을 복원했습니다." } else { "컬렉션을 삭제했습니다." };
+        if shared {
+            change.entries = list.files.iter().copied().map(Entry::Book)
+                .chain(list.folders.iter().copied().map(Entry::Folder)).collect();
+        }
+        let message = if list.imported() && !shared { "가져온 컬렉션을 복원했습니다." } else { "컬렉션을 삭제했습니다." };
         self.save_list(change, message.to_owned(), w, cx);
     }
 
@@ -193,8 +198,19 @@ impl Desk {
         };
         self.saving_catalog = true;
         let revision = self.lib.catalog_revision;
+        let shared = self.lib.shared.clone();
+        let previous = self.lib.collections.iter().find(|c| c.key == change.key).map(|c| c.name.clone());
         let task = cx.background_spawn(async move {
-            change.store(&profile::root(), revision, &paths).map(|_| change)
+            let mut change = change;
+            if let Some(link) = shared {
+                change.key = link.list(crate::shared::ListEdit {
+                    key: &change.key, name: change.name.as_deref(), expected_name: previous.as_deref(),
+                    paths: &paths, include: change.include, remove: change.clear,
+                })?;
+            } else {
+                change.store(&profile::root(), revision, &paths)?;
+            }
+            Ok::<_, anyhow::Error>(change)
         });
         cx.spawn_in(w, async move |view, cx| {
             let result = task.await;
@@ -232,7 +248,8 @@ mod tests {
         assert!(list_name(" 한글 Test  ", &lib, Some(0)).is_ok());
         assert!(list_name("\n  ", &lib, None).is_err());
         assert!(list_name("가\n나", &lib, None).is_err());
-        assert!(list_name(&"가".repeat(81), &lib, None).is_err());
+        assert!(list_name(&"가".repeat(100), &lib, None).is_ok());
+        assert!(list_name(&"가".repeat(101), &lib, None).is_err());
         let mut b = Browser {
             route: Route::Collection(2),
             back: vec![Route::Dashboard, Route::Collection(1), Route::Collection(2)],

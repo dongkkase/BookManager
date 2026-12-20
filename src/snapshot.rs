@@ -1,4 +1,4 @@
-//! Read a point-in-time BookManager catalog. Never open the Electron profile for writing.
+//! Read-only decoding shared by a live transaction and the recovery copy.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +34,26 @@ struct Preferences {
     folder_sort_order: String,
     folder_sort_key: String,
     folder_item_scales: HashMap<String, f32>,
+    #[serde(flatten)]
+    browse: Browse,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Browse {
+    pub folder_left_panel_width: Option<f32>,
+    pub folder_detail_panel_width: Option<f32>,
+    pub folder_detail_panel_height: Option<f32>,
+    pub folder_detail_panel_position: String,
+    pub folder_last_source: String,
+    pub folder_last_collection_id: String,
+    pub folder_locations: Vec<PathBuf>,
+    pub folder_search_history: Vec<String>,
+    pub folder_goto_history: Vec<PathBuf>,
+    pub folder_column_layout: Vec<crate::columns::Column>,
+    pub folder_saved_layouts: BTreeMap<String, crate::columns::Preset>,
+    pub folder_group_key: String,
+    pub folder_search_scope: String,
 }
 
 #[derive(Default)]
@@ -45,19 +65,22 @@ pub struct Display {
     pub order: String,
     pub view: String,
     pub thumbnail: Option<f32>,
+    pub scales: [Option<f32>; 3],
+    pub browse: Browse,
 }
 
 impl Display {
     pub fn width(&self) -> f32 {
         // Match the nonlinear scale used by BookManager's useFolderGrid.
         let Some(size) = self.thumbnail.filter(|s| s.is_finite()) else { return 110. };
-        let size = size.clamp(1., 100.);
+        let size = size.clamp(10., 150.);
         (72. + size * 0.52 + (size - 75.).max(0.)).round()
     }
 }
 
 #[derive(Default)]
 pub struct Snapshot {
+    _lease: Option<std::fs::File>,
     pub display: Display,
     pub root: PathBuf,
     thumbnails: PathBuf,
@@ -247,12 +270,18 @@ impl Snapshot {
     }
 
     pub fn load(root: PathBuf) -> Result<Library> {
-        let prefs: Preferences = serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
+        let prefs = std::fs::read(root.join("preferences.json"))?;
         let db = open(&root)?;
         #[cfg(target_os = "macos")]
         let _read_ahead = read_ahead(&root.join("library.db"));
+        Self::decode(root, &prefs, &db)
+    }
+
+    pub(crate) fn decode(root: PathBuf, prefs: &[u8], db: &Connection) -> Result<Library> {
+        let lease = crate::import::hold(&root)?;
+        let prefs: Preferences = serde_json::from_slice(prefs)?;
         let mut lib = Library { local: true, ..Library::default() };
-        let mut dirs = init_folders(&db, &prefs, &mut lib)?;
+        let mut dirs = init_folders(db, &prefs, &mut lib)?;
         let settings = Display {
             dark: prefs.app_color_mode == "dark",
             accent: ["blue", "indigo", "mint", "rose", "orange", "forest", "plum", "slate"]
@@ -262,13 +291,15 @@ impl Snapshot {
             order: prefs.folder_sort_order,
             view: prefs.folder_view_mode,
             thumbnail: prefs.folder_item_scales.get("thumbnail").copied(),
+            scales: ["table", "tile", "thumbnail"].map(|name| prefs.folder_item_scales.get(name).copied()),
+            browse: prefs.browse,
         };
-        let mut snapshot = Self { root, display: settings, thumbnails: prefs.thumbnail_directory, ..Self::default() };
+        let mut snapshot = Self { root, _lease: lease, display: settings, thumbnails: prefs.thumbnail_directory, ..Self::default() };
         let count = db.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, usize>(0))?;
         lib.books.try_reserve_exact(count)?;
         snapshot.covers.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
-        let columns = Metadata::columns(&db)?;
+        let columns = Metadata::columns(db)?;
         let mut labels = HashMap::new();
         snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
@@ -323,18 +354,32 @@ impl Snapshot {
         }
         lib.index();
         lib.directory_ids = dirs;
-        snapshot.load_activity(&db, &mut lib)?;
+        snapshot.load_activity(db, &mut lib)?;
         lib.snapshot = Some(snapshot);
         Ok(lib)
     }
 
-    fn load_activity(&mut self, db: &Connection, lib: &mut Library) -> Result<()> {
+    pub(crate) fn reload_progress(lib: &mut Library) -> Result<()> {
+        let Some(link) = lib.shared.as_ref() else { return Ok(()) };
+        let mut db = link.read()?;
+        let tx = db.transaction()?;
+        Self::read_progress(&tx, lib)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn read_progress(db: &Connection, lib: &mut Library) -> Result<()> {
         let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
         let mut query = db.prepare(
             "SELECT file_path, status, page_index, page_count, scroll_percent,
              position_seconds, duration_seconds, locator_json FROM reading_states
              WHERE deleted_at='' AND status != 'unread' ORDER BY last_read_at DESC")?;
         let mut rows = query.query([])?;
+        for &id in &lib.recent { lib.books[id].percent = 0; }
+        lib.activity.positions.clear();
+        lib.recent.clear();
+        lib.reading.clear();
+        lib.finished.clear();
         while let Some(row) = rows.next()? {
             let Some(id) = item(lib, row.get_ref(0)?.as_str()?) else { continue };
             let b = &mut lib.books[id];
@@ -360,7 +405,7 @@ impl Snapshot {
                 let clock = |s: f64| format!("{}:{:02}", s as u64 / 60, s as u64 % 60);
                 format!("{} / {}", clock(row.get(5)?), clock(audio))
             } else if b.pages > 0 {
-                format!("{} / {}p", (index + 1).min(b.pages), b.pages)
+                format!("{} / {}p", index.saturating_add(1).min(b.pages), b.pages)
             } else {
                 b.format.to_string()
             };
@@ -372,6 +417,12 @@ impl Snapshot {
                 lib.reading.push(id);
             }
         }
+        Self::calendar(db, lib)
+    }
+
+    fn load_activity(&mut self, db: &Connection, lib: &mut Library) -> Result<()> {
+        Self::read_progress(db, lib)?;
+        let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
         let cutoff = (Utc::now() - Duration::days(14)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         for column in ["added_at", "updated_at"] {
             let mut query = db.prepare(&format!(
@@ -413,20 +464,35 @@ impl Snapshot {
                 lib.collections.push(set);
             }
         }
-        let mut query = db.prepare("SELECT date,sum(seconds) FROM reading_daily_activity GROUP BY date")?;
+        self.recommend(lib);
+        Ok(())
+    }
+
+    fn calendar(db: &Connection, lib: &mut Library) -> Result<()> {
+        let item = |lib: &Library, path: &str| lib.lookup(Path::new(path));
+        let filter = if db.table_exists(None, "local_reading_activity_identity")?
+            && db.column_exists(None, "reading_daily_activity", "reading_epoch_id")? {
+            " WHERE reading_epoch_id=(SELECT current_epoch_id FROM local_reading_activity_identity LIMIT 1)"
+        } else { "" };
+        let mut query = db.prepare(&format!("SELECT date,sum(seconds) FROM reading_daily_activity{filter} GROUP BY date"))?;
         lib.activity.days = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        let mut query = db.prepare("SELECT date,path,sum(seconds) FROM reading_daily_activity GROUP BY date,path")?;
+        lib.activity.daily.clear();
+        let mut query = db.prepare(&format!("SELECT date,path,sum(seconds) FROM reading_daily_activity{filter} GROUP BY date,path"))?;
         let mut days = query.query([])?;
         while let Some(r) = days.next()? {
             if let Some(id) = item(lib, r.get_ref(1)?.as_str()?) {
                 lib.activity.daily.entry(r.get(0)?).or_default().push((id, r.get(2)?));
             }
         }
-        let mut query = db.prepare("SELECT date,count(*) FROM reading_completions GROUP BY date")?;
+        let mut query = db.prepare(&format!("SELECT date,count(*) FROM reading_completions{filter} GROUP BY date"))?;
         lib.activity.completions = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut query = db.prepare("SELECT month,books,minutes FROM reading_monthly_goals")?;
         lib.activity.goals = query.query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
             .collect::<rusqlite::Result<_>>()?;
+        Ok(())
+    }
+
+    fn recommend(&self, lib: &mut Library) {
         let seed = Local::now().date_naive().to_string().bytes().fold(0usize, |n, c| n * 11 + c as usize);
         let mut seen = HashSet::new();
         let n = lib.books.len();
@@ -445,7 +511,6 @@ impl Snapshot {
         if lib.suggestions.is_empty() {
             lib.suggestions.extend(lib.added.iter().copied().take(8));
         }
-        Ok(())
     }
 }
 
@@ -469,10 +534,13 @@ impl Activity {
 
 impl Snapshot {
     pub fn reading_state(root: &Path, path: &Path) -> Result<Option<serde_json::Value>> {
-        let db = open(root)?;
+        Self::state_from(&open(root)?, path)
+    }
+
+    pub(crate) fn state_from(db: &Connection, path: &Path) -> Result<Option<serde_json::Value>> {
         let path = path.to_string_lossy();
         Ok(db.query_row(
-            "SELECT page_index,page_count,scroll_percent,locator_json,last_read_at,position_seconds,duration_seconds FROM reading_states
+            "SELECT page_index,page_count,scroll_percent,locator_json,last_read_at,position_seconds,duration_seconds,status FROM reading_states
              WHERE file_path IN (?1,?2,?3) AND deleted_at='' AND status!='unread'
              ORDER BY (file_path=?1) DESC, last_read_at DESC LIMIT 1",
             rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>()],
@@ -485,6 +553,10 @@ impl Snapshot {
                     "scrollPercent": r.get::<_, f64>(2).unwrap_or_default(),
                     "positionSeconds": r.get::<_, f64>(5).unwrap_or_default(),
                     "durationSeconds": r.get::<_, f64>(6).unwrap_or_default(),
+                    "completed": r.get_ref(7)?.as_str().ok() == Some("completed"),
+                    "nativeAnchor": locator["nativeAnchor"],
+                    "nativeAddedCover": locator["nativeAddedCover"],
+                    "nativeScrollFraction": locator["nativeScrollFraction"],
                     "locator": locator,
                     "updatedAt": timestamp.map(|t| t.timestamp_millis()).unwrap_or(0)
                 }))

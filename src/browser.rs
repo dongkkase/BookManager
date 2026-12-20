@@ -404,7 +404,7 @@ impl Browser {
                 }
             }
             Route::Favorites => entries.extend(lib.favorites.iter().copied().map(Entry::Folder)),
-            Route::Recent => books(&lib.recent),
+            Route::Recent => books(&lib.recent[..lib.recent.len().min(50)]),
             Route::Added => books(&lib.added),
             Route::Updated => books(&lib.updated),
             Route::Want => {

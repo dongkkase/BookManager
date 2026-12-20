@@ -50,7 +50,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "home" => s.go(Route::Dashboard, w, cx),
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
-                    op if organize && s.lib.snapshot.is_none() && op.starts_with("organize-") => {
+                    op if organize && (s.lib.snapshot.is_none() || s.lib.shared.is_some()) && op.starts_with("organize-") => {
                         if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", _ => "enter" };
                             let desk = cx.entity();
@@ -100,7 +100,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "close" => {
                         reader::close(cx);
-                        let _ = reader::storage::apply(&mut s.lib);
+                        let _ = reader::storage::refresh(&mut s.lib);
                         if s.browser.route == Route::Notes { s.refresh(w, cx); }
                         notify(json!({"stage":"close","active":reader::active()}));
                         return;
@@ -172,6 +172,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
+                "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.books.len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
                 "offline": s.lib.offline.len(),
                 "duplicates": s.duplicates.as_ref().and_then(duplicates::Dialog::counts),
@@ -190,6 +191,20 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
         "organize-rescan" => s.rescan(w, cx),
+        "organize-history" => {
+            s.go(Route::Recent, w, cx);
+            s.confirm_history(w, cx);
+        }
+        "organize-history-clear" => {
+            assert_eq!(s.menu, Menu::ClearHistory);
+            s.menu = Menu::None;
+            s.clear_history(w, cx);
+        }
+        "organize-finish" => {
+            s.go(Route::All, w, cx);
+            s.progress_dialog(Entry::Book(epub), w, cx);
+            s.change_progress(shared::Update::Read, w, cx);
+        }
         "organize-files" => s.pop(Menu::FileCheck, w, cx),
         "organize-verify" => s.check_files(w, cx),
         "organize-browse" => s.browse_check(w, cx),

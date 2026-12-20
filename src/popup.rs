@@ -95,7 +95,10 @@ impl Desk {
             Menu::Context(_) => ("도서 작업", 260., false, 385.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::Section => ("모아보기", 244., false, 289.),
-            Menu::Goal => ("월간 목표", 345., true, 232.),
+            Menu::Goal => ("월간 목표", 376., true, 270.),
+            Menu::ReadingStatus => ("읽기 상태 변경", 384., true, 330.),
+            Menu::ForgetReading => ("선택한 기록 제거", 404., true, 260.),
+            Menu::ClearHistory => ("전체 읽기 기록 비우기", 424., true, 296.),
             _ => ("BookManager · GPUI", 390., true, 245.),
         };
         let max_height = estimate.min(self.height - 55.);
@@ -325,6 +328,8 @@ impl Desk {
                         s.right_detail = false;
                         s.detail = true;
                         s.detail_size = 184.;
+                        s.detail_sizes = [184., 355.];
+                        s.scales = [75.; 3];
                         s.thumb_size = 110.;
                         s.sidebar = 224.;
                         s.sidebar_open = true;
@@ -427,7 +432,7 @@ impl Desk {
                     .when(snapshot::current().ok().flatten().is_some(), |n| n.child(item(
                         lib.roots.len() + 3,
                         "LibraryBig",
-                        "내 서재 사본 열기",
+                        "기존 서재 열기 · 변경 확인",
                         lib.snapshot.is_some(),
                         c,
                         cx,
@@ -442,7 +447,9 @@ impl Desk {
                         false, c, cx, Self::preview_annotations,
                     )))
                     .child(hint(
-                        "가져올 때 원본 DB는 읽기만 합니다. 기존 사본과 이 앱에서 만든 독서 기록은 유지됩니다.",
+                        if lib.annotations_deferred { "가져오지 못한 주석이 있습니다. 뷰어를 닫고 F5를 눌러 주세요." }
+                        else if lib.shared.is_some() { "기존 DB에 연결됨 · 읽기 기록, 목록, 도서 정보, 즐겨찾기와 월간 목표를 공유합니다. F5로 최신 내용을 확인하세요." }
+                        else { "F5로 서재를 다시 읽습니다. 기존 서재에 연결하면 두 앱에서 변경한 내용을 함께 사용할 수 있습니다." },
                         c,
                     ));
             }
@@ -477,6 +484,10 @@ impl Desk {
                             .child(item(usize::MAX, "Layers", "컬렉션에 추가·제외", false, c, cx,
                                 move |s, w, cx| s.pick_collection(Entry::Folder(id), w, cx)));
                         body = self.wish_options(body, Entry::Folder(id), cx);
+                        if lib.shared.is_some() {
+                            body = body.child(item(usize::MAX - 3, "BookMarked", "읽기 상태 변경", false, c, cx,
+                                move |s, w, cx| s.progress_dialog(Entry::Folder(id), w, cx)));
+                        }
                         if lib.snapshot.is_none() && lib.roots.contains(&id) {
                             body = body.child(item(7, "FolderX", "서재에서만 폴더 제거", false, c, cx,
                                 move |s, w, cx| s.detach_folder(id, w, cx)));
@@ -693,8 +704,9 @@ impl Desk {
                         .child(row().flex_1().min_w_0().p(px(9.)).bg(rgb(c.soft)).rounded(px(7.))
                             .border_1().border_color(rgb(c.line)).child(input)));
                 }
-                body = body.child(label(self.form_error.clone().unwrap_or_else(||
-                    "이 앱에만 저장합니다. 원본 파일과 기존 앱 정보는 유지됩니다.".into()),
+                body = body.child(label(self.form_error.clone().unwrap_or_else(|| if self.lib.shared.is_some() {
+                    "두 앱의 서재 DB에 저장합니다. 책 파일은 유지됩니다.".into()
+                } else { "이 앱의 서재에 저장합니다. 원본 파일은 유지됩니다.".into() }),
                     12., 520., if self.form_error.is_some() { c.accent } else { c.muted }));
                 let mut actions = row().w_full().gap(px(8.));
                 if self.lib.original_details.contains_key(&id) {
@@ -731,7 +743,8 @@ impl Desk {
                         ("pick-list", i), c, cx, move |s, w, cx| s.toggle_members(i, w, cx),
                     ));
                 }
-                body = body.child(hint("원본 파일과 기존 앱의 컬렉션은 그대로 유지됩니다.", c));
+                body = body.child(hint(if self.lib.shared.is_some() { "두 앱에서 같은 컬렉션을 사용합니다. 책 파일은 이동하지 않습니다." }
+                    else { "원본 파일과 기존 앱의 컬렉션은 그대로 유지됩니다." }, c));
             }
             Menu::NewCollection | Menu::RenameCollection(_) => {
                 let create = menu == Menu::NewCollection;
@@ -752,7 +765,7 @@ impl Desk {
             }
             Menu::Collection(i) | Menu::RemoveCollection(i) => {
                 let list = &self.lib.collections[i];
-                let imported = list.imported();
+                let imported = list.imported() && self.lib.shared.is_none();
                 let (symbol, action) = if imported { ("RotateCcw", "가져온 상태로 복원") } else { ("Trash2", "컬렉션 삭제") };
                 body = body.child(line(list.name.clone(), 16., 680., c.ink).p(px(9.)));
                 if menu == Menu::Collection(i) {
@@ -766,10 +779,13 @@ impl Desk {
                             s.pop(Menu::RemoveCollection(i), w, cx)
                         }));
                     }
-                    if imported { body = body.child(hint("기존 앱에서 가져온 컬렉션입니다. 변경 사항은 Rust 앱에만 저장합니다.", c)); }
+                    if imported { body = body.child(hint("복구 사본에서 불러온 컬렉션입니다. 변경 사항은 Rust 앱에만 저장합니다.", c)); }
+                    if self.lib.shared.is_some() { body = body.child(hint("이 목록의 변경 사항은 기존 BookManager에서도 보입니다.", c)); }
                 } else {
                     body = body.child(hint(if imported {
                         "이 컬렉션에서 변경한 이름과 구성만 지우고 최근에 가져온 상태로 복원합니다."
+                    } else if self.lib.shared.is_some() {
+                        "두 앱에서 컬렉션을 삭제합니다. 책과 폴더, 독서 기록은 모두 남습니다."
                     } else {
                         "이 컬렉션만 삭제합니다. 안에 있는 책과 폴더, 독서 기록은 모두 남습니다."
                     }, c))
@@ -871,6 +887,10 @@ impl Desk {
                         s.read(id, w, cx)
                     }));
                 }
+                if self.lib.shared.is_some() {
+                    body = body.child(item(10, "BookMarked", "읽기 상태 변경", false, c, cx,
+                        move |s, w, cx| s.progress_dialog(Entry::Book(id), w, cx)));
+                }
                 if let Some(candidate) = self.lib.checked.as_ref().and_then(|r| r.candidate(id)) {
                     body = body.child(item(9, "FolderSearch", "다른 서재의 일치 후보 보기", false, c, cx,
                         move |s, w, cx| s.show_book_folder(candidate, w, cx)));
@@ -903,7 +923,8 @@ impl Desk {
                     }));
                 if menu == Menu::Book(id) {
                     body = body.child(hint(
-                        if self.lib.local { "독서 기록은 이 앱의 데이터 폴더에 저장됩니다." } else { "예제 서재에 있는 가상의 책입니다." },
+                        if self.lib.shared.is_some() { "읽기 위치와 완독 기록은 기존 BookManager와 공유합니다." }
+                        else if self.lib.local { "독서 기록은 이 앱의 데이터 폴더에 저장됩니다." } else { "예제 서재에 있는 가상의 책입니다." },
                         c,
                     ));
                 }
@@ -931,38 +952,57 @@ impl Desk {
                             .child(label(keys, 12., 580., c.muted)),
                     );
                 }
-                body = body.child(hint("내 서재와 로컬 폴더의 즐겨찾기, 읽고 싶은 책, 화면 설정은 이 앱에 저장합니다.", c));
+                body = body.child(hint(if self.lib.shared.is_some() { "기존 서재와 읽기 기록을 공유합니다. F5로 새 변경을 확인하세요." }
+                    else { "로컬 서재의 즐겨찾기와 읽고 싶은 책, 화면 설정은 이 앱에 저장합니다." }, c));
+            }
+            Menu::ReadingStatus => {
+                body = body.child(label(format!("선택한 도서 {}권 · 하위 폴더 포함",
+                    number(self.progress_targets.len())), 13., 650., c.ink).p(px(10.)))
+                    .child(hint("두 앱의 읽기 위치에 적용합니다. 책 파일과 책갈피, 강조, 누적 독서 시간은 남습니다.", c))
+                    .child(hairline(c.line));
+                for (i, (icon, title, action)) in [
+                    ("Check", "읽음으로 표시", shared::Update::Read),
+                    ("RotateCcw", "진행률 초기화", shared::Update::Reset),
+                ].into_iter().enumerate() {
+                    body = body.child(item(i, icon, title, false, c, cx, move |s,w,cx| s.change_progress(action, w, cx)));
+                }
+                body = body.child(item(2, "History", "최근 읽음에서 기록 제거…", false, c, cx, |s,w,cx| {
+                    s.pop(Menu::ForgetReading, w, cx);
+                })).child(item(3, "X", "취소", false, c, cx, |_, _, _| {}));
+            }
+            Menu::ForgetReading | Menu::ClearHistory => {
+                let all = menu == Menu::ClearHistory;
+                let count = self.history_reset.as_ref().map_or(self.progress_targets.len(), shared::History::count);
+                body = body.child(label(format!("{} {}건", if all { "전체 기록" } else { "선택한 도서" }, number(count)),
+                    14., 680., c.ink).p(px(10.)))
+                    .when(all, |v| v.child(hint("화면에 보이는 최근 50건 외에도 기존 DB의 모든 책과 오디오북 기록에 적용합니다.", c)))
+                    .child(hint("두 앱의 최근 읽음과 이어 읽기 위치가 사라집니다. 실제 파일, 책갈피, 강조, 누적 독서 시간과 월별 완독 통계는 남습니다.", c))
+                    .child(hairline(c.line))
+                    .child(item(0, "X", "취소", false, c, cx, |_,_,_| {}))
+                    .child(item(1, "Trash2", if all { "전체 읽기 기록 비우기" } else { "선택한 기록만 제거" },
+                        false, c, cx, move |s,w,cx| {
+                            if all { s.clear_history(w, cx); }
+                            else { s.change_progress(shared::Update::Forget, w, cx); }
+                        }));
             }
             Menu::Goal => {
-                for i in 0..2 {
-                    body = body.child(
-                        row()
-                            .w_full()
-                            .h(px(40.))
-                            .gap(px(10.))
-                            .px(px(10.))
-                            .child(label(if i == 0 { "완독 도서 수" } else { "독서 시간" }, 13., 580., c.ink))
-                            .child(grow())
-                            .child(button(square("Minus", c), ("minus", i), c, cx, move |s, _, _| {
-                                s.goals[i] = s.goals[i].saturating_sub(1);
-                                s.remember_goal();
-                            }))
-                            .child(label(
-                                format!("{}{}", self.goals[i], if i == 0 { "권" } else { "시간" }),
-                                13.,
-                                660.,
-                                c.accent,
-                            ))
-                            .child(button(square("Plus", c), ("plus", i), c, cx, move |s, _, _| {
-                                s.goals[i] = (s.goals[i] + 1).min(999);
-                                s.remember_goal();
-                            })),
-                    );
+                body = body.p(px(8.)).gap(px(9.));
+                for (i, title) in ["완독 도서 수 (권)", "독서 시간 (시간)"].into_iter().enumerate() {
+                    body = body.child(row().w_full().gap(px(10.))
+                        .child(label(title, 12.5, 600., c.ink).w(px(132.)).flex_none())
+                        .child(row().flex_1().min_w_0().p(px(9.)).bg(rgb(c.soft)).rounded(px(7.))
+                            .border_1().border_color(rgb(c.line)).child(self.goal_inputs[i].clone())));
                 }
-                body = body.child(hint(if self.lib.local { "이 앱의 월별 목표로 저장합니다." } else { "예제 서재의 목표입니다." }, c));
+                body = body.child(label(self.form_error.clone().unwrap_or_else(||
+                    "0은 목표 해제 · 1.5시간은 1시간 30분입니다.".into()),
+                    12., 520., if self.form_error.is_some() { c.accent } else { c.muted }));
+                body = body.child(row().w_full().gap(px(8.)).child(grow())
+                    .child(button(outline(c).child(label("취소", 12., 560., c.muted)), "goal-cancel", c, cx,
+                        |s, w, cx| { s.menu = Menu::None; s.focus.focus(w, cx); }))
+                    .child(button(chip("Save", "저장", c), "goal-save", c, cx, Self::save_goal)));
             }
             _ => {
-                body=body.child(hint(concat!("BookManager ", env!("CARGO_PKG_VERSION"), " · Rust + GPUI\n도서 파일과 가져온 서재는 읽기 전용입니다. 기존 앱은 npm run electron:dev:legacy2 로 실행할 수 있습니다."), c))
+                body=body.child(hint(concat!("BookManager ", env!("CARGO_PKG_VERSION"), " · Rust + GPUI\n하단의 서재 표시에서 기존 DB 공유 여부를 확인하세요. 기존 앱은 npm run electron:dev:legacy2 로 실행할 수 있습니다."), c))
                     .child(item(0,"LibraryBig","전체 도서 보기",false,c,cx,|s,w,cx|s.go(Route::All,w,cx)))
                     .child(item(1,"Keyboard","사용 방법과 단축키",false,c,cx,|s,w,cx|s.pop(Menu::Help,w,cx)));
             }
