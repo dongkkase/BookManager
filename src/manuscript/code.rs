@@ -2,6 +2,13 @@ use super::*;
 use crate::writer::css::{Code,Color,Problem};
 
 impl Manuscript {
+    pub fn markup(&mut self,source:Rope,code:Code,w:&mut Window,cx:&mut Context<Self>) {
+        self.code=None;
+        self.load(source,0..0,w,cx);
+        self.code=Some(code);
+        self.locked=true;
+    }
+
     pub fn stylesheet(cx:&mut Context<Self>)->Self {
         Self{code:Some(Code::default()),..Self::new(Rope::new(),false,false,cx)}
     }

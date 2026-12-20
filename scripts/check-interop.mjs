@@ -1251,6 +1251,66 @@ async function verify() {
             await run('close');
             console.log('CSS · 사용자 프리셋과 초안 보존, 외부 참조 오류, 공통·장별 추가·교체·취소 및 복원까지 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const { epubTextEntries } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const out = join(folder,'Writer edition.epub');
+            await run('home');
+            await run('new');
+            await run('type');
+            await run('sheet-invalid');
+            await run('yes');
+            const denied = await run('press-inspect');
+            assert.deepEqual([denied.press.errors,denied.press.ready],[1,false]);
+            assert.ok((await run('press-jump')).press.position > 0);
+            await run('dismiss');
+            await run('undo');
+            assert.equal((await run('press-dialog')).press.ready,true);
+            const unsaved = await run('press-write');
+            assert.ok(unsaved.press.published && unsaved.dirty && !unsaved.saved);
+            assert.ok(existsSync(out));
+            await run('back');
+            await run('yes');
+            for (const [action,sourceFile] of [['open','Draft'],['press-audio','Soundtrack'],['press-tts','Voice'],['press-picture','Cover']]) {
+                const ready = await run(action);
+                assert.equal(ready.open,true);
+                const current = (await run('press-source')).press.source;
+                assert.ok(current);
+                await run('press-source');
+                assert.equal((await run('press-dialog')).press.ready,true);
+                const before = readFileSync(out);
+                assert.equal((await run('press-write')).dialog,'OverwriteEpub');
+                if (action === 'open') {
+                    await run('dismiss');
+                    assert.deepEqual(readFileSync(out),before);
+                    await run('press-dialog');
+                    await run('press-write');
+                }
+                assert.equal((await run('yes')).press.published,true);
+                const path = join(temp,'inspect-' + sourceFile);
+                const project = await openProjectPackage(join(folder,sourceFile + '.bmepub'),path);
+                const zip = new Zip(out);
+                const opf = zip.readAsText('EPUB/package.opf');
+                const time = opf.match(/dcterms:modified">([^<]+)/)[1];
+                const chapters = epubTextEntries(project,time);
+                for (const item of chapters) {
+                    if (item.name.endsWith('.css')) continue;
+                    assert.equal(zip.readAsText(item.name),item.data,item.name);
+                }
+                const first = zip.readFile('EPUB/text/' + project.chapters[0].id + '.xhtml');
+                assert.equal(createHash('sha256').update(first).digest('hex'),current);
+                for (const a of project.assets) {
+                    const file = a.id + '.' + a.extension;
+                    assert.deepEqual(zip.readFile('EPUB/assets/' + file), readFileSync(join(path,file)));
+                }
+                const row = await library.getFileInfo(library.normalizeFilePath(out));
+                assert.equal(row.title,project.metadata.title);
+                await run('back');
+            }
+            await run('close');
+            console.log('EPUB 3 · 오류 위치 이동과 차단, 미저장 원고 출력, 교체 취소, 장 XHTML·자료·발음·오디오·표지·글꼴과 서재 반영을 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

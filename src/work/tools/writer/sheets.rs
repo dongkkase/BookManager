@@ -147,7 +147,7 @@ impl Desk {
             Action::End=>{
                 v.clear();
                 self.dismiss_tool_menu(w,cx);
-                self.studio().body.focus_handle(cx).focus(w,cx);
+                self.restore_writer_focus(w,cx);
             }
             Action::Delete=>self.store_sheet(true,w,cx),
             Action::Reload=>self.sheet_library(false,w,cx),

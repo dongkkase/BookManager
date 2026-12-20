@@ -608,6 +608,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hayro",
+ "icu_locale_core",
  "image",
  "libc",
  "lofty",

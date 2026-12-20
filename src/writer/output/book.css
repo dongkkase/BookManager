@@ -1,0 +1,37 @@
+img{width:100%;max-width:100%;height:auto;display:block;}figure{padding:.75em 0;break-inside:avoid;}figcaption{font-size:.85em;text-align:center;opacity:.8;}
+table{border-collapse:collapse;width:100%;table-layout:fixed;margin:1em 0;}td,th{border:1px solid #aeb5b0;padding:.55em;vertical-align:top;}td p,th p{text-indent:0;}th{font-weight:bold;}
+.columns{display:flex;gap:1.5em;margin:1em 0;}.column{flex:1;min-width:0;}
+@media(max-width:480px){.columns{display:block;}.column{margin-bottom:1em;}}
+audio{width:100%;max-width:100%;}.audio{margin:1em 0;padding:1em;border:1px solid #aeb5b0;}.footnotes{margin-top:2em;border-top:1px solid #aeb5b0;font-size:.85em;}.footnotes p{text-indent:0;margin:.8em 0;}
+.audio[data-bookmanager-audio-controls="false"]{display:block;margin:0;padding:0;border:0;height:0;min-height:0;line-height:0;}.audio[data-bookmanager-audio-controls="false"]>audio,.audio[data-bookmanager-audio-controls="false"]>figcaption{display:none;}
+pre{white-space:pre-wrap;background:#eeeeea;padding:1em;}hr{border:0;border-top:1px solid #b8bdb7;margin:1.8em 0;}
+.external-media{border:1px solid #aeb5b0;border-radius:6px;padding:1em;margin:1em 0;}.external-media p{text-indent:0;margin:.5em 0 0;overflow-wrap:anywhere;}
+.bm-style-lead{font-size:1.2em;line-height:1.7}
+.bm-style-subtitle{font-size:1.1em;color:#64748b;font-style:italic}
+.bm-style-note{background:#edf5ff;color:#203e60;border-left:4px solid #6089bd;padding:.8em 1em;text-indent:0}
+.bm-style-warning{background:#fff5df;color:#6e4916;border-left:4px solid #c58a2c;padding:.8em 1em;text-indent:0}
+.bm-style-quotation{font-style:italic;border-left:3px solid #85998a;padding-left:1em}
+.bm-style-signature{text-align:right;font-style:italic}
+.bm-style-emphasis{font-weight:700;color:#9f1239}
+.bm-style-muted{color:#64748b}
+.bm-style-keyboard{font-family:monospace;background:#eef0f2;color:#263449;border:1px solid #cbd0d6;border-radius:3px;padding:0 .25em}
+.bm-style-small{font-size:.85em}
+mark.bm-highlight-yellowMarker{background-color:#fff176;color:#29291f;padding:0}
+mark.bm-highlight-greenMarker{background-color:#b9f6ca;color:#193b27;padding:0}
+mark.bm-highlight-pinkMarker{background-color:#f8bbd0;color:#4a2233;padding:0}
+mark.bm-highlight-blueMarker{background-color:#b3e5fc;color:#173c4e;padding:0}
+mark.bm-highlight-redPen{background-color:transparent;color:#c62828;padding:0}
+mark.bm-highlight-greenPen{background-color:transparent;color:#237538;padding:0}
+.bm-divider{display:block;box-sizing:border-box;clear:both;width:100%;height:0;margin:1.8em auto;padding:0;border:0;border-top:1px solid currentColor;background:none;color:inherit;opacity:.65;break-inside:avoid;page-break-inside:avoid;}
+.bm-divider-solid{border-top-width:1px;}
+.bm-divider-heavy{border-top-width:3px;}
+.bm-divider-double{border-top:3px double currentColor;}
+.bm-divider-dashed{border-top-style:dashed;}
+.bm-divider-dotted{border-top:2px dotted currentColor;}
+.bm-divider-short{width:28%;border-top-width:2px;}
+.bm-divider-shortDouble{width:28%;border-top:3px double currentColor;}
+.bm-divider-dots{height:auto;border:0;font-family:Georgia,"Times New Roman",serif;font-size:1.1em;font-weight:normal;font-style:normal;line-height:1.5;text-align:center;text-indent:0;letter-spacing:.2em;white-space:nowrap;}
+.bm-divider-stars{height:auto;border:0;font-family:Georgia,"Times New Roman",serif;font-size:1.1em;font-weight:normal;font-style:normal;line-height:1.5;text-align:center;text-indent:0;letter-spacing:.2em;white-space:nowrap;}
+.bm-divider-diamonds{height:auto;border:0;font-family:Georgia,"Times New Roman",serif;font-size:1.1em;font-weight:normal;font-style:normal;line-height:1.5;text-align:center;text-indent:0;letter-spacing:.2em;white-space:nowrap;}
+.bm-divider-asterism{height:auto;border:0;font-family:Georgia,"Times New Roman",serif;font-size:1.1em;font-weight:normal;font-style:normal;line-height:1.5;text-align:center;text-indent:0;letter-spacing:.2em;white-space:nowrap;}
+.bm-divider-flourish{height:auto;border:0;font-family:Georgia,"Times New Roman",serif;font-size:1.1em;font-weight:normal;font-style:normal;line-height:1.5;text-align:center;text-indent:0;letter-spacing:.2em;white-space:nowrap;}

@@ -58,7 +58,7 @@ impl Desk {
         t.media.clear();
         t.target=None;
         t.exit=None;
-        if t.session.is_some() {t.body.focus_handle(cx).focus(w,cx);}
+        if t.session.is_some() {self.restore_writer_focus(w,cx);}
         else if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
     }
 
@@ -85,11 +85,15 @@ impl Desk {
             t.changed();
         }
         self.dismiss_tool_menu(w,cx);
-        self.studio().body.focus_handle(cx).focus(w,cx);
+        self.restore_writer_focus(w,cx);
     }
 
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
+            Dialog::Export(_)=>self.pick_publication(w,cx),
+            Dialog::OverwriteEpub=>{
+                if let Some(target)=self.studio_mut().target.take() {self.output_publication(target,w,cx);}
+            }
             Dialog::Pronunciation=>self.apply_voice(w,cx),
             Dialog::Media{..}=>self.save_media(false,w,cx),
             Dialog::Presets(_)=>self.apply_preset(w,cx),
@@ -119,6 +123,8 @@ impl Desk {
         match self.studio().dialog {
             Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
             Dialog::Blank=>("빈 줄 삭제",502.,true,281.),
+            Dialog::Export(export)=>(if export {"EPUB 내보내기"} else {"원고 검사"},720f32.min(self.width-36.),true,570.),
+            Dialog::OverwriteEpub=>("EPUB 교체",529.,true,268.),
             Dialog::Pronunciation=>("TTS 교정",955f32.min(self.width-36.),true,640.),
             Dialog::Media{video,attach}=>(if video {"미디어"} else if attach {"텍스트에 오디오 연결"} else {"오디오"},534.,true,if video {310.} else {570.}),
             Dialog::Presets(page)=>(if page==presets::Page::Formats {"문단 형식 관리"} else {"본문 템플릿"},1030f32.min(self.width-36.),true,725.),
@@ -165,6 +171,7 @@ impl Desk {
         let mut confirm="확인";
         let mut cancel=true;
         match t.dialog {
+            Dialog::Export(_)|Dialog::OverwriteEpub=>return self.publication_dialog(cx),
             Dialog::Pronunciation=>return self.voice_panel(cx),
             Dialog::Media{..}=>return self.media_dialog(cx),
             Dialog::Presets(_)=>return self.preset_panel(cx),
@@ -236,7 +243,8 @@ impl Desk {
                     ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
                     ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),("본문 찾기 / 바꾸기","Mod + F / Mod + H"),("이전 / 다음 결과","Shift + Enter / Enter"),
                     ("문단 형식 관리 / 템플릿","Mod + Alt + Shift + G / L"),
-                    ("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
+                    ("원고 검사 / EPUB 내보내기","Mod + Alt + V / E"),("XHTML 소스","Mod + Alt + U"),
+                    ("공통 / 장 CSS","Mod + Alt + S / Mod + Alt + Shift + S"),("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
                     form=form.child(row().w_full().child(label(name,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",cmd),c)));
                 }
             }

@@ -14,6 +14,7 @@ const COLORS:[(&str,&str);3]=[("color","글자색"),("accent","강조색"),("bac
 fn property(i:usize)->(&'static str,&'static str) {
     match i {
         0..8=>META[i],
+        19=>("identifier","발행 식별자"),
         8..11=>COVER[i-8],
         11..16=>{let (k,n,..)=NUMBERS[i-11];(k,n)}
         _=>COLORS[i-16],
@@ -22,7 +23,7 @@ fn property(i:usize)->(&'static str,&'static str) {
 
 fn read(p:&Project,i:usize)->&Value {
     let key=property(i).0;
-    match i {0..8=>&p.metadata[key],8..11=>&p.cover[key],_=>&p.style[key]}
+    match i {0..8|19=>&p.metadata[key],8..11=>&p.cover[key],_=>&p.style[key]}
 }
 
 fn parse(i:usize,raw:&str)->Result<Value> {
@@ -45,8 +46,8 @@ fn parse(i:usize,raw:&str)->Result<Value> {
 
 pub(super) struct Inspector {
     owner:String,
-    fields:[Entity<TextInput>;19],
-    invalid:[bool;19],
+    fields:[Entity<TextInput>;20],
+    invalid:[bool;20],
     error:String,
     selection:Option<(String,String)>,
     picture:Option<Picture>,
@@ -69,7 +70,7 @@ impl Inspector {
             }).detach();
             f
         });
-        Self{fields,invalid:[false;19],error:String::new(),owner:String::new(),selection:None,picture:None,loading:false}
+        Self{fields,invalid:[false;20],error:String::new(),owner:String::new(),selection:None,picture:None,loading:false}
     }
 
     pub fn reset(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
@@ -111,7 +112,7 @@ impl Desk {
         if old==&value || old.is_number() && old.as_f64()==value.as_f64() || matches!(i,9|10|16..19) && old.as_str()==Some(raw) {cx.notify();return;}
         let p=&mut s.work.book.project;
         let key=property(i).0;
-        match i {0..8=>p.metadata[key]=value,8..11=>p.cover[key]=value,_=>p.style[key]=value}
+        match i {0..8|19=>p.metadata[key]=value,8..11=>p.cover[key]=value,_=>p.style[key]=value}
         s.bump();
         t.changed();
         cx.notify();
@@ -124,7 +125,7 @@ impl Desk {
         if f.owner!=s.work.id {
             f.reset(w,cx);
             f.owner=s.work.id.clone();
-            f.load(s.project(),0..19,w,cx);
+            f.load(s.project(),0..20,w,cx);
         }
         let cover=&s.project().cover;
         let id=cover["assetId"].as_str().unwrap_or_default();

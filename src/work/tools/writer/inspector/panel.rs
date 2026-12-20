@@ -85,7 +85,7 @@ impl Desk {
         let mut pane=col().w_full().gap(px(10.)).p(px(11.)).child(label("책 정보",14.,660.,c.ink));
         if !f.valid() {pane=pane.child(muted(&f.error,c));}
         if p.meta("title").trim().is_empty() {pane=pane.child(muted("EPUB을 만들려면 제목을 입력하세요.",c));}
-        for i in 0..8 {pane=pane.child(self.inspector_field(p,i,cx));}
+        for i in (0..8).chain([19]) {pane=pane.child(self.inspector_field(p,i,cx));}
         let mut modes=row().w_full().gap(px(5.)).flex_wrap();
         for (i,(mode,title)) in [("design","디자인"),("image","이미지"),("none","없음")].into_iter().enumerate() {
             modes=modes.child(button(toggle(p.cover["mode"]==mode,title,c),("book-cover",i),c,cx,move|d,w,cx|d.set_book("mode",mode,w,cx)));

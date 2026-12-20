@@ -24,6 +24,7 @@ mod illustration;
 mod media;
 mod tts;
 mod sheets;
+mod press;
 mod assets;
 mod plain;
 mod changes;
@@ -46,6 +47,8 @@ enum Dialog {
     Table(bool),
     Presets(presets::Page),
     Pronunciation,
+    Export(bool),
+    OverwriteEpub,
     Media{video:bool,attach:bool},
     Divider,
     Link,
@@ -103,6 +106,7 @@ pub(super) struct Editor {
     presets:presets::Manager,
     inspector:inspector::Inspector,
     illustration:illustration::Form,
+    press:press::Press,
     sheets:sheets::Sheets,
     voice:tts::Voice,
     media:media::Form,
@@ -151,7 +155,7 @@ impl Editor {
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
-            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),
+            illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
@@ -170,6 +174,7 @@ impl Editor {
         self.media.clear();
         self.voice.reset();
         self.sheets.clear();
+        self.press.reset(w,cx);
         self.body.update(cx,|v,cx|{v.clear_paper(w,cx);v.load(Default::default(),0..0,w,cx);});
         self.filter.update(cx,|v,cx|v.set("",w,cx));
         self.visible.clear();

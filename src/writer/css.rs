@@ -145,3 +145,21 @@ pub(super) fn remap(source:&str,map:&HashMap<String,String>)->Result<String> {
     out.push_str(&source[offset..]);
     Ok(out)
 }
+
+impl Code {
+    pub fn markup(source:&str)->Self {
+        static XML:LazyLock<regex::Regex>=LazyLock::new(||regex::Regex::new(
+            r#"(?s)</?[a-zA-Z_:][a-zA-Z_0-9:.-]*|<\?.*?\?>|<![^>]*>|"[^"]*"|[a-zA-Z_:-][a-zA-Z_0-9:.-]*=|&[^&;<>\s]{1,16};|/?>"#).unwrap());
+        let mut styles=vec![];
+        for token in XML.find_iter(source).take(300_000) {
+            let color=match token.as_str().as_bytes()[0] {
+                b'"'=>Color::String,
+                b'<'=>Color::Rule,
+                b'&'=>Color::Value,
+                _=>Color::Property,
+            };
+            styles.push((token.range(),color));
+        }
+        Self{styles,..Default::default()}
+    }
+}

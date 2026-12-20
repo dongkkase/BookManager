@@ -1,6 +1,6 @@
 use super::*;
 
-fn safe_name(title:&str)->String {
+pub(super) fn safe_name(title:&str)->String {
     let s=title.trim().chars().take(60).map(|c|if c.is_control() || "\\/:*?\"<>|".contains(c) {'_'} else {c}).collect::<String>();
     if s.is_empty() {"새 책".into()} else {s}
 }
@@ -22,6 +22,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        if self.source_tick(w,cx) {return;}
         self.voice_tick(w,cx);
         self.writer_inspect_tick(w,cx);
         let t=self.studio_mut();

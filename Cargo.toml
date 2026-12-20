@@ -20,6 +20,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 unicode-normalization = "0.1"
+icu_locale_core = { version = "2", features = ["alloc"] }
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 sha1_smol = "1"

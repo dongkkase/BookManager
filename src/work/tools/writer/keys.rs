@@ -7,6 +7,31 @@ impl Desk {
         let cmd=k.modifiers.platform || k.modifiers.control;
         let shift=k.modifiers.shift;
         let alt=k.modifiers.alt;
+        if self.menu==Menu::None && self.studio().session.is_some() && !self.studio().body.read(cx).composing() {
+            let source=self.studio().press.source.is_some();
+            let hot=cmd && alt && !shift && !event.is_held;
+            match key {
+                "escape" if source=>self.writer_source(w,cx),
+                "u" if hot=>self.writer_source(w,cx),
+                "e"|"v" if hot=>self.check_publication(key=="e",w,cx),
+                "s" if source && cmd && alt && !event.is_held=>self.writer_prompt(Dialog::Css(shift),w,cx),
+                "s" if source && cmd && !event.is_held=>self.writer_save(shift,w,cx),
+                "0" if source && alt && !cmd=>self.writer_prompt(Dialog::Shortcuts,w,cx),
+                _ if source=>return true,
+                _=>return self.writer_edit_key(event,w,cx),
+            }
+            cx.stop_propagation();
+            return true;
+        }
+        self.writer_edit_key(event,w,cx)
+    }
+
+    fn writer_edit_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        let k=&event.keystroke;
+        let key=k.key.as_str();
+        let cmd=k.modifiers.platform || k.modifiers.control;
+        let shift=k.modifiers.shift;
+        let alt=k.modifiers.alt;
         if self.illustration_key(event,w,cx) {return true;}
         if self.inspector_key(event,w,cx) {return true;}
         if self.preset_key(event,w,cx) {return true;}

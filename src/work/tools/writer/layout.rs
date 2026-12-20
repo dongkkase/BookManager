@@ -17,6 +17,8 @@ impl Desk {
             .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {"제목 없는 책"} else {title}),14.,680.,c.ink).min_w_0().flex_1())
             .when(t.report.is_some() && self.width>1050.,|d|d.child(button(toggle(false,"가져오기 결과",c),"write-report",c,cx,|s,w,cx|s.writer_prompt(Dialog::Imported,w,cx))))
             .child(label(state,11.5,570.,if t.error.is_empty() {c.muted} else {0xde6838}))
+            .child(button(toggle(false,"검사",c),"writer-inspect",c,cx,|s,w,cx|s.check_publication(false,w,cx)))
+            .child(button(toggle(false,"내보내기",c),"writer-export",c,cx,|s,w,cx|s.check_publication(true,w,cx)))
             .child(button(toggle(t.focus,"집중",c),"write-focus",c,cx,|s,_,_|s.studio_mut().focus = !s.studio().focus))
             .child(button(toggle(false,"단축키",c),"write-keys",c,cx,|s,w,cx|s.writer_prompt(Dialog::Shortcuts,w,cx)))
             .child(button(toggle(false,"다른 이름으로",c),"write-save-as",c,cx,|s,w,cx|s.writer_save(true,w,cx)))
@@ -39,6 +41,7 @@ impl Desk {
             .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
             .child(button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
             .child(button(toggle(false,"템플릿",c),"write-templates",c,cx,|s,w,cx|s.open_presets(presets::Page::Templates,false,w,cx)))
+            .child(button(toggle(false,"XHTML",c),"write-source",c,cx,Self::writer_source))
             .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
             .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
         commands=commands.child(rule(c.line,18.).mx(px(3.)));
@@ -109,6 +112,9 @@ impl Desk {
         let t=self.studio();
         let Some(s)=&t.session else {return self.writer_home(cx);};
         let c=self.c;
+        if t.press.source.is_some() {
+            return col().size_full().bg(rgb(c.bg)).child(self.writer_top(s,cx)).child(hairline(c.line)).child(self.source_area(s,cx));
+        }
         let narrow=self.width<980.;
         let mut main=row().w_full().flex_1().min_h_0().overflow_hidden();
         if !t.focus && let Some(panel)=t.left {
