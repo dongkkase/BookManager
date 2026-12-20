@@ -19,9 +19,11 @@ pub(super) struct Page {
     custom:bool,
     fonts:HashMap<String,Option<SharedString>>,
     font_loading:bool,
+    notes:HashMap<usize,usize>,
 }
 
 pub(super) struct Object {
+    pub separator:Option<String>,
     pub id:String,
     pub image:Option<Picture>,
     pub width:Pixels,
@@ -51,7 +53,15 @@ impl Manuscript {
     pub fn paper(&mut self,book:&Book,i:usize,flow:Arc<Flow>,cx:&mut Context<Self>) {
         let project=&book.project;
         let old=self.page.take();
-        let mut p=Page{source:project.chapters[i].id.clone(),root:project.chapters[i].content.clone(),flow,style:project.style.clone(),
+        let mut notes=HashMap::new();
+        for row in &flow.rows {
+            let mut pos=row.start;
+            for inline in &row.node.content {
+                if inline.kind=="footnote" {notes.insert(pos,notes.len()+1);}
+                pos+=inline.inline_str().len();
+            }
+        }
+        let mut p=Page{source:project.chapters[i].id.clone(),root:project.chapters[i].content.clone(),flow,notes,style:project.style.clone(),
             sources:book.resources.clone(),names:project.assets.iter().map(|a|(a.id.clone(),a.name.clone())).collect(),
             images:HashMap::new(),loading:None,custom:project.assets.iter().any(|a|a.kind=="font"),fonts:HashMap::new(),font_loading:false};
         if let Some(old)=old {
@@ -166,15 +176,14 @@ impl Page {
             if h>px(520.) {width=px(520./ratio);px(520.)} else {h}
         } else if image {px(138.)} else {px(38.)};
         let caption=match node.kind.as_str() {
-            "horizontalRule"=>match node.attr("dividerStyle") {
-                "stars"|"asterism"=>"✶    ✶    ✶","dots"=>"•   •   •","diamonds"=>"◆   ◆   ◆",_=>"──────────",
-            }.to_owned(),
+            "horizontalRule"=>crate::writer::elements::decoration(node.attr("dividerStyle")).to_owned(),
             "media"=>format!("미디어   {}",if node.attr("title").is_empty() {node.attr("url")} else {node.attr("title")}),
             "audio"=>format!("오디오   {}",self.names.get(id).map_or(node.attr("title"),String::as_str)),
             _ if preview.is_some()=>node.attr("caption").to_owned(),
             _=>self.names.get(id).cloned().unwrap_or_else(||"이미지 자료가 없습니다".into()),
         };
-        Object{id:if image {id.into()} else {String::new()},image:preview,width,height,caption}
+        Object{id:if image {id.into()} else {String::new()},image:preview,width,height,caption,
+            separator:(node.kind=="horizontalRule").then(||node.attr("dividerStyle").to_owned())}
     }
 
     pub(super) fn format(&self,span:Range<usize>,width:Pixels,mut run:TextRun)->Format {
@@ -250,7 +259,7 @@ impl Page {
                 }
                 if part.kind=="footnote" {scale=0.72;shift = -0.32;piece.color=rgb(accent).into();}
                 max_size=max_size.max(font_size);
-                metrics.push(typeset::Metrics{size:px(font_size*scale),shift:px(font_size*shift)});
+                metrics.push(typeset::Metrics{size:px(font_size*scale),shift:px(font_size*shift),note:self.notes.get(&offset).copied()});
                 runs.push(piece);
             }
             if end>=span.end {break;}
@@ -258,7 +267,7 @@ impl Page {
         }
         if runs.iter().map(|p|p.len).sum::<usize>()!=span.len() || runs.is_empty() {
             runs=vec![run];
-            metrics=vec![typeset::Metrics{size:px(size),shift:px(0.)}];
+            metrics=vec![typeset::Metrics{size:px(size),shift:px(0.),note:None}];
         }
         let height=numeric(&preset["lineHeight"],if heading {1.42} else {numeric(&style["lineHeight"],1.7)});
         let step=px((max_size*height).max(max_size+3.).round());

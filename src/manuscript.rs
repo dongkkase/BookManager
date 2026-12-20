@@ -13,6 +13,7 @@ mod paper;
 mod typeset;
 mod ime;
 mod actions;
+mod reorder;
 #[cfg(test)]
 mod tests;
 use document::Document;
@@ -42,11 +43,12 @@ pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
     Resize(usize,usize,usize),
+    Element(usize,crate::writer::elements::Change),
 }
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
-enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels}}
+enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move)}
 
 pub(crate) struct Manuscript {
     focus:FocusHandle,
@@ -57,6 +59,7 @@ pub(crate) struct Manuscript {
     delta:Pixels,
     sync:bool,
     drag:Option<Drag>,
+    handle:Option<usize>,
     column:Option<Pixels>,
     floating:bool,
     matches:Rc<Vec<Range<usize>>>,
@@ -76,7 +79,7 @@ impl Focusable for Manuscript {
 impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
-            jump:Jump::None,delta:px(0.),sync:false,drag:None,column:None,floating:false,
+            jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
             matches:Rc::default(),issues:Rc::default(),dark:false,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
@@ -84,6 +87,8 @@ impl Manuscript {
     }
     pub fn load(&mut self,text:Rope,selection:Range<usize>,w:&mut Window,cx:&mut Context<Self>) {
         self.doc=Document::new(text,false);
+        self.drag=None;
+        self.handle=None;
         self.layout=Rc::default();
         self.paired=None;
         self.matches=Rc::default();

@@ -19,6 +19,7 @@ mod flow;
 pub(crate) mod blocks;
 pub(crate) mod selection;
 pub(crate) mod table;
+pub(crate) mod elements;
 mod structure;
 pub(crate) mod history;
 mod validation;

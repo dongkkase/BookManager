@@ -17,6 +17,7 @@ mod layout;
 mod format;
 mod typography;
 mod table;
+mod elements;
 mod assets;
 mod plain;
 mod changes;
@@ -37,6 +38,9 @@ enum Dialog {
     Shortcuts,
     Typography(typography::Page),
     Table(bool),
+    Divider,
+    Link,
+    Footnote,
     Overwrite,
     Css(bool),
     Plain,
@@ -87,6 +91,7 @@ pub(super) struct Editor {
     find:find::Find,
     typography:typography::Form,
     matrix:table::Matrix,
+    inline:elements::Inlines,
     quick:Option<crate::manuscript::Quick>,
     blank:Option<crate::writer::blank::Plan>,
     target:Option<Target>,
@@ -129,6 +134,7 @@ impl Editor {
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
+            inline:elements::Inlines::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }

@@ -76,6 +76,9 @@ impl Desk {
             Dialog::Typography(tab)=>self.apply_typeface(tab,w,cx),
             Dialog::Table(false)=>self.add_table(None,w,cx),
             Dialog::Table(true)=>self.edit_table(table::Operation::Style,w,cx),
+            Dialog::Divider=>self.close_writer_prompt(w,cx),
+            Dialog::Footnote=>self.save_note(false,w,cx),
+            Dialog::Link=>self.save_link(false,w,cx),
             Dialog::Blank=>self.apply_blank(w,cx),
             Dialog::Plain=>self.apply_writer_text(w,cx),
             Dialog::Leave=>self.accept_writer_exit(w,cx),
@@ -99,6 +102,9 @@ impl Desk {
             Dialog::Typography(_)=>("본문 서식",576.,true,480.),
             Dialog::Table(false)=>("표 삽입",513.,true,357.),
             Dialog::Table(true)=>("표와 셀 편집",543.,true,503.),
+            Dialog::Divider=>("구분선 디자인",556.,true,428.),
+            Dialog::Link=>("링크",604.,true,462.),
+            Dialog::Footnote=>("각주",510.,true,323.),
             Dialog::Plain=>("TXT 파일 불러오기",710.,true,600.),
             Dialog::Leave=>("프로젝트 닫기",465.,true,240.),
             Dialog::Remove(_)=>("최근 작업 정리",460.,true,210.),
@@ -137,6 +143,7 @@ impl Desk {
         match t.dialog {
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
             Dialog::Table(edit)=>return self.table_dialog(edit,cx),
+            Dialog::Link|Dialog::Divider|Dialog::Footnote=>return self.element_dialog(cx),
             Dialog::Imported=>{
                 cancel=false;
                 confirm="편집 시작";

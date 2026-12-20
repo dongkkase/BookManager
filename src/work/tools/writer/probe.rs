@@ -70,6 +70,32 @@ impl Desk {
                 self.save_swatch(false,cx);
             }
             "indented"=>self.writer_format(format::Style::Paragraph(Block::First(Some(-1))),w,cx),
+            "link"=>{
+                self.studio().body.update(cx,|m,cx|m.show(0.."하늘".len(),false,w,cx));
+                self.author_link(w,cx);
+                self.select_link_chapter(Some(0),cx);
+                self.studio_mut().inline.path=vec![0];
+            }
+            "follow"=>self.follow_link(w,cx),
+            "note"=>{
+                let at=self.studio().session.as_ref().unwrap().flow.rows[0].end;
+                self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
+                self.author_note(w,cx);
+                self.studio().inline.note.update(cx,|v,cx|v.set("장 안의 첫 각주입니다.",w,cx));
+            }
+            "twocol"=>{
+                let rows=&self.studio().session.as_ref().unwrap().flow.rows;
+                let r=rows[1].start..rows.last().unwrap().end;
+                self.studio().body.update(cx,|m,cx|m.show(r,false,w,cx));
+                self.editor_columns(2,w,cx);
+            }
+            "separator"=>{
+                let at=self.studio().session.as_ref().unwrap().flow.rows[0].end;
+                self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));
+                self.writer_prompt(Dialog::Divider,w,cx);
+            }
+            "stars"=>self.element_action(crate::writer::elements::Change::Separator(8),w,cx),
+            "down"=>self.element_action(crate::writer::elements::Change::Move(true),w,cx),
             "split"=>{
                 let at="하늘을 걷는 밤\n".len();
                 self.studio().body.update(cx,|m,cx|m.show(at..at,false,w,cx));

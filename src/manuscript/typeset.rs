@@ -7,6 +7,7 @@ struct Chunk {
     start:usize,
     x:Pixels,
     shift:Pixels,
+    note:bool,
     shape:ShapedLine,
 }
 
@@ -23,6 +24,7 @@ pub(super) struct Typeset {lines:Vec<Line>}
 pub(super) struct Metrics {
     pub size:Pixels,
     pub shift:Pixels,
+    pub note:Option<usize>,
 }
 
 impl Typeset {
@@ -32,8 +34,10 @@ impl Typeset {
         let mut index=0;
         for (run,metrics) in format.runs.iter().zip(&format.metrics) {
             let span=index..index+run.len;
-            let fragment=SharedString::from(text[span.clone()].to_owned());
-            let shape=w.text_system().shape_line(fragment,metrics.size,std::slice::from_ref(run),None);
+            let fragment=SharedString::from(metrics.note.map_or_else(||text[span.clone()].to_owned(),|n|format!("[{n}]")));
+            let mut style=run.clone();
+            style.len=fragment.len();
+            let shape=w.text_system().shape_line(fragment,metrics.size,&[style],None);
             shaped.push((span,shape,run,metrics));
             index+=run.len;
         }
@@ -49,7 +53,7 @@ impl Typeset {
             for (span,shape,_,_) in &shaped[first_run..] {
                 let x=shape.x_for_index(start.saturating_sub(span.start));
                 if shape.width-x>remain {
-                    let fit=shape.index_for_x(x+remain).unwrap_or(span.len())+span.start;
+                    let fit=if shape.len()!=span.len() {span.start} else {shape.index_for_x(x+remain).unwrap_or(span.len())+span.start};
                     let stop=breaks.partition_point(|i|*i<=fit).checked_sub(1).map(|j|breaks[j]).filter(|i|*i>start);
                     end=stop.unwrap_or_else(||{
                         let j=clusters.partition_point(|v|*v<=fit).saturating_sub(1);
@@ -76,7 +80,7 @@ impl Typeset {
                         w.text_system().shape_line(text[lo..next].to_owned().into(),m.size,&[fragment],None)
                     };
                     let len=piece.width;
-                    chunks.push(Chunk{start:lo,x,shape:piece,shift:m.shift});
+                    chunks.push(Chunk{start:lo,x,shape:piece,shift:m.shift,note:m.note.is_some()});
                     x+=len;
                     lo=next;
                 }
@@ -102,7 +106,7 @@ impl Typeset {
         let line=&self.lines[row];
         let mut x=line.x;
         if let Some(piece)=line.chunks.iter().rev().find(|c|c.start<=index) {
-            x+=piece.x+piece.shape.x_for_index((index-piece.start).min(piece.shape.len()));
+            x+=piece.x+if piece.note && index>piece.start {piece.shape.width} else {piece.shape.x_for_index((index-piece.start).min(piece.shape.len()))};
         }
         point(x,step*row as f32)
     }
@@ -115,6 +119,7 @@ impl Typeset {
         // The final glyph also has a left half. In a multibyte run GPUI's
         // closest_index_for_x jumps directly from its origin to the line end.
         let shape=&piece.shape;
+        if piece.note {return piece.start+if local>shape.width*0.5 {'\u{fffc}'.len_utf8()} else {0};}
         let i=piece.start+if let Some(g)=shape.index_for_x(local) {
             let (start,cluster)=shape.text.grapheme_indices(true).take_while(|(k,_)|*k<=g).last().unwrap_or((0,""));
             let end=start+cluster.len();

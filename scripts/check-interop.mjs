@@ -872,6 +872,17 @@ async function verify() {
             assert.ok((await run('yes')).css > 0);
             assert.equal((await run('undo')).css, 0);
             assert.ok((await run('redo')).css > 0);
+            assert.equal((await run('link')).dialog, 'Link');
+            await run('yes');
+            await run('follow');
+            assert.equal((await run('note')).dialog, 'Footnote');
+            await run('yes');
+            await run('twocol');
+            assert.equal((await run('separator')).dialog, 'Divider');
+            await run('stars');
+            await run('down');
+            await run('undo');
+            await run('redo');
             assert.equal((await run('assets')).assets, 1);
             await run('place');
             const key = async op => (await step('organize-' + op)).work.tools.writer;
@@ -905,6 +916,10 @@ async function verify() {
             const title = blocks.find(n => n.type === 'heading' && n.content?.[0]?.text === '하늘');
             const style = title.content[0].marks.find(m => m.type === 'textStyle').attrs;
             assert.deepEqual([style.color,style.fontSize,title.attrs.firstLineIndent], ['#112266','32px',-1]);
+            assert.equal(title.content[0].marks.find(m => m.type === 'link').attrs.href, 'epub:' + project.chapters[0].id + '#' + title.attrs.id);
+            assert.equal(title.content.find(n => n.type === 'footnote').attrs.text, '장 안의 첫 각주입니다.');
+            assert.equal(blocks.find(n => n.type === 'columns').content.length, 2);
+            assert.ok(blocks.findIndex(n => n.type === 'horizontalRule' && n.attrs.dividerStyle === 'stars') > blocks.findIndex(n => n.type === 'columns'));
             assert.equal((await run('add')).chapters, 2);
             assert.equal((await run('back')).dialog, 'Leave');
             assert.equal((await run('yes')).recent, 1);

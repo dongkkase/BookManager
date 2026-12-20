@@ -1,5 +1,24 @@
 use super::*;
 
+fn divider(area:Bounds<Pixels>,name:&str,color:u32,w:&mut Window) {
+    if !crate::writer::elements::decoration(name).is_empty() {return;}
+    let width=area.size.width*if matches!(name,"short"|"shortDouble") {0.28} else {1.};
+    let x=area.left()+(area.size.width-width)*0.5;
+    let y=area.top()+area.size.height*0.5;
+    let mut line=|x:Pixels,y:Pixels,length:Pixels,height:f32|{
+        w.paint_quad(fill(Bounds::new(point(x,y),size(length,px(height))),rgb(color)));
+    };
+    match name {
+        "double"|"shortDouble"=>{line(x,y-px(2.),width,1.);line(x,y+px(2.),width,1.);}
+        "dashed"|"dotted"=>{
+            let (length,step)=if name=="dashed" {(10.,16.)} else {(2.,6.)};
+            let mut at=px(0.);
+            while at<width {line(x+at,y,px(length).min(width-at),2.);at+=px(step);}
+        }
+        _=>line(x,y,width,match name {"heavy"=>3.,"short"=>2.,_=>1.}),
+    }
+}
+
 pub(super) struct Area {
     pub editor:Entity<Manuscript>,
 }
@@ -56,6 +75,7 @@ impl Element for Area {
         let focused=editor.focus.is_focused(w) && !editor.locked;
         let selection=editor.range();
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
+        let handles=editor.handles(layout);
         let plain=editor.page.is_none();
         let matches=editor.matches.clone();
         let issues=editor.issues.clone();
@@ -79,7 +99,8 @@ impl Element for Area {
             else {let _=part.shape.paint_background(origin,part.step,TextAlign::Left,None,w,cx);}
             if let Some(o)=&part.object {
                 let area=Bounds::new(origin,size(o.width,o.height));
-                if let Some(img)=&o.image {
+                if let Some(name)=&o.separator {divider(area,name,c.muted,w);}
+                else if let Some(img)=&o.image {
                     let _=w.paint_image(area,area,Default::default(),img.clone(),0,false);
                 } else {w.paint_quad(fill(area,rgb(c.soft)));}
                 if !o.caption.is_empty() {
@@ -99,7 +120,7 @@ impl Element for Area {
         if !selection.is_empty() {layout.tint(&selection,if focused {0x4a90e460} else {0x69a5dd42},false,w);}
         if let Some(mark)=marked.as_ref() {layout.tint(mark,0x498cfbff,true,w);}
         for part in &layout.parts {
-            if part.top>=bounds.bottom() {break;}
+            if part.top>=bounds.bottom() {continue;}
             if part.top+part.height<=bounds.top() {continue;}
             if plain && let Some(n)=part.number && part.top+px(STEP)>bounds.top() {
                 let number=n.to_string();
@@ -123,6 +144,7 @@ impl Element for Area {
         if focused && selection.is_empty() && let Some(cursor)=layout.position(selection.start) {
             w.paint_quad(fill(Bounds::new(cursor,size(px(1.5),layout.step_at(selection.start))),style.color));
         }
+        reorder::markers(handles,layout,c,w,cx);
         if resizing {
             let x=w.mouse_position().x;
             w.paint_quad(fill(Bounds::new(point(x,bounds.top()),size(px(2.),bounds.size.height)),rgb(c.good)));
@@ -138,6 +160,7 @@ impl Element for Area {
             s.delta=px(0.);
             s.jump=Jump::None;
             s.layout=layout.clone();
+            s.scroll_while_moving(w,cx);
         });
     }
 }

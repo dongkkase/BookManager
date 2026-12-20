@@ -31,6 +31,8 @@ impl Manuscript {
             return;
         }
         let at=self.doc.clip(self.layout.hit(e.position));
+        self.handle=None;
+        if self.start_move(e.position,at,w,cx) {return;}
         let gutter=e.position.x<self.layout.left-px(5.);
         if e.click_count>=2 || gutter {
             let r=self.doc.span(at,e.click_count>=3 || gutter);
@@ -52,6 +54,7 @@ impl Manuscript {
         match self.drag {
             Some(Drag::Bar(offset))=>self.slide(e.position.y,offset,cx),
             Some(Drag::Column{..})=>cx.notify(),
+            Some(Drag::Block(mut drag))=>{drag.pos=e.position;self.drag=Some(Drag::Block(drag));cx.notify();}
             Some(Drag::Text(anchor))=>{
                 self.doc.select(anchor,self.layout.hit(e.position));
                 self.moved(false,w,cx);
@@ -62,6 +65,7 @@ impl Manuscript {
     }
     pub(super) fn release(&mut self,e:&MouseUpEvent,_:&mut Window,cx:&mut Context<Self>) {
         let drag=self.drag.take();
+        if let Some(Drag::Block(moving))=drag {self.end_move(moving,e.position,cx);}
         if let Some(Drag::Column{at,col,start,width})=drag {
             if f32::from(start-e.position.x).abs()>2. {
                 let value=f32::from(width+e.position.x-start).round().clamp(24.,10000.) as usize;
@@ -118,6 +122,7 @@ impl Manuscript {
         let key=k.key.as_str();
         if self.composing() {return;}
         if self.author {
+            if self.handle_key(key,m.alt,cx) {cx.stop_propagation();return;}
             let pass=std::mem::replace(&mut self.escape_tab,key=="escape");
             if cmd && m.alt && m.shift {return;}
             if pass && key=="tab" && !cmd && !m.alt {
