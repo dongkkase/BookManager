@@ -69,7 +69,7 @@ impl Desk {
     }
 
     pub(in crate::work) fn releases_moving(&self)->bool {
-        self.work.tab==Tab::Releases && self.work.releases.scroll.moving()
+        self.work.tab==Tab::Releases && self.work.guide.page==guide::Page::News && self.work.releases.scroll.moving()
     }
 
     pub(in crate::work) fn unread_releases(&self)->bool { !self.work.releases.feed.unread.is_empty() }
@@ -107,7 +107,7 @@ impl Desk {
             && self.menu!=Menu::TxtConfirm && !self.work.tools.waiting_for_quit(self.menu) {
             self.disarm_update();
         }
-        let tab=self.work.tab==Tab::Releases;
+        let tab=self.work.tab==Tab::Releases && self.work.guide.page==guide::Page::News;
         let visible=tab && self.menu==Menu::None && !self.transfer_locked();
         let r=&mut self.work.releases;
         if !r.initialized{return;}
@@ -144,6 +144,10 @@ impl Desk {
             self.message("허용되지 않은 외부 주소입니다.",cx);
             return;
         };
+        if !self.lib.local && !self.automated {
+            self.message("예시 화면에서는 외부 페이지를 열지 않습니다.",cx);
+            return;
+        }
         if self.automated || cfg!(feature="visual-checks"){
             self.message("검사 중에는 외부 페이지를 열지 않습니다.",cx);
             return;

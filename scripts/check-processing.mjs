@@ -58,6 +58,12 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await run('work-log-ren');
         await run('work-log-meta');
         assert.ok((await run('work-log-fields')).metadata.draft);
+        await run('work-guide-about');
+        await run('work-guide-pages');
+        const guarded=await run('work-guide-rename');
+        assert.equal(guarded.tab,'metadata');
+        assert.ok(guarded.guide.blocked && guarded.guide.dialog && guarded.metadata.draft);
+        assert.ok((await run('key-escape')).metadata.draft);
         assert.deepEqual((await pref('open')).counts,[1,3,4]);
         const initial=await pref('processing');
         assert.ok(initial.detail && !initial.logging && !initial.pass && initial.backup);

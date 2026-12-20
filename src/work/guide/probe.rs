@@ -1,0 +1,49 @@
+use super::*;
+use serde_json::{Value,json};
+
+impl Desk{
+    pub(in crate::work) fn guide_report(&self,cx:&App)->Value{
+        let g=&self.work.guide;
+        json!({
+            "page":format!("{:?}",self.guide_page()),"hub":format!("{:?}",g.page),
+            "section":g.section,"mac":g.mac,"expanded":g.expanded,
+            "rows":if self.guide_page()==Page::Keys{self.shortcut_count(cx)}else{0},
+            "highlight":g.highlight.map(|a|format!("{a:?}")),
+            "blocked":self.status.as_deref()==Some("편집 중인 내용을 먼저 저장하거나 정리한 뒤 이동하세요."),
+            "dialog":matches!(self.menu,Menu::Help|Menu::About),
+        })
+    }
+
+    pub(in crate::work) fn exercise_guide(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
+        assert!(self.automated);
+        let action=match op {
+            "open"|"about"=>{
+                self.pop(if op=="open"{Menu::Help}else{Menu::About},w,cx);
+                return;
+            }
+            "cmd"|"ctrl"|"empty"|"missing"=>{
+                let text=match op{"cmd"=>"command + S","ctrl"=>"control + S","missing"=>"zz_no_action",_=>""};
+                self.work.guide.search.update(cx,|q,cx|q.set(text,w,cx));
+                return;
+            }
+            "mac"=>Action::Platform(true),
+            "windows"=>Action::Platform(false),
+            "all"=>Action::Topic(0),
+            "reader"=>Action::Topic(7),
+            "editor"=>Action::Topic(13),
+            "shortcuts"=>Action::Shortcut,
+            "keys"=>Action::Page(Page::Keys),
+            "support"=>Action::Page(Page::Support),
+            "news"=>Action::Page(Page::News),
+            "history"=>Action::History,
+            "pages"=>Action::Question(6),
+            "rename"=>Action::Follow(6),
+            "example"=>Action::Question(7),
+            "resume"=>Action::Follow(2),
+            "external"=>Action::Link(1),
+            "close"=>Action::Close,
+            _=>panic!("unknown guide action"),
+        };
+        self.activate_guide(action,w,cx);
+    }
+}

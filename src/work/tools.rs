@@ -82,6 +82,8 @@ impl Bench {
             writer:Box::new(writer::Editor::new(cx))}
     }
 
+    pub(super) fn guide_draft(&self,cx:&App)->bool {self.cleaner.dirty(cx) || self.writer.draft_for_guide()}
+
     pub(super) fn waiting_for_quit(&self,menu:Menu)->bool {self.writer.closing_for_quit(menu)}
 
     pub(super) fn waiting(&self)->bool {self.covers.busy() || self.epub.loading() || self.cleaner.waiting() || self.writer.waiting()}

@@ -14,6 +14,7 @@ pub(crate) mod bitmap;
 mod jobs;
 mod sharing;
 mod releases;
+mod guide;
 pub(crate) mod update;
 pub(crate) mod renamer;
 mod panel;
@@ -192,6 +193,7 @@ pub struct Work {
     metadata:metadata::Editor,
     share:sharing::Service,
     releases:releases::Releases,
+    guide:guide::Guide,
 }
 
 impl Work {
@@ -207,7 +209,7 @@ impl Work {
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
-            share:sharing::Service::new(cx),releases:Default::default()}
+            share:sharing::Service::new(cx),releases:Default::default(),guide:guide::Guide::new(cx)}
     }
 
     pub fn prune(&mut self,gone:&crate::files::removal::Removed) {

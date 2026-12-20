@@ -1,0 +1,185 @@
+@library	Folders	서재 탐색	Library	ライブラリ
+Ctrl+K	⌘+K	전체 메뉴	All menus	すべてのメニュー
+Ctrl+L	⌘+L	경로 이동	Go to path	パスへ移動
+Ctrl+F	⌘+F	목록 검색	Search list	一覧を検索
+F5	F5	새로고침	Refresh	再読み込み
+Alt+← →	⌘+[ ] / ⌥+← →	뒤로 · 앞으로	Back / forward	戻る・進む
+↑ ↓ / Home / End	↑ ↓ / Home / End	트리에서 이동	Navigate the tree	ツリー内を移動
+← →	← →	부모 · 자식 또는 접기 · 펼치기	Parent / child or collapse / expand	親子の移動・開閉
+Enter / Space	Enter / Space	트리의 폴더 선택	Choose folder in tree	ツリーのフォルダを選択
+1 / 2 / 3	1 / 2 / 3	목록 · 타일 · 표지	List · tiles · covers	リスト・タイル・表紙
+Esc	Esc	열린 창 닫기	Close the current dialog	開いている画面を閉じる
+Ctrl+O	⌘+O	폴더 열기	Open folder	フォルダを開く
+Ctrl+Shift+O	⌘+Shift+O	책 파일 열기	Open book file	本のファイルを開く
+Ctrl+,	⌘+,	환경 설정 열기	Open preferences	環境設定を開く
+@selection	SquareCheck	목록 선택	Selection	リストの選択
+↑ ↓ / ← →	↑ ↓ / ← →	줄 이동 · 격자에서 열 이동	Move by row or grid column	行・グリッド内の列移動
+Shift+↑ ↓ ← →	Shift+↑ ↓ ← →	선택 범위 늘리기 · 줄이기	Extend / shrink selection	選択範囲を拡大・縮小
+Ctrl+Click	⌘+Click	개별 항목 선택 전환	Toggle an item	項目の選択切り替え
+Shift+Click	Shift+Click	기준점부터 연속 선택	Select a range	範囲選択
+Ctrl+Drag	⌘+Drag	빈 곳에서 추가 영역 선택	Add a rectangle from empty space	空白から範囲を追加選択
+Ctrl+A	⌘+A	전체 선택	Select all	すべて選択
+Ctrl+I	⌘+I	선택 반전	Invert selection	選択を反転
+Enter / Space	Enter / Space	폴더 이동 · 도서 열기 · 누락된 파일의 위치 확인	Enter a folder, open a book or locate a missing file	フォルダ移動・本を開く・見つからないファイルの場所を確認
+Shift+R	Shift+R	이름 변경	Rename	名前変更
+Ctrl+Z	⌘+Z	마지막 이름 변경 취소	Undo last rename	直前の名前変更を取り消す
+Delete / Backspace	Delete / Backspace	파일 삭제 · 모아보기에서 제외	Delete file / remove from shelf	ファイル削除・一覧から除外
+Esc	Esc	선택 해제	Clear selection	選択解除
+@files	FileArchive	파일 작업	File tasks	ファイル操作
+F1	F1	압축 파일 구조 정리(평탄화)	Archive Organizer	アーカイブ構成整理 (フラット化)
+F2	F2	내부 파일명 변경	Inner Renamer	内部ファイル名変更
+F3	F3	메타데이터 관리	Metadata Management	メタデータ管理
+↑ ↓ / Home / End	↑ ↓ / Home / End	그룹 · 초점이 있는 파일 표 이동	Move in group / focused file table	グループ・ファイル表の移動
+← →	← →	그룹 접기 · 펼치기	Collapse · expand group	グループの開閉
+Ctrl+A	⌘+A	평탄화 목록 강조 선택	Highlight all flattening rows	平坦化リストを全行選択
+Shift+R	Shift+R	선택한 하위 파일 이름 변경	Rename selected children	選択した子ファイルの名前変更
+Delete / Backspace	Delete / Backspace	작업 행 · 바깥 표의 압축 파일 제외	Remove task row / selected archive in outer list	作業行・外側の圧縮ファイルを除外
+Enter / Esc	Enter / Esc	이름 변경 확정 · 취소	Confirm / cancel rename	名前変更の確定・中止
+@metadata	Tags	메타데이터 관리	Metadata	メタデータ管理
+↑ ↓ / ← →	↑ ↓ / ← →	작업 트리 이동 · 접기와 펼치기	Move in tree / collapse and expand	作業ツリーの移動・開閉
+Delete	Delete	작업 목록에서 제외	Remove from task list	作業リストから除外
+Ctrl+F	⌘+F	검색창으로 이동	Focus search	検索へ移動
+S	S	검색 실행	Run search	検索実行
+D	D	최신권의 공통 정보 가져오기	Get shared fields from latest volume	最新巻の共通情報を取得
+X	X	일괄 편집 값을 현재 책에 적용	Apply edits to current book	一括編集を現在の本に適用
+C	C	같은 그룹·유형 전체에 적용	Apply to the same group and type	同じグループ・種類すべてに適用
+Ctrl+S	⌘+S	현재 책 저장	Save current book	現在の本を保存
+Ctrl+Shift+S	⌘+Shift+S	체크한 책 모두 저장	Save all checked books	チェックした本を保存
+@results	Search	메타데이터 검색과 태그	Search results and tags	検索結果とタグ
+Ctrl+F	⌘+F	검색어 입력란으로 이동	Focus the query	検索欄に移動
+S	S	다시 검색	Search again	再検索
+↑ ↓	↑ ↓	검색 후보 선택	Select a match	検索候補の選択
+X	X	선택한 표지만 사용	Use only the selected cover	選択した表紙のみ使用
+C	C	선택한 후보의 정보 사용	Use selected metadata	選択した候補の情報を使用
+Esc	Esc	검색창 닫기	Close search	検索ウィンドウを閉じる
+Enter / ,	Enter / ,	태그 입력 확정	Confirm tag	タグを確定
+Backspace	Backspace	빈 입력란에서 마지막 태그 삭제	Remove last tag in empty field	空欄で最後のタグを削除
+@audio	Play	오디오북	Audiobook	オーディオブック
+Space	Space	재생 · 일시정지	Play / pause	再生・一時停止
+← →	← →	설정한 시간 간격으로 이동	Seek by the configured interval	設定秒数で移動
+↑ ↓	↑ ↓	음량 5%씩 조절	Adjust volume by 5%	音量を5%ずつ調整
+[ / ]	[ / ]	이전 · 다음 트랙	Previous / next track	前後のトラックへ
+M	M	음소거 전환	Toggle mute	ミュート切り替え
+B	B	현재 시각에 책갈피	Bookmark playback time	現在時刻にしおりを追加
+Enter / F11	Enter / F11	전체 화면 전환	Toggle full screen	全画面切り替え
+Esc	Esc	패널 · 뷰어 닫기	Close panel / viewer	パネル・ビューアを閉じる
+@reader	BookOpen	뷰어	Viewer	ビューア
+← →	← →	읽기 방향에 맞춰 페이지 이동	Page in reading direction	読み方向に応じて移動
+↑ ↓ / PageUp / PageDown	↑ ↓ / PageUp / PageDown	이전 · 다음 페이지	Previous / next page	前後のページへ
+Home / End	Home / End	처음 · 끝	Beginning / end	先頭・末尾
+[ / ]	[ / ]	이전 · 다음 책	Previous / next book	前後の本へ
+Tab	Tab	툴바 고정 전환	Pin / unpin toolbar	ツールバー固定切り替え
+Enter / F11	Enter / F11	전체 화면 전환	Toggle full screen	全画面切り替え
+L	L	목차 열기	Table of contents	目次を開く
+Ctrl+F	⌘+F	본문 검색	Find in book	本文検索
+B	B	현재 위치에 책갈피	Bookmark position	しおりを追加
++ / = / − / 0	+ / = / − / 0	확대 · 축소 · 실제 크기	Zoom in / out / actual size	拡大・縮小・実寸
+7 / 8 / 9	7 / 8 / 9	너비 · 높이 · 화면 맞춤	Fit width / height / screen	幅・高さ・画面に合わせる
+Space	Space	낭독 패널에서 재생 · 일시정지	Play / pause in the narration panel	読み上げパネルで再生・一時停止
+Esc	Esc	열린 도구부터 닫고 뷰어 닫기	Dismiss tools before closing the viewer	ツールを閉じてからビューアを閉じる
+Space	Space	낭독 패널이 닫힌 경우 다음 페이지 · 아래로 스크롤	Next page or scroll down when narration is closed	読み上げパネルを閉じているときは次ページ・下へスクロール
+Shift+B	Shift+B	책갈피 목록 열기	Show bookmarks	しおり一覧を表示
+H	H	선택한 문장 강조 · 선택이 없으면 강조 목록 열기	Highlight selection or show all highlights	選択範囲をハイライト・未選択時は一覧を表示
+Ctrl+C	⌘+C	선택한 글 복사	Copy selection	選択した文字列をコピー
+1 / 2 / 3	1 / 2 / 3	한 쪽 · 두 쪽 · 스크롤	One page / two pages / scroll	単ページ・見開き・スクロール
+P	P	책장 넘김 효과 전환	Toggle page turn effect	ページめくり効果の切り替え
+S / ,	S / ,	뷰어 설정	Viewer settings	ビューア設定
+F1 / ?	F1 / ?	뷰어 도움말	Viewer help	ビューアヘルプ
+G	G	페이지 번호 입력으로 이동	Focus page number	ページ番号入力に移動
+Alt+← / Backspace	⌥+← / Backspace	링크를 따라가기 전 위치로 이동	Return to the position before following a link	リンクの移動元に戻る
+@covers	Image	추천과 표지	Picks and covers	おすすめと表紙
+← →	← →	오늘의 추천 이동	Browse daily picks	今日のおすすめを移動
+← ↑ / → ↓	← ↑ / → ↓	확대 표지 이전 · 다음	Previous / next enlarged cover	前後の拡大表紙
+Esc	Esc	열린 창 닫기	Close the current dialog	開いている画面を閉じる
+@editing	Settings	편집과 설정	Editing and settings	編集と設定
+Ctrl+' / Ctrl+Shift+'	⌘+' / ⌘+Shift+'	텍본에서 작은따옴표 · 큰따옴표	Single / double quotes in text cleaner	テキスト整理で引用符の挿入
+← → / Home / End	← → / Home / End	선택 도구 · 저자 정보 탭 이동	Move in selection tools / author tabs	選択ツール・著者タブの移動
+↑ ↓ ← → / Home / End	↑ ↓ ← → / Home / End	설정 · 검색 API 하위 메뉴 이동	Settings / API submenu navigation	設定・検索API内の移動
+Alt+↑ ↓	⌥+↑ ↓	등록 폴더 · 그룹 순서 변경	Reorder library folders / groups	登録フォルダ・グループの並べ替え
+@releases	History	업데이트	Updates	アップデート
+F5 / Ctrl+R	F5 / ⌘+R	릴리스 목록 새로고침	Refresh releases	リリース一覧を更新
+← →	← →	위 · 아래 버전으로 이동	Move to previous or next release	前後のリリースに移動
+↑ ↓ / PageUp / PageDown	↑ ↓ / PageUp / PageDown	릴리스 본문 스크롤	Scroll through release notes	リリースノートをスクロール
+Home / End	Home / End	처음 · 마지막 버전	First / last release	最初・最後のリリース
+Tab / Esc	Tab / Esc	업데이트 확인에서 응답 전환 · 취소	Switch choice or cancel the update prompt	更新確認で選択を切り替え・キャンセル
+@global	NotebookPen	EPUB 원고	EPUB project	EPUB原稿
+Ctrl+S	⌘+S	저장	Save	保存
+Ctrl+Shift+S	⌘+Shift+S	다른 이름으로 저장	Save as	名前を付けて保存
+Ctrl+Alt+O	⌘+⌥+O	TXT 파일 불러오기	Import text file	テキストを読み込む
+Ctrl+Alt+Shift+M	⌘+⌥+Shift+M	장 합치기	Merge chapters	章を結合
+Ctrl+F	⌘+F	찾기·바꾸기	Find and replace	検索と置換
+Ctrl+Alt+Shift+W	⌘+⌥+Shift+W	북매니저 뷰어	BookManager viewer	BookManagerビューアー
+Alt+0	⌥+0	단축키·명령	Shortcuts & commands	ショートカット・コマンド
+Alt+F10	⌥+F10	도구 모음으로 이동	Focus toolbar	ツールバーに移動
+Ctrl+Shift+F	⌘+Shift+F	집중 모드	Focus mode	集中モード
+@table	NotebookPen	EPUB 표 편집	EPUB tables	EPUB表編集
+Ctrl+Alt+Up	⌘+⌥+Up	위에 행 추가	Row above	上に行を追加
+Ctrl+Alt+Down	⌘+⌥+Down	아래에 행 추가	Row below	下に行を追加
+Ctrl+Alt+Left	⌘+⌥+Left	왼쪽에 열 추가	Column left	左に列を追加
+Ctrl+Alt+Right	⌘+⌥+Right	오른쪽에 열 추가	Column right	右に列を追加
+Ctrl+Alt+M	⌘+⌥+M	셀 병합	Merge cells	セルを結合
+Ctrl+Alt+P	⌘+⌥+P	셀 분할	Split cell	セルを分割
+Ctrl+Alt+R	⌘+⌥+R	셀 범위 선택	Select cell range	セル範囲を選択
+Ctrl+Alt+Backspace	⌘+⌥+Backspace	행 삭제	Delete row	行を削除
+Ctrl+Alt+Delete	⌘+⌥+Delete	열 삭제	Delete column	列を削除
+Ctrl+Alt+Shift+Delete	⌘+⌥+Shift+Delete	표 삭제	Delete table	表を削除
+Ctrl+Alt+Shift+H	⌘+⌥+Shift+H	머리글 행 전환	Toggle header row	見出し行を切替
+Ctrl+Alt+Shift+J	⌘+⌥+Shift+J	머리글 열 전환	Toggle header column	見出し列を切替
+@editor	NotebookPen	EPUB 본문 편집	EPUB editing	EPUB本文編集
+Ctrl+Alt+E	⌘+⌥+E	EPUB 내보내기	Export EPUB	EPUBを書き出す
+Ctrl+Alt+V	⌘+⌥+V	검사	Check	検査
+Ctrl+Enter	⌘+Enter	커서 위치에서 장 나누기	Split chapter at cursor	カーソル位置で章を分割
+Ctrl+Z	⌘+Z	실행 취소	Undo	元に戻す
+Ctrl+Shift+Z	⌘+Shift+Z	다시 실행	Redo	やり直す
+Ctrl+B	⌘+B	굵게	Bold	太字
+Ctrl+I	⌘+I	기울임	Italic	斜体
+Ctrl+U	⌘+U	밑줄	Underline	下線
+Ctrl+Shift+X	⌘+Shift+X	취소선	Strikethrough	取り消し線
+Ctrl+Alt+0	⌘+⌥+0	본문	Paragraph	本文
+Ctrl+Alt+1	⌘+⌥+1	제목 1	Heading 1	見出し1
+Ctrl+Alt+2	⌘+⌥+2	제목 2	Heading 2	見出し2
+Ctrl+Alt+3	⌘+⌥+3	제목 3	Heading 3	見出し3
+Ctrl+Alt+4	⌘+⌥+4	제목 4	Heading 4	見出し4
+Ctrl+Alt+5	⌘+⌥+5	제목 5	Heading 5	見出し5
+Ctrl+Alt+6	⌘+⌥+6	제목 6	Heading 6	見出し6
+Ctrl+Alt+Shift+P	⌘+⌥+Shift+P	문단 형식	Paragraph format	段落の形式
+Ctrl+Alt+Shift+T	⌘+⌥+Shift+T	텍스트 스타일	Text styles	テキストスタイル
+Ctrl+Alt+Shift+B	⌘+⌥+Shift+B	텍스트 배경색	Text background color	文字の背景色
+Ctrl+Alt+Shift+F	⌘+⌥+Shift+F	하이라이트	Highlight	ハイライト
+Ctrl+Alt+Shift+6	⌘+⌥+Shift+6	상첨자	Superscript	上付き文字
+Ctrl+Alt+Shift+5	⌘+⌥+Shift+5	하첨자	Subscript	下付き文字
+Ctrl+Alt+Shift+Y	⌘+⌥+Shift+Y	미디어 삽입	Insert media	メディアを挿入
+Ctrl+Alt+Shift+7	⌘+⌥+Shift+7	특수문자	Special characters	特殊文字
+Ctrl+Alt+Shift+8	⌘+⌥+Shift+8	이모지	Emoji	絵文字
+Ctrl+Shift+'	⌘+Shift+'	큰따옴표 쌍 입력 / 닫는 따옴표 건너뛰기	Insert double quotes / skip closing quote	二重引用符ペアの挿入 / 終了引用符をスキップ
+Ctrl+'	⌘+'	작은따옴표 쌍 입력 / 닫는 따옴표 건너뛰기	Insert single quotes / skip closing quote	一重引用符ペアの挿入 / 終了引用符をスキップ
+Ctrl+Shift+8	⌘+Shift+8	글머리 목록	Bullet list	箇条書き
+Ctrl+Shift+7	⌘+Shift+7	번호 목록	Numbered list	番号付きリスト
+Ctrl+Shift+B	⌘+Shift+B	인용	Quote	引用
+Ctrl+Alt+C	⌘+⌥+C	코드	Code	コード
+Ctrl+Shift+L	⌘+Shift+L	왼쪽	Left	左
+Ctrl+Shift+E	⌘+Shift+E	가운데	Center	中央
+Ctrl+Shift+R	⌘+Shift+R	오른쪽	Right	右
+Ctrl+Shift+J	⌘+Shift+J	양쪽	Justify	両端
+Ctrl+]	⌘+]	문단 들여쓰기 늘리기	Increase paragraph indent	段落のインデントを増やす
+Ctrl+[	⌘+[	문단 들여쓰기 줄이기	Decrease paragraph indent	段落のインデントを減らす
+Ctrl+Alt+Shift+I	⌘+⌥+Shift+I	첫 줄 들여쓰기	First-line indent	最初の行を字下げ
+Ctrl+Alt+Shift+O	⌘+⌥+Shift+O	첫 줄 내어쓰기	Hanging indent	ぶら下げインデント
+Ctrl+Alt+Shift+0	⌘+⌥+Shift+0	첫 줄 들여쓰기 없음	No first-line indent	最初の行の字下げなし
+Ctrl+Alt+Shift+D	⌘+⌥+Shift+D	첫 줄: 책 스타일 따르기	First line: book style	最初の行：本のスタイル
+Ctrl+K	⌘+K	링크	Link	リンク
+Ctrl+Alt+Shift+C	⌘+⌥+Shift+C	글자색	Text color	文字色
+Ctrl+Alt+X	⌘+⌥+X	직접 서식 지우기	Clear formatting	書式をクリア
+Ctrl+Alt+H	⌘+⌥+H	구분선	Divider	区切り線
+Ctrl+Alt+D	⌘+⌥+D	2단 배치	Two columns	2段組み
+Ctrl+Alt+I	⌘+⌥+I	이미지 삽입	Insert image	画像を挿入
+Ctrl+Alt+T	⌘+⌥+T	표 삽입	Insert table	表を挿入
+Ctrl+Alt+N	⌘+⌥+N	각주	Footnote	脚注
+Ctrl+Alt+A	⌘+⌥+A	오디오 삽입	Insert audio	音声を挿入
+Ctrl+Alt+Shift+L	⌘+⌥+Shift+L	템플릿	Templates	テンプレート
+Ctrl+Alt+Shift+R	⌘+⌥+Shift+R	TTS 교정	TTS editing	TTS校正
+Ctrl+Alt+Shift+G	⌘+⌥+Shift+G	문단 형식 관리	Manage paragraph formats	段落形式を管理
+Ctrl+Alt+S	⌘+⌥+S	공통 CSS	Common CSS	共通CSS
+Ctrl+Alt+Shift+S	⌘+⌥+Shift+S	현재 장 CSS	Chapter CSS	現在の章のCSS
+Ctrl+Alt+U	⌘+⌥+U	소스	Source	ソース
+Ctrl+Alt+W	⌘+⌥+W	미리보기	Preview	プレビュー

@@ -25,6 +25,21 @@ impl Feed {
 }
 
 impl Desk {
+    pub(crate) fn brand_button(&self,compact:bool,cx:&Context<Self>)->Stateful<Div>{
+        let c=self.c;
+        let current=env!("CARGO_PKG_VERSION");
+        let next=self.work.releases.feed.current_offer();
+        let tip=next.map_or_else(||interface::format("현재 버전  {}",&[current]),|offer|
+            interface::format("업데이트 가능  {} → {}",&[current,&offer.version.to_string()]));
+        let title=col().min_w_0().child(line("BookManager",17.,710.,c.ink)
+            .font_family("Helvetica Neue").text_size(px(17.)).line_height(px(23.)))
+            .when(compact,|n|n.child(line(format!("v{current}"),10.,610.,c.muted)
+                .text_size(px(11.)).line_height(px(14.))));
+        let badge=row().relative().rounded(px(6.)).gap(px(7.)).min_w_0().child(icon("Brand",26.,c.accent))
+            .child(title).when(next.is_some(),|n|n.child(dot(7.,c.accent).absolute().left(px(20.)).top_0()));
+        explain(button(badge,"brand-version",c,cx,Self::ask_update),tip,c)
+    }
+
     pub(crate) fn version_button(&self,compact:bool,cx:&Context<Self>)->Stateful<Div>{
         let c=self.c;
         let feed=&self.work.releases.feed;

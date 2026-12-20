@@ -138,12 +138,16 @@ mod tests {
     fn every_legacy_command_has_one_binding_and_a_native_label() {
         let js=include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/backup/legacy2/src/features/fileTools/epubEditor/shortcuts.js"));
         let table=js.split_once("};").unwrap().0;
+        let guide=include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/assets/shortcuts.tsv")).split_once("@global\t").unwrap().1;
         let mut unique=HashSet::new();
         assert_eq!(LIST.len(),table.matches(": ").count());
         for &(command,name,mask,key) in LIST {
             let mut tag=format!("{command:?}");
             tag[..1].make_ascii_lowercase();
             let combo=legacy(mask,key);
+            let chord=combo.replace("Arrow","").replace('-',"+");
+            let pair=format!("{}\t{}\t",chord.replace("Mod","Ctrl"),chord.replace("Mod","⌘").replace("Alt","⌥"));
+            assert!(guide.lines().any(|row|row.starts_with(&pair)),"{tag} {pair}");
             assert!(table.contains(&format!("{tag}: '{combo}'")) || table.contains(&format!("{tag}: \"{combo}\"")),"{tag} {combo}");
             assert!(unique.insert((mask,key)) && !name.is_empty());
             for modifier in ["cmd","ctrl"] {

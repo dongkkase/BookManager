@@ -80,7 +80,7 @@ impl Editor {
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
     pub(super) fn waiting(&self)->bool {self.inspect || self.review.is_some() || self.searches.iter().any(search::Search::busy)}
-    fn dirty(&self,cx:&App)->bool {self.session.as_ref().is_some_and(|s|s.docs[1].read(cx).dirty())}
+    pub(super) fn dirty(&self,cx:&App)->bool {self.session.as_ref().is_some_and(|s|s.docs[1].read(cx).dirty())}
     fn doc(&self,i:usize)->Option<Entity<Manuscript>> {self.session.as_ref().map(|s|s.docs[i].clone())}
 
     pub(super) fn clear(&mut self,w:&mut Window,cx:&mut Context<Desk>) {

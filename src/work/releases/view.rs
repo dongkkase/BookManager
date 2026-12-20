@@ -71,7 +71,7 @@ impl Desk {
             let id=i*16+ORDER.iter().position(|t|t==&tab).unwrap_or_default();
             let go=chip(tab.icon(),&name,c);
             actions=actions.child(button(go,("release-destination",id),c,cx,move|s,w,cx|{
-                if s.menu==Menu::None && !s.transfer_locked() {s.select_tab(tab,w,cx);}
+                if s.menu==Menu::None && s.can_follow_guide(cx) {s.select_tab(tab,w,cx);}
             }));
         }
         if let Some(link)=&note.source {
@@ -120,14 +120,8 @@ impl Desk {
         let feed=&r.feed;
         let w=(self.width-48.).min(1220.);
         let aside=(w*0.20).max(184.);
-        let mut header=row().w_full().flex_none().gap(px(8.)).py(px(17.))
-            .child(line("업데이트",23.,740.,c.ink)).child(grow());
-        for (i,(title,name)) in [("릴리스 노트","History"),("단축키","Keyboard"),("도움말","CircleHelp")].into_iter().enumerate(){
-            header=if i==0 {header.child(chip(name,title,c))}else{
-                header.child(button(outline(c).child(icon(name,14.,c.muted)).child(label(title,12.,620.,c.ink)),
-                    ("hub-page",i),c,cx,move|s,w,cx|s.pop(if i==1{Menu::Help}else{Menu::About},w,cx)))
-            };
-        }
+        if self.work.guide.page!=guide::Page::News {return self.guide_workspace(w,cx);}
+        let header=self.guide_header(cx);
         let summary=row().w_full().flex_none().px(px(16.)).py(px(12.)).gap(px(9.)).bg(rgb(c.card)).rounded(px(12.))
             .border_1().border_color(rgb(c.line))
             .child(center().size(px(36.)).rounded(px(9.)).bg(rgb(c.tint)).child(icon("BookOpen",20.,c.accent)))

@@ -1236,3 +1236,43 @@ BookManager의 앱 식별자나 버전, 프로세서 종류가 일치하지 않�
 GitHub에서 BookManager 배포 페이지를 열까요?	Open the BookManager releases page on GitHub?	GitHubでBookManagerのリリースページを開きますか？
 목록 새로고침	Refresh list	一覧を更新
 저장하지 않은 메타데이터가 있습니다. 편집을 마친 뒤 업데이트를 다시 확인하세요.	There is unsaved metadata. Finish editing before checking for updates again.	未保存のメタデータがあります。編集を終えてから更新を再度ご確認ください。
+편집 중인 내용을 먼저 저장하거나 정리한 뒤 이동하세요.	Save or discard your edits before following this link.	編集中の内容を保存または破棄してから移動してください。
+기능 이름 또는 키 검색	Search by command or key	機能名・キーで検索
+일치하는 단축키가 없습니다.	No matching shortcuts.	一致するショートカットはありません。
+입력 중에는 편집 명령이 우선합니다. EPUB 본문에서 {}+K는 링크 편집입니다.	While typing, editing commands take priority. In EPUB text, {}+K edits a link.	入力中は編集操作が優先されます。EPUB本文の{}+Kはリンク編集です。
+키 표시 기준	Display keys for	キーの表示対象
+단축키 안내	Keyboard shortcuts	ショートカット一覧
+사용 영역	Context	操作する場所
+macOS	macOS	macOS
+Windows	Windows	Windows
+자주 묻는 질문	Frequently asked questions	よくある質問
+서재 시작하기	Set up your library	ライブラリの準備
+키보드로 작업하기	Use the keyboard	キーボードで操作
+새 소식 살펴보기	Browse releases	更新情報を見る
+사용 중인 버전과 재현 순서를 적어 주세요. 공개 채널에 보낼 때는 경로·계정·인증 정보를 지워 주세요.	Include your version and the steps to reproduce. Remove paths, account details and credentials before posting.	バージョンと再現手順を記入し、公開前にパス・アカウント・認証情報を削除してください。
+아래 문구는 작성 예시입니다. 여기서 전송되지 않습니다.	These are writing examples. Nothing is sent here.	以下は記入例です。ここから送信されることはありません。
+버그 신고 예시	Sample bug report	不具合報告の例
+기능 제안 예시	Sample feature request	機能提案の例
+표지 격자에서 책 세 권을 선택한 뒤 목록 보기로 바꾸면 첫 번째 책만 선택됩니다. 세 권 모두 선택된 상태를 기대했습니다.	I selected three books in the cover grid and switched to the list. Only the first was selected. I expected to keep all three.	表紙一覧で3冊を選択してリストに切り替えると、先頭だけが選択されます。3冊の選択が保持されることを期待しました。
+최근에 자주 쓰는 검색 조건을 한 번에 불러오고 싶습니다. 매번 같은 장르와 형식을 지정하는 시간을 줄일 수 있습니다.	I’d like to recall frequent searches so I can reuse the same genres and formats.	よく使う検索条件を呼び出して、ジャンルや形式を毎回指定する手間を省きたいです。
+새 서재는 어디에서 연결하나요?	Where do I add a library?	ライブラリはどこで追加できますか？
+라이브러리 설정에서 책이 들어 있는 폴더를 추가하고 적용하세요. 파일은 원래 위치에 두고 목록을 갱신합니다.	Add a folder under Library settings, then apply. The list updates while your files stay where they are.	設定のライブラリで本の入ったフォルダを追加し、適用します。元の場所を変えずに一覧へ登録します。
+파일 형식과 장르를 함께 찾으려면요?	Can I search by format and genre together?	形式とジャンルを組み合わせるには？
+폴더의 태그 검색에서 형식과 장르를 고르고 모두 일치하는 조건으로 검색하세요.	In the folder tag search, select a format and a genre and match all conditions.	フォルダのタグ検索で形式とジャンルを選び、すべての条件に一致する本を検索します。
+읽던 위치에서 다시 시작하려면요?	How do I continue reading?	続きから読むには？
+대시보드에서 읽던 책과 진행률을 확인하세요. 최근 읽은 책 목록에서도 다시 열 수 있습니다.	The dashboard shows books in progress. You can also reopen them from your recent reading list.	ダッシュボードで進捗を確認できます。最近読んだ本の一覧からも開けます。
+여러 파일의 이름을 함께 바꾸려면요?	How can I rename multiple files?	複数ファイルの名前を一度に変更するには？
+폴더에서 대상 파일을 선택하고 Shift+R을 누르세요. 기존 이름과 바뀔 이름을 확인한 뒤 적용하세요.	Select files in Folders and press Shift+R. Check the old and new names before applying.	フォルダでファイルを選択し、Shift+Rを押します。変更前後の名前を確認してから適用してください。
+다른 폴더의 중복 파일을 찾으려면요?	How do I find duplicate books?	別のフォルダの重複ファイルを探すには？
+폴더에서 중복 검사를 실행하고 후보의 경로와 용량을 비교하세요. 같은 이름만으로 삭제 대상을 정하지 마세요.	Run the duplicate check in Folders. Compare locations and sizes before removing anything.	フォルダの重複チェックで候補の場所やサイズを比較します。削除前に内容を確認してください。
+여러 권이 한 압축 파일에 들어 있습니다.	My archive contains several volumes.	複数巻が1つの圧縮ファイルに入っています。
+압축 파일 구조 정리에서 트리를 펼쳐 각 권의 내부 폴더와 출력 경로를 확인하세요. 일괄 규칙을 적용한 뒤 개별 이름을 조정할 수 있습니다.	Expand the archive tree to check internal folders and destinations. Adjust individual names after setting a batch rule.	圧縮整理でツリーを展開し、各巻のフォルダと出力先を確認します。一括設定後に個別の名前も調整できます。
+만화 페이지 순서가 섞여 있으면요?	How do I fix the page order?	漫画のページ順を直すには？
+내부 파일명 변경에서 이미지를 확인하며 이동 버튼이나 드래그로 순서를 바꾸세요. 실행 전에 새 파일명 순서를 검토하세요.	In the internal renamer, check the images and use the move buttons or drag to reorder. Review the new filenames first.	内部ファイル名変更で画像を確認し、移動ボタンやドラッグで並べ替えます。実行前に新しい名前を確認してください。
+도움말 및 지원	Help and support	ヘルプとサポート
+이슈 목록	Issue tracker	課題一覧
+외부 페이지 미리보기	External page preview	外部ページのプレビュー
+예시 화면에서는 외부 페이지를 열지 않습니다.	External pages stay closed in the sample workspace.	サンプル画面では外部ページを開きません。
+도움말 닫기	Close guide	ガイドを閉じる
+업데이트 화면 열기	Open updates	更新画面を開く
+지원 및 문의	Support and feedback	サポートとお問い合わせ

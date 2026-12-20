@@ -192,6 +192,7 @@ enum Drag {
     HomeThumb(f32),
     TreeThumb(f32),
     ReleaseThumb(f32),
+    GuideThumb(f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter(usize,f32,usize),
@@ -506,9 +507,12 @@ impl Desk {
         if self.saving_catalog || self.work_busy() {return;}
         if menu==Menu::Preferences && self.preference_waiting(){return;}
         self.find.option = None;
+        if self.show_inline_guide(menu,w,cx){return;}
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
-        if self.menu==Menu::Preferences {
+        if matches!(self.menu,Menu::Help|Menu::About) {
+            self.open_guide(w,cx);
+        } else if self.menu==Menu::Preferences {
             self.begin_preferences(w,cx);
         } else if self.menu==Menu::Commands {
             self.command_focus(w,cx);
@@ -860,6 +864,7 @@ impl Desk {
             return;
         }
         if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
+        if self.guide_keys(event,w,cx){return;}
         if self.menu==Menu::DropReport {
             if !event.is_held && !event.prefer_character_input && matches!(key,"enter"|"escape") {
                 self.finish_drop_report(key=="enter",w,cx);
@@ -1234,6 +1239,7 @@ impl Desk {
             } else {
                 self.status.as_deref()
             }
+            && !matches!(self.menu,Menu::Help|Menu::About)
         {
             root = root.child(
                 center().absolute().bottom(px(if self.audio.is_some() { 87. } else { 70. })).left_0().right_0().child(

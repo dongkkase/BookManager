@@ -168,6 +168,9 @@ impl Editor {
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
+    pub(super) fn draft_for_guide(&self)->bool {
+        self.session.as_ref().is_some_and(|s|s.work.dirty() || s.composing || !self.error.is_empty())
+    }
     pub(super) fn closing_for_quit(&self,menu:Menu)->bool {
         matches!(self.exit,Some(Exit::Quit)) && (self.leaving || menu==Menu::Writer && self.dialog==Dialog::Leave)
     }

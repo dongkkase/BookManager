@@ -85,6 +85,7 @@ impl Desk {
         let c = self.c;
         let menu = self.menu;
         if menu==Menu::Preferences{return self.preferences_view(cx);}
+        if matches!(menu,Menu::Help|Menu::About){return self.guide_window(cx);}
         let (title, width, modal, estimate): (&str, f32, bool, f32) = match menu {
             Menu::Language=>("언어",216.,false,196.),
             Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
@@ -93,7 +94,6 @@ impl Desk {
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
             Menu::Palette => ("테마 색상", 248., false, 374.),
             Menu::Update => ("업데이트 확인", 458., true, 260.),
-            Menu::Help => ("사용 방법과 단축키", 455., true, 409.),
             Menu::Commands => ("전체 메뉴", 548., true, 618.),
             Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
             Menu::ArchivePattern=>("이름 패턴",248.,false,255.),
@@ -1115,32 +1115,6 @@ impl Desk {
                     }));
             }
             Menu::Update => body=body.child(self.update_view(cx)),
-            Menu::Help => {
-                for (action, keys) in [
-                    ("라이브러리 폴더 열기", "⌘ O  또는  폴더 끌어놓기"),
-                    ("책 열기", "⇧ ⌘ O  또는  파일 끌어놓기"),
-                    ("검색 및 적용", "⌘ F  →  Enter"),
-                    ("목록 · 타일 · 표지 보기", "1  ·  2  ·  3"),
-                    ("이전 · 다음 · 상위 폴더", "⌥ ←  ·  ⌥ →  ·  ⌥ ↑"),
-                    ("이동 또는 책 정보 열기", "더블클릭  ·  Enter"),
-                    ("추가 선택 · 범위 선택", "⌘ 클릭  ·  Shift 클릭"),
-                    ("전체 선택 · 선택 해제", "⌘ A  ·  Esc"),
-                    ("메뉴 · 새로 고침", "⌘ K  ·  F5"),
-                    ("창 닫기", "⌘ W  ·  ⌘ Q"),
-                ] {
-                    body = body.child(
-                        row()
-                            .w_full()
-                            .h(px(27.))
-                            .px(px(11.))
-                            .child(label(action, 12., 560., c.ink))
-                            .child(grow())
-                            .child(label(keys, 12., 580., c.muted)),
-                    );
-                }
-                body = body.child(hint(if self.lib.shared.is_some() { "기존 서재와 읽기 기록을 공유합니다. F5로 새 변경을 확인하세요." }
-                    else { "로컬 서재의 즐겨찾기와 읽고 싶은 책, 화면 설정은 이 앱에 저장합니다." }, c));
-            }
             Menu::ReadingStatus => {
                 body = body.child(label(format!("선택한 도서 {}권 · 하위 폴더 포함",
                     number(self.progress_targets.len())), 13., 650., c.ink).p(px(10.)))
@@ -1187,11 +1161,7 @@ impl Desk {
                         |s, w, cx| { s.menu = Menu::None; s.focus.focus(w, cx); }))
                     .child(button(chip("Save", "저장", c), "goal-save", c, cx, Self::save_goal)));
             }
-            _ => {
-                body=body.child(hint(concat!("BookManager ", env!("CARGO_PKG_VERSION"), " · Rust + GPUI\n하단의 서재 표시에서 기존 DB 공유 여부를 확인하세요. 기존 앱은 npm run electron:dev:legacy2 로 실행할 수 있습니다."), c))
-                    .child(item(0,"LibraryBig","전체 도서 보기",false,c,cx,|s,w,cx|s.go(Route::All,w,cx)))
-                    .child(item(1,"Keyboard","사용 방법과 단축키",false,c,cx,|s,w,cx|s.pop(Menu::Help,w,cx)));
-            }
+            _ => {}
         }
         body
     }

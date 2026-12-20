@@ -10,8 +10,7 @@ impl Desk {
             .gap(px(7.))
             .w(px(brand_width))
             .flex_none()
-            .child(icon("Brand", 26., c.accent))
-            .child(line("BookManager", 17., 710., c.ink).font_family("Helvetica Neue").text_size(px(17.)).line_height(px(25.)))
+            .child(self.brand_button(self.footer_space(self.running_services().len()).0<580.,cx))
             .child(grow())
             .child(explain(button(
                 square(if self.sidebar_open { "PanelLeftClose" } else { "PanelLeftOpen" }, c).bg(rgb(c.tint)),
@@ -460,16 +459,21 @@ impl Desk {
                     ),
             )
     }
+    fn footer_space(&self,servers:usize)->(f32,bool,bool) {
+        let scale=interface::scale().max(1.);
+        let room=(self.width-if self.audio.is_some() {360.}else{0.})/scale;
+        let compact=room<420.;
+        let named=room>=420.+56.*servers as f32;
+        let space=room-if servers==0 {0.}else if named {38.+56.*servers as f32}else{143.};
+        (space,compact,named)
+    }
+
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let audio=self.audio.is_some();
         let services=self.running_services();
-        let scale=interface::scale().max(1.);
-        let room=(self.width-if audio {360.}else{0.})/scale;
         let servers=services.len();
-        let compact=room<420.;
-        let named=room>=420.+56.*servers as f32;
-        let space=room-if servers==0 {0.}else if named {38.+56.*servers as f32}else{143.};
+        let (space,compact,named)=self.footer_space(servers);
         let mut bottom = row()
             .h(px(if audio {53.}else{35.}))
             .w_full()
@@ -576,6 +580,7 @@ impl Desk {
                                 0 => Drag::HomeThumb(grab),
                                 1 => Drag::GridThumb(grab),
                                 3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
+                                4 => Drag::GuideThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -632,11 +637,12 @@ impl Desk {
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
-            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) => {
+            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
                     Drag::ReleaseThumb(_) => self.release_scroll(),
+                    Drag::GuideThumb(_)=>self.guide_scroll(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);

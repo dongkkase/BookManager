@@ -547,6 +547,54 @@ fn updates_default_to_no_reject_a_changed_offer_and_block_unpacked_builds(){
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn keyboard_and_help_follow_language_platform_focus_and_destinations(){
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let mut run=|op:&str|app.operation(&format!("organize-work-guide-{op}"))["work"]["guide"].clone();
+    let open=run("open");
+    assert_eq!(open["page"],"Keys");
+    assert_eq!(open["dialog"],true);
+    assert_eq!(open["highlight"],"Search");
+    assert_eq!(open["rows"],172);
+    run("mac");
+    let mac=run("cmd");
+    assert!(mac["rows"].as_u64().is_some_and(|n|n>0 && n<172));
+    assert_eq!(run("windows")["rows"],0);
+    assert_eq!(run("ctrl")["rows"],mac["rows"]);
+    assert_eq!(run("reader")["rows"],0);
+    assert_eq!(run("empty")["rows"],23);
+    assert_eq!(run("editor")["rows"],57);
+    assert_eq!(run("missing")["rows"],0);
+    assert_eq!(app.operation("organize-key-escape")["work"]["menu"],"None");
+    let help=app.operation("organize-work-guide-about");
+    assert_eq!(help["work"]["guide"]["expanded"][0],true);
+    assert_eq!(app.operation("organize-work-guide-pages")["work"]["guide"]["expanded"][6],true);
+    assert_eq!(app.operation("organize-work-guide-example")["work"]["guide"]["expanded"][7],true);
+    assert_eq!(app.operation("organize-work-guide-external")["work"]["guide"]["page"],"Support");
+    assert_eq!(app.operation("organize-work-guide-rename")["work"]["tab"],"renamer");
+    app.operation("organize-work-guide-about");
+    let again=app.operation("organize-work-guide-shortcuts");
+    assert_eq!(again["work"]["menu"],"Help");
+    assert_eq!(again["work"]["guide"]["rows"],172);
+    assert_eq!(app.operation("organize-tab")["work"]["guide"]["highlight"],"Platform(true)");
+    assert_eq!(app.operation("organize-backtab")["work"]["guide"]["highlight"],"Search");
+    app.operation("organize-key-escape");
+    app.operation("organize-work-news-seed");
+    app.operation("organize-work-news-focus");
+    for (op,page) in [("keys","Keys"),("about","Support"),("open","Keys"),("support","Support"),("history","News")]{
+        let state=app.operation(&format!("organize-work-guide-{op}"));
+        assert_eq!(state["work"]["guide"]["hub"],page);
+        assert_eq!(state["work"]["guide"]["dialog"],false);
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn folder_drops_reject_unknown_paths_and_stop_behind_open_dialogs(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());
