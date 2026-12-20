@@ -17,6 +17,17 @@ percent-encoding = "2"
 base64 = "0.23"
 ring = "0.17.14"
 url = "2"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+httpdate = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util", "sync", "fs", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
+if-addrs = "0.15"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+subtle = "2.6"
+md-5 = "0.11"
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -66,6 +77,9 @@ async-channel = "2"
 [lib]
 name = "leaf"
 path = "src/lib.rs"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"

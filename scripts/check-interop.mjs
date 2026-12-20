@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { extname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -1713,6 +1714,41 @@ async function verify() {
             assert.equal(after.marks, 1);
             await step('audio-close');
             console.log('오디오북 · 같은 DB에서 두 앱의 초 단위 복귀와 Rust 북마크 보존을 확인했습니다.');
+        }
+        {
+            const probe = createServer();
+            probe.listen(0,'127.0.0.1');
+            await once(probe,'listening');
+            const port = probe.address().port;
+            await new Promise(resolve => probe.close(resolve));
+            const path = join(source,'config.json');
+            const config = () => JSON.parse(readFileSync(path,'utf8'));
+            writeFileSync(path,JSON.stringify({ ...config(), sharing_server_address:'127.0.0.1', sharing_https_enabled:false,
+                webdav_port:port, webdav_username:'qa',webdav_password:'temporary' }));
+            const run = async op => (await step('organize-work-' + op)).work.sharing;
+            const initial = await run('sharing');
+            assert.ok(initial.ready && initial.masked && !initial.waiting && !initial.error);
+            assert.ok(!(await run('service-toggle')).masked);
+            assert.ok((await run('service-toggle')).masked);
+            await run('service-credentials');
+            assert.equal(config().webdav_username,'qa-reader');
+            assert.equal(config().webdav_password,'fixture only');
+            const started = await run('service-run');
+            assert.ok(started.started === 1 && started.masked && !started.error);
+            const url = 'http://127.0.0.1:' + port + '/';
+            const check = async (status,headers={}) => {
+                const res = await fetch(url,{ method:'PROPFIND',headers:{ Connection:'close',Depth:'1',...headers },signal:AbortSignal.timeout(4500) });
+                assert.equal(res.status,status);
+                return res.text();
+            };
+            await check(401);
+            assert.ok((await check(207,{Authorization:'Basic ' + Buffer.from('qa-reader:fixture only').toString('base64')})).includes('multistatus'));
+            assert.equal((await run('shelf')).started,1);
+            assert.equal((await run('sharing')).started,1);
+            const stopped = await run('service-stop');
+            assert.ok(stopped.started === 0 && stopped.events >= 2);
+            assert.equal((await run('service-reset')).events,0);
+            console.log('공유 서버 · 설정 저장과 자격 증명, 탭 이동 중 WebDAV 유지 및 종료를 확인했습니다.');
         }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');

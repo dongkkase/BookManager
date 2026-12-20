@@ -2,6 +2,7 @@ use super::*;
 use crate::catalog::Details;
 use serde_json::json;
 use chrono::{Local, TimeZone};
+mod sharing;
 
 mod scanning;
 mod metadata_save;

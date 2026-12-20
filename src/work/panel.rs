@@ -14,7 +14,7 @@ fn field(label_text:&str,value:String,c:Colors)->Div {
 impl Desk {
     pub fn work_tabs(&self,cx:&Context<Self>)->Div {
         let c=self.c;
-        let compact=self.width<1030.;
+        let compact=self.width<1140.;
         let mut tabs=row().h_full().flex_1().min_w_0().gap(px(if compact {2.} else {8.})).overflow_hidden();
         for (i,tab) in ORDER.into_iter().enumerate().filter(|(_,t)|t.available()) {
             let active=self.work.tab==tab;
@@ -143,6 +143,7 @@ impl Desk {
     pub fn work_screen(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let tab=self.work.tab;
+        if tab==Tab::Sharing {return self.sharing_view(cx);}
         if tab==Tab::Tools {return self.tools_screen(cx);}
         if tab==Tab::Renamer {return self.rename_screen(cx);}
         let slot=tab.slot().expect("active queue");

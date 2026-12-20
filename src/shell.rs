@@ -457,7 +457,8 @@ impl Desk {
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let audio=self.audio.is_some();
-        let space=self.width-if audio {340.}else{0.};
+        let servers=self.service_count();
+        let space=self.width-if audio {340.}else{0.}-if servers>0 {96.}else{0.};
         let mut bottom = row()
             .h(px(if audio {53.}else{35.}))
             .w_full()
@@ -486,7 +487,9 @@ impl Desk {
                 c.muted,
             ))
             .child(grow())
-            .when(space>=610. || !audio,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
+            .when(servers>0,|n|n.child(button(row().gap(px(6.)).child(icon("Server",14.,c.good))
+                .child(label(format!("서버 {servers}개 실행 중"),11.,620.,c.good)),"active-servers",c,cx,Self::open_services)))
+            .when(space>=610.,|n|n.child(label("BookManager · Rust + GPUI", 11., 540., c.muted)));
         for (i, (name, title, menu, min)) in [
             ("Keyboard", "단축키", Menu::Help, 940.),
             ("BookOpen", "사용방법", Menu::Help, 770.),

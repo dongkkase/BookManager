@@ -4,6 +4,7 @@ impl Desk {
     pub fn probe_queues(&self,cx:&App)->serde_json::Value {
         serde_json::json!({
             "tab":self.work.tab.id(),
+            "sharing":self.sharing_probe(),
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
@@ -22,6 +23,8 @@ impl Desk {
     pub fn exercise_work(&mut self,op:&str,pdf:usize,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-work-shelf"=>self.return_folder(w,cx),
+            "organize-work-sharing"=>self.open_services(w,cx),
+            op if op.starts_with("organize-work-service-")=>self.exercise_service(&op[22..],w,cx),
             "organize-work-books"=>{
                 self.go(Route::All,w,cx);
                 for (slot,i) in [pdf,epub].into_iter().enumerate() {

@@ -36,6 +36,7 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
+    masked:bool,
     pub(crate) placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -159,14 +160,14 @@ impl TextInput {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.masked && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.masked && !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -189,6 +190,28 @@ impl TextInput {
         }
     }
 
+    pub(crate) fn mask(&mut self,masked:bool,cx:&mut Context<Self>) {
+        if self.masked!=masked {
+            self.masked=masked;
+            self.last_layout=None;
+            cx.notify();
+        }
+    }
+
+    fn displayed(&self)->SharedString {
+        if self.masked {"•".repeat(self.content.chars().count()).into()}else{self.content.clone()}
+    }
+
+    fn display_offset(&self,index:usize)->usize {
+        if self.masked {self.content[..index].chars().count()*"•".len()}else{index}
+    }
+
+    fn content_offset(&self,index:usize)->usize {
+        if self.masked {
+            self.content.char_indices().nth(index/"•".len()).map_or(self.content.len(),|(i,_)|i)
+        } else {index}
+    }
+
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
@@ -205,7 +228,7 @@ impl TextInput {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.closest_index_for_x(position.x - bounds.left() + self.scroll_x)
+        self.content_offset(line.closest_index_for_x(position.x - bounds.left() + self.scroll_x))
     }
 
     fn select_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
@@ -299,7 +322,8 @@ impl EntityInputHandler for TextInput {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
+        if self.masked {Some("•".repeat(self.content[range].encode_utf16().count()))}
+        else {Some(self.content[range].to_string())}
     }
 
     fn selected_text_range(
@@ -422,17 +446,17 @@ impl EntityInputHandler for TextInput {
             return layout.bounds(&self.range_from_utf16(&range_utf16),&self.content);
         }
         let last_layout = self.last_layout.as_ref()?;
-        if last_layout.text != self.content {
+        if last_layout.text != self.displayed() {
             return None;
         }
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
             point(
-                bounds.left() + last_layout.x_for_index(range.start) - self.scroll_x,
+                bounds.left() + last_layout.x_for_index(self.display_offset(range.start)) - self.scroll_x,
                 bounds.top(),
             ),
             point(
-                bounds.left() + last_layout.x_for_index(range.end) - self.scroll_x,
+                bounds.left() + last_layout.x_for_index(self.display_offset(range.end)) - self.scroll_x,
                 bounds.bottom(),
             ),
         ))
@@ -460,11 +484,11 @@ impl EntityInputHandler for TextInput {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
 
-        if last_layout.text != self.content {
+        if last_layout.text != self.displayed() {
             return None;
         }
         let utf8_index = last_layout.closest_index_for_x(line_point.x + self.scroll_x);
-        Some(self.offset_to_utf16(utf8_index))
+        Some(self.offset_to_utf16(self.content_offset(utf8_index)))
     }
 }
 
@@ -514,9 +538,10 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
-        let content = input.content.clone();
-        let selected_range = input.selected_range.clone();
-        let cursor = input.cursor_offset();
+        let content = input.displayed();
+        let display=|range:&Range<usize>|input.display_offset(range.start)..input.display_offset(range.end);
+        let selected_range=display(&input.selected_range);
+        let cursor=input.display_offset(input.cursor_offset());
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
@@ -533,7 +558,7 @@ impl Element for TextElement {
             underline: None,
             strikethrough: None,
         };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref() {
+        let runs = if let Some(marked_range) = input.marked_range.as_ref().map(display) {
             vec![
                 TextRun {
                     len: marked_range.start,
@@ -697,7 +722,7 @@ impl Focusable for TextInput {
 impl TextInput {
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(), content: "".into(),
+            focus_handle: cx.focus_handle(), content: "".into(), masked:false,
             placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), is_selecting: false,

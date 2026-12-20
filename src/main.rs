@@ -7,6 +7,7 @@ mod authors;
 mod net;
 mod providers;
 mod audio;
+mod sharing;
 mod narration;
 mod volumes;
 mod duplicates;
@@ -849,6 +850,7 @@ impl Desk {
         if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
         if self.menu==Menu::None && !self.work.folder() {
             if key=="k" && cmd {self.pop(Menu::Commands,w,cx);}
+            else if self.work.tab==work::Tab::Sharing {self.service_key(key,mods.shift,w,cx);}
             else if let Some(slot)=self.work.tab.slot() {self.work_keys(slot,key,cmd,w,cx);}
             return;
         }
