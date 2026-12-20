@@ -1,5 +1,8 @@
 use super::*;
 
+#[path="voice_view.rs"]
+mod voice_view;
+
 fn title(name:&'static str)->Div {
     label(name,13.,700.,BLUE).flex_none().mt(px(5.))
 }
@@ -282,19 +285,7 @@ impl Reader {
                     Action::Zoom(-10),Action::Zoom(10)))
                     .child(tap(cx,"reset-zoom",Action::ResetZoom,center().rounded(px(6.)).bg(rgb(GREY))
                         .h(px(36.)).child(label("100%로 초기화",12.,600.,BLUE))))),
-            Panel::Speech=>{
-                let (playing,paused)=self.speech.status();
-                let speed=self.prefs.speech_rate;
-                popup((self.viewport.w-445.).max(12.),top+5.,362.,226.)
-                    .child(col().gap(px(10.)).child(self.header(cx,"TTS 읽어주기"))
-                        .child(hint("선택한 문장이나 현재 쪽을 읽습니다. EPUB에 지정된 발음과 생략은 낭독에만 반영합니다."))
-                        .child(stepper(cx,"speech-speed","속도",format!("{speed}%"),Action::VoiceSpeed(-10),Action::VoiceSpeed(10)))
-                        .child(choices(cx,"speech-action",&[
-                            ("읽기","Play",playing && !paused,Action::Speak),
-                            (if paused {"계속 읽기"}else{"일시 정지"},"Pause",paused,Action::PauseSpeech),
-                            ("정지","Square",false,Action::StopSpeech),
-                        ])))
-            }
+            Panel::Speech=>self.voice_panel(cx),
             Panel::Selection(menu)=>{
                 use lookup::{Lookup::*,Provider::*};
                 let (x,y)=self.selection_point;
@@ -316,7 +307,7 @@ impl Reader {
                             ("취소선","",false,Action::Highlight(crate::notes::STRIKE)),
                             ("복사","",false,Action::Copy),
                             #[cfg(any(target_os="macos",windows))]
-                            ("읽기","",false,Action::Speak),
+                            ("읽기","",false,Action::Voice(voice::Cmd::Play)),
                         ])).child(choices(cx,"selection-tools",&[
                             ("책 검색","",false,Action::FindSelected),
                             ("구글 검색","",false,show(Preview(Google))),

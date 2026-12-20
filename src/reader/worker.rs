@@ -19,6 +19,8 @@ pub enum Task {
     Pages(Vec<Key>),
     Layout(u64,Layout),
     Find(u64,String),
+    Read(u64,u64,usize,usize),
+    StopReading,
 }
 
 #[derive(Clone)]
@@ -37,6 +39,7 @@ pub enum Event {
     Failed(Key),
     Error,
     Found(u64,Vec<Hit>,bool),
+    Transcript(u64,u64,usize,Result<String>),
 }
 
 pub fn texture(page:Raster)->Picture {
@@ -117,8 +120,11 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     let mut generation=0;
     let mut queue=VecDeque::new();
     let mut search:Option<Search>=None;
+    let mut pass=0;
+    let mut read=None;
+    let mut phrases=crate::narration::Replacements::default();
     loop {
-        let first=if queue.is_empty() && search.is_none() {
+        let first=if queue.is_empty() && search.is_none() && read.is_none() {
             let Ok(t)=rx.recv() else {break;};
             Some(t)
         } else {None};
@@ -131,6 +137,14 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                     layout=Some(s);
                     queue.clear();
                     search=None;
+                    read=None;
+                    phrases=Default::default();
+                }
+                Task::StopReading=>{read=None;phrases=Default::default();}
+                Task::Read(id,layout,first,last)=>{
+                    if layout!=generation {continue;}
+                    if pass!=id {pass=id;phrases=Default::default();}
+                    read=Some((first,last));
                 }
                 Task::Find(id,query)=>{
                     search=(!query.trim().is_empty()).then_some(Search{id,query,next:0,count:0,results:vec![]});
@@ -154,6 +168,16 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             let result=painted.ok().and_then(Result::ok).unwrap_or(Event::Failed(key));
             if matches!(result, Event::Measured(..)) { queue.clear(); }
             if events.send_blocking(result).is_err(){break;}
+        } else if let Some((first,last))=read.take() {
+            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<String>{
+                let mut lines=vec![];
+                for i in first..=last {
+                    let page=doc.text(i)?;
+                    lines.push(phrases.extract(&page,0..page.value.len())?);
+                }
+                Ok(lines.join("\n"))
+            })).unwrap_or_else(|_|Err(anyhow::anyhow!("낭독할 문장을 가져올 수 없습니다.")));
+            if events.send_blocking(Event::Transcript(pass,generation,first,result)).is_err() {break;}
         } else if let Some(s)=&mut search && s.step(&mut doc,events) {
             search=None;
         }

@@ -184,6 +184,7 @@ impl Reader {
 
     pub(super) fn move_scroll(&mut self, delta: f32, w: &mut Window, cx: &mut Context<Self>) {
         if !self.scrolling() || self.reflowing || self.fatal || !delta.is_finite() { return; }
+        self.stop_reading();
         self.scroller.auto = false;
         let start = self.scroller.target.unwrap_or_else(|| self.scroll_position());
         let goal = (start + delta as f64).clamp(0., self.scroll_limit());

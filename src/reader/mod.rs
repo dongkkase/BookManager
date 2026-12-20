@@ -11,8 +11,9 @@ pub(crate) mod speech;
 pub(crate) mod speech {
     #[derive(Default)]
     pub(crate) struct Speech;
+    pub fn voices()->Vec<crate::narration::options::Voice> {vec![]}
     impl Speech {
-        pub fn start(&mut self, _: &str, _: i32) -> bool { false }
+        pub fn start(&mut self, _: &str, _: i32, _: &str) -> bool { false }
         pub fn toggle(&self) {}
         pub fn status(&self) -> (bool, bool) { (false, false) }
         pub fn stop(&mut self) {}
@@ -20,6 +21,7 @@ pub(crate) mod speech {
 }
 mod layout;
 mod motion;
+mod voice;
 mod scroll;
 mod annotations;
 pub(crate) mod legacy;
@@ -361,7 +363,7 @@ struct Reader {
     session:Session,
     prefs:Preferences,
     writer:storage::Writer,
-    speech:speech::Speech,
+    voice:voice::Bar,
     saved:bool,
     last_active:Instant,
     automated:bool,
@@ -456,7 +458,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,speech:speech::Speech::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
+        Self{session,prefs,writer,voice:voice::Bar::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
             page:0,meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
@@ -519,7 +521,8 @@ impl Reader {
                 self.results.extend(hits);
                 self.finding = !done;
             }
-            Event::Error=>{self.fatal=true; self.reflowing=false;}
+            Event::Transcript(id,layout,page,text) if layout==self.generation=>self.transcript(id,page,text,w,cx),
+            Event::Error=>{self.stop_reading();self.fatal=true; self.reflowing=false;}
             _=>return,
         }
         cx.notify();
@@ -542,7 +545,7 @@ impl Reader {
     fn finish(&mut self) {
         if self.saved {return;}
         self.save();
-        self.speech.stop();
+        self.stop_reading();
         self.writer.finish();
         self.saved=true;
         if !self.session.proof {VERSION.fetch_add(1,Ordering::Relaxed);}

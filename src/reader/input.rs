@@ -8,7 +8,7 @@ pub(super) enum Action {
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
     Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
-    Speak,PauseSpeech,StopSpeech,VoiceSpeed(i32),
+    Voice(voice::Cmd),
     ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
 }
 
@@ -42,34 +42,12 @@ impl Reader {
                 else {w.focus(&self.focus,cx);}
             }
             Action::Dismiss=>{
+                if self.panel==Panel::Speech && self.voice.preview.is_some() {self.stop_reading();}
                 self.panel=Panel::None;
                 self.selection=None;
                 w.focus(&self.focus,cx);
             }
-            Action::Speak=>{
-                let text=match self.speech_text() {
-                    Ok(text)=>text,
-                    Err(e)=>{self.message(e.to_string(),cx);return;}
-                };
-                if text.trim().is_empty(){self.message("현재 쪽에 읽을 수 있는 글자가 없습니다.",cx);}
-                else if !self.speech.start(&text,self.prefs.speech_rate) {
-                    self.message("시스템의 낭독 음성을 확인해 주세요.",cx);
-                } else {
-                    cx.spawn(async move |weak,cx|{
-                        loop {
-                            cx.background_executor().timer(Duration::from_millis(550)).await;
-                            if !matches!(weak.update(cx,|s,cx|{
-                                let busy=s.speech.status().0;
-                                if !busy {cx.notify();}
-                                busy
-                            }),Ok(true)){break;}
-                        }
-                    }).detach();
-                }
-            }
-            Action::StopSpeech=>self.speech.stop(),
-            Action::PauseSpeech=>self.speech.toggle(),
-            Action::VoiceSpeed(n)=>{self.prefs.speech_rate=(self.prefs.speech_rate+n).clamp(50,160);self.save();}
+            Action::Voice(cmd)=>self.voice_cmd(cmd,w,cx),
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
             Action::FullScreen=>w.toggle_fullscreen(),
             Action::Mode(m)=>{self.prefs.mode=m;changed=true;}
@@ -298,6 +276,15 @@ impl Reader {
             } else if key=="escape" {self.action(Action::Dismiss,w,cx);}
             return;
         }
+        if self.voice.open && (key=="escape" || (key=="space" && !cmd && !mods.alt && !mods.shift)) {
+            cx.stop_propagation();
+            if e.is_held {return;}
+            if key=="escape" {
+                if self.panel!=Panel::None {self.action(Action::Dismiss,w,cx);}
+                else {self.voice_cmd(voice::Cmd::Close,w,cx);}
+            } else if self.panel==Panel::None {self.voice_cmd(voice::Cmd::Play,w,cx);}
+            return;
+        }
         if self.scrolling() && (matches!(key,"end"|"pageup"|"up"|"pagedown"|"down"|"space"|"g")
             || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto)) {
             match key {
@@ -381,6 +368,7 @@ impl Reader {
             self.action(Action::Dismiss,w,cx);
             return;
         }
+        if self.voice.state().0 {self.stop_reading();}
         if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
         if self.animation.is_some() || self.reflowing {return;}
         self.selection=None;

@@ -9,21 +9,36 @@ pub(crate) struct Speech {
     synth:Option<Retained<AVSpeechSynthesizer>>,
 }
 
+pub(crate) fn voices()->Vec<crate::narration::options::Voice> {
+    // SAFETY: The array and its voices stay retained while their metadata
+    // is copied into owned strings on the GPUI thread.
+    unsafe {
+        let values=AVSpeechSynthesisVoice::speechVoices();
+        (0..values.count()).map(|i|{
+            let v=values.objectAtIndex(i);
+            crate::narration::options::Voice{id:v.identifier().to_string(),lang:v.language().to_string(),name:v.name().to_string()}
+        }).collect()
+    }
+}
+
 impl Speech {
-    pub fn start(&mut self,content:&str,rate:i32)->bool {
+    pub fn start(&mut self,content:&str,rate:i32,id:&str)->bool {
         let text=content.trim();
         if text.is_empty(){return false;}
         self.stop();
+        let lang=leaf::neural::language(text,"ko");
+        let language=NSString::from_str(match lang {"ja"=>"ja-JP","en"=>"en-US",_=>"ko-KR"});
         let text=NSString::from_str(text);
-        let language=NSString::from_str("ko-KR");
         // SAFETY: called only on the main GPUI thread. All Foundation objects
         // remain retained for the call and an utterance is never reused.
         unsafe {
-            let Some(voice)=AVSpeechSynthesisVoice::voiceWithLanguage(Some(&language)) else {return false;};
+            let voice=if id.is_empty() {AVSpeechSynthesisVoice::voiceWithLanguage(Some(&language))}
+                else {AVSpeechSynthesisVoice::voiceWithIdentifier(&NSString::from_str(id))};
+            let Some(voice)=voice else {return false;};
             let synth=AVSpeechSynthesizer::new();
             let phrase=AVSpeechUtterance::speechUtteranceWithString(&text);
             phrase.setVoice(Some(&voice));
-            phrase.setRate((rate as f32*0.005).clamp(0.25,0.82));
+            phrase.setRate((rate as f32*0.005).clamp(0.25,1.));
             synth.speakUtterance(&phrase);
             self.synth=Some(synth);
         }

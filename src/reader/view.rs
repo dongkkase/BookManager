@@ -42,6 +42,7 @@ fn cluster()->Div {
 
 impl Reader {
     fn toolbar_view(&self,cx:&Context<Self>)->Div {
+        if self.voice.open {return self.voice_toolbar(cx);}
         let epub=self.session.reflowable();
         let title=self.session.name();
         let count=self.count();
@@ -93,8 +94,8 @@ impl Reader {
             .when(!small,|n|n.child(icon("ZoomIn",15.,MUTED)))
             .child(label(format!("{}%",self.prefs.zoom),12.,600.,MUTED))).hover(|n|n.bg(rgb(GREY))))
             .child(mode);
-        if cfg!(any(target_os="macos",windows)) && epub && !small {
-            bar=bar.child(tap(cx,"speech",Action::Panel(Panel::Speech),center().w(px(50.)).h(px(30.))
+        if epub {
+            bar=bar.child(tap(cx,"speech",Action::Voice(voice::Cmd::Open),center().w(px(if small {34.}else{50.})).h(px(30.))
                 .rounded(px(6.)).child(label("TTS",12.,600.,if self.panel==Panel::Speech {BLUE}else{MUTED}))).hover(|n|n.bg(rgb(TINT))));
         }
         bar.child(row().flex_none().gap(px(if compact {1.}else{8.}))
@@ -326,6 +327,9 @@ impl Render for Reader {
         self.load_visible(w,cx);
         self.advance(w,cx);
         let book=self.book(w,cx);
+        let transition=self.voice.changed.filter(|_|!self.reduce(cx))
+            .map_or(1.,|t|(t.elapsed().as_secs_f32()/0.145).min(1.));
+        if transition<1. {w.request_animation_frame();} else {self.voice.changed=None;}
         let mut root=col().relative().size_full().overflow_hidden().bg(rgb(WHITE))
             .font_family("BM Reader 500").text_size(px(13.)).text_color(rgb(INK))
             .track_focus(&self.focus)
@@ -333,11 +337,13 @@ impl Render for Reader {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up))
-            .when(self.toolbar,|r|r.child(self.toolbar_view(cx)))
+            .when(self.toolbar,|r|r.child(self.toolbar_view(cx).opacity(0.65+0.35*transition)
+                .relative().left(px(8.*(1.-transition).powi(2)))))
             .child(book)
             .when(self.prefs.tray,|r|r.child(self.tray(cx)))
             .when(!self.scrolling(),|r|r.child(self.footer(cx)));
         if self.scrolling() {root=self.scroll_controls(root,cx);}
+        if !self.toolbar && self.voice.open {root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.voice_toolbar(cx)));}
         if self.panel!=Panel::None {root=root.child(self.panel_view(cx));}
         let error=self.writer.failed.load(Ordering::Relaxed);
         if error || self.notice.as_ref().is_some_and(|(_,t)|t.elapsed().as_secs_f32()<2.85) {

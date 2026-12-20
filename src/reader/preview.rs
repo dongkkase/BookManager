@@ -47,7 +47,7 @@ pub(crate) fn show(bytes:leaf::BookBytes,title:&str,motion:String,automated:bool
 pub(crate) fn waiting(cx:&App)->bool {
     if PENDING.get().is_some_and(|at|at.elapsed()<Duration::from_secs(20)) {return true;}
     let Some((_,window))=PROOF.get() else {return false;};
-    window.read(cx).is_ok_and(|r|!r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing || !r.ready(r.page)))
+    window.read(cx).is_ok_and(|r|!r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some()))
 }
 
 #[cfg(feature="visual-checks")]
@@ -55,6 +55,10 @@ pub(crate) fn report(cx:&App)->Value {
     let Some((id,window))=PROOF.get() else {return Value::Null;};
     let Ok(r)=window.read(cx) else {return Value::Null;};
     json!({"generation":id,"ready":!r.fatal && r.ready(r.page),"pages":r.count(),"page":r.page,
+        "voice":{"open":r.voice.open,"panel":r.panel==Panel::Speech,"state":r.voice.state(),"motion":r.voice.changed.is_some(),
+            "auto":r.voice.settings.auto_advance,"engine":r.voice.settings.engine,"height":r.stage().h,
+            "layout":r.generation,"advanced":r.voice.advanced,"steps":r.voice.settings.supertonic_reading.total_step,
+            "rate":r.voice.settings.rate,"choice":r.voice.settings.supertonic_voice,"from":r.first_of(r.page),"to":r.end_of(r.page)},
         "chapters":r.meta.toc.len(),"regular":active(),"saved":r.session.shared.is_some() || r.session.progress.is_some()})
 }
 
@@ -62,6 +66,46 @@ pub(crate) fn report(cx:&App)->Value {
 pub(crate) fn last(cx:&mut App) {
     if let Some((_,window))=PROOF.get() {
         let _=window.update(cx,|r,w,cx|r.jump_at(r.count().saturating_sub(1),0.,w,cx));
+    }
+}
+
+#[cfg(feature="visual-checks")]
+pub(crate) fn voice_probe(op:&str,cx:&mut App) {
+    use voice::{Cmd,Sheet};
+    use crate::narration::options::Engine;
+    let Some((_,window))=PROOF.get() else {return;};
+    let _=window.update(cx,|r,w,cx|{
+        if !r.automated || !r.session.proof {return;}
+        let press=|key:&'static str,held:bool,w:&mut Window,cx:&mut Context<Reader>,r:&mut Reader|{
+            r.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),is_held:held,prefer_character_input:false},w,cx);
+        };
+        let cmd=match op {
+            "open"=>Cmd::Open,"voices"=>Cmd::Sheet(Sheet::Voices),
+            "local"=>Cmd::Pick(Engine::Supertonic,5),"styles"=>Cmd::Sheet(Sheet::Style),
+            "advanced"=>{r.voice_cmd(Cmd::Steps(1),w,cx);Cmd::Advanced(1)}
+            "auto"=>Cmd::Auto,"rate"=>Cmd::Sheet(Sheet::Rate),"faster"=>Cmd::Rate(1),
+            "previous"=>Cmd::Move(-1),"next"=>Cmd::Move(1),"stop"=>Cmd::Stop,"demo"=>Cmd::Preview(Some(1)),
+            "escape"|"space"|"held"=>{press(if op=="escape" {"escape"}else{"space"},op=="held",w,cx,r);return;}
+            "cancel"=>{r.voice_cmd(Cmd::Play,w,cx);r.jump(0,w,cx);return;}
+            "first"=>{r.jump(0,w,cx);return;}
+            "spread"=>{r.action(input::Action::Mode(Flow::Spread),w,cx);return;}
+            "sentence"=>{
+                let end=r.text_at(r.page).map_or(0,|t|t.letters.len().saturating_sub(1).min(12));
+                r.selection=Some(Selection{page:r.page,first:0,last:end});
+                Cmd::Play
+            }
+            _=>return,
+        };
+        r.voice_cmd(cmd,w,cx);
+    });
+}
+
+#[cfg(feature="visual-checks")]
+pub(crate) fn capture(path:&Path,cx:&mut App) {
+    if let Some((_,window))=PROOF.get() {
+        let _=window.update(cx,|r,w,_|{
+            if r.automated && r.session.proof {w.render_to_image().expect("proof surface").save(path).expect("proof capture");}
+        });
     }
 }
 

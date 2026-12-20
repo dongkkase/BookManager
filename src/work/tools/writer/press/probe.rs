@@ -15,6 +15,7 @@ impl Desk {
         match op {
             "press-viewer"=>self.key(&KeyDownEvent{keystroke:Keystroke::parse("ctrl-alt-shift-w").unwrap(),
                 is_held:false,prefer_character_input:false},w,cx),
+            op if op.starts_with("press-voice-")=>crate::reader::preview::voice_probe(&op[12..],cx),
             "press-last"=>crate::reader::preview::last(cx),
             "press-return"=>crate::reader::preview::close(cx),
             "press-source"|"press-body"=>self.writer_source(w,cx),

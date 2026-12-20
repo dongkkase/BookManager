@@ -1472,6 +1472,75 @@ async function verify() {
             await run('close');
             console.log('제작 단축키 · 서식·되돌리기, 도구 모음과 초점 복귀, 검사·소스·기기 전환과 표 행열 조작을 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const voice = async op => (await run('press-voice-' + op)).press.viewer;
+            await run('home');
+            await run('new');
+            await run('type');
+            for (let i=0; i<4; ++i) {
+                await run('add');
+                await run('type');
+            }
+            const opened = (await run('press-viewer')).press.viewer;
+            assert.ok(opened.ready && opened.pages >= 6 && !opened.saved);
+            const layout = state => [state.page,state.pages,state.voice.height,state.voice.layout];
+            const original = layout(opened);
+            for (const op of ['open','voices','local','styles','advanced']) {
+                const state = await voice(op);
+                assert.deepEqual(layout(state), original);
+                assert.ok(state.voice.open && !state.voice.motion);
+                if (op === 'advanced') {
+                    assert.equal(state.voice.engine, 'supertonic');
+                    assert.equal(state.voice.choice, 'F1');
+                    assert.ok(state.voice.panel && state.voice.advanced[1]);
+                    assert.equal(state.voice.steps, 9);
+                }
+            }
+            await voice('demo');
+            const close = await voice('escape');
+            assert.ok(close.voice.open && !close.voice.panel && !close.voice.state[0]);
+            assert.ok((await voice('rate')).voice.panel);
+            assert.equal((await voice('faster')).voice.rate, 1.05);
+            await voice('escape');
+            const moved = await voice('next');
+            assert.ok(moved.page > opened.page && !moved.voice.state[0]);
+            // The generated cover has no readable text. Seeking stays on
+            // the first readable page when there is no preceding text.
+            assert.equal((await voice('previous')).page, moved.page);
+            assert.ok((await voice('next')).page > moved.page);
+            assert.equal((await voice('previous')).page, moved.page);
+            await voice('first');
+            assert.ok((await voice('auto')).voice.auto);
+            const play = await voice('space');
+            assert.ok(play.voice.state[0] && !play.voice.state[1]);
+            assert.equal(play.page, moved.page);
+            assert.ok((await voice('space')).voice.state[1]);
+            assert.ok((await voice('held')).voice.state[1]);
+            await voice('space');
+            let advanced = play;
+            for (let i=0; i<30 && advanced.page===play.page; ++i) advanced = await voice('check');
+            assert.ok(advanced.page > play.voice.to);
+            assert.ok(!(await voice('stop')).voice.state[0]);
+            const cancelled = await voice('cancel');
+            assert.ok(!cancelled.voice.state[0] && cancelled.page === 0);
+            const closed = await voice('escape');
+            assert.ok(!closed.voice.open && !closed.voice.panel && !closed.saved);
+            assert.deepEqual(layout(closed), original);
+            await voice('spread');
+            await voice('open');
+            const pair = await voice('space');
+            assert.equal(pair.voice.to,pair.voice.from+1);
+            let nextPair = pair;
+            for (let i=0; i<30 && nextPair.page===pair.page; ++i) nextPair = await voice('check');
+            assert.equal(nextPair.page,pair.voice.to+1);
+            await voice('stop');
+            let selection = await voice('sentence');
+            assert.ok(selection.voice.state[0]);
+            for (let i=0; i<30 && selection.voice.state[0]; ++i) selection = await voice('check');
+            assert.ok(!selection.voice.state[0] && selection.page===nextPair.page);
+            await run('press-return');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

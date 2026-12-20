@@ -1,6 +1,8 @@
 //! Shared normalization for authoring and playback. Explicit pronunciation
 //! overrides must survive even when their enclosing parentheses are removed.
 mod reading;
+pub(crate) mod options;
+pub(crate) mod stream;
 pub(crate) use reading::Replacements;
 
 use regex::Regex;

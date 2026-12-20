@@ -142,7 +142,7 @@ impl Desk {
         let playing=v.speaking;
         v.stop();
         if playing || automated || v.busy() {cx.notify();return;}
-        if v.spoken_text.trim().is_empty() || !v.player.start(&v.spoken_text,100) {
+        if v.spoken_text.trim().is_empty() || !v.player.start(&v.spoken_text,100,"") {
             v.warning="읽을 문장과 시스템의 낭독 음성을 확인하세요.".into();
             cx.notify();
             return;

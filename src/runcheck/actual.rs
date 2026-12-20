@@ -189,6 +189,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             #[cfg(feature = "visual-checks")]
             if let Some(path) = std::env::var_os("BM_GPUI_PICTURES") {
+                if let Some(op)=stage.strip_prefix("organize-tool-writer-press-voice-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
+                    reader::preview::capture(&PathBuf::from(&path).join(format!("proof-{op}.png")),cx);
+                }
                 w.render_to_image().expect("surface").save(PathBuf::from(path).join(format!("{stage}.png"))).expect("png");
             }
             let mut visible = 0;

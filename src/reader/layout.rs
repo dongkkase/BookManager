@@ -224,6 +224,7 @@ impl Reader {
 
     pub(super) fn jump_at(&mut self,index:usize,fraction:f32,w:&mut Window,cx:&mut Context<Self>) {
         if self.count()==0 || self.reflowing {return;}
+        if self.voice.state().0 {self.stop_reading();}
         self.scroller.stop();
         self.cancel_motion(w,cx);
         self.page=self.first_of(index);
@@ -251,6 +252,7 @@ impl Reader {
     }
 
     pub(super) fn relayout(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.stop_reading();
         let next=self.prefs.layout(self.viewport,self.toolbar);
         let fraction=self.restore_fraction.unwrap_or_else(||self.scroll_fraction());
         self.scroller.stop();

@@ -83,7 +83,7 @@ fn storage_key(origin: &str, name: &str, latin: bool) -> Vec<u8> {
 }
 
 fn preference(db: &mut DB, name: &str) -> Value {
-    let limit=if matches!(name,crate::authors::store::MANUAL|crate::authors::store::AUTO) { 8 * 1024 * 1024 } else {64 * 1024};
+    let limit=if matches!(name,crate::narration::options::STORE|crate::authors::store::MANUAL|crate::authors::store::AUTO) { 8 * 1024 * 1024 } else {64 * 1024};
     for origin in ORIGINS {
         for latin in [true,false] {
             if let Some(bytes) = db.get(&storage_key(origin,name,latin))

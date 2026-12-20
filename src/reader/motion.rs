@@ -80,6 +80,7 @@ impl Reader {
             return;
         }
         let Some(target)=self.neighbor(self.page,delta) else {return;};
+        self.stop_reading();
         let effect=self.effect(cx);
         self.frames.clear();
         self.last_turn_ms=0.;
