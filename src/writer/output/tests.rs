@@ -96,6 +96,20 @@ fn preview_spine_cover_and_reference_order_survive_reopening()->Result<()> {
         assert!(html.contains(fragment),"{fragment}");
     }
     assert!(!html.contains("chapter-title") && !html.contains("iframe"));
+    {
+        use leaf::Source as _;
+        let mut reader=leaf::epub::Document::new(std::fs::read(&file)?,leaf::epub::Layout::default())?;
+        let mut readings=crate::narration::Replacements::default();
+        let mut original=String::new();
+        let mut spoken=String::new();
+        for i in 0..reader.meta().sizes.len() {
+            let text=reader.text(i)?;
+            original.push_str(&text.value);
+            spoken.push_str(&readings.extract(&text,0..text.value.len())?);
+        }
+        assert!(original.contains("새벽") && !original.contains("이른 아침"));
+        assert!(spoken.contains("이른 아침") && !spoken.contains("새벽"));
+    }
     let (reopened,_)=incoming::read(&file,"ko",&Progress::default())?;
     assert_eq!(reopened.project.meta("title"),b.project.meta("title"));
     assert!(reopened.project.chapters.iter().any(|ch|ch.content.flatten().contains("불빛을 보았다.")));

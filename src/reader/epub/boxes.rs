@@ -1,6 +1,6 @@
 //! Layout for a compact group that must travel together. A scratch page lets
 //! an image, its caption, links, and selectable letters move as one object.
-use super::{Block,Flow,Float,Floating,Page,Paragraph,Rect,Style,Typesetter,align};
+use super::{Block,Flow,Float,Floating,Page,Paragraph,Rect,Style,Typesetter,align,spoken};
 use anyhow::{Result,ensure};
 use scraper::ElementRef;
 use std::collections::HashMap;
@@ -61,6 +61,7 @@ impl Flow<'_,'_,'_> {
         let mut sub=Flow{
             engine:&mut engine,section:self.section,offset:0,path:self.path,sheet:self.sheet,
             page:Page::new(self.section,0,self.paper),y:0.,margin:0.,paper:self.paper,
+            spoken:self.spoken.clone(),declared:self.declared,
             pending:vec![],para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],
             spacing:vec![],breaks:vec![],floats:vec![],rubies:vec![],continued:None,
             fragment:Some(style),measure:0.,deferred:vec![],
@@ -118,6 +119,7 @@ impl Flow<'_,'_,'_> {
         for g in f.page.glyphs.iter_mut().chain(&mut f.page.furniture) {
             g.x+=x;g.y+=y;g.offset+=offset;
         }
+        spoken::transfer(&mut self.page.voice,&f.page.voice,0..f.page.value.len(),self.page.value.len());
         self.page.value.push_str(&f.page.value);
         self.page.decor.append(&mut f.page.decor);
         self.page.pictures.append(&mut f.page.pictures);

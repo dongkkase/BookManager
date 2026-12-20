@@ -1,6 +1,8 @@
 //! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
 mod container;
 mod screen;
+mod spoken;
+pub use spoken::{Passage,Reading};
 pub use screen::Screen;
 mod css;
 mod flow;
@@ -65,11 +67,12 @@ struct Page {
     furniture:Vec<Glyph>,
     value:String,
     links:Vec<(Rect,usize)>,
+    voice:Vec<Passage>,
 }
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![]}
+        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],voice:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty()}
@@ -84,7 +87,7 @@ impl Page {
             let rect=Rect{x:g.x,y:g.y-g.size*0.88,w:g.advance.max(1.),h:g.size*1.12};
             letters.push(Letter{rect,start,end});
         }
-        Text{letters,value:self.value.clone(),links:self.links.clone(),images:self.pictures.len()}
+        Text{letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len()}
     }
 }
 

@@ -85,6 +85,7 @@ pub struct Text {
     pub letters: Vec<Letter>,
     pub links: Vec<(Rect, usize)>,
     pub images: usize,
+    pub voice: Vec<epub::Passage>,
 }
 
 impl Text {

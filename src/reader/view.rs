@@ -93,7 +93,7 @@ impl Reader {
             .when(!small,|n|n.child(icon("ZoomIn",15.,MUTED)))
             .child(label(format!("{}%",self.prefs.zoom),12.,600.,MUTED))).hover(|n|n.bg(rgb(GREY))))
             .child(mode);
-        if cfg!(target_os = "macos") && epub && !small {
+        if cfg!(any(target_os="macos",windows)) && epub && !small {
             bar=bar.child(tap(cx,"speech",Action::Panel(Panel::Speech),center().w(px(50.)).h(px(30.))
                 .rounded(px(6.)).child(label("TTS",12.,600.,if self.panel==Panel::Speech {BLUE}else{MUTED}))).hover(|n|n.bg(rgb(TINT))));
         }

@@ -47,8 +47,10 @@ impl Reader {
                 w.focus(&self.focus,cx);
             }
             Action::Speak=>{
-                let text=self.selected().map(|s|s.3).unwrap_or_else(||self.places(self.page).iter()
-                    .filter_map(|p|self.text_at(p.index)).map(|t|t.value.clone()).collect::<Vec<_>>().join("\n"));
+                let text=match self.speech_text() {
+                    Ok(text)=>text,
+                    Err(e)=>{self.message(e.to_string(),cx);return;}
+                };
                 if text.trim().is_empty(){self.message("현재 쪽에 읽을 수 있는 글자가 없습니다.",cx);}
                 else if !self.speech.start(&text,self.prefs.speech_rate) {
                     self.message("시스템의 낭독 음성을 확인해 주세요.",cx);
@@ -231,6 +233,21 @@ impl Reader {
             self.message("북마크를 추가했습니다.",cx);
         }
         self.save();
+    }
+
+    pub(super) fn speech_text(&self)->anyhow::Result<String> {
+        let mut state=crate::narration::Replacements::default();
+        if self.selection.is_some() {
+            let Some((index,start,end,_))=self.selected() else {anyhow::bail!("읽을 부분을 다시 선택하세요.");};
+            let Some(text)=self.text_at(index) else {anyhow::bail!("선택한 쪽을 준비하고 있습니다.");};
+            return state.extract(&text,start..end);
+        }
+        let mut pages=vec![];
+        for p in self.places(self.page) {
+            let Some(text)=self.text_at(p.index) else {continue;};
+            pages.push(state.extract(&text,0..text.value.len())?);
+        }
+        Ok(pages.join("\n"))
     }
 
     pub(super) fn selected(&self)->Option<(usize,usize,usize,String)> {

@@ -287,7 +287,7 @@ impl Reader {
                 let speed=self.prefs.speech_rate;
                 popup((self.viewport.w-445.).max(12.),top+5.,362.,226.)
                     .child(col().gap(px(10.)).child(self.header(cx,"TTS 읽어주기"))
-                        .child(hint("Mac의 한국어 음성으로 선택한 문장이나 현재 펼친 쪽을 읽습니다. 속도는 다음 재생부터 적용됩니다."))
+                        .child(hint("선택한 문장이나 현재 쪽을 읽습니다. EPUB에 지정된 발음과 생략은 낭독에만 반영합니다."))
                         .child(stepper(cx,"speech-speed","속도",format!("{speed}%"),Action::VoiceSpeed(-10),Action::VoiceSpeed(10)))
                         .child(choices(cx,"speech-action",&[
                             ("읽기","Play",playing && !paused,Action::Speak),
@@ -315,7 +315,7 @@ impl Reader {
                             ("밑줄","",false,Action::Highlight(crate::notes::UNDERLINE)),
                             ("취소선","",false,Action::Highlight(crate::notes::STRIKE)),
                             ("복사","",false,Action::Copy),
-                            #[cfg(target_os="macos")]
+                            #[cfg(any(target_os="macos",windows))]
                             ("읽기","",false,Action::Speak),
                         ])).child(choices(cx,"selection-tools",&[
                             ("책 검색","",false,Action::FindSelected),

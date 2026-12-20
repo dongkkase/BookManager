@@ -5,7 +5,7 @@ use super::css::{self,Align,Float,Sheet,Style,Vertical,Wrap};
 use super::font::{Glyph,Metrics,Shaper};
 use super::decor::Surface;
 use super::picture::Pictures;
-use super::{Layout,Page};
+use super::{Layout,Page,spoken,Passage};
 use crate::{Rect,Size};
 use anyhow::{Result,ensure};
 use scraper::ElementRef;
@@ -70,6 +70,7 @@ struct Ruby {
 
 #[derive(Default)]
 struct Paragraph {
+    voice:Vec<Passage>,
     annotations:Vec<Annotation>,
     insets:Vec<(usize,usize,f32,f32,f32,Align)>,
     text:String,
@@ -157,6 +158,8 @@ struct Flow<'a,'b,'c> {
     paper:u32,
     pending:Vec<String>,
     para:Paragraph,
+    spoken:spoken::Voice,
+    declared:bool,
     nodes:usize,
     glyphs:Vec<Glyph>,
     lines:Vec<Line>,
@@ -224,6 +227,7 @@ impl Typesetter<'_,'_> {
         let mut flow=Flow {
             engine:self,section:n,offset:0,path,sheet,page:Page::new(n,0,layout.paper),
             y:layout.pad_y+if layout.optimized {51.}else{0.},margin:0.,paper:layout.paper,pending:vec![path.to_string()],
+            spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
             floats:vec![],rubies:vec![],continued:None,deferred:vec![],fragment:None,measure:0.,
         };
@@ -296,7 +300,15 @@ impl Flow<'_,'_,'_> {
         Ok(self.y-height)
     }
 
-    fn walk(&mut self, el:ElementRef<'_>, parent:Block, inherited:Style, mut link:Option<usize>,depth:usize)->Result<()> {
+    fn walk(&mut self,el:ElementRef<'_>,parent:Block,inherited:Style,link:Option<usize>,depth:usize)->Result<()> {
+        if !self.declared {return self.walk_element(el,parent,inherited,link,depth);}
+        let saved=self.spoken.enter(self.section,el);
+        let result=self.walk_element(el,parent,inherited,link,depth);
+        if let Some(scope)=saved {self.spoken.exit(scope);}
+        result
+    }
+
+    fn walk_element(&mut self, el:ElementRef<'_>, parent:Block, inherited:Style, mut link:Option<usize>,depth:usize)->Result<()> {
         self.nodes+=1;
         ensure!(self.nodes<=250_000 && depth<=128,"EPUB 문서 구조가 너무 깊습니다.");
         let tag=el.value().name();
@@ -534,6 +546,12 @@ impl Flow<'_,'_,'_> {
         Ok(())
     }
 
+    fn push_text(&mut self,content:&str,s:Style,link:Option<usize>) {
+        let from=self.para.text.len();
+        self.para.push(content,s,link);
+        if self.declared {self.spoken.record(&mut self.para.voice,&self.para.text[from..],from);}
+    }
+
     fn children(&mut self, el:ElementRef<'_>,skip:usize,block:Block,s:Style,link:Option<usize>,depth:usize)->Result<()> {
         let mut ruby_start=self.para.text.len();
         for child in el.children().skip(skip) {
@@ -563,10 +581,10 @@ impl Flow<'_,'_,'_> {
                             } else {self.flush(block)?;}
                             self.continued=Some(block.id);
                         }
-                        self.para.push(line,s,link);
+                        self.push_text(line,s,link);
                     }
                 } else {
-                    self.para.push(content,s,link);
+                    self.push_text(content,s,link);
                 }
             }
         }
@@ -1006,6 +1024,7 @@ impl Flow<'_,'_,'_> {
             }
             let run=&para.runs[span.run];
             if let Some(image)=run.picture {
+                spoken::transfer(&mut self.page.voice,&para.voice,src..pos,self.page.value.len());
                 self.page.value.push_str(&para.text[src..pos]);
                 self.offset+=pos-src;
                 self.place_image(image,x,baseline-image.height(),span.link);
@@ -1038,6 +1057,7 @@ impl Flow<'_,'_,'_> {
             }
             self.page.glyphs.push(g);
         }
+        spoken::transfer(&mut self.page.voice,&para.voice,src..until,self.page.value.len());
         self.page.value.push_str(&para.text[src..until]);
         self.offset+=until-src;
         Ok(())
@@ -1088,6 +1108,7 @@ impl Flow<'_,'_,'_> {
         para.runs.clear();
         para.insets.clear();
         para.annotations.clear();
+        para.voice.clear();
         para.space=None;
         self.para=para;
         Ok(())
