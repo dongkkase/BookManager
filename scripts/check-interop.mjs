@@ -1862,8 +1862,24 @@ async function verify() {
         await new Promise(resolve => probe.close(resolve));
         writeFileSync(join(source, 'config.json'), JSON.stringify({ ...config(), sharing_server_address: '127.0.0.1',
             webdav_port: port, sharing_https_enabled: false, webdav_username: 'qa', webdav_password: 'local' }));
-        await step('organize-work-sharing');
+        // A preview can leave a draft open behind the sharing tab. A quit
+        // attempt must keep serving until the user has reviewed that draft.
+        const previous = (await step('organize-work-sharing')).work.tools.writer;
+        if (!previous.open) {
+            await step('organize-tool-writer-home');
+            await step('organize-tool-writer-new');
+            await step('organize-work-sharing');
+        }
         assert.equal((await step('organize-work-service-run')).work.sharing.started, 1);
+        const pending = (await step('linked-close')).work;
+        assert.equal(pending.tools.writer.dialog, 'Leave');
+        assert.ok(pending.tools.writer.open && pending.tools.writer.dirty);
+        assert.equal(pending.sharing.started, 1);
+        const retained = (await step('organize-key-escape')).work;
+        assert.ok(retained.tools.writer.open && retained.tools.writer.dirty);
+        assert.equal(retained.sharing.started, 1);
+        assert.equal((await step('organize-tool-writer-back')).work.tools.writer.dialog, 'Leave');
+        assert.equal((await step('organize-tool-writer-yes')).work.tools.writer.open, false);
         const response = await fetch('http://127.0.0.1:' + port + '/', { method: 'PROPFIND', signal: AbortSignal.timeout(3500) });
         assert.equal(response.status, 401);
         await response.text();
