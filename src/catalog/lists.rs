@@ -163,6 +163,22 @@ impl Desk {
         self.save_list(change, message.to_owned(), w, cx);
     }
 
+    pub(crate) fn exclude_members(&mut self,i:usize,target:Entry,w:&mut Window,cx:&mut Context<Self>) {
+        let list=&self.lib.collections[i];
+        let current:HashSet<_>=list.files.iter().copied().map(Entry::Book)
+            .chain(list.folders.iter().copied().map(Entry::Folder)).collect();
+        let mut change=ListChange::new(list.key.clone());
+        change.entries=Picker::selected(target,&self.browser,&self.lib);
+        change.entries.retain(|e|current.contains(e));
+        if change.entries.is_empty() {
+            self.message("컬렉션에 직접 등록된 항목만 제외할 수 있습니다.",cx);
+            return;
+        }
+        change.include=false;
+        let message=format!("컬렉션에서 항목 {}개를 제외했습니다.",number(change.entries.len()));
+        self.save_list(change,message,w,cx);
+    }
+
     pub(crate) fn toggle_members(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.picker.entries.is_empty() { return; }
         let mut change = ListChange::new(self.lib.collections[i].key.clone());

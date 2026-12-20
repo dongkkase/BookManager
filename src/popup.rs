@@ -108,6 +108,7 @@ impl Desk {
             Menu::Context(_) => ("도서 작업", 267., false, 569.),
             Menu::Folders => ("폴더 탐색", 302., false, 536.),
             Menu::Rename => self.rename_size(),
+            Menu::DeleteFiles => (self.delete_title(),552.,true,564.),
             Menu::GoTo => ("경로 이동", 555., true, 473.),
             Menu::Section => ("모아보기", 268., false, 446.),
             Menu::Goal => ("월간 목표", 376., true, 270.),
@@ -418,6 +419,10 @@ impl Desk {
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
                     if lib.shared.is_some() {
+                        if !lib.roots.contains(&id) {
+                            body=body.child(item(101_003,"Trash2","폴더를 휴지통으로 이동",false,c,cx,
+                                move|s,w,cx|s.delete_target(Some(Entry::Folder(id)),w,cx)));
+                        }
                         body=body.child(item(101_001,"Pencil","폴더 이름 변경    ⇧ R",false,c,cx,
                             move|s,w,cx|s.rename_target(Entry::Folder(id),false,w,cx)));
                     }
@@ -699,6 +704,7 @@ impl Desk {
             Menu::AuthorEdit(id) => return self.author_dialog(id,cx),
             Menu::Contributors(id) => return self.contributor_list(id,cx),
             Menu::Rename => return self.rename_view(cx),
+            Menu::DeleteFiles => return self.delete_view(cx),
             Menu::Rating(id) => return self.rating_dialog(id,cx),
             Menu::EditBook(id) => {
                 body = body.p(px(8.)).gap(px(10.))
@@ -950,7 +956,9 @@ impl Desk {
                 if self.lib.shared.is_some() {
                     body=body.child(item(101_001,"Pencil","이름 바꾸기    ⇧ R",false,c,cx,
                         move|s,w,cx|s.rename_target(Entry::Book(id),true,w,cx)))
-                        .child(item(101_002,"RotateCcw","최근 변경 취소    ⌘ Z",false,c,cx,Self::undo_files));
+                        .child(item(101_002,"RotateCcw","최근 변경 취소    ⌘ Z",false,c,cx,Self::undo_files))
+                        .child(item(101_003,"Trash2","파일을 휴지통으로 이동",false,c,cx,
+                            move|s,w,cx|s.delete_target(Some(Entry::Book(id)),w,cx)));
                 }
                 if let Some(candidate) = self.lib.checked.as_ref().and_then(|r| r.candidate(id)) {
                     body = body.child(item(9, "FolderSearch", "다른 서재의 일치 후보 보기", false, c, cx,

@@ -63,8 +63,9 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
-                            "organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
+                            "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
+                                "organize-key-delete"=>"delete","organize-key-backspace"=>"backspace",
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
@@ -200,6 +201,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let profiles=[0;4];
             notify(json!({
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
+                "deletion":s.files.deletion.as_ref().map(|b|[b.items.len(),b.count,b.failures.len(),b.errors.len()]),
                 "rename":s.files.probe(),"visibleNotes":s.notes_count(),
                 "inspector":s.inspector.probe(),
                 "layers":s.browser.selection.active.and_then(|i|s.browser.entries.get(i)).map(|&e|s.loaded_covers(e).len()),

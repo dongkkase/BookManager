@@ -64,6 +64,7 @@ enum Menu {
     ClearWork,
     WorkReport,
     Rename,
+    DeleteFiles,
     Sort,
     Group,
     GroupList,
@@ -721,6 +722,7 @@ impl Desk {
         } else if self.lib.unavailable > 0 {
             self.message(format!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
         }
+        self.after_file_deletion(w,cx);
     }
     fn rescan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.lib.snapshot.is_some() {
@@ -967,9 +969,7 @@ impl Desk {
                     self.show_entry(self.browser.entries[i], w, cx);
                 }
             }
-            "delete" | "backspace" if self.browser.route == Route::Favorites && !self.browser.selection.indices.is_empty() =>
-                self.remove_favorites(cx),
-            "backspace" => self.history(false, w, cx),
+            "delete" | "backspace" if !cmd && !mods.alt=>self.delete_key(key,w,cx),
             "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
                 if !self.browser.entries.is_empty() =>
             {
@@ -1007,6 +1007,7 @@ impl Render for Desk {
             self.picker = catalog::Picker::default();
         }
         if self.menu!=Menu::Rename {self.files.dismiss();}
+        if self.menu!=Menu::DeleteFiles {self.files.deletion=None;}
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if !matches!(self.menu, Menu::ReadingStatus | Menu::ForgetReading) { self.progress_targets.clear(); }
         if self.menu != Menu::ClearHistory { self.history_reset = None; }

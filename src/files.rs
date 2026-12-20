@@ -3,6 +3,9 @@ pub(crate) mod engine;
 pub(crate) mod rule;
 
 mod preview;
+pub(crate) mod removal;
+mod trash;
+mod delete_dialog;
 mod dialog;
 
 use super::*;
@@ -16,6 +19,8 @@ pub struct Dialog {
     inputs:[Entity<TextInput>;3],
     sources:Arc<Vec<Source>>,
     pub completed:Option<Remap>,
+    pub deletion:Option<removal::Batch>,
+    deleted:Option<removal::Batch>,
     serial:Arc<AtomicU64>,
     mode:Rule,
     last:Option<Rule>,
@@ -37,7 +42,7 @@ impl Dialog {
             }).detach();
         }
         Self {inputs,sources:Arc::new(vec![]),serial:Arc::default(),mode:Rule::default(),last:None,
-            original:None,undo:None,completed:None,pending:false,error:None,preview:Preview::default(),
+            original:None,undo:None,completed:None,deletion:None,deleted:None,pending:false,error:None,preview:Preview::default(),
             widths:[234.,234.],scroll:UniformListScrollHandle::new()}
     }
 
@@ -237,6 +242,21 @@ impl Desk {
                 self.go(Route::All,w,cx);
                 let slot=self.browser.entries.iter().position(|e|*e==Entry::Book(epub)).unwrap();
                 self.choose(slot,false,false,w,cx);
+            }
+            "organize-files-trash"=>{
+                assert_eq!(self.menu,Menu::DeleteFiles);
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                self.apply_deletion(w,cx);
+            }
+            "organize-files-recent"|"organize-files-want"|"organize-files-collection"=>{
+                let route=match op {
+                    "organize-files-recent"=>Route::Recent,
+                    "organize-files-want"=>Route::Want,
+                    _=>Route::Collection(0),
+                };
+                self.go(route,w,cx);
+                assert!(!self.browser.entries.is_empty());
+                self.choose(0,false,false,w,cx);
             }
             "organize-files-batch"=>{
                 assert!(self.files.multi());

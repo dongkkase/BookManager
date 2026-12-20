@@ -9,6 +9,7 @@ enum Action {
     Directory,
     Rename,
     Undo,
+    Cleanup,
     Search,
     Location,
     Index,
@@ -37,6 +38,7 @@ impl Desk {
         };
         if self.lib.shared.is_some() && self.work.folder() {
             add("서재 파일","Pencil","이름 바꾸기    ⇧ R",Action::Rename);
+            add("서재 파일","Trash2","삭제 기록 정리",Action::Cleanup);
             add("서재 파일","RotateCcw","최근 이름 변경·이동 취소    ⌘ Z",Action::Undo);
         }
         for tab in ORDER.into_iter().filter(|t|t.available()) {
@@ -92,6 +94,7 @@ impl Desk {
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>cx.open_url(url),
             Action::Rename=>self.rename_selection(w,cx),
+            Action::Cleanup=>self.reconcile_deletions(w,cx),
             Action::Undo=>self.undo_files(w,cx),
             Action::File=>self.pick_book(w,cx),
             Action::Directory=>self.pick(w,cx),

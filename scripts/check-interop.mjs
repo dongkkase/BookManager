@@ -205,6 +205,16 @@ async function verify() {
         });
         assert.equal(Number(analyzed.items[0].metadata.CommunityRating), 7);
         console.log('평점 · 취소, 원본 백업, EPUB의 OPF와 공유 DB를 기존 앱 코드로 확인했습니다.');
+        await step('organize-files-recent');
+        assert.equal((await step('organize-key-backspace')).work.menu, 'ForgetReading');
+        await step('organize-key-escape');
+        await step('organize-files-collection');
+        await step('organize-key-delete');
+        assert.equal((await lists('membership', { id, paths: [pdf, epub] })).memberCount, 1);
+        await step('organize-files-want');
+        await step('organize-key-backspace');
+        assert.equal((await lists('overview')).wishlistCount, overview.wishlistCount - 1);
+        assert.ok(existsSync(pdf) && existsSync(epub));
         await lists('delete', { id });
         await library.upsertReadingState(pdf, {
             pageIndex: 0, status: 'reading', locator: { kind: 'page', pageIndex: 0, scrollPercent: 0 },
@@ -219,6 +229,19 @@ async function verify() {
         assert.equal(db.prepare('SELECT count(*) AS n FROM reading_states').get().n, 2);
         assert.equal(db.prepare('SELECT count(*) AS n FROM files').get().n, 2);
         assert.equal((await checkJournal()).completedBooks, 1);
+        await step('organize-work-books');
+        assert.deepEqual((await step('organize-key-delete')).deletion, [2, 0, 0, 0]);
+        await step('organize-key-escape');
+        assert.ok(existsSync(pdf) && existsSync(epub));
+        await step('organize-key-backspace');
+        assert.deepEqual((await step('organize-files-trash')).deletion, [1, 1, 1, 0]);
+        await step('organize-enter');
+        assert.equal((await step('organize-key-escape')).deletion, null);
+        assert.ok(existsSync(pdf) && !existsSync(epub));
+        assert.equal(db.prepare('SELECT count(*) AS n FROM files').get().n, 1);
+        assert.equal(db.prepare('SELECT path FROM files').get().path, pdf);
+        assert.equal(db.prepare('SELECT count(*) AS n FROM reading_completions WHERE path=?').get(epub).n, 1);
+        console.log('삭제 · 출처에 따른 키, 휴지통 일부 실패, 영구 삭제 취소와 성공분 반영을 확인했습니다.');
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

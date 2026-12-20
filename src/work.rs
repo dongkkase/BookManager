@@ -169,6 +169,19 @@ impl Work {
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default()}
     }
 
+    pub fn prune(&mut self,gone:&crate::files::removal::Removed) {
+        for q in &mut self.queues {
+            let old=q.files.len();
+            q.files.retain(|v|!gone.includes(&v.path));
+            if q.files.len()!=old {
+                q.active=q.files.len().checked_sub(1).map(|last|q.active.unwrap_or(0).min(last));
+                q.checked=q.files.iter().filter(|v|v.checked).count();
+                q.detail=UniformListScrollHandle::new();
+            }
+            q.omitted.retain(|(path,_)|!gone.includes(path));
+        }
+    }
+
     pub fn remap(&mut self,map:&crate::files::engine::Remap,versions:&HashMap<PathBuf,crate::import::Identity>) {
         for queue in &mut self.queues {
             for file in &mut queue.files {

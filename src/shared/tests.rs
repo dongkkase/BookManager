@@ -678,3 +678,127 @@ mod changes {
         Ok(())
     }
 }
+
+mod removal {
+    use super::*;
+    use crate::{files::removal::{Batch,Action},work::Progress};
+
+    fn profiles()->Result<(Fixture,PathBuf)> {
+        let f=sandbox(None)?;
+        let root=f.link.0.source.parent().unwrap().join("rust");
+        fs::create_dir(f.book.parent().unwrap())?;
+        profile::ensure_private(&root)?;
+        fs::write(&f.book,"file")?;
+        Ok((f,root))
+    }
+
+    #[test]
+    fn failed_trash_does_not_delete_then_replacement_cannot_be_erased()->Result<()> {
+        let (f,root)=profiles()?;
+        let p=Progress::default();
+        let batch=Batch::prepare(vec![f.book.clone(),f.book.clone()],&p)?;
+        assert_eq!(batch.items.len(),1);
+        let (retry,done)=f.link.remove_paths(&root,batch,&p,|_|anyhow::bail!("injected"))?;
+        assert!(!done.includes(&f.book));
+        assert!(retry.action==Action::Permanent);
+        assert_eq!(retry.failures.len(),1);
+        assert_eq!(fs::read(&f.book)?,b"file");
+        fs::write(&f.book,b"changed")?;
+        let (result,done)=f.link.remove_paths(&root,retry,&Progress::default(),|_|panic!("no trash on retry"))?;
+        assert_eq!(result.errors.len(),1);
+        assert!(!done.includes(&f.book));
+        assert_eq!(fs::read(&f.book)?,b"changed");
+        assert!(file_key(&f.link.read()?,&f.book)?.is_some());
+        let p=Progress::default();
+        let (retry,_)=f.link.remove_paths(&root,Batch::prepare(vec![f.book.clone()],&p)?,&p,|_|anyhow::bail!("injected"))?;
+        let (result,done)=f.link.remove_paths(&root,retry,&Progress::default(),|_|unreachable!())?;
+        assert_eq!(result.count,1);
+        assert!(done.includes(&f.book));
+        assert!(!f.book.exists());
+        assert!(file_key(&f.link.read()?,&f.book)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn partial_success_folder_prefix_membership_and_cancel()->Result<()> {
+        let (f,root)=profiles()?;
+        let dir=f.book.with_file_name("소설");
+        let other=f.book.with_file_name("소설1");
+        let copy=dir.join("inside.epub");
+        let outside=other.join("outside.epub");
+        fs::create_dir(&dir)?;
+        fs::create_dir(&other)?;
+        fs::write(&copy,b"copy")?;
+        fs::write(&outside,b"peer")?;
+        f.link.patch(|v|{
+            v["favorites"]=json!([dir,{"path":other,"name":"alias"}]);
+            v["folder_last_path"]=json!(dir);
+            Ok(())
+        })?;
+        f.link.write(|tx|{
+            tx.execute("INSERT INTO files(path,title) VALUES(?1,'one'),(?2,'two')",params![key(&copy)?,key(&outside)?])?;
+            tx.execute("INSERT INTO library_folders VALUES(?1),(?2)",params![key(&dir)?,key(&other)?])?;
+            for entry in [&dir,&copy,&outside,&f.book] {
+                let path=key(entry)?;
+                tx.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,'date',0)",[&path])?;
+                tx.execute("INSERT INTO reading_states(item_id,file_path,deleted_at,revision) VALUES(?1,?1,'',1)",[&path])?;
+            }
+            Ok(())
+        })?;
+        let p=Progress::default();
+        let selection=Batch::prepare(vec![copy.clone(),dir.clone(),f.book.clone(),outside.clone()],&p)?;
+        assert_eq!(selection.items.len(),3);
+        let (retry,gone)=f.link.remove_paths(&root,selection,&p,|v|{
+            if v.path==dir {fs::rename(&v.path,root.join("basket"))?;return Ok(());}
+            p.cancel();
+            anyhow::bail!("permission")
+        })?;
+        assert!(retry.action==Action::Permanent);
+        assert_eq!((retry.count,retry.items.len(),retry.skipped),(1,1,1));
+        assert!(gone.includes(&copy) && !gone.includes(&outside));
+        let db=f.link.read()?;
+        for p in [&f.book,&outside] {
+            assert!(file_key(&db,p)?.is_some() && p.exists());
+        }
+        assert!(file_key(&db,&copy)?.is_none());
+        assert_eq!(db.query_row("SELECT count(*) FROM reading_list_members",[],|r|r.get::<_,usize>(0))?,2);
+        assert_eq!(db.query_row("SELECT count(*) FROM reading_states WHERE deleted_at=''",[],|r|r.get::<_,usize>(0))?,2);
+        assert_eq!(db.query_row("SELECT folder_path FROM library_folders",[],|r|r.get::<_,String>(0))?,key(&other)?);
+        let prefs:Value=serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
+        assert_eq!(prefs["favorites"],json!([{"path":other,"name":"alias"}]));
+        assert_eq!(prefs["folder_last_path"],"");
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_blocks_invalid_root_and_db_commit_failure_can_reconcile()->Result<()> {
+        let (f,root)=profiles()?;
+        let p=Progress::default();
+        let batch=Batch::prepare(vec![f.book.parent().unwrap().to_owned()],&p)?;
+        assert!(f.link.remove_paths(&root,batch,&p,|_|panic!()).is_err());
+        f.link.write(|tx|{
+            tx.execute_batch("CREATE TRIGGER blocked BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT,'held'); END;")?;
+            Ok(())
+        })?;
+        let files=Batch::prepare(vec![f.book.clone()],&p)?;
+        assert!(f.link.remove_paths(&root,files.clone(),&p,|_|panic!("preflight failed")).is_err());
+        f.link.write(|tx|{
+            tx.execute_batch("DROP TRIGGER blocked;
+                CREATE TABLE required(id INTEGER PRIMARY KEY);
+                CREATE TABLE dependent(id INTEGER REFERENCES required(id) DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER fail_commit AFTER DELETE ON files BEGIN INSERT INTO dependent VALUES(1); END;")?;
+            Ok(())
+        })?;
+        let (failed,_)=f.link.remove_paths(&root,files,&p,|v|Ok(fs::rename(&v.path,root.join("basket"))?))?;
+        assert!(!failed.errors.is_empty());
+        assert!(file_key(&f.link.read()?,&f.book)?.is_some());
+        let pending=f.link.pending_removals(&root)?.unwrap();
+        assert!(pending.action==Action::Reconcile);
+        f.link.write(|tx|{tx.execute_batch("DROP TRIGGER fail_commit")?;Ok(())})?;
+        let (clean,_)=f.link.remove_paths(&root,pending,&Progress::default(),|_|panic!("no filesystem retry"))?;
+        assert!(clean.errors.is_empty());
+        assert!(file_key(&f.link.read()?,&f.book)?.is_none());
+        assert!(f.link.pending_removals(&root)?.is_none());
+        Ok(())
+    }
+}

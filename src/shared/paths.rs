@@ -3,6 +3,8 @@
 use super::*;
 use crate::{files::engine::{Change,Plan,Remap},work::Progress};
 
+mod removal;
+
 pub(super) fn has(db:&Connection,table:&str,column:&str)->Result<bool> {
     let mut sql=db.prepare(&format!("SELECT * FROM {table} LIMIT 0"));
     match &mut sql {
@@ -221,6 +223,7 @@ impl Shared {
     pub(crate) fn change_paths(&self,root:&Path,plan:&Plan,undo:Option<&str>,progress:&Progress)->Result<Remap> {
         let mut settings=self.settings()?;
         let mut connection=Database::open(self,root)?;
+        ensure!(!root.join("deletions.pending.json").try_exists()?,"완료되지 않은 삭제 기록을 먼저 정리하세요.");
         let registered=roots(&settings.value)?;
         plan.validate(&registered,&[root,&self.0.source,&self.0.backup],progress)?;
         let map=Remap::build(&plan.rows);

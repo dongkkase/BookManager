@@ -51,6 +51,7 @@ path = "src/lib.rs"
 
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -58,7 +59,7 @@ libc = "0.2"
 memmap2 = "0.9"
 raw-window-handle = "0.6.2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSURL", "NSFileManager", "NSError"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVSpeechSynthesis"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow"] }
 

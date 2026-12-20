@@ -154,7 +154,7 @@
 | <a id="key-05"></a>[KEY-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L107) | P0 | Enter·더블클릭·숫자키 | [009](README.screens.md#s009) [011](README.screens.md#s011) [013](README.screens.md#s013) [029](README.screens.md#s029) [142](README.screens.md#s142) | 지원 | 지원 | 읽기와 보기 키 |
 | <a id="key-06"></a>[KEY-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L108) | P0 | 출처별 검색과 키 제한 | [018](README.screens.md#s018) [019](README.screens.md#s019) [033](README.screens.md#s033) [040](README.screens.md#s040) [142](README.screens.md#s142) | 부분 | 부분 | 조합 중·입력·대화상자·작업 중 전송 차단, 일부 출처별 키 차이 |
 | <a id="key-07"></a>[KEY-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L109) | P0 | 이름 변경과 최근 실행 취소 | [023](README.screens.md#s023) [024](README.screens.md#s024) [030](README.screens.md#s030) [031](README.screens.md#s031) [054](README.screens.md#s054) | 없음 | 지원 | 트리·목록·컬렉션별 Shift+R과 최근 변경 ⌘/Ctrl+Z, 입력 포커스 보호 |
-| <a id="key-08"></a>[KEY-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L110) | P0 | Delete·Backspace의 대상 | [032](README.screens.md#s032) [033](README.screens.md#s033) [036](README.screens.md#s036) [037](README.screens.md#s037) [039](README.screens.md#s039) | 부분 | 부분 | Backspace가 뒤로 이동 |
+| <a id="key-08"></a>[KEY-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L110) | P0 | Delete·Backspace의 대상 | [032](README.screens.md#s032) [033](README.screens.md#s033) [036](README.screens.md#s036) [037](README.screens.md#s037) [039](README.screens.md#s039) | 부분 | 지원 | Delete·Backspace의 출처 구분, 목록 제외·기록 제거·컬렉션 삭제·파일 삭제 |
 | <a id="key-09"></a>[KEY-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L111) | P0 | 파일 들기와 사각 선택 구분 | [003](README.screens.md#s003) [005](README.screens.md#s005) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) | 없음 | 지원 | 선택 묶음·미선택 파일 들기와 목록 빈 곳 사각 선택 분리, 3px 클릭 유지 |
 | <a id="key-10"></a>[KEY-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L112) | P0 | 화면 밖 연속 영역 선택 | [003](README.screens.md#s003) [005](README.screens.md#s005) [011](README.screens.md#s011) [012](README.screens.md#s012) [037](README.screens.md#s037) | 없음 | 지원 | 가상 목록 좌표로 화면 밖 행과 상하 자동 스크롤, 좌우 이탈 정지 |
 | <a id="key-11"></a>[KEY-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L113) | P0 | 여러 번 누적 드래그 | [003](README.screens.md#s003) [005](README.screens.md#s005) [011](README.screens.md#s011) [012](README.screens.md#s012) [037](README.screens.md#s037) | 없음 | 지원 | 보조키를 누른 채 영역 누적·중복 제외, 일반 드래그는 교체 |
@@ -196,7 +196,7 @@
 
 ## <a id="file"></a>FILE · 파일 작업
 
-[popup](../../src/popup.rs) · [reading](../../src/reading.rs) · [files](../../src/files.rs) · [files/engine](../../src/files/engine.rs) · [files/rule](../../src/files/rule.rs) · [files/preview](../../src/files/preview.rs) · [files/dialog](../../src/files/dialog.rs) · [shared/paths](../../src/shared/paths.rs)
+[popup](../../src/popup.rs) · [reading](../../src/reading.rs) · [files](../../src/files.rs) · [files/engine](../../src/files/engine.rs) · [files/rule](../../src/files/rule.rs) · [files/preview](../../src/files/preview.rs) · [files/dialog](../../src/files/dialog.rs) · [shared/paths](../../src/shared/paths.rs) · [files/removal](../../src/files/removal.rs) · [files/delete_dialog](../../src/files/delete_dialog.rs) · [shared/paths/removal](../../src/shared/paths/removal.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -212,8 +212,8 @@
 | <a id="file-10"></a>[FILE-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L149) | P0 | 이름 미리보기와 검증 | [030](README.screens.md#s030) [054](README.screens.md#s054) | 없음 | 지원 | 늦은 응답 폐기, 실시간 오류·중복·유효 건수, 열 폭과 가로 스크롤 |
 | <a id="file-11"></a>[FILE-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L150) | P0 | 변경 이력과 되돌리기 | [030](README.screens.md#s030) [054](README.screens.md#s054) [093](README.screens.md#s093) | 없음 | 지원 | 최근 30회, 파일 버전·경로 재검사, 교차 변경·실패 복구와 재실행 후 취소 |
 | <a id="file-12"></a>[FILE-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L151) | P0 | 폴더명과 연관 경로 갱신 | [024](README.screens.md#s024) [031](README.screens.md#s031) [039](README.screens.md#s039) | 없음 | 지원 | 루트·하위 폴더의 설정·폴더 트리·독서 상태·색인·목록과 경로 기록 갱신 |
-| <a id="file-13"></a>[FILE-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L152) | P0 | 휴지통 실패와 영구 삭제 확인 | [024](README.screens.md#s024) [032](README.screens.md#s032) | 없음 | 없음 | — |
-| <a id="file-14"></a>[FILE-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L153) | P0 | 부분 삭제 후 화면 정합성 | [024](README.screens.md#s024) [032](README.screens.md#s032) [033](README.screens.md#s033) [037](README.screens.md#s037) | 없음 | 없음 | — |
+| <a id="file-13"></a>[FILE-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L152) | P0 | 휴지통 실패와 영구 삭제 확인 | [024](README.screens.md#s024) [032](README.screens.md#s032) | 없음 | 지원 | 폴더 포함 경고, OS 휴지통 실패분 별도 확인과 버전 재검증·취소 |
+| <a id="file-14"></a>[FILE-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L153) | P0 | 부분 삭제 후 화면 정합성 | [024](README.screens.md#s024) [032](README.screens.md#s032) [033](README.screens.md#s033) [037](README.screens.md#s037) | 없음 | 지원 | 성공분만 서재·최근·컬렉션·설정·색인과 작업에서 정리, 실패·중단·저장 재시도 구분 |
 
 ## <a id="check"></a>CHECK · 중복과 누락 검사
 
