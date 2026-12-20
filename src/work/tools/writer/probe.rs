@@ -8,13 +8,22 @@ impl Desk {
             "dialog":format!("{:?}",t.dialog),"open":doc.is_some(),"index":doc.map(|s|s.i),
             "chapters":doc.map(|s|s.project().chapters.len()),"assets":doc.map(|s|s.project().assets.len()),
             "dirty":doc.is_some_and(|s|s.work.dirty()),"saved":doc.is_some_and(|s|s.work.saved_hash.is_some()),
-            "pending":doc.is_some_and(|s|s.work.pending()),"error":!t.error.is_empty(),
+            "plain":t.import.file.as_ref().and_then(|i|i.preview.as_ref().ok()).map(|v|v.count()),
+            "issues":t.report.as_ref().map(|r|r.issues.len()),"pending":doc.is_some_and(|s|s.work.pending()),"error":!t.error.is_empty(),
             "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         let file=folder.join("Draft.bmepub");
         match op.trim_start_matches("organize-tool-writer-") {
             "home"=>self.open_tool(Tool::Writer,vec![],w,cx),
+            "epub"=>self.open_tool(Tool::Writer,vec![folder.join("Incoming.epub")],w,cx),
+            "plain"=>self.open_tool(Tool::Writer,vec![folder.join("Manuscript.txt")],w,cx),
+            "utf"=>self.writer_text_read(None,1,w,cx),
+            "bad"=>{assert!(self.drop_writer_text(&[folder.join("Fourth.epub")],w,cx));}
+            "short"=>{assert!(self.drop_writer_text(&[folder.join("First 3.txt")],w,cx));}
+            "cursor"=>self.studio_mut().import.cursor=true,
+            "sym"=>self.show_symbols(false,w,cx),
+            "dismiss"=>self.close_writer_prompt(w,cx),
             "new"=>self.writer_new("blank",w,cx),
             "open"=>self.active_tool_files(vec![file],true,w,cx),
             "resume"=>self.writer_resume(0,w,cx),

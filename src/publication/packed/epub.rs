@@ -40,13 +40,26 @@ fn valid_name(name:&str)->bool {
 }
 
 impl Archive {
+    fn writable(&self)->Result<()> {
+        ensure!(self.tail.len()==22+word(&self.tail,20),"EPUB 뒤에 불명확한 데이터가 있습니다.");
+        Ok(())
+    }
+
     pub fn open(path:&Path)->Result<Self> {
+        let archive=Self::for_import(path)?;
+        archive.writable()?;
+        Ok(archive)
+    }
+
+    /// Conversion reads only entries addressed by the verified central directory.
+    /// Data after the archive comment is never copied to a new manuscript.
+    pub fn for_import(path:&Path)->Result<Self> {
         let mut file=File::open(path)?;
         ensure!(file.metadata()?.len()<=MAX_FILE,"2 GiB 이하의 EPUB만 지원합니다.");
         let mut zip=ZipArchive::new(File::open(path)?)?;
         ensure!((1..=20_000).contains(&zip.len()),"ZIP 항목 수가 올바르지 않습니다.");
         let (records,tail)=directory(&mut file,&mut zip)?;
-        ensure!(tail.len()==22+word(&tail,20) && records.iter().any(|r|r.local==0),"EPUB 앞뒤에 불명확한 데이터가 있습니다.");
+        ensure!(records.iter().any(|r|r.local==0),"EPUB 앞에 불명확한 데이터가 있습니다.");
         let mut entries=Vec::with_capacity(records.len());
         let mut seen=HashSet::new();
         let mut total=0;
@@ -126,6 +139,7 @@ impl Archive {
 
     pub fn write(&mut self,dest:&Path,stop:&impl Fn()->bool,
         mut revise:impl FnMut(&mut Self,usize)->Result<Payload>)->Result<usize> {
+        self.writable()?;
         ensure!(self.path!=dest,"최적화 임시 경로를 확인하세요.");
         let mut out=File::create(dest)?;
         let mut headers=Vec::new();

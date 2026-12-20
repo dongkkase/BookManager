@@ -3,6 +3,7 @@ use super::*;
 enum Source {
     Blank(&'static str),
     File(PathBuf),
+    Epub(PathBuf),
     Resume(Record),
 }
 
@@ -10,9 +11,13 @@ impl Desk {
     pub(in crate::work::tools) fn writer_intake(&mut self,mut paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
         if paths.is_empty() {
             self.refresh_manuscripts(w,cx);
+        } else if paths.len()==1 && intake::ext(&paths[0])=="epub" {
+            self.open_manuscript(Source::Epub(paths.remove(0)),w,cx);
+        } else if paths.len()==1 && intake::ext(&paths[0])=="txt" {
+            self.begin_writer_text(Some(paths.remove(0)),w,cx);
         } else if paths.len()==1 && intake::ext(&paths[0])=="bmepub" {
             self.open_manuscript(Source::File(paths.remove(0)),w,cx);
-        } else {self.message("북매니저 프로젝트(.bmepub) 한 개를 선택하세요.",cx);}
+        } else {self.message("북매니저 프로젝트(.bmepub), EPUB 또는 TXT 한 개를 선택하세요.",cx);}
     }
 
     pub(super) fn refresh_manuscripts(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -28,12 +33,19 @@ impl Desk {
     }
 
     pub(super) fn pick_project(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.choose_writer_file(false,w,cx);
+    }
+
+    pub(super) fn choose_writer_file(&mut self,epub:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
-        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some("프로젝트 열기".into())});
+        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:false,prompt:Some(if epub {"EPUB 불러와 편집"} else {"프로젝트 열기"}.into())});
         cx.spawn_in(w,async move |view,cx|{
             if let Ok(Ok(Some(paths)))=choose.await {
                 let _=view.update_in(cx,|s,w,cx|{
                     if s.work.tools.current==Tool::Writer && s.menu==Menu::None && !s.work_busy() {
+                        if epub && !paths.first().is_some_and(|p|intake::ext(p)=="epub") {
+                            s.message("EPUB 파일을 선택하세요.",cx);return;
+                        }
                         s.active_tool_files(paths,false,w,cx);
                     }
                 });
@@ -54,24 +66,32 @@ impl Desk {
         let lang=LANGUAGES[self.studio().locale];
         self.run_job("EPUB 제작 프로젝트를 준비하고 있습니다",w,cx,move|p|{
             let stop=||p.stopped();
+            let mut report=None;
             let mut work=match source {
+                Source::Epub(path)=>{
+                    let (book,issues)=crate::writer::incoming::read(&path,lang,&p)?;
+                    report=Some(issues);
+                    Recovery::new(book)
+                }
                 Source::Blank(template)=>Recovery::new(Book::new(template,lang)),
                 Source::File(path)=>Recovery::opened(&path,&stop)?,
                 Source::Resume(record)=>store.resume(&record,&stop)?,
             };
             p.mark("프로젝트 검증과 복구 기록","",1,2);
             if work.pending() {store.persist(&mut work,&stop)?;}
-            Ok(Session::new(work))
-        },|s,session,w,cx|{
+            Ok((Session::new(work),report))
+        },|s,(session,report),w,cx|{
             let narrow=s.width<980.;
             let t=s.studio_mut();
             t.session=Some(session);
+            t.report=report;
             t.scroll=UniformListScrollHandle::new();
             t.left=(!narrow).then_some(Panel::Chapters);
             t.right=(!narrow).then_some(Panel::Properties);
             t.focus=false;
             t.body.focus_handle(cx).focus(w,cx);
             s.writer_sync(w,cx);
+            if s.studio().report.is_some() {s.writer_prompt(Dialog::Imported,w,cx);}
             cx.notify();
         });
     }
@@ -101,12 +121,17 @@ impl Desk {
     pub(in crate::work::tools) fn writer_transfer(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if launch.tool==Tool::Writer {
             if launch.paths.is_empty() {return;}
-            if !launch.paths.iter().any(|v|intake::ext(v)=="bmepub") {
+            if launch.paths.iter().any(|v|intake::ext(v)=="txt") {
+                if launch.paths.len()==1 {self.begin_writer_text(launch.paths.into_iter().next(),w,cx);}
+                else {self.message("TXT 원고는 한 번에 한 개만 불러오세요.",cx);}
+                return;
+            }
+            if !launch.paths.iter().any(|v|matches!(intake::ext(v).as_str(),"bmepub"|"epub")) {
                 let at=self.studio().body.read(cx).drop_at(w.mouse_position());
                 self.register_writer_assets(launch.paths,at,w,cx);
                 return;
             }
-            if launch.paths.len()!=1 || intake::ext(&launch.paths[0])!="bmepub" {
+            if launch.paths.len()!=1 || !matches!(intake::ext(&launch.paths[0]).as_str(),"bmepub"|"epub") {
                 self.message("작업 중에는 프로젝트를 한 개씩 열어 주세요.",cx);
                 return;
             }

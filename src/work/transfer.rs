@@ -170,6 +170,7 @@ impl Desk {
         let y=f32::from(tr.point.y);
         tr.reset();
         cx.notify();
+        if self.drop_writer_text(paths,w,cx) {return;}
         match self.menu {
             Menu::AuthorEdit(_)=>self.author_drop(paths,cx),
             Menu::None if target==Tab::Folder=>{

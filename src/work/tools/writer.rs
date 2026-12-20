@@ -15,6 +15,7 @@ mod persistence;
 mod layout;
 mod format;
 mod assets;
+mod plain;
 mod home;
 mod chapters;
 mod dialogs;
@@ -31,6 +32,8 @@ enum Dialog {
     Shortcuts,
     Overwrite,
     Css(bool),
+    Plain,
+    Imported,
 }
 
 enum Exit {Transfer(Launch),Home,Quit}
@@ -71,6 +74,8 @@ pub(super) struct Editor {
     visible:Vec<usize>,
     scroll:UniformListScrollHandle,
     dialog:Dialog,
+    import:plain::Import,
+    report:Option<crate::writer::incoming::Report>,
     target:Option<Target>,
     merge_end:usize,
     headings:bool,
@@ -110,7 +115,7 @@ impl Editor {
         }
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
             session:None,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
-            dialog:Dialog::Leave,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
+            dialog:Dialog::Leave,import:plain::Import::default(),report:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
     }
     pub(super) fn active(&self)->bool {self.session.is_some()}
@@ -128,6 +133,8 @@ impl Editor {
         self.loaded=false;
         self.exit=None;
         self.target=None;
+        self.import=plain::Import::default();
+        self.report=None;
         self.leaving=false;
         self.error.clear();
         self.status.clear();

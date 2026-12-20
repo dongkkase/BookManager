@@ -11,6 +11,8 @@ use std::{
 use uuid::Uuid;
 
 mod model;
+pub(crate) mod plain;
+pub(crate) mod incoming;
 mod flow;
 mod structure;
 pub(crate) mod history;

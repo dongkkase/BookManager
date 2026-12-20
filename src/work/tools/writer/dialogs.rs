@@ -73,12 +73,13 @@ impl Desk {
 
     pub(super) fn apply_writer_prompt(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         match self.studio().dialog {
+            Dialog::Plain=>self.apply_writer_text(w,cx),
             Dialog::Leave=>self.accept_writer_exit(w,cx),
             Dialog::Remove(i)=>{self.close_writer_prompt(w,cx);self.manage_writer(i,false,w,cx);}
             Dialog::Delete=>self.writer_chapter(chapters::Change::Remove,w,cx),
             Dialog::Merge=>self.writer_chapter(chapters::Change::Merge(self.studio().merge_end),w,cx),
             Dialog::Css(local)=>self.writer_css(local,w,cx),
-            Dialog::Shortcuts=>self.close_writer_prompt(w,cx),
+            Dialog::Imported|Dialog::Shortcuts=>self.close_writer_prompt(w,cx),
             Dialog::Overwrite=>{
                 let Some(target)=self.studio_mut().target.take() else {return;};
                 self.close_writer_prompt(w,cx);
@@ -89,6 +90,8 @@ impl Desk {
 
     pub(crate) fn writer_modal(&self)->(&'static str,f32,bool,f32) {
         match self.studio().dialog {
+            Dialog::Imported=>("EPUB 가져오기 결과",606.,true,468.),
+            Dialog::Plain=>("TXT 파일 불러오기",710.,true,600.),
             Dialog::Leave=>("프로젝트 닫기",465.,true,240.),
             Dialog::Remove(_)=>("최근 작업 정리",460.,true,210.),
             Dialog::Delete=>("장 삭제",440.,true,220.),
@@ -124,6 +127,30 @@ impl Desk {
         let mut confirm="확인";
         let mut cancel=true;
         match t.dialog {
+            Dialog::Imported=>{
+                cancel=false;
+                confirm="편집 시작";
+                if let (Some(s),Some(report))=(&t.session,&t.report) {
+                    let p=s.project();
+                    form=form.child(line(p.meta("title").to_owned(),17.,660.,c.ink).w_full())
+                        .child(label(format!("{}장   ·   자료 {}개",number(p.chapters.len()),number(p.assets.len())),13.5,590.,c.good))
+                        .child(muted("원본은 유지하고 새 프로젝트로 가져왔습니다. 원본 CSS와 고정 배치는 달라질 수 있습니다.",c));
+                    if report.issues.is_empty() {form=form.child(muted("누락된 자료나 연결이 없습니다.",c));}
+                    let mut list=col().id("write-epub-warnings").w_full().gap(px(9.)).overflow_y_scroll().max_h(px((self.height-368.).clamp(120.,360.)));
+                    for (issue,items) in &report.issues {
+                        let names=items.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
+                        let count=number(items.len());
+                        let detail=card(c).w_full().p(px(11.)).gap(px(4.))
+                            .child(label(format!("{} · {count}건",issue.label()),13.,610.,c.ink)).child(muted(names,c));
+                        list=list.child(detail);
+                    }
+                    form=form.child(list);
+                }
+            }
+            Dialog::Plain=>{
+                form=form.child(self.writer_text_body(cx));
+                confirm="본문으로 가져오기";
+            }
             Dialog::Leave=>{
                 form=form.child(muted("마지막 편집을 자동 복구 기록에 남기고 닫습니다. 저장된 프로젝트 파일은 그대로 유지됩니다.",c));
                 confirm="기록 후 닫기";
@@ -161,7 +188,7 @@ impl Desk {
             Dialog::Shortcuts=>{
                 cancel=false;
                 let cmd=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};
-                for (name,keys) in [("프로젝트 열기","Mod + O"),("저장 / 다른 이름으로","Mod + S / Mod + Shift + S"),
+                for (name,keys) in [("프로젝트 열기","Mod + O"),("TXT 불러오기","Mod + Alt + O"),("장 나누기 / 합치기","Mod + Enter / Mod + Alt + Shift + M"),("저장 / 다른 이름으로","Mod + S / Mod + Shift + S"),
                     ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
                     ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),
                     ("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {

@@ -13,22 +13,25 @@ impl Desk {
             if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() {return true;}
             match key {
                 "escape"=>self.close_writer_prompt(w,cx),
-                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Merge))=>self.apply_writer_prompt(w,cx),
+                "enter" if !event.is_held && (cmd || matches!(t.dialog,Dialog::Shortcuts|Dialog::Imported|Dialog::Merge))=>self.apply_writer_prompt(w,cx),
                 "tab" if !matches!(t.dialog,Dialog::Css(_))=>{}
                 _=>return true,
             }
         } else if self.menu!=Menu::None {return false;}
         else if t.leaving {return true;}
+        else if key=="o" && cmd && alt && !event.is_held {self.begin_writer_text(None,w,cx);}
         else if key=="0" && alt {self.writer_prompt(Dialog::Shortcuts,w,cx);}
         else if let Some(s)=&t.session {
             let field=[&t.title,&t.toc,&t.filter].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
             if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}
             match key {
+                "m" if cmd && alt && shift && !event.is_held=>self.writer_prompt(Dialog::Merge,w,cx),
                 "s" if cmd && !event.is_held=>self.writer_save(shift,w,cx),
                 "o" if cmd && !event.is_held=>self.pick_project(w,cx),
                 "escape"|"enter" if field.is_some()=>t.body.focus_handle(cx).focus(w,cx),
                 _ if field.is_some()=>return true,
                 "k" if cmd=>return false,
+                "enter" if cmd && !event.is_held=>self.writer_chapter(chapters::Change::Split,w,cx),
                 "escape" if t.focus=>self.studio_mut().focus=false,
                 "f" if cmd && shift=>self.studio_mut().focus = !t.focus,
                 "b"|"i"|"u" if cmd=>{

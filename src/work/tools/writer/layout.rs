@@ -15,6 +15,7 @@ impl Desk {
             .child(button(square("ArrowLeft",c),"write-home",c,cx,|s,w,cx|s.writer_leave(Exit::Home,w,cx)))
             .when(self.width>1010.,|d|d.child(label("EPUB 제작",13.,670.,c.muted)).child(rule(c.line,18.)))
             .child(line(format!("{}{}",if dirty {"●  "} else {""},if title.is_empty() {"제목 없는 책"} else {title}),14.,680.,c.ink).min_w_0().flex_1())
+            .when(t.report.is_some() && self.width>1050.,|d|d.child(button(toggle(false,"가져오기 결과",c),"write-report",c,cx,|s,w,cx|s.writer_prompt(Dialog::Imported,w,cx))))
             .child(label(state,11.5,570.,if t.error.is_empty() {c.muted} else {0xde6838}))
             .child(button(toggle(t.focus,"집중",c),"write-focus",c,cx,|s,_,_|s.studio_mut().focus = !s.studio().focus))
             .child(button(toggle(false,"단축키",c),"write-keys",c,cx,|s,w,cx|s.writer_prompt(Dialog::Shortcuts,w,cx)))
@@ -36,6 +37,7 @@ impl Desk {
         commands=commands.child(rule(c.line,18.).mx(px(3.)))
             .child(button(toggle(false,"↶",c),"write-undo",c,cx,|s,w,cx|s.writer_history(false,false,w,cx)))
             .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
+            .child(button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
             .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
             .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
         commands=commands.child(rule(c.line,18.).mx(px(3.)));

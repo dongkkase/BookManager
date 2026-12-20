@@ -78,7 +78,8 @@ impl Desk {
             .child(icon("ChevronRight",14.,c.muted));
         let files=card(c).w(relative(0.34)).p(px(18.)).gap(px(14.)).child(label("파일에서 시작",16.,680.,c.ink))
             .child(button(open,"writer-open",c,cx,Self::pick_project))
-            .child(muted("복구 기록과 별도로 저장해 둔 프로젝트를 엽니다.",c));
+            .child(button(toggle(false,"EPUB 불러와 편집",c).w_full(),"writer-epub-home",c,cx,|s,w,cx|s.choose_writer_file(true,w,cx)))
+            .child(button(toggle(false,"TXT 원고 불러오기",c).w_full(),"writer-plain-home",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)));
         body=body.child(row().items_stretch().gap(px(15.)).w_full().child(create).child(files));
         let mut recent=card(c).w_full().p(px(17.)).gap(px(6.))
             .child(row().w_full().gap(px(8.)).child(label("작업 이어하기",16.,680.,c.ink))

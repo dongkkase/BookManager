@@ -885,6 +885,43 @@ async function verify() {
             await run('close');
             console.log('EPUB 제작 · 본문, 분할·병합, CSS 이력, 이미지, 프로젝트 호환과 자동 복구를 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const z = new Zip();
+            const target = join(folder, 'Incoming.epub');
+            z.addFile('mimetype', Buffer.from('application/epub+zip'));
+            z.addFile('META-INF/container.xml', Buffer.from('<container><rootfile full-path="book.opf"/></container>'));
+            z.addFile('book.opf', Buffer.from('<package version="3.0"><metadata><title>가져온 원고</title><creator>누리</creator></metadata>' +
+                '<manifest><item id="cover" properties="cover-image" href="cover.png" media-type="image/png"/><item id="one" href="main.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="one"/></spine></package>'));
+            z.addFile('main.xhtml', Buffer.from('<html><head><title>새벽</title></head><body><h1>별이 지는 밤</h1><p style="color:#348">남은 이야기</p><img src="missing.png" alt="대체"/><a href="#lost">끊어진 링크</a></body></html>'));
+            z.addFile('cover.png', cover);
+            z.writeZip(target);
+            const original = readFileSync(target);
+            const info = await run('epub');
+            assert.equal(info.dialog, 'Imported');
+            assert.equal(info.issues, 3);
+            assert.equal((await run('yes')).assets, 1);
+            const incoming = await run('plain');
+            assert.equal(incoming.dialog, 'Plain');
+            assert.equal(incoming.plain, 5);
+            assert.equal((await run('bad')).plain, 5);
+            assert.equal((await run('utf')).plain, 5);
+            assert.equal((await run('yes')).chapters, 6);
+            assert.equal((await run('undo')).chapters, 1);
+            await run('plain');
+            assert.equal((await run('short')).plain, 1);
+            await run('cursor');
+            const edited = await run('yes');
+            assert.ok(edited.chapters === 1 && edited.chars > incoming.chars);
+            await run('sym');
+            await step('organize-key-escape');
+            assert.equal((await run('undo')).chars, incoming.chars);
+            await run('back');
+            await run('yes');
+            await run('close');
+            assert.ok(readFileSync(target).equals(original));
+            console.log('원고 변환 · EPUB 원본 유지와 안내, TXT 인코딩 재해석 및 장·커서 삽입과 복귀를 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

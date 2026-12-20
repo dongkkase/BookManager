@@ -12,6 +12,7 @@ impl Desk {
             let t=self.studio_mut();
             if !t.leaving {t.exit=None;}
             t.target=None;
+            t.import=plain::Import::default();
         }
         if self.saving_catalog || self.pending || self.find.index.busy() {return;}
         if !self.studio().active() {

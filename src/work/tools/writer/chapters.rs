@@ -99,6 +99,7 @@ impl Desk {
             .child(button(toggle(false,"↶",c),"write-undo-list",c,cx,|s,w,cx|s.writer_history(false,true,w,cx)))
             .child(button(toggle(false,"↷",c),"write-redo-list",c,cx,|s,w,cx|s.writer_history(true,true,w,cx)));
         let mut panel=col().w_full().flex_1().gap(px(7.)).p(px(10.)).child(controls)
+            .child(button(toggle(false,"TXT 파일 불러오기",c).w_full(),"writer-chapter-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
             .child(outline(c).w_full().gap(px(5.)).child(icon("Search",14.,c.muted)).child(t.filter.clone())).child(count_bar);
         if t.visible.is_empty() {return panel.child(muted("검색 결과가 없습니다.",c));}
         let list=uniform_list("write-chapters",t.visible.len(),cx.processor(|s,range:Range<usize>,_,cx|{
