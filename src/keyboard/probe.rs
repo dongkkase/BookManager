@@ -5,7 +5,8 @@ impl Desk {
         assert!(self.automated);
         if self.lib.shared.is_some() || self.lib.snapshot.is_some() {
             assert!(crate::runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
-            assert!(matches!(op,"home"|"end"|"down"|"up"|"enter"|"escape"|"menu-back"|"dashboard"|"all"|"ctrl-a"|"detail-epub"|"context-epub"));
+            assert!(matches!(op,"home"|"end"|"down"|"up"|"enter"|"escape"|"menu-back"|"dashboard"|"all"|"ctrl-a"|"detail-epub"|"context-epub"|
+                "refresh-folder"|"refresh-search"|"f5"));
             if op=="enter" {
                 let id=self.keys.options().active(w).map(|b|&b.id);
                 assert!(matches!((self.menu,id),
@@ -90,6 +91,17 @@ impl Desk {
             self.go(route,w,cx);
             return None;
         }
+        if matches!(op,"refresh-folder"|"refresh-search") {
+            assert!(self.lib.shared.is_some());
+            let path=profile::root().parent().unwrap().join("books/refresh-test");
+            let id=self.lib.directory(&path).expect("indexed refresh fixture");
+            self.go(Route::Folder(id),w,cx);
+            self.browser.global_search=false;
+            self.browser.recursive=false;
+            self.apply_search(if op=="refresh-search" {"f5-".into()} else {String::new()},w,cx);
+            self.focus.focus(w,cx);
+            return None;
+        }
         if op=="library-panel" {
             self.pop(Menu::LibraryDisplay,w,cx);
             return None;
@@ -130,7 +142,7 @@ impl Desk {
             return None;
         }
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"space"|"down"|"up"|"left"|"right"|
-            "escape"|"home"|"end"|"f1"|"f2"|"f3"|"backspace"|"delete"|"1"|"2"|"3"|
+            "escape"|"home"|"end"|"f1"|"f2"|"f3"|"f5"|"backspace"|"delete"|"1"|"2"|"3"|
             "shift-right"|"shift-left"|"shift-down"|"shift-up"|"ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
         Some(Keystroke::parse_with_os(op,if cfg!(target_os="macos"){OperatingSystem::Mac}else{OperatingSystem::Windows}).unwrap())
     }
@@ -181,6 +193,7 @@ impl Desk {
             "row":current.and_then(|b|match &b.id {ElementId::NamedInteger(_,i)=>Some(*i),_=>None}),
             "recents":self.lib.searches.len(),
             "applied":self.browser.query=="검사 1",
+            "localQuery":!self.browser.global_search && self.browser.query=="f5-",
             "columns":self.grid.cols,"groups":self.browser.groups.len(),"folded":self.browser.folded.len(),
             "anchor":self.browser.selection.anchor,"active":self.browser.selection.active,
             "range":[self.visible.start,self.visible.end],

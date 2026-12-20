@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export async function checkFolderRefresh({ step, folder, db, library }) {
+    const here = join(folder, 'refresh-test');
+    const retained = join(here, 'f5-keep.txt');
+    const renamed = join(here, 'f5-leave.txt');
+    const hidden = join(here, '.away');
+    const child = join(here, 'nested');
+    const deep = join(child, 'f5-deep.txt');
+    const key = name => step('organize-keys-' + name);
+    const saved = path => db.prepare('SELECT size FROM files WHERE path=?').get(library.normalizeFilePath(path))?.size;
+    const listed = path => db.prepare('SELECT size FROM dup_target_index WHERE full_path=?').get(library.normalizeFilePath(path))?.size;
+    mkdirSync(here, { mode: 0o700 });
+    for (const path of [retained, renamed]) {
+        writeFileSync(path, 'sample');
+        const { size, mtimeMs } = statSync(path);
+        await library.upsertFileInfo({ path, size, mtime: mtimeMs, title: path === retained ? 'f5-keep' : 'f5-leave' });
+    }
+    await key('all');
+    await step('organize-rescan');
+    const initial = await key('refresh-folder');
+    assert.equal(initial.count, 2);
+    assert.ok(initial.controls.inFolder);
+    assert.equal((await key('ctrl-a')).controls.selection, 2);
+
+    mkdirSync(child);
+    writeFileSync(deep, 'new');
+    renameSync(renamed, hidden);
+    writeFileSync(join(here, 'extra.txt'), 'else');
+    writeFileSync(retained, 'updated-contents');
+    for (let i = 0; i < 2; i++) {
+        const direct = await key('f5');
+        assert.ok(direct.controls.inFolder);
+        assert.equal(direct.count, 3);
+        assert.equal(direct.controls.selection, 1);
+        assert.equal(saved(retained), statSync(retained).size);
+        assert.equal(listed(retained), statSync(retained).size);
+        assert.equal(saved(renamed), 6);
+        assert.equal(listed(renamed), undefined);
+        assert.equal(saved(deep), undefined);
+    }
+
+    const search = await key('refresh-search');
+    assert.equal(search.count, 1);
+    assert.equal((await key('ctrl-a')).controls.selection, 1);
+    renameSync(hidden, renamed);
+    const sub = await key('f5');
+    assert.ok(sub.controls.inFolder && sub.controls.localQuery);
+    assert.equal(sub.count, 3);
+    assert.equal(sub.controls.selection, 1);
+    assert.equal(listed(renamed), 6);
+    assert.equal(saved(deep), 3);
+    await key('dashboard');
+    console.log('폴더 갱신 · F5 재입력, 선택과 검색 복원, 사라진 책의 복귀와 하위 경로 범위를 확인했습니다.');
+}

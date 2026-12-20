@@ -1899,6 +1899,8 @@ async function verify() {
         {
             const { checkFirstLibrary } = await import('../scripts/check-first-library.mjs');
             await checkFirstLibrary({step,source,folder,db,library});
+            const { checkFolderRefresh } = await import('../scripts/check-folder-refresh.mjs');
+            await checkFolderRefresh({step,folder,db,library});
         }
         const probe = createServer();
         probe.listen(0, '127.0.0.1');

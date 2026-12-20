@@ -309,10 +309,31 @@ impl Desk {
         self.start_scan(Scope::Library{root:self.lib.folders[id].path.clone(),priority,metadata,force},w,cx);
     }
 
+    // Explicit user refresh only. Reopening the shared DB after a write or a
+    // foreground change must never start another disk scan.
+    pub(crate) fn refresh_listing(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        if self.pending || self.work_busy() || self.saving_catalog {return;}
+        let global=self.browser.full_search()
+            || (self.browser.tags.active() && self.browser.can_search_all() && self.browser.global_search);
+        if self.lib.shared.is_some() && self.work.tab==work::Tab::Folder && !global
+            && let Route::Folder(id)=self.browser.route && !self.lib.folders[id].transient
+            && let Some(&root)=self.lib.roots.iter().find(|&&r|self.lib.under(id,r))
+            && (!self.automated || self.safe_registry_fixture(self.lib.registrations.iter().map(|r|&r.path))) {
+            let scope=Scope::Folder {
+                root:self.lib.folders[root].path.clone(),dir:self.lib.folders[id].path.clone(),
+                recursive:self.browser.recursive || !self.browser.query.is_empty(),
+            };
+            self.start_scan(scope,w,cx);
+        } else {
+            self.rescan(w,cx);
+        }
+    }
+
     fn start_scan(&mut self,scope:Scope,w:&mut Window,cx:&mut Context<Self>) {
         let Some(link)=self.lib.shared.clone() else {return;};
         if self.automated && !self.safe_registry_fixture(self.lib.registrations.iter().map(|r|&r.path)) {return;}
         let title=match scope {
+            Scope::Folder{..}=>"목록 새로고침",
             Scope::Books(_)=>"선택 도서 강제 업데이트",
             Scope::Library{metadata:true,..}=>"메타데이터 최적화",
             Scope::Library{..}=>"라이브러리 갱신",

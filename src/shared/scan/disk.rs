@@ -53,10 +53,19 @@ struct Folder {
 pub(super) struct Walk {
     pub files:Vec<Entry>,
     folders:BTreeMap<PathBuf,Folder>,
+    pub(super) frontier:HashSet<PathBuf>,
 }
 
 impl Walk {
     pub fn collect(root:&Path,priority:Option<&Path>,stage:&mut Stage)->Result<Self> {
+        Self::scan(root,priority,true,&[],stage)
+    }
+
+    pub fn directories(&self)->impl Iterator<Item=(&Path,usize)> {
+        self.folders.iter().map(|(path,d)|(path.as_path(),d.direct))
+    }
+
+    pub fn scan(root:&Path,priority:Option<&Path>,recursive:bool,excluded:&[PathBuf],stage:&mut Stage)->Result<Self> {
         let mut tree=Self::default();
         let mut todo=vec![root.to_owned()];
         while let Some(folder)=todo.pop() {
@@ -73,7 +82,10 @@ impl Walk {
                 if ty.is_symlink() {continue;}
                 let path=item.path();
                 if ty.is_dir() {
-                    todo.push(PathBuf::from(key(&path)?));
+                    let child=PathBuf::from(key(&path)?);
+                    if excluded.contains(&child) {continue;}
+                    if recursive {todo.push(child);}
+                    else {ensure!(tree.frontier.insert(child),"같은 경로를 가진 폴더가 있습니다.");}
                     data.children+=1;
                 } else if ty.is_file() && supported(&path) {
                     let entry=Entry::read(&path)?;
@@ -84,7 +96,7 @@ impl Walk {
                     tree.files.push(entry);
                     data.direct+=1;
                 }
-                ensure!(todo.len()+tree.files.len()+tree.folders.len()<=1_000_000,"서재가 너무 큽니다. 하위 폴더를 나눠 등록하세요.");
+                ensure!(todo.len()+tree.files.len()+tree.folders.len()+tree.frontier.len()<=1_000_000,"서재가 너무 큽니다. 하위 폴더를 나눠 등록하세요.");
             }
             if let Some(p)=priority && let Some(i)=todo[first..].iter().position(|v|p.starts_with(v)) {
                 let end=todo.len()-1;

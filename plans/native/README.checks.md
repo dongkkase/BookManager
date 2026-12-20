@@ -91,7 +91,7 @@
 
 ## <a id="tree"></a>TREE · 폴더 탐색
 
-[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs) · [navigation](../../src/navigation.rs) · [shared/recents](../../src/shared/recents.rs) · [sidebar/libraries](../../src/sidebar/libraries.rs) · [reader/legacy](../../src/reader/legacy.rs) · [sidebar/places](../../src/sidebar/places.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs)
+[shell](../../src/shell.rs) · [controls](../../src/controls.rs) · [settings](../../src/settings.rs) · [navigation](../../src/navigation.rs) · [shared/recents](../../src/shared/recents.rs) · [sidebar/libraries](../../src/sidebar/libraries.rs) · [reader/legacy](../../src/reader/legacy.rs) · [sidebar/places](../../src/sidebar/places.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs) · [shared/scan/folder](../../src/shared/scan/folder.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -103,12 +103,12 @@
 | <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 지원 | ⌘/Ctrl+L, 경로 전체 선택과 키보드 이동, 실패 시 위치 보존. 공유 모드에서 최근 15개와 지우기 연동 |
 | <a id="tree-07"></a>[TREE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L78) | P0 | 뒤로·앞으로·상위 폴더 | [009](README.screens.md#s009) [010](README.screens.md#s010) [018](README.screens.md#s018) | 지원 | 지원 | 뒤·앞·상위, 마우스 옆 버튼과 방문 위치별 선택·스크롤 복구 |
 | <a id="tree-08"></a>[TREE-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L79) | P1 | 마지막 위치와 대체 경로 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) [033](README.screens.md#s033) [037](README.screens.md#s037) | 부분 | 지원 | 마지막 위치·서재 대체 경로와 삭제 후 인접 선택 복원 |
-| <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 부분 | F5로 선택·검색·펼침·이력 복구. 등록 서재는 DB에서, 로컬·일반 폴더는 디스크에서 재조회 |
+| <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 지원 | 폴더와 하위 범위의 F5 디스크 갱신, 모아보기·전체 검색 DB 재조회. 연속 입력·변경 중 충돌 방지와 선택·검색·펼침 복구 |
 | <a id="tree-10"></a>[TREE-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L81) | P1 | 패널 폭과 접기 | [001](README.screens.md#s001) [014](README.screens.md#s014) [016](README.screens.md#s016) | 지원 | 지원 | 너비 조절과 섹션 접기 |
 
 ## <a id="scan"></a>SCAN · 갱신과 색인
 
-[registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [registry/browse](../../src/registry/browse.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/disk](../../src/shared/scan/disk.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs) · [work/tools/targets](../../src/work/tools/targets.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs) · [cover/cache](../../src/cover/cache.rs)
+[registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [registry/browse](../../src/registry/browse.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/disk](../../src/shared/scan/disk.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [shared/tests/scanning](../../src/shared/tests/scanning.rs) · [work/tools/targets](../../src/work/tools/targets.rs) · [sidebar/scan](../../src/sidebar/scan.rs) · [sidebar/directories](../../src/sidebar/directories.rs) · [cover/cache](../../src/cover/cache.rs) · [shared/scan/folder](../../src/shared/scan/folder.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |

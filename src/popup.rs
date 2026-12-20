@@ -566,7 +566,7 @@ impl Desk {
                                 move |s, w, cx| s.detach_folder(id, w, cx)));
                         }
                     }
-                    body = body.child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::rescan)).child(sep());
+                    body = body.child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::refresh_listing)).child(sep());
                     for (idx, &child) in dir.children.iter().enumerate() {
                         body = body.child(item(
                             idx + 8,
@@ -1170,7 +1170,7 @@ impl Desk {
                     body=body.child(hairline(c.line).my(px(4.)))
                         .child(item(101_018,"SquareCheck","전체 선택    ⌘ A",false,c,cx,|s,_,_|s.browser.all(&s.lib)))
                         .child(item(101_019,"ArrowLeftRight","선택 반전    ⌘ I",false,c,cx,|s,_,_|s.browser.invert(&s.lib)))
-                        .child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::rescan));
+                        .child(item(101_020,"RefreshCw","목록 새로고침",false,c,cx,Self::refresh_listing));
                 }
             }
             Menu::Update => body=body.child(self.update_view(cx)),

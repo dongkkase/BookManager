@@ -66,6 +66,124 @@ fn registry_keeps_unrelated_fields_rejects_duplicates_and_can_reopen_empty_catal
 }
 
 #[test]
+fn recursive_refresh_stops_at_a_separately_registered_root()->Result<()> {
+    let (f,root)=setup(None)?;
+    let lib=&f.link;
+    let shelf=root.join("책장");
+    let book=shelf.join("한글.epub");
+    let registrations=lib.registrations()?;
+    let mut updated=registrations.clone();
+    updated.push(Registration::new(shelf.clone()));
+    lib.register(&registrations,&updated)?;
+    assert_eq!(lib.registrations()?.len(),2);
+    lib.scan(Scope::Library{root:shelf.clone(),priority:None,metadata:false,force:false},&Progress::default())?;
+    let other=shelf.join("새 책.txt");
+    fs::write(&other,b"new")?;
+    let top=Scope::Folder{root:root.clone(),dir:root.clone(),recursive:true};
+    assert_eq!(lib.scan(top,&Progress::default())?.total,1);
+    assert!(lib.load()?.lookup(&other).is_none());
+    let db=lib.read()?;
+    let target=||db.query_row("SELECT target_folder FROM dup_target_index WHERE full_path=?1",[key(&book).unwrap()],|row|row.get::<_,String>(0));
+    assert_eq!(target()?,key(&shelf)?);
+    let stale=Scope::Folder{root,dir:shelf.clone(),recursive:false};
+    assert!(lib.scan(stale,&Progress::default()).is_err());
+    let child=Scope::Folder{root:shelf.clone(),dir:shelf.clone(),recursive:false};
+    let result=lib.scan(child,&Progress::default())?;
+    assert_eq!((result.added,result.total),(1,2));
+    assert_eq!(target()?,key(&shelf)?);
+    assert!(lib.load()?.lookup(&other).is_some());
+    Ok(())
+}
+
+#[test]
+fn folder_refresh_keeps_other_indexes_history_overrides_and_shallow_counts()->Result<()> {
+    folder_refresh(None)
+}
+
+#[test]
+#[ignore="requires an immutable snapshot with the full schema and triggers"]
+fn folder_refresh_on_private_schema_with_generated_books()->Result<()> {
+    let snapshot=PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").unwrap());
+    folder_refresh(Some(&snapshot))
+}
+
+fn folder_refresh(snapshot:Option<&Path>)->Result<()> {
+    let (f,dir)=setup(snapshot)?;
+    let lib=&f.link;
+    let shelf=dir.join("책장");
+    let sibling=dir.join("책장 둘");
+    let sub=shelf.join("빈 폴더");
+    let nested=sub.join("위치.txt");
+    let book=shelf.join("한글.epub");
+    let path=key(&book)?;
+    let root=key(&dir)?;
+    fs::create_dir(&sibling)?;
+    fs::write(sibling.join("유지.txt"),b"still indexed")?;
+    fs::write(&nested,b"first")?;
+    let initial=Scope::Library{root:dir.clone(),priority:None,metadata:false,force:false};
+    assert_eq!(lib.scan(initial,&Progress::default())?.total,4);
+    lib.write(|tx|{
+        tx.execute("UPDATE files SET title='직접 입력',metadata_override=1,rating_override='7' WHERE path=?1",[&path])?;
+        tx.execute("INSERT INTO reading_states(item_id,file_path,format,page_index,page_count,status,last_read_at,updated_at,revision)
+            VALUES('refresh-sample',?1,'epub',5,21,'reading',?2,?2,4)",params![path,now()])?;
+        Ok(())
+    })?;
+    let run=|folder:&Path,recursive:bool|lib.scan(Scope::Folder{root:dir.clone(),dir:folder.to_owned(),recursive},&Progress::default());
+    let db=lib.read()?;
+    let size=|file:&Path|Ok::<_,anyhow::Error>(db.query_row("SELECT cast(size as integer) FROM dup_target_index WHERE full_path=?1",[key(file)?],|r|r.get::<_,u64>(0))?);
+    let counts=|p:&Path|Ok::<_,anyhow::Error>(db.query_row("SELECT child_folder_count,direct_file_count,recursive_file_count
+        FROM library_folders WHERE library_path=?1 AND folder_path=?2",params![root,key(p)?],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?)))?);
+    let initial_state=||db.query_row("SELECT last_scanned_at,fingerprint FROM library_scan_state WHERE library_path=?1",[&root],
+        |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)));
+    let stamp=initial_state()?;
+    let added=shelf.join("추가 폴더");
+    fs::create_dir(&added)?;
+    fs::write(added.join("새 파일.txt"),b"extra")?;
+    fs::write(shelf.join("새 파일.txt"),b"added")?;
+    fs::write(&nested,b"second version")?;
+    fs::write(dir.join("노트.txt"),b"unrelated")?;
+    fs::rename(&book,dir.join(".keep"))?;
+    fs::rename(&sibling,dir.join(".other"))?;
+    let direct=run(&shelf,false)?;
+    assert_eq!((direct.total,direct.added,direct.updated,direct.removed,direct.hidden),(1,1,0,1,1));
+    assert_eq!(size(&nested)?,5);
+    assert_eq!(size(&dir.join("노트.txt"))?,4);
+    assert_eq!(size(&sibling.join("유지.txt"))?,13);
+    assert_eq!(counts(&shelf)?,(2,1,2));
+    assert_eq!(counts(&added)?,(0,0,0));
+    assert_eq!(counts(&dir)?,(2,1,4));
+    assert!(lib.load()?.lookup(&book).is_none());
+    assert_eq!(run(&shelf,false)?.processed,0);
+    let full=run(&shelf,true)?;
+    assert_eq!((full.total,full.added,full.updated,full.removed),(3,1,1,0));
+    assert_eq!(size(&nested)?,14);
+    assert_eq!(counts(&shelf)?,(2,1,3));
+    assert_eq!(counts(&dir)?,(2,1,5));
+    fs::rename(dir.join(".keep"),&book)?;
+    fs::rename(&added,dir.join(".moved"))?;
+    let restored=run(&shelf,false)?;
+    assert_eq!((restored.added,restored.removed,restored.hidden),(1,1,1));
+    let view=lib.load()?;
+    assert!(view.lookup(&book).is_some());
+    assert!(view.directory(&added).is_none());
+    assert_eq!(counts(&shelf)?,(1,2,3));
+    assert_eq!(counts(&dir)?,(2,1,5));
+    assert_eq!(initial_state()?,stamp);
+    let original=db.query_row("SELECT title,rating_override,page_index,revision FROM files JOIN reading_states ON path=file_path
+        WHERE path=?1",[&path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?)))?;
+    assert_eq!(original,("직접 입력".into(),"7".into(),5,4));
+    assert!(run(&sibling,false).is_err());
+    assert!(run(dir.parent().unwrap(),true).is_err());
+    #[cfg(unix)]
+    assert!(run(&shelf.join("반복"),true).is_err());
+    let cancel=Progress::default();
+    cancel.cancel();
+    assert!(lib.scan(Scope::Folder{root:dir.clone(),dir:shelf,recursive:true},&cancel).is_err());
+    assert_eq!(counts(&dir)?,(2,1,5));
+    Ok(())
+}
+
+#[test]
 fn index_refresh_metadata_only_selection_cancellation_and_disconnection()->Result<()> {
     roundtrip(None)
 }

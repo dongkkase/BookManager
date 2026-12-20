@@ -36,7 +36,7 @@ impl Desk {
         {
             controls = controls.child(explain(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
                 0 if s.work.tab==work::Tab::Releases => s.refresh_releases(cx),
-                0 => s.rescan(w, cx),
+                0 => s.refresh_listing(w,cx),
                 1 => s.pop(Menu::Palette, w, cx),
                 2 => s.toggle_appearance(w, cx),
                 3 => s.pop(Menu::Help, w, cx),
@@ -86,7 +86,7 @@ impl Desk {
                         1 => s.quick_path("Documents", w, cx),
                         2 => s.quick_path("Downloads", w, cx),
                         3 => s.quick_path("", w, cx),
-                        _ => s.rescan(w, cx),
+                        _ => s.refresh_listing(w,cx),
                     },
                 ));
             }

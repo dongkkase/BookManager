@@ -1106,7 +1106,7 @@ impl Desk {
             "f" if cmd => self.start_search(w, cx),
             "g" if cmd && mods.shift => self.edit_path(w, cx),
             "o" if cmd => if mods.shift { self.pick_book(w, cx) } else { self.pick(w, cx) },
-            "f5" => self.rescan(w, cx),
+            "f5" => self.refresh_listing(w,cx),
             "f1"|"f2"|"f3" if !cmd && !mods.shift && !mods.alt=>{
                 self.send_work_key(match key {"f1"=>0,"f2"=>1,_=>2},w,cx);
             }

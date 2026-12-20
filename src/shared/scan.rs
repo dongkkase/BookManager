@@ -6,6 +6,7 @@ use std::{collections::{BTreeMap,HashMap,HashSet},time::Instant};
 
 mod disk;
 mod extract;
+mod folder;
 pub(super) mod registry;
 use disk::{Entry,Walk,millis};
 pub(crate) use disk::supported;
@@ -14,6 +15,7 @@ pub(crate) use registry::{Registration,Status};
 #[derive(Debug)]
 pub(crate) enum Scope {
     Library{root:PathBuf,priority:Option<PathBuf>,metadata:bool,force:bool},
+    Folder{root:PathBuf,dir:PathBuf,recursive:bool},
     Books(Vec<PathBuf>),
 }
 
@@ -44,13 +46,18 @@ fn busy(status:&str,stamp:&str)->bool {
 }
 
 impl Stage<'_> {
-    fn start(&mut self,path:&str,reason:&str)->Result<()> {
+    fn check_idle(&self,path:&str)->Result<()> {
         let mut q=self.db.prepare("SELECT status,last_checked_at FROM library_scan_state WHERE library_path IN (?1,?2)")?;
         let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
         while let Some(row)=rows.next()? {
             ensure!(!busy(row.get_ref(0)?.as_str().unwrap_or(""),row.get_ref(1)?.as_str().unwrap_or("")),
                 "다른 창에서 이 라이브러리를 갱신 중입니다.");
         }
+        Ok(())
+    }
+
+    fn start(&mut self,path:&str,reason:&str)->Result<()> {
+        self.check_idle(path)?;
         self.db.execute("INSERT INTO library_scan_state(library_path,status,last_checked_at,last_error,scan_reason)
             VALUES(?1,'scanning',?2,'',?3) ON CONFLICT(library_path) DO UPDATE SET
             status='scanning',last_checked_at=?2,last_error='',scan_reason=?3",params![path,self.last,reason])?;
@@ -130,6 +137,14 @@ fn previous(roots:&[PathBuf],targets:Vec<PathBuf>,report:&mut Report,stage:&mut 
     Ok(files)
 }
 
+fn upsert_index(db:&Connection,root:&str)->Result<()> {
+    db.execute("INSERT INTO dup_target_index(full_path,target_folder,name,size,mtime)
+        SELECT path,?1,name,bytes,ms FROM temp.collected WHERE true
+        ON CONFLICT(full_path) DO UPDATE SET target_folder=?1,name=excluded.name,size=excluded.size,mtime=excluded.mtime
+        WHERE target_folder IS NOT ?1 OR size IS NOT excluded.size OR mtime IS NOT excluded.mtime OR name IS NOT excluded.name",[root])?;
+    Ok(())
+}
+
 fn prepare_index(db:&Connection,files:&[Entry],old:&mut HashMap<String,(String,u64,f64)>,report:&mut Report,stage:&mut Stage)->Result<()> {
     db.execute_batch("CREATE TEMP TABLE collected(path TEXT PRIMARY KEY,name TEXT,bytes INTEGER,ms REAL);
         CREATE TEMP TABLE spellings(path TEXT PRIMARY KEY)")?;
@@ -156,7 +171,7 @@ fn prepare_index(db:&Connection,files:&[Entry],old:&mut HashMap<String,(String,u
 
 // A missing index entry can be an unsupported, hidden or differently spelt
 // file. Only an actual NotFound result suppresses it in the Rust projection.
-fn missing_entries(db:&Connection,root:&str,stage:&mut Stage)->Result<()> {
+fn missing_entries(db:&Connection,root:&str,stage:&mut Stage,scope:Option<&folder::Refresh>)->Result<()> {
     db.execute_batch("CREATE TEMP TABLE absent(path TEXT PRIMARY KEY,size,mtime)")?;
     let mut q=db.prepare("SELECT path,size,mtime FROM files WHERE path>=?1 AND path<?2
         AND NOT EXISTS(SELECT 1 FROM temp.spellings WHERE spellings.path=files.path)")?;
@@ -175,6 +190,7 @@ fn missing_entries(db:&Connection,root:&str,stage:&mut Stage)->Result<()> {
                 stage.progress.mark("색인에 없는 파일 대조","",checked,0);
             }
             let p=Path::new(path);
+            if scope.is_some_and(|refresh|!refresh.includes(p)) {continue;}
             if key(p).is_ok_and(|s|Path::new(&s).starts_with(root))
                 && p.symlink_metadata().is_err_and(|e|e.kind()==std::io::ErrorKind::NotFound) {
                 missing.execute(params![path,r.get::<_,rusqlite::types::Value>(1)?,r.get::<_,rusqlite::types::Value>(2)?])?;
@@ -215,7 +231,7 @@ impl Shared {
         let roots=self.registrations()?.into_iter().map(|r|key(&r.path).map(PathBuf::from)).collect::<Result<Vec<_>>>()?;
         let db=self.connect(true)?;
         db.execute_batch("PRAGMA temp_store=FILE;")?;
-        if matches!(&scope,Scope::Library{metadata:false,..}) {
+        if matches!(&scope,Scope::Library{metadata:false,..}|Scope::Folder{..}) {
             let path=self.scan_file()?;
             profile::open_private(&path)?;
             ensure!(paths::attach(&db,"scan_cache",&path)?);
@@ -234,6 +250,7 @@ impl Shared {
         let version=||db.query_row("PRAGMA main.data_version",[],|r|r.get::<_,i64>(0));
         let initial=version()?;
         let mut tree=None;
+        let mut refresh=None;
         let mut signature=String::new();
         let mut optimize=false;
         let force;
@@ -260,7 +277,7 @@ impl Shared {
                     let mut walk=Walk::collect(&root,priority.as_deref(),stage)?;
                     signature=disk::fingerprint(&walk.files);
                     prepare_index(db,&walk.files,&mut old,&mut report,stage)?;
-                    missing_entries(db,&path,stage)?;
+                    missing_entries(db,&path,stage,None)?;
                     let entries=std::mem::take(&mut walk.files);
                     tree=Some(walk);
                     entries
@@ -269,6 +286,15 @@ impl Shared {
                     entries.sort_by_key(|f|!Path::new(&f.path).starts_with(&priority));
                 }
                 entries
+            }
+            Scope::Folder{root,dir,recursive}=>{
+                stage.progress.library_stage(false);
+                force=false;
+                let (update,mut walk)=folder::Refresh::prepare(roots,&root,&dir,recursive,&mut report,stage)?;
+                let files=std::mem::take(&mut walk.files);
+                refresh=Some(update);
+                tree=Some(walk);
+                files
             }
             Scope::Books(targets)=>{
                 ensure!(!targets.is_empty(),"갱신할 도서를 선택하세요.");
@@ -295,7 +321,9 @@ impl Shared {
         let tx=Transaction::new_unchecked(db,TransactionBehavior::Immediate)?;
         ensure!(version()?==initial,"다른 앱에서 서재가 변경되었습니다. 다시 시도하세요.");
         let at=now();
-        if let (Some(walk),Some(root))=(tree,&stage.root) {
+        if let Some(refresh)=refresh {
+            refresh.save(&tx,&key(&self.0.source)?,&at,&mut report)?;
+        } else if let (Some(walk),Some(root))=(tree,&stage.root) {
             let nfc=root.nfc().collect::<String>();
             let dir=Path::new(root);
             let stamp=millis(&dir.symlink_metadata()?)?;
@@ -305,10 +333,7 @@ impl Shared {
                 tx.execute("DELETE FROM dup_target_index WHERE target_folder IN (?1,?2)
                     AND NOT EXISTS(SELECT 1 FROM temp.collected c WHERE c.path=dup_target_index.full_path)",params![root,nfc])?;
             }
-            tx.execute("INSERT INTO dup_target_index(full_path,target_folder,name,size,mtime)
-                SELECT path,?1,name,bytes,ms FROM temp.collected WHERE true
-                ON CONFLICT(full_path) DO UPDATE SET target_folder=?1,name=excluded.name,size=excluded.size,mtime=excluded.mtime
-                WHERE target_folder IS NOT ?1 OR size IS NOT excluded.size OR mtime IS NOT excluded.mtime OR name IS NOT excluded.name",[root])?;
+            upsert_index(&tx,root)?;
             let source=key(&self.0.source)?;
             tx.execute("DELETE FROM scan_cache.missing WHERE source=?1 AND root=?2",params![source,root])?;
             report.hidden=tx.execute("INSERT INTO scan_cache.missing SELECT ?1,?2,path,size,mtime FROM temp.absent",
