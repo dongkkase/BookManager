@@ -69,6 +69,21 @@ struct State {
 }
 
 impl State {
+    fn fill_text(&self,hash:Option<&String>,stamp:&Identity,fields:&mut Fields){
+        let media=Media::Text;
+        let catalog=&self.row;
+        if let Some(rec)=&self.text {
+            record::fill(media,&rec.record,true,fields);
+            for k in media.keys() {
+                if let Some(v)=record::display(&rec.metadata[media.legacy(k)]) {fields.insert(k,v);}
+            }
+        } else if self.linked.as_ref().is_none_or(|id|Some(id)==hash)
+            && catalog["size"].as_u64()==Some(stamp.size)
+            && catalog["mtime"].as_f64().is_some_and(|s|(s-stamp.modified_time()).abs()<0.001) {
+            record::fill(media,catalog,false,fields);
+        }
+    }
+
     fn read(db:&Connection,path:&Path,hash:Option<&str>)->Result<Self> {
         let row=record::row(db,path)?;
         let Some(hash)=hash else {return Ok(Self{row,..Default::default()});};
@@ -103,16 +118,7 @@ impl Draft {
         let override_metadata=catalog["metadata_override"].as_i64()==Some(1);
         match media {
             Media::Text=>{
-                if let Some(rec)=&state.text {
-                    record::fill(media,&rec.record,true,&mut fields);
-                    for k in media.keys() {
-                        if let Some(v)=record::display(&rec.metadata[media.legacy(k)]) {fields.insert(k,v);}
-                    }
-                } else if state.linked.as_ref().is_none_or(|id|Some(id)==hash.as_ref())
-                    && catalog["size"].as_u64()==Some(stamp.size)
-                    && catalog["mtime"].as_f64().is_some_and(|s|(s-stamp.modified_time()).abs()<0.001) {
-                    record::fill(media,catalog,false,&mut fields);
-                }
+                state.fill_text(hash.as_ref(),stamp,&mut fields);
             }
             Media::Audio=>{
                 fields.extend(embedded.clone());
@@ -130,6 +136,23 @@ impl Draft {
             .filter(|v|!v.is_empty()).map(PathBuf::from);
         check(path,stamp)?;
         Ok(Self{media,original:fields.clone(),saved:fields,bulk:Fields::new(),embedded,hash,state,cover,change:Change::Keep,loaded:db.is_some()})
+    }
+
+    // The editor also contains suggestions inferred from the filename.
+    // Include only the verified file or catalog values in the operation log.
+    pub(crate) fn recorded_fields(&self,stamp:&Identity)->Fields {
+        let mut fields=Fields::new();
+        if self.media==Media::Text {self.state.fill_text(self.hash.as_ref(),stamp,&mut fields);}
+        else {
+            fields.clone_from(&self.embedded);
+            if self.media==Media::Audio && self.state.row["metadata_override"].as_i64()==Some(1) {
+                record::fill(self.media,&self.state.row,true,&mut fields);
+            }
+        }
+        if let Some(score)=record::display(&self.state.row["rating_override"]).filter(|s|!s.is_empty()) {
+            fields.insert("rating",score);
+        }
+        fields
     }
 
     pub fn dirty(&self,fields:&Fields)->bool {

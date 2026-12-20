@@ -1,3 +1,4 @@
+use crate::work::limits;
 use serde::{Deserialize,Serialize};
 use serde_json::Value;
 use std::path::{Path,PathBuf};
@@ -43,7 +44,7 @@ impl Default for Options {
     fn default()->Self {
         Self{pattern:0,custom:String::new(),start:0,keep:false,optimize:false,strip:false,backup:true,
             flatten:false,webp:false,quality:100,format:"none".into(),compression:"auto".into(),logging:false,detailed:false,
-            play_sound:true,sound:"Default.wav".into(),max_threads:2}
+            play_sound:true,sound:"Default.wav".into(),max_threads:limits::default_workers()}
     }
 }
 
@@ -58,15 +59,19 @@ impl Options {
             let requested=raw[key].as_str().unwrap_or("").trim_start_matches('.');
             items.iter().find(|item|item.eq_ignore_ascii_case(requested)).unwrap_or(&items[0]).to_string()
         };
+        let sound=raw["completion_sound"].as_str().filter(|s|!s.is_empty() && s.len()<=512 && !s.chars().any(char::is_control));
+        let threads=int("max_threads").filter(|&n|n>0).unwrap_or(limits::default_workers() as u64);
         Self {
             pattern:int("rename_pattern_idx").unwrap_or(0).min(4) as usize,
             custom:raw["custom_text"].as_str().unwrap_or_default().chars().take(256).collect(),
             start:int("start_num").unwrap_or(0).min(999999) as usize,
             keep:flag("keep_internal_name"),optimize:flag("renamer_default_cap_opt"),strip:flag("renamer_default_exif_opt"),
-            backup:raw["backup_on"].as_bool().unwrap_or(true),flatten:flag("flatten_folders"),webp:flag("webp_conversion"),
+            backup:raw["backup_on"].as_bool().or(raw["backup"].as_bool()).unwrap_or(true),
+            flatten:raw["flatten_folders"].as_bool().unwrap_or_else(||flag("flatten")),
+            webp:raw["webp_conversion"].as_bool().unwrap_or_else(||flag("convert_webp")),
             play_sound:raw["play_sound"].as_bool().unwrap_or(true),
-            sound:raw["completion_sound"].as_str().unwrap_or("Default.wav").to_string(),
-            max_threads:int("max_threads").unwrap_or(2).clamp(1,64) as usize,
+            sound:sound.unwrap_or("Default.wav").to_string(),
+            max_threads:threads.clamp(1,limits::core_limit(limits::cores()) as u64) as usize,
             logging:flag("file_processing_log_enabled"),detailed:flag("file_processing_log_detailed"),
             quality:int("img_quality").or_else(||int("jpg_quality")).unwrap_or(100).clamp(1,100) as u8,
             format:choice("target_format",&FORMATS),compression:choice("renamer_archive_compression",&MODES),
@@ -88,6 +93,12 @@ impl Options {
             anyhow::ensure!(current[key]==from[key] || current[key]==*v,
                 "다른 창에서 작업 설정이 변경되었습니다. F5로 다시 확인하세요.");
             raw[key]=v.clone();
+            match key.as_str() {
+                "backup_on"=>raw["backup"]=v.clone(),
+                "flatten_folders"=>raw["flatten"]=v.clone(),
+                "webp_conversion"=>raw["convert_webp"]=v.clone(),
+                _=>{}
+            }
         }
         Ok(())
     }
@@ -96,6 +107,24 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compatibility_names_and_worker_bounds_are_shared_with_preferences(){
+        let mut raw=serde_json::json!({"backup":false,"flatten":true,"convert_webp":true,"max_threads":"65535",
+            "file_processing_log_enabled":"true","file_processing_log_detailed":true});
+        let original=Options::read(&raw);
+        assert!(!original.backup && original.flatten && original.webp);
+        assert!(!original.logging && original.detailed);
+        assert_eq!(original.max_threads,limits::core_limit(limits::cores()));
+        assert_eq!(original,crate::preferences::Values::read(&raw).archive);
+        let next=Options{backup:true,flatten:false,webp:false,..original.clone()};
+        next.merge(&original,&mut raw).unwrap();
+        assert_eq!(raw["backup"],true);
+        assert_eq!(raw["backup_on"],true);
+        assert_eq!(raw["convert_webp"],false);
+        assert_eq!(raw["flatten"],false);
+        assert_eq!(Options::read(&raw),next);
+    }
 
     #[test]
     fn only_modified_options_are_shared_and_conflicting_writes_are_rejected() {

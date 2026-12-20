@@ -7,6 +7,8 @@ use std::{
 };
 use anyhow::{Result,ensure};
 
+mod metadata;
+
 const NAME:&str="BookManager.operations.bmlog";
 static SERIAL:Mutex<()>=Mutex::new(());
 
@@ -54,7 +56,7 @@ fn append(dir:&Path,text:&str)->Result<()> {
 }
 
 fn clean(text:&str)->String {
-    text.chars().map(|c|if c.is_control() {' '} else {c}).collect()
+    text.chars().map(|c|if c.is_control() || matches!(c,'\u{2028}'|'\u{2029}') {' '} else {c}).collect()
 }
 
 #[derive(Default)]
@@ -105,11 +107,12 @@ pub struct Record {
     pub paths:Vec<PathBuf>,
     pub skipped:bool,
     before:Snapshot,
+    fields:Option<metadata::Changes>,
 }
 
 impl Record {
     pub fn start(operation:&'static str,source:&Path,paths:Vec<PathBuf>,opts:&Options,p:&Progress,excluded:&BTreeSet<usize>)->Self {
-        Self {operation,opts:opts.clone(),strip:opts.strip,optimize:opts.optimize,paths,skipped:false,
+        Self {operation,opts:opts.clone(),strip:opts.strip,optimize:opts.optimize,paths,skipped:false,fields:None,
             before:Snapshot::read(source,opts.strip,p,excluded)}
     }
 
@@ -161,6 +164,7 @@ impl Record {
             if removed+added>0 {let _=writeln!(out,"- 내부 파일 경로 변경: 이전 {removed}개 → 이후 {added}개");}
             if resized>0 {let _=writeln!(out,"- 내부 파일 용량 변경: {resized}개");}
         }
+        if let Some(fields)=&self.fields {fields.write(&mut out,detail);}
         if detail {
             let _=writeln!(out,"- 설정: {}",serde_json::to_string(&self.opts).unwrap_or_default());
             let _=writeln!(out,"- 이미지 압축 {} · EXIF 제거 {}",self.optimize,self.strip);

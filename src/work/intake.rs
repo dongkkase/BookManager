@@ -116,6 +116,11 @@ pub struct Batch {
 
 pub fn walk(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
     omitted:&mut Vec<(PathBuf,String)>)->Result<Vec<PathBuf>> {
+    walk_files(roots,signal,|path,_|accept(path),omitted)
+}
+
+fn walk_files(roots:Vec<PathBuf>,signal:&Progress,mut accept:impl FnMut(&Path,u64)->bool,
+    omitted:&mut Vec<(PathBuf,String)>)->Result<Vec<PathBuf>> {
     let mut paths=Vec::new();
     let mut visited=HashSet::new();
     let mut pending:Vec<_>=roots.into_iter().rev().map(|p|(p,0)).collect();
@@ -148,7 +153,7 @@ pub fn walk(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
             }
             list.sort();
             pending.extend(list.into_iter().rev().map(|p|(p,depth+1)));
-        } else if meta.is_file() && accept(&path) {
+        } else if meta.is_file() && accept(&path,meta.len()) {
             paths.push(path);
         } else if depth==0 || meta.is_symlink() {
             omitted.push((path,if meta.is_file() {"지원하지 않는 형식"} else {"링크 또는 특수 파일"}.into()));
@@ -159,14 +164,21 @@ pub fn walk(roots:Vec<PathBuf>,signal:&Progress,accept:impl Fn(&Path)->bool,
 
 pub fn collect(tab:Tab,roots:Vec<PathBuf>,known:HashSet<String>,signal:Progress,threads:usize)->Result<Batch> {
     let mut batch=Batch::default();
-    let files=walk(roots,&signal,|p|accepts(tab,&ext(p)),&mut batch.omitted)?;
+    let mut heavy=false;
+    let files=walk_files(roots,&signal,|path,size|{
+        let e=ext(path);
+        if !accepts(tab,&e) {return false;}
+        heavy|=size>64<<20 || matches!(e.as_str(),"7z"|"cb7"|"rar"|"cbr"|"pdf");
+        true
+    },&mut batch.omitted)?;
     use rayon::prelude::*;
     let count=files.len();
-    let pool=rayon::ThreadPoolBuilder::new().num_threads(threads.clamp(1,2)).build()?;
+    let width=super::limits::workers(threads,count,heavy);
+    let pool=rayon::ThreadPoolBuilder::new().num_threads(width).build()?;
     let mut members=0;
-    for (n,pair) in files.chunks(2).enumerate() {
+    for (n,pair) in files.chunks(width).enumerate() {
         ensure!(!signal.stopped(),"작업 중단");
-        signal.mark("파일 분석",&filename(&pair[0]),n*2,count);
+        signal.mark("파일 분석",&filename(&pair[0]),n*width,count);
         let results=pool.install(||pair.par_iter().map(|path|{
             if known.contains(&key(path)) {return None;}
             Some(Source::inspect(path.clone(),tab,&signal))

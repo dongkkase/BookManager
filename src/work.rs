@@ -4,6 +4,7 @@ use crate::style::{outline,button};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::{Arc,atomic::{AtomicBool,Ordering}}};
 
 mod intake;
+pub(crate) mod limits;
 mod organizer;
 mod metadata;
 mod tools;
@@ -242,6 +243,25 @@ impl Work {
 }
 
 impl Desk {
+    pub(crate) fn task_counts(&self)->[usize;3] {
+        std::array::from_fn(|i|self.work.queues[i].files.len())
+    }
+
+    pub(crate) fn task_editing_busy(&self)->bool {
+        self.work_busy() || self.work.metadata.waiting()
+    }
+
+    pub(crate) fn reset_task_queues(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.clear_previews(w,cx);
+        self.work.incoming=None;
+        self.work.organizer.invalidate();
+        self.work.metadata.changed();
+        self.work.rename.clear();
+        for queue in &mut self.work.queues[..3] {*queue=Queue::default();}
+        self.work.organizer=organizer::Editor::new(cx);
+        self.work.metadata=metadata::Editor::new(cx);
+    }
+
     pub(crate) fn preview_waiting(&self)->bool {
         self.work.previews.iter().any(|p|p.loading) || self.work.organizer.waiting() || self.work.metadata.waiting() || self.work.tools.waiting()
             || self.work.imaging.as_ref().is_some_and(imaging::Editor::waiting) || self.work.share.waiting()
@@ -312,7 +332,7 @@ impl Desk {
     }
 
     pub fn receive_work(&mut self,tab:Tab,paths:Vec<PathBuf>,replace:bool,w:&mut Window,cx:&mut Context<Self>) {
-        if self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {return;}
+        if self.menu==Menu::Preferences || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {return;}
         if tab==Tab::Tools {
             self.active_tool_files(paths,replace,w,cx);
             return;

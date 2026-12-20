@@ -44,7 +44,7 @@ fn flatten(slots:Vec<Slot>)->Result<Vec<Slot>> {
 fn render(input:&Path,to:&Path,format:&str,slots:Vec<Slot>,opts:&Options,p:&Progress)->Result<()> {
     let policy=Policy{webp:opts.webp,quality:opts.quality,..Default::default()};
     let slots=if opts.flatten {flatten(slots)?} else {slots};
-    let mut recipe=Recipe{slots,format,policy,compression:&opts.compression};
+    let mut recipe=Recipe{slots,format,policy,compression:"auto"};
     recipe.render(input,to,p)?;
     Ok(())
 }
@@ -81,7 +81,7 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
         let format=v.extension(&opts.format);
         let full=separate.is_some() || org.volumes.len()==1 && v.original=="Root_Files" && v.prefix.is_empty();
         let target=if opts.format=="none" && full {kind} else {kind.target(format)};
-        let can_copy=full && target==kind && !opts.webp && !opts.flatten && opts.compression=="auto";
+        let can_copy=full && target==kind && !opts.webp && !opts.flatten;
         if can_copy && separate.is_none() && source==dest {return Ok(false);}
         let (slots,pages)=if separate.is_some() {
             let inner=Archive::open(input,p)?;
@@ -117,18 +117,22 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
         }
     }
     use rayon::prelude::*;
-    let pool=rayon::ThreadPoolBuilder::new().num_threads(opts.max_threads.clamp(1,2)).build()?;
-    for (n,pair) in inputs.chunks(2).enumerate() {
+    let heavy=opts.webp || opts.format=="7z" || inputs.iter().any(|item|item.file.stamp.size>64<<20
+        || item.file.org.wrapper.is_some() || item.file.members.iter().any(|entry|entry.nested)
+        || matches!(intake::ext(&item.file.path).as_str(),"7z"|"cb7"|"rar"|"cbr"));
+    let width=super::super::limits::workers(opts.max_threads,inputs.len(),heavy);
+    let pool=rayon::ThreadPoolBuilder::new().num_threads(width).build()?;
+    for (n,pair) in inputs.chunks(width).enumerate() {
         ensure!(!p.stopped(),"작업 중단");
         let start=records.len();
         for item in pair {
             for dest in &item.paths {batch.create_parent(dest)?;}
             if opts.logging {
-                let actual=Options{strip:false,optimize:false,backup:opts.backup || item.file.org.extra,..opts.clone()};
+                let actual=Options{strip:false,optimize:false,compression:"auto".into(),backup:opts.backup || item.file.org.extra,..opts.clone()};
                 records.push(history::Record::start("압축 파일 구조 정리",&item.file.path,item.paths.clone(),&actual,p,&Default::default()));
             }
         }
-        p.mark("압축 평탄화",&filename(&pair[0].file.path),n*2,inputs.len());
+        p.mark("압축 평탄화",&filename(&pair[0].file.path),n*width,inputs.len());
         let staged=pool.install(||pair.par_iter().map(|item|{
             let mut part=Batch::default();
             let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{} · {e}",filename(&item.file.path)))?;

@@ -5,13 +5,7 @@ use anyhow::{Result,ensure};
 use serde::{Serialize,Deserialize};
 use serde_json::Value;
 
-pub(crate) fn core_limit(cores:usize)->usize {
-    cores.saturating_sub(if cores<=4 {1}else{2}).max(1)
-}
-
-pub(crate) fn cores()->usize {
-    std::thread::available_parallelism().map_or(4,usize::from)
-}
+pub(crate) use crate::work::limits::{core_limit,cores};
 
 #[derive(Clone,PartialEq,Eq,Debug,Serialize,Deserialize)]
 #[serde(default)]
@@ -37,22 +31,13 @@ impl Default for Values {
 
 impl Values {
     pub fn read(raw:&Value)->Self {
-        let mut archive=Options::read(raw);
+        let archive=Options::read(raw);
         let flag=|s:&str,d|raw[s].as_bool().unwrap_or(d);
         let lang=["language","lang"].iter().filter_map(|&k|raw[k].as_str())
             .find(|&s|matches!(s,"en"|"ko"|"ja")).unwrap_or("ko");
         let font=raw["font_family"].as_str().map(str::trim).filter(|s|!s.is_empty()
             && s.len()<=512 && !s.chars().any(char::is_control)).unwrap_or("Noto Sans KR");
         let scale=raw["font_scale"].as_i64().or_else(||raw["font_scale"].as_str()?.parse().ok()).unwrap_or(100).clamp(80,155);
-        let cpu=cores();
-        if raw.get("max_threads").is_none(){archive.max_threads=(cpu/2).max(1);}
-        archive.max_threads=archive.max_threads.min(core_limit(cpu));
-        if raw.get("backup_on").is_none(){archive.backup=flag("backup",archive.backup);}
-        if raw.get("flatten_folders").is_none(){archive.flatten=flag("flatten",archive.flatten);}
-        if raw.get("webp_conversion").is_none(){archive.webp=flag("convert_webp",archive.webp);}
-        if archive.sound.is_empty() || archive.sound.len()>512 || archive.sound.chars().any(char::is_control){
-            archive.sound="Default.wav".into();
-        }
         Self{language:lang.to_owned(),font_family:crate::interface::canonical(font).to_owned(),font_scale:scale as u16,archive,
             hardware_acceleration:flag("hardware_acceleration",true),pass_skip_meta:flag("pass_skip_meta",false),
             telemetry_error_reports:flag("telemetry_error_reports",true),telemetry_usage_stats:flag("telemetry_usage_stats",true)}

@@ -12,12 +12,28 @@ use std::{collections::{HashMap,HashSet},path::{Path,PathBuf}};
 pub struct ResultSet {
     pub changed:Vec<(usize,Source)>,
     pub skipped:usize,
-    pub outputs:Vec<PathBuf>,
+    outputs:Vec<(PathBuf,bool)>,
     pub modified:usize,
     pub webp:usize,
     pub map:Remap,
     pub warning:bool,
     pub log_warning:bool,
+}
+
+impl ResultSet {
+    pub fn forward_count(&self,include_unchanged:bool)->usize {
+        self.outputs.len()-if include_unchanged {0}else{self.skipped}
+    }
+
+    pub fn metadata_paths(self,include_unchanged:bool)->Vec<PathBuf> {
+        self.outputs.into_iter().filter_map(|(path,changed)|(changed || include_unchanged).then_some(path)).collect()
+    }
+
+    fn keep(&mut self,path:PathBuf,log:&mut [history::Record]) {
+        self.skipped+=1;
+        if let Some(last)=log.last_mut() {last.skipped=true;}
+        self.outputs.push((path,false));
+    }
 }
 
 pub fn names(file:&Source,opts:&Options)->Result<Vec<Slot>> {
@@ -101,15 +117,14 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
         let (slots,different)=arrange(file,opts,p).with_context(||format!("{current} · 내부 경로를 확인하세요."))?;
         let policy=Policy{optimize:file.pages.optimize,strip:file.pages.strip,quality:opts.quality,webp:opts.webp};
         let structural=different || dest!=*path;
-        results.outputs.push(dest.clone());
-        if !structural && !policy.enabled() && opts.compression=="auto" {
-            results.skipped+=1;
-            continue;
-        }
         if opts.logging {
             let actual=Options{strip:policy.strip,optimize:policy.optimize,..opts.clone()};
             let removed=file.pages.rows.iter().filter(|item|item.deleted).map(|item|file.members[item.member].index).collect();
             records.push(history::Record::start("내부 파일명 변경",path,vec![dest.clone()],&actual,p,&removed));
+        }
+        if !structural && !policy.enabled() && opts.compression=="auto" {
+            results.keep(dest,records);
+            continue;
         }
         let mut recipe=Recipe{slots,policy,format:&opts.format,compression:&opts.compression};
         let mut stats=None;
@@ -120,9 +135,8 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
         }).map_err(|err|anyhow::anyhow!("{current} · {err}"))?;
         let stats=stats.unwrap();
         if !structural && policy.enabled() && !policy.strip && temp.metadata()?.len()>file.stamp.size {
-            if let Some(last)=records.last_mut() {last.skipped=true;}
             batch.discard_last();
-            results.skipped+=1;
+            results.keep(dest,records);
             continue;
         }
         let mut next=Source::inspect(temp.to_owned(),Tab::Renamer,p)?;
@@ -131,6 +145,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
         next.pages.optimize=file.pages.optimize;
         next.pages.strip=file.pages.strip;
         keep.insert(dest.clone(),next.stamp.clone());
+        results.outputs.push((dest.clone(),true));
         results.changed.push((*index,next));
         results.modified+=stats.changed;
         results.webp+=stats.webp;

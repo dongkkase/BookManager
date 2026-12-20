@@ -1008,3 +1008,15 @@ Supertonic 낭독 스타일	Supertonic reading styles	Supertonic 読み上げス
 고음 완화	Soften high pitch	高音を抑える
 켬	On	オン
 끔	Off	オフ
+작업이 끝난 뒤 다시 적용해 주세요.	Try applying again when the task finishes.	処理の終了後にもう一度適用してください。
+저장 중 편집한 항목은 아직 적용 전입니다.	Edits made while saving are still pending.	保存中に編集した項目はまだ適用されていません。
+파일 작업 목록을 초기화했습니다.	File task lists cleared.	ファイル作業の一覧をクリアしました。
+하드웨어 가속은 기존 앱을 다시 시작한 뒤 반영됩니다.	Restart the legacy app to apply hardware acceleration.	従来版を再起動するとハードウェアアクセラレーションの設定が反映されます。
+기존 앱 하드웨어 가속	Hardware acceleration in the legacy app	従来版のハードウェアアクセラレーション
+기존 앱을 다시 시작하면 반영됩니다. Rust 화면은 GPUI의 그래픽 가속을 사용합니다.	Restart the legacy app to apply. The Rust interface uses GPUI graphics acceleration.	従来版を再起動すると反映されます。Rust 版の画面には GPUI のグラフィックアクセラレーションを使います。
+공유 모드에서 설정	Available in shared mode	共有モードで設定
+변환 형식, WebP 또는 이미지 품질을 변경하면 다음 목록과 저장하지 않은 편집 내용이 사라집니다. 원본 파일은 유지됩니다.	Changing the output format, WebP or image quality clears these lists and their unsaved edits. Your original files are safe.	出力形式、WebP、画質の変更に伴い、次の一覧と未保存の編集内容が消去されます。元のファイルは残ります。
+비우고 적용	Clear and apply	クリアして適用
+변경 {}개 · 원본 유지 {}개	{} changed · {} kept	{} 件変更・{} 件維持
+이미지 변경 {}쪽 · WebP 변환 {}쪽	{} pages changed · {} converted to WebP	画像変更 {} ページ・WebP 変換 {} ページ
+메타데이터로 보내기 ({})	Send to metadata ({})	メタデータに送る ({})

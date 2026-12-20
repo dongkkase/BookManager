@@ -38,7 +38,7 @@ impl Editor {
             conflicts:0,error:None,result:None,area:None}
     }
 
-    fn invalidate(&mut self) {
+    pub(super) fn invalidate(&mut self) {
         if let Some(cancel)=self.checking.take() {cancel.store(true,Ordering::Relaxed);}
         self.outputs.clear();
         self.conflicts=0;

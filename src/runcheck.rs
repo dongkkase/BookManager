@@ -441,7 +441,8 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         19 => {
             assert!(!b.filter_on());
-            click(1307., 28., w, cx);
+            // Theme precedes shortcuts, help, language and settings.
+            click(1275., 28., w, cx);
         }
         20 => {
             assert!(s.c.dark);

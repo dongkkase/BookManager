@@ -10,6 +10,8 @@ impl Desk {
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
             "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
             "list":p.selected.is_some(),"reports":p.draft.telemetry_error_reports,"usage":p.draft.telemetry_usage_stats,
+            "reset":p.confirm_reset,"counts":self.task_counts(),"pass":p.draft.pass_skip_meta,
+            "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()})
     }
@@ -53,6 +55,14 @@ impl Desk {
             "usage"=>self.preference_action(PrefAction::Usage,1,w,cx),
             "reports"=>self.preference_action(PrefAction::Errors,1,w,cx),
             "notice"=>self.preference_action(PrefAction::Notice(0),1,w,cx),
+            "pass"=>self.preference_action(PrefAction::Pass,1,w,cx),
+            "accel"=>self.preference_action(PrefAction::Acceleration,1,w,cx),
+            "log"=>self.preference_action(PrefAction::Log,1,w,cx),
+            "detail"=>self.preference_action(PrefAction::Detail,1,w,cx),
+            "webp"=>self.preference_action(PrefAction::Webp,1,w,cx),
+            "low"=>self.preference_action(PrefAction::Quality,-200,w,cx),
+            "high"=>self.preference_action(PrefAction::Quality,200,w,cx),
+            "format"=>self.preference_choose(List::Format,1),
             "quality"=>self.preference_action(PrefAction::Quality,-1,w,cx),
             "scroll"=>self.prefs.scroll.set_offset(point(px(0.),px(-5000.))),
             "back"=>self.prefs.scroll.set_offset(point(px(0.),px(0.))),

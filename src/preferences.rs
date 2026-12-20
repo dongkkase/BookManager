@@ -54,6 +54,7 @@ pub(crate) struct Panel {
     waiting_archive:bool,
     saving:bool,
     ready:bool,
+    confirm_reset:Option<bool>,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -158,6 +159,8 @@ impl Panel {
 }
 
 impl Desk {
+    pub(crate) fn pass_skipped(&self)->bool {self.prefs.saved.pass_skip_meta}
+
     pub(crate) fn preference_waiting(&self)->bool {
         (self.prefs.opened && self.prefs.loading) || self.prefs.saving
     }
@@ -261,7 +264,24 @@ impl Desk {
     }
 
     fn save_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        if !self.prefs.can_apply() || self.prefs.confirm_reset.is_some(){return;}
+        if self.prefs.draft.requires_reset(&self.prefs.saved) && self.task_counts()!=[0;3] {
+            self.prefs.confirm_reset=Some(false);
+            self.prefs.selected=None;
+            cx.notify();
+            return;
+        }
+        self.commit_preferences(w,cx);
+    }
+
+    fn commit_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
+        self.prefs.confirm_reset=None;
         if !self.prefs.can_apply(){return;}
+        if self.prefs.draft.requires_reset(&self.prefs.saved) && self.task_editing_busy(){
+            self.prefs.error=Some(interface::tr("작업이 끝난 뒤 다시 적용해 주세요.").to_owned());
+            cx.notify();
+            return;
+        }
         let p=&mut self.prefs;
         p.saving=true;
         p.error=None;
@@ -285,21 +305,24 @@ impl Desk {
         cx.notify();
     }
 
-    fn preference_result(&mut self,submitted:Values,result:Result<Values>,_w:&mut Window,cx:&mut Context<Self>){
+    fn preference_result(&mut self,submitted:Values,result:Result<Values>,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         p.saving=false;
         let p_was_open=p.opened;
         match result {
             Ok(saved)=>{
-                let restart=saved.hardware_acceleration!=p.saved.hardware_acceleration;
-                let reset=saved.requires_reset(&p.saved);
+                let restart=submitted.hardware_acceleration!=p.saved.hardware_acceleration;
+                let reset=submitted.requires_reset(&p.saved) && saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
                 p.saved=saved.clone();
                 if p.opened {p.fonts_for_panel(cx);}
-                p.status=Some(if p.dirty(){"적용했습니다. 저장 중 편집한 항목은 아직 적용 전입니다."}
-                    else if restart{"적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."}
-                    else if reset{"적용했습니다. 작업 목록에 새 설정을 반영했습니다."}
-                    else{"설정을 적용했습니다."}.into());
+                let mut status=vec![];
+                if p.dirty() {status.push(interface::tr("저장 중 편집한 항목은 아직 적용 전입니다."));}
+                if reset {status.push(interface::tr("파일 작업 목록을 초기화했습니다."));}
+                if restart {status.push(interface::tr("하드웨어 가속은 기존 앱을 다시 시작한 뒤 반영됩니다."));}
+                if status.is_empty(){status.push(interface::tr("설정을 적용했습니다."));}
+                p.status=Some(status.join(" "));
+                if reset {self.reset_task_queues(w,cx);}
                 self.apply_archive_preferences(&saved.archive);
                 if let Some(snap)=&mut self.lib.snapshot {
                     snap.display.browse.archive_actions=saved.archive.clone();
@@ -334,7 +357,7 @@ impl Desk {
 
     fn preference_action(&mut self,action:PrefAction,delta:i32,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
-        if !p.ready || p.loading{return;}
+        if !p.ready || p.loading || p.confirm_reset.is_some(){return;}
         if let Some(i)=p.actions().iter().position(|v|*v==action){p.focus=Focus::Body(i);}
         let v=&mut p.draft;
         use PrefAction::*;
@@ -394,8 +417,10 @@ impl Desk {
             Webp=>v.archive.webp= !v.archive.webp,
             Flatten=>v.archive.flatten= !v.archive.flatten,
             Pass=>v.pass_skip_meta= !v.pass_skip_meta,
+            Acceleration if self.lib.shared.is_none()=>return,
             Acceleration=>v.hardware_acceleration= !v.hardware_acceleration,
             Log=>v.archive.logging= !v.archive.logging,
+            Detail if !v.archive.logging=>return,
             Detail=>v.archive.detailed= !v.archive.detailed,
             Quality=>v.archive.quality=(i32::from(v.archive.quality)+delta).clamp(1,100) as u8,
             Threads=>v.archive.max_threads=(v.archive.max_threads as i32+delta).clamp(1,values::core_limit(values::cores()) as i32) as usize,

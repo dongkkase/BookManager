@@ -37,7 +37,7 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Quality=>("이미지 품질","1~100% 사이에서 선택합니다. WebP는 100%에서 무손실로 저장합니다."),
         Show(List::Compression)=>("압축 수준","내부 파일명 변경 시 사용할 압축 수준을 선택합니다."),
         Threads=>return ("동시 처리 수",interface::format("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",&[&values::cores().to_string(),&values::core_limit(values::cores()).to_string()])),
-        Acceleration=>("하드웨어 가속","변경한 설정은 앱을 다시 시작한 뒤 반영됩니다."),
+        Acceleration=>("기존 앱 하드웨어 가속","기존 앱을 다시 시작하면 반영됩니다. Rust 화면은 GPUI의 그래픽 가속을 사용합니다."),
         Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
@@ -117,6 +117,10 @@ impl Desk {
             Flatten=>panel.child(toggle(a.flatten,c)),
             Webp=>panel.child(toggle(a.webp,c)),
             Pass=>panel.child(toggle(v.pass_skip_meta,c)),
+            Acceleration if self.lib.shared.is_none()=>{
+                separate=true;
+                panel.child(label("공유 모드에서 설정",12.,570.,c.muted)).opacity(0.7)
+            }
             Acceleration=>panel.child(toggle(v.hardware_acceleration,c)),
             Log=>panel.child(toggle(a.logging,c)),
             Detail=>panel.child(toggle(a.detailed,c)),
@@ -214,6 +218,26 @@ impl Desk {
         pane.child(content)
     }
 
+    fn reset_question(&self,apply:bool,cx:&Context<Self>)->Div {
+        let c=self.c;
+        let counts=self.task_counts();
+        let mut body=card(c).w(px((self.width-48.).clamp(280.,510.))).p(px(22.)).gap(px(14.))
+            .child(label("작업 목록을 비울까요?",17.,680.,c.ink))
+            .child(help("변환 형식, WebP 또는 이미지 품질을 변경하면 다음 목록과 저장하지 않은 편집 내용이 사라집니다. 원본 파일은 유지됩니다.",c));
+        for (i,name) in ["압축 평탄화","내부 파일명 변경","메타데이터"].into_iter().enumerate(){
+            if counts[i]==0 {continue;}
+            body=body.child(row().w_full().gap(px(8.)).child(line(name,13.,570.,c.ink).flex_1())
+                .child(label(interface::translated!("{}개",number(counts[i])),13.,650.,c.accent)));
+        }
+        let cancel=outline(c).h(px(35.)).child(label("취소",13.,610.,c.ink)).when(!apply,|n|n.border_color(rgb(c.accent)));
+        let yes=outline(c).h(px(35.)).bg(rgb(c.accent)).child(label("비우고 적용",13.,630.,0xffffff))
+            .when(apply,|n|n.border_2().border_color(rgb(c.ink)));
+        let buttons=row().gap(px(8.)).child(grow())
+            .child(button(cancel,"prefs-reset-cancel",c,cx,|s,_,_|s.prefs.confirm_reset=None))
+            .child(button(yes,"prefs-reset-apply",c,cx,Self::commit_preferences));
+        center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(body.child(buttons))
+    }
+
     pub(crate) fn preferences_view(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
@@ -244,6 +268,7 @@ impl Desk {
         let dialog=card(c).overflow_hidden().w(px((self.width-40.).clamp(300.,990.))).h(px((self.height-40.).clamp(325.,735.)))
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
         let mut mask=center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(dialog);
+        if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}
         mask
     }

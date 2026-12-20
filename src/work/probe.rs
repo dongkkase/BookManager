@@ -8,6 +8,8 @@ impl Desk {
             "prefs":self.preferences_probe(),
             "organizer":self.organizer_probe(),
             "metadata":self.metadata_probe(),
+            "forward":self.probe_forward(),
+            "metadataOrder":self.work.queues[2].files.iter().take(8).map(|f|self.work.queues[1].files.iter().position(|v|v.path==f.path)).collect::<Vec<_>>(),
             "pages":self.work.queues[1].files.first().map(|f|[f.pages.count(),f.pages.deleted,f.pages.active]),
             "images":self.work.previews.each_ref().map(|p|p.image.is_some()),
             "menu":format!("{:?}",self.menu),
@@ -23,6 +25,26 @@ impl Desk {
 
     pub fn exercise_work(&mut self,op:&str,pdf:usize,epub:usize,w:&mut Window,cx:&mut Context<Self>) {
         match op {
+            "organize-work-log-ren"|"organize-work-log-org"|"organize-work-log-meta"=>{
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                let dir=profile::root().parent().unwrap().join("books/WorkLog");
+                let (tab,files)=match op {
+                    "organize-work-log-ren"=>(Tab::Renamer,vec!["C.cbz","A.cbz","B.cbz"]),
+                    "organize-work-log-org"=>(Tab::Organizer,vec!["D.cbz"]),
+                    _=>(Tab::Metadata,vec!["Ledger.txt","A.cbz","Notes.epub","Notes.pdf"]),
+                };
+                self.add_work(tab,files.into_iter().map(|s|dir.join(s)).collect(),true,w,cx);
+            }
+            "organize-work-log-change"=>{
+                let q=&mut self.work.queues[1];
+                q.files[1].pages.rows[0].manual=Some("Changed.png".into());
+            }
+            "organize-work-log-fields"=>{
+                for (i,f) in self.work.queues[2].files.iter_mut().enumerate() {
+                    f.fields.insert("title",format!("편집 제목 {i}"));
+                    f.fields.insert("summary","긴 설명\n두 번째".into());
+                }
+            }
             "organize-work-shelf"=>self.return_folder(w,cx),
             op if op.starts_with("organize-work-prefs-")=>self.exercise_preferences(&op["organize-work-prefs-".len()..],w,cx),
             "organize-work-sharing"=>self.open_services(w,cx),

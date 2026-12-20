@@ -53,7 +53,11 @@ export async function checkPreferences({run,config,source}) {
     assert.equal((await run('processing')).quality,88);
     assert.equal((await run('quality')).quality,87);
     write({...config(),img_quality:92});
-    const conflict = await run('apply');
+    let conflict = await run('apply');
+    if (conflict.reset===false) {
+        await run('right');
+        conflict = await run('enter');
+    }
     assert.ok(conflict.error && conflict.dirty && conflict.quality===87);
     assert.equal(config().img_quality,92);
     const reload = await run('read');

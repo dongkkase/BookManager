@@ -10,6 +10,16 @@ impl Desk {
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
+        if let Some(accept)=p.confirm_reset {
+            match k {
+                "escape"=>p.confirm_reset=None,
+                "left"|"right"|"tab"=>p.confirm_reset=Some(!accept),
+                "enter"|"space" if accept=>self.commit_preferences(w,cx),
+                "enter"|"space"=>p.confirm_reset=None,
+                _=>{}
+            }
+            return;
+        }
         if let Some((list,i))=p.selected {
             let size=p.titles(list).len();
             let next=match k {

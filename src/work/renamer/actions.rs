@@ -108,9 +108,11 @@ impl Desk {
 
     pub(super) fn rename_next(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.pending {self.message("서재 갱신이 끝난 뒤 다시 시도하세요.",cx);return;}
+        let include=self.pass_skipped();
+        if self.work_busy() || self.saving_catalog {return;}
+        if self.work.rename.result.as_ref().is_none_or(|v|v.forward_count(include)==0){return;}
         let Some(result)=self.work.rename.result.take() else {return;};
-        if result.outputs.is_empty() {return;}
         self.menu=Menu::None;
-        self.add_work(Tab::Metadata,result.outputs,true,w,cx);
+        self.add_work(Tab::Metadata,result.metadata_paths(include),true,w,cx);
     }
 }

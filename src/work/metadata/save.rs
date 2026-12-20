@@ -36,12 +36,12 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
             report.messages.push((name,reason.into()));
             continue;
         }
-        let log=if options.logging && file.draft.media==Media::Comic {
-            let opts=renamer::Options{strip:false,optimize:false,webp:false,..options.clone()};
-            vec![history::Record::start("메타데이터 저장",&file.path,vec![file.path.clone()],&opts,p,&Default::default())]
-        } else {vec![]};
+        let log=options.logging.then(||history::Record::metadata(&file.path,options,&file.draft,&file.stamp,p));
         let result=file.draft.save(link,&file.path,&file.stamp,&mut file.fields,(options.backup,&crate::profile::root()),p);
-        report.log_warning|=history::finish(log,result.is_ok(),p);
+        if let Some(mut log)=log {
+            if let Ok(stamp)=&result {log.after_metadata(&file.draft,stamp);}
+            report.log_warning|=history::finish(vec![log],result.is_ok(),p);
+        }
         match result {
             Ok(stamp)=>{
                 file.stamp=stamp;

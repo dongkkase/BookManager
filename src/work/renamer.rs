@@ -265,6 +265,10 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Desk {
+    pub(super) fn probe_forward(&self)->Option<usize>{
+        self.work.rename.result.as_ref().map(|r|r.forward_count(self.pass_skipped()))
+    }
+
     pub(crate) fn exercise_renamer(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         match op {
             "organize-ren-add"=>{
