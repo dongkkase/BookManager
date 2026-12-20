@@ -110,15 +110,11 @@ impl Search {
         let i=self.next;
         self.next+=1;
         if let Ok(text)=doc.search_text(i) {
-            for (start,end) in text.matches(&self.query) {
-                let begin=text.value[..start].char_indices().rev().nth(14).map_or(0,|x|x.0);
-                let end_range=end+text.value[end..].char_indices().nth(32).map_or(text.value.len()-end,|x|x.0);
-                self.results.push(Hit{page:i,start,end,summary:text.value[begin..end_range].replace('\n'," ")});
-                self.count+=1;
-                if self.count>=1000 {break;}
-            }
+            let hits=super::search::hits(i,&text.value,&self.query,super::search::LIMIT-self.count);
+            self.count+=hits.len();
+            self.results.extend(hits);
         }
-        let done=self.next>=doc.meta().sizes.len() || self.count>=1000;
+        let done=self.next>=doc.meta().sizes.len() || self.count>=super::search::LIMIT;
         if (done || (!self.results.is_empty() && (self.next.is_multiple_of(16) || self.count==self.results.len())))
             && events.send_blocking(Event::Found(self.id,std::mem::take(&mut self.results),done)).is_err()
         {return true;}

@@ -716,7 +716,7 @@ fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
     let text=books.join("text.txt");
     fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
     fs::write(&epub,include_bytes!("../examples/typography/방파제의 작은 기록.epub")).unwrap();
-    fs::write(&text,"아침 바다 풍경을 따라 걷는 길.\n".repeat(160)).unwrap();
+    fs::write(&text,format!("첫번째구절 첫번째구절\n{}마지막구절","아침 바다 풍경을 따라 걷는 길.\n".repeat(240))).unwrap();
     let manifest=home.path().join("test.json");
     fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"samples":{"sample-txt":text}}).to_string()).unwrap();
     let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
@@ -767,6 +767,32 @@ fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
     let reset=app.operation("reader-reset");
     assert_eq!(reset["fonts"]["bundled"],0);
     assert_eq!(reset["textStyle"],json!([100,140,28,0,0,false,true,true]));
+    let start=app.operation("first");
+    assert_eq!(app.operation("help")["help"],0);
+    for tab in 1..5 {
+        let guide=app.operation("help-next");
+        assert_eq!(guide["help"],tab);
+        assert_eq!(guide["saved"],start["saved"]);
+    }
+    assert_eq!(app.operation("help-page")["saved"],start["saved"]);
+    assert_eq!(app.operation("help-back")["help"],3);
+    assert_eq!(app.operation("help-close")["help"],Value::Null);
+    assert_eq!(app.operation("find-first")["results"],2);
+    let second=app.operation("hit-last");
+    assert_eq!((second["hitPage"].as_u64(),second["hit"].as_u64()),(Some(0),Some(1)));
+    assert_eq!(second["panel"],true);
+    assert_eq!(app.operation("find-no")["results"],0);
+    assert_eq!(app.operation("find")["results"],200);
+    assert_eq!(app.operation("find-while-layout")["results"],1);
+    let end=app.operation("hit-first");
+    assert_eq!(end["hitPage"].as_u64().unwrap()+1,end["pages"].as_u64().unwrap());
+    assert_eq!(end["saved"],end["hitPage"]);
+    assert_eq!(app.operation("text-spacing")["results"],1);
+    let scroll=app.operation("scroll");
+    assert_eq!(scroll["results"],1);
+    let first=app.operation("find-first");
+    assert_eq!(first["results"],2);
+    assert_eq!(app.operation("hit-first")["saved"],0);
     app.operation("close");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();

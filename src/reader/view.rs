@@ -2,6 +2,8 @@ use super::*;
 use super::input::Action;
 use gpui::{div,img,rgb,rgba,Div,ElementId,MouseButton,Stateful,SharedString,ObjectFit,IntoElement,FontWeight};
 
+#[path="guide.rs"]
+mod guide;
 #[path="panels.rs"]
 mod panels;
 #[path="scroll_controls.rs"]
@@ -36,7 +38,8 @@ fn tool(cx:&Context<Reader>,id:&'static str,name:&'static str,a:Action,active:bo
     let d=center().w(px(30.)).h(px(28.)).rounded(px(6.)).flex_none()
         .when(active,|n|n.bg(rgb(TINT))).child(icon(name,15.,color));
     if enabled {
-        div().flex_none().child(tap(cx,id,a,d).hover(|n|n.bg(rgb(if active {0xd6e6ff}else{0xedf3f7}))))
+        div().flex_none().child(tap(cx,id,a,d).hover(|n|n.bg(rgb(if active {0xd6e6ff}else{0xedf3f7})))
+            .when_some(guide::tooltip(id),|n,hint|n.tooltip(move|_,cx|cx.new(|_|guide::Hint(hint)).into())))
     } else {d.opacity(0.42)}
 }
 
@@ -64,7 +67,7 @@ impl Reader {
         let mut bar=row().w_full().flex_none().h(px(51.)).bg(rgb(WHITE)).px(px(if small {8.}else{15.}))
             .gap(px(6.)).border_b_1().border_color(rgb(HAIR))
             .child(tap(cx,"pin",Action::Toolbar,center().size(px(34.)).rounded(px(9.)).bg(rgb(TINT))
-                .child(icon("toolbar",16.,BLUE))).hover(|n|n.bg(rgb(0xd0e1fd))))
+                .child(icon("toolbar",16.,BLUE))).tooltip(|_,cx|cx.new(|_|guide::Hint("툴바 표시 또는 숨기기  Tab")).into()).hover(|n|n.bg(rgb(0xd0e1fd))))
             .child(row().flex_1().pl(px(3.)).overflow_hidden().gap(px(12.))
                 .child(line(title,14.,660.,INK))
                 .when(count>0 && !small,|d|d.child(label(summary,11.,500.,MUTED).flex_none())));
@@ -366,7 +369,9 @@ impl Render for Reader {
             .when(self.prefs.tray,|r|r.child(self.tray(cx)))
             .when(!self.scrolling(),|r|r.child(self.footer(cx)));
         if self.scrolling() {root=self.scroll_controls(root,cx);}
-        if !self.toolbar && self.voice.open {root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.voice_toolbar(cx)));}
+        if !self.toolbar && (self.voice.open || self.peek) {
+            root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.toolbar_view(cx)));
+        }
         if self.interaction.back() && self.panel==Panel::None && self.animation.is_none() {
             root=root.child(self.return_link(cx));
         }

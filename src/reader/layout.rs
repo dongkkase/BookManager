@@ -241,6 +241,7 @@ impl Reader {
 
     pub(super) fn jump_at(&mut self,index:usize,fraction:f32,w:&mut Window,cx:&mut Context<Self>) {
         if self.count()==0 || self.reflowing {return;}
+        self.follow_hit=None;
         if self.voice.state().0 {self.stop_reading();}
         self.scroller.stop();
         self.cancel_motion(w,cx);
@@ -296,13 +297,10 @@ impl Reader {
             self.anchor=self.anchor.or_else(||self.loc(self.page));
             self.reflowing=true;
             self.invalid.clear();
-            self.query_id+=1;
-            self.results.clear();
-            self.found=None;
             self.selection=None;
-            self.finding=false;
             self.desired.clear();
             let _=self.sender.send(Task::Layout(self.generation,Box::new(next),toggle));
+            self.schedule_find(true);
         } else if self.count()>0 && !self.reflowing {
             self.index_scroll();
             self.restore_scroll(fraction);

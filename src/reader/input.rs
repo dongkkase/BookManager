@@ -3,7 +3,7 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 
 #[derive(Clone,Copy)]
 pub(super) enum Action {
-    Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
+    Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
     Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
@@ -45,8 +45,17 @@ impl Reader {
             Action::Move(n)=>self.navigate(n,w,cx),
             Action::Page(i)=>self.jump(i,w,cx),
             Action::Adjacent(n)=>self.adjacent(n,w,cx),
+            Action::Help(i)=>{
+                self.help_topic=i.min(4);
+                self.panel_scroll=ScrollHandle::new();
+            }
             Action::Panel(panel)=>{
                 self.scroller.stop();
+                if panel==Panel::Help {
+                    self.help_topic=0;
+                    self.cancel_motion(w,cx);
+                    self.peek=false;
+                }
                 self.panel=if panel==self.panel {Panel::None}else{panel};
                 self.panel_scroll=ScrollHandle::new();
                 if self.panel==Panel::Find {w.focus(&self.search.focus_handle(cx),cx);}
@@ -78,7 +87,7 @@ impl Reader {
             }
             Action::ResetZoom=>{self.facing.manual=self.facing.decided==Some(true);self.prefs.zoom=100;changed=true;}
             Action::ToggleTray=>{self.prefs.tray = !self.prefs.tray;changed=true;}
-            Action::Toolbar=>{self.toolbar = !self.toolbar;changed=true;}
+            Action::Toolbar=>{self.peek=false;self.toolbar = !self.toolbar;changed=true;}
             Action::Tray(d)=>{
                 let mut i=self.tray_start;
                 for _ in 0..self.tray_count() {
@@ -127,13 +136,7 @@ impl Reader {
                 changed=true;
             }
             Action::Find=>self.find(cx),
-            Action::Result(i)=>{
-                if let Some(h)=self.results.get(i) {
-                    let page=h.page;
-                    self.found=Some(i);
-                    self.jump(page,w,cx);
-                }
-            }
+            Action::Result(i)=>self.choose_result(i,w,cx),
             Action::SelectMark(highlight,i)=>{
                 let list=if highlight {&self.session.highlights}else{&self.session.marks};
                 if let Some((page,local))=list.get(i).map(Mark::target) {self.jump_at(page,local,w,cx);}
@@ -204,13 +207,8 @@ impl Reader {
 
     pub(super) fn find(&mut self,cx:&mut Context<Self>) {
         self.panel=Panel::Find;
-        self.query_id+=1;
-        self.results.clear();
-        self.panel_scroll=ScrollHandle::new();
-        self.found=None;
-        let query=self.search.read(cx).content.trim().to_string();
-        self.finding = !query.is_empty();
-        let _=self.sender.send(Task::Find(self.query_id,query));
+        self.submitted=self.search.read(cx).content.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.schedule_find(false);
         cx.notify();
     }
 
@@ -294,6 +292,31 @@ impl Reader {
                 _=>return,
             };
             self.interaction_cmd(op,w,cx);
+            return;
+        }
+        if self.panel==Panel::Help {
+            cx.stop_propagation();
+            match key {
+                "escape"|"f1"|"/"|"?" if !e.is_held=>self.action(Action::Dismiss,w,cx),
+                "left"|"right"|"tab"=>{
+                    let back=key=="left" || key=="tab" && mods.shift;
+                    self.action(Action::Help((self.help_topic+if back {4}else{1})%5),w,cx);
+                }
+                "up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space"=>{
+                    let mut offset=self.panel_scroll.offset();
+                    match key {
+                        "home"=>offset.y=px(0.),
+                        "end"=>offset.y=px(-10000.),
+                        "up"=>offset.y+=px(58.),
+                        "down"=>offset.y-=px(58.),
+                        "pageup"=>offset.y+=px(300.),
+                        _=>offset.y-=px(300.),
+                    }
+                    self.panel_scroll.set_offset(offset);
+                    cx.notify();
+                }
+                _=>{}
+            }
             return;
         }
         if self.typefaces.open && self.font_key(key,w,cx) {
@@ -488,6 +511,9 @@ impl Reader {
     }
 
     pub(super) fn mouse_move(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>) {
+        let peek= !self.toolbar && self.panel==Panel::None && self.drag.is_none()
+            && f32::from(e.position.y)<=if self.peek {52.}else{9.};
+        if peek!=self.peek {self.peek=peek;cx.notify();}
         if self.drag.is_none() || e.pressed_button!=Some(MouseButton::Left) {return;}
         let x=f32::from(e.position.x);
         let y=f32::from(e.position.y)-self.top();
@@ -626,6 +652,7 @@ impl Reader {
     }
 
     pub(super) fn wheel(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {
+        if self.panel==Panel::Help {return;}
         let delta=e.delta.pixel_delta(px(42.));
         let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
         if e.modifiers.platform || e.modifiers.control {

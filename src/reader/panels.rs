@@ -358,6 +358,10 @@ impl Reader {
             }
             Panel::Find=>{
                 if self.finding {list=list.child(hint("본문을 검색하고 있습니다…"));}
+                else if !self.results.is_empty() {
+                    let suffix=if self.results.len()==search::LIMIT {" · 최대 200건"}else{""};
+                    list=list.child(hint(format!("검색 결과 {}건{suffix}",self.results.len())));
+                }
                 if self.results.is_empty() && !self.finding {
                     list=list.child(hint(if self.search.read(cx).content.is_empty() {"검색어를 입력하고 Enter를 누르세요."}
                         else {"일치하는 문장이 없습니다. 스캔 PDF는 텍스트가 없을 수 있습니다."}));
@@ -435,25 +439,7 @@ impl Reader {
                 };
                 popup(left,top,width,height).child(body)
             }
-            Panel::Help=>{
-                let mut body=col().size_full().gap(px(9.)).child(self.header(cx,"뷰어 사용법"));
-                for (key,desc) in [
-                    ("←  →   /   Page Up·Down","이전 쪽 · 다음 쪽"),
-                    ("좌우 바깥 모서리 끌기","직접 책장 넘기기"),
-                    ("1   2   3   /   P","한 쪽 · 두 쪽 · 스크롤 / 책 넘김 전환"),
-                    ("7   8   9   0","PDF 가로 · 높이 · 전체 · 원본 크기"),
-                    ("⌘ F   /   L","본문 검색 · 목차"),
-                    ("B   /   ⇧ B   /   H","북마크 추가 · 목록 · 하이라이트"),
-                    ("본문 드래그   /   ⌘ C","하이라이트 선택 · 복사"),
-                    ("+   −   /   ⌥ 드래그","확대 · 축소 / 화면 이동"),
-                    ("[   ]   /   G","이전 · 다음 파일 / 쪽 번호 입력"),
-                    ("T   /   Tab   /   S","슬라이드 바 · 도구 모음 · 설정"),
-                    ("Enter   /   Esc","전체 화면 전환 · 닫기"),
-                ] {
-                    body=body.child(row().w_full().child(label(key,13.,600.,BLUE).w(px(185.))).child(label(desc,12.,500.,INK)));
-                }
-                popup((self.viewport.w-508.)*0.5,(self.viewport.h-416.)*0.5,508.,416.).child(body)
-            }
+            Panel::Help=>self.guide(cx),
             Panel::None=>div(),
         }
     }

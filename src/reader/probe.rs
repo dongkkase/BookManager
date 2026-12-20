@@ -59,6 +59,12 @@ impl Reader {
             "fit"=>Some(Action::Fit(Fit::Full)),
             "toc"=>Some(Action::Panel(Panel::Contents)),
             "settings"=>Some(Action::Panel(Panel::Settings)),
+            "help"|"help-next"|"help-back"|"help-page"|"help-close"|"lookup-back"=>{
+                let key=match op {"help"=>"f1","help-next"=>"right","help-back"=>"left","help-page"=>"pagedown",_=>"escape"};
+                self.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),is_held:false,
+                    prefer_character_input:false},w,cx);
+                None
+            }
             "search"=>Some(Action::Panel(Panel::Find)),
             "bookmark"=>Some(Action::Bookmark),
             "first-bookmark"=>Some(Action::SelectMark(false,0)),
@@ -106,6 +112,14 @@ impl Reader {
             "turn-fade"=>Some(Action::Effect(Effect::Fade)),
             "toggle-tray"=>Some(Action::ToggleTray),
             "adjacent"=>{self.action(Action::Adjacent(1),w,cx);self.check=None;return;}
+            "find-no"|"find-last"|"find-first"|"find-while-layout"=>{
+                let term=match op {"find-no"=>"없는구절","find-first"=>"첫번째구절",_=>"마지막구절"};
+                if op=="find-while-layout" {self.action(Action::Adjust(typesetting::Range::Scale,130),w,cx);}
+                self.search.update(cx,|s,cx|s.set(term,w,cx));
+                Some(Action::Find)
+            }
+            "hit-first"=>Some(Action::Result(0)),
+            "hit-last"=>Some(Action::Result(self.results.len().saturating_sub(1))),
             "find"=>{
                 let term=if self.session.reflowable() {"아침"}else{"journal"};
                 self.search.update(cx,|s,cx|s.set(term,w,cx));
@@ -181,7 +195,8 @@ impl Reader {
             !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
         });
         if !failed && (self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
-            || (matches!(check.stage.as_str(),"find"|"select-find") && self.finding)
+            || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
+            || self.follow_hit.is_some()
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
         cx.on_next_frame(w,move |_,w,cx|{
@@ -228,6 +243,8 @@ impl Reader {
             .any(|mark| mark.page_index == place.index));
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
+            "help":(self.panel==Panel::Help).then_some(self.help_topic),
+            "hit":self.found,"hitPage":self.found.and_then(|i|self.results.get(i)).map(|item|item.page),
             "selection":self.selected().is_some(),"lookup":matches!(self.panel,Panel::Selection(_)),
             "visibleHighlight":visible_highlight,"visibleBookmark":visible_bookmark,
             "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,

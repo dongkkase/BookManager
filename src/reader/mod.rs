@@ -31,6 +31,7 @@ mod interactions;
 mod positions;
 mod preferences;
 mod typefaces;
+mod search;
 mod typesetting;
 mod facing;
 mod strips;
@@ -395,6 +396,8 @@ struct Reader {
     paper_open:bool,
     panel_scroll:ScrollHandle,
     toolbar:bool,
+    peek:bool,
+    help_topic:usize,
     viewport:Size,
     scale:f32,
     page:usize,
@@ -422,6 +425,8 @@ struct Reader {
     selection:Option<Selection>,
     selection_point:(f32,f32),
     query_id:u64,
+    submitted:String,
+    follow_hit:Option<usize>,
     finding:bool,
     results:Vec<Hit>,
     found:Option<usize>,
@@ -485,13 +490,13 @@ impl Reader {
         }).detach();
         Self{session,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
-            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
+            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),tray_start:0,drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
-            query_id:0,finding:false,results:vec![],found:None,notice:None,
+            query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
             check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
     }
 
@@ -571,6 +576,7 @@ impl Reader {
                 // The viewport may change twice while a worker is finishing a page.
                 // Keep an existing GPU texture if that second request was redundant.
                 self.cache.entry(key).or_insert(Tile{image,text,ambient:None,used:self.tick});
+                if !key.small {self.reveal_hit(key.index,w,cx);}
             }
             Event::Sound(settings)=>{
                 self.prefs.audio=Some(settings);
@@ -579,12 +585,14 @@ impl Reader {
             Event::Cue(token,epoch,bytes)=>self.embedded_audio(token,epoch,bytes,w,cx),
             Event::Artwork(id,picture)=>self.artwork_ready(id,picture,w,cx),
             Event::Failed(key) if key.generation==self.generation=>{
+                if self.follow_hit==Some(key.index) && !key.small {self.follow_hit=None;}
                 if self.facing.deferred.is_some_and(|(target,_)|target==key.index) {self.facing.deferred=None;}
                 self.invalid.insert(key);
             }
             Event::Found(id,hits,done) if id==self.query_id=>{
                 self.results.extend(hits);
                 self.finding = !done;
+                if done && self.found.is_some_and(|i|i>=self.results.len()) {self.found=None;}
             }
             Event::Transcript(id,layout,page,text) if layout==self.generation=>self.transcript(id,page,text,w,cx),
             Event::Error=>{self.stop_reading();self.fatal=true; self.reflowing=false;}
