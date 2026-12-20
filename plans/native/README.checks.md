@@ -6,13 +6,13 @@
 
 ## <a id="sys"></a>SYS · 실행·창·데이터
 
-[main](../../src/main.rs) · [profile](../../src/profile.rs) · [import](../../src/import.rs) · [shared](../../src/shared.rs) · [work/jobs](../../src/work/jobs.rs) · [instance](../../src/instance.rs) · [open_files](../../src/open_files.rs) · [reading](../../src/reading.rs) · [reader/mod](../../src/reader/mod.rs)
+[main](../../src/main.rs) · [profile](../../src/profile.rs) · [import](../../src/import.rs) · [shared](../../src/shared.rs) · [work/jobs](../../src/work/jobs.rs) · [instance](../../src/instance.rs) · [open_files](../../src/open_files.rs) · [reading](../../src/reading.rs) · [reader/mod](../../src/reader/mod.rs) · [startup](../../src/startup.rs) · [profile/locations](../../src/profile/locations.rs) · [profile/migration](../../src/profile/migration.rs) · [profile/migration/copy](../../src/profile/migration/copy.rs) · [profile/seed](../../src/profile/seed.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="sys-01"></a>[SYS-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L17) | P0 | 단일 인스턴스와 파일 연결 | [048](README.screens.md#s048) [001](README.screens.md#s001) [133](README.screens.md#s133) | 부분 | 지원 | 프로필별 실행 잠금과 준비 전 대기열. 상대 경로와 Finder URL, 중복 제거, 여러 도서 순차 열기와 뷰어 재사용. 실제 GPUI 재실행 및 동시 요청 검사. |
-| <a id="sys-02"></a>[SYS-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L18) | P0 | 데이터 위치와 이전 실패 | [048](README.screens.md#s048) [129](README.screens.md#s129) | 부분 | 부분 | 원본·WAL 검증과 복구 사본, 원본 연결 실패 안내. 이전 설치 경로 일부만 자동 확인 |
-| <a id="sys-03"></a>[SYS-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L19) | P1 | 앱 부팅과 첫 라이브러리 등록 | [048](README.screens.md#s048) [049](README.screens.md#s049) [129](README.screens.md#s129) | 부분 | 부분 | 기본 실행에서 기존 DB 연결과 새 주석 확인, 신규 등록은 로컬 중심 |
+| <a id="sys-02"></a>[SYS-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L18) | P0 | 데이터 위치와 이전 실패 | [048](README.screens.md#s048) [129](README.screens.md#s129) | 부분 | 지원 | OS별 저장 위치와 기존 DB 우선, 이전 중단 복구·실패 종료, 검증된 복사본과 새 설치 스키마 |
+| <a id="sys-03"></a>[SYS-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L19) | P1 | 앱 부팅과 첫 라이브러리 등록 | [048](README.screens.md#s048) [049](README.screens.md#s049) [129](README.screens.md#s129) | 부분 | 부분 | GPUI 주 창의 3단계 표시·오류 안내와 동작 줄이기, 빈 서재 등록. 가속 선택 반영·창 실패 안내 확인 필요 |
 | <a id="sys-04"></a>[SYS-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L20) | P0 | 메인과 독립 뷰어 경계 | [001](README.screens.md#s001) [109](README.screens.md#s109) [133](README.screens.md#s133) | 지원 | 지원 | 독립 창 열기와 읽기 상태 반영 |
 | <a id="sys-05"></a>[SYS-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L21) | P1 | 창 위치·최대화와 복원 | [001](README.screens.md#s001) [014](README.screens.md#s014) [133](README.screens.md#s133) | 없음 | 없음 | — |
 | <a id="sys-06"></a>[SYS-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L22) | P1 | 운영체제 뒤로·앞으로 | [001](README.screens.md#s001) [018](README.screens.md#s018) | 부분 | 부분 | 키보드로 기록 이동 |

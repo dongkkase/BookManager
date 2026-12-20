@@ -1,6 +1,10 @@
 //! The Rust profile owns local preferences and recovery copies. The primary
 //! catalog is shared with the existing app unless an isolated profile is used.
 use anyhow::{Context, Result, ensure};
+
+mod locations;
+mod seed;
+pub(crate) mod migration;
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
@@ -33,10 +37,7 @@ pub fn source() -> Option<PathBuf> {
     if std::env::var_os("BM_NATIVE_PROFILE").is_some() {
         return None;
     }
-    #[cfg(target_os = "macos")]
-    return Some(support().join("BookManager/BookManagerData"));
-    #[cfg(not(target_os = "macos"))]
-    std::env::current_exe().ok()?.parent().map(|dir| dir.join("BookManagerData"))
+    locations::Locations::system().ok().map(|dirs|dirs.active)
 }
 
 pub fn previous() -> Option<PathBuf> {

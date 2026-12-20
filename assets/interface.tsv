@@ -1075,3 +1075,14 @@ Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Selec
 다른 등록 정보가 있습니다.	A different registration already exists.	別の登録情報があります。
 잘못된 등록 값입니다.	Invalid registration value.	登録値が無効です。
 프로그램 경로를 확인하세요.	Check the application path.	アプリのパスを確認してください。
+서재를 열지 못했습니다.	Could not open the library.	ライブラリを開けませんでした。
+저장 폴더와 쓰기 권한을 확인한 뒤 다시 시작하세요. 기존 DB 위에 빈 서재를 만들지 않습니다.	Check the data folder and write permissions, then restart. Your existing library will be preserved.	保存先と書き込み権限を確認し、再起動してください。既存のライブラリは保持されます。
+북매니저를 준비하고 있습니다	Starting BookManager	BookManager を起動しています
+라이브러리를 준비하고 있습니다	Opening the library	ライブラリを開いています
+준비가 완료되었습니다	Ready	準備が完了しました
+서재 DB와 설정 파일을 모두 확인할 수 없습니다. 기존 폴더를 유지합니다.	The database or settings file is missing. The existing folder will be preserved.	データベースまたは設定ファイルが見つかりません。既存のフォルダは保持されます。
+이전 작업의 중단 기록을 확인하세요.	Check the incomplete migration record.	中断された移行の記録を確認してください。
+이전 서재는 기존 앱에서 한 번 연 뒤 다시 시도하세요.	First open the library in the previous app, then try again.	旧アプリでライブラリを一度開いてから再試行してください。
+이전 완료 기록을 확인하세요.	Check the migration completion record.	移行の完了記録を確認してください。
+이전한 DB의 무결성 검사에 실패했습니다.	The migrated database failed the integrity check.	移行したデータベースの整合性を確認できませんでした。
+저장 폴더를 찾을 수 없습니다.	The data folder could not be found.	保存先が見つかりません。

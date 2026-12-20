@@ -162,7 +162,10 @@ Node.js와 npm이 있으면 저장소 루트에서 아래 단축 명령을 쓸 �
 
 ## 같은 서재 사용과 복구
 
-macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManagerData`입니다. 첫 연결에 [가져오기](src/import.rs)가 DB와 WAL을 임시 폴더에 복사해 무결성을 검사한 뒤 [공유 저장소](src/shared.rs)가 기존 DB에 연결합니다. 원본 DB를 새로 만들거나 테이블 구조를 바꾸지 않습니다. 설정에서 서재 경로와 필요한 표시 옵션만 복구 사본에 옮깁니다. 즐겨찾기는 두 앱의 기존 설정 파일에서 해당 키만 갱신합니다.
+macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManagerData`입니다. Windows 포터블은 원래 실행 파일이 있는 폴더, 나머지 Windows와 Linux는 실행 폴더의 `BookManagerData`를 사용합니다. 첫 연결에 [가져오기](src/import.rs)가 DB와 WAL을 임시 폴더에 복사해 무결성을 검사한 뒤 [공유 저장소](src/shared.rs)가 기존 DB에 연결합니다. 기존 DB의 테이블 구조는 바꾸지 않습니다. 설정에서 서재 경로와 필요한 표시 옵션만 복구 사본에 옮깁니다. 즐겨찾기는 두 앱의 기존 설정 파일에서 해당 키만 갱신합니다.
+
+- 일반 실행에서는 현재 서재를 우선합니다. 현재 서재가 없을 때 중단된 이전의 백업, 마지막 복구 사본, 앱 옆 포터블 서재나 이전 저장 폴더 순서로 확인합니다. 이전 폴더에서 데이터를 옮길 때는 원본을 보존하고 [복사본을 검사](src/profile/migration.rs)한 뒤 새 위치에 둡니다.
+- 처음 설치해 데이터가 없으면 기존 앱도 열 수 있는 빈 DB와 설정을 만듭니다. DB나 설정 중 한쪽만 있는 경우, 이전이 중단됐거나 무결성을 확인할 수 없는 경우에는 빈 DB로 대체하지 않습니다. 시작 화면의 안내에 따라 두 앱을 닫고 백업과 폴더 권한을 확인하세요.
 
 새 앱의 기본 폴더는 `~/Library/Application Support/BookManager Rust`입니다. Windows에서는 `%LOCALAPPDATA%\BookManager Rust`를 사용합니다.
 

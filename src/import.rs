@@ -133,7 +133,7 @@ fn copy_private(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_database(source: &Path, dir: &Path, filename: &str) -> Result<PathBuf> {
+pub(crate) fn copy_database(source: &Path, dir: &Path, filename: &str) -> Result<PathBuf> {
     let original = source.join(filename);
     let wal = source.join(format!("{filename}-wal"));
     let journal = source.join(format!("{filename}-journal"));

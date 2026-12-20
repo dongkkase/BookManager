@@ -1,5 +1,6 @@
 mod art;
 mod instance;
+mod startup;
 mod open_files;
 mod cleaner;
 mod work;
@@ -213,6 +214,7 @@ struct Desk {
     audio: Option<audio::Audio>,
     automated: bool,
     frozen_snapshot: bool,
+    splash: Option<startup::Splash>,
     tracking_reader: bool,
     checking_changes: bool,
     change_warning: bool,
@@ -353,6 +355,7 @@ impl Desk {
             audio: None,
             automated,
             frozen_snapshot: false,
+            splash: None,
             tracking_reader: false,
             checking_changes: false,
             change_warning: false,
@@ -1112,6 +1115,7 @@ impl Desk {
 
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(splash)=&self.splash {return self.startup_view(splash,cx);}
         self.measure_children(cx);
         self.inspect_selection(cx);
         self.listing_matches(cx);
@@ -1248,6 +1252,8 @@ fn file_url(value: &str) -> Option<PathBuf> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--content-worker"] { return find::serve(); }
+    #[cfg(feature="visual-checks")]
+    if args == ["--startup-fixture"] {return profile::migration::verify_fixture();}
     if args == ["--speech-service"] {return narration::cloud::serve();}
     if args == ["--supertonic-worker"] {return leaf::neural::serve(&narration::model_dir());}
     if args == ["--writer-search-worker"] {return writer::search::serve();}
@@ -1312,9 +1318,14 @@ fn main() -> anyhow::Result<()> {
     let all=paths.iter().chain(&files).cloned().collect::<Vec<_>>();
     if !files.is_empty(){requests.try_send(files).ok();}
     let mut session=None;
+    let mut launch_error=None;
     if handoff_check || !(automated || demo || do_import || use_copy) {
-        session=instance::register(&profile::root(),requests.clone(),&all)?;
-        if session.is_none(){return Ok(());}
+        match instance::register(&profile::root(),requests.clone(),&all) {
+            Ok(Some(owner))=>session=Some(owner),
+            Ok(None)=>return Ok(()),
+            Err(error) if handoff_check=>return Err(error),
+            Err(error)=>launch_error=Some(error.context("기존 BookManager 창과 실행 폴더를 확인하세요.")),
+        }
         if handoff_check {
             println!("BM_HANDOFF listening");
             let mut command=String::new();
@@ -1332,8 +1343,15 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let saved = (open_home && workspace.use_folders).then(|| workspace.folders.clone());
+    let startup=startup::Progress::new();
+    let load_progress=startup.clone();
     let started = Instant::now();
     let loader = std::thread::spawn(move || {
+        if let Some(error)=launch_error{return Err(error);}
+        if open_home && saved.is_none() && !do_import {
+            profile::migration::prepare().map_err(|e|e.context("기존 서재 데이터와 이전 기록을 확인하세요."))?;
+        }
+        load_progress.reading();
         let mut lib = if do_import {
             import::refresh()?
         } else if sync {
@@ -1426,9 +1444,9 @@ fn main() -> anyhow::Result<()> {
         let (lib, error, loading) = if !automated && !loader.is_finished() {
             (Library::empty(), None, Some(loader))
         } else {
-            match loader.join().expect("library") {
+            match loader.join().unwrap_or_else(|_|Err(anyhow::anyhow!("서재를 불러오지 못했습니다."))) {
                 Ok(lib) => (lib, None, None),
-                Err(err) if !automated => (Library::empty(), Some(format!("서재 열기 실패 · {err}")), None),
+                Err(err) if !automated => (Library::empty(), Some(format!("{err:#}")), None),
                 Err(err) => {
                     eprintln!("{err}");
                     std::process::exit(1)
@@ -1437,7 +1455,12 @@ fn main() -> anyhow::Result<()> {
         };
         let pending = loading.is_some();
         let art = art.join().expect("art");
-        let screen = cx.primary_display().unwrap().visible_bounds().size;
+        let Some(display)=cx.primary_display() else {
+            eprintln!("BookManager · 사용할 수 있는 화면을 찾지 못했습니다.");
+            cx.quit();
+            return;
+        };
+        let screen = display.visible_bounds().size;
         let dims = |name: &str, max: f32, limit: Pixels, extra: f32| {
             std::env::var(name)
                 .ok()
@@ -1473,15 +1496,23 @@ fn main() -> anyhow::Result<()> {
                 cx.new(move |cx| {
                     let mut desk = Desk::new(lib, art, workspace, w, cx, automated);
                     desk.frozen_snapshot = frozen;
-                    desk.pending = pending;
+                    if pending || error.is_some() {
+                        desk.begin_startup(startup,error,cx);
+                    }
                     if invalid_settings { desk.message("저장한 설정을 읽지 못했습니다. 설정 파일을 보존합니다.", cx); }
-                    if let Some(message) = error { desk.message(message, cx); }
                     desk
                 })
             },
         );
         cx.spawn(async move |cx| {
-            let win = win.await.expect("main window");
+            let win = match win.await {
+                Ok(win)=>win,
+                Err(error)=>{
+                    eprintln!("BookManager · 창을 열지 못했습니다. {error}");
+                    cx.update(|cx|cx.quit());
+                    return;
+                }
+            };
             cx.update(|cx| {
                 if automated {
                     runcheck::start(win, &args, cx);
@@ -1494,11 +1525,7 @@ fn main() -> anyhow::Result<()> {
                     worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("서재를 불러오지 못했습니다.")))
                 }).await;
                 let _ = win.update(cx, |desk, w, cx| {
-                    desk.pending = false;
-                    match result {
-                        Ok(lib) => desk.install_library(lib, false, true, w, cx),
-                        Err(e) => desk.message(format!("서재 열기 실패 · {e}"), cx),
-                    }
+                    desk.startup_result(result,w,cx);
                 });
             }
             if !automated || handoff_check {

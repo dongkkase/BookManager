@@ -5,7 +5,7 @@ impl Desk {
     pub(crate) fn preferences_probe(&self)->Value {
         let p=&self.prefs;
         let a=&p.draft.archive;
-        json!({"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
+        json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
             "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
             "draftScale":p.draft.font_scale,"draftLang":p.draft.language,"chosen":p.lang_index,"section":p.section,"error":p.error.is_some(),"sound":a.play_sound,"choice":p.index(List::Sound),
@@ -23,6 +23,7 @@ impl Desk {
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            op if op.starts_with("boot-")=>self.exercise_startup(op,w,cx),
             "quick"=>self.open_language(w,cx),
             "langs"=>self.preference_action(PrefAction::Show(List::Language),1,w,cx),
             "fonts"=>self.preference_action(PrefAction::Show(List::Font),1,w,cx),
