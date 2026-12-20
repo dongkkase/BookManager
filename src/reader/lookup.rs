@@ -75,3 +75,61 @@ mod tests {
         assert_eq!(Lookup::Preview(Provider::Wiki).parent(),Some(Lookup::Dictionary));
     }
 }
+
+mod results;
+
+#[derive(Default)]
+pub(super) struct Sheet {
+    pub state:State,
+    request:u64,
+}
+
+#[derive(Default)]
+pub(super) enum State {
+    #[default]
+    Preview,Pending,Failed,Ready(Vec<String>),
+}
+
+impl Provider {
+    pub(super) fn title(self)->&'static str {
+        match self {
+            Self::Google=>"Google 검색",Self::Define=>"Google 사전",Self::Naver=>"네이버 사전",
+            Self::Wiki=>"위키백과",Self::Translate=>"Google 번역",Self::DeepL=>"DeepL 번역",
+        }
+    }
+}
+
+impl Sheet {
+    pub(super) fn clear(&mut self) {
+        self.request=self.request.wrapping_add(1);
+        self.state=State::Preview;
+    }
+}
+
+impl super::Reader {
+    pub(super) fn lookup_text(&mut self,cx:&mut gpui::Context<Self>) {
+        use gpui::AppContext;
+        let super::Panel::Selection(Lookup::Preview(provider))=self.panel else {return;};
+        if provider==Provider::DeepL || matches!(self.lookup.state,State::Pending) {return;}
+        let Some((_,_,_,text))=self.selected() else {return;};
+        let text=query(&text);
+        if text.is_empty() {return;}
+        self.lookup.clear();
+        let token=self.lookup.request;
+        self.lookup.state=State::Pending;
+        self.panel_scroll=gpui::ScrollHandle::new();
+        let automated=self.automated;
+        let operation=cx.background_spawn(async move {
+            if automated {return vec![];}
+            results::read(provider,&text)
+        });
+        cx.spawn(async move |view,cx|{
+            let entries=operation.await;
+            let _=view.update(cx,|reader,cx|{
+                if token!=reader.lookup.request || reader.panel!=super::Panel::Selection(Lookup::Preview(provider)) {return;}
+                reader.lookup.state=if entries.is_empty() {State::Failed}else{State::Ready(entries)};
+                cx.notify();
+            });
+        }).detach();
+    }
+}

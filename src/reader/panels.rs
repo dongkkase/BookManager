@@ -297,6 +297,47 @@ impl Reader {
     }
 
 
+    fn lookup_sheet(&self,provider:lookup::Provider,cx:&Context<Self>)->Div {
+        use lookup::{Provider,State};
+        let top=self.top();
+        let width=(self.viewport.w*0.92).min(560.);
+        let selected=self.selected().map(|s|lookup::query(&s.3)).unwrap_or_default();
+        let previous=Lookup::Preview(provider).parent().unwrap_or(Lookup::Menu);
+        let mut body=col().id("lookup-result").flex_1().min_h_0().w_full().gap(px(14.)).p(px(18.))
+            .overflow_y_scroll().track_scroll(&self.panel_scroll)
+            .child(hint(format!("선택한 글 · {}",provider.host())))
+            .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(GREY))
+                .text_size(px(14.)).line_height(px(23.)).text_color(rgb(INK)).child(selected));
+        let status=match &self.lookup.state {
+            State::Preview if provider==Provider::DeepL=>"DeepL은 브라우저에서 번역합니다. 열면 위 문장이 번역 서비스에 전달됩니다.",
+            State::Preview=>"조회하거나 브라우저에서 열면 위 문장이 선택한 서비스에 전달됩니다.",
+            State::Pending=>"검색 결과를 불러오는 중입니다.",
+            State::Failed=>"이 창에 결과를 표시할 수 없습니다. 다시 시도하거나 브라우저에서 열어 보세요.",
+            State::Ready(lines)=>{
+                body=body.child(subtitle("조회 결과"));
+                for line in lines {
+                    body=body.child(div().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(HAIR))
+                        .text_size(px(14.)).line_height(px(23.)).text_color(rgb(INK)).child(line.clone()));
+                }
+                "서비스에서 제공하는 텍스트만 표시합니다. 전체 내용은 브라우저에서 확인하세요."
+            }
+        };
+        let back=Action::Panel(Panel::Selection(previous));
+        let controls=if provider==Provider::DeepL || matches!(self.lookup.state,State::Pending) {
+            choices(cx,"lookup-go",&[("이전","",false,back),("브라우저에서 열기","",true,Action::OpenLookup)])
+        }else{
+            let label=if matches!(self.lookup.state,State::Preview) {"조회"}else{"다시 조회"};
+            choices(cx,"lookup-go",&[("이전","",false,back),(label,"",true,Action::ReadLookup),
+                ("브라우저에서 열기","",false,Action::OpenLookup)])
+        };
+        at(self.viewport.w-width,top,width,self.viewport.h-top).bg(rgb(WHITE)).occlude().shadow(shadow(0x142b3b26,3.,28.))
+            .flex().flex_col().overflow_hidden()
+            .child(row().w_full().h(px(48.)).flex_none().border_b_1().border_color(rgb(HAIR)).px(px(16.))
+                .child(label(provider.title(),15.,700.,INK)).child(grow()).child(tool(cx,"dismiss","X",Action::Dismiss,false,true)))
+            .child(body).child(col().w_full().flex_none().gap(px(9.)).p(px(14.)).border_t_1().border_color(rgb(HAIR))
+                .child(hint(status)).child(controls))
+    }
+
     fn navigation(&self,cx:&Context<Self>)->Div {
         let mut body=col().size_full().py(px(15.)).gap(px(12.));
         let mut cover=center().w(px(74.)).h(px(96.)).flex_none().rounded(px(6.)).bg(rgb(0xeaf0f8))
@@ -427,15 +468,7 @@ impl Reader {
                         ("이전","",false,back),("Google 번역","",false,show(Preview(Translate))),
                         ("DeepL","",false,show(Preview(DeepL))),
                     ])),
-                    Preview(provider)=>{
-                        let value=self.selected().map(|s|lookup::query(&s.3)).unwrap_or_default();
-                        body.child(hint(format!("선택한 글을 {}에 보냅니다.",provider.host())))
-                            .child(div().w_full().h(px(38.)).overflow_hidden().line_clamp(2)
-                                .text_size(px(13.)).line_height(px(19.)).text_color(rgb(INK)).child(value))
-                            .child(choices(cx,"lookup-open",&[
-                                ("이전","",false,back),("브라우저에서 열기","",true,Action::OpenLookup),
-                            ]))
-                    }
+                    Preview(provider)=>return self.lookup_sheet(provider,cx),
                 };
                 popup(left,top,width,height).child(body)
             }

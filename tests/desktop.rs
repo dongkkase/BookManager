@@ -196,9 +196,19 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
     app.operation("sample-txt");
     app.operation("first");
     assert_eq!(app.operation("text-selection")["selection"],true);
-    for op in ["select-dictionary","select-naver","select-translate"] {
-        assert_eq!(app.operation(op)["lookup"],true);
+    assert_eq!(app.operation("select-dictionary")["lookupLevel"],2);
+    assert_eq!(app.operation("select-naver")["lookupLevel"],3);
+    assert_eq!(app.operation("lookup-read")["lookupFailed"],true);
+    for level in [2,1] {
+        let back=app.operation("lookup-back");
+        assert_eq!(back["lookupLevel"],level);
+        assert_eq!(back["selection"],true);
+        assert_eq!(back["lookupFailed"],false);
     }
+    assert_eq!(app.operation("select-translate")["lookupLevel"],2);
+    assert_eq!(app.operation("select-deepl")["lookupLevel"],3);
+    assert_eq!(app.operation("lookup-back")["lookupLevel"],2);
+    assert_eq!(app.operation("lookup-back")["lookupLevel"],1);
     let found=app.operation("select-find");
     assert_eq!(found["panel"],true);
     assert!(found["results"].as_u64().unwrap() > 0);

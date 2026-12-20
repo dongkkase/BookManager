@@ -130,6 +130,8 @@ impl Reader {
             "mark-strike"=>Some(Action::Highlight(crate::notes::STRIKE)),
             "select-dictionary"=>Some(Action::Panel(Panel::Selection(Lookup::Dictionary))),
             "select-translate"=>Some(Action::Panel(Panel::Selection(Lookup::Translation))),
+            "lookup-read"=>Some(Action::ReadLookup),
+            "select-deepl"=>Some(Action::Panel(Panel::Selection(Lookup::Preview(lookup::Provider::DeepL)))),
             "select-naver"=>Some(Action::Panel(Panel::Selection(Lookup::Preview(lookup::Provider::Naver)))),
             "select-find"=>Some(Action::FindSelected),
             "text-selection"|"highlight"=>{
@@ -196,7 +198,7 @@ impl Reader {
         });
         if !failed && (self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
-            || self.follow_hit.is_some()
+            || self.follow_hit.is_some() || matches!(self.lookup.state,lookup::State::Pending)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
         cx.on_next_frame(w,move |_,w,cx|{
@@ -244,6 +246,9 @@ impl Reader {
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
             "help":(self.panel==Panel::Help).then_some(self.help_topic),
+            "lookupLevel":match self.panel {Panel::Selection(Lookup::Menu)=>1,Panel::Selection(Lookup::Preview(_))=>3,
+                Panel::Selection(_)=>2,_=>0},
+            "lookupFailed":matches!(self.lookup.state,lookup::State::Failed),
             "hit":self.found,"hitPage":self.found.and_then(|i|self.results.get(i)).map(|item|item.page),
             "selection":self.selected().is_some(),"lookup":matches!(self.panel,Panel::Selection(_)),
             "visibleHighlight":visible_highlight,"visibleBookmark":visible_bookmark,

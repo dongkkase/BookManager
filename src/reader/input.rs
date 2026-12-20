@@ -7,7 +7,7 @@ pub(super) enum Action {
     Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
-    RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
+    RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
     Sound(sound::Cmd),
@@ -51,6 +51,7 @@ impl Reader {
             }
             Action::Panel(panel)=>{
                 self.scroller.stop();
+                self.lookup.clear();
                 if panel==Panel::Help {
                     self.help_topic=0;
                     self.cancel_motion(w,cx);
@@ -62,6 +63,7 @@ impl Reader {
                 else {w.focus(&self.focus,cx);}
             }
             Action::Dismiss=>{
+                self.lookup.clear();
                 if self.panel==Panel::Speech && self.voice.preview.is_some() {self.stop_reading();}
                 self.panel=Panel::None;
                 self.selection=None;
@@ -150,17 +152,20 @@ impl Reader {
                     let query=lookup::query(&value);
                     if !query.is_empty() {
                         self.selection=None;
-                        self.search.update(cx,|s,cx|s.replace_selection(&query,w,cx));
+                        self.search.update(cx,|s,cx|s.set(&query,w,cx));
                         self.find(cx);
                         w.focus(&self.search.focus_handle(cx),cx);
                     }
                 }
             }
+            Action::ReadLookup=>self.lookup_text(cx),
             Action::OpenLookup=>{
+                if self.automated {return;}
                 if let Panel::Selection(Lookup::Preview(provider))=self.panel
                     && let Some((_,_,_,text))=self.selected()
                     && let Some(url)=provider.url(&text) {
                     cx.open_url(&url);
+                    self.lookup.clear();
                     self.panel=Panel::None;
                     self.selection=None;
                 }
@@ -319,6 +324,19 @@ impl Reader {
             }
             return;
         }
+        if let Panel::Selection(level)=self.panel {
+            if key=="escape" {
+                cx.stop_propagation();
+                if !e.is_held {
+                    self.action(level.parent().map_or(Action::Dismiss,|parent|Action::Panel(Panel::Selection(parent))),w,cx);
+                }
+                return;
+            }
+            if level!=Lookup::Menu && !(cmd && key=="c") {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if self.typefaces.open && self.font_key(key,w,cx) {
             cx.stop_propagation();
             return;
@@ -382,9 +400,6 @@ impl Reader {
                 return;
             }
             "escape" if self.paper_open=>Action::PaperList,
-            "escape" if let Panel::Selection(menu)=self.panel && let Some(parent)=menu.parent()=>{
-                Action::Panel(Panel::Selection(parent))
-            }
             "escape" if self.panel!=Panel::None || self.selection.is_some()=>Action::Dismiss,
             "escape" if w.is_fullscreen()=>Action::FullScreen,
             "escape"=>{self.finish();w.remove_window();return;}
@@ -652,7 +667,7 @@ impl Reader {
     }
 
     pub(super) fn wheel(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {
-        if self.panel==Panel::Help {return;}
+        if matches!(self.panel,Panel::Help|Panel::Selection(_)) {return;}
         let delta=e.delta.pixel_delta(px(42.));
         let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
         if e.modifiers.platform || e.modifiers.control {

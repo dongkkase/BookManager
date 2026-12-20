@@ -398,6 +398,7 @@ struct Reader {
     toolbar:bool,
     peek:bool,
     help_topic:usize,
+    lookup:lookup::Sheet,
     viewport:Size,
     scale:f32,
     page:usize,
@@ -490,7 +491,7 @@ impl Reader {
         }).detach();
         Self{session,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
-            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,viewport,scale:w.scale_factor(),
+            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
