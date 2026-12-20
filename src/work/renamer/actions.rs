@@ -83,18 +83,24 @@ impl Desk {
         });
     }
 
+    pub(super) fn confirm_renamer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.work.rename.legacy_cbr=false;
+        self.pop(Menu::ArchiveConfirm,w,cx);
+    }
+
     pub(super) fn run_renamer(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let q=&self.work.queues[1];
         if q.checked==0 {self.message("변경할 압축 파일을 체크하세요.",cx);return;}
         let files=q.files.iter().enumerate().filter(|(_,f)|f.checked).map(|(i,f)|(i,f.clone())).collect::<Vec<_>>();
         if !self.work_output_allowed(files.iter().map(|(_,f)|&f.path),cx) {return;}
         let opts=self.work.rename.opts.clone();
+        let legacy_cbr=std::mem::take(&mut self.work.rename.legacy_cbr);
         let link=self.lib.shared.clone().unwrap();
         self.work.rename.editing=None;
         self.clear_previews(w,cx);
         self.run_job("내부 파일명 변경",w,cx,
             move|p|crate::telemetry::Activity::start(crate::telemetry::Feature::Renamer,None)
-                .result(engine::run(files,&opts,&link,&profile::root(),&p),p.stopped()),
+                .result(engine::run(files,&opts,legacy_cbr,&link,&profile::root(),&p),p.stopped()),
             |s,mut result,w,cx|{
                 let queue=&mut s.work.queues[1];
                 let changed=!result.changed.is_empty();

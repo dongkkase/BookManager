@@ -287,6 +287,23 @@ fn publish_results(snapshot:Option<&Path>)->Result<()> {
         batch.replace(&source,&stamp,&first,true)?;
         Ok(batch)
     };
+    let blocked=backup.parent().unwrap();
+    fs::write(blocked,b"occupied backup directory")?;
+    assert!(prepare().is_err());
+    assert_eq!(fs::read(&source)?,original);
+    assert_eq!(fs::read(blocked)?,b"occupied backup directory");
+    assert!(!first.parent().unwrap().exists());
+    fs::remove_file(blocked)?;
+    {
+        let mut batch=Batch::default();
+        let stamp=identity(&source)?.unwrap();
+        assert!(batch.stage(&source,&stamp,&first,Some(8),|target|{
+            fs::write(target,b"partial conversion")?;
+            anyhow::bail!("conversion failed")
+        }).is_err());
+    }
+    assert!(!first.parent().unwrap().exists());
+    assert_eq!(fs::read(&source)?,original);
     let failed=lib.publish(&root,prepare()?,&Progress::default(),|_|{
         ensure!(first.exists() && second.exists() && !source.exists());
         anyhow::bail!("injected failure")

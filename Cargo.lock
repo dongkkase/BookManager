@@ -745,6 +745,7 @@ dependencies = [
  "url",
  "uuid",
  "web_atoms",
+ "webp-lossy",
  "webpki-roots",
  "winapi-util",
  "windows 0.62.2",
@@ -7729,6 +7730,15 @@ dependencies = [
  "phf_codegen",
  "string_cache",
  "string_cache_codegen",
+]
+
+[[package]]
+name = "webp-lossy"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bfc9c13e93ed7f8a3ee9295fd2b5e95c7ad6f5ae820d192054faa2802ba59a0e"
+dependencies = [
+ "image-webp",
 ]
 
 [[package]]

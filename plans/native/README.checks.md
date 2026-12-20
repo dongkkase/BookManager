@@ -297,7 +297,7 @@
 | <a id="ren-09"></a>[REN-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L209) | P0 | 행 드래그와 네 이동 버튼 | [070](README.screens.md#s070) [074](README.screens.md#s074) [075](README.screens.md#s075) | 없음 | 지원 | 끌기와 위·아래·맨 위·맨 아래 버튼, ⌘/Ctrl+방향키 |
 | <a id="ren-10"></a>[REN-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L210) | P1 | 누락 페이지 경고 | [068](README.screens.md#s068) [076](README.screens.md#s076) | 없음 | 지원 | 경로·접두사·유니코드 숫자별 누락 구간 표시 |
 | <a id="ren-11"></a>[REN-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L211) | P0 | 실행 전 검증과 다른 탭 초기화 | [074](README.screens.md#s074) [075](README.screens.md#s075) [077](README.screens.md#s077) | 없음 | 지원 | 중복 이름·전체 삭제·기존 경로 거절, 수량·백업 확인과 성공 후 다른 목록 초기화 |
-| <a id="ren-12"></a>[REN-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L212) | P0 | 재압축 방식과 보호 | [075](README.screens.md#s075) [077](README.screens.md#s077) [078](README.screens.md#s078) [130](README.screens.md#s130) | 없음 | 부분 | 일괄 검증·복원, ZIP 압축 본문과 주석 보존, 7z·RAR, JPEG·EXIF·WebP. 무손실 WebP만 사용하며 CBR은 RAR로 출력 |
+| <a id="ren-12"></a>[REN-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L212) | P0 | 재압축 방식과 보호 | [075](README.screens.md#s075) [077](README.screens.md#s077) [078](README.screens.md#s078) [130](README.screens.md#s130) | 없음 | 지원 | 일괄 검증·복원, ZIP 원본과 주석 보존, 7z·RAR·CBR의 한 번만 ZIP 저장, JPEG·EXIF와 WebP 손실·무손실 변환 |
 | <a id="ren-13"></a>[REN-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L213) | P0 | 완료 후 재분석과 메타데이터 전달 | [078](README.screens.md#s078) [079](README.screens.md#s079) | 없음 | 지원 | 원래 행과 활성 위치 유지·재분석·실행 결과별 메타데이터 전달. 변경분 0개·혼합 3개·건너뛴 파일 포함 순서 검증 |
 
 ## <a id="meta"></a>META · 메타데이터 편집

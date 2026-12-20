@@ -52,6 +52,7 @@ aho-corasick = "1.1"
 regress = "0.10"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+webp-lossy = { version = "0.2.0", features = ["vp8l"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 zip = { version = "4.6", default-features = false, features = ["deflate"] }

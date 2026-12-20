@@ -31,6 +31,7 @@ pub(super) struct Editor {
     initialized:bool,
     saving:bool,
     failed:bool,
+    legacy_cbr:bool,
     result:Option<engine::ResultSet>,
 }
 
@@ -58,7 +59,7 @@ impl Editor {
             cx.notify();
         }).detach();
         Self{opts:Options::default(),saved:Options::default(),input,editing:None,inside:false,
-            initialized:false,saving:false,failed:false,result:None}
+            initialized:false,saving:false,failed:false,legacy_cbr:false,result:None}
     }
 
     pub(super) fn clear(&mut self) {
@@ -231,7 +232,7 @@ impl Desk {
         if self.menu!=Menu::None || self.work.tab!=Tab::Renamer {return false;}
         let queue=&mut self.work.queues[1];
         let Some(index)=queue.active else {return false;};
-        if cmd && key=="enter" {self.pop(Menu::ArchiveConfirm,w,cx);return true;}
+        if cmd && key=="enter" {self.confirm_renamer(w,cx);return true;}
         if key=="tab" {
             let active=queue.files[index].pages.active;
             if state.inside {self.focus_source(index,w,cx);}
@@ -316,7 +317,20 @@ impl Desk {
                 file.pages.toggle(2);
                 self.focus_page(2,w,cx);
             }
-            "organize-ren-confirm"=>self.pop(Menu::ArchiveConfirm,w,cx),
+            "organize-ren-cbr"=>{
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                let opts=&mut self.work.rename.opts;
+                opts.format="cbr".into();
+                opts.keep=true;
+                opts.flatten=false;
+                self.confirm_renamer(w,cx);
+                assert!(!self.work.rename.legacy_cbr);
+            }
+            "organize-ren-compat"=>{
+                assert_eq!(self.menu,Menu::ArchiveConfirm);
+                self.work.rename.legacy_cbr=true;
+            }
+            "organize-ren-confirm"=>self.confirm_renamer(w,cx),
             "organize-ren-next"=>self.result_continue(w,cx),
             _=>panic!("unknown internal page probe"),
         }

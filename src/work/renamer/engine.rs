@@ -83,9 +83,9 @@ fn arrange(file:&Source,opts:&Options,p:&Progress)->Result<(Vec<Slot>,bool)> {
     Ok((plan,different))
 }
 
-pub fn run(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Progress)->Result<ResultSet> {
+pub fn run(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,root:&Path,p:&Progress)->Result<ResultSet> {
     let mut records=Vec::new();
-    let result=execute(files,opts,link,root,p,&mut records);
+    let result=execute(files,opts,legacy_cbr,link,root,p,&mut records);
     let failed=history::finish(records,result.is_ok(),p);
     match result {
         Ok(mut state)=>{state.log_warning=failed;Ok(state)}
@@ -94,11 +94,13 @@ pub fn run(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
     }
 }
 
-fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Progress,
+fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,root:&Path,p:&Progress,
     records:&mut Vec<history::Record>)->Result<ResultSet> {
     ensure!(!files.is_empty(),"체크한 파일이 없습니다.");
     let mut results=ResultSet{changed:vec![],skipped:0,outputs:vec![],modified:0,webp:0,map:Remap::default(),warning:false,log_warning:false};
     let mut batch=Batch::default();
+    // The legacy ZIP-in-CBR choice only applies to this confirmed run.
+    let format=if legacy_cbr && opts.format=="cbr" {"zip"} else {&opts.format};
     let mut destinations=HashSet::new();
     let mut keep=HashMap::new();
     for (_,file) in &files {
@@ -116,7 +118,10 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
         p.mark("내부 파일명과 순서 확인",&current,i,files.len());
         let (slots,different)=arrange(file,opts,p).with_context(||format!("{current} · 내부 경로를 확인하세요."))?;
         let policy=Policy{optimize:file.pages.optimize,strip:file.pages.strip,quality:opts.quality,webp:opts.webp};
-        let structural=different || dest!=*path;
+        let structural=different || dest!=*path || (format!="none" && {
+            let source=container::Kind::detect(path)?;
+            source!=source.target(format)
+        });
         if opts.logging {
             let actual=Options{strip:policy.strip,optimize:policy.optimize,..opts.clone()};
             let removed=file.pages.rows.iter().filter(|item|item.deleted).map(|item|file.members[item.member].index).collect();
@@ -126,7 +131,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,link:&Shared,root:&Path,p:&Pr
             results.keep(dest,records);
             continue;
         }
-        let mut recipe=Recipe{slots,policy,format:&opts.format,compression:&opts.compression};
+        let mut recipe=Recipe{slots,policy,format,compression:&opts.compression};
         let mut stats=None;
         p.mark("압축 파일 생성 및 검증",&current,i,files.len());
         let temp=batch.stage(path,&file.stamp,&dest,Some(file.pages.count()),|out|{

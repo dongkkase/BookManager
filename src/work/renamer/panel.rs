@@ -280,7 +280,7 @@ impl Desk {
                 |s,w,cx|s.pop(Menu::ArchiveSettings,w,cx))).child(grow())
             .when(state.result.is_some(),|n|n.child(button(outline(c).child(label("작업 결과",12.,600.,c.accent)),
                 "renamer-result",c,cx,|s,w,cx|s.pop(Menu::ArchiveDone,w,cx))))
-            .when_else(q.checked>0,|n|n.child(button(start,"rename-go",c,cx,|s,w,cx|s.pop(Menu::ArchiveConfirm,w,cx))),
+            .when_else(q.checked>0,|n|n.child(button(start,"rename-go",c,cx,|s,w,cx|s.confirm_renamer(w,cx))),
                 |n|n.child(chip("Play","변경 시작  0",c).opacity(0.5))));
         col().size_full().min_h_0().bg(rgb(c.bg)).child(self.work_toolbar(1,cx))
             .child(row().w_full().flex_1().min_h_0().px(px(12.)).py(px(9.)).gap(px(6.)).child(self.preview_column()).child(right))

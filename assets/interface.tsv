@@ -3722,3 +3722,9 @@ PDF 페이지 색인을 확인하지 못했습니다.	Could not verify the PDF p
 원본 파일 확인	Check original file	元のファイルの確認
 원본 파일명은 바로 바뀝니다. 확장자는 유지하세요.	The original is renamed immediately. Keep its extension.	元のファイル名はすぐに変わります。拡張子は変更しないでください。
 압축 안의 파일명은 실행할 때 변경됩니다.	Names inside the archive change when you run the task.	書庫内のファイル名は実行時に変更されます。
+JPEG · WebP 품질	JPEG / WebP quality	JPEG・WebP品質
+WebP는 품질 100에서 무손실로 저장합니다. 용량이 줄어야 적용합니다.	WebP is lossless at quality 100. Only smaller files are used.	品質100のWebPは可逆圧縮です。容量が減った場合のみ適用します。
+CBR은 기본 RAR이며 저장 전에 ZIP을 선택할 수 있습니다. 7Z는 주석을 제외합니다.	CBR uses RAR by default. You can choose ZIP before saving. 7Z drops comments.	CBRは通常RARで、保存前にZIPも選べます。7Zではコメントを除きます。
+이번에만 CBR에 ZIP 사용 (기존 앱)	Use ZIP for CBR this time (legacy)	今回だけCBRにZIPを使用（旧アプリ）
+확장자는 .cbr, 내부 형식은 ZIP입니다.	The extension is .cbr and the contents are ZIP.	拡張子は.cbr、内部形式はZIPです。
+CBR은 RAR로 저장합니다.	CBR will be saved as RAR.	CBRはRARで保存します。

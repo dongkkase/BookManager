@@ -84,6 +84,26 @@ pub fn decode(bytes:&[u8])->Result<DynamicImage> {
     Ok(DynamicImage::from_decoder(decoder)?)
 }
 
+// Only an explicit archive conversion below quality 100 enables VP8 loss.
+// Existing WebP pages and the separate EPUB optimizer keep the lossless path.
+fn lossy_webp(img:DynamicImage,quality:u8,metadata:Option<&[u8]>)->Result<Vec<u8>> {
+    let (w,h)=(img.width(),img.height());
+    ensure!(w<=16383 && h<=16383,"WebP 변환 크기 한도를 넘었습니다.");
+    let mut encoder=webp_lossy::Encoder::new(webp_lossy::Config::new(f32::from(quality)));
+    if let Some(bytes)=metadata {
+        let mut decoder=ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+        if let Some(exif)=decoder.exif_metadata()? {encoder.set_exif(exif);}
+        if let Some(profile)=decoder.icc_profile()? {encoder.set_icc_profile(profile);}
+        if let Some(xmp)=decoder.xmp_metadata()? {encoder.set_xmp(xmp);}
+    }
+    let data=if img.color().has_alpha() {
+        encoder.encode_rgba(w,h,img.into_rgba8().as_raw())?
+    } else {
+        encoder.encode_rgb(w,h,img.into_rgb8().as_raw())?
+    };
+    Ok(data)
+}
+
 pub(crate) fn encode(img:DynamicImage,format:ImageFormat,quality:u8,metadata:Option<&[u8]>)->Result<Vec<u8>> {
     fn keep<E:ImageEncoder>(mut encoder:E,original:Option<&[u8]>)->Result<E> {
         if let Some(bytes)=original {
@@ -127,7 +147,7 @@ pub fn edit(original:&[u8],mode:Policy)->Result<Option<(Vec<u8>,bool)>> {
         ImageFormat::Png|ImageFormat::WebP=>chunks(original,format==ImageFormat::Png)?,
         _=>return Ok(None),
     };
-    let mut best=if mode.strip && !stripped.is_empty() && stripped!=original {Some((stripped,false))} else {None};
+    let best=if mode.strip && !stripped.is_empty() && stripped!=original {Some((stripped,false))} else {None};
     let convert=mode.webp && format!=ImageFormat::WebP;
     let recompress=mode.optimize && (matches!(format,ImageFormat::Png|ImageFormat::WebP)
         || format==ImageFormat::Jpeg && mode.quality<100);
@@ -137,8 +157,16 @@ pub fn edit(original:&[u8],mode:Policy)->Result<Option<(Vec<u8>,bool)>> {
     let larger_depth=image.color().bits_per_pixel()>image.color().channel_count() as u16*8;
     if !animated && (convert || recompress) && !larger_depth {
         let target=if convert {ImageFormat::WebP} else {format};
-        let bytes=encode(image,target,mode.quality.clamp(1,100),(!mode.strip).then_some(original))?;
-        if bytes.len()<best.as_ref().map_or(original.len(),|v|v.0.len()) {best=Some((bytes,convert));}
+        let metadata=(!mode.strip).then_some(original);
+        let encoded=if convert && (1..100).contains(&mode.quality) {
+            lossy_webp(image,mode.quality,metadata)
+        } else {encode(image,target,mode.quality.clamp(1,100),metadata)};
+        if let Ok(bytes)=encoded && bytes.len()<best.as_ref().map_or(original.len(),|v|v.0.len())
+            && image::guess_format(&bytes).ok()==Some(target)
+            && let Ok(verified)=decode(&bytes)
+            && dimensions==(verified.width(),verified.height()) {
+            return Ok(Some((bytes,convert)));
+        }
     } else {drop(image);}
     if let Some((out,converted))=&best {
         let expected=if *converted {ImageFormat::WebP} else {format};
@@ -171,6 +199,48 @@ mod tests {
         assert_eq!(decode(&webp)?,decode(&result)?);
         assert_eq!(result.len()-8,u32::from_le_bytes(result[4..8].try_into()?) as usize);
         assert!(edit(&webp[..webp.len()-3],policy).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn webp_quality_preserves_alpha_and_tags_unless_removed()->Result<()> {
+        let image=image::RgbaImage::from_fn(157,113,|x,y|image::Rgba([
+            (x*4+y*11) as u8,(y*2+23) as u8,(x*15+y*7) as u8,(x+y*3) as u8]));
+        let mut png=vec![];
+        let mut encoder=PngEncoder::new_with_quality(&mut png,CompressionType::Fast,FilterType::NoFilter);
+        encoder.set_exif_metadata(b"test metadata".to_vec())?;
+        encoder.write_image(image.as_raw(),157,113,image::ExtendedColorType::Rgba8)?;
+        let convert=|quality,strip|edit(&png,Policy{webp:true,quality,strip,..Default::default()});
+        let (low,true)=convert(20,false)?.context("low quality")? else {panic!()};
+        let (high,true)=convert(94,true)?.context("high quality")? else {panic!()};
+        for output in [&low,&high] {
+            assert!(output.len()<png.len() && output.windows(4).any(|v|v==b"VP8 "));
+            let result=decode(output)?.into_rgba8();
+            assert_eq!(image.dimensions(),result.dimensions());
+            assert!(image.pixels().zip(result.pixels()).all(|(a,b)|a[3]==b[3]));
+        }
+        assert!(low.len()<high.len());
+        assert!(has_tags(&low)? && !has_tags(&high)?);
+        let (full,true)=convert(100,false)?.context("lossless")? else {panic!()};
+        assert!(full.windows(4).any(|v|v==b"VP8L"));
+        let full=decode(&full)?.into_rgba8();
+        assert!(image.pixels().zip(full.pixels()).all(|(a,b)|a==b || a[3]==0 && b[3]==0));
+        assert!(edit(&low,Policy{webp:true,quality:25,..Default::default()})?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn larger_and_oversized_webp_candidates_leave_the_original()->Result<()> {
+        let policy=Policy{webp:true,quality:82,..Default::default()};
+        let mut bytes=Cursor::new(vec![]);
+        DynamicImage::new_rgb8(16_384,1).write_to(&mut bytes,ImageFormat::Bmp)?;
+        assert!(edit(bytes.get_ref(),policy)?.is_none());
+        let mut small=Cursor::new(vec![]);
+        let pixel=DynamicImage::ImageRgb8(image::RgbImage::from_pixel(1,1,image::Rgb([216,13,149])));
+        pixel.write_to(&mut small,ImageFormat::Bmp)?;
+        let data=lossy_webp(pixel,policy.quality,None)?;
+        assert!(data.len()>=small.get_ref().len());
+        assert!(edit(small.get_ref(),policy)?.is_none());
         Ok(())
     }
 

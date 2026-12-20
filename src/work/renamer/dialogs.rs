@@ -57,7 +57,7 @@ impl Desk {
                         .child(button(flag("원본 백업",opts.backup,c),"archive-backup",c,cx,|s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))
                         .child(button(flag("하위 폴더 제거",opts.flatten,c),"archive-flatten",c,cx,|s,_,_|s.work.rename.opts.flatten = !s.work.rename.opts.flatten))
                         .child(button(flag("WebP 변환",opts.webp,c),"archive-webp",c,cx,|s,_,_|s.work.rename.opts.webp = !s.work.rename.opts.webp)));
-                let mut quality=row().gap(px(8.)).child(label("JPEG 품질",13.,610.,c.ink));
+                let mut quality=row().gap(px(8.)).child(label("JPEG · WebP 품질",13.,610.,c.ink));
                 if matches!(state.editing,Some(Edit::Quality(_))) {
                     quality=quality.child(outline(c).w(px(70.)).child(state.input.clone()));
                 } else {
@@ -68,8 +68,8 @@ impl Desk {
                         }));
                 }
                 body=body.child(quality.child(label("1 ~ 100",12.,540.,c.muted)))
-                    .child(line("WebP는 무손실 변환 후 용량이 줄어든 이미지만 적용합니다.",12.,530.,c.muted))
-                    .child(line("CBR은 RAR로 저장합니다. 7Z 변환 시 압축 파일 주석은 제외됩니다.",12.,530.,c.muted))
+                    .child(label("WebP는 품질 100에서 무손실로 저장합니다. 용량이 줄어야 적용합니다.",12.,530.,c.muted).whitespace_normal())
+                    .child(label("CBR은 기본 RAR이며 저장 전에 ZIP을 선택할 수 있습니다. 7Z는 주석을 제외합니다.",12.,530.,c.muted).whitespace_normal())
                     .child(row().w_full().gap(px(7.))
                         .child(button(flag("로그 파일 남기기",opts.logging,c),"archive-logging",c,cx,
                             |s,_,_|s.work.rename.opts.logging = !s.work.rename.opts.logging))
@@ -110,7 +110,11 @@ impl Desk {
                     .child(line("완료하면 평탄화와 메타데이터 작업 목록이 비워집니다.",12.,540.,c.muted))
                     .child(button(flag("원본을 bak 폴더에 보관",opts.backup,c),"archive-confirm-bak",c,cx,
                         |s,_,_|s.work.rename.opts.backup = !s.work.rename.opts.backup))
-                    .when(!opts.backup,|n|n.child(line("저장이 끝나면 원본 파일은 남지 않습니다.",13.,650.,c.gold)));
+                    .when(!opts.backup,|n|n.child(line("저장이 끝나면 원본 파일은 남지 않습니다.",13.,650.,c.gold)))
+                    .when(opts.format=="cbr",|n|n.child(button(flag("이번에만 CBR에 ZIP 사용 (기존 앱)",state.legacy_cbr,c),
+                        "archive-confirm-cbr",c,cx,|s,_,_|s.work.rename.legacy_cbr = !s.work.rename.legacy_cbr))
+                        .child(label(if state.legacy_cbr {"확장자는 .cbr, 내부 형식은 ZIP입니다."} else {"CBR은 RAR로 저장합니다."},
+                            12.,550.,if state.legacy_cbr {c.gold} else {c.muted}).whitespace_normal()));
                 let mut footer=row().gap(px(8.)).mt(px(7.)).child(grow()).child(close("취소"));
                 if let Some(message)=invalid {body=body.child(line(message,12.,640.,c.gold));}
                 else if q.checked>0 {footer=footer.child(button(chip("Play","변경 시작",c),"archive-run",c,cx,|s,w,cx|s.run_renamer(w,cx)));}

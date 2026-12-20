@@ -609,6 +609,7 @@ SOFTWARE.
 | [wasm-bindgen-shared](https://crates.io/crates/wasm-bindgen-shared/0.2.130) | 0.2.130 | MIT OR Apache-2.0 |
 | [web-time](https://crates.io/crates/web-time/1.1.0) | 1.1.0 | MIT OR Apache-2.0 |
 | [web_atoms](https://crates.io/crates/web_atoms/0.1.3) | 0.1.3 | MIT OR Apache-2.0 |
+| [webp-lossy](https://crates.io/crates/webp-lossy/0.2.0) | 0.2.0 | MIT OR Apache-2.0 |
 | [webpki-roots](https://crates.io/crates/webpki-roots/1.0.12) | 1.0.12 | CDLA-Permissive-2.0 |
 | [weezl](https://crates.io/crates/weezl/0.1.12) | 0.1.12 | MIT OR Apache-2.0 |
 | [weezl](https://crates.io/crates/weezl/0.2.1) | 0.2.1 | MIT OR Apache-2.0 |
