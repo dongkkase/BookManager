@@ -467,6 +467,36 @@ async function verify() {
         assert.equal((await library.getFileInfo(fourth)).writer, '외부 편집');
         assert.equal((await library.getFileInfo(volume2)).writer, '완료');
         console.log('메타데이터 · 원본·일괄 편집, 최신권과 검색, 한 권·체크 저장, 충돌, TXT 본문 보존과 만화·PDF·EPUB 재열기를 확인했습니다.');
+        await step('organize-enter');
+        const config = () => JSON.parse(readFileSync(join(source, 'config.json')));
+        const beforeSearch = config();
+        assert.equal((await step('organize-meta-api-sources')).work.menu, 'MetaSources');
+        await step('organize-key-escape');
+        assert.equal((await step('organize-meta-api')).work.metadata.results, 3);
+        assert.equal((await step('organize-key-meta-down')).work.metadata.search.index, 1);
+        assert.equal((await step('organize-meta-api-tag')).work.metadata.search.omitted, 1);
+        assert.deepEqual(config().metadata_search_settings.comic.excludedTags, ['모험']);
+        assert.equal((await step('organize-meta-api-settings')).work.metadata.search.draft, true);
+        await step('organize-meta-api-providers');
+        await step('organize-meta-api-keys');
+        await step('organize-meta-api-rule');
+        assert.equal((await step('organize-key-escape')).work.menu, 'MetaSearch');
+        assert.equal(config().metadata_search_settings.comic.excludedTitleTerms, undefined);
+        assert.equal((await step('organize-key-meta-select')).work.metadata.search.saved, true);
+        await step('organize-meta-api');
+        await step('organize-meta-api-settings');
+        await step('organize-meta-api-rule');
+        const filtered = await step('organize-meta-api-save');
+        assert.equal(filtered.work.metadata.results, 0);
+        assert.equal(filtered.work.metadata.search.next, true);
+        const { metadata_search_settings: searchSettings, ...otherSettings } = config();
+        assert.deepEqual(searchSettings.comic, {
+            excludedTags: ['모험'], excludedResultTags: ['연재 중'], excludedTitleTerms: ['바다', 'sea'],
+        });
+        assert.deepEqual(otherSettings, beforeSearch);
+        assert.equal((await library.getFileInfo(volume2)).writer, '완료');
+        await step('organize-key-escape');
+        console.log('검색 · 모의 후보 이동과 선택, 태그 선택, 기존 설정 저장·취소 및 숨긴 결과의 다음 쪽을 확인했습니다.');
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

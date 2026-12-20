@@ -4,7 +4,7 @@ use anyhow::{Result,ensure};
 use std::{sync::OnceLock,time::Duration};
 use url::Url;
 
-fn agent()->&'static ureq::Agent {
+pub(crate) fn agent()->&'static ureq::Agent {
     static AGENT:OnceLock<ureq::Agent>=OnceLock::new();
     AGENT.get_or_init(||ureq::Agent::config_builder()
         .https_only(true).max_redirects(0).timeout_global(Some(Duration::from_secs(9)))

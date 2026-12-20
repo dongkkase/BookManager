@@ -63,10 +63,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
-                            "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|
+                            "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-select"|
                             "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
-                                "organize-key-meta-latest"=>"d",
+                                "organize-key-meta-latest"=>"d","organize-key-meta-down"=>"down","organize-key-meta-select"=>"c",
                                 "organize-key-meta-save"=>if cfg!(target_os="macos") {"cmd-s"} else {"ctrl-s"},
                                 "organize-key-meta-batch"=>if cfg!(target_os="macos") {"cmd-shift-s"} else {"ctrl-shift-s"},
                                 "organize-key-delete"=>"delete","organize-key-backspace"=>"backspace",

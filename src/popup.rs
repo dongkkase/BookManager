@@ -81,7 +81,10 @@ impl Desk {
             Menu::ArchiveName=>("압축 파일 이름 변경",506.,true,220.),
             Menu::ArchiveConfirm=>("내부 파일명 변경",480.,true,370.),
             Menu::MetaPick=>("항목 선택",396.,true,540.),
-            Menu::MetaSearch=>("서재 메타데이터 검색",760.,true,620.),
+            Menu::MetaSearch=>("메타데이터 검색",1180f32.min(self.width-40.),true,(self.height*0.90).max(780.)),
+            Menu::MetaSources=>("검색원 선택",320.,true,580.),
+            Menu::MetaFilters=>("메타데이터 검색 설정",632f32.min(self.width-30.),true,678.),
+            Menu::MetaCover=>("표지 미리보기",528f32.min(self.width-30.),true,790.),
             Menu::MetaRemove(_)=>("그룹 제외",430.,true,216.),
             Menu::MetaReset=>("시리즈 초기화",466.,true,225.),
             Menu::MetaSave(_)=>("메타데이터 저장",500.,true,330.),
@@ -93,7 +96,7 @@ impl Desk {
             Menu::ArchiveDone=>("내부 파일명 변경 완료",484.,true,338.),
             Menu::WorkReport => ("분석에서 제외한 항목", 528., true, 550.),
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
-            Menu::Settings => ("화면 설정", 319., false, 425.),
+            Menu::Settings => ("화면 설정", 319., false, 467.),
             Menu::Sort => ("정렬", 225., false, 378.),
             Menu::Group => ("그룹화", 206., false, 212.),
             Menu::GroupList => ("그룹 이동", 432., true, 506.),
@@ -148,6 +151,7 @@ impl Desk {
         };
         let close = button(square("X", c), "close", c, cx, |s, w, cx| {
             if s.find.index.busy() || s.saving_catalog { return; }
+            if s.close_discovery(w,cx) {return;}
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
@@ -193,6 +197,7 @@ impl Desk {
                     MouseButton::Left,
                     cx.listener(|s, _, w, cx| {
                         if s.find.index.busy() || s.saving_catalog { cx.stop_propagation(); return; }
+                        if s.close_discovery(w,cx) {cx.stop_propagation();return;}
                         s.menu = Menu::None;
                         s.focus.focus(w, cx);
                         cx.stop_propagation();
@@ -220,7 +225,7 @@ impl Desk {
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::Section => return self.link_options(cx),
             Menu::Commands=>return self.command_screen(cx),
-            Menu::MetaPick|Menu::MetaSearch|Menu::MetaSave(_)|Menu::MetaRemove(_)|Menu::MetaReset|Menu::MetaDone=>return self.metadata_dialog(menu,cx),
+            Menu::MetaPick|Menu::MetaSearch|Menu::MetaFilters|Menu::MetaSources|Menu::MetaCover|Menu::MetaSave(_)|Menu::MetaRemove(_)|Menu::MetaReset|Menu::MetaDone=>return self.metadata_dialog(menu,cx),
             Menu::OrgPath|Menu::OrgRules|Menu::OrgConfirm|Menu::OrgDone=>return self.organizer_dialog(menu,cx),
             Menu::ArchivePattern|Menu::ArchiveSettings|Menu::ArchiveSource|Menu::ArchiveName|
             Menu::ArchiveConfirm|Menu::ArchiveDone=>return self.archive_dialog(menu,cx),
@@ -281,7 +286,7 @@ impl Desk {
                         body = body.child(item(4 + index, "Layers", title, *cx.global::<settings::Motion>() == mode,
                             c, cx, move |s, _, cx| s.set_motion(mode, cx)));
                     }
-                    body = body.child(sep());
+                    body = body.child(sep()).child(item(17,"Search","메타데이터 검색 설정…",false,c,cx,Self::metadata_preferences));
                 } else {
                     body = body.child(item(20, "Columns3", "컬럼과 레이아웃…", false, c, cx,
                         |s,w,cx| s.edit_layout(None, w, cx)))

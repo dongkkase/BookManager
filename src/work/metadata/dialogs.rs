@@ -97,30 +97,7 @@ impl Desk {
                 }
                 body=body.child(list).child(footer("완료"));
             }
-            Menu::MetaSearch=>{
-                let search=&state.lookup;
-                body=body.child(row().gap(px(7.)).child(outline(c).flex_1().min_w_0().child(state.query.clone()))
-                    .child(button(chip("Search","검색",c),"meta-query",c,cx,|s,w,cx|s.metadata_lookup(false,w,cx))))
-                    .child(line("선택한 결과를 일괄 편집란에 불러옵니다.",12.,540.,c.muted));
-                if search.results.is_empty() {
-                    let note=if search.pending {"서재에서 찾고 있습니다…"} else if !search.error.is_empty() {&search.error}
-                        else {"같은 책 유형에서 해당 제목을 찾지 못했습니다."};
-                    body=body.child(line(note.to_string(),13.,560.,c.muted));
-                }
-                let mut list=col().id("meta-library").max_h(px(380.)).overflow_y_scroll();
-                for (i,v) in search.results.iter().enumerate() {
-                    let node=col().w_full().flex_none().gap(px(3.)).p(px(10.)).border_b_1().border_color(rgb(c.line))
-                        .child(line(get(v,"title").to_owned(),13.,650.,c.ink))
-                        .child(line(["writer","publisher","_name"].iter().map(|k|get(v,k)).filter(|v|!v.is_empty()).collect::<Vec<_>>().join("  ·  "),
-                            12.,500.,c.muted));
-                    list=list.child(button(node,("meta-library-item",i),c,cx,move |s,w,cx|{
-                        if let Some(v)=s.work.metadata.lookup.results.get(i).cloned() {s.metadata_merge(&v);}
-                        s.menu=Menu::None;
-                        s.focus.focus(w,cx);
-                    }));
-                }
-                body=body.child(list).child(footer("닫기"));
-            }
+            Menu::MetaSearch|Menu::MetaFilters|Menu::MetaSources|Menu::MetaCover=>return self.discovery_dialog(menu,cx),
             _=>(),
         }
         body

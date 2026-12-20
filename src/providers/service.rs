@@ -1,0 +1,161 @@
+use super::*;
+use super::http::Remote;
+use std::{collections::VecDeque,sync::{LazyLock,Mutex},time::{Duration,Instant}};
+use Provider::*;
+
+#[derive(Default,Clone)]
+pub struct Batch {
+    pub items:Vec<Hit>,
+    pub next:bool,
+    pub errors:Vec<(Provider,String)>,
+    pub received:usize,
+}
+
+#[derive(PartialEq)]
+struct CacheKey {
+    source:Provider,
+    media:Media,
+    query:String,
+    page:usize,
+    options:[String;5],
+}
+
+struct Cached {
+    key:CacheKey,
+    data:Page,
+    created:Instant,
+    size:usize,
+}
+
+#[derive(Default)]
+struct Cache {
+    entries:VecDeque<Cached>,
+    revision:u64,
+    bytes:usize,
+}
+
+impl Hit {
+    fn weight(&self)->usize {
+        [&self.title,&self.id,&self.link,&self.score,&self.issue].into_iter().chain(self.aliases.iter())
+            .chain(self.covers.iter()).chain(self.fields.values()).map(|v|v.len()+64).sum::<usize>()+256
+    }
+
+    pub fn needs_detail(&self)->bool {
+        match self.provider {
+            Ridi=>get(&self.fields,"isbn").is_empty() || get(&self.fields,"year").is_empty(),
+            Vine|Kmas|Goodreads|Lubimy|Kobo|Amazon=>true,
+            _=>false,
+        }
+    }
+}
+
+const CAP:usize=8<<20;
+const MAX:usize=128;
+static CACHE:LazyLock<Mutex<Cache>>=LazyLock::new(||Mutex::new(Cache::default()));
+
+fn cache()->std::sync::MutexGuard<'static,Cache> {CACHE.lock().unwrap_or_else(|e|e.into_inner())}
+
+impl Cache {
+    fn lookup(&self,key:&CacheKey)->Option<Page> {
+        self.entries.iter().rev().find(|row|&row.key==key && row.created.elapsed()<Duration::from_secs(3600))
+            .map(|row|row.data.clone())
+    }
+
+    fn put(&mut self,revision:u64,key:CacheKey,value:&Page) {
+        let size=value.items.iter().map(Hit::weight).sum::<usize>()+key.query.len()+256;
+        if size>CAP || revision!=self.revision {return;}
+        while self.entries.len()>=MAX || self.bytes+size>CAP {
+            if let Some(row)=self.entries.pop_front() {self.bytes-=row.size;}
+            else {break;}
+        }
+        self.bytes+=size;
+        self.entries.push_back(Cached{data:value.clone(),created:Instant::now(),key,size});
+    }
+}
+
+pub fn clear() {
+    let mut cache=cache();
+    cache.entries.clear();
+    cache.bytes=0;
+    cache.revision=cache.revision.wrapping_add(1);
+}
+
+fn fetch(c:&Client,source:Provider,media:Media,text:&str,n:usize)->Result<Page> {
+    c.active()?;
+    c.access.policy.targets(media,source)?;
+    let key=CacheKey{source,media,query:text.to_owned(),page:n,options:c.access.policy.options.clone()};
+    let revision={
+        let cache=cache();
+        if let Some(value)=cache.lookup(&key) {return Ok(value);}
+        cache.revision
+    };
+    let data=match source {
+        Ridi|Munpia|Kmas|Yes24=>korea::page(source,text,n,c),
+        Anilist|Vine=>comics::page(source,text,n,c),
+        Goodreads|Kobo|Lubimy|Amazon=>web::page(source,text,n,c),
+        Audible|AudNexus|Libro=>audio::page(source,text,n,c),
+        Google|OpenLibrary|Itunes|Hardcover|Ranobe|MangaBaka=>catalog::page(source,text,media,n,c),
+        Library|Unified=>anyhow::bail!("개별 검색원을 확인하세요."),
+    }?;
+    c.active()?;
+    cache().put(revision,key,&data);
+    Ok(data)
+}
+
+pub fn search(access:&Access,media:Media,source:Provider,text:&str,n:usize,cancel:&AtomicBool)->Result<Batch> {
+    let transport=Remote::default();
+    run(&Client{access,cancel,transport:&transport},media,source,text,n)
+}
+
+pub(super) fn run(c:&Client,media:Media,source:Provider,text:&str,n:usize)->Result<Batch> {
+    use rayon::prelude::*;
+    let text=text.trim();
+    ensure!(!text.is_empty() && text.chars().count()<=512,"검색어를 1~512자로 입력하세요.");
+    ensure!((1..=10000).contains(&n),"조회할 페이지를 확인하세요.");
+    c.active()?;
+    let providers=c.access.policy.targets(media,source)?;
+    let pool=rayon::ThreadPoolBuilder::new().num_threads(providers.len().min(3)).build()?;
+    let pages=pool.install(||providers.par_iter().map(|&p|(p,fetch(c,p,media,text,n))).collect::<Vec<_>>());
+    c.active()?;
+    let mut output=Batch::default();
+    let mut seen=HashSet::new();
+    for (p,result) in pages {
+        match result {
+            Ok(page)=>{
+                output.received+=1;
+                output.next|=page.next;
+                output.items.extend(page.items.into_iter().filter(|v|seen.insert(v.identity())));
+            }
+            Err(e)=>output.errors.push((p,e.to_string())),
+        }
+    }
+    if source==Unified {rank::rank(&mut output.items,text);}
+    Ok(output)
+}
+
+pub fn detail(access:&Access,media:Media,hit:Hit,cancel:&AtomicBool)->Result<Hit> {
+    let transport=Remote::default();
+    enrich(&Client{access,cancel,transport:&transport},media,hit)
+}
+
+pub(super) fn enrich(c:&Client,media:Media,mut hit:Hit)->Result<Hit> {
+    c.active()?;
+    if !hit.needs_detail() {return Ok(hit);}
+    let p=hit.provider;
+    c.access.policy.targets(media,p)?;
+    let key=CacheKey{source:p,media,query:hit.id.clone(),page:0,options:c.access.policy.options.clone()};
+    let revision={
+        let cache=cache();
+        if let Some(v)=cache.lookup(&key).and_then(|mut v|v.items.pop()) {return Ok(v);}
+        cache.revision
+    };
+    match p {
+        Ridi|Kmas=>korea::detail(&mut hit,c)?,
+        Vine=>comics::detail(&mut hit,c)?,
+        Kobo|Goodreads|Lubimy|Amazon=>web::detail(&mut hit,c)?,
+        _=>(),
+    }
+    c.active()?;
+    cache().put(revision,key,&Page::new(vec![hit.clone()],Some(false)));
+    Ok(hit)
+}

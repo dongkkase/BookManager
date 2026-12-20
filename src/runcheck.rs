@@ -67,7 +67,34 @@ pub(crate) fn prepare_probe(window: &Window) {
     native.setLevel(NSFloatingWindowLevel);
 }
 
+// An occluded macOS session can stop delivering display callbacks. Only the
+// explicit validation build may advance GPUI frames without presenting them.
+// Do not enable this path when measuring interactive frame rate.
+#[cfg(feature="visual-checks")]
+fn drive_probes(cx:&mut App) {
+    cx.spawn(async move |cx|{
+        loop {
+            cx.background_executor().timer(Duration::from_millis(45)).await;
+            let live=cx.update(|cx|{
+                let windows=cx.windows();
+                if windows.is_empty() {return false;}
+                for handle in windows {
+                    let _=cx.update_window(handle,|_,w,cx|{
+                        w.simulate_next_frame(cx);
+                        w.draw(cx).clear(cx);
+                    });
+                }
+                true
+            });
+            if !live {break;}
+        }
+    }).detach();
+}
+
 pub fn start(win: WindowHandle<Desk>, args: &[String], cx: &mut App) {
+    #[cfg(feature="visual-checks")]
+    if std::env::var_os("BM_QA_DRAW").as_deref()==Some(std::ffi::OsStr::new("1"))
+        && !args.iter().any(|s|s=="--real-benchmark") {drive_probes(cx);}
     #[cfg(target_os = "macos")]
     win.update(cx, |_, w, _| prepare_probe(w)).expect("prepare test window");
     if let Some(pair) = args.windows(2).find(|p| p[0] == "--real-benchmark" || p[0] == "--reader-check") {

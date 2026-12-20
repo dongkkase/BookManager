@@ -324,18 +324,20 @@
 
 ## <a id="src"></a>SRC · 자료 검색과 적용
 
+[work/metadata/discovery](../../src/work/metadata/discovery.rs) · [work/metadata/discovery/render](../../src/work/metadata/discovery/render.rs) · [work/metadata/discovery/settings](../../src/work/metadata/discovery/settings.rs) · [work/metadata/discovery/assist](../../src/work/metadata/discovery/assist.rs) · [providers](../../src/providers.rs) · [providers/service](../../src/providers/service.rs) · [providers/policy](../../src/providers/policy.rs) · [providers/rank](../../src/providers/rank.rs) · [providers/http](../../src/providers/http.rs) · [providers/ai](../../src/providers/ai.rs) · [providers/tests](../../src/providers/tests.rs) · [shared/providers](../../src/shared/providers.rs)
+
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="src-01"></a>[SRC-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L234) | P1 | 매체별 검색 소스 | [079](README.screens.md#s079) [081](README.screens.md#s081) [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 없음 | — |
-| <a id="src-02"></a>[SRC-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L235) | P1 | 통합 검색과 늦은 응답 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [086](README.screens.md#s086) | 없음 | 없음 | — |
-| <a id="src-03"></a>[SRC-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L236) | P1 | 왼쪽 결과와 오른쪽 상세 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) | 없음 | 없음 | — |
-| <a id="src-04"></a>[SRC-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L237) | P1 | 제외 후 페이지 이동 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [085](README.screens.md#s085) | 없음 | 없음 | — |
-| <a id="src-05"></a>[SRC-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L238) | P1 | 톱니 설정·취소·캐시 비우기 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) [134](README.screens.md#s134) | 없음 | 없음 | — |
-| <a id="src-06"></a>[SRC-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L239) | P0 | 목록 제외와 적용 태그 제외의 차이 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [084](README.screens.md#s084) [085](README.screens.md#s085) [086](README.screens.md#s086) [134](README.screens.md#s134) | 없음 | 없음 | — |
-| <a id="src-07"></a>[SRC-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L240) | P0 | 선택한 결과를 일괄 편집란으로 | [081](README.screens.md#s081) [082](README.screens.md#s082) [086](README.screens.md#s086) | 없음 | 없음 | — |
-| <a id="src-08"></a>[SRC-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L241) | P0 | 시리즈 자동 매칭 | [079](README.screens.md#s079) [081](README.screens.md#s081) [086](README.screens.md#s086) [087](README.screens.md#s087) | 없음 | 없음 | — |
-| <a id="src-09"></a>[SRC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L242) | P1 | 리디 출간일과 Comic Vine 상세 | [081](README.screens.md#s081) [082](README.screens.md#s082) | 없음 | 없음 | — |
-| <a id="src-10"></a>[SRC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L243) | P1 | 번역·표지 제목 추정·원문 연결 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) | 없음 | 없음 | — |
+| <a id="src-01"></a>[SRC-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L234) | P1 | 매체별 검색 소스 | [079](README.screens.md#s079) [081](README.screens.md#s081) [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 만화·책·PDF·오디오 유형에 맞는 개별 및 통합 검색원, 필수 키 없음과 사용 불가 구분 |
+| <a id="src-02"></a>[SRC-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L235) | P1 | 통합 검색과 늦은 응답 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [086](README.screens.md#s086) | 없음 | 지원 | 동시에 최대 3개 제공처, 제목 유사도 정렬, 일부 실패 보존과 이전 조회 무효화 |
+| <a id="src-03"></a>[SRC-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L236) | P1 | 왼쪽 결과와 오른쪽 상세 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) | 없음 | 부분 | 왼쪽 결과와 우측 표지·정보·링크·태그, 방향키·S·C. X로 표지만 적용은 후속 |
+| <a id="src-04"></a>[SRC-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L237) | P1 | 제외 후 페이지 이동 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [085](README.screens.md#s085) | 없음 | 지원 | 제공처별 다음 쪽 여부와 제외 조건을 구분, 표시 0건일 때도 다음 쪽 유지 |
+| <a id="src-05"></a>[SRC-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L238) | P1 | 톱니 설정·취소·캐시 비우기 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) [134](README.screens.md#s134) | 없음 | 지원 | 톱니와 환경설정에서 같은 설정 편집, 취소와 확인 후 Rust 캐시 삭제·첫 쪽 재조회 |
+| <a id="src-06"></a>[SRC-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L239) | P0 | 목록 제외와 적용 태그 제외의 차이 | [081](README.screens.md#s081) [082](README.screens.md#s082) [083](README.screens.md#s083) [084](README.screens.md#s084) [085](README.screens.md#s085) [086](README.screens.md#s086) [134](README.screens.md#s134) | 없음 | 지원 | 제목 포함어, 결과 태그 일치, 태그 변환 전후 제외와 상세 태그 토글 |
+| <a id="src-07"></a>[SRC-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L240) | P0 | 선택한 결과를 일괄 편집란으로 | [081](README.screens.md#s081) [082](README.screens.md#s082) [086](README.screens.md#s086) | 없음 | 부분 | 장식 정리·언어·만화 방향과 일괄 초안. 빈 TXT 표지 보완은 후속 |
+| <a id="src-08"></a>[SRC-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L241) | P0 | 시리즈 자동 매칭 | [079](README.screens.md#s079) [081](README.screens.md#s081) [086](README.screens.md#s086) [087](README.screens.md#s087) | 없음 | 지원 | 추정 검색어, 첫 표시 후보와 같은 그룹·유형의 초안 채우기, 권차 등 파일별 보완 |
+| <a id="src-09"></a>[SRC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L242) | P1 | 리디 출간일과 Comic Vine 상세 | [081](README.screens.md#s081) [082](README.screens.md#s082) | 없음 | 지원 | 리디와 Vine 등 세부 조회, 요청과 책 식별자 검사, 보완 후 다시 제외 조건 적용 |
+| <a id="src-10"></a>[SRC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L243) | P1 | 번역·표지 제목 추정·원문 연결 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) | 없음 | 부분 | 원문·번역, 축소 표지 확인·검색 대조와 제목 후보 선택, 원문 연결. 실서비스 미검증 |
 
 ## <a id="art"></a>ART · 표지 편집
 
@@ -516,7 +518,7 @@
 
 ## <a id="pref"></a>PREF · 환경설정
 
-[settings](../../src/settings.rs) · [popup](../../src/popup.rs) · [registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [duplicates/cache](../../src/duplicates/cache.rs) · [work/history](../../src/work/history.rs) · [work/renamer/options](../../src/work/renamer/options.rs)
+[settings](../../src/settings.rs) · [popup](../../src/popup.rs) · [registry](../../src/registry.rs) · [registry/panel](../../src/registry/panel.rs) · [shared/scan/registry](../../src/shared/scan/registry.rs) · [duplicates/cache](../../src/duplicates/cache.rs) · [work/history](../../src/work/history.rs) · [work/renamer/options](../../src/work/renamer/options.rs) · [work/metadata/discovery/settings](../../src/work/metadata/discovery/settings.rs) · [providers/policy](../../src/providers/policy.rs) · [providers/settings](../../src/providers/settings.rs) · [providers/guides](../../src/providers/guides.rs) · [shared/providers](../../src/shared/providers.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -538,13 +540,13 @@
 | <a id="pref-16"></a>[PREF-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L405) | P0 | 연결 후보와 현재 기본 앱 | [133](README.screens.md#s133) | 없음 | 없음 | — |
 | <a id="pref-17"></a>[PREF-17](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L406) | P0 | 파일 연결 즉시 적용과 시스템 안내 | [133](README.screens.md#s133) | 없음 | 없음 | — |
 | <a id="pref-18"></a>[PREF-18](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L407) | P1 | 파일 연결 확장자 전체 목록 | [133](README.screens.md#s133) | 없음 | 없음 | — |
-| <a id="pref-19"></a>[PREF-19](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L408) | P1 | 책 유형별 우선 검색 소스 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 없음 | — |
-| <a id="pref-20"></a>[PREF-20](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L409) | P0 | 소스별 활성화와 자격 정보 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 없음 | — |
-| <a id="pref-21"></a>[PREF-21](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L410) | P1 | 설정 안내와 등록 경로 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 없음 | — |
-| <a id="pref-22"></a>[PREF-22](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L411) | P1 | 표지 제목 판독용 AI | [134](README.screens.md#s134) [135](README.screens.md#s135) [136](README.screens.md#s136) | 없음 | 없음 | — |
-| <a id="pref-23"></a>[PREF-23](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L412) | P1 | 태그 표준화 규칙 | [134](README.screens.md#s134) | 없음 | 없음 | — |
-| <a id="pref-24"></a>[PREF-24](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L413) | P0 | 검색과 공통으로 쓰는 제외 조건 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 없음 | — |
-| <a id="pref-25"></a>[PREF-25](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L414) | P1 | 검색 캐시 비우기 | [134](README.screens.md#s134) | 없음 | 없음 | — |
+| <a id="pref-19"></a>[PREF-19](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L408) | P1 | 책 유형별 우선 검색 소스 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 만화·전자책·PDF·오디오 기본 검색원과 인증 상태, 기존 설정 반영 |
+| <a id="pref-20"></a>[PREF-20](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L409) | P0 | 소스별 활성화와 자격 정보 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 19개 제공처 활성화, API 키 붙여넣기·삭제, 지역과 언어·표지 화질 설정. 네이버 ID·Secret 별도 |
+| <a id="pref-21"></a>[PREF-21](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L410) | P1 | 설정 안내와 등록 경로 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 고정한 서비스별 안내·등록 주소와 도움말, 뒤로 가기 |
+| <a id="pref-22"></a>[PREF-22](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L411) | P1 | 표지 제목 판독용 AI | [134](README.screens.md#s134) [135](README.screens.md#s135) [136](README.screens.md#s136) | 없음 | 지원 | Gemini·OpenAI 별도 키와 모델 설정, 기존 공통 키 구분, 음성 키 보존 |
+| <a id="pref-23"></a>[PREF-23](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L412) | P1 | 태그 표준화 규칙 | [134](README.screens.md#s134) | 없음 | 지원 | 여러 원본을 한 태그로 바꾸는 줄 단위 규칙, 저장과 적용 |
+| <a id="pref-24"></a>[PREF-24](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L413) | P0 | 검색과 공통으로 쓰는 제외 조건 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 책 5종별 세 가지 제외 조건 저장과 검색창에서의 공통 사용 |
+| <a id="pref-25"></a>[PREF-25](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L414) | P1 | 검색 캐시 비우기 | [134](README.screens.md#s134) | 없음 | 지원 | 확인 후 Rust 메모리 캐시만 비움. 기존 앱의 디스크 캐시는 보존 |
 | <a id="pref-26"></a>[PREF-26](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L415) | P0 | 로컬 음성 모델 설치 | [136](README.screens.md#s136) [137](README.screens.md#s137) | 없음 | 없음 | — |
 | <a id="pref-27"></a>[PREF-27](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L416) | P0 | 클라우드 음성 인증 | [136](README.screens.md#s136) | 없음 | 없음 | — |
 | <a id="pref-28"></a>[PREF-28](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L417) | P0 | 오류 보고와 사용 통계 | [138](README.screens.md#s138) | 없음 | 없음 | — |

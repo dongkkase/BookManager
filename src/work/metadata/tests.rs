@@ -2,7 +2,7 @@ use super::*;
 use anyhow::Result;
 use tree::Row;
 
-fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
+pub(super) fn setup(dir:&Path)->Result<(Queue,tree::Tree)> {
     let mut q=Queue::default();
     for name in ["서재/첫 책 02권.txt","서재/첫 책 03권.txt","둘/산책.txt","서재/끝.pdf"] {
         let path=dir.join(name);

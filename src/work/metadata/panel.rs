@@ -61,15 +61,19 @@ impl Desk {
         let state=&self.work.metadata;
         let c=self.c;
         let group=state.tree.group(i);
+        let source=self.provider_source(self.work.queues[2].files[i].media());
         let at=group.iter().position(|&n|n==i).unwrap_or_default();
         let mut bar=row().h(px(55.)).w_full().flex_none().gap(px(7.)).px(px(15.)).bg(rgb(c.card)).border_b_1().border_color(rgb(c.line))
             .child(label("검색",12.5,650.,c.muted))
             .child(outline(c).h(px(34.)).min_w_0().flex_1().max_w(px(480.))
                 .when(self.menu!=Menu::MetaSearch,|e|e.child(state.query.clone()))
                 .when(self.menu==Menu::MetaSearch,|e|e.child(line(state.query.read(cx).content.clone(),13.,550.,c.muted).flex_1())))
-            .child(outline(c).h(px(34.)).child(icon("LibraryBig",14.,c.muted)).child(label("내 서재",12.,600.,c.muted)))
+            .child(button(outline(c).h(px(34.)).child(label(source.name(),12.,600.,c.ink)).child(icon("ChevronDown",13.,c.muted)),
+                "meta-sources",c,cx,Self::choose_source))
             .child(button(chip("Search",if state.lookup.pending {"검색 중"} else if state.key_mode {"검색 S"} else {"검색"},c)
-                .h(px(34.)),"meta-search",c,cx,|s,w,cx|s.metadata_lookup(false,w,cx))).child(grow().max_w(px(24.)));
+                .h(px(34.)),"meta-search",c,cx,|s,w,cx|s.metadata_lookup(false,w,cx)))
+            .child(button(chip("Sparkles",if self.width>1200. {"시리즈 자동 매칭"} else {"자동 매칭"},c).h(px(34.)),
+                "meta-auto",c,cx,|s,w,cx|s.discover(1,true,w,cx))).child(grow().max_w(px(12.)));
         for d in [-1isize,1] {
             if d==1 {bar=bar.child(label(format!("{} / {}",at+1,group.len()),12.,590.,c.muted));}
             let node=outline(c).w(px(31.)).px_0().child(icon(if d<0 {"ChevronLeft"} else {"ChevronRight"},14.,c.ink));

@@ -3,14 +3,14 @@ use tree::Row;
 
 impl Desk {
     pub(crate) fn metadata_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
+        if self.discovery_key(event,w,cx) {return true;}
         if self.work.tab!=Tab::Metadata || self.work.queues[2].files.is_empty() {return false;}
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
         let state=&self.work.metadata;
-        if matches!(self.menu,Menu::MetaPick|Menu::MetaSearch|Menu::MetaReset|Menu::MetaSave(_)|Menu::MetaDone|Menu::MetaRemove(_)) {
-            if state.filter.read(cx).marked_range.is_some() && self.menu==Menu::MetaPick
-                || state.query.read(cx).marked_range.is_some() && self.menu==Menu::MetaSearch {return true;}
+        if matches!(self.menu,Menu::MetaPick|Menu::MetaReset|Menu::MetaSave(_)|Menu::MetaDone|Menu::MetaRemove(_)) {
+            if state.filter.read(cx).marked_range.is_some() && self.menu==Menu::MetaPick {return true;}
             if self.menu==Menu::MetaPick && matches!(key,"up"|"down") {
                 let total=state.picks.filtered(&state.filter.read(cx).content).len();
                 let options=&mut self.work.metadata.picks;
@@ -31,7 +31,6 @@ impl Desk {
                         let value=state.picks.filtered(query).get(state.picks.cursor).cloned().unwrap_or_else(||query.to_owned());
                         if !value.is_empty() {self.metadata_pick(&value,w,cx);}
                     }
-                    Menu::MetaSearch=>self.metadata_lookup(false,w,cx),
                     Menu::MetaReset=>self.metadata_action(Action::Reset,w,cx),
                     _=>(),
                 }

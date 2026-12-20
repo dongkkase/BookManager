@@ -12,7 +12,11 @@ mod record;
 
 pub(crate) fn catalog(db:&Connection,path:&Path,media:Media)->Result<Fields> {
     let mut fields=Fields::new();
-    record::fill(media,&record::row(db,path)?,false,&mut fields);
+    let row=record::row(db,path)?;
+    record::fill(media,&row,false,&mut fields);
+    if let Some(v)=["cover_override_path","thumb_path"].iter().filter_map(|k|row[k].as_str()).find(|t|!t.is_empty()) {
+        fields.insert("_thumbnail",v.to_string());
+    }
     Ok(fields)
 }
 

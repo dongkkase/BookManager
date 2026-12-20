@@ -217,7 +217,7 @@ pub fn thumbnail(path: &Path) -> Option<Picture> {
     decode_cover(std::fs::read(path).ok()?,false)
 }
 
-fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
+pub(crate) fn decode_cover(data: Vec<u8>,large:bool) -> Option<Picture> {
     let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);

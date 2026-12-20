@@ -5,7 +5,7 @@ use std::{path::Path,fs::File};
 use zip::ZipArchive;
 mod schema;
 pub(super) mod comic;
-pub(crate) use comic::AGES;
+pub(crate) use comic::{AGES,age as comic_age};
 pub(super) mod epub;
 mod document;
 pub(crate) use schema::*;

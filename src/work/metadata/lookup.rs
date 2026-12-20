@@ -45,8 +45,7 @@ impl Options {
 pub struct Search {
     pub pending:bool,
     pub error:String,
-    pub results:Vec<Fields>,
-    id:u64,
+    pub(super) id:u64,
     cancelled:Arc<AtomicBool>,
 }
 
@@ -57,11 +56,10 @@ impl Search {
         self.pending=false;
     }
 
-    fn begin(&mut self)->(u64,Arc<AtomicBool>) {
+    pub(super) fn begin(&mut self)->(u64,Arc<AtomicBool>) {
         self.cancel();
         self.pending=true;
         self.error.clear();
-        self.results.clear();
         self.cancelled=Arc::new(AtomicBool::new(false));
         (self.id,self.cancelled.clone())
     }
@@ -156,7 +154,7 @@ fn candidates(db:&Connection,term:&str,path:&Path,media:Media,latest:bool)->Resu
     Ok(choices)
 }
 
-fn search(link:&Shared,term:&str,path:&Path,media:Media,latest:bool,cancelled:&AtomicBool)->Result<Vec<Fields>> {
+pub(super) fn search(link:&Shared,term:&str,path:&Path,media:Media,latest:bool,cancelled:&AtomicBool)->Result<Vec<Fields>> {
     let db=link.read()?;
     let list=candidates(&db,term,path,media,latest)?;
     let expected=title_key(term);
@@ -244,15 +242,15 @@ impl Desk {
     }
 
     pub(super) fn metadata_lookup(&mut self,latest:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if !latest {self.discover(1,false,w,cx);return;}
         self.flush_metadata(cx);
         let Some(link)=self.lib.shared.clone() else {self.message("기존 서재에 연결한 뒤 검색하세요.",cx);return;};
         let Some(file)=self.metadata_active() else {return;};
         let (path,media)=(file.path.clone(),file.media());
-        let term=if latest {get(&file.fields,"title").to_owned()} else {self.work.metadata.query.read(cx).content.trim().to_owned()};
+        let term=get(&file.fields,"title").to_owned();
         if term.is_empty() {self.message("검색할 제목을 입력하세요.",cx);return;}
         self.work.metadata.editing=None;
         let (id,cancelled)=self.work.metadata.lookup.begin();
-        if !latest && self.menu!=Menu::MetaSearch {self.pop(Menu::MetaSearch,w,cx);}
         self.focus.focus(w,cx);
         let guard=path.clone();
         let worker=cx.background_spawn(async move {search(&link,&term,&path,media,latest,&cancelled)});
@@ -263,15 +261,13 @@ impl Desk {
                 let state=&mut s.work.metadata.lookup;
                 state.pending=false;
                 match result {
-                    Ok(mut files) if latest && !files.is_empty()=>{
+                    Ok(mut files) if !files.is_empty()=>{
                         let file=files.pop().unwrap();
                         s.metadata_merge(&file);
                         s.message("같은 시리즈의 최신권을 일괄 편집란에 불러왔습니다.",cx);
                     }
-                    Ok(_) if latest=>s.message("같은 유형과 제목으로 저장된 다른 권을 찾지 못했습니다.",cx),
-                    Ok(files)=>state.results=files,
-                    Err(error) if latest=>s.message(error.to_string(),cx),
-                    Err(error)=>state.error=error.to_string(),
+                    Ok(_)=>s.message("같은 유형과 제목으로 저장된 다른 권을 찾지 못했습니다.",cx),
+                    Err(error)=>s.message(error.to_string(),cx),
                 }
                 cx.notify();
             });

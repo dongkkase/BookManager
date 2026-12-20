@@ -598,6 +598,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "base64",
  "chrono",
  "crossbeam-channel",
  "encoding_rs",

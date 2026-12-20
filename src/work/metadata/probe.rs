@@ -6,7 +6,7 @@ impl Desk {
         let q=&self.work.queues[2];
         serde_json::json!({
             "rows":state.tree.rows.len(),"current":q.active,"group":state.tree.selected,
-            "section":state.section,"results":state.lookup.results.len(),
+            "section":state.section,"results":self.visible_results(),"search":self.discovery_status(),
             "draft":self.metadata_active().is_some_and(|f|f.meta.as_ref().unwrap().dirty(&f.fields)),
             "batch":self.metadata_active().map(|v|v.values(true).len()),
             "result":state.result.as_ref().map(|r|[r.saved,r.failed,r.skipped,r.cancelled]),
@@ -30,6 +30,7 @@ impl Desk {
             "organize-meta-genre"=>self.metadata_picker("genre",true,w,cx),
             "organize-meta-choice"=>self.metadata_pick("소설",w,cx),
             "organize-meta-query"=>self.metadata_lookup(false,w,cx),
+            op if op.starts_with("organize-meta-api")=>self.exercise_discovery(op,w,cx),
             "organize-meta-edit"=>{
                 self.edit_metadata("summary",true,5,w,cx);
                 self.work.metadata.field.update(cx,|f,cx|f.set("첫 번째 문장 & 설명\n두 번째 줄",w,cx));

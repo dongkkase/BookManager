@@ -4,6 +4,7 @@ mod files;
 mod registry;
 mod authors;
 mod net;
+mod providers;
 mod audio;
 mod volumes;
 mod duplicates;
@@ -78,6 +79,9 @@ enum Menu {
     OrgDone,
     MetaPick,
     MetaSearch,
+    MetaSources,
+    MetaFilters,
+    MetaCover,
     MetaReset,
     MetaRemove(usize),
     MetaSave(bool),

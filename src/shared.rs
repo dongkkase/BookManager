@@ -11,6 +11,7 @@ mod progress;
 pub(crate) mod metadata;
 mod lists;
 mod config;
+mod providers;
 mod paths;
 mod tree;
 pub(crate) mod scan;
