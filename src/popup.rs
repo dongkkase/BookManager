@@ -62,7 +62,7 @@ impl Desk {
         });
         cx.spawn(async move|s,cx|{
             if task.await.is_err(){
-                let _=s.update(cx,|s,cx|s.message("파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.",cx));
+                let _=s.update(cx,|s,cx|s.notice(notice::Tone::Error,"파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.",cx));
             }
         }).detach();
     }
@@ -77,7 +77,7 @@ impl Desk {
                 if let Some((actual, _)) = found {
                     cx.reveal_path(&actual);
                 } else {
-                    s.message("파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.", cx);
+                    s.notice(notice::Tone::Error,"파일 위치를 확인할 수 없습니다. 저장소 연결과 파일명을 확인하세요.", cx);
                 }
             });
         }).detach();
@@ -195,12 +195,17 @@ impl Desk {
         } else {
             (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.)
         };
-        let close = button(square("X", c), "close", c, cx, |s, w, cx| {
+        let close = || button(square("X", c), "close", c, cx, |s, w, cx| {
             if s.find.index.busy() || s.saving_catalog { return; }
             if s.close_discovery(w,cx) || s.close_writer_window(w,cx) {return;}
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
+        let (close,content)=if menu.common_dialog() {
+            self.controls(keyboard::Area::Options,|s|(close(),s.options(menu,cx)))
+        } else if menu.dropdown() {
+            (close(),self.controls(keyboard::Area::Options,|s|s.options(menu,cx)))
+        } else {(close(),self.options(menu,cx))};
         let heading = row()
             .h(px(41.))
             .flex_none()
@@ -209,9 +214,6 @@ impl Desk {
             .child(label(title, 14., 690., c.ink))
             .child(grow())
             .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
-        let content = if menu.dropdown() || matches!(menu, Menu::Book(_)) {
-            self.controls(keyboard::Area::Options, |s|s.options(menu,cx))
-        } else { self.options(menu,cx) };
         let popup = card(c).bg(rgb(c.card))
             .rounded(c.round(13.))
             .w(px(width))
@@ -223,7 +225,7 @@ impl Desk {
             .child(
                 col()
                     .id(("menu-list", title.len()))
-                    .when(menu.dropdown(),|n|n.track_scroll(&self.keys.scroll))
+                    .when(menu.dropdown() || menu.common_dialog(),|n|n.track_scroll(&self.keys.scroll))
                     .w_full()
                     .max_h(px(max_height - 64.))
                     .overflow_y_scroll()
@@ -256,7 +258,7 @@ impl Desk {
             );
         }
         if modal {
-            area.child(popup)
+            area.child(self.keys.wrap_dialog(popup))
         } else if menu.dropdown() && let Some(anchor)=self.keys.anchor() {
             area.child(anchored().attach(anchor,Anchor::BottomLeft)
                 .offset(point(px(0.),px(5.))).snap_to_window_with_margin(px(9.)).child(popup))
@@ -717,10 +719,10 @@ impl Desk {
                         .child(grow())
                         .child(button(chip("FolderOpen", "폴더 선택", c), "goto-pick", c, cx, Self::pick)));
                 if let Some(err) = &self.form_error {
-                    body = body.child(label(err.clone(), 12., 550., c.muted).pl(px(5.)));
+                    body = body.child(label(err.clone(), 12., 550., c.muted).pl(px(5.)).w_full().whitespace_normal());
                 } else if let Some((path, value)) = &self.navigation.outside && &self.address.read(cx).content == value {
                     body = body.child(hint("현재 서재 밖의 폴더입니다. 로컬로 열면 기존 DB는 그대로 두고 이 폴더와 하위 폴더를 탐색합니다.", c))
-                        .child(line(path.to_string_lossy().to_string(), 12., 600., c.ink))
+                        .child(label(path.to_string_lossy().to_string(), 12., 600., c.ink).w_full().whitespace_normal())
                         .child(button(chip("Folders", "로컬 서재로 열기", c), "goto-local", c, cx, Self::connect_path));
                 }
                 let history = self.path_history();
@@ -1089,7 +1091,7 @@ impl Desk {
                 body = body
                     .child(item(4, "Copy", "제목 복사", false, c, cx, move |s, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(s.lib.books[id].title.clone()));
-                        s.message("제목을 복사했습니다.", cx);
+                        s.notice(notice::Tone::Success,"제목을 복사했습니다.", cx);
                     }));
             }
             Menu::Update => body=body.child(self.update_view(cx)),

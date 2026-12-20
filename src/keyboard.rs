@@ -1,6 +1,7 @@
 //! Main-window keyboard traversal. A dropdown returns to its trigger on Tab;
 //! dialogs retain their field order and the reading window has its own keys.
 mod buttons;
+mod dialog;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use buttons::{checked,click,describe};
@@ -55,6 +56,8 @@ pub(crate) struct Keys {
     shown:Option<Menu>,
     edge:Edge,
     pub scroll:ScrollHandle,
+    pub inner:ScrollHandle,
+    dialog:Option<dialog::Dialog>,
 }
 
 impl Keys {
@@ -77,16 +80,7 @@ impl Keys {
     fn show_option(&self, edge:Edge, w:&mut Window, cx:&mut Context<Desk>) {
         let options=self.options();
         options.focus(edge,w,cx);
-        if let Some(bounds)=options.active(w).and_then(|b|b.bounds.get()) {
-            let viewport=self.scroll.bounds();
-            let upper=viewport.top()+px(3.)-bounds.top();
-            let lower=viewport.bottom()-px(3.)-bounds.bottom();
-            let delta=upper.max(px(0.))+lower.min(px(0.));
-            if delta!=px(0.) && viewport.size.height>px(0.) {
-                let offset=self.scroll.offset();
-                self.scroll.set_offset(point(offset.x,(offset.y+delta).clamp(-self.scroll.max_offset().y,px(0.))));
-            }
-        }
+        self.reveal_focus(w);
         cx.notify();
     }
 }
@@ -121,10 +115,10 @@ impl Desk {
         action(self,w,cx);
         if self.menu!=menu {
             if self.menu==Menu::None {
-                if self.work.tab==tab && route==self.browser.route && self.focus.is_focused(w) {
-                    self.restore_control(false,w,cx);
+                if self.work.tab==tab && route==self.browser.route && (self.focus.is_focused(w) || button.focus.is_focused(w)) {
+                    self.restore_control(matches!(button.name(),"close"|"cancel-details"|"cancel-layout"),w,cx);
                 }
-                self.keys.history.clear();
+                if self.menu==Menu::None {self.keys.history.clear();}
             } else {
                 if menu==Menu::None {self.keys.history.clear();}
                 if self.menu.dropdown() {
@@ -133,7 +127,10 @@ impl Desk {
                         self.popup_origin=point(bounds.left()+px(10.),bounds.bottom()-px(10.));
                     }
                 }
-                if menu==Menu::None || (self.menu.dropdown() && (menu.dropdown() || matches!(menu,Menu::Book(_)))) {
+                if self.keys.history.last().is_some_and(|back|back.previous==self.menu) {
+                    self.keys.history.pop();
+                } else if menu==Menu::None || (menu.dropdown() && (self.menu.dropdown() || self.menu.common_dialog())) ||
+                    (matches!(menu,Menu::Book(_)) && matches!(self.menu,Menu::Context(_)|Menu::EditBook(_))) {
                     self.keys.history.push(Back {id:button.id.clone(),bounds:button.bounds.get(),previous:menu,origin});
                 }
             }
@@ -141,7 +138,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn restore_control(&mut self,one:bool,w:&mut Window,cx:&mut Context<Self>) {
+    pub(crate) fn restore_control(&mut self,one:bool,w:&mut Window,cx:&mut Context<Self>) {
         let Some(back)=(if one {self.keys.history.pop()} else {self.keys.history.drain(..).next()}) else {
             self.focus.focus(w,cx);
             return;
@@ -174,12 +171,22 @@ impl Desk {
         let menu=self.menu;
         self.keys.shown=Some(menu);
         self.keys.scroll=ScrollHandle::new();
-        if menu==Menu::None {
-            self.keys.history.clear();
+        self.keys.inner=ScrollHandle::new();
+        self.keys.dialog=menu.common_dialog().then(||dialog::Dialog::new(cx));
+        if menu==Menu::None {self.keys.history.clear();}
+        if !menu.common_dialog() && !menu.dropdown() {
             self.keys.groups[Area::Options as usize]=Group::default();
         }
         let edge=std::mem::take(&mut self.keys.edge);
-        if menu.dropdown() {
+        if menu.common_dialog() {
+            cx.on_next_frame(w,move|s,w,cx| {
+                if s.menu==menu && !s.work_busy() && !s.saving_catalog && !s.exit.active()
+                    && let Some(dialog)=&s.keys.dialog && !dialog.contains(w,cx) {
+                    dialog.step(false,w,cx);
+                    cx.notify();
+                }
+            });
+        } else if menu.dropdown() {
             cx.on_next_frame(w,move |s,w,cx| {
                 if s.menu==menu && s.keys.options().active(w).is_none() {
                     s.keys.show_option(edge,w,cx);
@@ -193,6 +200,26 @@ impl Desk {
         let key=e.keystroke.key.as_str();
         let mods=e.keystroke.modifiers;
         let plain=!mods.control && !mods.platform && !mods.alt;
+        if self.menu.common_dialog() && let Some(dialog)=&self.keys.dialog {
+            if plain && key=="tab" {
+                dialog.step(mods.shift,w,cx);
+                self.keys.reveal_focus(w);
+                cx.stop_propagation();
+                cx.notify();
+                return true;
+            }
+            if key=="escape" && e.is_held {
+                cx.stop_propagation();
+                return true;
+            }
+        }
+        if self.menu==Menu::Search && plain && key=="tab" {
+            self.menu=Menu::None;
+            if mods.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if self.menu.dropdown() {
             cx.stop_propagation();
             if !plain {return true;}

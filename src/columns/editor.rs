@@ -119,7 +119,7 @@ impl Desk {
             .child(row().flex_1().min_w_0().bg(rgb(c.soft)).p(px(9.)).rounded(px(6.)).child(self.layout_name.clone()))
             .when(self.table.editing.is_some(), |n| n.child(button(chip("Plus", "새로 만들기", c),
                 "add-preset",c,cx,|s,w,cx| s.edit_layout(None,w,cx)))));
-        let mut list = col().w_full().id("layout-fields").h(px((self.height - 413.).clamp(127., 330.))).overflow_y_scroll();
+        let mut list = col().w_full().id("layout-fields").track_scroll(&self.keys.inner).h(px((self.height - 413.).clamp(127., 330.))).overflow_y_scroll();
         for (i,column) in draft.columns.iter().enumerate() {
             let mut field = row().w_full().flex_none().h(px(35.)).border_b_1().border_color(rgb(c.line))
                 .child(button(row().w(px(185.)).h(px(30.)).gap(px(9.)).rounded(px(5.)).pl(px(8.))

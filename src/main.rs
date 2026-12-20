@@ -27,6 +27,7 @@ mod publication;
 mod daily;
 mod cover;
 mod notes;
+mod notice;
 mod import;
 mod profile;
 mod settings;
@@ -315,7 +316,7 @@ struct Desk {
     month: usize,
     goals: [usize; 2],
     status: Option<String>,
-    status_counter: usize,
+    notice: notice::Notice,
     pending: bool,
     generation: usize,
     measurement: columns::disk::Measurement,
@@ -442,7 +443,7 @@ impl Desk {
             month: 12,
             goals: [10, 1200],
             status: None,
-            status_counter: 0,
+            notice: notice::Notice::default(),
             pending: false,
             generation: 0,
             measurement: columns::disk::Measurement::default(),
@@ -466,11 +467,11 @@ impl Desk {
             if let Route::Folder(id) = initial { view.reveal_folder(id); }
             if initial == Route::Missing { view.find_volumes(window, cx); }
         }
-        if view.lib.catalog_revision < 0 { view.message(catalog::READ_ERROR, cx); }
+        if view.lib.catalog_revision < 0 { view.notice(notice::Tone::Error,catalog::READ_ERROR, cx); }
         if let Some(text) = view.lib.sync.message() { view.message(text, cx); }
         cx.on_release(|s,cx|s.close_audio_window(cx)).detach();
         if !view.lib.offline.is_empty() && !view.lib.roots.is_empty() {
-            view.message(crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
+            view.notice(notice::Tone::Warning,crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", view.lib.offline.len()), cx);
         }
         view.track_windows(window,cx);
         if automated && cx.try_global::<placement::Positions>().is_some(){Self::watch_settings(cx);}
@@ -497,21 +498,6 @@ impl Desk {
             Self::watch_daily(window,cx);
         }
         view
-    }
-    fn message(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.status = Some(text.into());
-        self.status_counter += 1;
-        let count = self.status_counter;
-        cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            let _ = view.update(cx, |s, cx| {
-                if count == s.status_counter {
-                    s.status = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
     fn left(&self) -> f32 {
         if !self.sidebar_open {return 0.;}
@@ -846,13 +832,13 @@ impl Desk {
         self.visit(to, false, w, cx);
         if matches!(notice,Menu::ArchiveDone|Menu::OrgDone|Menu::MetaDone|Menu::ArtDone|Menu::OptimizeLog(_)|Menu::CbzLog(_)|Menu::EpubLog) {self.menu=notice;}
         if self.lib.catalog_revision < 0 {
-            self.message(catalog::READ_ERROR, cx);
+            self.notice(notice::Tone::Error,catalog::READ_ERROR, cx);
         } else if let Some(text) = self.lib.sync.message() {
             self.message(text, cx);
         } else if imported {
             self.message(crate::interface::translated!("서재 사본을 갱신하고 {}권을 연결했습니다.", number(self.lib.registered().len())), cx);
         } else if !self.lib.offline.is_empty() {
-            self.message(crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
+            self.notice(notice::Tone::Warning,crate::interface::translated!("연결되지 않은 폴더 {}개 · 연결 후 F5로 다시 읽으세요.", self.lib.offline.len()), cx);
         } else if self.lib.unavailable > 0 {
             self.message(crate::interface::translated!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
         }
@@ -873,6 +859,14 @@ impl Desk {
         }
     }
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let previous=self.menu;
+        self.handle_key(event,w,cx);
+        if event.keystroke.key=="escape" && previous.common_dialog() && self.menu==Menu::None {
+            self.restore_control(true,w,cx);
+        }
+    }
+
+    fn handle_key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let cmd = mods.platform || mods.control;
@@ -1251,34 +1245,6 @@ impl Desk {
         root = root.child(content);
         root = root.child(self.footer(cx));
         self.guard_book_drops();
-        if let Some(text) =
-            if self.saving_catalog {
-                Some("서재 변경 내용을 저장하고 있습니다…")
-            } else if self.pending && !self.lib.roots.is_empty() {
-                Some("서재를 불러오고 있습니다…")
-            } else if self.checking_book_drop() {
-                Some("드롭한 경로를 확인하고 있습니다…    Esc  취소")
-            } else if self.opening_book {
-                Some("책을 열고 있습니다. 저장소 연결과 접근 권한을 확인해 주세요.    Esc  취소")
-            } else {
-                self.status.as_deref()
-            }
-            && !matches!(self.menu,Menu::Help|Menu::About)
-        {
-            root = root.child(
-                center().absolute().bottom(px(if self.audio.is_some() { 87. } else { 70. })).left_0().right_0().child(
-                    center()
-                        .min_h(px(45.)).max_w(px((self.width-36.).min(840.)))
-                        .max_h(px((self.height-190.).max(80.))).py(px(9.))
-                        .id("status-text").overflow_y_scroll()
-                        .px(px(18.))
-                        .rounded(px(12.))
-                        .bg(rgb(c.ink))
-                        .shadow(shadow(0x0000002b, 4., 20.))
-                        .child(label(interface::tr(text).to_owned(), 13., 620., c.bg).whitespace_normal().min_w_0()),
-                ),
-            );
-        }
         if let Some(layer)=self.transfer_layer(cx) {root=root.child(layer);}
         if self.menu==Menu::ImageEditor {
             root=root.child(self.image_dialog(cx));
@@ -1291,7 +1257,7 @@ impl Desk {
         } else if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
         }
-        if let Some(hint)=self.control_hint(w) {root=root.child(hint);}
+        if let Some(status)=self.status_view(w,cx) {root=root.child(status);} else if let Some(hint)=self.control_hint(w) {root=root.child(hint);}
         if self.saving_catalog {
             root = root.child(div().absolute().size_full().occlude());
         }

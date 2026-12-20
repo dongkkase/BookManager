@@ -10,6 +10,15 @@ impl Desk {
             button.focus.focus(w,cx);
             return None;
         }
+        if op=="long-path" {
+            assert_eq!(self.menu,Menu::GoTo);
+            self.form_error=Some(format!("이 경로를 열 수 없습니다. /{}.pdf", "매우긴폴더이름/".repeat(52)));
+            return None;
+        }
+        if op=="long-status" {
+            self.message(format!("열지 못한 파일 /{}.pdf", "아주긴폴더이름/".repeat(55)),cx);
+            return None;
+        }
         if op=="book" {
             self.detail=true;
             let ix=self.browser.entries.iter().position(|entry|matches!(entry,Entry::Book(_))).unwrap();
@@ -39,7 +48,12 @@ impl Desk {
             Menu::NewCollection=>"new",Menu::EditBook(_)=>"edit",_=>"other",
         };
         serde_json::json!({
-            "hint":self.control_hint(w).is_some(),"menu":menu, "control":current.map(Button::name), "count":visible.len(),
+            "dialog":self.keys.dialog.as_ref().is_some_and(|dialog|dialog.contains(w,cx)),
+            "address":self.address.focus_handle(cx).is_focused(w),
+            "layout":self.layout_name.focus_handle(cx).is_focused(w),
+            "field":self.fields.iter().position(|text|text.focus_handle(cx).is_focused(w)),
+            "inner":f32::from(-self.keys.inner.offset().y),
+            "hint":self.status.is_none() && self.control_hint(w).is_some(),"menu":menu, "control":current.map(Button::name), "count":visible.len(),
             "cursor":visible.iter().position(|b|b.focus.is_focused(w)),
             "checked":visible.iter().position(|b|b.checked),
             "inView":in_view,"scroll":f32::from(-self.keys.scroll.offset().y),

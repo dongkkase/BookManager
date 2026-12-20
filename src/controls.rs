@@ -332,7 +332,7 @@ impl Desk {
             Some(Entry::Collection(i)) => self.go(Route::Collection(i), w, cx),
             Some(Entry::Author(i)) => self.edit_author(i,authors::Tab::Edit,w,cx),
             Some(_) => self.pop(Menu::Folders, w, cx),
-            None => self.message("먼저 도서나 폴더를 선택해 주세요.", cx),
+            None => self.notice(notice::Tone::Warning,"먼저 도서나 폴더를 선택해 주세요.", cx),
         }
     }
 

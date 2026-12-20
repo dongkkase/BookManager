@@ -50,6 +50,10 @@ impl Button {
             "detail"=>"상세 패널",
             "detail-info"=>"도서 정보",
             "close"=>"닫기",
+            "column-step" if index%2==0=>"너비 줄이기",
+            "column-step"=>"너비 늘리기",
+            "column-move" if index%2==0=>"위로 이동",
+            "column-move"=>"아래로 이동",
             _=>return None,
         };
         Some(interface::tr(name).to_owned().into())

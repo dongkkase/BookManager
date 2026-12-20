@@ -560,6 +560,63 @@ fn dropdown_keyboard_traverses_dynamic_rows_scrolls_and_restores_its_trigger() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn dialog_keyboard_cycles_between_controls_and_fields_and_escapes_one_layer_at_a_time() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    app.operation("root");
+    let mut run=|op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    assert_eq!(run("focus-choose-path")["control"],"choose-path");
+    let open=run("enter");
+    assert!(open["address"]==true && open["dialog"]==true,"{open}");
+    assert_eq!(run("tab")["control"],"submit-path");
+    assert_eq!(run("shift-tab")["address"],true);
+    assert_eq!(run("shift-tab")["control"],"close");
+    let last=run("shift-tab");
+    assert!(last["dialog"]==true && last["control"]!="close","{last}");
+    assert_eq!(run("tab")["control"],"close");
+    assert_eq!(run("escape")["control"],"choose-path");
+    assert_eq!(run("focus-view-options")["control"],"view-options");
+    let layout=run("enter");
+    assert_eq!(layout["control"],"close","{layout}");
+    assert_eq!(run("tab")["layout"],true);
+    assert_eq!(run("tab")["control"],"toggle-column");
+    for _ in 0..3 {assert!(run("shift-tab")["dialog"]==true);}
+    assert_eq!(run("shift-tab")["control"],"cancel-layout");
+    assert_eq!(run("shift-tab")["control"],"default-fields");
+    let final_row=run("shift-tab");
+    assert!(final_row["inner"].as_f64().unwrap()>0. && final_row["dialog"]==true,"{final_row}");
+    assert_eq!(run("escape")["control"],"view-options");
+    assert_eq!(run("enter")["control"],"close");
+    assert_eq!(run("shift-tab")["control"],"apply-layout");
+    assert_eq!(run("shift-tab")["control"],"cancel-layout");
+    assert_eq!(run("enter")["control"],"view-options");
+    run("book");
+    run("focus-detail-info");
+    assert_eq!(run("enter")["menu"],"book");
+    for _ in 0..12 {
+        let r=run("tab");
+        assert!(r["dialog"]==true,"{r}");
+        if r["control"]=="info-edit" {break;}
+    }
+    let book=run("enter");
+    assert!(book["menu"]=="edit" && book["field"]==0,"{book}");
+    for field in 1..5 {assert_eq!(run("tab")["field"],field);}
+    let closed=run("escape");
+    assert_eq!(closed["menu"],"book","{closed}");
+    assert_eq!(closed["control"],"info-edit");
+    assert_eq!(run("escape")["control"],"detail-info");
+    let status=run("long-status");
+    assert_eq!(status["hint"],false);
+    assert_eq!(run("escape")["selection"],1);
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());
