@@ -2,6 +2,12 @@ use super::*;
 use serde_json::{json,Value};
 
 impl Desk {
+    pub(crate) fn preview_test_language(&mut self, language: &str, scale: u16) {
+        assert!(self.automated);
+        self.prefs.saved.language = language.to_owned();
+        self.prefs.saved.font_scale = scale;
+    }
+
     pub(crate) fn preferences_probe(&self)->Value {
         let p=&self.prefs;
         let a=&p.draft.archive;

@@ -131,6 +131,7 @@ pub struct Workspace {
     pub use_folders: bool,
     pub tab_id: Option<String>,
     pub native_preferences:Option<preferences::Values>,
+    appearance: Option<crate::appearance::Theme>,
     pub favorites: BTreeMap<PathBuf, bool>,
     pub wishes: BTreeMap<PathBuf, bool>,
     pub goals: BTreeMap<String, [usize; 2]>,
@@ -258,6 +259,16 @@ impl Workspace {
         Ok(())
     }
 
+    pub fn apply_appearance(&mut self, next: crate::appearance::Theme) -> Result<crate::appearance::Theme> {
+        let old = self.appearance.replace(next);
+        self.changed = true;
+        if let Err(e) = self.save() {
+            self.appearance = old;
+            return Err(e);
+        }
+        Ok(next)
+    }
+
     pub fn apply_preferences(&mut self,values:&preferences::Values)->Result<()> {
         let old=self.native_preferences.replace(values.clone());
         self.changed=true;
@@ -301,15 +312,19 @@ impl Workspace {
 }
 
 impl Desk {
-    pub fn restore_display(&mut self, cx: &mut Context<Self>) {
+    pub fn restore_display(&mut self, w: &Window, cx: &mut Context<Self>) {
+        let snapshot = self.lib.snapshot.as_ref().map(|s| s.display.appearance);
+        let theme = if self.lib.shared.is_some() { snapshot } else { self.workspace.appearance.or(snapshot) }
+            .or_else(|| self.workspace.display.map(|ui| crate::appearance::Theme {
+                mode: usize::from(ui.dark), accent: ui.accent.min(7), ..Default::default()
+            })).unwrap_or_default();
+        self.restore_appearance(theme, w);
         self.table = columns::Table::restore(&self.workspace, &self.lib);
         if !self.lib.local { return; }
         let motion = self.workspace.motion.unwrap_or_else(|| self.lib.snapshot.as_ref()
             .map(|s| s.display.motion).unwrap_or_default());
         cx.set_global(motion);
         if let Some(ui) = self.workspace.display {
-            self.accent = ui.accent.min(ACCENTS.len() - 1);
-            self.c = Colors::new(ui.dark, self.accent);
             self.sidebar = ui.sidebar.clamp(195., 440.);
             self.sidebar_open = ui.sidebar_open;
             self.sections = ui.sections;
@@ -335,8 +350,6 @@ impl Desk {
             self.browser.target = ui.target;
             self.browser.recursive = ui.recursive;
         } else if let Some(snapshot) = &self.lib.snapshot {
-            self.accent = snapshot.display.accent;
-            self.c = Colors::new(snapshot.display.dark, self.accent);
             let saved = &snapshot.display.browse;
             self.sidebar = saved.folder_left_panel_width.unwrap_or(224.).clamp(220., 520.);
             self.right_detail = saved.folder_detail_panel_position == "right";

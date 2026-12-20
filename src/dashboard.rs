@@ -299,11 +299,11 @@ impl Desk {
             .w_full()
             .h(px(38.))
             .flex_none()
-            .child(label("대시보드", if wide { 28. } else { 23. }, 810., c.ink))
+            .child(c.heading("대시보드", if wide { 28. } else { 23. }, 810.))
             .child(grow())
             .child(button(square("FolderOpen", c).mr(px(7.)), "open-folder", c, cx, Desk::pick))
             .child(button(
-                outline(c).h(px(38.)).rounded(px(9.)).px(px(13.)).child(icon("LibraryBig", 15., c.ink)).child(label(
+                outline(c).h(px(38.)).rounded(c.round(9.)).px(px(13.)).child(icon("LibraryBig", 15., c.ink)).child(label(
                     "라이브러리 열기",
                     12.,
                     600.,
@@ -369,6 +369,7 @@ impl Desk {
             .child(self.scroll_thumb(&self.home_scroll, body_h, 0, cx))
     }
     fn journey(&self, width: f32, height: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
         let pad = (width * 0.052).clamp(22., 45.).round();
         let max = width - pad * 2.;
         let mut hero = col()
@@ -376,12 +377,12 @@ impl Desk {
             .flex_none()
             .w(px(width))
             .h(px(height))
-            .rounded(px(16.))
+            .rounded(c.card_radius())
             .overflow_hidden()
             .bg(rgb(0x040e32))
             .shadow(shadow(0x10254210, 4., 17.))
-            .child(img(self.art.sea.clone()).absolute().size_full().rounded(px(16.)).object_fit(ObjectFit::Cover))
-            .child(div().absolute().size_full().rounded(px(16.)).bg(linear_gradient(
+            .child(img(self.art.sea.clone()).absolute().size_full().rounded(c.card_radius()).object_fit(ObjectFit::Cover))
+            .child(div().absolute().size_full().rounded(c.card_radius()).bg(linear_gradient(
                 90.,
                 linear_color_stop(rgba(0x040e32c7), 0.25),
                 linear_color_stop(rgba(0x040e3200), 0.84),
@@ -439,7 +440,7 @@ impl Desk {
                     .h(px(38.))
                     .min_w(px(108.)).px(px(12.))
                     .gap(px(7.))
-                    .rounded(px(9.))
+                    .rounded(c.round(9.))
                     .bg(rgb(0xffffff))
                     .child(icon("BookOpenText", 16., 0x101e39))
                     .child(label("계속 읽기", 13., 680., 0x101e39)),
@@ -453,7 +454,7 @@ impl Desk {
                     .size(px(38.))
                     .border_1()
                     .border_color(rgba(0xffffff63))
-                    .rounded(px(9.))
+                    .rounded(c.round(9.))
                     .bg(rgba(0x06173677))
                     .child(icon("Info", 17., 0xffffff)),
                 "continue-info",
@@ -555,7 +556,7 @@ impl Desk {
             .flex_none()
             .h(px(30.))
             .child(icon("Sparkles", 16., c.accent))
-            .child(line("오늘의 추천", 17., 720., c.ink))
+            .child(c.heading("오늘의 추천", 17., 720.).truncate())
             .child(grow())
             .child(button(square("SlidersHorizontal", c).w(px(24.)).when(self.daily.filtered(),|n|n.bg(rgb(c.tint))), "rec-settings", c, cx, |s, w, cx| {
                 s.open_preferences(w,cx)
@@ -634,8 +635,8 @@ impl Desk {
             .h(px(if compact { 2.*interface::row_height(73.) } else { 82. }))
             .w_full()
             .flex_none()
-            .rounded(px(16.))
-            .bg(rgb(c.card))
+            .rounded(c.card_radius())
+            .bg(c.surface(c.card))
             .border_1()
             .border_color(rgb(c.line))
             .shadow(shadow(0x10254208, 3., 13.))
@@ -695,7 +696,7 @@ impl Desk {
         let n = list.len().min(12);
         let offset = (self.shelves[index].min(n.saturating_sub(1)) / count) * count;
         let ids = list[offset..(offset+count).min(n)].to_vec();
-        let mut heading = row().w_full().h(px(30.)).flex_none().child(label(title, 18., 740., c.ink)).child(grow());
+        let mut heading = row().w_full().h(px(30.)).flex_none().child(c.heading(title, 18., 740.)).child(grow());
         if n>count {
             for (side,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
                 let target = if side==0 { offset.checked_sub(count) } else { (offset+count<n).then_some(offset+count) };
@@ -748,7 +749,7 @@ impl Desk {
                 .child(cover)
                 .child(hover)
                 .child(line(b.title.clone(), 15., 690., c.ink).mt(px(12.)).line_height(px(21.)))
-                .child(line(b.credit(), 12., 510., c.muted).mt(px(4.)).line_height(px(19.)));
+                .child(line(b.credit(), 12., 510., c.caption()).mt(px(4.)).line_height(px(19.)));
             books = books.child(
                 click(node, ("shelf", index * 100 + pos), cx, move |s, w, cx| s.read(id, w, cx))
                     .on_mouse_down(
@@ -764,7 +765,7 @@ impl Desk {
         let wide = width > 824.;
         let card_w = if wide { (width - gap) * 0.5 } else { width };
         let heading = |title: &'static str, link: &'static str, name: &'static str| {
-            row().h(px(30.)).w_full().child(label(title, 18., 720., c.ink)).child(grow()).child(button(
+            row().h(px(30.)).w_full().child(c.heading(title, 18., 720.)).child(grow()).child(button(
                 row().gap(px(5.)).rounded(px(5.)).h_full().child(label(link, 13., 610., c.muted)).child(icon(
                     "ChevronRight",
                     12.,

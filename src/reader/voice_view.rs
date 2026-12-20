@@ -5,15 +5,15 @@ use Action::Voice;
 
 fn button(cx:&Context<Reader>,id:impl Into<ElementId>,cmd:Cmd,text:impl crate::interface::Caption,on:bool)->Stateful<Div> {
     tap(cx,id,Voice(cmd),center().flex_none().min_w_0().h(px(30.)).px(px(8.)).rounded(px(7.))
-        .bg(rgb(if on {TINT}else{GREY})).child(line(text,12.,600.,if on {BLUE}else{INK})))
-        .hover(|n|n.bg(rgb(0xd7e7ff)))
+        .bg(rgb(if on {chrome().tint}else{chrome().soft})).child(line(text,12.,600.,if on {chrome().accent}else{chrome().ink})))
+        .hover(|n|n.bg(rgb(chrome().tint)))
 }
 
 fn adjust(cx:&Context<Reader>,id:usize,name:&str,value:String,a:Cmd,b:Cmd)->Div {
     row().h(px(30.)).w_full().flex_none().gap(px(4.))
-        .child(line(name.to_owned(),12.,500.,MUTED).flex_1())
+        .child(line(name.to_owned(),12.,500.,chrome().muted).flex_1())
         .child(button(cx,("dec",id),a,"−",false))
-        .child(center().w(px(98.)).overflow_hidden().child(line(value,12.,600.,INK)))
+        .child(center().w(px(98.)).overflow_hidden().child(line(value,12.,600.,chrome().ink)))
         .child(button(cx,("inc",id),b,"+",false))
 }
 
@@ -27,23 +27,23 @@ impl Reader {
         let status=if !bar.ready {"확인 중"}else if paused {"일시 정지"}else if waiting {"준비 중"}
             else if bar.preview.is_some() {"미리 듣는 중"}else if running {"읽는 중"}else{"읽어주기"};
         let play=running && !paused && bar.preview.is_none();
-        row().w_full().flex_none().h(px(51.)).bg(rgb(WHITE)).px(px(if tiny {5.}else{15.}))
-            .gap(px(if narrow {4.}else{10.})).border_b_1().border_color(rgb(HAIR))
+        row().w_full().flex_none().h(px(51.)).bg(rgb(chrome().card)).px(px(if tiny {5.}else{15.}))
+            .gap(px(if narrow {4.}else{10.})).border_b_1().border_color(rgb(chrome().line))
             .when(!tiny,|d|d.child(row().flex_1().min_w_0().overflow_hidden().gap(px(8.))
-                .child(icon("AudioLines",17.,BLUE)).child(label("TTS",13.,700.,INK))
-                .when(!narrow,|n|n.child(line(self.session.name(),13.,600.,INK)))))
+                .child(icon("AudioLines",17.,chrome().accent)).child(label("TTS",13.,700.,chrome().ink))
+                .when(!narrow,|n|n.child(line(self.session.name(),13.,600.,chrome().ink)))))
             .child(cluster()
                 .child(tool(cx,"tts-prev","ChevronLeft",Voice(Cmd::Move(-1)),false,self.page>0))
                 .child(tool(cx,"tts-play",if play {"Pause"}else{"Play"},Voice(Cmd::Play),play,bar.ready && self.count()>0))
                 .child(tool(cx,"tts-stop","Square",Voice(Cmd::Stop),false,running))
                 .child(tool(cx,"tts-next","ChevronRight",Voice(Cmd::Move(1)),false,self.neighbor(self.page,1).is_some())))
             .when(!tiny,|n|n.child(col().min_w(px(74.)).gap(px(1.))
-                .child(label(status,11.,600.,if running {BLUE}else{MUTED}))
-                .child(label(crate::interface::translated!("{} / {}쪽",self.page+1,self.count()),10.,500.,MUTED))))
+                .child(label(status,11.,600.,if running {chrome().accent}else{chrome().muted}))
+                .child(label(crate::interface::translated!("{} / {}쪽",self.page+1,self.count()),10.,500.,chrome().muted))))
             .child(tap(cx,"tts-voices",Voice(Cmd::Sheet(Sheet::Voices)),cluster().min_w_0().overflow_hidden()
                 .w(px(if tiny {110.}else if narrow {150.}else{204.})).gap(px(5.)).px(px(9.))
-                .child(line(if tiny {o.label(&bar.voices)} else {format!("{} · {}",o.engine.title(),o.label(&bar.voices))},12.,600.,INK).flex_1())
-                .child(icon("ChevronDown",14.,MUTED))).hover(|n|n.bg(rgb(TINT))))
+                .child(line(if tiny {o.label(&bar.voices)} else {format!("{} · {}",o.engine.title(),o.label(&bar.voices))},12.,600.,chrome().ink).flex_1())
+                .child(icon("ChevronDown",14.,chrome().muted))).hover(|n|n.bg(rgb(chrome().tint))))
             .child(button(cx,"tts-rate",Cmd::Sheet(Sheet::Rate),format!("{:.2}×",o.rate),self.panel==Panel::Speech && bar.sheet==Sheet::Rate))
             .when(o.engine==Engine::Supertonic,|d|d.child(tool(cx,"tts-styles","Settings",
                 Voice(Cmd::Sheet(Sheet::Style)),self.panel==Panel::Speech && bar.sheet==Sheet::Style,true)))
@@ -62,14 +62,14 @@ impl Reader {
         let width=f32::min(width,self.viewport.w-24.);
         let height=f32::min(height,self.viewport.h-70.);
         let left=if sheet==Sheet::Style {(self.viewport.w-width)*0.5} else {(self.viewport.w-width-52.).max(12.)};
-        let panel=at(left,57.,width,height).flex().flex_col().bg(rgb(WHITE)).border_1().border_color(rgb(HAIR))
+        let panel=at(left,57.,width,height).flex().flex_col().bg(rgb(chrome().card)).border_1().border_color(rgb(chrome().line))
             .rounded(px(14.)).p(px(14.)).gap(px(10.)).occlude().shadow(shadow(0x142b3b38,4.,22.))
             .child(self.header(cx,name));
         let body=col().id("tts-list").w_full().flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.panel_scroll).gap(px(8.));
         match sheet {
             Sheet::Voices=>panel.child(body.child(self.voices_list(cx))).child(row().flex_none().gap(px(7.))
                 .child(button(cx,"voice-config",Cmd::Manage,"음성 설정",false))
-                .child(line(o.label(&self.voice.voices),12.,600.,INK).flex_1())
+                .child(line(o.label(&self.voice.voices),12.,600.,chrome().ink).flex_1())
                 .child(button(cx,"voice-demo",Cmd::Preview(None),if self.voice.preview.is_some() {"미리 듣기 정지"}else{"미리 듣기"},true))),
             Sheet::Rate=>panel.child(body.child(adjust(cx,0,"배속",format!("{:.2}×",o.rate),Cmd::Rate(-1),Cmd::Rate(1)))
                 .child(row().gap(px(4.)).children([50,75,100,125,150,200].map(|r|
@@ -87,9 +87,9 @@ impl Reader {
             let active=o.engine==e && selected;
             tap(cx,("voice-select",e as usize*10000+i),Voice(Cmd::Pick(e,i)),
                 row().flex_none().h(px(32.)).w_full().rounded(px(6.)).px(px(8.)).gap(px(7.))
-                    .when(active,|d|d.bg(rgb(TINT)).child(icon("Check",13.,BLUE)))
-                    .child(line(name,12.,if active {650.}else{500.},if active {BLUE}else{INK}).flex_1())
-                    .child(label(crate::interface::tr(info).to_owned(),11.,500.,MUTED))).hover(|n|n.bg(rgb(TINT)))
+                    .when(active,|d|d.bg(rgb(chrome().tint)).child(icon("Check",13.,chrome().accent)))
+                    .child(line(name,12.,if active {650.}else{500.},if active {chrome().accent}else{chrome().ink}).flex_1())
+                    .child(label(crate::interface::tr(info).to_owned(),11.,500.,chrome().muted))).hover(|n|n.bg(rgb(chrome().tint)))
         };
         let lang=self.places(self.page).into_iter().filter_map(|p|self.text_at(p.index))
             .find(|page|page.value.chars().any(char::is_alphabetic))
@@ -135,9 +135,9 @@ impl Reader {
         let active=[true,s.dialogue_enabled,s.thought_enabled][i];
         let advanced=bar.advanced[i];
         let id=i*10;
-        let mut card=col().min_w_0().p(px(12.)).rounded(px(9.)).border_1().border_color(rgb(HAIR)).gap(px(9.))
+        let mut card=col().min_w_0().p(px(12.)).rounded(px(9.)).border_1().border_color(rgb(chrome().line)).gap(px(9.))
             .child(row().w_full().h(px(30.)).gap(px(4.))
-                .child(label(["일반 문장","대사","속마음"][i],14.,650.,INK)).child(grow())
+                .child(label(["일반 문장","대사","속마음"][i],14.,650.,chrome().ink)).child(grow())
                 .when(i>0,|n|n.child(button(cx,("role-on",i),Cmd::Allow(i),if active {"자동 구분 켬"}else{"자동 구분 끔"},active))))
             .child(adjust(cx,id,"음성",p.custom_style.as_ref().map_or_else(||voice_name(&p.voice).into(),|v|v.name.clone()),
                 Cmd::RoleVoice(i,-1),Cmd::RoleVoice(i,1)))
@@ -159,7 +159,7 @@ impl Reader {
         let stack=width<907.;
         let cards=div().flex().w_full().gap(px(10.)).when(stack,|n|n.flex_col())
             .children((0..3).map(|i|self.role_card(i,cx).when(!stack,|d|d.flex_1()).when(stack,|d|d.w_full())));
-        let mut effects=col().flex_none().w_full().p(px(12.)).rounded(px(9.)).border_1().border_color(rgb(HAIR)).gap(px(10.))
+        let mut effects=col().flex_none().w_full().p(px(12.)).rounded(px(9.)).border_1().border_color(rgb(chrome().line)).gap(px(10.))
             .child(adjust(cx,40,"합성 단계",s.total_step.to_string(),Cmd::Steps(-1),Cmd::Steps(1)))
             .child(row().gap(px(5.)).flex_wrap().child(subtitle("비명 표현")).child(grow())
                 .children(["원문대로","짧고 작게","생략"].into_iter().enumerate().map(|(i,text)|

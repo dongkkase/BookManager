@@ -93,7 +93,7 @@ impl Desk {
             Menu::Root(_)=>("라이브러리",289.,false,480.),
             Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
-            Menu::Palette => ("테마 색상", 248., false, 374.),
+            Menu::Palette => return self.appearance_menu(cx),
             Menu::Update => ("업데이트 확인", 458., true, 260.),
             Menu::Commands => ("전체 메뉴", 548., true, 618.),
             Menu::MetadataScope => ("메타데이터 분석 범위", 458., true, 245.),
@@ -208,8 +208,8 @@ impl Desk {
             .child(grow())
             .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
         let content = self.options(menu, cx);
-        let popup = card(c)
-            .rounded(px(13.))
+        let popup = card(c).bg(rgb(c.card))
+            .rounded(c.round(13.))
             .w(px(width))
             .p(px(8.))
             .occlude()
@@ -282,37 +282,12 @@ impl Desk {
             Menu::ToolLeave|Menu::ToolReceive|Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave=>return self.tool_dialog(menu,cx),
             Menu::DropReport=>return self.drop_report(cx),
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
-            Menu::Palette => {
-                for (i, (name, _, _)) in ACCENTS.iter().enumerate() {
-                    let theme = Colors::new(c.dark, i);
-                    body = body.child(button(
-                        row()
-                            .w_full()
-                            .rounded(px(6.))
-                            .h(px(33.))
-                            .px(px(10.))
-                            .gap(px(12.))
-                            .child(dot(17., theme.accent))
-                            .child(label(*name, 13., 570., c.ink))
-                            .child(grow())
-                            .when(self.accent == i, |n| n.child(icon("Check", 14., theme.accent))),
-                        ("color", i),
-                        c,
-                        cx,
-                        move |s, _, _| {
-                            s.c = theme;
-                            s.accent = i;
-                            s.menu = Menu::None;
-                        },
-                    ));
-                }
-            }
             Menu::Columns => return self.layout_options(cx),
             Menu::More | Menu::Settings => {
                 if menu == Menu::Settings {
                     body = body
-                        .child(item(0, "Moon", "다크 모드", c.dark, c, cx, |s, _, _| {
-                            s.c = Colors::new(!s.c.dark, s.accent)
+                        .child(item(0, "Moon", "다크 모드", c.dark, c, cx, |s, w, cx| {
+                            s.toggle_appearance(w, cx)
                         }))
                         .child(item(1, "Palette", "테마 색상", false, c, cx, |s, w, cx| {
                             s.pop(Menu::Palette, w, cx)

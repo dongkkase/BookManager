@@ -623,7 +623,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    rgba(0x2665f13c),
+                    rgba((crate::style::chrome().accent << 8) | 0x3c),
                 )),
                 None,
             )

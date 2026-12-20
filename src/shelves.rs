@@ -511,7 +511,7 @@ impl Desk {
                     .line_height(px(interface::size(17.)))
                     .mt(px(7.)),
             )
-            .child(line(subtitle, 11., 520., c.muted).line_height(px(interface::size(17.))).mt(px(2.)))
+            .child(line(subtitle, 11., 520., c.caption()).line_height(px(interface::size(17.))).mt(px(2.)))
     }
     fn tile(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
         let c = self.c;
@@ -593,7 +593,7 @@ impl Desk {
     fn table_row(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
         let c = self.c;
         let ink = if selected { c.accent } else { c.ink };
-        let muted = if selected { c.accent } else { c.muted };
+        let muted = if selected { c.accent } else { c.caption() };
         let mut item = row().relative().ml(px(-self.table.offset)).h(px(self.grid.step)).flex_none().when(selected, |e| {
             e.bg(rgb(c.tint)).child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(rgb(c.accent)))
         });
@@ -675,7 +675,7 @@ impl Desk {
         let mut pane = col()
             .relative()
             .flex_none()
-            .bg(rgb(c.panel))
+            .bg(c.surface(c.panel))
             .overflow_hidden()
             .when(side, |e| e.h_full().w(px(size)).border_l_1().border_color(rgb(c.line)))
             .when(!side, |e| e.h(px(size)).w_full());

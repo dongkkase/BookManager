@@ -86,9 +86,12 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
         }
     }
     for key in ["folder_left_panel_width", "folder_detail_panel_height", "folder_detail_panel_width",
-        "font_scale", "app_surface_brightness", "app_surface_opacity", "app_top_glow", "app_pattern_scale",
+        "font_scale",
         "width", "height", "x", "y", "viewer_x", "viewer_y", "viewer_width", "viewer_height"] {
         if let Some(n) = raw[key].as_i64() { out[key] = json!(n); }
+    }
+    for key in ["app_surface_brightness", "app_surface_opacity", "app_top_glow", "app_pattern_scale", "app_pattern_density"] {
+        if raw[key].is_number() { out[key] = raw[key].clone(); }
     }
     for key in ["is_maximized", "viewer_is_maximized", "backup_on"] {
         if let Some(b) = raw[key].as_bool() { out[key] = json!(b); }

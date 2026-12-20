@@ -68,7 +68,7 @@ impl Layout {
             let right=if y==b.y {b.x} else {self.bounds.right()};
             let rect=Bounds::new(point(left,y+px(if marked {STEP-1.} else {0.})),
                 size((right-left).max(px(1.)),px(if marked {1.} else {STEP})));
-            window.paint_quad(fill(rect,rgba(if marked {0x2665f1ff} else {0x2665f13c})));
+            window.paint_quad(fill(rect,rgba((crate::style::chrome().accent << 8) | if marked {0xff} else {0x3c})));
             y+=px(STEP);
         }
     }

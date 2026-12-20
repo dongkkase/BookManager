@@ -210,6 +210,7 @@ impl Desk {
             self.external_drop(paths.paths(),w,cx);
             return;
         }
+        if matches!(self.drag, Some(Drag::AppearanceSlider(..))) { self.flush_appearance(w, cx); }
         self.drag=None;
         self.cancel_lift(w,cx);
         cx.notify();

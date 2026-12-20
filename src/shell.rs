@@ -29,7 +29,7 @@ impl Desk {
             |s, w, cx| s.pop(Menu::Commands, w, cx),
         ),"전체 메뉴",c));
         for (i, (name,description)) in
-            [("RefreshCw","새로고침"),("Palette","테마 색상"),if c.dark {("Sun","라이트 모드")}else{("Moon","다크 모드")},
+            [("RefreshCw","새로고침"),("Palette","화면 꾸미기"),if c.dark {("Sun","라이트 모드")}else{("Moon","다크 모드")},
                 ("Keyboard","단축키"),("Info","BookManager 정보"),("Languages","언어"),("Settings","설정")]
                 .into_iter()
                 .enumerate()
@@ -38,7 +38,7 @@ impl Desk {
                 0 if s.work.tab==work::Tab::Releases => s.refresh_releases(cx),
                 0 => s.rescan(w, cx),
                 1 => s.pop(Menu::Palette, w, cx),
-                2 => s.c = Colors::new(!s.c.dark, s.accent),
+                2 => s.toggle_appearance(w, cx),
                 3 => s.pop(Menu::Help, w, cx),
                 4 => s.pop(Menu::About, w, cx),
                 5 => s.open_language(w,cx),
@@ -49,7 +49,7 @@ impl Desk {
             .w_full()
             .flex_none()
             .h(px(56.))
-            .bg(rgb(c.panel))
+            .bg(c.surface(c.panel))
             .border_b_1()
             .border_color(rgb(c.line))
             .child(brand)
@@ -65,7 +65,7 @@ impl Desk {
                 .h(px(28.))
                 .px(px(if i == 2 { 5. } else { 9. }))
                 .gap(px(9.))
-                .rounded(px(6.))
+                .rounded(c.round(6.))
                 .child(icon(if self.sections[i] { "ChevronDown" } else { "ChevronRight" }, 13., c.muted))
                 .child(line(["모아보기", "라이브러리", "폴더"][i], 11., 690., c.muted)),
             ("section", i),
@@ -77,7 +77,7 @@ impl Desk {
             for (j, name) in ["Monitor", "FileText", "ArrowDownToLine", "House", "RefreshCw"].into_iter().enumerate()
             {
                 bar = bar.child(button(
-                    center().w(px(22.)).h(px(26.)).rounded(px(6.)).child(icon(name, 14., c.muted)),
+                    center().w(px(22.)).h(px(26.)).rounded(c.round(6.)).child(icon(name, 14., c.muted)),
                     ("folders-tools", j),
                     c,
                     cx,
@@ -120,7 +120,7 @@ impl Desk {
         let route = Route::Dashboard;
         let selected = self.browser.route == route;
         let link_height=interface::row_height(28.);
-        let link = row().w_full().h(px(link_height)).flex_none().pl(px(10.)).gap(px(9.)).rounded(px(6.))
+        let link = row().w_full().h(px(link_height)).flex_none().pl(px(10.)).gap(px(9.)).rounded(c.round(6.))
             .when(selected,|n|n.bg(rgb(c.tint)))
             .child(icon("LayoutDashboard",14.,if selected {c.accent} else {c.muted}))
             .child(label("대시보드",12.,if selected {680.} else {550.},c.ink));
@@ -147,7 +147,7 @@ impl Desk {
             let mut node = row()
                 .h(px(link_height))
                 .w_full()
-                .rounded(px(6.))
+                .rounded(c.round(6.))
                 .gap(px(9.))
                 .pl(px(10.))
                 .pr(px(9.))
@@ -225,13 +225,13 @@ impl Desk {
                 }))
                 .h(px(interface::row_height(interface::row_height(39.))))
                 .flex_none()
-                .rounded(px(6.))
+                .rounded(c.round(6.))
                 .w_full()
                 .child(button(
                     row()
                         .flex_1()
                         .h_full()
-                        .rounded(px(6.))
+                        .rounded(c.round(6.))
                         .pl(px(14.))
                         .gap(px(6.))
                         .child(dot(5., if active { c.accent } else { mix(c.panel, c.accent, 0.44) }).mb(px(15.)))
@@ -350,7 +350,7 @@ impl Desk {
         let mut item = row()
             .h_full()
             .flex_1()
-            .rounded(px(6.))
+            .rounded(c.round(6.))
             .pl(px(3. + (depth.min(5) as f32) * 25.))
             .when(focused, |n| n.border_1().border_color(rgb(c.accent)))
             .when(active, |n| n.bg(rgb(c.tint)));
@@ -435,7 +435,7 @@ impl Desk {
             .h_full()
             .w(px(self.left()))
             .flex_none()
-            .bg(rgb(c.panel))
+            .bg(c.surface(c.panel))
             .px(px(10.))
             .border_r_1()
             .border_color(rgb(c.line))
@@ -478,7 +478,7 @@ impl Desk {
             .h(px(if audio {53.}else{35.}))
             .w_full()
             .flex_none()
-            .bg(rgb(c.panel))
+            .bg(c.surface(c.panel))
             .border_t_1()
             .border_color(rgb(c.line))
             .px(px(14.))
@@ -582,6 +582,7 @@ impl Desk {
                                 3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
                                 4 => Drag::GuideThumb(grab),
                                 5 => Drag::ResultThumb(grab),
+                                6 => Drag::AppearanceThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -638,13 +639,15 @@ impl Desk {
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
-            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
+            Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
                     Drag::ReleaseThumb(_) => self.release_scroll(),
                     Drag::GuideThumb(_)=>self.guide_scroll(),
                     Drag::ResultThumb(_)=>self.result_scroll(),
+                    Drag::AppearanceThumb(_) => self.appearance.scroll.clone(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);

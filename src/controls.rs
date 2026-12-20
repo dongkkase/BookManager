@@ -29,7 +29,7 @@ impl Desk {
                 _ => true,
             };
             bar = bar.child(button(
-                square(name, c).when(!enabled, |e| e.opacity(0.42)),
+                if enabled { square(name, c) } else { square(name, c.inactive()).opacity(0.58) },
                 ("nav", i),
                 c,
                 cx,
@@ -62,7 +62,7 @@ impl Desk {
                 path = path.child(icon("ChevronRight", 10., c.muted));
             }
             path = path.child(button(
-                row().h(px(28.)).rounded(px(6.)).min_w_0().child(line(
+                row().h(px(28.)).rounded(c.round(6.)).min_w_0().child(line(
                     part.title(&self.lib).to_owned(),
                     12.,
                     if part == route { 670. } else { 540. },
@@ -99,7 +99,7 @@ impl Desk {
                 |s,_,_| s.notebook.feed = true));
         } else if !compact {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
-            let star = center().size(px(30.)).rounded(px(6.)).child(icon(
+            let star = center().size(px(30.)).rounded(c.round(6.)).child(icon(
                 if fav { "StarFill" } else { "Star" },
                 15.,
                 if fav { 0xde9c16 } else { c.muted },
@@ -141,7 +141,7 @@ impl Desk {
                 let node = row()
                     .gap(px(5.))
                     .h(px(28.))
-                    .rounded(px(6.))
+                    .rounded(c.round(6.))
                     .px(px(10.))
                     .child(label(text, 12., 570., c.ink))
                     .child(icon("ChevronDown", 11., c.muted));
@@ -231,7 +231,7 @@ impl Desk {
             .gap(px(6.))
             .px(px(7.))
             .h(px(29.))
-            .rounded(px(6.))
+            .rounded(c.round(6.))
             .child(icon("Layers", 15., c.ink))
             .when(width > 725., |n| n.child(label(b.group.label(), 11.5, 620., c.ink)))
             .child(icon("ChevronDown", 11., c.muted));
@@ -239,7 +239,7 @@ impl Desk {
             .gap(px(6.))
             .h(px(29.))
             .px(px(9.))
-            .rounded(px(6.))
+            .rounded(c.round(6.))
             .bg(rgb(c.tint))
             .child(label(b.sort_label(), 11.5, 620., c.accent))
             .child(icon(if b.descending { "ArrowDown" } else { "ArrowUp" }, 14., c.accent));
@@ -252,7 +252,7 @@ impl Desk {
                 center()
                     .px(px(6.))
                     .h(px(28.))
-                    .rounded(px(6.))
+                    .rounded(c.round(6.))
                     .when(self.show_initials, |n| n.bg(rgb(c.tint)))
                     .child(label("ㄱ-ㅎ", 11., 630., c.ink)),
                 "initial",
@@ -288,7 +288,7 @@ impl Desk {
             let node = center()
                 .w(px(32.))
                 .h(px(27.))
-                .rounded(px(6.))
+                .rounded(c.round(6.))
                 .when(b.view == view, |n| n.bg(rgb(c.card)).border_1().border_color(rgb(c.line)))
                 .child(icon(name, 15., if b.view == view { c.accent } else { c.muted }));
             modes = modes.child(button(node, ("view", i), c, cx, move |s, w, cx| s.set_view(view, w, cx)));
@@ -304,7 +304,7 @@ impl Desk {
         bar.child(modes)
             .child(button(square("Ellipsis", c), "more", c, cx, |s, w, cx| s.pop(Menu::More, w, cx)))
             .child(button(
-                center().size(px(30.)).rounded(px(6.)).when(self.detail, |n| n.bg(rgb(c.tint))).child(icon(
+                center().size(px(30.)).rounded(c.round(6.)).when(self.detail, |n| n.bg(rgb(c.tint))).child(icon(
                     if self.right_detail { "PanelRight" } else { "PanelBottom" },
                     16.,
                     c.accent,
@@ -344,7 +344,7 @@ impl Desk {
             .flex_none()
             .w_full()
             .px(px(16.))
-            .bg(rgb(c.panel))
+            .bg(c.surface(c.panel))
             .gap(px(6.))
             .border_b_1()
             .border_color(rgb(c.line))
@@ -444,7 +444,7 @@ impl Desk {
                 range.map(|i| {
                     let (_, name, size) = &s.browser.groups[i];
                     let closed = s.browser.folded.contains(name);
-                    let name = row().flex_1().min_w_0().rounded(px(6.)).h(px(32.)).pr(px(8.))
+                    let name = row().flex_1().min_w_0().rounded(c.round(6.)).h(px(32.)).pr(px(8.))
                         .child(line(name.clone(), 12.5, 600., c.ink)).child(grow())
                         .child(label(number(*size), 12., 500., c.muted));
                     row().h(px(36.)).gap(px(5.)).w_full()
@@ -498,7 +498,7 @@ impl Desk {
             .flex_none()
             .gap(px(10.))
             .px(px(19.))
-            .bg(rgb(c.card))
+            .bg(c.surface(c.card))
             .border_t_1()
             .border_b_1()
             .border_color(rgb(c.line))

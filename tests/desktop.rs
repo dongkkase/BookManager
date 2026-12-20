@@ -646,6 +646,66 @@ fn rendering_errors_are_isolated_between_windows_and_retry_preserves_the_open_bo
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn appearance_controls_navigate_switch_patterns_and_reopen_in_the_same_profile() {
+    let tmp = tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let _samples = sample_books(&home);
+    let folder = home.join("books");
+    let manifest = home.join("test.json");
+    let launch = || App::launch(&home, &["--window-check", "--folder", folder.to_str().unwrap(),
+        "--reader-check", manifest.to_str().unwrap()]);
+    let mut app = launch();
+    app.operation("");
+    let mut run = |op: &str| app.operation(&format!("appearance-{op}"))["appearance"].clone();
+    let open = run("open");
+    assert_eq!(open["focus"], "Accent");
+    assert_eq!(open["previews"], 35);
+    for (op, accent) in [("key-home", "snow"), ("key-left", "flamingo"), ("key-down", "teal"),
+        ("key-end", "flamingo"), ("burst", "violet")] {
+        let chosen = run(op);
+        assert_eq!(chosen["settings"]["app_accent"], accent);
+        assert_eq!(chosen["open"], true);
+    }
+    run("classic");
+    run("world");
+    assert_eq!(run("motif")["settings"]["app_background"], "kr-dancheong");
+    assert_eq!(run("key-up")["settings"]["app_background"], "fr-jouy");
+    assert_eq!(run("drag")["settings"]["app_pattern_scale"], 185);
+    run("density");
+    assert_eq!(run("key-home")["painted"], false);
+    assert_eq!(run("reset-pattern")["painted"], true);
+    assert_eq!(run("midnight")["dark"], true);
+    let result = run("outside");
+    assert_eq!(result["open"], false);
+    for format in ["pdf", "epub"] {
+        let dark = app.operation(format);
+        assert_eq!(dark["chrome"]["dark"], true);
+        assert_eq!(dark["chrome"]["accent"], result["accent"]);
+        app.operation("appearance-toggle");
+        let light = app.operation("first");
+        assert_eq!(light["chrome"]["dark"], false);
+        assert_eq!(light["chrome"]["paper"], dark["chrome"]["paper"]);
+        assert_eq!(light["textStyle"], dark["textStyle"]);
+        assert_eq!(light["fonts"]["bundled"], dark["fonts"]["bundled"]);
+        app.operation("appearance-toggle");
+        app.operation("close");
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+    let mut reopened = launch();
+    reopened.operation("");
+    let restored = reopened.operation("appearance-open");
+    assert_eq!(restored["appearance"]["settings"], result["settings"]);
+    assert_eq!(restored["appearance"]["painted"], true);
+    assert_eq!(reopened.operation("appearance-reset")["appearance"]["settings"], open["settings"]);
+    assert_eq!(reopened.operation("appearance-key-escape")["appearance"]["open"], false);
+    writeln!(reopened.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    reopened.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn result_dialog_copies_every_entry_and_rechecks_output_before_switching(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

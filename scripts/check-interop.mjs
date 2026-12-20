@@ -46,7 +46,8 @@ async function verify() {
         const { pdf, epub } = selection;
         assert.ok(pdf && epub);
         writeFileSync(fixture, JSON.stringify(selection));
-        writeFileSync(join(source, 'config.json'), JSON.stringify({ libraries: [folder], favorites: [folder] }));
+        writeFileSync(join(source, 'config.json'), JSON.stringify({ libraries: [folder], favorites: [folder],
+            app_accent: 'amber', app_pattern_density: 0, app_background: 'us-deco' }));
         const seed = await library.upsertReadingState(pdf, {
             format: 'pdf', pageIndex: 1, pageCount: 12, status: 'reading',
         });
@@ -104,6 +105,10 @@ async function verify() {
         }
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
+        {
+            const { checkAppearance } = await import('../scripts/check-appearance.mjs');
+            await checkAppearance({source, step});
+        }
         assert.equal((await checkJournal()).seconds, 128);
         assert.equal((await step('organize-month')).journal.syncedSeconds, 70);
         console.log('달력 · 기기 중복과 이전 통계를 제외하고 두 앱의 일별·월별 수치가 일치했습니다.');

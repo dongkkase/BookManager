@@ -31,8 +31,6 @@ struct Preferences {
     folder_favorites: Vec<PathBuf>,
     favorite_names: HashMap<PathBuf,String>,
     thumbnail_directory: PathBuf,
-    app_color_mode: String,
-    app_accent: String,
     motion_preference: String,
     folder_view_mode: String,
     folder_sort_order: String,
@@ -40,6 +38,8 @@ struct Preferences {
     folder_item_scales: HashMap<String, f32>,
     #[serde(flatten)]
     browse: Browse,
+    #[serde(flatten)]
+    appearance: crate::appearance::Theme,
 }
 
 #[derive(Deserialize, Default)]
@@ -68,8 +68,7 @@ pub struct Browse {
 
 #[derive(Default)]
 pub struct Display {
-    pub dark: bool,
-    pub accent: usize,
+    pub appearance: crate::appearance::Theme,
     pub motion: crate::settings::Motion,
     pub sort: String,
     pub order: String,
@@ -293,9 +292,7 @@ impl Snapshot {
         let mut dirs = init_folders(db, &prefs, &mut lib)?;
         let hidden = if let Some(shared) = live {shared.missing(db,&prefs.libraries)?} else {Default::default()};
         let settings = Display {
-            dark: prefs.app_color_mode == "dark",
-            accent: ["blue", "indigo", "mint", "rose", "orange", "forest", "plum", "slate"]
-                .iter().position(|s| *s == prefs.app_accent).unwrap_or_default(),
+            appearance: prefs.appearance,
             motion: crate::settings::Motion::preference(&prefs.motion_preference),
             sort: prefs.folder_sort_key,
             order: prefs.folder_sort_order,

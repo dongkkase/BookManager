@@ -65,6 +65,13 @@ impl Shared {
         settings.commit(||Ok(saved))
     }
 
+    pub(crate) fn apply_appearance(&self, old: crate::appearance::Theme, next: crate::appearance::Theme)
+        -> Result<crate::appearance::Theme> {
+        let mut settings = self.settings()?;
+        let saved = next.commit(old, &mut settings.value)?;
+        settings.commit(|| Ok(saved))
+    }
+
     pub(crate) fn archive_settings(&self,old:&crate::work::renamer::Options,next:&crate::work::renamer::Options)->Result<()> {
         self.patch(|settings|next.merge(old,settings))
     }

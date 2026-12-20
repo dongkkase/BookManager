@@ -4,12 +4,12 @@ use super::super::interactions::Cmd;
 impl Reader {
     pub(super) fn return_link(&self,cx:&Context<Self>)->Div {
         at(18.,self.top()+self.stage().h-59.,139.,35.).occlude().flex().items_center()
-            .rounded(px(18.)).border_1().border_color(rgb(HAIR)).bg(rgba(0xfffffff8)).shadow(shadow(0x0c234039,3.,10.))
+            .rounded(px(18.)).border_1().border_color(rgb(chrome().line)).bg(rgba((chrome().card << 8) | 0xf8)).shadow(shadow(0x0c234039,3.,10.))
             .child(tap(cx,"epub-return",Action::Interact(Cmd::Back),center().h_full().flex_1().gap(px(5.))
-                .rounded(px(17.)).child(icon("ChevronLeft",15.,BLUE)).child(label("돌아가기",13.,650.,BLUE)))
-                .hover(|n|n.bg(rgb(TINT))))
+                .rounded(px(17.)).child(icon("ChevronLeft",15.,chrome().accent)).child(label("돌아가기",13.,650.,chrome().accent)))
+                .hover(|n|n.bg(rgb(chrome().tint))))
             .child(tap(cx,"epub-forget",Action::Interact(Cmd::Forget),center().size(px(30.)).mr(px(2.))
-                .rounded(px(16.)).child(icon("X",13.,MUTED))).hover(|n|n.bg(rgb(GREY))))
+                .rounded(px(16.)).child(icon("X",13.,chrome().muted))).hover(|n|n.bg(rgb(chrome().soft))))
     }
 
     pub(super) fn interaction_view(&self,cx:&Context<Self>)->Div {
@@ -23,14 +23,14 @@ impl Reader {
         if let Some(url)=self.interaction.site.as_deref() {
             let host=url::Url::parse(url).ok().and_then(|u|u.host_str().map(String::from)).unwrap_or_default();
             let cancel=tap(cx,"site-cancel",Action::Interact(Cmd::Close),center().h(px(34.)).px(px(16.))
-                .bg(rgb(GREY)).rounded(px(7.)).child(label("취소",13.,600.,MUTED))).hover(|b|b.bg(rgb(TINT)));
+                .bg(rgb(chrome().soft)).rounded(px(7.)).child(label("취소",13.,600.,chrome().muted))).hover(|b|b.bg(rgb(chrome().tint)));
             let open=tap(cx,"site-open",Action::Interact(Cmd::Open),center().h(px(34.)).px(px(16.))
-                .bg(rgb(BLUE)).rounded(px(7.)).child(label("브라우저에서 열기",13.,600.,WHITE))).hover(|b|b.bg(rgb(0x124999)));
-            return backdrop.child(panel.w(px((self.viewport.w-32.).clamp(260.,460.))).p(px(22.)).bg(rgb(WHITE))
+                .bg(rgb(chrome().accent)).rounded(px(7.)).child(label("브라우저에서 열기",13.,600.,chrome().button))).hover(|b|b.bg(rgb(mix(chrome().accent,chrome().ink,0.14))));
+            return backdrop.child(panel.w(px((self.viewport.w-32.).clamp(260.,460.))).p(px(22.)).bg(rgb(chrome().card))
                 .rounded(px(14.)).shadow(shadow(0x00000066,14.,40.)).flex().flex_col().gap(px(10.))
-                .child(label("외부 링크를 열까요?",17.,700.,INK))
-                .child(label(host,14.,650.,BLUE).truncate())
-                .child(label(url.to_owned(),12.,500.,MUTED).truncate())
+                .child(label("외부 링크를 열까요?",17.,700.,chrome().ink))
+                .child(label(host,14.,650.,chrome().accent).truncate())
+                .child(label(url.to_owned(),12.,500.,chrome().muted).truncate())
                 .child(row().mt(px(9.)).justify_end().gap(px(8.)).child(cancel).child(open)));
         }
         let Some(photo)=&self.interaction.photo else {return backdrop;};

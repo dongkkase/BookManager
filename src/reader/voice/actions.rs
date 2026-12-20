@@ -169,7 +169,7 @@ impl Reader {
             Cmd::Manage=>{
                 self.stop_reading();
                 self.panel=Panel::None;
-                crate::narration::manage::open(self.session.shared.clone(),Colors::new(false,0),self.automated,cx);
+                crate::narration::manage::open(self.session.shared.clone(),chrome(),self.automated,cx);
             }
             Cmd::Play|Cmd::Move(_)|Cmd::Preview(_)=>{
                 if cmd==Cmd::Play && matches!(self.panel,Panel::Selection(_)) &&

@@ -95,8 +95,10 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         return;
                     }
                     #[cfg(feature="visual-checks")]
-                    op if organize && op.starts_with("navigation-")=>{
-                        let events=s.navigation_probe(&op["navigation-".len()..],w,cx);
+                    op if organize && (op.starts_with("navigation-") || op.starts_with("appearance-"))=>{
+                        let events = if let Some(name) = op.strip_prefix("appearance-") {
+                            s.exercise_appearance(name, w, cx)
+                        } else { s.navigation_probe(&op["navigation-".len()..],w,cx) };
                         let desk=cx.entity();
                         w.on_next_frame(move|w,cx|{
                             for event in events {w.dispatch_event(event,cx);}
@@ -240,7 +242,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let busy=s.work_busy();
         if !s.painted || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.preference_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
+            || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -287,12 +289,16 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let profiles=s.author_probe();
             #[cfg(feature="visual-checks")]
             let work=s.probe_queues(cx);
+            #[cfg(feature="visual-checks")]
+            let appearance=stage.starts_with("appearance-").then(|| s.appearance_probe());
+            #[cfg(not(feature="visual-checks"))]
+            let appearance=serde_json::Value::Null;
             #[cfg(not(feature="visual-checks"))]
             let work=serde_json::Value::Null;
             #[cfg(not(feature="visual-checks"))]
             let profiles=[0;4];
             notify(json!({
-                "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
+                "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
                 "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
                 "route":format!("{:?}",s.browser.route),
                 "moves":s.move_probe(),

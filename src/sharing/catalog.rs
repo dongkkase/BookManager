@@ -42,8 +42,28 @@ pub(super) fn name(path:&Path)->String {
     path.file_name().unwrap_or_default().to_string_lossy().nfc().collect()
 }
 
-pub(super) fn date(t:SystemTime)->String {
-    DateTime::<Utc>::from(t).to_rfc3339_opts(SecondsFormat::Millis,true)
+// Node exposes stat.birthtimeMs as a double. TimeClip truncates after the
+// fractional millisecond has been added to the full epoch timestamp.
+pub(super) fn millis(t: SystemTime) -> f64 {
+    match t.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as f64 * 1000. + d.subsec_nanos() as f64 / 1e6,
+        Err(e) => -e.duration().as_secs_f64() * 1000.,
+    }
+}
+
+pub(super) fn date(t: SystemTime) -> String {
+    DateTime::<Utc>::from_timestamp_millis(millis(t) as i64)
+        .map(|date| date.to_rfc3339_opts(SecondsFormat::Millis, true)).unwrap_or_default()
+}
+
+#[test]
+fn stat_dates_follow_node_at_a_sub_microsecond_boundary() {
+    use std::time::Duration;
+    let second = SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_801_032);
+    let timestamp = |ns| date(second + Duration::from_nanos(ns));
+    assert_eq!(timestamp(822_999_810), "2026-12-20T21:10:32.822Z");
+    assert_eq!(timestamp(822_999_900), "2026-12-20T21:10:32.823Z");
+    assert_eq!(timestamp(999_999_999), "2026-12-20T21:10:33.000Z");
 }
 
 pub(super) fn iso(s:&str)->String {

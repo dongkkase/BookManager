@@ -1,16 +1,8 @@
 use gpui::*;
+use gpui::prelude::FluentBuilder;
 use crate::Desk;
 
-pub const ACCENTS: [(&str, u32, u32); 8] = [
-    ("블루", 0x155bce, 0x92baff),
-    ("인디고", 0x5940cc, 0xb8a7ff),
-    ("민트", 0x047763, 0x65d9be),
-    ("로즈", 0xb82d5f, 0xff90b8),
-    ("오렌지", 0xa24c0e, 0xffb673),
-    ("포레스트", 0x36743e, 0x92d697),
-    ("플럼", 0x8c3895, 0xe3a0e9),
-    ("슬레이트", 0x486074, 0xb4c9df),
-];
+use crate::appearance::{Theme, palette::TONES};
 
 #[derive(Clone, Copy)]
 pub struct Colors {
@@ -29,6 +21,13 @@ pub struct Colors {
     pub button: u32,
     pub good: u32,
     pub gold: u32,
+    pub danger: u32,
+    pub disabled: u32,
+    pub paper: u32,
+    surface: u8,
+    radius: usize,
+    pub classic: bool,
+    pub backdrop: bool,
 }
 pub fn mix(a: u32, b: u32, ratio: f32) -> u32 {
     let mut v = 0;
@@ -41,45 +40,83 @@ pub fn mix(a: u32, b: u32, ratio: f32) -> u32 {
 }
 impl Colors {
     pub fn new(dark: bool, index: usize) -> Self {
-        let (_, light, night) = ACCENTS[index];
-        if dark {
-            Self {
-                dark,
-                bg: 0x101519,
-                panel: 0x151d22,
-                card: 0x192025,
-                soft: 0x1a2329,
-                hover: 0x232f36,
-                ink: 0xf0f5f6,
-                muted: 0xa5b5bf,
-                line: 0x2d3940,
-                edge: 0x43535e,
-                accent: night,
-                tint: mix(0x101519, night, 0.16),
-                button: 0x0f1b24,
-                good: 0x66e2bf,
-                gold: 0xffc16d,
-            }
-        } else {
-            Self {
-                dark,
-                bg: 0xffffff,
-                panel: 0xf8fafb,
-                card: 0xffffff,
-                soft: 0xf2f6f7,
-                hover: 0xebeef5,
-                ink: 0x17242c,
-                muted: 0x506475,
-                line: 0xd9e3e8,
-                edge: 0xb8c5cc,
-                accent: light,
-                tint: mix(0xffffff, light, 0.105),
-                button: 0xffffff,
-                good: 0x087057,
-                gold: 0x965006,
-            }
+        Self::workspace(Theme { mode: usize::from(dark), accent: index, ..Theme::default() }, dark)
+    }
+
+    pub fn workspace(theme: Theme, dark: bool) -> Self {
+        let tone = TONES.get(theme.accent).unwrap_or(&TONES[0]);
+        let accent = tone.accent[usize::from(dark)];
+        let classic = theme.style == 1;
+        let [bg, panel, card, soft, hover, ink, muted, line, edge] = match (dark, classic) {
+            (false, false) => [0xffffff, 0xf8fafb, 0xffffff, 0xf5f6fa, 0xebeef5, 0x17242c, 0x546573, 0xdae3e6, 0xb8c5cc],
+            (false, true) => [0xf7f2e8, 0xefe9dc, 0xfffdf6, 0xf5f0e6, 0xe9e0ce, 0x302b24, 0x695e51, 0xdfd6c5, 0xbfb29e],
+            (true, false) => [0x101519, 0x151d22, 0x192025, 0x151c21, 0x232f36, 0xf0f5f6, 0xa5b5bf, 0x2d3940, 0x43535e],
+            (true, true) => [0x1c1917, 0x221f1c, 0x2b2723, 0x26221e, 0x38332d, 0xfbf4e6, 0xc6bba9, 0x463e35, 0x6b6052],
+        };
+        let dim = f32::from(50u8.saturating_sub(theme.brightness)) * if dark { 0.015 } else { 0.0022 };
+        let lift = f32::from(theme.brightness.saturating_sub(50)) * 0.0024;
+        let shade = |base| mix(mix(base, 0, dim), 0xffffff, lift);
+        let border = |base| if dark { mix(base, 0xffffff, lift) } else { mix(base, 0, dim) };
+        let backdrop = theme.backdrop();
+        let paper = if theme.background == 0 {
+            mix(bg, accent, f32::from(92u8.saturating_sub(theme.opacity)) / 100.)
+        } else { bg };
+        Self {
+            dark, classic, backdrop, paper, accent, ink, muted, radius: theme.radius,
+            surface: if backdrop { ((u16::from(theme.opacity) * 255 + 50) / 100) as u8 } else { 255 },
+            bg: shade(bg), panel: shade(panel), card: shade(card), soft: shade(soft),
+            hover: border(hover), edge: border(edge), line: border(line),
+            tint: tone.tint[usize::from(dark)],
+            button: if dark { 0x0f1b24 } else { 0xffffff },
+            good: if dark { 0x66e2bf } else { 0x087057 },
+            gold: if dark { 0xffc16d } else { 0x8c510c },
+            danger: if dark { 0xff9eac } else { 0xb3263b },
+            disabled: if dark { 0x7e909c } else { 0x778590 },
         }
     }
+
+    pub fn surface(self, color: u32) -> Rgba { rgba((color << 8) | u32::from(self.surface)) }
+
+    pub fn inactive(self) -> Self { Self { muted: self.disabled, ..self } }
+
+    pub fn caption(self) -> u32 {
+        if self.backdrop { mix(self.muted, self.ink, 0.48) } else { self.muted }
+    }
+
+    pub fn round(self, normal: f32) -> Pixels {
+        px(match self.radius { 0 => 0., 2 => 12., 3 => 22., _ => normal })
+    }
+
+    pub fn card_radius(self) -> Pixels {
+        px(match self.radius { 0 => 0., 2 => 20., 3 => 26., _ => 16. })
+    }
+
+    pub fn heading(self, text: impl crate::interface::Caption, size: f32, weight: f32) -> Div {
+        label(text, size, weight, self.ink).when(self.classic, |title| {
+            title.font_family(if cfg!(target_os = "macos") { "AppleMyungjo" }
+                else if cfg!(target_os = "windows") { "Batang" } else { "Noto Serif CJK KR" })
+        })
+    }
+}
+
+thread_local! {
+    static CHROME: std::cell::Cell<Colors> = std::cell::Cell::new(Colors::new(false, 0));
+}
+
+// Match the two settings shared with the original viewer. Never propagate
+// wallpaper, workspace brightness or corner choices to the reading surface.
+pub(crate) fn sync_chrome(c: Colors, index: usize, cx: &mut App) {
+    let previous = chrome();
+    if previous.dark != c.dark || previous.accent != c.accent || previous.tint != c.tint {
+        CHROME.set(Colors::new(c.dark, index));
+        cx.refresh_windows();
+    }
+}
+
+pub(crate) fn chrome() -> Colors { CHROME.get() }
+
+pub fn focus_color(c: Colors, focused: bool) -> Rgba {
+    if focused { rgb(c.accent) } else { rgba(0) }
 }
 pub fn row() -> Div {
     div().flex().flex_row().items_center().min_w_0()
@@ -127,11 +164,11 @@ pub fn shadow(color: u32, y: f32, radius: f32) -> Vec<BoxShadow> {
 pub fn card(c: Colors) -> Div {
     col()
         .flex_none()
-        .bg(rgb(c.card))
+        .bg(c.surface(c.card))
         .border_1()
         .border_color(rgb(c.line))
-        .rounded(px(16.))
-        .shadow(shadow(0x142b3b08, 3., 10.))
+        .rounded(c.card_radius())
+        .shadow(if c.classic { shadow(0x6758390b, 2., 4.) } else { shadow(0x142b3b08, 3., 10.) })
 }
 pub fn click(
     node: Div,
@@ -155,7 +192,7 @@ pub fn button(
     click(node, id, cx, action).hover(move |s| s.bg(rgb(c.hover))).active(move |s| s.bg(rgb(c.tint)))
 }
 pub fn square(name: &'static str, c: Colors) -> Div {
-    center().size(px(30.)).flex_none().rounded(px(7.)).child(icon(name, 15., c.muted))
+    center().size(px(30.)).flex_none().rounded(c.round(7.)).child(icon(name, 15., c.muted))
 }
 
 struct Explanation(SharedString, Colors);
@@ -190,7 +227,7 @@ pub fn outline(c: Colors) -> Div {
     center()
         .flex_none()
         .gap(px(7.))
-        .rounded(px(7.))
+        .rounded(c.round(7.))
         .border_1()
         .border_color(rgb(c.line))
         .bg(rgb(c.card))
@@ -200,7 +237,7 @@ pub fn outline(c: Colors) -> Div {
 pub fn chip(name: &'static str, text: &str, c: Colors) -> Div {
     center()
         .flex_none()
-        .rounded(px(7.))
+        .rounded(c.round(7.))
         .px(px(9.))
         .h(px(30.))
         .gap(px(5.))

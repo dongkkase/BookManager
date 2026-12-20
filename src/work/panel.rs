@@ -16,7 +16,7 @@ impl Desk {
         let c=self.c;
         let q=&self.work.queues[slot];
         let all=q.checked==q.files.len() && !q.files.is_empty();
-        let mut bar=row().h(px(53.)).w_full().flex_none().px(px(16.)).bg(rgb(c.panel)).gap(px(7.))
+        let mut bar=row().h(px(53.)).w_full().flex_none().px(px(16.)).bg(c.surface(c.panel)).gap(px(7.))
             .border_b_1().border_color(rgb(c.line))
             .when(slot==3,|n|n.child(button(square("ArrowLeft",c),"tool-list",c,cx,Self::tool_back))
                 .child(label(self.work.tools.current.title(),13.,680.,c.ink)).child(rule(c.line,23.)))
@@ -73,12 +73,12 @@ impl Desk {
     fn file_detail(&self,slot:usize,cx:&Context<Self>)->Div {
         let c=self.c;
         let q=&self.work.queues[slot];
-        let mut pane=col().h_full().flex_1().min_w_0().bg(rgb(c.card));
+        let mut pane=col().h_full().flex_1().min_w_0().bg(c.surface(c.card));
         let Some(i)=q.active else {return pane;};
         let file=&q.files[i];
         let title=filename(&file.path);
         let readable=reading::supported(&file.path);
-        pane=pane.child(row().w_full().h(px(50.)).flex_none().gap(px(10.)).px(px(15.)).bg(rgb(c.panel))
+        pane=pane.child(row().w_full().h(px(50.)).flex_none().gap(px(10.)).px(px(15.)).bg(c.surface(c.panel))
             .border_b_1().border_color(rgb(c.line)).child(icon(self.work.tab.icon(),17.,c.accent))
             .child(line(title,14.,680.,c.ink)).child(grow())
             .when(readable,|n|n.child(button(chip("BookOpen","열기",c),"work-view",c,cx,move |s,w,cx|{
@@ -136,7 +136,7 @@ impl Desk {
             let shortcut=format!("F{}",slot+1);
             return body.child(center().flex_1().w_full().p(px(24.)).child(
                 col().size_full().items_center().justify_center().rounded(px(13.)).border_1().border_color(rgb(c.line))
-                    .gap(px(13.)).bg(rgb(c.panel))
+                    .gap(px(13.)).bg(c.surface(c.panel))
                     .child(center().size(px(68.)).bg(rgb(c.tint)).rounded(px(18.)).child(icon(tab.icon(),33.,c.accent)))
                     .child(label(tab.name(),21.,710.,c.ink))
                     .child(label("작업할 파일이나 폴더를 여기에 놓으세요.",14.,550.,c.ink))
@@ -153,12 +153,12 @@ impl Desk {
         let files=uniform_list(("work-files",slot),q.files.len(),cx.processor(move |s,range:std::ops::Range<usize>,_,cx|{
             range.map(|i|s.source_row(slot,i,cx)).collect::<Vec<_>>()
         })).size_full().track_scroll(&q.scroll);
-        let list=col().h_full().w(px((self.width*0.39).clamp(300.,610.))).bg(rgb(c.card)).border_r_1().border_color(rgb(c.line))
-            .child(row().w_full().h(px(40.)).flex_none().bg(rgb(c.panel)).px(px(15.)).child(label("작업 목록",13.,670.,c.ink))
+        let list=col().h_full().w(px((self.width*0.39).clamp(300.,610.))).bg(c.surface(c.card)).border_r_1().border_color(rgb(c.line))
+            .child(row().w_full().h(px(40.)).flex_none().bg(c.surface(c.panel)).px(px(15.)).child(label("작업 목록",13.,670.,c.ink))
                 .child(grow()).child(label(format!("{}개 선택 · {}개",number(q.checked),number(q.files.len())),12.,550.,c.muted)))
             .child(div().flex_1().min_h_0().child(files));
         body=body.child(row().w_full().flex_1().min_h_0().items_stretch().child(list).child(self.file_detail(slot,cx)));
-        body.child(row().w_full().px(px(16.)).h(px(42.)).flex_none().bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line))
+        body.child(row().w_full().px(px(16.)).h(px(42.)).flex_none().bg(c.surface(c.panel)).border_t_1().border_color(rgb(c.line))
             .child(icon("Info",14.,c.muted)).gap(px(8.))
             .child(line("체크한 파일을 작업 목록에서 제외해도 원본은 그대로 유지됩니다.",12.,520.,c.muted)))
     }

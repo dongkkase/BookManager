@@ -50,7 +50,7 @@ impl Reader {
         let pick=row().w_full().h(px(28.)).rounded(px(4.)).bg(rgb(0x30383f)).border_1().border_color(rgb(0x555f68))
             .px(px(6.)).child(label(title,12.,500.,TEXT).truncate().flex_1().min_w_0()).child(icon("ChevronDown",13.,HINT));
         let check=center().size(px(14.)).rounded(px(3.)).border_1().border_color(rgb(0x6397ad))
-            .when(o.autoplay,|d|d.bg(rgb(LIT)).child(icon("Check",12.,INK)));
+            .when(o.autoplay,|d|d.bg(rgb(LIT)).child(icon("Check",12.,0x152532)));
         let volume_width=width-190.;
         let vol_left=right-11.-38.-volume_width;
         let slider=at(vol_left,top+85.,volume_width,26.).occlude().cursor_pointer()

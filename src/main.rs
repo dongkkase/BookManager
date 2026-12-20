@@ -34,6 +34,7 @@ mod preferences;
 mod interface;
 mod launch;
 mod snapshot;
+mod appearance;
 mod shared;
 mod reader;
 mod reading;
@@ -194,6 +195,8 @@ enum Drag {
     ReleaseThumb(f32),
     GuideThumb(f32),
     ResultThumb(f32),
+    AppearanceThumb(f32),
+    AppearanceSlider(appearance::Slider, f32, f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter(usize,f32,usize),
@@ -294,6 +297,7 @@ struct Desk {
     drag: Option<Drag>,
     c: Colors,
     accent: usize,
+    appearance: appearance::State,
     hero: usize,
     checking_recent: usize,
     suggestion: usize,
@@ -419,6 +423,7 @@ impl Desk {
             drag: None,
             c: Colors::new(false, 0),
             accent: 0,
+            appearance: appearance::State::default(),
             hero: 0,
             checking_recent: 0,
             suggestion: 0,
@@ -449,7 +454,8 @@ impl Desk {
         view.restore_tab();
         view.schedule_volumes(window,cx);
         view.today();
-        view.restore_display(cx);
+        view.restore_display(window, cx);
+        cx.observe_window_appearance(window, |s, w, cx| s.system_appearance(w, cx)).detach();
         let initial = view.workspace.resume(&view.lib);
         if initial != Route::Dashboard {
             view.browser.visit(initial, &view.lib, false);
@@ -475,7 +481,11 @@ impl Desk {
                 false
             });
             cx.observe_window_activation(window,|s,w,cx|{
-                if !w.is_window_active() {s.cancel_lift(w,cx);s.drag=None;}
+                if !w.is_window_active() {
+                    if s.menu == Menu::Palette { s.close_appearance(w, cx); }
+                    s.cancel_lift(w,cx);
+                    s.drag=None;
+                }
                 else {s.association_return(cx);s.releases_on_focus(cx);}
             }).detach();
             Self::watch_settings(cx);
@@ -511,7 +521,9 @@ impl Desk {
         if self.show_inline_guide(menu,w,cx){return;}
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
-        if self.result_open(){
+        if self.menu == Menu::Palette {
+            self.open_appearance(w, cx);
+        } else if self.result_open(){
             self.begin_result(w,cx);
         } else if matches!(self.menu,Menu::Help|Menu::About) {
             self.open_guide(w,cx);
@@ -822,7 +834,7 @@ impl Desk {
         if startup {self.restore_tab();}
         self.today();
         (self.browser, self.thumb_size) = Browser::for_library(&self.lib);
-        self.restore_display(cx);
+        self.restore_display(w, cx);
         let previous = trail.and_then(|v| v.apply(&mut self.browser, &self.lib));
         let to = added.map(Route::Folder).or(previous).unwrap_or(saved);
         self.tree_scroll = UniformListScrollHandle::new();
@@ -880,6 +892,7 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.menu == Menu::Palette { self.appearance_key(event, w, cx); return; }
         if self.menu==Menu::Language {self.language_key(key,w,cx);cx.stop_propagation();return;}
         if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
         if event.prefer_character_input {return;}
@@ -1174,6 +1187,7 @@ impl Desk {
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         self.preference_tick(w,cx);
+        sync_chrome(self.c, self.accent, cx);
         self.cover_cache.begin();
         self.portraits.begin(self.menu);
         self.update_portraits(w,cx);
@@ -1188,10 +1202,11 @@ impl Desk {
         if size_before != (self.width, self.height) {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
+        let wallpaper = self.wallpaper(w, cx);
         let mut root = col()
             .id("bookmanager")
             .size_full()
-            .bg(rgb(c.bg))
+            .bg(rgb(if c.backdrop { c.paper } else { c.bg }))
             .text_color(rgb(c.ink))
             .font(interface::ui_font(500.))
             .text_size(px(interface::size(13.)))
@@ -1214,6 +1229,7 @@ impl Desk {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_outside))
             .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
+            .when_some(wallpaper, |root, pic| root.child(img(pic).absolute().left_0().top_0().size_full().object_fit(ObjectFit::Fill)))
             .child(self.header(w,cx));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();
         if self.work.folder() && self.sidebar_open {

@@ -2,7 +2,7 @@
 //! when macOS resolves the same path to a decomposed filesystem name.
 use super::*;
 use crate::sharing::{catalog,scope::Scope};
-use std::{fs::{self,Metadata},path::{Path,PathBuf},time::{SystemTime,UNIX_EPOCH}};
+use std::{fs::{self,Metadata},path::{Path,PathBuf}};
 
 pub(super) const MAX_BYTES:u64=10<<30;
 pub(super) const CHANGED:Fault=Fault(409,"source_changed");
@@ -31,12 +31,7 @@ pub(super) fn path_key(path:&Path)->String {
     if cfg!(windows) {text.to_lowercase()}else{text.into_owned()}
 }
 pub(super) fn id(key:&str,path:&str)->String {hash(format!("{key}\0{path}"))[..32].to_string()}
-pub(super) fn millis(time:SystemTime)->f64 {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(d)=>d.as_secs() as f64*1000.+d.subsec_nanos() as f64/1e6,
-        Err(e)=> -e.duration().as_secs_f64()*1000.,
-    }
-}
+pub(super) use catalog::millis;
 
 #[cfg(unix)]
 fn extra(_: &Path,attr:&Metadata)->Result<(u64,u64,f64)> {

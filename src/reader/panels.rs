@@ -4,50 +4,50 @@ use super::*;
 mod voice_view;
 
 fn title(name:&'static str)->Div {
-    label(name,13.,700.,BLUE).flex_none().mt(px(5.))
+    label(name,13.,700.,chrome().accent).flex_none().mt(px(5.))
 }
 
 fn hint(s:impl crate::interface::Caption)->Div {
-    div().text_size(px(crate::interface::size(11.))).line_height(px(crate::interface::size(18.))).text_color(rgb(MUTED)).child(s.caption())
+    div().text_size(px(crate::interface::size(11.))).line_height(px(crate::interface::size(18.))).text_color(rgb(chrome().muted)).child(s.caption())
 }
 
-fn subtitle(name:&'static str)->Div {label(name,12.,600.,INK).flex_none()}
+fn subtitle(name:&'static str)->Div {label(name,12.,600.,chrome().ink).flex_none()}
 
 fn choices(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static str,bool,Action)])->Div {
     let mut group=row().flex_none().w_full().h(px(if items[0].1.is_empty(){34.}else{46.}))
-        .rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(HAIR)).bg(rgb(GREY));
+        .rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(chrome().line)).bg(rgb(chrome().soft));
     for (i,&(text,name,active,action)) in items.iter().enumerate() {
-        let color=if active {BLUE}else{INK};
+        let color=if active {chrome().accent}else{chrome().ink};
         let node=col().items_center().justify_center().h_full().flex_1().gap(px(2.))
-            .when(i>0,|n|n.border_l_1().border_color(rgb(HAIR)))
-            .when(active,|n|n.bg(rgb(TINT)))
+            .when(i>0,|n|n.border_l_1().border_color(rgb(chrome().line)))
+            .when(active,|n|n.bg(rgb(chrome().tint)))
             .when(!name.is_empty(),|n|n.child(icon(name,15.,color)))
             .child(label(text,11.,if active {600.}else{500.},color));
-        group=group.child(tap(cx,(id,i),action,node).hover(|n|n.bg(rgb(0xe8f1ff))));
+        group=group.child(tap(cx,(id,i),action,node).hover(|n|n.bg(rgb(chrome().tint))));
     }
     group
 }
 
 fn stepper(cx:&Context<Reader>,id:&'static str,name:&'static str,value:String,less:Action,more:Action)->Div {
     row().h(px(34.)).w_full().flex_none().gap(px(6.)).child(subtitle(name)).child(grow())
-        .child(tap(cx,(id,0usize),less,center().size(px(28.)).bg(rgb(GREY)).rounded(px(6.)).child(icon("Minus",14.,MUTED)))
-            .hover(|n|n.bg(rgb(TINT))))
-        .child(center().w(px(76.)).child(label(value,12.,600.,INK)))
-        .child(tap(cx,(id,1usize),more,center().size(px(28.)).bg(rgb(GREY)).rounded(px(6.)).child(icon("Plus",14.,MUTED)))
-            .hover(|n|n.bg(rgb(TINT))))
+        .child(tap(cx,(id,0usize),less,center().size(px(28.)).bg(rgb(chrome().soft)).rounded(px(6.)).child(icon("Minus",14.,chrome().muted)))
+            .hover(|n|n.bg(rgb(chrome().tint))))
+        .child(center().w(px(76.)).child(label(value,12.,600.,chrome().ink)))
+        .child(tap(cx,(id,1usize),more,center().size(px(28.)).bg(rgb(chrome().soft)).rounded(px(6.)).child(icon("Plus",14.,chrome().muted)))
+            .hover(|n|n.bg(rgb(chrome().tint))))
 }
 
 fn dot(cx:&Context<Reader>,id:impl Into<ElementId>,color:u32,active:bool,action:Action)->Stateful<Div> {
     tap(cx,id,action,center().size(px(31.)).rounded(px(6.)).bg(rgb(color))
-        .border_color(rgb(if active {BLUE}else{0xb6c6d0})).border_1()
-        .when(active,|n|n.shadow(shadow(0x145bce99,0.,2.)).child(icon("Check",14.,BLUE))))
-        .hover(|n|n.border_color(rgb(BLUE)))
+        .border_color(rgb(if active {chrome().accent}else{chrome().edge})).border_1()
+        .when(active,|n|n.shadow(shadow((chrome().accent << 8) | 0x99,0.,2.)).child(icon("Check",14.,chrome().accent))))
+        .hover(|n|n.border_color(rgb(chrome().accent)))
 }
 
 impl Reader {
     fn header(&self,cx:&Context<Self>,name:&'static str)->Div {
-        row().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(HAIR))
-            .child(label(name,18.,700.,INK)).child(grow())
+        row().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(chrome().line))
+            .child(label(name,18.,700.,chrome().ink)).child(grow())
             .child(tool(cx,"dismiss","X",Action::Dismiss,false,true))
     }
 
@@ -63,14 +63,14 @@ impl Reader {
                 pair=row().w_full().flex_none().gap(px(7.));
             }
             let selected=p.theme==i && (epub || !p.immersive && p.backdrop()==bg);
-            let disk=div().size(px(17.)).rounded_full().border_1().border_color(rgb(0xb8c9d7))
+            let disk=div().size(px(17.)).rounded_full().border_1().border_color(rgb(chrome().edge))
                 .bg(gpui::linear_gradient(135.,gpui::linear_color_stop(rgb(bg),0.49),
                     gpui::linear_color_stop(rgb(ink),0.51)));
             let cell=row().flex_1().px(px(10.)).h(px(35.)).gap(px(10.)).rounded(px(8.))
-                .border_1().border_color(rgb(if selected {BLUE}else{0xb7cad6}))
-                .bg(rgb(if selected {TINT}else{GREY})).child(disk)
-                .child(label(name,12.,500.,if selected {BLUE}else{INK}));
-            pair=pair.child(tap(cx,("theme",i),Action::Theme(i),cell).hover(|d|d.bg(rgb(TINT))));
+                .border_1().border_color(rgb(if selected {chrome().accent}else{chrome().edge}))
+                .bg(rgb(if selected {chrome().tint}else{chrome().soft})).child(disk)
+                .child(label(name,12.,500.,if selected {chrome().accent}else{chrome().ink}));
+            pair=pair.child(tap(cx,("theme",i),Action::Theme(i),cell).hover(|d|d.bg(rgb(chrome().tint))));
         }
         if first==0 {pair=pair.child(div().flex_1());}
         let (_,paper,ink)=layout::THEMES[p.theme.clamp(first,layout::THEMES.len()-1)];
@@ -89,10 +89,10 @@ impl Reader {
         };
         let ratio=(n-min) as f32/(max-min) as f32;
         let track=div().relative().w_full().h(px(21.)).flex_none().cursor_pointer()
-            .child(at(8.,9.,width,4.).rounded(px(2.)).bg(rgb(HAIR)))
-            .child(at(8.,9.,width*ratio,4.).rounded(px(2.)).bg(rgb(BLUE)))
-            .child(at(1.+width*ratio,4.,14.,14.).rounded(px(7.)).bg(rgb(WHITE))
-                .border_2().border_color(rgb(BLUE)).shadow(shadow(0x132f4844,1.,3.)))
+            .child(at(8.,9.,width,4.).rounded(px(2.)).bg(rgb(chrome().line)))
+            .child(at(8.,9.,width*ratio,4.).rounded(px(2.)).bg(rgb(chrome().accent)))
+            .child(at(1.+width*ratio,4.,14.,14.).rounded(px(7.)).bg(rgb(chrome().card))
+                .border_2().border_color(rgb(chrome().accent)).shadow(shadow(0x132f4844,1.,3.)))
             .on_mouse_down(MouseButton::Left,cx.listener(move|s,e:&gpui::MouseDownEvent,w,cx|{
                 cx.stop_propagation();
                 w.focus(&s.focus,cx);
@@ -102,17 +102,17 @@ impl Reader {
                 cx.notify();
             }));
         col().w_full().flex_none().gap(px(1.)).child(row().w_full().child(subtitle(name)).child(grow())
-            .child(label(format!("{n}{unit}"),12.,600.,BLUE))).child(track)
+            .child(label(format!("{n}{unit}"),12.,600.,chrome().accent))).child(track)
     }
 
     fn font_list(&self,cx:&Context<Self>)->Div {
         let menu=&self.typefaces;
         let head=row().w_full().h(px(35.)).px(px(10.)).gap(px(8.)).flex_none()
-            .rounded(px(7.)).border_1().border_color(rgb(if menu.open {BLUE}else{HAIR}))
-            .child(label(self.active_font().to_owned(),12.,500.,INK).truncate().flex_1())
-            .child(icon(if menu.open {"ChevronUp"}else{"ChevronDown"},13.,INK));
+            .rounded(px(7.)).border_1().border_color(rgb(if menu.open {chrome().accent}else{chrome().line}))
+            .child(label(self.active_font().to_owned(),12.,500.,chrome().ink).truncate().flex_1())
+            .child(icon(if menu.open {"ChevronUp"}else{"ChevronDown"},13.,chrome().ink));
         let mut chooser=col().w_full().flex_none().gap(px(4.))
-            .child(tap(cx,"font-select",Action::Fonts,head).hover(|n|n.border_color(rgb(BLUE))));
+            .child(tap(cx,"font-select",Action::Fonts,head).hover(|n|n.border_color(rgb(chrome().accent))));
         if menu.open {
             let names=gpui::uniform_list("font-options",menu.items.len(),cx.processor(
                 |s,range:std::ops::Range<usize>,_,cx|{
@@ -122,20 +122,20 @@ impl Reader {
                         let (name,header)=menu.items.get(index)?;
                         let selected=!header && name.eq_ignore_ascii_case(active);
                         let line=row().w_full().h(px(29.)).px(px(10.)).gap(px(5.)).flex_none()
-                            .when(*header,|n|n.bg(rgb(GREY)))
-                            .when(index==menu.cursor,|n|n.bg(rgb(TINT)))
+                            .when(*header,|n|n.bg(rgb(chrome().soft)))
+                            .when(index==menu.cursor,|n|n.bg(rgb(chrome().tint)))
                             .child(label(name.clone(),if *header {11.}else{12.},if selected || *header {600.}else{500.},
-                                if *header {MUTED}else if selected {BLUE}else{INK}).truncate().flex_1())
-                            .when(selected,|n|n.child(icon("Check",13.,BLUE)));
+                                if *header {chrome().muted}else if selected {chrome().accent}else{chrome().ink}).truncate().flex_1())
+                            .when(selected,|n|n.child(icon("Check",13.,chrome().accent)));
                         Some(if *header {line.into_any_element()}else{
                             tap(cx,("typeface",index),Action::Typeface(index),line)
-                                .hover(|n|n.bg(rgb(TINT))).into_any_element()
+                                .hover(|n|n.bg(rgb(chrome().tint))).into_any_element()
                         })
                     }).collect::<Vec<_>>()
                 }
             )).track_scroll(&menu.scroll).size_full();
             chooser=chooser.child(div().w_full().h(px((menu.items.len() as f32*29.+2.).min(204.)))
-                .flex_none().rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(HAIR)).child(names));
+                .flex_none().rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(chrome().line)).child(names));
             if menu.loading {chooser=chooser.child(hint("시스템 폰트 불러오는 중…"));}
         }
         chooser
@@ -148,17 +148,17 @@ impl Reader {
             row().w_full().h(px(39.)).px(px(10.)).gap(px(12.)).flex_none()
                 .child(center().w(px(24.)).child(div().h(px(25.)).w(px(if ratio>0. {25.*ratio}else{21.}))
                     .rounded(px(1.5)).bg(rgb(0xf2ead9)).border_1().border_color(rgb(0xd9ceba))))
-                .child(label(layout::PAPER_LABELS[index],12.,500.,INK))
+                .child(label(layout::PAPER_LABELS[index],12.,500.,chrome().ink))
         };
-        let head=paper(i).rounded(px(7.)).border_1().border_color(rgb(HAIR)).child(grow())
-            .child(icon(if self.paper_open {"ChevronUp"}else{"ChevronDown"},13.,INK));
+        let head=paper(i).rounded(px(7.)).border_1().border_color(rgb(chrome().line)).child(grow())
+            .child(icon(if self.paper_open {"ChevronUp"}else{"ChevronDown"},13.,chrome().ink));
         let mut chooser=col().w_full().flex_none().gap(px(4.))
-            .child(tap(cx,"paper-select",Action::PaperList,head).hover(|n|n.border_color(rgb(BLUE))));
+            .child(tap(cx,"paper-select",Action::PaperList,head).hover(|n|n.border_color(rgb(chrome().accent))));
         if self.paper_open {
-            let mut choices=col().w_full().flex_none().border_1().border_color(rgb(HAIR)).rounded(px(7.));
+            let mut choices=col().w_full().flex_none().border_1().border_color(rgb(chrome().line)).rounded(px(7.));
             for index in 0..layout::PAPER.len() {
-                let entry=paper(index).when(index==i,|n|n.bg(rgb(TINT)));
-                choices=choices.child(tap(cx,("paper",index),Action::Paper(index),entry).hover(|n|n.bg(rgb(GREY))));
+                let entry=paper(index).when(index==i,|n|n.bg(rgb(chrome().tint)));
+                choices=choices.child(tap(cx,("paper",index),Action::Paper(index),entry).hover(|n|n.bg(rgb(chrome().soft))));
             }
             chooser=chooser.child(choices);
         }
@@ -195,7 +195,7 @@ impl Reader {
         list=list.child(subtitle("슬라이드 탐색 바"))
             .child(choices(cx,"tray-choice",&[("표시","slide_navigation",p.tray,if p.tray {Action::Mode(p.mode)}else{Action::ToggleTray}),
                 ("숨기기","EyeOff",!p.tray,if p.tray {Action::ToggleTray}else{Action::Mode(p.mode)})]))
-            .child(hairline(HAIR).mt(px(9.))).child(title("배경"))
+            .child(hairline(chrome().line).mt(px(9.))).child(title("배경"))
             .child(choices(cx,"background-kind",&[
                 ("단색","",!p.immersive,Action::Immersive(false)),
                 ("몰입형","",p.immersive,Action::Immersive(true)),
@@ -203,17 +203,17 @@ impl Reader {
             .when(!p.immersive,|d|d.child(row().flex_none().w_full().justify_between()
                 .children(layout::BACKGROUNDS.iter().enumerate().map(|(i,&(_,c))|{
                     tap(cx,("background",i),Action::Background(i),div().size(px(31.)).rounded(px(5.)).bg(rgb(c))
-                        .border_1().border_color(rgb(if p.backdrop()==c {BLUE}else{0xb6c6d0})))
-                        .hover(|n|n.border_color(rgb(BLUE)))
+                        .border_1().border_color(rgb(if p.backdrop()==c {chrome().accent}else{chrome().edge})))
+                        .hover(|n|n.border_color(rgb(chrome().accent)))
                 }))))
-            .child(hairline(HAIR).mt(px(3.)));
+            .child(hairline(chrome().line).mt(px(3.)));
         if self.session.kind == "epub" {
             list=list.child(subtitle("EPUB 표시 방식")).child(choices(cx,"epub-style",&[
                 ("원본 스타일","BookOpen",!p.optimized,Action::Optimized(false)),
                 ("읽기 최적화","SlidersHorizontal",p.optimized,Action::Optimized(true)),
             ])).child(hint(if p.optimized {"글자 크기, 글꼴과 줄 간격을 조절할 수 있습니다."}
                 else {"책의 글꼴과 배치를 유지하며 테마와 바깥 여백을 조절할 수 있습니다. 원본 테마를 선택하면 책의 색상을 사용합니다."}))
-                .child(hairline(HAIR).mt(px(4.)));
+                .child(hairline(chrome().line).mt(px(4.)));
         } else if !epub {
             list=list.child(title("표시")).child(subtitle("테마")).child(self.theme_choices(cx));
         }
@@ -229,7 +229,7 @@ impl Reader {
                 .child(hint(if self.reduce(cx) {"동작 줄이기 설정에 따라 전환을 생략합니다."}
                     else {"두장보기에서 좌우 모서리를 끌거나 방향키를 눌러 보세요."}));
         }
-        list=list.child(hairline(HAIR)).child(title("읽기"))
+        list=list.child(hairline(chrome().line)).child(title("읽기"))
             .child(subtitle("읽는 방향"))
             .child(choices(cx,"direction",&[
                 ("왼쪽에서 오른쪽","",!p.rtl,if p.rtl {Action::Direction}else{Action::Mode(p.mode)}),
@@ -289,10 +289,10 @@ impl Reader {
                     ]));
             }
         }
-        list=list.child(hairline(HAIR))
-            .child(tap(cx,"reset-all",Action::Reset,center().w_full().h(px(38.)).flex_none().bg(rgb(GREY))
-                .rounded(px(8.)).gap(px(7.)).child(icon("RotateCcw",14.,MUTED))
-                .child(label("뷰어 설정 초기화",12.,600.,INK))).hover(|n|n.bg(rgb(TINT))));
+        list=list.child(hairline(chrome().line))
+            .child(tap(cx,"reset-all",Action::Reset,center().w_full().h(px(38.)).flex_none().bg(rgb(chrome().soft))
+                .rounded(px(8.)).gap(px(7.)).child(icon("RotateCcw",14.,chrome().muted))
+                .child(label("뷰어 설정 초기화",12.,600.,chrome().ink))).hover(|n|n.bg(rgb(chrome().tint))));
         col().size_full().child(list)
     }
 
@@ -306,8 +306,8 @@ impl Reader {
         let mut body=col().id("lookup-result").flex_1().min_h_0().w_full().gap(px(14.)).p(px(18.))
             .overflow_y_scroll().track_scroll(&self.panel_scroll)
             .child(hint(crate::interface::translated!("선택한 글 · {}",provider.host())))
-            .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(GREY))
-                .text_size(px(14.)).line_height(px(23.)).text_color(rgb(INK)).child(selected));
+            .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(chrome().soft))
+                .text_size(px(14.)).line_height(px(23.)).text_color(rgb(chrome().ink)).child(selected));
         let status=match &self.lookup.state {
             State::Preview if provider==Provider::DeepL=>"DeepL은 브라우저에서 번역합니다. 열면 위 문장이 번역 서비스에 전달됩니다.",
             State::Preview=>"조회하거나 브라우저에서 열면 위 문장이 선택한 서비스에 전달됩니다.",
@@ -316,8 +316,8 @@ impl Reader {
             State::Ready(lines)=>{
                 body=body.child(subtitle("조회 결과"));
                 for line in lines {
-                    body=body.child(div().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(HAIR))
-                        .text_size(px(14.)).line_height(px(23.)).text_color(rgb(INK)).child(line.clone()));
+                    body=body.child(div().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(chrome().line))
+                        .text_size(px(14.)).line_height(px(23.)).text_color(rgb(chrome().ink)).child(line.clone()));
                 }
                 "서비스에서 제공하는 텍스트만 표시합니다. 전체 내용은 브라우저에서 확인하세요."
             }
@@ -330,29 +330,29 @@ impl Reader {
             choices(cx,"lookup-go",&[("이전","",false,back),(label,"",true,Action::ReadLookup),
                 ("브라우저에서 열기","",false,Action::OpenLookup)])
         };
-        at(self.viewport.w-width,top,width,self.viewport.h-top).bg(rgb(WHITE)).occlude().shadow(shadow(0x142b3b26,3.,28.))
+        at(self.viewport.w-width,top,width,self.viewport.h-top).bg(rgb(chrome().card)).occlude().shadow(shadow(0x142b3b26,3.,28.))
             .flex().flex_col().overflow_hidden()
-            .child(row().w_full().h(px(48.)).flex_none().border_b_1().border_color(rgb(HAIR)).px(px(16.))
-                .child(label(provider.title(),15.,700.,INK)).child(grow()).child(tool(cx,"dismiss","X",Action::Dismiss,false,true)))
-            .child(body).child(col().w_full().flex_none().gap(px(9.)).p(px(14.)).border_t_1().border_color(rgb(HAIR))
+            .child(row().w_full().h(px(48.)).flex_none().border_b_1().border_color(rgb(chrome().line)).px(px(16.))
+                .child(label(provider.title(),15.,700.,chrome().ink)).child(grow()).child(tool(cx,"dismiss","X",Action::Dismiss,false,true)))
+            .child(body).child(col().w_full().flex_none().gap(px(9.)).p(px(14.)).border_t_1().border_color(rgb(chrome().line))
                 .child(hint(status)).child(controls))
     }
 
     fn navigation(&self,cx:&Context<Self>)->Div {
         let mut body=col().size_full().py(px(15.)).gap(px(12.));
-        let mut cover=center().w(px(74.)).h(px(96.)).flex_none().rounded(px(6.)).bg(rgb(0xeaf0f8))
-            .border_1().border_color(rgb(HAIR)).overflow_hidden();
+        let mut cover=center().w(px(74.)).h(px(96.)).flex_none().rounded(px(6.)).bg(rgb(chrome().tint))
+            .border_1().border_color(rgb(chrome().line)).overflow_hidden();
         if self.count()>0 && let Some(t)=self.cache.get(&self.thumbnail(0)) {
             cover=cover.child(img(t.image.clone()).size_full().object_fit(ObjectFit::Contain));
         } else {
-            cover=cover.child(icon("BookOpen",34.,BLUE));
+            cover=cover.child(icon("BookOpen",34.,chrome().accent));
         }
-        body=body.child(row().w_full().px(px(16.)).gap(px(14.)).pb(px(16.)).border_b_1().border_color(rgb(HAIR))
+        body=body.child(row().w_full().px(px(16.)).gap(px(14.)).pb(px(16.)).border_b_1().border_color(rgb(chrome().line))
             .child(cover)
             .child(col().flex_1().gap(px(18.)).child(row().w_full()
-                .child(line(self.session.name(),14.,700.,INK).flex_1())
+                .child(line(self.session.name(),14.,700.,chrome().ink).flex_1())
                 .child(tool(cx,"close-panel","X",Action::Dismiss,false,true)))
-                .child(row().w_full().h(px(32.)).rounded(px(8.)).border_1().border_color(rgb(HAIR)).px(px(6.))
+                .child(row().w_full().h(px(32.)).rounded(px(8.)).border_1().border_color(rgb(chrome().line)).px(px(6.))
                     .child(div().flex_1().min_w_0().child(self.search.clone()))
                     .child(tool(cx,"find-now","Search",Action::Find,false,true)))));
         let tabs=choices(cx,"nav-tab",&[
@@ -365,21 +365,21 @@ impl Reader {
         let mut list=col().id("nav-list").flex_1().px(px(14.)).gap(px(6.)).overflow_y_scroll().track_scroll(&self.panel_scroll);
         let item=|i:usize,text:&str,page:usize,depth:u8,action:Action,remove:Option<Action>,selected:bool|{
             let mut node=row().w_full().min_h(px(40.)).flex_none().px(px(9.)).py(px(8.)).gap(px(6.)).rounded(px(8.))
-                .border_1().border_color(rgb(if selected {BLUE}else{HAIR})).bg(rgb(if selected {TINT}else{WHITE}))
+                .border_1().border_color(rgb(if selected {chrome().accent}else{chrome().line})).bg(rgb(if selected {chrome().tint}else{chrome().card}))
                 .when_some(self.session.highlights.get(i).filter(|_|matches!(action,Action::SelectMark(true,_))),|n,m|{
                     let color=MARKS.get(m.marker_color.unwrap_or(m.color)).copied().unwrap_or(0x4d80d7);
                     let line=matches!(m.color,crate::notes::UNDERLINE|crate::notes::STRIKE);
                     n.child(center().w(px(15.)).h(px(20.)).flex_none()
-                        .when(line,|n|n.child(label("가",12.,600.,INK))
+                        .when(line,|n|n.child(label("가",12.,600.,chrome().ink))
                             .child(at(0.,if m.color==crate::notes::UNDERLINE {17.}else{10.},15.,2.).bg(rgb(color))))
                         .when(!line,|n|n.child(div().size(px(11.)).rounded_full().bg(rgb(color)))))
                 })
                 .child(div().pl(px((depth.min(5)*10) as f32)).flex_1().max_h(px(40.)).overflow_hidden()
                     .text_size(px(13.)).line_height(px(19.)).child(text.replace('\n'," ")))
-                .child(label(format!("{}p",page+1),11.,500.,MUTED));
+                .child(label(format!("{}p",page+1),11.,500.,chrome().muted));
             if let Some(a)=remove {node=node.child(tap(cx,("remove",i),a,center().size(px(24.)).rounded(px(5.))
-                .child(icon("Trash2",13.,MUTED))).hover(|s|s.bg(rgb(0xfce5e5))));}
-            tap(cx,("nav-entry",i),action,node).hover(|d|d.bg(rgb(GREY)))
+                .child(icon("Trash2",13.,chrome().muted))).hover(|s|s.bg(rgb(mix(chrome().card,chrome().danger,0.16)))));}
+            tap(cx,("nav-entry",i),action,node).hover(|d|d.bg(rgb(chrome().soft)))
         };
         match self.panel {
             Panel::Contents=>{
@@ -419,9 +419,9 @@ impl Reader {
 
     pub(super) fn panel_view(&self,cx:&Context<Self>)->Div {
         let top=self.top();
-        let side=|x|at(x,top,340.,self.viewport.h-top).bg(rgb(WHITE)).occlude()
+        let side=|x|at(x,top,340.,self.viewport.h-top).bg(rgb(chrome().card)).occlude()
             .shadow(shadow(0x142b3b26,3.,28.)).overflow_hidden();
-        let popup=|x,y,w,h|at(x,y,w,h).bg(rgb(WHITE)).border_1().border_color(rgb(HAIR)).rounded(px(14.))
+        let popup=|x,y,w,h|at(x,y,w,h).bg(rgb(chrome().card)).border_1().border_color(rgb(chrome().line)).rounded(px(14.))
             .p(px(14.)).occlude().shadow(shadow(0x142b3b38,4.,22.));
         match self.panel {
             Panel::Settings=>side(self.viewport.w-340.).child(self.settings(cx)),
@@ -429,8 +429,8 @@ impl Reader {
             Panel::Zoom=>popup((self.viewport.w-565.).max(15.),top+5.,308.,118.)
                 .child(col().gap(px(12.)).child(stepper(cx,"scale","확대 / 축소",format!("{}%",self.prefs.zoom),
                     Action::Zoom(-10),Action::Zoom(10)))
-                    .child(tap(cx,"reset-zoom",Action::ResetZoom,center().rounded(px(6.)).bg(rgb(GREY))
-                        .h(px(36.)).child(label("100%로 초기화",12.,600.,BLUE))))),
+                    .child(tap(cx,"reset-zoom",Action::ResetZoom,center().rounded(px(6.)).bg(rgb(chrome().soft))
+                        .h(px(36.)).child(label("100%로 초기화",12.,600.,chrome().accent))))),
             Panel::Speech=>self.voice_panel(cx),
             Panel::Selection(menu)=>{
                 use lookup::{Lookup::*,Provider::*};

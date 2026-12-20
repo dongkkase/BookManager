@@ -1417,3 +1417,127 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 서재를 새로 고쳐 표지와 메타데이터를 확인하세요.	Refresh the library to check covers and metadata.	本棚を更新して表紙とメタデータを確認してください。
 검사하지 못한 경로	Paths that could not be checked	確認できなかったパス
 {}  ·  중단 {}개	{}  ·  {} stopped	{}  ·  中断 {} 件
+스노우	Snow	スノー
+탄제린	Tangerine	タンジェリン
+오렌지	Orange	オレンジ
+앰버	Amber	アンバー
+허니	Honey	ハニー
+골드	Gold	ゴールド
+레몬	Lemon	レモン
+라임	Lime	ライム
+새잎	Leaf	若葉
+잔디	Grass	グラス
+그린	Green	グリーン
+비취	Jade	翡翠
+에메랄드	Emerald	エメラルド
+민트	Mint	ミント
+라군	Lagoon	ラグーン
+틸	Teal	ティール
+흑연	Graphite	グラファイト
+살몬	Salmon	サーモン
+피치	Peach	ピーチ
+살구	Apricot	杏
+밀빛	Wheat	小麦
+버터	Butter	バター
+바닐라	Vanilla	バニラ
+배	Pear	ペア
+말차	Matcha	抹茶
+피스타치오	Pistachio	ピスタチオ
+세이지	Sage	セージ
+클로버	Clover	クローバー
+바다거품	Seafoam	シーフォーム
+아쿠아	Aqua	アクア
+청자	Celadon	青磁
+오팔	Opal	オパール
+터쿼이즈	Turquoise	ターコイズ
+시안	Cyan	シアン
+스카이	Sky	スカイ
+애저	Azure	アジュール
+블루	Blue	ブルー
+인디고	Indigo	インディゴ
+아이리스	Iris	アイリス
+바이올렛	Violet	バイオレット
+오키드	Orchid	オーキッド
+퍼플	Purple	パープル
+마젠타	Magenta	マゼンタ
+푸시아	Fuchsia	フクシア
+로즈	Rose	ローズ
+라즈베리	Raspberry	ラズベリー
+양귀비	Poppy	ポピー
+코랄	Coral	コーラル
+아이스	Ice	アイス
+서리	Frost	霜
+빙하	Glacier	氷河
+데님	Denim	デニム
+페리윙클	Periwinkle	ペリウィンクル
+안개	Mist	霧
+라벤더	Lavender	ラベンダー
+라일락	Lilac	ライラック
+등나무	Wisteria	藤
+모브	Mauve	モーブ
+벚꽃	Blossom	桜
+핑크	Pink	ピンク
+꽃잎	Petal	花びら
+홍조	Blush	ブラッシュ
+멜론	Melon	メロン
+플라밍고	Flamingo	フラミンゴ
+도트	Dots	ドット
+십자	Crosses	クロス
+모눈종이	Graph paper	方眼紙
+설계도	Blueprint	設計図
+사선	Diagonal	斜線
+노트	Notebook	ノート
+물결	Ripples	波紋
+직조	Weave	織物
+별가루	Stardust	星くず
+헤일로	Halo	光輪
+수평선	Horizon	水平線
+독서등	Reading lamp	読書灯
+구름	Clouds	雲
+해거름	Dusk	夕暮れ
+초원	Meadow	草原
+심해	Deep sea	深海
+오로라	Aurora	オーロラ
+프리즘	Prism	プリズム
+노을	Sunset	夕焼け
+연화 단청	Lotus Dancheong	蓮華の丹青
+비단 조각보	Silk Jogakbo	絹のチョガッポ
+소슬꽃살	Floral lattice	花格子
+오하이오 스타	Ohio Star	オハイオスター
+펜실베이니아 새와 꽃	Pennsylvania birds and flowers	ペンシルベニアの鳥と花
+맨해튼의 밤	Manhattan at night	マンハッタンの夜
+세이가이하	Seigaiha	青海波
+아사노하	Asanoha	麻の葉
+매화 가지	Plum blossoms	枝梅
+여의 구름	Ruyi clouds	如意雲文
+청동 뇌문	Bronze Leiwen	青銅の雷文
+청화 모란	Porcelain peonies	染付の牡丹
+주이의 전원	Toile de Jouy	ジュイの田園
+플뢰르 드 리스	Fleur-de-lis	フルール・ド・リス
+파리의 아이리스	Parisian irises	パリのアイリス
+색상 테마	Accent color	テーマカラー
+강조색	Accent	アクセント
+기본	Default	標準
+클래식	Classic	クラシック
+기본 배경	Backgrounds	基本の背景
+세계 문양	World patterns	世界の文様
+문양 크기	Pattern size	文様の大きさ
+배경 농도	Intensity	背景の濃さ
+배경 조절값 초기화	Reset background adjustments	背景の調整値をリセット
+한국	Korea	韓国
+미국	USA	米国
+일본	Japan	日本
+중국	China	中国
+프랑스	France	フランス
+모서리	Corners	角の形
+직각	Square	直角
+둥글게	Rounded	丸め
+캡슐	Pill	カプセル
+상단 빛 번짐	Top glow	上部の光
+패널 불투명도	Panel opacity	パネルの不透明度
+패널 밝기	Panel brightness	パネルの明るさ
+기본값 복원	Reset	初期化
+화면 꾸미기 설정을 기본값으로 되돌립니다.	Restore the default appearance.	外観を初期設定に戻します。
+라이트	Light	ライト
+다크	Dark	ダーク
+화면 꾸미기를 저장하지 못했습니다. F5로 다시 확인하세요.	Could not save appearance. Press F5 to reload.	外観を保存できませんでした。F5 で再読み込みしてください。

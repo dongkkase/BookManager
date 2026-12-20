@@ -72,6 +72,33 @@ fn sandbox(source: Option<&Path>) -> Result<Fixture> {
 }
 
 #[test]
+fn appearance_edits_do_not_overwrite_another_window_or_inherit_invalid_values() -> Result<()> {
+    use crate::appearance::Theme;
+    let Fixture { _folder, link, .. } = sandbox(None)?;
+    let file = link.0.source.join("config.json");
+    let old = Theme::default();
+    link.patch(|raw| {
+        raw["app_surface_opacity"] = json!(86);
+        raw["app_pattern_density"] = json!(0);
+        raw["app_style"] = json!("unknown");
+        Ok(())
+    })?;
+    let next = Theme { mode: 2, accent: 4, ..old };
+    let saved = link.apply_appearance(old, next)?;
+    assert_eq!(saved, Theme { density: Some(0), opacity: 86, ..next });
+    let committed = fs::read(&file)?;
+    let raw = serde_json::from_slice::<Value>(&committed)?;
+    assert_eq!(raw["app_style"], "unknown");
+    assert_eq!(raw["app_accent"], "orange");
+    assert_eq!(raw["api_keys"]["service"], "kept");
+    assert_eq!(raw["untouched"], json!([1, "example"]));
+    assert!(link.apply_appearance(old, Theme { mode: 1, glow: 100, ..old }).is_err());
+    assert_eq!(committed, fs::read(&file)?);
+    assert_eq!(Theme::read(&import::settings(&file, &link.0.source)?), saved);
+    Ok(())
+}
+
+#[test]
 fn rating_edit_checks_file_and_db_and_rolls_back_on_commit_failure() -> Result<()> {
     use crate::catalog::rating::Source;
     let Fixture { _folder, link, book } = sandbox(None)?;

@@ -4,8 +4,8 @@ pub(super) struct Hint(pub &'static str);
 
 impl Render for Hint {
     fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        div().rounded(px(6.)).px(px(10.)).py(px(7.)).bg(rgb(INK)).shadow(shadow(0x16273833,2.,8.))
-            .child(label(self.0,12.,500.,WHITE))
+        div().rounded(px(6.)).px(px(10.)).py(px(7.)).bg(rgb(chrome().ink)).shadow(shadow(0x16273833,2.,8.))
+            .child(label(self.0,12.,500.,chrome().card))
     }
 }
 
@@ -140,26 +140,26 @@ impl Reader {
             let active=i==self.help_topic;
             tabs=tabs.child(tap(cx,("help-tab",i),Action::Help(i),
                 center().px(px(if compact {7.}else{13.})).h(px(32.)).rounded(px(8.))
-                    .when(active,|d|d.bg(rgb(TINT)))
-                    .child(label(topic,if compact {11.}else{13.},600.,if active {BLUE}else{MUTED})))
-                .hover(|n|n.bg(rgb(TINT))));
+                    .when(active,|d|d.bg(rgb(chrome().tint)))
+                    .child(label(topic,if compact {11.}else{13.},600.,if active {chrome().accent}else{chrome().muted})))
+                .hover(|n|n.bg(rgb(chrome().tint))));
         }
         let mut body=col().id("help-rows").w_full().flex_1().min_h_0()
             .overflow_y_scroll().track_scroll(&self.panel_scroll);
         for (symbol,title,explanation) in self.guide_rows() {
             let caption=row().gap(px(7.)).flex_none().when(!compact,|n|n.w(px(189.)))
-                .when(!symbol.is_empty(),|n|n.child(icon(symbol,15.,BLUE)))
-                .child(label(title,13.,600.,if self.help_topic==0 {BLUE}else{INK}));
+                .when(!symbol.is_empty(),|n|n.child(icon(symbol,15.,chrome().accent)))
+                .child(label(title,13.,600.,if self.help_topic==0 {chrome().accent}else{chrome().ink}));
             body=body.child(row().when(compact,|n|n.flex_col().items_start().gap(px(6.))).w_full().py(px(13.)).pr(px(12.))
-                .flex_none().border_b_1().border_color(rgb(HAIR)).child(caption)
-                .child(div().when(!compact,|n|n.flex_1().min_w_0()).text_size(px(crate::interface::size(13.))).line_height(px(crate::interface::size(20.))).text_color(rgb(MUTED))
+                .flex_none().border_b_1().border_color(rgb(chrome().line)).child(caption)
+                .child(div().when(!compact,|n|n.flex_1().min_w_0()).text_size(px(crate::interface::size(13.))).line_height(px(crate::interface::size(20.))).text_color(rgb(chrome().muted))
                     .child(crate::interface::tr(explanation))));
         }
         let panel=at((self.viewport.w-width)*0.5,(self.viewport.h-height)*0.5,width,height)
-            .flex().flex_col().gap(px(13.)).bg(rgb(WHITE)).rounded(px(16.)).p(px(20.)).occlude()
+            .flex().flex_col().gap(px(13.)).bg(rgb(chrome().card)).rounded(px(16.)).p(px(20.)).occlude()
             .shadow(shadow(0x10233644,6.,26.))
             .on_mouse_down_out(cx.listener(|s,_,w,cx|s.action(Action::Dismiss,w,cx)))
-            .child(row().w_full().flex_none().child(label("뷰어 사용법",19.,700.,INK)).child(grow())
+            .child(row().w_full().flex_none().child(label("뷰어 사용법",19.,700.,chrome().ink)).child(grow())
                 .child(tool(cx,"dismiss","X",Action::Dismiss,false,true)))
             .child(tabs).child(body);
         at(0.,0.,self.viewport.w,self.viewport.h).occlude().bg(rgba(0x101d305c)).child(panel)
