@@ -100,6 +100,7 @@ impl Item {
 struct Visit {
     selected: Vec<Item>,
     active: Option<Item>,
+    anchor: Option<Item>,
     offsets: [Option<Point<Pixels>>; 3],
     filters: Conditions,
     input: String,
@@ -111,6 +112,7 @@ impl Visit {
         let capture = |ix: usize| Item::capture(*b.entries.get(ix)?, lib);
         self.filters = Conditions::get(b);
         self.active = b.selection.active.and_then(capture);
+        self.anchor = b.selection.anchor.and_then(capture);
         self.selected = b.selection.indices.iter().filter_map(|&ix| capture(ix)).collect();
     }
 
@@ -139,6 +141,10 @@ impl Visit {
             }
         }
         b.selection = Selection::from_indices(indices, cursor, &b.entries, lib);
+        if let Some(anchor)=self.anchor.as_ref().and_then(|key|key.resolve(lib))
+            && let Some(i)=b.entries.iter().position(|entry|*entry==anchor) {
+            b.selection.anchor=Some(i);
+        }
     }
 }
 
@@ -189,7 +195,7 @@ impl Trail {
         for (loc,visit) in &mut nav.places {
             location(loc);
             origin(&mut visit.origin);
-            for item in visit.active.iter_mut().chain(&mut visit.selected) {
+            for item in visit.active.iter_mut().chain(&mut visit.anchor).chain(&mut visit.selected) {
                 if let Item::Path(p)|Item::Note(p,..)=item {paths.update(p);}
             }
         }

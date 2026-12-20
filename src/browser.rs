@@ -275,6 +275,7 @@ impl Selection {
             self.bytes = 0;
         }
         if extend {
+            self.anchor=Some(anchor);
             for (ix, entry) in entries.iter().enumerate().take(anchor.max(index) + 1).skip(anchor.min(index)) {
                 if self.indices.insert(ix) {
                     self.bytes = self.bytes.saturating_add(entry.size(lib));
@@ -635,6 +636,7 @@ impl Browser {
         self.revision = self.revision.wrapping_add(1);
         let selected: HashSet<_> = self.selection.indices.iter().filter_map(|&i| self.entries.get(i).copied()).collect();
         let active = self.selection.active.and_then(|i| self.entries.get(i).copied());
+        let anchor = self.selection.anchor.and_then(|i| self.entries.get(i).copied());
         self.entries.clear();
         self.entries.extend_from_slice(&self.unfolded[..offset]);
         for (start, name, count) in &mut self.groups {
@@ -649,6 +651,9 @@ impl Browser {
             let indices = self.entries.iter().enumerate().filter_map(|(i,v)| selected.contains(v).then_some(i)).collect();
             let index = active.and_then(|e| self.entries.iter().position(|v| *v == e));
             self.selection = Selection::from_indices(indices, index, &self.entries, lib);
+            if let Some(ix)=anchor.and_then(|v|self.entries.iter().position(|e|*e==v)) {
+                self.selection.anchor=Some(ix);
+            }
         }
         self.summarize(lib);
     }

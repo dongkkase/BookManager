@@ -122,12 +122,12 @@
 
 ## <a id="list"></a>LIST · 목록과 레이아웃
 
-[shelves](../../src/shelves.rs) · [browser](../../src/browser.rs) · [columns](../../src/columns.rs) · [columns/table](../../src/columns/table.rs) · [columns/editor](../../src/columns/editor.rs) · [columns/export](../../src/columns/export.rs) · [columns/sort](../../src/columns/sort.rs) · [columns/disk](../../src/columns/disk.rs)
+[shelves](../../src/shelves.rs) · [browser](../../src/browser.rs) · [columns](../../src/columns.rs) · [columns/table](../../src/columns/table.rs) · [columns/editor](../../src/columns/editor.rs) · [columns/export](../../src/columns/export.rs) · [columns/sort](../../src/columns/sort.rs) · [columns/disk](../../src/columns/disk.rs) · [shelves/rows](../../src/shelves/rows.rs) · [work/marquee](../../src/work/marquee.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="list-01"></a>[LIST-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L89) | P0 | 연속 목록·표지 격자·타일 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [037](README.screens.md#s037) | 지원 | 지원 | 세 가지 보기와 가상 스크롤 |
-| <a id="list-02"></a>[LIST-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L90) | P0 | 그룹과 긴 스크롤 위치 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 부분 | 방문 위치 및 보기별 스크롤 복원. 그룹별 첫 행 대신 상단 이동·접기 목록 |
+| <a id="list-02"></a>[LIST-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L90) | P0 | 그룹과 긴 스크롤 위치 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 지원 | 실제 그룹 제목 행과 접기·펼치기, 보기별 스크롤과 장거리 이동. 책을 새 행부터 배치하고 800만 픽셀 이상은 비율 변환 |
 | <a id="list-03"></a>[LIST-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L91) | P1 | 보기별 항목 크기 기억 | [003](README.screens.md#s003) [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) | 부분 | 지원 | 표 10~100, 타일·표지 10~150 독립 조절·복원 |
 | <a id="list-04"></a>[LIST-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L92) | P1 | 선택 없음·결과 없음·빈 폴더 | [006](README.screens.md#s006) [007](README.screens.md#s007) [008](README.screens.md#s008) [009](README.screens.md#s009) | 지원 | 지원 | 빈 상태별 안내 |
 | <a id="list-05"></a>[LIST-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L93) | P0 | 정렬 기준과 방향 | [009](README.screens.md#s009) [011](README.screens.md#s011) [012](README.screens.md#s012) [015](README.screens.md#s015) | 부분 | 지원 | 폴더 우선, 자연순, 생성일·수정일·파일명·제목·서지 정보 정렬, 미상값 뒤 배치 |
@@ -143,12 +143,12 @@
 
 ## <a id="key"></a>KEY · 키보드·선택·드래그
 
-[main](../../src/main.rs) · [browser](../../src/browser.rs) · [navigation](../../src/navigation.rs) · [shelves](../../src/shelves.rs) · [work/marquee](../../src/work/marquee.rs) · [work/transfer](../../src/work/transfer.rs) · [files](../../src/files.rs) · [keyboard/library](../../src/keyboard/library.rs) · [keyboard/history](../../src/keyboard/history.rs) · [notes/actions](../../src/notes/actions.rs)
+[main](../../src/main.rs) · [browser](../../src/browser.rs) · [navigation](../../src/navigation.rs) · [shelves](../../src/shelves.rs) · [work/marquee](../../src/work/marquee.rs) · [work/transfer](../../src/work/transfer.rs) · [files](../../src/files.rs) · [keyboard/library](../../src/keyboard/library.rs) · [keyboard/history](../../src/keyboard/history.rs) · [notes/actions](../../src/notes/actions.rs) · [shelves/rows](../../src/shelves/rows.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="key-01"></a>[KEY-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L103) | P0 | 클릭·토글·연속 범위 | [003](README.screens.md#s003) [005](README.screens.md#s005) [013](README.screens.md#s013) | 지원 | 지원 | 클릭·조합키·범위 선택 |
-| <a id="key-02"></a>[KEY-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L104) | P0 | 방향키와 Shift 범위 | [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) [015](README.screens.md#s015) | 지원 | 부분 | 방향키와 Shift 범위 선택. 표의 좌우 키와 불완전한 그룹 마지막 행 이동 보정이 남음 |
+| <a id="key-02"></a>[KEY-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L104) | P0 | 방향키와 Shift 범위 | [011](README.screens.md#s011) [012](README.screens.md#s012) [013](README.screens.md#s013) [015](README.screens.md#s015) | 지원 | 지원 | 표 위아래·격자와 타일의 열 유지, 그룹 끝 불완전 행 보정, Shift 범위와 기준점 복구 |
 | <a id="key-03"></a>[KEY-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L105) | P0 | 전체·반전·선택 취소 | [003](README.screens.md#s003) [005](README.screens.md#s005) [011](README.screens.md#s011) [013](README.screens.md#s013) [142](README.screens.md#s142) | 부분 | 지원 | ⌘/Ctrl+A·I, Esc와 필터 범위 |
 | <a id="key-04"></a>[KEY-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L106) | P0 | F1·F2·F3로 보내기 | [003](README.screens.md#s003) [005](README.screens.md#s005) [025](README.screens.md#s025) [142](README.screens.md#s142) | 없음 | 지원 | F1 평탄화·F2 내부 이름·F3 메타데이터, 입력 보호와 우클릭·카드 공통 수신 |
 | <a id="key-05"></a>[KEY-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L107) | P0 | Enter·더블클릭·숫자키 | [009](README.screens.md#s009) [011](README.screens.md#s011) [013](README.screens.md#s013) [029](README.screens.md#s029) [142](README.screens.md#s142) | 지원 | 지원 | Enter로 폴더와 컬렉션 이동·파일 위치 표시, 더블클릭과 Space로 읽기, 숫자키로 보기 변경 시 선택 유지 |

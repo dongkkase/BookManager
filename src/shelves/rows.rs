@@ -1,0 +1,355 @@
+//! One run per group. Headings take vertical space but never occupy a
+//! selection index or fill the last line of the preceding group.
+use super::*;
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+#[derive(PartialEq)]
+struct Key {
+    generation:usize,
+    revision:u64,
+    count:usize,
+    columns:usize,
+    step:f32,
+    heading:f32,
+}
+
+#[derive(Default)]
+pub(crate) struct Cache(RefCell<Option<(Key,Rc<Rows>)>>);
+
+struct Run {
+    start:usize,
+    end:usize,
+    row:usize,
+    top:f64,
+    group:Option<usize>,
+}
+
+pub(crate) struct Rows {
+    runs:Vec<Run>,
+    count:usize,
+    len:usize,
+    columns:usize,
+    step:f64,
+    heading:f64,
+    height:f64,
+}
+
+impl Desk {
+    pub(crate) fn shelf_rows(&self)->Rc<Rows> {
+        let columns=self.grid.cols.max(1);
+        let step=self.grid.step.max(1.);
+        let heading=interface::row_height(if self.browser.view==View::Table {33.} else {36.});
+        let count=self.browser.entries.len();
+        let key=Key{generation:self.generation,revision:self.browser.revision,count,columns,step,heading};
+        let mut current=self.row_cache.0.borrow_mut();
+        if let Some((saved,rows))=&*current && *saved==key {return rows.clone();}
+        let mut rows=Rows::new(count,&self.browser.groups,columns,step,heading);
+        if self.browser.view!=View::Table && rows.grouped() {
+            for run in &mut rows.runs {run.top+=18.;}
+            rows.height+=36.;
+        }
+        let rows=Rc::new(rows);
+        *current=Some((key,rows.clone()));
+        rows
+    }
+}
+
+impl Rows {
+    pub(crate) fn new(len:usize,groups:&[(usize,String,usize)],columns:usize,step:f32,heading:f32)->Self {
+        let mut runs=Vec::with_capacity(groups.len()+1);
+        let mut count=0;
+        let mut height=0.;
+        let (step,heading)=(f64::from(step),f64::from(heading));
+        let mut append=|start:usize,end:usize,group:Option<usize>| {
+            runs.push(Run{start,end,row:count,top:height,group});
+            let rows=(end-start).div_ceil(columns);
+            count+=rows;
+            height+=(if group.is_some(){heading}else{0.}) + rows as f64*step;
+        };
+        let prefix=groups.first().map_or(len,|g|g.0);
+        if prefix>0 {append(0,prefix,None);}
+        for (i,(start,_,_)) in groups.iter().enumerate() {
+            let end=groups.get(i+1).map_or(len,|g|g.0);
+            append(*start,end,Some(i));
+        }
+        Self{runs,count,len,columns,step,heading,height}
+    }
+
+    fn for_entry(&self,i:usize)->&Run {
+        &self.runs[self.runs.partition_point(|r|r.start<=i)-1]
+    }
+
+    fn for_row(&self,row:usize)->&Run {
+        &self.runs[self.runs.partition_point(|r|r.row<=row)-1]
+    }
+
+    fn data_top(&self,run:&Run)->f64 {
+        run.top+if run.group.is_some(){self.heading}else{0.}
+    }
+
+    fn index(&self,i:usize)->(usize,usize) {
+        let r=self.for_entry(i);
+        let offset=i-r.start;
+        (r.row+offset/self.columns,offset%self.columns)
+    }
+
+    pub(crate) fn range(&self,row:usize)->Range<usize> {
+        let run=self.for_row(row);
+        let start=run.start+(row-run.row)*self.columns;
+        start..(start+self.columns).min(run.end)
+    }
+
+    pub(crate) fn top(&self,i:usize)->f64 {
+        let r=self.for_entry(i);
+        self.data_top(r)+((i-r.start)/self.columns) as f64*self.step
+    }
+
+    pub(crate) fn target(&self,active:Option<usize>,key:&str,view:View,viewport:f32)->Option<usize> {
+        if self.len==0 || view==View::Table && matches!(key,"left"|"right") {return None;}
+        let last=self.len-1;
+        if key=="home" {return Some(0);}
+        if key=="end" {return Some(last);}
+        let Some(i)=active.filter(|i|*i<self.len) else {return Some(0)};
+        let (row,col)=self.index(i);
+        let page=((f64::from(viewport)/self.step) as usize).max(1);
+        let next=match key {
+            "left"=>return Some(i.saturating_sub(1)),
+            "right"=>return Some((i+1).min(last)),
+            "up"=>row.saturating_sub(1),
+            "down"=>(row+1).min(self.count-1),
+            "pageup"=>row.saturating_sub(page),
+            "pagedown"=>(row+page).min(self.count-1),
+            _=>return None,
+        };
+        let bounds=self.range(next);
+        Some((bounds.start+col).min(bounds.end-1))
+    }
+
+    fn at(&self,y:f64)->&Run {
+        &self.runs[self.runs.partition_point(|r|r.top<=y).saturating_sub(1)]
+    }
+
+    fn row_limit(&self,y:f64,end:bool)->usize {
+        if self.count==0 {return 0;}
+        let run=self.at(y);
+        let local=y-self.data_top(run);
+        let n=(run.end-run.start).div_ceil(self.columns);
+        let covered=if local<0. {0} else {(local/self.step).floor() as usize+usize::from(end)};
+        run.row+covered.min(n)
+    }
+
+    pub(crate) fn overlap(&self,y0:f64,y1:f64,inset:f32)->Range<usize> {
+        self.row_limit(y0,false)..self.row_limit(y1-f64::from(inset),true)
+    }
+
+    pub(crate) fn first_group(&self,scroll:&ScrollHandle)->usize {
+        if self.runs.is_empty() {return 0;}
+        self.at(self.offset(scroll)).group.unwrap_or(0)
+    }
+
+    // Keep the backing element in the pixel range where f32 still resolves
+    // individual points. Only very tall catalogs need a compressed scrollbar.
+    fn physical_height(&self)->f64 {self.height.min(8_000_000.)}
+
+    pub(crate) fn limit(&self,height:f32)->f64 {(self.height-f64::from(height)).max(0.)}
+
+    pub(crate) fn grouped(&self)->bool {
+        self.height>self.physical_height() || self.runs.last().is_some_and(|r|r.group.is_some())
+    }
+
+    fn scale(&self,view:f64)->f64 {
+        if self.height==self.physical_height() {return 1.;}
+        (self.height-view).max(1.)/(self.physical_height()-view).max(1.)
+    }
+
+    pub(crate) fn offset(&self,scroll:&ScrollHandle)->f64 {
+        let height=f64::from(f32::from(scroll.bounds().size.height));
+        -f64::from(f32::from(scroll.offset().y))*self.scale(height)
+    }
+
+    pub(crate) fn set_offset(&self,scroll:&ScrollHandle,y:f64,view:f32) {
+        let height=f64::from(view.max(1.));
+        let value=y.clamp(0.,(self.height-height).max(0.))/self.scale(height);
+        scroll.set_offset(point(px(0.),px(-value as f32)));
+    }
+
+    pub(crate) fn group_top(&self,i:usize)->Option<f64> {
+        let first=usize::from(self.runs.first()?.group.is_none());
+        self.runs.get(first+i).map(|run|run.top)
+    }
+
+    pub(crate) fn reveal(&self,i:usize,how:ScrollStrategy,scroll:&ScrollHandle,view:f32) {
+        if self.len==0 {return;}
+        let i=i.min(self.len-1);
+        let r=self.for_entry(i);
+        let height=f64::from(view.max(1.));
+        let y=self.top(i);
+        let start=if r.start==i && self.step+self.heading<=height {r.top} else {y};
+        let current=self.offset(scroll);
+        let offset=match how {
+            ScrollStrategy::Top if i==0 && r.start==i && r.top<=18.=>0.,
+            ScrollStrategy::Top=>start,
+            ScrollStrategy::Bottom if i+1==self.len && self.height-y-self.step<=18.=>self.height-height,
+            ScrollStrategy::Bottom=>y+self.step-height,
+            ScrollStrategy::Center=>y-(height-self.step)*0.5,
+            ScrollStrategy::Nearest if start<current=>start,
+            ScrollStrategy::Nearest if y+self.step>current+height=>y+self.step-height,
+            ScrollStrategy::Nearest=>return,
+        };
+        self.set_offset(scroll,offset,view);
+    }
+}
+
+impl Desk {
+    fn shelf_heading(&self,i:usize,rows:&Rows,cx:&Context<Self>)->Div {
+        let (_,name,n)=&self.browser.groups[i];
+        let closed=self.browser.folded.contains(name);
+        let c=self.c;
+        let table=self.browser.view==View::Table;
+        let title=interface::translated!("{} ({} 항목)",name,number(*n));
+        let head=row().w_full().flex_none().h(px(rows.heading as f32-if table {0.} else {4.}))
+            .gap(px(8.)).px(px(if table {12.} else {7.})).overflow_hidden()
+            .bg(rgb(c.card)).border_color(rgb(c.line))
+            .when(table,|n|n.border_b_1())
+            .when(!table,|n|n.rounded(c.round(6.)).border_1())
+            .child(icon(if closed {"ChevronRight"} else {"ChevronDown"},14.,c.accent))
+            .child(icon("Layers",15.,c.accent))
+            .child(line(title,13.,650.,c.ink))
+            .id(("section-toggle",i)).cursor_pointer()
+            .hover(move|n|n.bg(rgb(c.hover)))
+            .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())
+            .on_click(cx.listener(move |s,_,w,cx| {
+                cx.stop_propagation();
+                s.focus.focus(w,cx);
+                s.fold_groups(Some(i),!closed,w,cx);
+            }));
+        col().w_full().flex_none().h(px(rows.heading as f32))
+            .when(!table,|n|n.pl(px(13.)).pr(px(28.)))
+            .child(head)
+    }
+
+    pub(super) fn grouped_list(&mut self,rows:&Rows,g:Grid,scroll:&ScrollHandle,w:&mut Window,cx:&mut Context<Self>)->Stateful<Div> {
+        let mut block=div().relative().w_full().flex_none().h(px(rows.physical_height() as f32));
+        let actual=f32::from(scroll.bounds().size.height);
+        let view=f64::from(if actual>0. {actual} else {g.height.max(1.)});
+        let y=rows.offset(scroll).clamp(0.,(rows.height-view).max(0.));
+        let pixel=y/rows.scale(view);
+        let start=rows.runs.partition_point(|r|r.top<=y).saturating_sub(1);
+        let bottom=y+view+rows.step;
+        let mut visible=None;
+        for run in &rows.runs[start..] {
+            if run.top>=bottom {break;}
+            if let Some(group)=run.group && run.top+rows.heading>y {
+                block=block.child(self.shelf_heading(group,rows,cx).absolute().left_0()
+                    .top(px((run.top-y+pixel) as f32)));
+            }
+            let top=rows.data_top(run);
+            let first=((y-top)/rows.step).max(0.) as usize;
+            let end=(((bottom-top)/rows.step).ceil().max(0.) as usize).min((run.end-run.start).div_ceil(rows.columns));
+            for local in first..end {
+                let left=run.start+local*rows.columns;
+                let right=(left+rows.columns).min(run.end);
+                visible.get_or_insert(left..right).end=right;
+                let pos=top+local as f64*rows.step;
+                block=block.child(self.result_row(left..right,g,w,cx).absolute().left_0()
+                    .top(px((pos-y+pixel) as f32)));
+            }
+        }
+        self.visible=visible.unwrap_or(0..0);
+        col().size_full().id("shelf-groups").track_scroll(scroll).overflow_y_scroll()
+            .on_scroll(cx.listener(|_,_,_,cx|cx.notify())).child(block)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rows,View,ScrollHandle,ScrollStrategy};
+
+    fn sections(prefix:usize,counts:&[usize],cols:usize)->Rows {
+        let mut ix=prefix;
+        let groups=counts.iter().enumerate().map(|(i,&n)|{
+            let line=(ix,i.to_string(),n.max(1));
+            ix+=n;
+            line
+        }).collect::<Vec<_>>();
+        Rows::new(ix,&groups,cols,100.,40.)
+    }
+
+    #[test]
+    fn headings_do_not_share_cells_and_folded_runs_have_no_hits() {
+        let rows=sections(2,&[7,0,0,2,5,0],4);
+        assert_eq!(rows.count,6);
+        assert_eq!(rows.group_top(0),Some(100.));
+        assert_eq!(rows.top(0),0.);
+        assert_eq!(rows.top(2),140.);
+        assert_eq!(rows.top(8),240.);
+        assert_eq!(rows.top(9),460.);
+        assert_eq!(rows.top(11),600.);
+        assert_eq!(rows.top(15),700.);
+        assert_eq!(rows.height,840.);
+        assert_eq!(rows.range(0),0..2);
+        assert_eq!(rows.range(2),6..9);
+        assert_eq!(rows.range(3),9..11);
+        assert_eq!(rows.overlap(100.,139.,0.),1..1);
+        assert_eq!(rows.overlap(340.,459.,0.),3..3);
+        assert_eq!(rows.overlap(340.,472.,13.),3..3);
+        assert_eq!(rows.overlap(340.,473.,13.),3..4);
+        assert_eq!(rows.overlap(0.,99999.,0.),0..6);
+        let empty=sections(0,&[0,0,0],5);
+        assert_eq!(empty.height,120.);
+        assert_eq!(empty.overlap(0.,1000.,0.),0..0);
+        assert_eq!(empty.target(None,"down",View::Grid,100.),None);
+    }
+
+    #[test]
+    fn arrows_choose_the_closest_column_in_the_previous_and_next_nonempty_run() {
+        let rows=sections(0,&[6,0,2,7],4);
+        let mov=|i,key|rows.target(Some(i),key,View::Grid,300.).unwrap();
+        assert_eq!(mov(3,"down"),5);
+        assert_eq!(mov(5,"down"),7);
+        assert_eq!(mov(7,"up"),5);
+        assert_eq!(mov(11,"up"),7);
+        assert_eq!(mov(11,"down"),14);
+        assert_eq!(mov(7,"right"),8);
+        assert_eq!(mov(8,"left"),7);
+        assert_eq!(mov(13,"down"),13);
+        assert_eq!(mov(2,"up"),2);
+        assert_eq!(mov(11,"pageup"),3);
+        for key in ["up","down","left","right"] {
+            assert_eq!(rows.target(None,key,View::Tile,200.),Some(0));
+        }
+        for key in ["left","right"] {assert_eq!(rows.target(Some(2),key,View::Table,200.),None);}
+    }
+
+    #[test]
+    fn variable_width_rows_cover_each_book_once_even_when_the_final_group_is_partial() {
+        for cols in 1..=18 {
+            let rows=sections(3,&[17,0,1,0,19,200,12,0],cols);
+            let mut next=0;
+            for row in 0..rows.count {
+                let items=rows.range(row);
+                assert_eq!(items.start,next);
+                assert!(!items.is_empty() && items.len()<=cols);
+                next=items.end;
+                for (col,i) in items.enumerate() {
+                    assert_eq!(rows.index(i),(row,col));
+                    let y=rows.top(i);
+                    assert_eq!(rows.overlap(y+1.,y+99.,0.),row..row+1);
+                }
+            }
+            assert_eq!(next,rows.len);
+        }
+    }
+
+    #[test]
+    fn long_scroll_uses_one_run_per_group_and_reaches_the_final_row() {
+        let tall=sections(0,&[100_000,0,61_770],1);
+        assert!(tall.physical_height()<tall.height);
+        let handle=ScrollHandle::new();
+        tall.reveal(161_769,ScrollStrategy::Bottom,&handle,525.);
+        assert_eq!(-f32::from(handle.offset().y),7_999_475.);
+        assert_eq!(tall.runs.len(),3);
+    }
+}

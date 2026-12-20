@@ -259,7 +259,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
-            || (s.work.folder() && !home && !s.browser.entries.is_empty() && s.visible.is_empty()
+            || (s.work.folder() && !home && !s.browser.entries.is_empty() && s.visible.is_empty() && s.browser.groups.is_empty()
                 && !(s.browser.route==Route::Notes && s.notebook.feed)) {
             ready(stage, w, cx, first);
             return;

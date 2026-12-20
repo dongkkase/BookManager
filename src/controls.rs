@@ -400,7 +400,7 @@ impl Desk {
             tags = tags.child(button(chip("Layers", &interface::translated!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
                 "browse-groups", c, cx, |s,w,cx| s.pop(Menu::GroupList,w,cx)));
         }
-        let top = b.groups.partition_point(|(start,_,_)| *start <= self.visible.start).saturating_sub(1);
+        let top=self.shelf_rows().first_group(&self.grid_scroll.0.borrow().base_handle);
         let start = top.saturating_sub(1).min(b.groups.len().saturating_sub(12));
         for (i, (_, name, n)) in b.groups.iter().enumerate().skip(start).take(12) {
             let closed = b.folded.contains(name);
@@ -428,7 +428,11 @@ impl Desk {
         self.letter_at = None;
         self.jump.update(cx, |t,cx| t.reset(w,cx));
         if self.menu != Menu::GroupList {
-            self.reveal(idx.map(|i| self.browser.groups[i].0).unwrap_or(0), ScrollStrategy::Top);
+            let rows=self.shelf_rows();
+            let scroll=self.grid_scroll.0.borrow().base_handle.clone();
+            let y=idx.and_then(|i|rows.group_top(i)).unwrap_or(0.);
+            rows.set_offset(&scroll,y,self.grid.height);
+            cx.on_next_frame(w,|_,_,cx|cx.notify());
         }
         cx.notify();
     }
@@ -464,6 +468,7 @@ impl Desk {
 
     pub fn scale_to(&mut self, offset: f32, _: &mut Window, cx: &mut Context<Self>) {
         let top = self.visible.start;
+        let selected=self.browser.selection.active.filter(|i| self.visible.contains(i));
         let limit = if self.browser.view == View::Table { 100. } else { 150. };
         let scale = (10. + (offset.clamp(0., 118.) / 118.) * (limit - 10.)).round();
         self.scales[self.browser.view as usize] = scale;
@@ -471,7 +476,8 @@ impl Desk {
             self.thumb_size = (72. + scale * 0.52 + (scale - 75.).max(0.)).round();
         }
         self.grid = self.measure_grid();
-        self.reveal(top, ScrollStrategy::Top);
+        if let Some(i)=selected {self.reveal(i,ScrollStrategy::Nearest);}
+        else {self.reveal(top, ScrollStrategy::Top);}
         cx.notify();
     }
     pub fn status_bar(&self, width: f32, cx: &Context<Self>) -> Div {

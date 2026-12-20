@@ -160,6 +160,17 @@ impl Desk {
                 events.push(up(position));
                 events.push(PlatformInput::FileDrop(FileDropEvent::Ended));
             }
+            "organize-gesture-fold"=>{
+                assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+                let position=p(40.,19.);
+                events.extend([down(position),up(position)]);
+            }
+            "organize-gesture-band"=>{
+                assert!(self.automated && self.lib.shared.is_none() && self.lib.snapshot.is_none());
+                let from=p(3.,43.);
+                let to=p(f32::from(area.size.width)-48.,self.grid.step+38.);
+                events.extend([down(from),movement(to),up(to)]);
+            }
             "organize-gesture-area"=>{events.push(down(start));events.push(movement(end));}
             "organize-gesture-add"=>{
                 let from=p(28.,f32::from(area.size.height)-100.);

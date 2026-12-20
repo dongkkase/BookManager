@@ -41,6 +41,11 @@ impl Desk {
             self.go(route,w,cx);
             return None;
         }
+        if op=="group-files" {
+            self.browser.group=crate::browser::Group::Format;
+            self.refresh(w,cx);
+            return None;
+        }
         if op=="queries" {
             assert_eq!(self.menu,Menu::Search);
             self.lib.searches=(0..20).map(|n|format!("검사 {n}")).collect();
@@ -68,12 +73,13 @@ impl Desk {
         }
         assert!(matches!(op,"tab"|"shift-tab"|"enter"|"space"|"down"|"up"|"left"|"right"|
             "escape"|"home"|"end"|"f1"|"f2"|"f3"|"backspace"|"delete"|"1"|"2"|"3"|
-            "ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
+            "shift-right"|"shift-left"|"shift-down"|"shift-up"|"ctrl-l"|"ctrl-f"|"ctrl-i"|"ctrl-a"|"ctrl-z"|"shift-r"));
         Some(Keystroke::parse_with_os(op,if cfg!(target_os="macos"){OperatingSystem::Mac}else{OperatingSystem::Windows}).unwrap())
     }
 
     pub(crate) fn control_probe(&self,w:&Window,cx:&App) -> serde_json::Value {
         let current=self.keys.active(w);
+        let handle=&self.grid_scroll.0.borrow().base_handle;
         let options=self.keys.options();
         let visible=options.entries.iter().filter(|b|b.present()).collect::<Vec<_>>();
         let viewport=self.keys.scroll.bounds();
@@ -97,6 +103,11 @@ impl Desk {
             "row":current.and_then(|b|match &b.id {ElementId::NamedInteger(_,i)=>Some(*i),_=>None}),
             "recents":self.lib.searches.len(),
             "applied":self.browser.query=="검사 1",
+            "columns":self.grid.cols,"groups":self.browser.groups.len(),"folded":self.browser.folded.len(),
+            "anchor":self.browser.selection.anchor,"active":self.browser.selection.active,
+            "range":[self.visible.start,self.visible.end],
+            "bottom":f32::from(handle.max_offset().y+handle.offset().y),
+            "offset":-f32::from(handle.offset().y),
             "inFolder":matches!(self.browser.route,Route::Folder(_)),
             "view":format!("{:?}",self.browser.view),
             "dialog":self.keys.dialog.as_ref().is_some_and(|dialog|dialog.contains(w,cx)),

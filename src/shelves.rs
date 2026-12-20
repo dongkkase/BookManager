@@ -1,6 +1,7 @@
 use super::*;
 use chrono::{DateTime, Local};
 use crate::metadata::Field;
+pub(crate) mod rows;
 
 impl Desk {
     fn detail_length(&self) -> f32 {
@@ -51,6 +52,13 @@ impl Desk {
         Grid { cols, cover, step, origin, width, height }
     }
     pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
+        let rows=self.shelf_rows();
+        if rows.grouped() {
+            let handle=&self.grid_scroll.0.borrow().base_handle;
+            let actual=f32::from(handle.bounds().size.height);
+            rows.reveal(ix,strategy,handle,if actual>0. {actual} else {self.grid.height});
+            return;
+        }
         let cols = self.grid.cols.max(1);
         let last = self.browser.entries.len().saturating_sub(1);
         self.grid_scroll.scroll_to_item(ix.min(last) / cols, strategy);
@@ -81,7 +89,17 @@ impl Desk {
         let c = self.c;
         let last = self.grid;
         let g = self.measure_grid();
+        let resized=last.cols!=g.cols || last.step!=g.step || last.height!=g.height;
+        let keep=resized && last.cols>0 && !self.visible.is_empty() &&
+            self.grid_scroll.0.borrow().base_handle.bounds().size.height>px(0.);
         self.grid = g;
+        if keep {
+            if let Some(i)=self.browser.selection.active.filter(|i|self.visible.contains(i)) {
+                self.reveal(i,ScrollStrategy::Nearest);
+            } else {
+                self.reveal(self.visible.start,ScrollStrategy::Top);
+            }
+        }
         self.table.clamp(g.width);
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
@@ -107,7 +125,11 @@ impl Desk {
         let mut list=col().relative().flex_1().w_full().overflow_hidden().id("content-area")
             .on_mouse_down(MouseButton::Left,cx.listener(Self::begin_area));
         if is_table { list = list.on_scroll(cx.listener(Self::table_wheel)); }
-        if rows == 0 {
+        let map=self.shelf_rows();
+        if map.grouped() {
+            let items=self.grouped_list(&map,g,&scroll,w,cx);
+            list=list.child(items).child(self.scroll_thumb(&scroll,g.height,1,cx));
+        } else if rows == 0 {
             self.visible = 0..0;
             let missing = self.browser.route == Route::Missing;
             let text = if self.browser.needs_results(&self.lib) {
@@ -167,7 +189,7 @@ impl Desk {
                 rows,
                 cx.processor(move |s, range: std::ops::Range<usize>, w, cx| {
                     s.visible = (range.start * g.cols)..(range.end * g.cols).min(n);
-                    range.map(|i| s.result_row(i, g, w, cx)).collect::<Vec<_>>()
+                    range.map(|i| s.result_row(i*g.cols..((i+1)*g.cols).min(n), g, w, cx)).collect::<Vec<_>>()
                 }),
             )
             .size_full()
@@ -298,12 +320,12 @@ impl Desk {
             .child(index.child(rail))
     }
 
-    fn result_row(&mut self, y: usize, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn result_row(&mut self, entries: std::ops::Range<usize>, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let view = self.browser.view;
         let (cell,gap,left,top)=g.cell_metrics(view);
         let mut out=row().items_start().w_full().h(px(g.step)).flex_none().pt(px(top)).pl(px(left)).gap(px(gap));
-        for ix in y * g.cols..((y + 1) * g.cols).min(self.browser.entries.len()) {
+        for ix in entries {
             let entry = self.browser.entries[ix];
             self.request_entry_covers(entry,w,cx);
             let active = self.browser.selection.indices.contains(&ix);

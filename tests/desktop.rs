@@ -705,6 +705,59 @@ fn keyboard_respects_catalog_commands_and_preserves_search_drafts() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn grouped_rows_resolve_arrows_fold_buttons_and_drag_selection() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    for i in 0..45 {
+        fs::write(home.path().join(format!("books/section-{i}.pdf")),include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    }
+    let mut app=launch();
+    app.operation("");
+    app.operation("all");
+    let key=|app:&mut App,op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    assert_eq!(key(&mut app,"group-files")["groups"],2);
+    let grid=key(&mut app,"3");
+    assert!(grid["columns"].as_u64().unwrap()>=2);
+    assert_eq!(key(&mut app,"down")["active"],0);
+    let selection=key(&mut app,"shift-down");
+    assert_eq!(selection["active"],1);
+    assert_eq!(selection["anchor"],0);
+    assert_eq!(selection["selection"],2);
+    assert_eq!(key(&mut app,"shift-up")["selection"],1);
+    assert_eq!(key(&mut app,"right")["active"],1);
+    let last=key(&mut app,"end");
+    assert_eq!(last["active"],46);
+    assert_eq!(last["range"][1],47,"{last}");
+    assert!(last["bottom"].as_f64().unwrap().abs()<=1.,"{last}");
+    assert_eq!(key(&mut app,"down")["active"],46);
+    key(&mut app,"home");
+    let marked=app.operation("organize-gesture-band");
+    assert_eq!(marked["work"]["selected"],1);
+    key(&mut app,"1");
+    key(&mut app,"home");
+    let row=key(&mut app,"down");
+    assert_eq!(row["active"],1);
+    assert_eq!(key(&mut app,"left")["active"],1);
+    assert_eq!(key(&mut app,"right")["active"],1);
+    key(&mut app,"home");
+    key(&mut app,"escape");
+    let fold=app.operation("organize-gesture-fold");
+    assert_eq!(fold["count"],46);
+    let reopened=app.operation("organize-gesture-fold");
+    assert_eq!(reopened["count"],47);
+    assert_eq!(key(&mut app,"2")["folded"],0);
+    assert_eq!(key(&mut app,"down")["active"],0);
+    assert_eq!(key(&mut app,"down")["active"],1);
+    let tile=key(&mut app,"end");
+    assert_eq!(tile["range"][1],47);
+    assert!(tile["bottom"].as_f64().unwrap().abs()<=1.,"{tile}");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

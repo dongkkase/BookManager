@@ -263,6 +263,7 @@ struct Desk {
     libs_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     grid_scroll: UniformListScrollHandle,
+    row_cache: shelves::rows::Cache,
     grid: Grid,
     focus: FocusHandle,
     search: Entity<TextInput>,
@@ -407,6 +408,7 @@ impl Desk {
             libs_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             grid_scroll: UniformListScrollHandle::new(),
+            row_cache: shelves::rows::Cache::default(),
             grid: Grid::default(),
             width: 1440.,
             height: 960.,
@@ -1130,23 +1132,14 @@ impl Desk {
             "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
                 if !self.browser.entries.is_empty() =>
             {
-                let last = self.browser.entries.len() - 1;
-                let active = self.browser.selection.active.unwrap_or(0);
-                let cols = self.grid.cols.max(1);
-                let step = ((self.grid.height / self.grid.step.max(1.)) as usize).max(1) * cols;
-                let next = match key {
-                    "home" => 0,
-                    "end" => last,
-                    "up" => active.saturating_sub(cols),
-                    "down" => active + cols,
-                    "left" => active.saturating_sub(1),
-                    "right" => active + 1,
-                    "pageup" => active.saturating_sub(step),
-                    _ => active + step,
-                }
-                .min(last);
+                let Some(next)=self.shelf_rows().target(self.browser.selection.active,key,self.browser.view,self.grid.height)
+                    else {return;};
                 self.choose(next, mods.shift, false, w, cx);
-                self.reveal(next, ScrollStrategy::Nearest);
+                self.reveal(next,match key {
+                    "home"=>ScrollStrategy::Top,
+                    "end"=>ScrollStrategy::Bottom,
+                    _=>ScrollStrategy::Nearest,
+                });
             }
             _ => return,
         }
