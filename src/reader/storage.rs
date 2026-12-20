@@ -1,5 +1,5 @@
 //! Keep viewer-specific data local. A linked book commits its shared state to the existing catalog.
-use super::{Session,Preferences,Mark};
+use super::{Session,Preferences,Mark,Arc};
 use anyhow::{Result,ensure};
 use serde_json::Value;
 use std::path::Path;
@@ -49,6 +49,7 @@ pub fn restore(session:&mut Session)->Result<Value> {
             "state"=>session.resume=serde_json::from_str(json)?,
             "bookmarks"=>session.marks=serde_json::from_str(json)?,
             "highlights"=>session.highlights=serde_json::from_str(json)?,
+            "comic-flow" if session.kind=="comic"=>session.singles=Arc::new(serde_json::from_str(json).unwrap_or_default()),
             "legacy-position"=>archived=serde_json::from_str(json).unwrap_or_default(),
             key if key.starts_with("prefs:")=>session.prefs=serde_json::from_str(json).unwrap_or_default(),
             _=>{}
@@ -60,6 +61,7 @@ pub fn restore(session:&mut Session)->Result<Value> {
 #[derive(Clone)]
 pub(super) struct Record {
     pub state:Value,
+    pub singles:Arc<std::collections::HashSet<String>>,
     pub prefs:Preferences,
     pub marks:Vec<Mark>,
     pub highlights:Vec<Mark>,
@@ -71,6 +73,11 @@ fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<
     let remote = progress.map(|p| p.save(kind, &record.state, record.elapsed)).transpose();
     let prefs=format!("prefs:{kind}");
     let mut fields = vec![("",prefs.as_str(),serde_json::to_string(&record.prefs)?)];
+    if kind=="comic" {
+        let mut names=record.singles.iter().collect::<Vec<_>>();
+        names.sort_unstable();
+        fields.push((book,"comic-flow",serde_json::to_string(&names)?));
+    }
     // Opening a book must not change an annotation's revision just because a
     // previous build serialized its keys in a different order.
     let changed = [record.marks,record.highlights];
@@ -388,7 +395,7 @@ mod removal_tests {
         let mut saved=[Vec::new(),vec![old;300]];
         let mut list=saved[1].clone();
         list[0].text="새 문장".into();
-        let next=Record {state:serde_json::json!({}),prefs:Default::default(),marks:Vec::new(),highlights:list,elapsed:0.};
+        let next=Record {singles:Default::default(),state:serde_json::json!({}),prefs:Default::default(),marks:Vec::new(),highlights:list,elapsed:0.};
         write(&mut db,"book","text",next.clone(),&mut saved,None)?;
         db.execute("UPDATE storage SET updated=7 WHERE field='highlights'",[])?;
         write(&mut db,"book","text",next,&mut saved,None)?;

@@ -82,7 +82,7 @@ impl Reader {
         let footer=if self.scrolling() {0.}else{42.};
         Size{w:self.viewport.w,h:(self.viewport.h-self.top()-footer-if self.prefs.tray {116.}else{0.}).max(120.)}
     }
-    pub(super) fn spread(&self)->bool {self.prefs.spread(self.prefs.content(self.viewport,self.toolbar))}
+    pub(super) fn spread(&self)->bool {!self.scrolling() && self.prefs.spread(self.prefs.content(self.viewport,self.toolbar))}
     pub(super) fn has_fit_choices(&self)->bool {
         !self.session.reflowable() || (self.session.kind=="epub" && (self.scrolling() || self.prefs.paper==PAPER.len()-1))
     }
@@ -94,12 +94,16 @@ impl Reader {
     pub(super) fn first_of(&self,index:usize)->usize {
         let index=index.min(self.count().saturating_sub(1));
         if !self.spread() || index==0 {return index;}
+        if let Some(first)=self.facing.first(index) {return first;}
         let offset=self.prefs.cover_alone as usize;
         index-(index-offset)%2
     }
 
     pub(super) fn end_of(&self,index:usize)->usize {
         let i=self.first_of(index);
+        if self.spread() && self.facing.first(i).is_some() {
+            return i+usize::from(self.facing.first(i+1)==Some(i));
+        }
         if self.spread() && (i!=0 || !self.prefs.cover_alone) {(i+1).min(self.count().saturating_sub(1))}else{i}
     }
 
@@ -117,11 +121,14 @@ impl Reader {
         if self.session.reflowable() {
             // The thumbnail tray scales the finished sheet, not its text columns.
             let sheet=self.prefs.paper_size(self.viewport,self.toolbar,self.session.kind=="epub");
-            let k=if self.prefs.mode==Flow::Scroll {1.}else{((area.h-28.)/sheet.h).clamp(0.1,1.)};
+            let k=if self.scrolling() {1.}else{((area.h-28.)/sheet.h).clamp(0.1,1.)};
             return Size{w:(sheet.w*k).round(),h:(sheet.h*k).round()};
         }
         let intrinsic=self.meta.sizes[i];
-        let max_w=if self.scrolling() {(area.w-64.).max(220.)}else{(area.w-48.)/if self.spread(){2.}else{1.}};
+        if let Some((w,_))=self.strip_width() {
+            return Size{w,h:(w*intrinsic.h/intrinsic.w).round().clamp(1.,1_000_000.)};
+        }
+        let max_w=if self.scrolling() {(area.w-64.).max(220.)}else{(area.w-48.)/if self.spread() && !self.full_sheet(i){2.}else{1.}};
         let max_h=if self.scrolling() {(self.viewport.h-self.top()-80.).max(220.)}else{(area.h-80.).max(100.)};
         let scale=match self.prefs.fit {
             Fit::Width=>max_w/intrinsic.w,
@@ -143,7 +150,7 @@ impl Reader {
         if start>=self.count(){return vec![];}
         let area=self.stage();
         let mut result=vec![];
-        if self.prefs.mode==Flow::Scroll {
+        if self.scrolling() {
             let mut y=self.scroll_padding()-if start==self.page {self.scroll}else{0.};
             for i in start..self.count() {
                 let s=self.page_size(i);
@@ -165,7 +172,7 @@ impl Reader {
         if sizes.len()==2 && self.prefs.effect==Effect::Page {
             x=area.w*0.5-sizes[0].w+self.pan.0;
         }
-        if self.spread() && self.prefs.effect==Effect::Page && indices.len()==1 {
+        if self.spread() && self.prefs.effect==Effect::Page && indices.len()==1 && !self.full_sheet(first) {
             let on_right=(first==0 && self.prefs.cover_alone)^self.prefs.rtl;
             x+=width*if on_right {0.5}else{-0.5};
         }
@@ -264,6 +271,8 @@ impl Reader {
         self.cancel_motion(w,cx);
         self.pan=(0.,0.);
         self.scroll=0.;
+        self.facing.menu=None;
+        self.index_pairs();
         self.page=self.first_of(self.page);
         self.follow_tray();
         if self.session.reflowable() && (next!=self.layout || toggle.is_some()) {

@@ -136,12 +136,37 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
             assert_eq!(app.operation("paper-default")["prefs"]["fit"],false);
         }
         app.operation("first");
-        assert_eq!(app.operation("auto-mode")["spread"],true);
+        let auto=app.operation("auto-mode");
+        if command=="sample-cbz" {
+            assert_eq!(auto["comic"]["webtoon"],true);
+            assert_eq!(auto["scroll"],true);
+            assert_eq!(auto["comic"]["width"],800.);
+            let manual=app.operation("zoom");
+            assert!(manual["comic"]["width"].as_f64().unwrap()>800.);
+            app.operation("zoom-reset");
+        } else {
+            assert_eq!(auto["spread"],true);
+        }
         assert_eq!(app.operation("turn-page")["prefs"]["mode"],"Auto");
         assert_eq!(app.operation("single")["prefs"]["effect"],"Slide");
         assert_eq!(app.operation("turn-page")["spread"], true);
         let next = if command == "sample-cbz" { 1 } else { 2 };
         assert_eq!(app.operation("curl-next")["saved"], next);
+        if command=="sample-cbz" {
+            let right=app.operation("comic-right");
+            assert_eq!(right["comic"]["chosen"],2);
+            let single=app.operation("comic-isolate");
+            assert_eq!(single["comic"]["sheets"],json!([2]));
+            assert_eq!(app.operation("previous")["comic"]["sheets"],json!([1]));
+            assert_eq!(app.operation("next")["comic"]["sheets"],json!([2]));
+            app.operation("direction");
+            app.operation("comic-right");
+            assert_eq!(app.operation("comic-isolate")["comic"]["sheets"],json!([2,1]));
+            assert_eq!(app.operation("comic-left")["comic"]["chosen"],2);
+            assert_eq!(app.operation("comic-isolate")["comic"]["single"],1);
+            app.operation("direction");
+            app.operation("previous");
+        }
         assert_eq!(app.operation("curl-previous")["saved"], 0);
         app.operation("reduce");
         assert_eq!(app.operation("curl-next")["movement"]["count"], 0);
@@ -155,6 +180,7 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
         assert_eq!(reopened["marks"], 1);
         assert_eq!(reopened["saved"], marked["saved"]);
         assert_eq!(reopened["scroll"], true);
+        if command=="sample-cbz" {assert_eq!(reopened["comic"]["single"],1);}
         app.operation("close");
     }
     for stage in ["notes", "notes-table", "notes-tile"] {
@@ -588,6 +614,43 @@ fn marquee_includes_unmounted_rows_and_does_not_send_files() {
     assert_eq!(added["work"]["selected"],count);
     assert_eq!(added["work"]["tab"],"folder");
     assert_eq!(added["work"]["queues"],json!([[0,0,0,0],[0,0,0,0],[0,0,0,0]]));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn pdf_auto_pairs_respect_rotation_and_the_preceding_page() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("rotated.pdf");
+    let epub=books.join("walk.epub");
+    let mut sample=lopdf::Document::load_mem(include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    let pages=sample.get_pages();
+    assert!(pages.len()>=3);
+    for (n,id) in pages {
+        let page=sample.get_object_mut(id).unwrap().as_dict_mut().unwrap();
+        for field in ["MediaBox","CropBox"] {
+            let rect:Vec<lopdf::Object>=vec![0.into(),0.into(),400.into(),680.into()];
+            page.set(field,rect);
+        }
+        page.set("Rotate",if n==2 {90}else{0});
+    }
+    sample.save(&pdf).unwrap();
+    fs::write(&epub,include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest=home.path().join("auto.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub}).to_string()).unwrap();
+    let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    app.operation("pdf");
+    assert_eq!(app.operation("auto-mode")["comic"]["sheets"],json!([0]));
+    assert_eq!(app.operation("next")["comic"]["sheets"],json!([1]));
+    assert_eq!(app.operation("next")["saved"],2);
+    assert_eq!(app.operation("previous")["saved"],1);
+    assert_eq!(app.operation("previous")["saved"],0);
+    assert_eq!(app.operation("spread")["comic"]["sheets"],json!([0,1]));
+    app.operation("close");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }

@@ -4,7 +4,7 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 #[derive(Clone,Copy)]
 pub(super) enum Action {
     Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
-    Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,
+    Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
     Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
@@ -56,17 +56,21 @@ impl Reader {
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
             Action::FullScreen=>w.toggle_fullscreen(),
             Action::Mode(m)=>{self.prefs.set_mode(m);changed=true;}
+            Action::SingleSheet(i)=>self.toggle_single(i,w,cx),
             Action::Fit(f)=>{
+                self.facing.manual=self.facing.decided==Some(true);
                 self.prefs.fit=f;
                 if f==Fit::Actual {self.prefs.zoom=100;}
                 changed=true;
             }
             Action::Zoom(n)=>{
+                let current=self.strip_width().map_or(self.prefs.zoom,|(_,z)|z.round() as i32);
+                self.facing.manual=self.facing.decided==Some(true);
                 let delta=if self.session.kind=="comic" {n/2}else{n};
-                self.prefs.zoom=(self.prefs.zoom+delta).clamp(10,500);
+                self.prefs.zoom=(current+delta).clamp(10,500);
                 changed=true;
             }
-            Action::ResetZoom=>{self.prefs.zoom=100;changed=true;}
+            Action::ResetZoom=>{self.facing.manual=self.facing.decided==Some(true);self.prefs.zoom=100;changed=true;}
             Action::ToggleTray=>{self.prefs.tray = !self.prefs.tray;changed=true;}
             Action::Toolbar=>{self.toolbar = !self.toolbar;changed=true;}
             Action::Tray(d)=>{
@@ -113,6 +117,7 @@ impl Reader {
             Action::Sans=>{self.prefs.sans = !self.prefs.sans;changed=true;}
             Action::Speed(n)=>{self.prefs.speed=(self.prefs.speed+n).clamp(200,1400);changed=true;}
             Action::Reset=>{
+                self.facing.manual=false;
                 self.prefs=Preferences::for_kind(self.session.kind);
                 changed=true;
             }
@@ -334,6 +339,7 @@ impl Reader {
         }
         let dir=if self.prefs.rtl && !self.prefs.arrows_ltr {-1}else{1};
         let action=match key {
+            "escape" if self.facing.menu.is_some()=>{self.facing.menu=None;cx.notify();return;}
             "escape" if self.drag.is_some()=>{
                 self.drag=None;
                 self.release_turn(true,cx);

@@ -87,7 +87,9 @@ impl State {
 }
 
 impl Reader {
-    pub(super) fn scrolling(&self) -> bool { self.prefs.mode == Flow::Scroll }
+    pub(super) fn scrolling(&self) -> bool {
+        self.prefs.mode==Flow::Scroll || (self.prefs.mode==Flow::Auto && self.facing.decided==Some(true))
+    }
 
     pub(super) fn scroll_padding(&self) -> f32 {
         if self.session.reflowable() { 0. } else { 18. }

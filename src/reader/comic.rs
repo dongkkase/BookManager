@@ -13,6 +13,10 @@ use std::{
 };
 use unicode_normalization::UnicodeNormalization;
 
+#[path="comic/webtoon.rs"]
+mod webtoon;
+pub use webtoon::detect_webtoon;
+
 const MAX_FILES: usize = 65_536;
 const MAX_ENTRY: u64 = 192 * 1024 * 1024;
 const BYTE_BUDGET: usize = 24 * 1024 * 1024;
@@ -119,6 +123,10 @@ fn dimensions(data: &[u8]) -> Result<Size> {
 }
 
 impl Document {
+    pub fn page_names(&self)->Vec<String> {
+        self.pages.iter().map(|page|page.name.clone()).collect()
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         match Self::open_book(path)? {
             Content::Images(doc) => Ok(*doc),

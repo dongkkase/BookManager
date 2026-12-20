@@ -34,7 +34,7 @@ pub(crate) fn close(cx:&mut App) {close_slot(true,cx);}
 
 fn session(title:&str,motion:String)->Session {
     let path=PathBuf::from(format!("교정 미리보기 · {title}.epub"));
-    Session{paths:Arc::from([path]),index:0,kind:"epub",proof:true,
+    Session{singles:Default::default(),paths:Arc::from([path]),index:0,kind:"epub",proof:true,
         snapshot:None,_snapshot_lock:None,shared:None,progress:None,
         resume:Value::Null,prefs:Preferences::default(),marks:vec![],highlights:vec![],
         requested_mark:None,_reading_lock:None,motion}

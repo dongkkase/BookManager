@@ -96,7 +96,7 @@ impl Reader {
         bar=bar.child(tap(cx,"zoom-menu",Action::Panel(Panel::Zoom),cluster().w(px(if small {64.}else{95.}))
             .justify_center().gap(px(12.))
             .when(!small,|n|n.child(icon("ZoomIn",15.,MUTED)))
-            .child(label(format!("{}%",self.prefs.zoom),12.,600.,MUTED))).hover(|n|n.bg(rgb(GREY))))
+            .child(label(self.zoom_label(),12.,600.,MUTED))).hover(|n|n.bg(rgb(GREY))))
             .child(mode);
         if epub {
             bar=bar.child(tap(cx,"speech",Action::Voice(voice::Cmd::Open),center().w(px(if small {34.}else{50.})).h(px(30.))
@@ -285,7 +285,10 @@ impl Reader {
             .bg(rgb(self.prefs.backdrop()))
             .on_mouse_down(MouseButton::Left,cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle,cx.listener(|s,_,w,cx|s.action(Action::FullScreen,w,cx)))
-            .on_mouse_down(MouseButton::Right,cx.listener(|s,_,w,cx|s.action(Action::Panel(Panel::Settings),w,cx)))
+            .on_mouse_down(MouseButton::Right,cx.listener(|s,e:&gpui::MouseDownEvent,w,cx|{
+                if s.comic_menu(e.position.x.into(),e.position.y.into()) {cx.notify();}
+                else {s.action(Action::Panel(Panel::Settings),w,cx);}
+            }))
             .on_scroll(cx.listener(Self::wheel));
         if self.prefs.immersive {
             let backdrop=|image:Picture,alpha:f32|at(0.,0.,area.w,area.h).opacity(alpha)
@@ -341,6 +344,7 @@ impl Render for Reader {
             self.scale=w.scale_factor();
             self.relayout(w,cx);
         }
+        self.detect_strip(w,cx);
         self.advance_scroll(w,cx);
         self.load_visible(w,cx);
         self.advance(w,cx);
@@ -370,6 +374,21 @@ impl Render for Reader {
             root=self.sound_controls(root,cx);
         }
         if self.panel!=Panel::None {root=root.child(self.panel_view(cx));}
+        if let Some((i,x,y))=self.facing.menu && let Some(name)=self.facing.names.get(i) {
+            let text=if self.session.singles.contains(name) {"단독장 분리 해제"}else{"이 페이지를 단독장으로 분리"};
+            root=root.child(at(0.,0.,self.viewport.w,self.viewport.h).occlude()
+                .on_mouse_down(MouseButton::Left,cx.listener(|s,_,_,cx|{s.facing.menu=None;cx.stop_propagation();cx.notify();}))
+                .on_mouse_down(MouseButton::Right,cx.listener(|s,_,_,cx|{s.facing.menu=None;cx.stop_propagation();cx.notify();}))
+                .child(at(x.min(self.viewport.w-225.).max(4.),y.min(self.viewport.h-52.).max(4.),220.,46.)
+                    .rounded(px(8.)).bg(rgb(WHITE)).border_1().border_color(rgb(HAIR))
+                    .shadow(shadow(0x00000033,3.,12.)).p(px(5.))
+                    .child(row().size_full().rounded(px(5.)).px(px(8.)).cursor_pointer().hover(|d|d.bg(rgb(TINT)))
+                        .child(label(text,13.,500.,INK))
+                        .on_mouse_down(MouseButton::Left,cx.listener(move |s,_,w,cx|{
+                            cx.stop_propagation();
+                            s.action(Action::SingleSheet(i),w,cx);
+                        })))));
+        }
         let error=self.writer.failed.load(Ordering::Relaxed);
         if error || self.notice.as_ref().is_some_and(|(_,t)|t.elapsed().as_secs_f32()<2.85) {
             let text=if error {"독서 기록 저장 실패".to_string()}else{self.notice.as_ref().unwrap().0.clone()};

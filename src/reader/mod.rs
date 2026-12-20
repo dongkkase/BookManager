@@ -30,6 +30,7 @@ mod input;
 mod interactions;
 mod positions;
 mod preferences;
+mod facing;
 mod sound;
 mod lookup;
 use lookup::Lookup;
@@ -167,6 +168,7 @@ pub struct Session {
     resume:Value,
     prefs:Preferences,
     marks:Vec<Mark>,
+    singles:Arc<HashSet<String>>,
     highlights:Vec<Mark>,
     requested_mark: Option<usize>,
     _reading_lock: Option<std::fs::File>,
@@ -249,7 +251,7 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
     let lock = storage::annotation_lock()?;
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
     let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
-    let mut session=Session{proof:false,paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
+    let mut session=Session{proof:false,singles:Default::default(),paths:paths.into(),index,kind,snapshot,resume:Value::Null, _snapshot_lock: lease, shared, progress:None,
         requested_mark: None, _reading_lock: Some(lock),
         prefs:Preferences::for_kind(kind),marks:vec![],highlights:vec![],motion:"full".into()};
     if let Some(root)=session.snapshot.as_deref() {
@@ -374,6 +376,7 @@ struct Reader {
     session:Session,
     prefs:Preferences,
     writer:storage::Writer,
+    facing:facing::State,
     voice:voice::Bar,
     soundtrack:sound::Playlist,
     interaction:interactions::State,
@@ -435,6 +438,7 @@ impl Reader {
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
         let prefs=session.prefs.clone();
         let layout=prefs.layout(viewport,true,session.kind=="epub");
+        let facing=facing::State::new(&bytes);
         let (sender,events)=worker::start(bytes,layout,relocate::queries(&session),
             if automated {Some(Default::default())}else{prefs.audio});
         let writer=storage::Writer::new(&session);
@@ -474,7 +478,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,voice:voice::Bar::default(),interaction:interactions::State::default(),
+        Self{session,prefs,writer,facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
@@ -522,7 +526,11 @@ impl Reader {
                     resume["nativeScrollFraction"].as_f64()
                         .or_else(|| resume["locator"]["comicScrollPosition"]["offsetRatio"].as_f64())
                         .unwrap_or(0.) as f32);
+                self.index_pairs();
                 self.index_scroll();
+                if self.prefs.mode==Flow::Auto && self.facing.decided.is_none() && self.session.kind=="comic" {
+                    self.facing.resume=Some((i,fraction));
+                }
                 let requested = self.session.requested_mark.take().and_then(|ix| {
                     self.session.marks.iter().chain(&self.session.highlights).nth(ix).map(|mark| mark.page_index)
                 });
@@ -535,8 +543,16 @@ impl Reader {
             Event::Measured(index, size) if index < self.count() => {
                 let fraction = self.scroll_fraction();
                 Arc::make_mut(&mut self.meta.sizes)[index] = size;
+                self.facing.measured(size);
                 if self.scrolling() {
                     self.update_scroll_metrics(fraction);
+                } else if self.spread() && size.w>size.h {
+                    self.index_pairs();
+                    self.page=self.first_of(self.page);
+                    self.follow_tray();
+                    if let Some(a)=&self.animation && self.first_of(a.target)!=a.target {
+                        self.cancel_motion(w,cx);
+                    }
                 }
                 self.desired.clear();
             }
@@ -575,7 +591,7 @@ impl Reader {
         if let Some(loc)=positions::portable(&self.meta,&self.positions,page) {state["locator"]=loc;}
         let elapsed=self.last_active.elapsed().as_secs_f64();
         self.last_active=Instant::now();
-        self.writer.save(storage::Record{state,prefs:self.prefs.clone(),marks:self.session.marks.clone(),
+        self.writer.save(storage::Record{state,prefs:self.prefs.clone(),singles:self.session.singles.clone(),marks:self.session.marks.clone(),
             highlights:self.session.highlights.clone(),elapsed});
     }
 
@@ -583,6 +599,7 @@ impl Reader {
         if self.saved {return;}
         self.save();
         self.stop_reading();
+        self.facing.pending=None;
         self.soundtrack=Default::default();
         self.writer.finish();
         self.saved=true;
@@ -607,7 +624,7 @@ mod cover_tests {
     fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
         let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
             created_at:String::new(),imported:None,source_id:None,marker_color:None,extra:Default::default()};
-        let mut session=Session{proof:false,paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
+        let mut session=Session{proof:false,singles:Default::default(),paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
             requested_mark:None,_reading_lock:None,
             resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),
             marks:vec![mark.clone()],highlights:vec![mark],motion:"full".into()};

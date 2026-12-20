@@ -59,6 +59,14 @@ impl Reader {
             "optimized"=>Some(Action::Optimized(true)),
             "original"=>Some(Action::Optimized(false)),
             "turn-page"=>Some(Action::Effect(Effect::Page)),
+            "comic-right"|"comic-left"=>{
+                let places=self.places(self.page);
+                if let Some(p)=if op=="comic-right" {places.last()}else{places.first()} {
+                    self.comic_menu(p.rect.x+p.rect.w*0.5,p.rect.y+self.top()+p.rect.h*0.5);
+                }
+                None
+            }
+            "comic-isolate"=>self.facing.menu.map(|(i,_,_)|Action::SingleSheet(i)),
             "auto-mode"=>Some(Action::Mode(Flow::Auto)),
             "zoom-reset"=>Some(Action::ResetZoom),
             "paper-screen"=>Some(Action::Paper(layout::PAPER.len()-1)),
@@ -138,7 +146,7 @@ impl Reader {
 
     pub(super) fn probe_render(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(check)=self.check.as_ref() else {return;};
-        if check.waiting {return;}
+        if check.waiting || self.facing.pending.is_some() {return;}
         let failed=self.fatal || check.since.elapsed().as_secs()>32;
         let allow_hold = check.stage.starts_with("hold-") || check.stage.starts_with("snapshot-");
         let pending = self.animation.as_ref().is_some_and(|a| {
@@ -200,7 +208,10 @@ impl Reader {
             "settings":self.panel==Panel::Settings,"pages":self.count(),"results":self.results.len(),
             "spread":self.spread(),"scroll":self.scrolling(),"reader":if epub {pages.len()}else{0},
             "prefs":{"mode":self.prefs.mode,"cover":self.prefs.cover_alone,"fit":self.has_fit_choices(),
-                "zoom":self.prefs.zoom,"effect":self.prefs.effect,"active":self.prefs.page_effect(self.spread())},
+                "zoom":self.prefs.zoom,"effect":self.prefs.effect,"active":if self.scrolling(){Effect::None}else{self.prefs.page_effect(self.spread())}},
+            "comic":{"single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
+                "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
+                "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>()},
             "canvas":if epub {0}else{pages.len()},"frames":0,
             "scrollY":self.scroll_position(),"running":self.scroller.auto,"scrollMax":self.scroll_limit(),
             "page":page,"saved":self.page,

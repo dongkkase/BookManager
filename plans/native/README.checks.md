@@ -451,7 +451,7 @@
 | <a id="read-02"></a>[READ-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L329) | P0 | 형식 설정과 책별 위치 복원 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [113](README.screens.md#s113) [116](README.screens.md#s116) | 부분 | 지원 | 기존 네 형식의 보기 설정을 초기값으로 적용하고 책별 시각과 EPUB 장·문장·글자 위치, TXT 글자 위치를 대조해 복원 |
 | <a id="read-03"></a>[READ-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L330) | P0 | 페이지와 이전·다음 파일 이동 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [120](README.screens.md#s120) [122](README.screens.md#s122) | 지원 | 지원 | 쪽과 인접 파일 이동 |
 | <a id="read-04"></a>[READ-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L331) | P0 | 툴바·전체 화면·닫기 우선순위 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [115](README.screens.md#s115) [122](README.screens.md#s122) | 지원 | 지원 | 툴바와 전체 화면 |
-| <a id="read-05"></a>[READ-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L332) | P0 | 자동 보기와 수동 선택 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [115](README.screens.md#s115) [119](README.screens.md#s119) | 부분 | 부분 | 자동은 본문 폭이 높이보다 클 때만 두 쪽. 자동·수동을 분리하고 웹툰 자동 판별은 추가 예정 |
+| <a id="read-05"></a>[READ-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L332) | P0 | 자동 보기와 수동 선택 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [115](README.screens.md#s115) [119](README.screens.md#s119) | 부분 | 지원 | 한 쪽 기본. 수동 고정과 가로·세로 자동 보기, 웹툰 연속 보기와 PDF 회전 예외를 분리 |
 | <a id="read-06"></a>[READ-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L333) | P1 | 스크롤 전용 조작 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [115](README.screens.md#s115) [119](README.screens.md#s119) | 지원 | 지원 | 자동 스크롤과 설정 |
 | <a id="read-07"></a>[READ-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L334) | P1 | 바깥 배경과 넘김 효과 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [115](README.screens.md#s115) [119](README.screens.md#s119) | 부분 | 지원 | 단색·몰입형 배경, 효과 4종, 자동 한 쪽과 수동 변경 시 슬라이드, 스크롤·동작 줄이기에서 효과 생략 |
 | <a id="read-08"></a>[READ-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L335) | P1 | 목차·하이라이트·검색 패널 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [117](README.screens.md#s117) [122](README.screens.md#s122) | 지원 | 지원 | 목차·강조·찾기 |
@@ -468,7 +468,7 @@
 
 ## <a id="comic"></a>COMIC · 만화·PDF
 
-[reader/comic](../../src/reader/comic.rs) · [reader/pdf](../../src/reader/pdf.rs) · [reader/scroll](../../src/reader/scroll.rs) · [reader/rar](../../src/reader/rar.rs)
+[reader/comic](../../src/reader/comic.rs) · [reader/pdf](../../src/reader/pdf.rs) · [reader/scroll](../../src/reader/scroll.rs) · [reader/rar](../../src/reader/rar.rs) · [reader/comic/webtoon](../../src/reader/comic/webtoon.rs) · [reader/facing](../../src/reader/facing.rs) · [reader/preferences](../../src/reader/preferences.rs) · [reader/storage](../../src/reader/storage.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -476,12 +476,12 @@
 | <a id="comic-02"></a>[COMIC-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L347) | P0 | 공유 캐시와 렌더러 대체 경로 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 부분 | 부분 | 페이지 캐시, 별도 디코더 대체 경로 없음 |
 | <a id="comic-03"></a>[COMIC-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L348) | P0 | 연속 스크롤과 복원 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 지원 | 지원 | 연속 스크롤과 복원 |
 | <a id="comic-04"></a>[COMIC-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L349) | P0 | 긴 PNG 분할 렌더링 | [111](README.screens.md#s111) [119](README.screens.md#s119) | 없음 | 없음 | — |
-| <a id="comic-05"></a>[COMIC-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L350) | P1 | 웹툰 판별과 공통 폭 | [111](README.screens.md#s111) [119](README.screens.md#s119) | 없음 | 없음 | — |
-| <a id="comic-06"></a>[COMIC-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L351) | P0 | 단독장·읽기 방향과 키 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 지원 | 지원 | 표지 단독·읽기 방향 |
+| <a id="comic-05"></a>[COMIC-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L350) | P1 | 웹툰 판별과 공통 폭 | [111](README.screens.md#s111) [119](README.screens.md#s119) | 없음 | 지원 | ComicInfo, 압축 안 평균 크기, 표본 비율·경계 연속성으로 자동 판별. 가장 좁은 폭, 800px 제한과 수동 확대 우선 |
+| <a id="comic-06"></a>[COMIC-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L351) | P0 | 단독장·읽기 방향과 키 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 지원 | 지원 | 표지와 가로 쪽, 실제 선택한 쪽만 우클릭해 단독장 지정·해제. 좌우 방향은 방향키 설정과 독립 |
 | <a id="comic-07"></a>[COMIC-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L352) | P1 | 슬라이드 탐색 바 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [120](README.screens.md#s120) | 지원 | 지원 | 미리보기 탐색 |
 | <a id="comic-08"></a>[COMIC-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L353) | P1 | 확대·드래그 이동·스와이프 | [111](README.screens.md#s111) [112](README.screens.md#s112) [119](README.screens.md#s119) | 부분 | 부분 | 수동 확대와 이동 |
 | <a id="comic-09"></a>[COMIC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L354) | P0 | PDF 데이터와 텍스트 레이어 | [112](README.screens.md#s112) [115](README.screens.md#s115) [117](README.screens.md#s117) | 지원 | 지원 | PDF 렌더링과 텍스트 |
-| <a id="comic-10"></a>[COMIC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L355) | P1 | PDF 회전과 두 장 배치 | [112](README.screens.md#s112) [120](README.screens.md#s120) | 부분 | 부분 | 두 장 배치, 회전 없음 |
+| <a id="comic-10"></a>[COMIC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L355) | P1 | PDF 회전과 두 장 배치 | [112](README.screens.md#s112) [120](README.screens.md#s120) | 부분 | 지원 | PDF 회전을 반영해 자동 보기에서 가로 쪽과 앞의 짝 없는 쪽을 단독으로 표시. 수동 두 쪽 보기 우선 |
 
 ## <a id="sound"></a>SOUND · 오디오북·낭독
 

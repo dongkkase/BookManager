@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, HashSet}, fs, io::{Read, Write}, path::{Path, 
 use unicode_normalization::UnicodeNormalization;
 
 const ORIGINS: [&str; 3] = ["file://", "http://127.0.0.1:5173", "http://localhost:5173"];
-const FIELDS: [&str; 4] = ["bookmarks", "highlights", "state", "external-state"];
+const FIELDS: [&str; 5] = ["bookmarks", "highlights", "state", "external-state", "comic-flow"];
 const MEMORY_DB: &str = "bookmanager-reader-copy";
 const LIMIT: u64 = 128 * 1024 * 1024;
 
@@ -123,6 +123,7 @@ pub struct Counts {
 pub struct Batch {
     pub counts: Counts,
     formats:Vec<(&'static str,super::Preferences)>,
+    singles:BTreeMap<String,Vec<String>>,
     positions:BTreeMap<String,Value>,
     items: BTreeMap<(String, &'static str), Vec<(String, Mark)>>,
 }
@@ -223,6 +224,15 @@ impl Records {
             let Some(id) = lib.lookup(&path) else { continue };
             let Some(file) = lib.path(id).filter(|p| super::kind(p).is_some()) else { continue };
             let book: String = file.to_string_lossy().nfd().collect();
+            if field=="comic-flow" {
+                if super::kind(&file)==Some("comic") && !batch.singles.contains_key(&book) {
+                    let names=items.iter().filter_map(Value::as_str)
+                        .filter(|v|!v.is_empty() && v.len()<=4096 && !v.contains('\0'))
+                        .take(65_536).map(str::to_owned).collect::<Vec<_>>();
+                    if !names.is_empty() {batch.singles.insert(book,names);}
+                }
+                continue;
+            }
             for (index, value) in items.iter().enumerate() {
                 let Some((key, mark)) = convert(field, value, index) else {
                     batch.counts.skipped += 1;
@@ -288,6 +298,10 @@ impl Batch {
             book TEXT NOT NULL, field TEXT NOT NULL, source_id TEXT NOT NULL,
             PRIMARY KEY(book,field,source_id))")?;
         let now = chrono::Local::now().timestamp_millis();
+        for (book,names) in self.singles {
+            tx.execute("INSERT OR IGNORE INTO storage(book,field,json,updated) VALUES(?1,'comic-flow',?2,?3)",
+                params![book,serde_json::to_string(&names)?,now])?;
+        }
         for (kind,prefs) in self.formats {
             tx.execute("INSERT OR IGNORE INTO storage(book,field,json,updated) VALUES('',?1,?2,?3)",
                 params![format!("prefs:{kind}"),serde_json::to_string(&prefs)?,now])?;
@@ -340,7 +354,7 @@ impl Batch {
     }
 
     pub fn save(self) -> Result<Counts> {
-        if self.items.is_empty() && self.positions.is_empty() && self.formats.is_empty() { return Ok(self.counts); }
+        if self.items.is_empty() && self.positions.is_empty() && self.formats.is_empty() && self.singles.is_empty() { return Ok(self.counts); }
         let lock = storage::annotation_lock()?;
         lock.try_lock().context("뷰어를 닫은 뒤 주석을 가져오세요.")?;
         let mut db = storage::connect()?;
@@ -396,6 +410,8 @@ mod tests {
         fs::create_dir(&store).unwrap();
         let path = books.join("여행.epub");
         fs::write(&path, b"sample").unwrap();
+        let comic=books.join("다른 책.cbz");
+        fs::write(&comic,b"sample").unwrap();
         let lib = Library::local(vec![books.clone()]).unwrap();
         let env = rusty_leveldb::in_memory();
         let mut source = DB::open(MEMORY_DB, env.clone()).unwrap();
@@ -412,6 +428,8 @@ mod tests {
         put("https://example.org", "highlights", &path, json!([{"text":"제외"}]));
         put("file://", "highlights", &books.join("outside.epub"), quote.clone());
         put("file://", "other", &path, quote.clone());
+        put("file://","comic-flow",&comic,json!(["chapter/10.png",false,""]));
+        put("file://","comic-flow",&path,json!(["not a comic"]));
         put("file://","state",&path,json!({"pageIndex":1,"pageCount":4,"updatedAt":120,"extra":"omit"}));
         put(ORIGINS[2],"state",&path,json!({"pageIndex":2,"pageCount":4,"updatedAt":320,"extra":"omit"}));
         for kind in ["pdf","epub"] {
@@ -439,7 +457,7 @@ mod tests {
         assert_eq!(batch.counts.highlights, 1);
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));").unwrap();
-        let key: String = lib.path(0).unwrap().to_string_lossy().nfd().collect();
+        let key: String = lib.path(lib.lookup(&path).unwrap()).unwrap().to_string_lossy().nfd().collect();
         let native = json!([{"text":"보존","pageIndex":1,"color":2,"loc":null,"start":0,"end":6,"createdAt":"today"}]);
         db.execute("INSERT INTO storage VALUES(?1,'highlights',?2,0)", params![key, native.to_string()]).unwrap();
         db.execute("INSERT INTO storage VALUES('','prefs:pdf','{}',12)",[]).unwrap();
@@ -458,10 +476,14 @@ mod tests {
         assert_eq!(data[0], native[0]);
         assert_eq!(data[1]["text"], "다음 장");
         assert_eq!(data[1]["color"], 2);
-        db.execute("UPDATE storage SET json='[]' WHERE field='bookmarks'", []).unwrap();
+        let singles:String=db.query_row("SELECT json FROM storage WHERE field='comic-flow'",[],|r|r.get(0)).unwrap();
+        assert_eq!(singles,r#"["chapter/10.png"]"#);
+        db.execute("UPDATE storage SET json='[]' WHERE field IN ('bookmarks','comic-flow')", []).unwrap();
         assert_eq!(collect(&mut copy).unwrap().for_library(&lib).merge(&mut db).unwrap().inserted, 0);
         let bookmarks: String = db.query_row("SELECT json FROM storage WHERE field='bookmarks'", [], |r| r.get(0)).unwrap();
         assert_eq!(bookmarks, "[]");
+        let singles:String=db.query_row("SELECT json FROM storage WHERE field='comic-flow'",[],|r|r.get(0)).unwrap();
+        assert_eq!(singles,"[]");
         assert_eq!(inventory(&store).unwrap(), before);
     }
 
