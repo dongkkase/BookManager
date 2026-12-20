@@ -3718,3 +3718,7 @@ PDF 페이지 색인을 확인하지 못했습니다.	Could not verify the PDF p
 도서 크기를 확인하세요.	Check the book's file size.	書籍のファイルサイズを確認してください。
 임시 파일을 확인할 수 없습니다.	The temporary file could not be verified.	一時ファイルを確認できません。
 미리보기 도중 책이 변경되었습니다.	The book changed while generating the preview.	プレビュー中に書籍が変更されました。
+같은 폴더에서 파일의 확장자를 유지하세요.	Keep the file in the same folder with its current extension.	フォルダーと拡張子はそのままにしてください。
+원본 파일 확인	Check original file	元のファイルの確認
+원본 파일명은 바로 바뀝니다. 확장자는 유지하세요.	The original is renamed immediately. Keep its extension.	元のファイル名はすぐに変わります。拡張子は変更しないでください。
+압축 안의 파일명은 실행할 때 변경됩니다.	Names inside the archive change when you run the task.	書庫内のファイル名は実行時に変更されます。

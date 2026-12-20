@@ -89,7 +89,8 @@ impl Desk {
                     .child(item(2,"RefreshCw","다시 불러오기",false,c,cx,|s,w,cx|s.reload_archive(w,cx)));
             }
             Menu::ArchiveName=>{
-                body=body.child(line("원본 압축 파일의 이름을 변경합니다. 확장자를 유지하세요.",13.,560.,c.ink))
+                body=body.child(label("원본 파일명은 바로 바뀝니다. 확장자는 유지하세요.",13.,560.,c.ink).whitespace_normal())
+                    .child(label("압축 안의 파일명은 실행할 때 변경됩니다.",12.,510.,c.muted).whitespace_normal())
                     .child(row().w_full().h(px(34.)).px(px(9.)).bg(rgb(c.card)).rounded(px(6.)).border_1()
                         .border_color(rgb(c.accent)).child(state.input.clone()))
                     .child(row().gap(px(7.)).child(grow()).child(close("취소"))

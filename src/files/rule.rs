@@ -1,4 +1,4 @@
-//! The same rename grammar is used by the library and the inside/outside archive tools.
+//! The library and archive organizer share the same rename grammar.
 use anyhow::{Result,ensure};
 use regex::{Captures,Regex,RegexBuilder};
 use std::{collections::HashMap,sync::LazyLock};
@@ -83,6 +83,11 @@ impl Default for Rule {
     }
 }
 
+fn variable(number:&str)->&str {
+    let key=number.trim_start_matches('0');
+    if key.is_empty() {"0"} else {key}
+}
+
 fn normal(text:&str)->(String,HashMap<String,usize>) {
     let mut expression=String::new();
     let mut pos=0;
@@ -97,7 +102,7 @@ fn normal(text:&str)->(String,HashMap<String,usize>) {
             "?"=>expression.push('.'),
             var=>{
                 count+=1;
-                groups.insert(var[1..].to_owned(),count);
+                groups.insert(variable(&var[1..]).to_owned(),count);
                 expression.push_str("(.*?)");
             }
         }
@@ -111,7 +116,7 @@ impl Rule {
     pub fn as_regex(&self)->(String,String) {
         let (source,groups)=normal(&self.old);
         let new=VARIABLES.replace_all(&self.new.replace('$',"$$"),|c:&Captures| {
-            groups.get(&c[1]).map_or_else(||c[0].to_owned(),|i|format!(r"\{i}"))
+            groups.get(variable(&c[1])).map_or_else(||c[0].to_owned(),|i|format!(r"\{i}"))
         }).into_owned();
         (source,new)
     }
@@ -164,7 +169,7 @@ impl Pattern {
                 }
             }).into_owned()
         } else {
-            VARIABLES.replace_all(&r.new,|c:&Captures|self.groups.get(&c[1])
+            VARIABLES.replace_all(&r.new,|c:&Captures|self.groups.get(variable(&c[1]))
                 .and_then(|&i|captures.get(i)).map_or_else(||c[0].to_owned(),|v|v.as_str().to_owned())).into_owned()
         }
     }
@@ -216,6 +221,16 @@ impl Pattern {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_numbered_groups_and_wildcards_keep_their_values_in_both_modes() {
+        let r=Rule{old:"시리즈 * %02.%1.%2?".into(),new:"%01 $ %2 %88".into(),..Default::default()};
+        let name="시리즈 바다 왼쪽.가.끝권.cbz";
+        let expected="가 $ 끝 %88.cbz";
+        assert_eq!(r.compile().unwrap().name(name,0),expected);
+        let (old,new)=r.as_regex();
+        assert_eq!(Rule{old,new,regex:true,..r}.compile().unwrap().name(name,0),expected);
+    }
+
     #[test]
     fn names_variables_and_extensions() {
         let p=infer(&["테스트 01권.완결.cbz".into(),"테스트 2권.완결.cbz".into()]);

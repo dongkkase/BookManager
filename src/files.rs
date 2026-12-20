@@ -329,6 +329,12 @@ impl Desk {
                 self.files.inputs[1].update(cx,|f,cx|f.set("테스트 %1",w,cx));
                 self.preview_names(cx);
             }
+            "organize-files-draft-check"=>{
+                assert_eq!(self.files.drafts.len(),2);
+                assert!(self.files.preview.changes.is_empty());
+                let names=self.files.preview.rows.iter().map(|r|r.next.as_str()).collect::<Vec<_>>();
+                assert_eq!(names,["테스트 One 001권_001.cbz","테스트 Two 002권_002.cbz"]);
+            }
             "organize-files-invalid"=>{
                 self.files.mode.regex=true;
                 self.files.inputs[0].update(cx,|f,cx|f.set("(",w,cx));
@@ -356,6 +362,6 @@ impl Dialog {
     pub fn waiting(&self)->bool {self.pending}
 
     pub fn probe(&self)->[usize;3] {
-        [self.sources.len(),self.preview.changes.len(),usize::from(self.error.is_some())]
+        [self.sources.len(),self.ready(),usize::from(self.error.is_some())]
     }
 }

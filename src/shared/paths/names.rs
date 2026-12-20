@@ -54,6 +54,26 @@ fn validate(change:&Change,protected:&[&Path],undo:bool)->Result<()> {
 }
 
 impl Shared {
+    // A file dropped into a tool may be outside every registered library.
+    // Only rename its basename, preserving the same version checks, history
+    // and sidecar rollback as the regular workspace and filename tool.
+    pub(crate) fn rename_source_file(&self,profile:&Path,from:&Path,to:&Path,expected:&import::Identity,p:&Progress)->Result<Remap> {
+        ensure!(from!=to && from.parent()==to.parent() && from.extension()==to.extension(),
+            "같은 폴더에서 파일의 확장자를 유지하세요.");
+        let version=engine::Version::read(from)?;
+        ensure!(!version.folder,"일반 도서 파일을 선택하세요.");
+        crate::publication::replace::check(from,expected)?;
+        let plan=Plan::new(vec![Change{from:from.to_owned(),to:to.to_owned(),version}]);
+        let path=snapshot::key(from);
+        if self.registrations()?.iter().any(|r|path.starts_with(snapshot::key(&r.path))) {
+            return self.change_paths(profile,&plan,None,p);
+        }
+        let result=self.optimize_names(profile,&plan,None,p)?;
+        if let Some((_,message))=result.errors.first() {anyhow::bail!("{message}");}
+        ensure!(result.saved.len()==1 && result.stopped==0,"작업을 중단했습니다.");
+        Ok(result.map)
+    }
+
     pub(crate) fn optimize_names(&self,root:&Path,plan:&Plan,undo:Option<&str>,p:&Progress)->Result<Optimized> {
         ensure!(!plan.rows.is_empty() && plan.rows.len()<=250_000 && plan.target.is_none(),"이름 변경 범위를 확인하세요.");
         let mut settings=self.settings()?;

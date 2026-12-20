@@ -546,6 +546,47 @@ mod changes {
     }
 
     #[test]
+    fn archive_source_rename_checks_version_destination_and_undo_without_registering_a_folder()->Result<()> {
+        let f=sandbox(None)?;
+        let root=temp(&f)?;
+        let outside=root.parent().unwrap().join("분리");
+        fs::create_dir(&outside)?;
+        let from=outside.join("원본.01.cbz");
+        let to=outside.join("새 이름.01.cbz");
+        let first=f.link.registrations()?;
+        fs::write(&from,b"old")?;
+        let before=identity(&from)?.unwrap();
+        fs::write(&from,b"updated")?;
+        let call=|to:&Path,version:&import::Identity|f.link.rename_source_file(&root,&from,to,version,&Progress::default());
+        assert!(call(&to,&before).is_err());
+        let current=identity(&from)?.unwrap();
+        assert!(call(&to.with_extension("7z"),&current).is_err());
+        assert!(call(&root.join("test.cbz"),&current).is_err());
+        fs::write(&to,b"occupied")?;
+        assert!(call(&to,&current).is_err());
+        assert_eq!(fs::read(&to)?,b"occupied");
+        fs::remove_file(&to)?;
+        let p=Progress::default();
+        p.cancel();
+        assert!(f.link.rename_source_file(&root,&from,&to,&current,&p).is_err());
+        assert!(f.link.undo_paths(&root).is_err());
+        let result=call(&to,&current)?;
+        assert_eq!(result.find(&from).as_ref(),Some(&to));
+        assert!(call(&to,&current).is_err());
+        assert_eq!(fs::read(&to)?,b"updated");
+        assert!(!from.exists());
+        assert_eq!(f.link.registrations()?,first);
+        let (id,undo)=f.link.undo_paths(&root)?;
+        assert!(id.starts_with("names-"));
+        let reversed=f.link.optimize_names(&root,&Plan::new(undo),Some(&id),&Progress::default())?;
+        assert_eq!(reversed.saved.len(),1);
+        assert_eq!(fs::read(&from)?,b"updated");
+        assert!(!to.exists());
+        assert!(f.link.undo_paths(&root).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn optimizer_records_only_successful_names_including_files_outside_and_undo_checks_versions()->Result<()> {
         let f=sandbox(None)?;
         let root=temp(&f)?;

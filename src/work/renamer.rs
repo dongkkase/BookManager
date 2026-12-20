@@ -279,6 +279,27 @@ impl Desk {
             "organize-ren-options"=>self.pop(Menu::ArchiveSettings,w,cx),
             "organize-ren-pattern"=>self.pop(Menu::ArchivePattern,w,cx),
             "organize-ren-source"=>self.pop(Menu::ArchiveSource,w,cx),
+            "organize-ren-name"=>{
+                assert!(runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
+                assert_eq!(self.menu,Menu::ArchiveSource);
+                self.edit_source(w,cx);
+            }
+            "organize-ren-set"|"organize-ren-revert"=>{
+                assert_eq!(self.menu,Menu::ArchiveName);
+                self.work.rename.opts.pattern=2;
+                self.work.rename.opts.keep=false;
+                let name=if op.ends_with("set") {"Next Volume.cbz"} else {"Pages.cbz"};
+                self.work.rename.input.update(cx,|f,cx|f.set(name,w,cx));
+            }
+            "organize-ren-sync"=>{
+                let q=&self.work.queues[1];
+                let active=&q.files[q.active.unwrap()];
+                assert!(active.path.ends_with("Next Volume.cbz") && active.checked);
+                let opts=&self.work.rename.opts;
+                let proposed=active.pages.proposed(0,0,&active.path,&active.members,opts);
+                assert!(proposed.starts_with("Next_Volume_"));
+                self.reload_archive(w,cx);
+            }
             "organize-ren-edit"=>{
                 self.work.rename.opts.pattern=1;
                 self.work.rename.opts.start=1;

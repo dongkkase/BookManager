@@ -1,5 +1,5 @@
 use super::*;
-use crate::files::engine::{valid,Version,Plan,Change};
+use crate::files::engine::valid;
 
 impl Desk {
     pub(crate) fn work_output_allowed<'a>(&mut self,paths:impl Iterator<Item=&'a PathBuf>,cx:&mut Context<Self>)->bool {
@@ -42,9 +42,18 @@ impl Desk {
     pub(super) fn edit_source(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let q=&self.work.queues[1];
         let Some(f)=q.active.and_then(|i|q.files.get(i)) else {return;};
-        let name=filename(&f.path);
-        self.pop(Menu::ArchiveName,w,cx);
-        self.start_edit(Edit::Source,&name,w,cx);
+        let path=f.path.clone();
+        let stamp=f.stamp.clone();
+        self.run_job("원본 파일 확인",w,cx,move |p|{
+            crate::publication::replace::check(&path,&stamp)?;
+            anyhow::ensure!(p.finish(),"작업 중단");
+            Ok(path)
+        },|s,path,w,cx|{
+            let q=&s.work.queues[1];
+            if q.active.and_then(|i|q.files.get(i)).is_none_or(|file|file.path!=path) {return;}
+            s.pop(Menu::ArchiveName,w,cx);
+            s.start_edit(Edit::Source,&filename(&path),w,cx);
+        });
     }
 
     pub(super) fn rename_archive(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -56,17 +65,14 @@ impl Desk {
             return;
         }
         let from=file.path.clone();
-        let to=from.with_file_name(value);
+        let to=from.with_file_name(value).with_extension(from.extension().unwrap_or_default());
         let stamp=file.stamp.clone();
-        if from==to {self.menu=Menu::None;self.focus.focus(w,cx);cx.notify();return;}
+        if snapshot::key(&from)==snapshot::key(&to) {self.menu=Menu::None;self.focus.focus(w,cx);cx.notify();return;}
         if !self.work_output_allowed([&from,&to].into_iter(),cx) {return;}
         let link=self.lib.shared.clone().unwrap();
         self.clear_previews(w,cx);
         self.run_job("압축 파일 이름 변경",w,cx,move |p|{
-            let version=Version::read(&from)?;
-            crate::publication::replace::check(&from,&stamp)?;
-            let plan=Plan::new(vec![Change{from,to:to.clone(),version}]);
-            let map=link.change_paths(&profile::root(),&plan,None,&p)?;
+            let map=link.rename_source_file(&profile::root(),&from,&to,&stamp,&p)?;
             let versions=import::identity(&to).ok().flatten().map(|v|(snapshot::key(&to),v)).into_iter().collect();
             Ok((map,versions))
         },|s,(map,versions),w,cx|{

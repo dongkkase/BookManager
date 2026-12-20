@@ -350,6 +350,38 @@ async function verify() {
         const queue = await step('organize-ren-add');
         assert.deepEqual(queue.work.images, [true, true]);
         assert.deepEqual(queue.work.pages, [4, 0, 0]);
+        const renamedSource = join(folder, 'Next Volume.cbz');
+        const openName = async () => {
+            await step('organize-ren-source');
+            assert.equal((await step('organize-ren-name')).work.menu, 'ArchiveName');
+        };
+        const submitName = async command => {
+            await step('organize-ren-' + command);
+            const result = (await step('organize-enter')).work;
+            assert.equal(result.menu, 'None');
+            assert.deepEqual(result.pages, [4, 0, 0]);
+            assert.equal(result.queues[1][1], 1);
+        };
+        await openName();
+        await step('organize-key-escape');
+        assert.deepEqual(readFileSync(original), archiveBefore);
+        writeFileSync(renamedSource, 'occupied');
+        await openName();
+        await submitName('set');
+        assert.equal(readFileSync(renamedSource, 'utf8'), 'occupied');
+        assert.deepEqual(readFileSync(original), archiveBefore);
+        rmSync(renamedSource);
+        await openName();
+        await submitName('set');
+        assert.ok(!existsSync(original));
+        assert.deepEqual(readFileSync(renamedSource), archiveBefore);
+        const reloaded = (await step('organize-ren-sync')).work;
+        assert.deepEqual(reloaded.images, [true, true]);
+        assert.equal(reloaded.queues[1][1], 1);
+        await openName();
+        await submitName('revert');
+        assert.ok(!existsSync(renamedSource));
+        assert.deepEqual(readFileSync(original), archiveBefore);
         await step('organize-ren-edit');
         await step('organize-enter');
         assert.deepEqual((await step('organize-ren-delete')).work.pages, [3, 1, 2]);
@@ -393,6 +425,13 @@ async function verify() {
         await step('organize-enter');
         await step('organize-org-rules');
         await step('organize-key-escape');
+        assert.equal((await step('organize-org-drafts')).work.menu, 'Rename');
+        for (const op of ['batch', 'regex', 'regex']) {
+            assert.deepEqual((await step('organize-files-' + op)).rename, [2, 2, 0]);
+            await step('organize-files-draft-check');
+        }
+        await step('organize-key-escape');
+        assert.deepEqual(readFileSync(seriesInput), stored);
         assert.equal((await step('organize-org-drafts')).work.menu, 'Rename');
         await step('organize-org-assign');
         const planned = await step('organize-enter');
