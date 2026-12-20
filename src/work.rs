@@ -169,6 +169,21 @@ impl Work {
             cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default()}
     }
 
+    pub fn remap(&mut self,map:&crate::files::engine::Remap,versions:&HashMap<PathBuf,crate::import::Identity>) {
+        for queue in &mut self.queues {
+            for file in &mut queue.files {
+                if let Some(next)=map.find(&file.path) {
+                    if let Some(v)=versions.get(&crate::snapshot::key(&next))
+                        && file.stamp.size==v.size && file.stamp.modified_time()==v.modified_time() {
+                        file.stamp=v.clone();
+                    }
+                    file.path=next;
+                }
+            }
+            for (path,_) in &mut queue.omitted {map.update(path);}
+        }
+    }
+
     pub fn folder(&self)->bool {self.tab==Tab::Folder}
 }
 

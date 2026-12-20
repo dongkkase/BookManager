@@ -383,7 +383,15 @@ impl Desk {
             s.go(route, w, cx);
             s.tree_cursor = Some(route);
             s.tree_focus.focus(w, cx);
-        }));
+        }).on_mouse_down(MouseButton::Right,cx.listener(move|s,e:&MouseDownEvent,w,cx|{
+            if matches!(route,Route::Folder(_)) {
+                cx.stop_propagation();
+                s.go(route,w,cx);
+                s.browser.selection=Selection::default();
+                s.popup_origin=e.position;
+                s.pop(Menu::Folders,w,cx);
+            }
+        })));
         entry
     }
     pub fn sidebar_view(&self, cx: &Context<Self>) -> Div {
@@ -554,6 +562,7 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
+            Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
             Drag::ColumnWidth(slot, start, width) => {
                 if let Some(column) = self.table.saved.columns.get_mut(slot) {
                     column.width = (width + x - start).round().clamp(40., 600.) as u16;

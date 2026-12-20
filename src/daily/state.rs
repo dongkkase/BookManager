@@ -130,6 +130,22 @@ pub struct Saved {
 }
 
 impl Saved {
+    pub fn remap(&mut self,map:&crate::files::engine::Remap) {
+        let rewrite=|v:&mut String| {
+            if let Some(next)=map.find(std::path::Path::new(v)) {*v=next.to_string_lossy().into_owned();}
+        };
+        for folder in &mut self.preferences.libraries {rewrite(folder);}
+        for book in &mut self.preferences.excluded_books {
+            rewrite(&mut book.path);
+            book.key=path_key(&book.path);
+        }
+        if let Some(record)=&mut self.record {
+            rewrite(&mut record.path);
+            rewrite(&mut record.previous_path);
+            for path in &mut record.paths {rewrite(path);}
+        }
+    }
+
     pub fn imported(prefs:Value,record:Value) -> Self {
         let preferences=Preferences::read(&prefs);
         let current=record["preferencesKey"].as_str().filter(|s|!s.is_empty())

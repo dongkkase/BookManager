@@ -7,6 +7,8 @@ enum Action {
     Go(Route),
     File,
     Directory,
+    Rename,
+    Undo,
     Search,
     Location,
     Index,
@@ -33,6 +35,10 @@ impl Desk {
                 commands.push(Command {group,icon,title:text.into(),action});
             }
         };
+        if self.lib.shared.is_some() && self.work.folder() {
+            add("서재 파일","Pencil","이름 바꾸기    ⇧ R",Action::Rename);
+            add("서재 파일","RotateCcw","최근 이름 변경·이동 취소    ⌘ Z",Action::Undo);
+        }
         for tab in ORDER.into_iter().filter(|t|t.available()) {
             add("작업 화면",tab.icon(),tab.name(),Action::Tab(tab));
         }
@@ -85,6 +91,8 @@ impl Desk {
             Action::Go(to)=>self.go(to,w,cx),
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>cx.open_url(url),
+            Action::Rename=>self.rename_selection(w,cx),
+            Action::Undo=>self.undo_files(w,cx),
             Action::File=>self.pick_book(w,cx),
             Action::Directory=>self.pick(w,cx),
             Action::Location=>self.edit_path(w,cx),

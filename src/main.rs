@@ -1,5 +1,6 @@
 mod art;
 mod work;
+mod files;
 mod authors;
 mod net;
 mod audio;
@@ -62,6 +63,7 @@ enum Menu {
     MetadataScope,
     ClearWork,
     WorkReport,
+    Rename,
     Sort,
     Group,
     GroupList,
@@ -115,6 +117,7 @@ enum Drag {
     HomeThumb(f32),
     TreeThumb(f32),
     ColumnWidth(usize, f32, f32),
+    RenameWidth(usize,f32,f32),
     ColumnOrder(usize, f32, Option<usize>),
     TableScroll(f32, f32),
     Shortcut(usize, f32, usize),
@@ -133,6 +136,7 @@ struct Desk {
     lib: Library,
     workspace: settings::Workspace,
     work: work::Work,
+    files: files::Dialog,
     audio: Option<audio::Audio>,
     automated: bool,
     frozen_snapshot: bool,
@@ -267,6 +271,7 @@ impl Desk {
             lib,
             workspace,
             work: work::Work::new(cx),
+            files: files::Dialog::new(cx),
             audio: None,
             automated,
             frozen_snapshot: false,
@@ -650,7 +655,12 @@ impl Desk {
             && lib.snapshot.is_some() == self.lib.snapshot.is_some();
         let trail = if same {
             self.remember_visit(cx);
-            Some(navigation::Trail::capture(&self.browser, &self.lib))
+            let mut trail=navigation::Trail::capture(&self.browser,&self.lib);
+            if let Some(paths)=self.files.completed.take() {
+                trail.remap(&paths,&mut self.navigation);
+                self.workspace.remap(&paths);
+            }
+            Some(trail)
         } else {
             self.navigation = navigation::Navigation::default();
             None
@@ -746,6 +756,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.menu==Menu::Rename {self.rename_key(key,mods.shift,w,cx);return;}
         if self.menu==Menu::Commands {self.command_key(key,cmd,w,cx);return;}
         if self.menu==Menu::None && !self.work.folder() {
             if key=="k" && cmd {self.pop(Menu::Commands,w,cx);}
@@ -913,6 +924,8 @@ impl Desk {
             && !cmd && !mods.alt && self.calendar_key(key,cx) { return; }
         if self.letter_focus.is_focused(w) && !cmd && !mods.alt && self.letter_key(key, w, cx) { return; }
         match key {
+            "r" if mods.shift && !cmd && !mods.alt=>self.rename_selection(w,cx),
+            "z" if cmd && !mods.shift && !mods.alt=>self.undo_files(w,cx),
             "f" if cmd => self.start_search(w, cx),
             "k" if cmd => self.pop(Menu::Commands, w, cx),
             "l" if cmd => self.edit_path(w, cx),
@@ -993,6 +1006,7 @@ impl Render for Desk {
         if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
             self.picker = catalog::Picker::default();
         }
+        if self.menu!=Menu::Rename {self.files.dismiss();}
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if !matches!(self.menu, Menu::ReadingStatus | Menu::ForgetReading) { self.progress_targets.clear(); }
         if self.menu != Menu::ClearHistory { self.history_reset = None; }

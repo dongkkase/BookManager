@@ -1,0 +1,243 @@
+//! The same rename grammar is used by the library and the inside/outside archive tools.
+use anyhow::{Result,ensure};
+use regex::{Captures,Regex,RegexBuilder};
+use std::{collections::HashMap,sync::LazyLock};
+use unicode_normalization::UnicodeNormalization;
+
+static TOKENS:LazyLock<Regex>=LazyLock::new(||Regex::new(r"\p{L}+|[0-9]+|\s+|[^\p{L}0-9\s_]+|_").unwrap());
+static PARTS:LazyLock<Regex>=LazyLock::new(||Regex::new(r"%[0-9]+|\*|\?").unwrap());
+static VARIABLES:LazyLock<Regex>=LazyLock::new(||Regex::new(r"%([0-9]+)").unwrap());
+static REFS:LazyLock<Regex>=LazyLock::new(||Regex::new(r"\\([0-9]+)|\$\$|\$&|\$[0-9]+").unwrap());
+static NUMBERS:LazyLock<Regex>=LazyLock::new(||Regex::new(r"[0-9]+").unwrap());
+static SUFFIX:LazyLock<Regex>=LazyLock::new(||Regex::new(r"[0-9]+(?:\s*[._~～\-–—]\s*[0-9]+)*(?:\s*[권화회巻話卷])?\s*$").unwrap());
+
+fn split(name:&str)->(&str,&str) {
+    name.rfind('.').filter(|&i|i>0).map_or((name,""),|i|name.split_at(i))
+}
+
+// Intersect the matching tokens of the first name with the LCS of each other name.
+// Bound quadratic work for long names or large queues.
+pub fn infer(names:&[String])->String {
+    let Some(first)=names.first() else {return "%1".into();};
+    let ext=split(first).1;
+    let shared=if names.iter().all(|n|split(n).1==ext) {ext} else {""};
+    let tokens=|s:&str|TOKENS.find_iter(s.strip_suffix(shared).unwrap_or(s))
+        .map(|m|m.as_str().to_string()).collect::<Vec<_>>();
+    let base=tokens(first);
+    let mut mask=vec![true;base.len()];
+    let mut budget=12_000_000usize;
+    for name in names.iter().skip(1) {
+        let row=tokens(name);
+        let width=row.len()+1;
+        let cells=(base.len()+1).saturating_mul(width);
+        if cells>budget || cells>262_144 {return format!("%1{shared}");}
+        budget-=cells;
+        let mut counts=vec![0u16;cells];
+        for i in (0..base.len()).rev() {
+            for j in (0..row.len()).rev() {
+                let k=i*width+j;
+                counts[k]=if base[i]==row[j] {1+counts[k+width+1]}
+                    else {counts[k+width].max(counts[k+1])};
+            }
+        }
+        let (mut i,mut j)=(0,0);
+        while i<base.len() && j<row.len() {
+            let k=i*width+j;
+            if base[i]==row[j] {i+=1;j+=1;}
+            else if counts[k+width]>=counts[k+1] {mask[i]=false;i+=1;}
+            else {j+=1;}
+        }
+        mask[i..].fill(false);
+    }
+    let mut pattern=String::new();
+    let mut index=0;
+    for (i,token) in base.iter().enumerate() {
+        if mask[i] {pattern.push_str(token);}
+        else if i==0 || mask[i-1] {
+            index+=1;
+            pattern.push_str(&format!("%{index}"));
+        }
+    }
+    if pattern.is_empty() {pattern.push_str("%1");}
+    pattern+shared
+}
+
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Rule {
+    pub old:String,
+    pub new:String,
+    pub regex:bool,
+    pub case:bool,
+    pub pad:bool,
+    pub digits:usize,
+    pub sequence:bool,
+    pub before:bool,
+    pub width:usize,
+    pub start:usize,
+}
+
+impl Default for Rule {
+    fn default()->Self {
+        Self {old:String::new(),new:String::new(),regex:false,case:false,pad:false,digits:3,
+            sequence:false,before:true,width:3,start:1}
+    }
+}
+
+fn normal(text:&str)->(String,HashMap<String,usize>) {
+    let mut expression=String::new();
+    let mut pos=0;
+    let mut count=0;
+    let mut groups=HashMap::new();
+    for token in PARTS.find_iter(text) {
+        if pos==0 {expression.push('^');}
+        expression.push_str(&regex::escape(&text[pos..token.start()]));
+        pos=token.end();
+        match token.as_str() {
+            "*"=>expression.push_str(".*?"),
+            "?"=>expression.push('.'),
+            var=>{
+                count+=1;
+                groups.insert(var[1..].to_owned(),count);
+                expression.push_str("(.*?)");
+            }
+        }
+    }
+    expression.push_str(&regex::escape(&text[pos..]));
+    if pos>0 {expression.push('$');}
+    (expression,groups)
+}
+
+impl Rule {
+    pub fn as_regex(&self)->(String,String) {
+        let (source,groups)=normal(&self.old);
+        let new=VARIABLES.replace_all(&self.new.replace('$',"$$"),|c:&Captures| {
+            groups.get(&c[1]).map_or_else(||c[0].to_owned(),|i|format!(r"\{i}"))
+        }).into_owned();
+        (source,new)
+    }
+
+    pub fn use_parent(&self,folder:&str)->String {
+        let pattern=&self.new;
+        let group=if self.regex {REFS.find(pattern)} else {VARIABLES.find(pattern)};
+        if let Some(m)=group {return format!("{folder} {}",&pattern[m.start()..]);}
+        let (stem,ext)=split(pattern);
+        let suffix=if stem==folder {None} else {SUFFIX.find(stem)};
+        format!("{folder}{}{ext}",suffix.map(|v|format!(" {}",v.as_str().trim())).unwrap_or_default())
+    }
+
+    pub fn compile(&self)->Result<Pattern> {
+        ensure!(self.old.len()<=4096 && self.new.len()<=4096,"규칙이 너무 깁니다.");
+        ensure!((1..=4).contains(&self.digits) && (1..=4).contains(&self.width) && self.start<=999_999_999,
+            "순번과 자릿수를 확인하세요.");
+        let (source,groups)=if self.regex {(self.old.clone(),HashMap::new())} else {normal(&self.old)};
+        let matcher=RegexBuilder::new(&source).case_insensitive(!self.case).size_limit(2*1024*1024)
+            .build().map_err(|_|anyhow::anyhow!("올바른 정규식을 입력하세요."))?;
+        if self.regex && !self.old.is_empty() {
+            for cap in REFS.captures_iter(&self.new) {
+                if let Some(digit)=cap.get(1) {
+                    let n=digit.as_str().parse::<usize>().unwrap_or_default();
+                    ensure!(n>0 && n<matcher.captures_len() && n<=99,"바꿀 형식의 그룹 번호를 확인하세요.");
+                }
+            }
+        }
+        Ok(Pattern {options:self.clone(),matcher,groups})
+    }
+}
+
+pub struct Pattern {
+    options:Rule,
+    matcher:Regex,
+    groups:HashMap<String,usize>,
+}
+
+impl Pattern {
+    fn replacement(&self,captures:&Captures)->String {
+        let r=&self.options;
+        if r.regex {
+            REFS.replace_all(&r.new,|c:&Captures|match &c[0] {
+                "$$"=>"$".to_string(),
+                "$&"=>captures[0].to_string(),
+                token=>{
+                    let id=token[1..].parse::<usize>().unwrap_or_default();
+                    if id==0 || id>=captures.len() {token.to_string()}
+                    else {captures.get(id).map(|v|v.as_str()).unwrap_or("").to_owned()}
+                }
+            }).into_owned()
+        } else {
+            VARIABLES.replace_all(&r.new,|c:&Captures|self.groups.get(&c[1])
+                .and_then(|&i|captures.get(i)).map_or_else(||c[0].to_owned(),|v|v.as_str().to_owned())).into_owned()
+        }
+    }
+
+    pub fn name(&self,name:&str,index:usize)->String {
+        let (stem,extension)=split(name);
+        let r=&self.options;
+        let explicit=!extension.is_empty() && (r.old.to_lowercase().contains(&extension.to_lowercase())
+            || (!r.regex && r.new.to_lowercase().contains(&extension.to_lowercase()))
+            || (r.regex && (r.old.contains(r"\.") || r.old.contains("[.]"))
+                && !self.matcher.is_match(stem) && self.matcher.is_match(name)));
+        let input=if explicit {name} else {stem};
+        let mut result=if r.old.is_empty() {
+            if r.new.is_empty() {stem.to_string()} else {
+                VARIABLES.replace_all(&r.new,regex::NoExpand(stem)).into_owned()
+            }
+        } else {
+            let mut out=String::new();
+            let mut pos=0;
+            for found in self.matcher.captures_iter(input) {
+                let range=found.get(0).unwrap();
+                out.push_str(&input[pos..range.start()]);
+                out.push_str(&self.replacement(&found));
+                if out.len()>4096 {return String::new();}
+                pos=range.end();
+            }
+            out.push_str(&input[pos..]);
+            out
+        };
+        let existing=if !extension.is_empty() && result.to_lowercase().ends_with(&extension.to_lowercase())
+            && (explicit || r.new.to_lowercase().ends_with(&extension.to_lowercase())) {split(&result).1.to_owned()} else {String::new()};
+        result.truncate(result.len()-existing.len());
+        if r.pad {
+            result=NUMBERS.replace_all(&result,|cap:&Captures|{
+                let n=cap[0].trim_start_matches('0');
+                format!("{n:0>width$}",width=r.digits)
+            }).into_owned();
+        }
+        if r.sequence {
+            let n=format!("{:0width$}",r.start.saturating_add(index),width=r.width);
+            result=if r.before {format!("{n}_{result}")} else {format!("{result}_{n}")};
+        }
+        if !existing.is_empty() {result.push_str(&existing);}
+        else if !explicit {result.push_str(extension);}
+        result.nfc().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn names_variables_and_extensions() {
+        let p=infer(&["테스트 01권.완결.cbz".into(),"테스트 2권.완결.cbz".into()]);
+        assert_eq!(p,"테스트 %1권.완결.cbz");
+        let mut r=Rule{old:p,new:"가 %1.cbz".into(),sequence:true,start:7,..Default::default()};
+        assert_eq!(r.compile().unwrap().name("테스트 01권.완결.cbz",1),"008_가 01.cbz");
+        assert_eq!(r.use_parent("나"),"나 %1.cbz");
+        let (old,new)=r.as_regex();
+        r.old=old;r.new=new;r.regex=true;
+        assert_eq!(r.compile().unwrap().name("테스트 01권.완결.cbz",1),"008_가 01.cbz");
+        r.new=r"\9".into();
+        assert!(r.compile().is_err());
+        r.old="[".into();
+        assert!(r.compile().is_err());
+        let mut r=Rule {old:"a".into(),new:"test$".into(),pad:true,before:false,sequence:true,..Default::default()};
+        for digits in 1..=4 {
+            r.width=digits;r.digits=digits;
+            assert_eq!(r.compile().unwrap().name("A.0002.epub",3),format!("test$.{:0digits$}_{:0digits$}.epub",2,4));
+        }
+        r.case=true;
+        assert_eq!(r.compile().unwrap().name("A.0.epub",0),"A.0000_0001.epub");
+        let r=Rule {old:r"(\d+)\.(cbz|zip)$".into(),new:r"권\1.\2".into(),regex:true,..Default::default()};
+        assert_eq!(r.compile().unwrap().name("책3.zip",0),"책권3.zip");
+    }
+}

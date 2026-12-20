@@ -496,3 +496,185 @@ fn disposable_full_catalog_round_trip() -> Result<()> {
     assert!(find.exists(params![r#""검사 전""#, key(&fixture.book)?])?);
     Ok(())
 }
+
+#[cfg(any(target_os="macos",windows))]
+mod changes {
+    use super::*;
+    use crate::{files::engine::{Change,Plan,Version},work::Progress};
+
+    fn movement(a:&Path,b:&Path)->Result<Change> {
+        Ok(Change {from:a.to_owned(),to:b.to_owned(),version:Version::read(a)?})
+    }
+
+    fn temp(f:&Fixture)->Result<PathBuf> {
+        let profile=f.link.0.source.parent().unwrap().join("rust");
+        profile::ensure_private(&profile)?;
+        Ok(profile)
+    }
+
+    #[test]
+    fn swap_undo_stale_version_collision_and_membership() -> Result<()> {
+        let f=sandbox(None)?;
+        let root=temp(&f)?;
+        let a=&f.book;
+        let b=a.with_file_name("다른.epub");
+        fs::create_dir(a.parent().unwrap())?;
+        fs::write(a,b"first")?;
+        fs::write(&b,b"second")?;
+        f.link.write(|tx| {
+            tx.execute("INSERT INTO files(path,title) VALUES(?1,'Other')",[key(&b)?])?;
+            tx.execute("INSERT INTO reading_states(item_id,file_path,revision) VALUES('original',?1,5)",[key(a)?])?;
+            tx.execute("INSERT INTO reading_list_members VALUES('want-to-read',?1,'date',0)",[key(a)?])?;
+            Ok(())
+        })?;
+        let next=||Ok::<_,anyhow::Error>(Plan::new(vec![movement(a,&b)?,movement(&b,a)?]));
+        let single=Plan::new(vec![movement(a,&b)?]);
+        let p=Progress::default();
+        assert!(f.link.change_paths(&root,&single,None,&p).is_err());
+        let cancelled=Progress::default();
+        cancelled.cancel();
+        assert!(f.link.change_paths(&root,&next()?,None,&cancelled).is_err());
+        assert!(f.link.undo_paths(&root).is_err());
+        f.link.change_paths(&root,&next()?,None,&p)?;
+        assert_eq!(fs::read(a)?,b"second");
+        let check=|path:&Path,revision:i64|->Result<()> {
+            let db=f.link.read()?;
+            assert_eq!(db.query_row("SELECT path FROM reading_list_members",[],|r|r.get::<_,String>(0))?,key(path)?);
+            assert_eq!(db.query_row("SELECT file_path,revision FROM reading_states WHERE item_id='original'",[],
+                |r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?,(key(path)?,revision));
+            Ok(())
+        };
+        check(&b,6)?;
+        let (id,rows)=f.link.undo_paths(&root)?;
+        let reverse=Plan::new(rows);
+        let p=Progress::default();
+        assert!(f.link.change_paths(&root,&reverse,Some("stale"),&p).is_err());
+        f.link.change_paths(&root,&reverse,Some(&id),&p)?;
+        assert!(f.link.undo_paths(&root).is_err());
+        check(a,7)?;
+        assert_eq!(fs::read(a)?,b"first");
+        f.link.change_paths(&root,&next()?,None,&Progress::default())?;
+        let (id,rows)=f.link.undo_paths(&root)?;
+        fs::write(&b,b"edited")?;
+        assert!(f.link.change_paths(&root,&Plan::new(rows),Some(&id),&Progress::default()).is_err());
+        assert_eq!(fs::read(&b)?,b"edited");
+        assert_eq!(f.link.undo_paths(&root)?.0,id);
+        Ok(())
+    }
+
+    #[test]
+    fn config_files_and_history_restore_together_on_commit_error() -> Result<()> {
+        let f=sandbox(None)?;
+        let root=temp(&f)?;
+        let dir=f.book.parent().unwrap();
+        fs::create_dir(dir)?;
+        fs::write(&f.book,"unchanged")?;
+        let target=dir.with_file_name("changed");
+        let plan=Plan::new(vec![movement(dir,&target)?]);
+        let file=f.link.0.source.join("config.json");
+        let original=fs::read(&file)?;
+        f.link.write(|tx| {
+            tx.execute_batch("CREATE TABLE required(id INTEGER PRIMARY KEY);
+                CREATE TABLE dependent(id INTEGER REFERENCES required(id) DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER fail_commit AFTER UPDATE ON files BEGIN INSERT INTO dependent VALUES(1); END;")?;
+            Ok(())
+        })?;
+        let err=f.link.change_paths(&root,&plan,None,&Progress::default()).err().unwrap();
+        assert!(err.to_string().contains("저장에 실패"),"{err:?}");
+        assert_eq!(fs::read(&file)?,original);
+        assert!(!target.exists());
+        assert!(f.book.exists());
+        assert!(f.link.undo_paths(&root).is_err());
+        assert!(!root.join("changes.pending.json").exists());
+        f.link.write(|tx| {
+            tx.execute_batch("DROP TRIGGER fail_commit")?;
+            Ok(())
+        })?;
+        let history=Connection::open(root.join("Changes.sqlite"))?;
+        history.execute_batch("CREATE TRIGGER fail_save BEFORE INSERT ON operations BEGIN SELECT RAISE(ABORT,'fail'); END;")?;
+        assert!(f.link.change_paths(&root,&plan,None,&Progress::default()).is_err());
+        assert_eq!(fs::read(&file)?,original);
+        assert!(f.book.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn rename_root_and_sidecars_without_touching_peer() -> Result<()> { folder(None) }
+
+    #[test]
+    #[ignore="requires an immutable snapshot, all filesystem changes use new synthetic files"]
+    fn rename_real_schema_with_new_temporary_files() -> Result<()> {
+        let snapshot=PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").unwrap());
+        folder(Some(&snapshot))
+    }
+
+    fn folder(source:Option<&Path>)->Result<()> {
+        let f=sandbox(source)?;
+        let root=temp(&f)?;
+        // Never use paths from the original database as filesystem fixtures.
+        let dir=root.parent().unwrap().join("새 자료");
+        let other=dir.with_file_name("새 자료2");
+        let book=dir.join("테스트.epub");
+        let after=dir.with_file_name("옮긴 자료");
+        let renamed=after.join("테스트.epub");
+        fs::create_dir(&dir)?;
+        fs::write(&book,"test")?;
+        let source=key(&dir)?;
+        let old=key(&book)?;
+        let new=key(&renamed)?;
+        f.link.patch(|v|{
+            v["libraries"]=json!([source,other]);
+            v["library_entries"]=json!([{"path":dir,"alias":"name","group":"set"}]);
+            v["folder_last_path"]=json!(dir);
+            v["favorites"]=json!([dir,{"path":other,"alias":"peer"}]);
+            Ok(())
+        })?;
+        f.link.write(|tx|{
+            if !super::super::paths::has(tx,"library_folders","name")? {
+                tx.execute_batch("ALTER TABLE library_folders ADD name; ALTER TABLE library_folders ADD library_path;")?;
+            }
+            tx.execute("INSERT INTO library_folders(folder_path,library_path,name) VALUES(?1,?1,'before')",[&source])?;
+            tx.execute("INSERT INTO files(path,title,ext,size,mtime) VALUES(?1,'test','.epub',4,1)",[&old])?;
+            tx.execute("INSERT INTO reading_daily_activity(date,path,seconds,reading_epoch_id) VALUES('2026-01-02',?1,17,'unit')",[&old])?;
+            Ok(())
+        })?;
+        let index=f.link.content_path()?;
+        fs::create_dir(index.parent().unwrap())?;
+        let content=Connection::open(index)?;
+        content.execute_batch("CREATE TABLE documents(path TEXT UNIQUE,library_path TEXT)")?;
+        content.execute("INSERT INTO documents VALUES(?1,?2)",[&old,&source])?;
+        let reader=Connection::open(root.join("Reader.sqlite"))?;
+        reader.execute_batch("CREATE TABLE storage(book TEXT PRIMARY KEY,field TEXT)")?;
+        reader.execute("INSERT INTO storage VALUES(?1,'highlights')",[old.nfd().collect::<String>()])?;
+        let catalog=Connection::open(root.join("Catalog.sqlite"))?;
+        catalog.execute_batch("CREATE TABLE catalog_state(revision); INSERT INTO catalog_state VALUES(1);
+            CREATE TABLE members(path TEXT PRIMARY KEY)")?;
+        catalog.execute("INSERT INTO members VALUES(?1)",[old.nfd().collect::<String>()])?;
+        let plan=Plan::new(vec![movement(&dir,&after)?]);
+        let map=f.link.change_paths(&root,&plan,None,&Progress::default())?;
+        assert!(map.find(&other).is_none());
+        assert_eq!(map.find(&book),Some(renamed.clone()));
+        assert!(renamed.is_file() && !book.exists());
+        let db=f.link.read()?;
+        let cfg:Value=serde_json::from_slice(&fs::read(f.link.0.source.join("config.json"))?)?;
+        assert_eq!(cfg["favorites"][1]["path"],json!(other));
+        assert_eq!(cfg["favorites"][0],key(&after)?);
+        assert_eq!(cfg["library_entries"][0]["alias"],"name");
+        assert_eq!(cfg["library_entries"][0]["path"],key(&after)?);
+        assert_eq!(cfg["folder_last_path"],key(&after)?);
+        assert_eq!(file_key(&db,&renamed)?,Some(new.clone()));
+        assert_eq!(file_key(&db,&book)?,None);
+        assert_eq!(db.query_row("SELECT seconds FROM reading_daily_activity WHERE path=?1",[&new],|r|r.get::<_,f64>(0))?,17.);
+        assert_eq!(db.query_row("SELECT name FROM library_folders WHERE library_path=?1",[key(&after)?],|r|r.get::<_,String>(0))?,
+            Path::new(&key(&after)?).file_name().unwrap().to_str().unwrap());
+        assert_eq!(content.query_row("SELECT path,library_path FROM documents",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?,
+            (new.clone(),key(&after)?));
+        assert_eq!(reader.query_row("SELECT book FROM storage",[],|r|r.get::<_,String>(0))?,new.nfd().collect::<String>());
+        assert_eq!(catalog.query_row("SELECT revision FROM catalog_state",[],|r|r.get::<_,i64>(0))?,2);
+        let (id,rows)=f.link.undo_paths(&root)?;
+        f.link.change_paths(&root,&Plan::new(rows),Some(&id),&Progress::default())?;
+        assert!(book.is_file());
+        assert_eq!(file_key(&db,&book)?,Some(old));
+        Ok(())
+    }
+}

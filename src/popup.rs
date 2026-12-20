@@ -105,8 +105,9 @@ impl Desk {
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
-            Menu::Context(_) => ("도서 작업", 260., false, 385.),
-            Menu::Folders => ("폴더 탐색", 302., false, 400.),
+            Menu::Context(_) => ("도서 작업", 267., false, 569.),
+            Menu::Folders => ("폴더 탐색", 302., false, 536.),
+            Menu::Rename => self.rename_size(),
             Menu::GoTo => ("경로 이동", 555., true, 473.),
             Menu::Section => ("모아보기", 268., false, 446.),
             Menu::Goal => ("월간 목표", 376., true, 270.),
@@ -416,6 +417,10 @@ impl Desk {
                 };
                 if let Some(id) = folder {
                     let dir = &lib.folders[id];
+                    if lib.shared.is_some() {
+                        body=body.child(item(101_001,"Pencil","폴더 이름 변경    ⇧ R",false,c,cx,
+                            move|s,w,cx|s.rename_target(Entry::Folder(id),false,w,cx)));
+                    }
                     if b.route == Route::Favorites && !b.selection.indices.is_empty() {
                         body = body.child(item(100_002,"Star","선택한 즐겨찾기 제거",false,c,cx,
                             |s,_,cx|s.remove_favorites(cx)));
@@ -693,6 +698,7 @@ impl Desk {
         match menu {
             Menu::AuthorEdit(id) => return self.author_dialog(id,cx),
             Menu::Contributors(id) => return self.contributor_list(id,cx),
+            Menu::Rename => return self.rename_view(cx),
             Menu::Rating(id) => return self.rating_dialog(id,cx),
             Menu::EditBook(id) => {
                 body = body.p(px(8.)).gap(px(10.))
@@ -940,6 +946,11 @@ impl Desk {
                             move |s,w,cx|s.pick_collection(Entry::Book(id),w,cx)));
                     }
                     return body.child(hint("현재 등록된 서재에서 찾을 수 없는 항목입니다.",c));
+                }
+                if self.lib.shared.is_some() {
+                    body=body.child(item(101_001,"Pencil","이름 바꾸기    ⇧ R",false,c,cx,
+                        move|s,w,cx|s.rename_target(Entry::Book(id),true,w,cx)))
+                        .child(item(101_002,"RotateCcw","최근 변경 취소    ⌘ Z",false,c,cx,Self::undo_files));
                 }
                 if let Some(candidate) = self.lib.checked.as_ref().and_then(|r| r.candidate(id)) {
                     body = body.child(item(9, "FolderSearch", "다른 서재의 일치 후보 보기", false, c, cx,

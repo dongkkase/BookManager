@@ -700,6 +700,13 @@ impl TextInput {
         self.move_to(value.len(), window, cx);
     }
 
+    pub fn select_name(&mut self,value:&str,folder:bool,w:&mut Window,cx:&mut Context<Self>) {
+        self.set(value,w,cx);
+        let end=if folder {value.len()} else {value.rfind('.').filter(|&i|i>0).unwrap_or(value.len())};
+        self.move_to(0,w,cx);
+        self.select_to(end,w,cx);
+    }
+
     pub fn replace_selection(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.set(value, window, cx);
         self.select_all(&SelectAll, window, cx);

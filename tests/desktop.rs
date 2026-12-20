@@ -500,6 +500,11 @@ fn work_tabs_accept_each_path_once_and_keep_selection_and_edits() {
     assert_eq!(app.operation("organize-enter")["work"]["tab"],"metadata");
     app.operation("organize-work-shelf");
     app.operation("organize-work-books");
+    assert_eq!(app.operation("organize-key-rename")["rename"][0],2);
+    assert_eq!(app.operation("organize-files-batch")["rename"],json!([2,2,0]));
+    for _ in 0..2 {assert_eq!(app.operation("organize-files-regex")["rename"],json!([2,2,0]));}
+    assert_eq!(app.operation("organize-files-invalid")["rename"],json!([2,0,1]));
+    app.operation("organize-key-escape");
     app.operation("organize-work-guard");
     assert_eq!(app.operation("organize-key-f3")["work"]["menu"],"MetadataScope");
     assert_eq!(app.operation("organize-work-just")["work"]["queues"][2],json!([2,2,0,0]));

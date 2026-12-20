@@ -175,6 +175,25 @@ impl Trail {
             expanded: b.expanded.iter().filter_map(|&id| Some(lib.folders.get(id)?.path.clone())).collect() }
     }
 
+    pub fn remap(&mut self,paths:&crate::files::engine::Remap,nav:&mut Navigation) {
+        let location=|v:&mut Location|if let Location::Folder(p)=v {paths.update(p);};
+        let origin=|pair:&mut Option<(Location,PathBuf)>|if let Some((loc,p))=pair {
+            location(loc);
+            paths.update(p);
+        };
+        for place in self.here.iter_mut().chain(&mut self.back).chain(&mut self.forward) {location(place);}
+        for path in &mut self.expanded {paths.update(path);}
+        for (loc,visit) in &mut nav.places {
+            location(loc);
+            origin(&mut visit.origin);
+            for item in visit.active.iter_mut().chain(&mut visit.selected) {
+                if let Item::Path(p)|Item::Note(p,..)=item {paths.update(p);}
+            }
+        }
+        origin(&mut nav.origin);
+        if let Some((p,_))=&mut nav.outside {paths.update(p);}
+    }
+
     pub fn apply(self, b: &mut Browser, lib: &Library) -> Option<Route> {
         let routes = |keys: Vec<Location>| keys.iter().filter_map(|k| k.resolve(lib)).collect();
         b.back = routes(self.back);

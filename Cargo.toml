@@ -51,6 +51,7 @@ path = "src/lib.rs"
 
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

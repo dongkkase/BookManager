@@ -161,6 +161,21 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 impl Workspace {
+    pub fn remap(&mut self,paths:&crate::files::engine::Remap) {
+        for path in self.folders.iter_mut().chain(self.path_history.iter_mut().flatten()) {paths.update(path);}
+        for map in [&mut self.favorites,&mut self.wishes] {
+            *map=std::mem::take(map).into_iter().map(|(mut path,value)|{
+                paths.update(&mut path);
+                (path,value)
+            }).collect();
+        }
+        for place in self.locations.iter_mut().flatten() {
+            if let Location::Folder(p)=place {paths.update(p);}
+        }
+        for saved in self.daily.iter_mut().flatten() {saved.remap(paths);}
+        self.changed=true;
+    }
+
     pub fn resume(&mut self, lib: &Library) -> Route {
         let default = if lib.local && lib.snapshot.is_none() {
             lib.roots.first().copied().map_or(Route::Dashboard, Route::Folder)

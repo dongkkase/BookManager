@@ -63,8 +63,9 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             return;
                         }
                         if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
-                            "organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
+                            "organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
+                                "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
                             let stroke=Keystroke::parse(key).unwrap();
@@ -155,7 +156,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let home = s.browser.route == Route::Dashboard;
         if !s.painted || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
-            || s.inspector.loading || s.portraits.pending() || s.work_busy()
+            || s.files.waiting() || s.inspector.loading || s.portraits.pending() || s.work_busy()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
@@ -199,7 +200,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             let profiles=[0;4];
             notify(json!({
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
-                "visibleNotes":s.notes_count(),
+                "rename":s.files.probe(),"visibleNotes":s.notes_count(),
                 "inspector":s.inspector.probe(),
                 "layers":s.browser.selection.active.and_then(|i|s.browser.entries.get(i)).map(|&e|s.loaded_covers(e).len()),
                 "rating":if let Menu::Rating(_)=s.menu {Some(s.rating.score)} else {None},
@@ -224,6 +225,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        #[cfg(feature="visual-checks")]
+        op if op.starts_with("organize-files-")=>s.probe_files(op,epub,w,cx),
         #[cfg(feature="visual-checks")]
         op if op.starts_with("organize-work-")=>s.exercise_work(op,pdf,epub,w,cx),
         #[cfg(feature="visual-checks")]
