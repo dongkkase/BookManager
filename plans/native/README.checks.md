@@ -57,7 +57,7 @@
 
 ## <a id="lock"></a>LOCK · 진행·잠금·취소
 
-[main](../../src/main.rs) · [file_check](../../src/file_check.rs) · [duplicates](../../src/duplicates.rs) · [work/jobs](../../src/work/jobs.rs) · [work/jobs/view](../../src/work/jobs/view.rs) · [work/jobs/rail](../../src/work/jobs/rail.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs)
+[main](../../src/main.rs) · [file_check](../../src/file_check.rs) · [duplicates](../../src/duplicates.rs) · [work/jobs](../../src/work/jobs.rs) · [work/jobs/view](../../src/work/jobs/view.rs) · [work/jobs/rail](../../src/work/jobs/rail.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs) · [work/results](../../src/work/results.rs) · [work/results/model](../../src/work/results/model.rs) · [work/results/view](../../src/work/results/view.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@
 | <a id="lock-04"></a>[LOCK-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L50) | P1 | 표지 대기열과 메모리 | [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [089](README.screens.md#s089) | 부분 | 지원 | 대기 120개, 표지 24개·빈 카드 8개, 최근 5개와 일반 8개 표시. 900ms 간격과 10만 건 검사 |
 | <a id="lock-05"></a>[LOCK-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L51) | P0 | 진행률·현재 항목과 종료 | [021](README.screens.md#s021) [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [088](README.screens.md#s088) | 부분 | 지원 | 전체 수·현재 항목·진행률, 미정 총량, 단계별 최신값 병합, 작업별 표시 자원 해제 |
 | <a id="lock-06"></a>[LOCK-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L52) | P0 | 일반 분석과 저장 진행 | [057](README.screens.md#s057) [066](README.screens.md#s066) [068](README.screens.md#s068) [077](README.screens.md#s077) [079](README.screens.md#s079) [086](README.screens.md#s086) [088](README.screens.md#s088) | 없음 | 지원 | 분석·저장 중 화면 잠금과 동작 줄이기, 파일별 표지와 재시도. 진행 문구 한·영·일 |
-| <a id="lock-07"></a>[LOCK-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L53) | P0 | 결과와 다음 작업 | [067](README.screens.md#s067) [078](README.screens.md#s078) [089](README.screens.md#s089) | 부분 | 부분 | 중복·제외 사유 가상 목록, 연결 검사 결과로 이동 |
+| <a id="lock-07"></a>[LOCK-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L53) | P0 | 결과와 다음 작업 | [067](README.screens.md#s067) [078](README.screens.md#s078) [089](README.screens.md#s089) | 부분 | 지원 | 6개 작업 결과 창 공통 검색·전체 복사·텍스트 보기와 닫기 초점. 생성 순서를 보존하고 다음 작업 전 경로 중복·존재 재검사 |
 
 ## <a id="dash"></a>DASH · 대시보드
 

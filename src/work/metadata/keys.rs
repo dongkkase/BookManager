@@ -9,7 +9,7 @@ impl Desk {
         let mods=event.keystroke.modifiers;
         let cmd=mods.platform || mods.control;
         let state=&self.work.metadata;
-        if matches!(self.menu,Menu::MetaPick|Menu::MetaReset|Menu::MetaSave(_)|Menu::MetaDone|Menu::MetaRemove(_)) {
+        if matches!(self.menu,Menu::MetaPick|Menu::MetaReset|Menu::MetaSave(_)|Menu::MetaRemove(_)) {
             if state.filter.read(cx).marked_range.is_some() && self.menu==Menu::MetaPick {return true;}
             if self.menu==Menu::MetaPick && matches!(key,"up"|"down") {
                 let total=state.picks.filtered(&state.filter.read(cx).content).len();
@@ -18,7 +18,7 @@ impl Desk {
                 options.scroll.scroll_to_item(options.cursor);
                 cx.notify();
                 cx.stop_propagation();
-            } else if key=="escape" || key=="enter" && self.menu==Menu::MetaDone {
+            } else if key=="escape" {
                 self.menu=Menu::None;
                 self.work.metadata.lookup.cancel();
                 self.focus.focus(w,cx);

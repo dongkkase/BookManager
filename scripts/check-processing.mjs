@@ -104,22 +104,25 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await pref('cancel');
         assert.ok(!(await run('work-meta')).metadata.draft);
         assert.ok(!existsSync(log));
-        const rename=async change=>{
+        const rename=async (change,expected)=>{
             await run('work-log-ren');
             if (change) await run('work-log-change');
             await run('ren-confirm');
             const result=await run('enter');
             assert.equal(result.menu,'ArchiveDone');
+            assert.equal(result.log.focus,'Close');
+            assert.deepEqual(result.log.counts,expected);
+            assert.equal(result.log.next??0,result.forward);
             return result.forward;
         };
-        assert.equal(await rename(true),1);
+        assert.equal(await rename(true,[1,2,0]),1);
         assert.deepEqual((await run('ren-next')).metadataOrder,[1]);
         const compact=read();
         assert.equal(compact.match(/이미지 압축 품질 설정: 100%/g)?.length,3);
         assert.equal(compact.match(/· 유지/g)?.length,2);
         assert.ok(!compact.includes('"custom_text"') && !compact.includes(dir));
         assert.ok(existsSync(join(dir,'bak','A.cbz')) && !existsSync(join(dir,'bak','B.cbz')));
-        assert.equal(await rename(false),0);
+        assert.equal(await rename(false,[0,3,0]),0);
         assert.equal((await run('ren-next')).menu,'ArchiveDone');
         await run('key-escape');
         await pref('open');
@@ -129,7 +132,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await pref('apply');
         await pref('cancel');
         assert.ok(config().pass_skip_meta && config().file_processing_log_detailed);
-        assert.equal(await rename(false),3);
+        assert.equal(await rename(false,[0,3,0]),3);
         assert.deepEqual((await run('ren-next')).metadataOrder,[0,1,2]);
         write({...config(),renamer_archive_compression:'maximum'});
         await pref('open');
@@ -147,7 +150,10 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await run('work-log-meta');
         await run('work-log-fields');
         await run('key-meta-batch');
-        assert.deepEqual((await run('enter')).metadata.result,[4,0,0,0]);
+        const savedLog=await run('enter');
+        assert.deepEqual(savedLog.metadata.result,[4,0,0,0]);
+        assert.deepEqual(savedLog.log.counts,[4,0,0]);
+        assert.equal(savedLog.log.next,null);
         await run('enter');
         const detailed=read();
         assert.ok(detailed.startsWith(compact));
@@ -162,7 +168,8 @@ export async function checkProcessing({source,folder,config,step,root}) {
         await pref('apply');
         await pref('cancel');
         assert.ok(!config().file_processing_log_enabled && config().file_processing_log_detailed);
-        await rename(false);
+        // Maximum compression rewrites every archive, even without page edits.
+        assert.equal(await rename(false,[3,0,0]),3);
         assert.equal(read(),detailed);
         await run('key-escape');
         console.log('파일 설정 · 세 목록 초기화의 취소·충돌·적용, 인계 순서, 압축 수준과 기록 범위를 확인했습니다.');

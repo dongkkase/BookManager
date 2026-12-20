@@ -646,6 +646,36 @@ fn rendering_errors_are_isolated_between_windows_and_retry_preserves_the_open_bo
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn result_dialog_copies_every_entry_and_rechecks_output_before_switching(){
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let mut run=|op:&str|app.operation(&format!("organize-work-result-{op}"))["work"]["log"].clone();
+    let first=run("large");
+    assert_eq!(first["counts"],json!([12000,1,1]));
+    assert_eq!(first["focus"],"Close");
+    assert_eq!(run("end")["bottom"],true);
+    assert_eq!(run("last")["rows"],1);
+    assert_eq!(run("copy")["copies"],json!([12008]));
+    assert_eq!(run("plain")["lines"],2);
+    assert_eq!(run("reason")["lines"],3);
+    assert_eq!(run("none")["rows"],0);
+    assert_eq!(run("empty")["lines"],12008);
+    assert_eq!(run("end")["bottom"],true);
+    assert_eq!(app.operation("organize-key-escape")["work"]["menu"],"None");
+    assert_eq!(app.operation("organize-work-result-gone")["work"]["log"]["next"],1);
+    assert_eq!(app.operation("organize-work-result-next")["work"]["log"]["error"],true);
+    assert_eq!(app.operation("organize-key-escape")["work"]["menu"],"None");
+    assert!(app.operation("organize-work-result-cancel")["work"]["log"]["next"].is_null());
+    assert_eq!(app.operation("organize-enter")["work"]["menu"],"None");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();

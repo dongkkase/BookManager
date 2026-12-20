@@ -12,7 +12,7 @@ use std::{collections::{HashMap,HashSet},path::{Path,PathBuf}};
 pub struct ResultSet {
     pub changed:Vec<(usize,Source)>,
     pub skipped:usize,
-    outputs:Vec<(PathBuf,bool)>,
+    pub(super) outputs:Vec<(PathBuf,bool)>,
     pub modified:usize,
     pub webp:usize,
     pub map:Remap,
@@ -25,8 +25,8 @@ impl ResultSet {
         self.outputs.len()-if include_unchanged {0}else{self.skipped}
     }
 
-    pub fn metadata_paths(self,include_unchanged:bool)->Vec<PathBuf> {
-        self.outputs.into_iter().filter_map(|(path,changed)|(changed || include_unchanged).then_some(path)).collect()
+    pub fn metadata_paths(&self,include_unchanged:bool)->Vec<PathBuf> {
+        self.outputs.iter().filter(|(_,changed)|*changed || include_unchanged).map(|(path,_)|path.clone()).collect()
     }
 
     fn keep(&mut self,path:PathBuf,log:&mut [history::Record]) {

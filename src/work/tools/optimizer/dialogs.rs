@@ -1,6 +1,22 @@
 use super::*;
 
 impl Desk {
+    pub(in crate::work) fn optimizer_log_report(&self,errors:bool)->Option<crate::work::results::Report>{
+        use crate::work::results::{LogEntry,Outcome,Report};
+        let t=&self.work.tools.optimizer;
+        if errors{
+            let entries=t.list.errors.iter().map(|(path,note)|LogEntry::new(path,Outcome::Error,note.clone())).collect();
+            return Some(Report::new("검사하지 못한 경로",entries));
+        }
+        let r=t.report.as_ref()?;
+        let entries=r.logs.iter().map(|(path,note,ok)|
+            LogEntry::new(path,if *ok{Outcome::Saved}else{Outcome::Error},note.clone())).collect();
+        let mut report=Report::new("파일명 작업 결과",entries);
+        report.summary=interface::translated!("{}  ·  중단 {}개",r.title,number(r.stopped));
+        report.cancelled=r.stopped>0;
+        Some(report)
+    }
+
     pub(crate) fn optimizer_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let t=&self.work.tools.optimizer;
@@ -39,32 +55,6 @@ impl Desk {
                     .child(label("원본 파일은 그대로 유지됩니다.",12.,520.,c.muted))
                     .child(row().gap(px(8.)).child(grow()).child(cancel)
                         .child(button(chip("Check","비우기",c),"opt-clear-ok",c,cx,Self::clear_optimizer)));
-            }
-            Menu::OptimizeLog(errors)=>{
-                let (title,count)=if errors {(format!("검사하지 못한 경로 {}개",number(t.list.errors.len())),t.list.errors.len())}
-                    else if let Some(v)=&t.report {(format!("{}  ·  중단 {}개",v.title,number(v.stopped)),v.logs.len())} else {return body;};
-                let rows=uniform_list("opt-logs",count,cx.processor(move |s,range:std::ops::Range<usize>,_,cx|{
-                    let t=&s.work.tools.optimizer;
-                    range.filter_map(|i|{
-                        let (path,note,ok)=if errors {
-                            let (p,n)=t.list.errors.get(i)?;
-                            (p,n,false)
-                        } else {
-                            let (p,n,b)=t.report.as_ref()?.logs.get(i)?;
-                            (p,n,*b)
-                        };
-                        let target=path.clone();
-                        let data=format!("{}\n{}",target.display(),note);
-                        Some(row().w_full().h(px(62.)).gap(px(6.)).border_b_1().border_color(rgb(c.line))
-                            .child(col().flex_1().min_w_0().gap(px(4.))
-                                .child(line(note.clone(),12.5,620.,if ok {c.ink} else {c.gold}))
-                                .child(line(target.to_string_lossy().into_owned(),11.5,530.,c.muted)))
-                            .child(button(square("Copy",c),("opt-copy",i),c,cx,move |_,_,cx|cx.write_to_clipboard(ClipboardItem::new_string(data.clone()))))
-                            .child(button(square("FolderOpen",c),("opt-reveal",i),c,cx,move |_,_,cx|cx.reveal_path(&target))))
-                    }).collect::<Vec<_>>()
-                })).w_full().h(px((62.*count as f32).min((self.height-238.).clamp(96.,322.))));
-                body=body.child(label(title,13.5,650.,c.ink)).child(rows)
-                    .child(row().child(grow()).child(button(chip("Check","확인",c),"opt-result-ok",c,cx,Self::dismiss_tool_menu)));
             }
             _=>{}
         }

@@ -2,6 +2,19 @@ use super::*;
 use crate::work::tools::covers::panel::description;
 
 impl Desk {
+    pub(in crate::work) fn cover_report(&self)->Option<crate::work::results::Report>{
+        use crate::work::results::{LogEntry,Outcome,Report};
+        let r=self.work.tools.covers.report.as_ref()?;
+        let entries=r.logs.iter().map(|(path,reason,saved)|{
+            let status=if *saved{Outcome::Saved}else if reason=="작업 중단 · 원본 유지"{Outcome::Skipped}else{Outcome::Error};
+            LogEntry::new(path,status,reason.clone())
+        }).collect();
+        let mut report=Report::new("표지 저장 결과",entries);
+        report.summary=interface::translated!("저장 {}권 · 실패 {}권 · 취소 {}권",number(r.saved),number(r.failed),number(r.skipped));
+        report.cancelled=r.skipped>0;
+        Some(report)
+    }
+
     pub(in crate::work::tools) fn cover_tool_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let state=&self.work.tools.covers;
         let q=&self.work.queues[SLOT];
@@ -48,30 +61,6 @@ impl Desk {
                 }
                 body=body.child(row().w_full().gap(px(8.)).mt(px(8.)).child(grow()).child(cancel)
                     .child(button(chip("Save","저장",c),"art-save-ok",c,cx,Self::save_tool_art)));
-            }
-            Menu::ArtDone=>{
-                let Some(report)=&state.report else {return body;};
-                let summary=format!("저장 {}권   ·   실패 {}권   ·   취소 {}권",report.saved,report.failed,report.skipped);
-                let height=(report.logs.len() as f32*66.).min((self.height-260.).clamp(80.,315.));
-                let rows=uniform_list("art-result-list",report.logs.len(),cx.processor(move |s,range:std::ops::Range<usize>,_,cx|{
-                    let Some(report)=&s.work.tools.covers.report else {return Vec::new();};
-                    range.filter_map(|i|{
-                        let (path,detail,success)=report.logs.get(i)?;
-                        let target=path.clone();
-                        let full=format!("{}\n{}",path.display(),detail);
-                        let data=col().flex_1().min_w_0().gap(px(5.))
-                            .child(line(filename(path),13.,630.,if *success {c.ink} else {c.gold}))
-                            .child(line(detail.clone(),12.,520.,c.muted));
-                        Some(row().w_full().h(px(66.)).border_b_1().border_color(rgb(c.line)).child(data)
-                            .child(button(square("Copy",c),("art-copy",i),c,cx,move |s,_,cx|{
-                                cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
-                                s.message("경로와 처리 기록을 복사했습니다.",cx);
-                            }))
-                            .child(button(square("FolderOpen",c),("art-reveal",i),c,cx,move |_,_,cx|cx.reveal_path(&target))))
-                    }).collect::<Vec<_>>()
-                })).h(px(height)).w_full();
-                body=body.child(label(summary,14.,680.,c.ink)).child(rows)
-                    .child(row().child(grow()).child(button(chip("Check","확인",c),"art-results-ok",c,cx,Self::dismiss_tool_menu)));
             }
             _=>{}
         }

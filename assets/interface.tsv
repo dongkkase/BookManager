@@ -1387,3 +1387,33 @@ UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM �
 작업을 중단했습니다.	The task was stopped.	作業を中断しました。
 진행 중인 작업이 끝난 뒤 다시 시도하세요.	Try again when the current task finishes.	現在の作業が終わってからもう一度お試しください。
 작업을 완료하지 못했습니다. 파일 상태를 확인하세요.	The task could not finish. Check your files.	作業を完了できませんでした。ファイルを確認してください。
+결과 검색	Search results	結果を検索
+건너뜀	Skipped	スキップ
+복사했습니다.	Copied.	コピーしました。
+원본 유지	Original kept	元ファイルを保持
+작업 결과	Task results	作業結果
+일부 파일을 처리하지 못했습니다.	Some files could not be processed.	処理できないファイルがありました。
+건너뛴 파일이 있습니다.	Some files were skipped.	スキップしたファイルがあります。
+작업을 완료했습니다.	Task complete.	作業が完了しました。
+완료 {}개 · 건너뜀 {}개 · 오류 {}개	{} completed · {} skipped · {} errors	完了 {} 件 · スキップ {} 件 · エラー {} 件
+목록 보기	List view	一覧表示
+텍스트 보기	Text view	テキスト表示
+전체 로그 복사	Copy full log	ログをすべてコピー
+경로와 처리 기록 복사	Copy path and details	パスと処理内容をコピー
+파일 위치 열기	Show in folder	ファイルの場所を開く
+검색 중…	Searching…	検索中…
+표시할 기록이 없습니다.	No entries to display.	表示する記録がありません。
+일치하는 기록이 없습니다.	No matching entries.	一致する記録がありません。
+이어갈 파일을 확인하고 있습니다.	Checking output files…	出力ファイルを確認中です。
+이어갈 파일이 없습니다. 저장 위치를 확인하세요.	No output files found. Check the save location.	出力ファイルがありません。保存先を確認してください。
+이름 변경 이어서 하기 ({})	Continue to rename ({})	名前の変更に進む ({})
+저장 {}권 · 실패 {}권 · 건너뜀 {}권 · 취소 {}권	{} saved · {} failed · {} skipped · {} cancelled	保存 {} 冊 · 失敗 {} 冊 · スキップ {} 冊 · 中断 {} 冊
+저장 {}권 · 실패 {}권 · 취소 {}권	{} saved · {} failed · {} cancelled	保存 {} 冊 · 失敗 {} 冊 · 中断 {} 冊
+파일은 저장했지만 작업 로그를 남기지 못했습니다.	Files saved. The log could not be written.	ファイルを保存しました。作業ログを書き込めませんでした。
+저장은 끝났습니다. 서재에서 표지와 기록을 새로 고쳐 주세요.	Saved. Refresh the library to update covers and records.	保存しました。本棚を更新して表紙と記録を確認してください。
+임시 파일과 outputs.pending.json을 확인하세요.	Check temporary files and outputs.pending.json.	一時ファイルと outputs.pending.json を確認してください。
+부록이 든 원본 {}개를 추가 보관했습니다.	{} originals with supplements were also kept.	付録を含む元ファイルを {} 件追加で保管しました。
+정리는 끝났지만 작업 로그를 남기지 못했습니다.	Organization complete. The log could not be written.	整理が完了しました。作業ログを書き込めませんでした。
+서재를 새로 고쳐 표지와 메타데이터를 확인하세요.	Refresh the library to check covers and metadata.	本棚を更新して表紙とメタデータを確認してください。
+검사하지 못한 경로	Paths that could not be checked	確認できなかったパス
+{}  ·  중단 {}개	{}  ·  {} stopped	{}  ·  中断 {} 件

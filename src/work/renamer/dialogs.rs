@@ -3,6 +3,25 @@ use crate::popup::item;
 use panel::{PATTERNS,flag};
 
 impl Desk {
+    pub(in crate::work) fn renamer_report(&self)->Option<crate::work::results::Report>{
+        use crate::work::results::{LogEntry,Outcome,Report};
+        let r=self.work.rename.result.as_ref()?;
+        let entries=r.outputs.iter().map(|(path,changed)|{
+            if *changed{LogEntry::new(path,Outcome::Saved,"")}
+            else{LogEntry::new(path,Outcome::Skipped,interface::tr("원본 유지"))}
+        }).collect();
+        let mut report=Report::new("내부 파일명 변경 완료",entries);
+        report.summary=interface::translated!("이미지 변경 {}쪽 · WebP 변환 {}쪽",number(r.modified),number(r.webp));
+        report.warn(r.log_warning,"파일은 저장했지만 작업 로그를 남기지 못했습니다.");
+        report.warn(r.warning,"저장은 끝났습니다. 서재에서 표지와 기록을 새로 고쳐 주세요.");
+        report.warn(r.map.cleanup_warning,"임시 파일과 outputs.pending.json을 확인하세요.");
+        let include=self.pass_skipped();
+        if r.forward_count(include)>0{report.forward(Tab::Metadata,r.metadata_paths(include));}
+        Some(report)
+    }
+
+    pub(in crate::work) fn retire_renamer_result(&mut self){self.work.rename.result=None;}
+
     pub(crate) fn archive_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let state=&self.work.rename;
@@ -95,18 +114,6 @@ impl Desk {
                 if let Some(message)=invalid {body=body.child(line(message,12.,640.,c.gold));}
                 else if q.checked>0 {footer=footer.child(button(chip("Play","변경 시작",c),"archive-run",c,cx,|s,w,cx|s.run_renamer(w,cx)));}
                 body=body.child(footer);
-            }
-            Menu::ArchiveDone=>{
-                let Some(result)=&state.result else {return body;};
-                let count=result.forward_count(self.pass_skipped());
-                body=body.child(label(crate::interface::translated!("변경 {}개 · 원본 유지 {}개",number(result.forward_count(false)),number(result.skipped)),15.,700.,c.ink))
-                    .child(line(crate::interface::translated!("이미지 변경 {}쪽 · WebP 변환 {}쪽",number(result.modified),number(result.webp)),13.,570.,c.muted))
-                    .when(result.log_warning,|n|n.child(line("파일은 저장했지만 작업 로그를 남기지 못했습니다.",12.,610.,c.gold)))
-                    .when(result.warning,|n|n.child(line("저장은 끝났습니다. 서재에서 표지와 기록을 새로 고쳐 주세요.",12.,610.,c.gold)))
-                    .when(result.map.cleanup_warning,|n|n.child(line("임시 파일과 outputs.pending.json을 확인하세요.",12.,610.,c.gold)))
-                    .child(row().gap(px(7.)).mt(px(7.)).child(grow()).child(close("닫기"))
-                        .when(!self.pending && count>0,|n|n.child(button(chip("Tags",&crate::interface::translated!("메타데이터로 보내기 ({})",number(count)),c),
-                            "archive-meta",c,cx,|s,w,cx|s.rename_next(w,cx)))));
             }
             _=>{}
         }

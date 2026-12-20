@@ -159,11 +159,4 @@ impl Desk {
                 s.pop(Menu::OrgDone,w,cx);
             });
     }
-
-    pub(super) fn organizer_next(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        if self.pending {return;}
-        if let Some(result)=self.work.organizer.result.take() && !result.outputs.is_empty() {
-            self.add_work(Tab::Renamer,result.outputs,true,w,cx);
-        }
-    }
 }

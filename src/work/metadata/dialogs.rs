@@ -2,6 +2,15 @@ use super::*;
 use crate::work::panel::check;
 
 impl Desk {
+    pub(in crate::work) fn metadata_report(&self)->Option<crate::work::results::Report>{
+        let r=self.work.metadata.result.as_ref()?;
+        let mut report=crate::work::results::Report::new("메타데이터 저장 결과",r.entries.clone());
+        report.cancelled=r.cancelled>0;
+        report.summary=interface::translated!("저장 {}권 · 실패 {}권 · 건너뜀 {}권 · 취소 {}권",number(r.saved),number(r.failed),number(r.skipped),number(r.cancelled));
+        report.warn(r.log_warning,"파일은 저장했지만 작업 로그를 남기지 못했습니다.");
+        Some(report)
+    }
+
     pub(crate) fn metadata_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let state=&self.work.metadata;
@@ -52,24 +61,6 @@ impl Desk {
                         .when(!backup,|v|v.child(line("백업 없이 기존 파일을 바꿉니다.",12.,600.,c.gold)));
                 }
                 body=body.child(footer("취소").child(button(chip("Save","저장",c),"meta-confirm",c,cx,move |s,w,cx|s.metadata_save(all,w,cx))));
-            }
-            Menu::MetaDone=>{
-                if let Some(report)=&state.result {
-                    body=body.child(line(format!("저장 {}권 · 실패 {}권 · 건너뜀 {}권 · 취소 {}권",
-                        number(report.saved),number(report.failed),number(report.skipped),number(report.cancelled)),14.,660.,c.ink));
-                    if report.log_warning {body=body.child(line("작업 로그를 저장하지 못했습니다.",12.5,590.,c.gold));}
-                    if !report.messages.is_empty() {
-                        let mut list=col().id("meta-messages").overflow_y_scroll().max_h(px(260.)).gap(px(5.));
-                        for (i,(name,reason)) in report.messages.iter().take(500).enumerate() {
-                            list=list.child(col().flex_none().id(("meta-issue",i)).p(px(6.)).gap(px(3.)).bg(rgb(c.soft))
-                                .child(line(name.clone(),12.,600.,c.ink))
-                                .child(div().text_size(px(12.)).text_color(rgb(c.muted)).child(reason.clone())));
-                        }
-                        body=body.child(list);
-                        if report.messages.len()>500 {body=body.child(label("앞의 500건까지 표시합니다.",11.,520.,c.muted));}
-                    }
-                }
-                body=body.child(footer("확인"));
             }
             Menu::MetaPick=>{
                 let Some((k,bulk))=state.picking else {return body.child(footer("닫기"));};

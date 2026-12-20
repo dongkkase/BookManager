@@ -581,6 +581,7 @@ impl Desk {
                                 1 => Drag::GridThumb(grab),
                                 3 => {s.interrupt_release_scroll();Drag::ReleaseThumb(grab)}
                                 4 => Drag::GuideThumb(grab),
+                                5 => Drag::ResultThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -637,12 +638,13 @@ impl Desk {
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
-            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) => {
+            Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
                     Drag::ReleaseThumb(_) => self.release_scroll(),
                     Drag::GuideThumb(_)=>self.guide_scroll(),
+                    Drag::ResultThumb(_)=>self.result_scroll(),
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);

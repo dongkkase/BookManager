@@ -2,6 +2,26 @@ use super::*;
 use crate::{work::panel::check,popup::item};
 
 impl Desk {
+    pub(in crate::work) fn organizer_report(&self)->Option<crate::work::results::Report>{
+        use crate::work::results::{LogEntry,Outcome,Report};
+        let r=self.work.organizer.result.as_ref()?;
+        let entries=r.outputs.iter().map(|path|{
+            if r.unchanged.contains(path){LogEntry::new(path,Outcome::Skipped,interface::tr("원본 유지"))}
+            else{LogEntry::new(path,Outcome::Saved,"")}
+        }).collect();
+        let mut report=Report::new("압축 평탄화 완료",entries);
+        if r.preserved>0{
+            report.summary=interface::format("부록이 든 원본 {}개를 추가 보관했습니다.",&[&number(r.preserved)]);
+        }
+        report.warn(r.log_warning,"정리는 끝났지만 작업 로그를 남기지 못했습니다.");
+        report.warn(r.warning,"서재를 새로 고쳐 표지와 메타데이터를 확인하세요.");
+        report.warn(r.map.cleanup_warning,"임시 파일과 outputs.pending.json을 확인하세요.");
+        report.forward(Tab::Renamer,r.outputs.clone());
+        Some(report)
+    }
+
+    pub(in crate::work) fn retire_organizer_result(&mut self){self.work.organizer.result=None;}
+
     pub(crate) fn organizer_dialog(&self,menu:Menu,cx:&Context<Self>)->Div {
         let c=self.c;
         let state=&self.work.organizer;
@@ -40,30 +60,6 @@ impl Desk {
                     .when(!opts.backup,|n|n.child(line("출력 파일을 저장하면 기존 원본은 남지 않습니다.",13.,620.,c.gold)))
                     .when(extra>0,|n|n.child(line(format!("권을 구분할 수 없는 부록이 든 원본 {}개는 항상 백업합니다.",number(extra)),12.,610.,c.gold)))
                     .child(footer("취소").child(button(chip("Play","시작",c),"org-save",c,cx,Self::run_organizer)));
-            }
-            Menu::OrgDone=>{
-                let Some(result)=&state.result else {return body;};
-                if !result.outputs.is_empty() {
-                    let list=uniform_list("org-outputs",result.outputs.len(),cx.processor(|s,r:std::ops::Range<usize>,_,cx|{
-                        let Some(report)=&s.work.organizer.result else {return vec![];};
-                        r.filter_map(|i|report.outputs.get(i).map(|path|{
-                            let c=s.c;
-                            let target=path.clone();
-                            button(row().w_full().h(px(29.)).gap(px(7.)).px(px(6.)).rounded(px(5.))
-                                .child(icon("FileArchive",14.,c.accent)).child(line(filename(path),12.,580.,c.ink))
-                                .child(grow()).child(icon("FolderOpen",14.,c.muted)),
-                                ("org-show",i),c,cx,move|_,_,cx|cx.reveal_path(&target))
-                        })).collect::<Vec<_>>()
-                    })).w_full().h(px(29.*result.outputs.len().min(4) as f32));
-                    body=body.child(list);
-                }
-                body=body.child(label(format!("저장 {}개  ·  원본 유지 {}개",number(result.outputs.len().saturating_sub(result.skipped)),number(result.skipped)),15.,700.,c.ink))
-                    .when(result.preserved>0,|n|n.child(line(format!("부록이 든 원본 {}개를 추가 보관했습니다.",number(result.preserved)),12.,600.,c.muted)))
-                    .when(result.log_warning,|n|n.child(line("정리는 끝났지만 작업 로그를 남기지 못했습니다.",12.,620.,c.gold)))
-                    .when(result.warning,|n|n.child(line("서재를 새로 고쳐 표지와 메타데이터를 확인하세요.",12.,620.,c.gold)))
-                    .when(result.map.cleanup_warning,|n|n.child(line("임시 파일과 outputs.pending.json을 확인하세요.",12.,610.,c.gold)))
-                    .child(footer("닫기").when(!self.pending && !result.outputs.is_empty(),|n|n.child(button(
-                        chip("FilePenLine","이름 변경 이어서 하기",c),"org-next",c,cx,Self::organizer_next))));
             }
             _=>{}
         }

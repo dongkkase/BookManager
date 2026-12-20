@@ -130,7 +130,7 @@ impl Desk {
                 self.organizer_sample_names(w,cx);
             }
             "organize-org-confirm"=>self.confirm_organizer(w,cx),
-            "organize-org-next"=>self.organizer_next(w,cx),
+            "organize-org-next"=>self.result_continue(w,cx),
             _=>panic!("unknown organizer operation"),
         }
         cx.notify();

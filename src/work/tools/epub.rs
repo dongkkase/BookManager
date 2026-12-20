@@ -50,6 +50,7 @@ struct Book {
 
 struct Log {
     path:PathBuf,
+    unchanged:bool,
     summary:String,
     detail:Vec<String>,
     good:bool,
@@ -93,6 +94,7 @@ pub(super) struct Editor {
     exception:[Entity<TextInput>;2],
     covers:Covers,
     logs:Vec<Log>,
+    stopped:bool,
     message:String,
 }
 
@@ -127,7 +129,7 @@ impl Editor {
         Self{books:vec![],offer:None,backup:true,checked:0,estimates:(0,0,0),active:None,anchor:None,visible:vec![],
             resources:vec![],page:0,filters:Filters{books,assets,condition:0,sort:0,kind:0,status:0,order:0},cursor:0,compare:false,
             show_resources:false,scroll:UniformListScrollHandle::new(),assets:ScrollHandle::new(),inputs,exception,
-            covers:Covers::default(),logs:vec![],message:String::new()}
+            covers:Covers::default(),logs:vec![],message:String::new(),stopped:false}
     }
 
     pub(super) fn count(&self)->usize {self.books.len()}

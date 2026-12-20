@@ -13,6 +13,20 @@ impl Filters {
 }
 
 impl Desk {
+    pub(in crate::work) fn compact_report(&self)->Option<crate::work::results::Report>{
+        use crate::work::results::{LogEntry,Outcome,Report};
+        let t=&self.work.tools.epub;
+        let entries=t.logs.iter().map(|item|{
+            let kind=if !item.good{Outcome::Error}else if item.unchanged{Outcome::Skipped}else{Outcome::Saved};
+            let note=std::iter::once(item.summary.as_str()).chain(item.detail.iter().map(String::as_str)).collect::<Vec<_>>().join("\n");
+            LogEntry::new(&item.path,kind,note)
+        }).collect();
+        let mut report=Report::new("EPUB 최적화 결과",entries);
+        report.cancelled=t.stopped;
+        report.summary=t.message.clone();
+        Some(report)
+    }
+
     pub(super) fn epub_choices(&mut self,i:usize,w:&mut Window,cx:&mut Context<Self>) {
         let t=&mut self.work.tools.epub;
         t.cursor=t.filters.choice(i);
@@ -93,32 +107,6 @@ impl Desk {
                     range.filter_map(|i|d.missing.get(i).map(|v|line(v.clone(),12.,540.,s.c.muted).h(px(27.)).w_full())).collect::<Vec<_>>()
                 })).size_full();
                 body=body.child(div().w_full().h(px((self.height-354.).clamp(90.,210.))).child(list));
-            }
-            Menu::EpubLog=>{
-                let mut lines=Vec::new();
-                for (i,log) in t.logs.iter().enumerate() {
-                    lines.push((i,None));
-                    lines.extend((0..log.detail.len()).map(|n|(i,Some(n))));
-                }
-                let list=uniform_list("compact-log",lines.len(),cx.processor(move|s,range:std::ops::Range<usize>,_,cx|{
-                    let c=s.c;
-                    range.filter_map(|n|{
-                        let (i,detail)=*lines.get(n)?;
-                        let log=s.work.tools.epub.logs.get(i)?;
-                        let value=if let Some(j)=detail {log.detail.get(j)?.clone()}else{
-                            format!("{}   ·   {}",engine::label(&log.path),log.summary)
-                        };
-                        let path=log.path.clone();
-                        let info=format!("{}\n{value}",path.display());
-                        let color=if detail.is_some() {c.muted} else if log.good {c.good} else {c.gold};
-                        Some(button(row().w_full().h(px(30.)).px(px(7.)).rounded(px(5.))
-                            .when(detail.is_none(),|r|r.bg(rgb(c.soft))).child(line(value,12.,570.,color).flex_1()),
-                            ("compact-log-line",n),c,cx,move|_,_,cx|cx.reveal_path(&path))
-                            .tooltip(move|_,cx|cx.new(|_|Tip(info.clone(),c)).into()))
-                    }).collect::<Vec<_>>()
-                })).size_full();
-                body=body.child(line(t.message.clone(),13.5,650.,c.ink).w_full())
-                    .child(div().w_full().h(px((self.height-270.).clamp(150.,354.))).child(list));
             }
             _=>{}
         }

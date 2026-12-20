@@ -12,6 +12,7 @@ mod tools;
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;
+mod results;
 mod sharing;
 mod releases;
 mod guide;
@@ -181,6 +182,7 @@ pub struct Work {
     tools:tools::Bench,
     imaging:Option<imaging::Editor>,
     job:Option<jobs::Job>,
+    results:results::Results,
     incoming:Option<Incoming>,
     command:Entity<TextInput>,
     cursor:usize,
@@ -207,7 +209,7 @@ impl Work {
             }
         }).detach();
         Self {tab:Tab::Folder,queues:Default::default(),tools:tools::Bench::new(cx),imaging:None,job:None,incoming:None,command,
-            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),
+            cursor:0,commands:UniformListScrollHandle::new(),transfer:Default::default(),drops:Default::default(),results:results::Results::new(cx),
             previews:Default::default(),rename:renamer::Editor::new(cx),organizer:organizer::Editor::new(cx),metadata:metadata::Editor::new(cx),
             share:sharing::Service::new(cx),releases:Default::default(),guide:guide::Guide::new(cx)}
     }

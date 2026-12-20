@@ -296,7 +296,7 @@ impl Desk {
                 self.focus_page(2,w,cx);
             }
             "organize-ren-confirm"=>self.pop(Menu::ArchiveConfirm,w,cx),
-            "organize-ren-next"=>self.rename_next(w,cx),
+            "organize-ren-next"=>self.result_continue(w,cx),
             _=>panic!("unknown internal page probe"),
         }
         cx.notify();

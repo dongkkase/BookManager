@@ -71,9 +71,10 @@ impl Editor {
         let mut total=0;
         let mut reduction=0;
         self.logs.clear();
+        self.stopped=stopped;
         for (i,result) in results {
             let b=&mut self.books[i];
-            let mut log=Log{path:b.path.clone(),summary:String::new(),detail:vec![],good:true};
+            let mut log=Log{path:b.path.clone(),summary:String::new(),detail:vec![],good:true,unchanged:false};
             let bytes_before=b.size();
             match result {
                 Err(e)=>{
@@ -87,6 +88,7 @@ impl Editor {
                     let diff=bytes_before.saturating_sub(out.size);
                     reduction+=diff;
                     if diff==0 {
+                        log.unchanged=true;
                         skipped+=1;
                         log.summary=format!("원본 유지  ·  {}  ·  줄어든 용량 없음",bytes(out.size));
                     } else {

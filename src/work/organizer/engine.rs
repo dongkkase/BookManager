@@ -10,6 +10,7 @@ use std::fs::File;
 
 pub struct Completion {
     pub outputs:Vec<PathBuf>,
+    pub unchanged:HashSet<PathBuf>,
     pub skipped:usize,
     pub preserved:usize,
     pub map:Remap,
@@ -107,7 +108,7 @@ pub(super) fn build(item:&Input,opts:&Options,batch:&mut Batch,p:&Progress)->Res
 fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,records:&mut Vec<history::Record>)->Result<Completion> {
     ensure!(!inputs.is_empty(),"작업할 압축 파일을 체크하세요.");
     let mut batch=Batch::default();
-    let mut result=Completion{outputs:vec![],skipped:0,preserved:0,map:Remap::default(),warning:false,log_warning:false};
+    let mut result=Completion{outputs:vec![],unchanged:HashSet::new(),skipped:0,preserved:0,map:Remap::default(),warning:false,log_warning:false};
     let mut paths=HashSet::new();
     for item in inputs {
         check(&item.file.path,&item.file.stamp)?;
@@ -146,6 +147,7 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
                 if file.org.extra && !opts.backup {result.preserved+=1;}
             } else {
                 result.skipped+=1;
+                result.unchanged.extend(item.paths.iter().cloned());
                 if let Some(record)=records.get_mut(start+i) {record.skipped=true;}
             }
             result.outputs.extend(item.paths.iter().cloned());

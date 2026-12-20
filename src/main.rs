@@ -193,6 +193,7 @@ enum Drag {
     TreeThumb(f32),
     ReleaseThumb(f32),
     GuideThumb(f32),
+    ResultThumb(f32),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter(usize,f32,usize),
@@ -510,7 +511,9 @@ impl Desk {
         if self.show_inline_guide(menu,w,cx){return;}
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
-        if matches!(self.menu,Menu::Help|Menu::About) {
+        if self.result_open(){
+            self.begin_result(w,cx);
+        } else if matches!(self.menu,Menu::Help|Menu::About) {
             self.open_guide(w,cx);
         } else if self.menu==Menu::Preferences {
             self.begin_preferences(w,cx);
@@ -868,6 +871,7 @@ impl Desk {
             return;
         }
         if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
+        if self.result_open(){self.result_keys(event,w,cx);return;}
         if self.guide_keys(event,w,cx){return;}
         if self.menu==Menu::DropReport {
             if !event.is_held && !event.prefer_character_input && matches!(key,"enter"|"escape") {

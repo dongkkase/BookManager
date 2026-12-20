@@ -1,4 +1,5 @@
 use super::*;
+use crate::work::results::{LogEntry,Outcome};
 use crate::import::Identity;
 
 struct Item {
@@ -15,7 +16,7 @@ pub(super) struct Report {
     pub skipped:usize,
     pub failed:usize,
     pub cancelled:usize,
-    pub messages:Vec<(String,String)>,
+    pub entries:Vec<LogEntry>,
     pub log_warning:bool,
 }
 
@@ -28,12 +29,16 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
     let mut report=Report::default();
     let mut done=vec![];
     for (i,mut file) in files.into_iter().enumerate() {
-        if p.stopped() {report.cancelled=total-i;break;}
+        if p.stopped(){
+            report.cancelled+=1;
+            report.entries.push(LogEntry::new(&file.path,Outcome::Skipped,interface::tr("중단됨")));
+            continue;
+        }
         let name=filename(&file.path);
         p.mark("메타데이터 저장",&name,i,total);
         if let Some(reason)=tags::supported(&file.path,file.stamp.size) {
             report.skipped+=1;
-            report.messages.push((name,reason.into()));
+            report.entries.push(LogEntry::new(&file.path,Outcome::Skipped,reason));
             continue;
         }
         let log=options.logging.then(||history::Record::metadata(&file.path,options,&file.draft,&file.stamp,p));
@@ -44,14 +49,19 @@ fn run(files:Vec<Item>,options:&renamer::Options,link:&Shared,p:&Progress)->(Rep
         }
         match result {
             Ok(stamp)=>{
+                report.entries.push(LogEntry::new(&file.path,Outcome::Saved,""));
                 file.stamp=stamp;
                 done.push(file);
                 report.saved+=1;
             }
             Err(err)=>{
-                if p.stopped() && err.to_string()=="작업 중단" {report.cancelled=total-i;break;}
-                report.failed+=1;
-                report.messages.push((name,err.to_string()));
+                if p.stopped() && err.to_string()=="작업 중단" {
+                    report.cancelled+=1;
+                    report.entries.push(LogEntry::new(&file.path,Outcome::Skipped,interface::tr("중단됨")));
+                }else{
+                    report.failed+=1;
+                    report.entries.push(LogEntry::new(&file.path,Outcome::Error,err.to_string()));
+                }
             }
         }
     }
