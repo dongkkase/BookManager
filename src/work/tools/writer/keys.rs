@@ -17,6 +17,7 @@ impl Desk {
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {
+            if t.dialog==Dialog::Pronunciation && t.voice.composing(cx) {return true;}
             if matches!(t.dialog,Dialog::Media{..}) && t.media.composing(cx) {return true;}
             if t.input.read(cx).marked_range.is_some() || t.css.read(cx).composing() || t.typography.field.read(cx).marked_range.is_some() {return true;}
             match key {

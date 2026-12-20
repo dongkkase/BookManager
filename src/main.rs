@@ -7,6 +7,7 @@ mod authors;
 mod net;
 mod providers;
 mod audio;
+mod narration;
 mod volumes;
 mod duplicates;
 mod file_check;

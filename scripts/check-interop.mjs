@@ -1180,6 +1180,36 @@ async function verify() {
             await run('close');
             console.log('오디오 · 블록을 다중 문단 구간으로 옮기고 연결 해제·취소, 음량·반복·영상 링크 보존을 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const { documentTtsPreview } = await import('../backup/legacy2/electron/epubEditor/tts.js');
+            await run('home');
+            await run('new');
+            await run('type');
+            await run('bold');
+            const v = (await run('voice-panel')).voice;
+            assert.equal(v.warning, false);
+            assert.match(v.spoken, /파란 하늘을/);
+            assert.match(v.spoken, /이른 아침/);
+            assert.equal((await run('voice-add')).voice.spoken, v.spoken);
+            assert.equal((await run('dismiss')).voice.confirm, true);
+            assert.equal((await run('dismiss')).voice.confirm, false);
+            const applied = (await run('yes')).voice;
+            assert.deepEqual([applied.parts,applied.words],[2,1]);
+            const reverted = (await run('undo')).voice;
+            assert.deepEqual([reverted.parts,reverted.words],[0,0]);
+            assert.equal((await run('redo')).voice.words,1);
+            assert.equal((await run('voice-focus')).voice.mode,'replace');
+            await run('dismiss');
+            assert.equal((await run('voice-save')).saved,true);
+            const project = await openProjectPackage(join(folder,'Voice.bmepub'), join(temp,'verify-voice'));
+            const preview = documentTtsPreview(project.chapters[0].content,project.tts.dictionary);
+            assert.deepEqual([preview.original,preview.text],[v.original,v.spoken]);
+            await run('back');
+            await run('close');
+            console.log('낭독 교정 · 발음 사전과 구간 지정을 함께 취소·복원하고 기존 제작기의 낭독문과 대조했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

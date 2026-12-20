@@ -53,6 +53,7 @@ impl Desk {
             }));
         }
         commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
+            .child(button(toggle(false,"TTS 교정",c),"write-voice",c,cx,Self::writer_voice))
             .child(button(toggle(false,"오디오",c),"write-audio",c,cx,|s,w,cx|s.author_media(false,false,w,cx)))
             .child(button(toggle(false,"오디오 연결",c),"write-attach",c,cx,|s,w,cx|s.author_media(false,true,w,cx)))
             .child(button(toggle(false,"미디어",c),"write-media",c,cx,|s,w,cx|s.author_media(true,false,w,cx)))

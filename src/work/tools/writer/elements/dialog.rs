@@ -66,6 +66,10 @@ impl Desk {
             }
             has=true;
         }
+        if row_data.node.textblock() && s.flow.marked(r.start,"tts").is_some() {
+            line=line.child(button(toggle(true,"TTS 교정",c),"inline-tts",c,cx,Self::writer_voice));
+            has=true;
+        }
         if row_data.node.textblock() && s.flow.marked(r.start,"audioRange").is_some() {
             line=line.child(button(toggle(true,"오디오 연결 편집",c),"inline-audio",c,cx,|s,w,cx|s.author_media(false,true,w,cx)));
             has=true;

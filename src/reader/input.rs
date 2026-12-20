@@ -51,7 +51,7 @@ impl Reader {
                     .filter_map(|p|self.text_at(p.index)).map(|t|t.value.clone()).collect::<Vec<_>>().join("\n"));
                 if text.trim().is_empty(){self.message("현재 쪽에 읽을 수 있는 글자가 없습니다.",cx);}
                 else if !self.speech.start(&text,self.prefs.speech_rate) {
-                    self.message("Mac의 한국어 음성을 확인해 주세요.",cx);
+                    self.message("시스템의 낭독 음성을 확인해 주세요.",cx);
                 } else {
                     cx.spawn(async move |weak,cx|{
                         loop {

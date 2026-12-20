@@ -28,6 +28,7 @@ mod validation;
 mod media;
 pub(crate) use media::video;
 pub(crate) mod soundtrack;
+pub(crate) mod tts;
 mod package;
 mod recovery;
 #[cfg(test)]

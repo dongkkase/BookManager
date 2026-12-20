@@ -5,7 +5,7 @@ use objc2_foundation::NSString;
 use objc2_avf_audio::{AVSpeechSynthesizer,AVSpeechBoundary,AVSpeechUtterance,AVSpeechSynthesisVoice};
 
 #[derive(Default)]
-pub(super) struct Speech {
+pub(crate) struct Speech {
     synth:Option<Retained<AVSpeechSynthesizer>>,
 }
 

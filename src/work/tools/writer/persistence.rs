@@ -22,6 +22,7 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        self.voice_tick(w,cx);
         self.writer_inspect_tick(w,cx);
         let t=self.studio_mut();
         if let Some(s)=&t.session {t.illustration.sync(s,t.body.read(cx).range().start,w,cx);}

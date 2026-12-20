@@ -25,6 +25,7 @@ uuid = { version = "1", features = ["v4"] }
 sha1_smol = "1"
 sha2 = "0.11"
 regex = "1"
+aho-corasick = "1.1"
 regress = "0.10"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
@@ -59,7 +60,7 @@ path = "src/lib.rs"
 
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Media_Speech"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

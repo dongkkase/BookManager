@@ -23,6 +23,7 @@ pub(crate) struct Point {
     chapter:String,
     selection:Range<usize>,
     data:Data,
+    dictionary:Option<Value>,
 }
 
 impl Point {
@@ -34,10 +35,19 @@ impl Point {
             Scope::Css(None)=>Data::Css(p.common_css.clone()),
             Scope::Structure|Scope::Book=>Data::Chapters(p.chapters.clone()),
         };
-        Self{chapter:current.id.clone(),selection,data}
+        Self{chapter:current.id.clone(),selection,data,dictionary:None}
+    }
+
+    pub fn narration(p:&Project,i:usize,selection:Range<usize>)->Self {
+        let mut out=Self::capture(&Scope::Book,p,i,selection);
+        out.dictionary=Some(p.tts.clone());
+        out
     }
 
     fn apply(&self,previous:&Point,p:&mut Project)->Result<(usize,Range<usize>)> {
+        if let Some(expected)=&previous.dictionary {
+            ensure!(&p.tts==expected,"발음 사전이 바뀌었습니다. 사전 변경을 먼저 취소하세요.");
+        }
         let current=p.chapter(&self.chapter);
         match (&self.data,&previous.data) {
             (Data::Body(next),Data::Body(expected))=>{
@@ -73,6 +83,7 @@ impl Point {
             }
             _=>bail!("같은 편집 영역을 선택하세요."),
         }
+        if let Some(next)=&self.dictionary {p.tts=next.clone();}
         Ok((p.chapter(&self.chapter).unwrap_or(0),self.selection.clone()))
     }
 }

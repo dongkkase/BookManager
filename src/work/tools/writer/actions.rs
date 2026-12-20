@@ -170,6 +170,10 @@ impl Desk {
 
     pub(crate) fn confirm_writer_quit(&mut self,w:&mut Window,cx:&mut Context<Self>)->bool {
         if !self.studio().active() {return false;}
+        if self.menu==Menu::Writer && self.studio().dialog==Dialog::Pronunciation {
+            self.cancel_voice(false,w,cx);
+            return true;
+        }
         if self.menu==Menu::Writer && matches!(self.studio().dialog,Dialog::Presets(_)) {
             self.preset_request(presets::Action::Close,w,cx);
             return true;

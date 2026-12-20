@@ -2,11 +2,14 @@
 pub mod storage;
 mod worker;
 #[cfg(target_os = "macos")]
-mod speech;
-#[cfg(not(target_os = "macos"))]
-mod speech {
+pub(crate) mod speech;
+#[cfg(windows)]
+#[path = "speech_windows.rs"]
+pub(crate) mod speech;
+#[cfg(not(any(windows,target_os = "macos")))]
+pub(crate) mod speech {
     #[derive(Default)]
-    pub(super) struct Speech;
+    pub(crate) struct Speech;
     impl Speech {
         pub fn start(&mut self, _: &str, _: i32) -> bool { false }
         pub fn toggle(&self) {}

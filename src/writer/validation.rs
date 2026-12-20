@@ -58,7 +58,7 @@ pub(crate) fn paragraph_format(a:&Value)->bool {
     })
 }
 
-fn dictionary(v:&Value)->bool {
+pub(super) fn dictionary(v:&Value)->bool {
     let Some(rows)=v["dictionary"].as_array() else {return false;};
     let mut ids=HashSet::new();
     let mut sources=HashSet::new();
@@ -76,7 +76,7 @@ fn audio(a:&Value,mark:bool)->bool {
         && (string(&a["title"],2000) || !mark && a["title"].is_null())
 }
 
-fn mark_valid(m:&Mark)->bool {
+pub(super) fn mark_valid(m:&Mark)->bool {
     let a=&m.attrs;
     match m.kind.as_str() {
         "bold"|"italic"|"underline"|"strike"|"code"|"superscript"|"subscript"=>true,
