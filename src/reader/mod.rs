@@ -27,6 +27,7 @@ mod annotations;
 pub(crate) mod legacy;
 mod relocate;
 mod input;
+mod interactions;
 mod lookup;
 use lookup::Lookup;
 mod view;
@@ -364,6 +365,7 @@ struct Reader {
     prefs:Preferences,
     writer:storage::Writer,
     voice:voice::Bar,
+    interaction:interactions::State,
     saved:bool,
     last_active:Instant,
     automated:bool,
@@ -458,7 +460,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,voice:voice::Bar::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
+        Self{session,prefs,writer,voice:voice::Bar::default(),interaction:interactions::State::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
             page:0,meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
@@ -516,6 +518,7 @@ impl Reader {
                 // Keep an existing GPU texture if that second request was redundant.
                 self.cache.entry(key).or_insert(Tile{image,text,ambient:None,used:self.tick});
             }
+            Event::Artwork(id,picture)=>self.artwork_ready(id,picture,w,cx),
             Event::Failed(key) if key.generation==self.generation=>{self.invalid.insert(key);}
             Event::Found(id,hits,done) if id==self.query_id=>{
                 self.results.extend(hits);

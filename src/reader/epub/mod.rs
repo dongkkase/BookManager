@@ -1,5 +1,8 @@
 //! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
 mod container;
+mod actions;
+pub use actions::video;
+use actions::Target;
 mod screen;
 mod spoken;
 pub use spoken::{Passage,Reading};
@@ -67,12 +70,13 @@ struct Page {
     furniture:Vec<Glyph>,
     value:String,
     links:Vec<(Rect,usize)>,
+    sites:Vec<(Rect,Arc<str>)>,
     voice:Vec<Passage>,
 }
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],voice:vec![]}
+        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],voice:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty()}
@@ -87,7 +91,8 @@ impl Page {
             let rect=Rect{x:g.x,y:g.y-g.size*0.88,w:g.advance.max(1.),h:g.size*1.12};
             letters.push(Letter{rect,start,end});
         }
-        Text{letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len()}
+        Text{letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
+            illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone()}
     }
 }
 
@@ -203,10 +208,13 @@ impl Document {
         let target=|path:&str|flow.targets.get(path)
             .or_else(||flow.targets.get(path.split('#').next()?)).copied().filter(|&i|i<count);
         for page in &mut flow.pages {
-            page.links.retain_mut(|(_,id)|{
-                let Some(index)=flow.links.get(*id).and_then(|s|target(s)) else {return false;};
-                *id=index;
-                true
+            page.links.retain_mut(|(rect,id)|{
+                match flow.links.get(*id) {
+                    Some(Target::Page(path))=>if let Some(index)=target(path) {*id=index;return true;},
+                    Some(Target::Site(url))=>page.sites.push((*rect,url.clone())),
+                    None=>{}
+                }
+                false
             });
         }
         let mut toc:Vec<_>=self.package.toc.iter().filter_map(|(path,name,depth)|{
@@ -236,6 +244,12 @@ impl Source for Document {
     fn search_text(&mut self, index: usize) -> Result<Arc<Text>> {
         let page = self.pages.get(index).context("범위를 벗어난 쪽입니다.")?;
         Ok(Arc::new(Text { value: page.value.clone(), ..Text::default() }))
+    }
+
+    fn illustration(&self,page:usize,asset:usize)->Result<(Raster,String)> {
+        ensure!(self.pages.get(page).is_some_and(|p|p.pictures.iter().any(|(i,_)|*i==asset)),
+            "표시 중인 쪽의 그림을 찾을 수 없습니다.");
+        self.pictures.enlarge(asset).context("그림을 확대할 수 없습니다.")
     }
 
     fn render(&mut self,index:usize,bounds:Size)->Result<Raster> {

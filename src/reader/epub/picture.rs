@@ -19,6 +19,7 @@ struct Asset {
 pub struct Pictures {
     paths:HashMap<String,Option<usize>>,
     assets:Vec<Asset>,
+    captions:HashMap<usize,String>,
 }
 
 fn parse_svg(data:&[u8])->Option<Asset> {
@@ -59,6 +60,24 @@ impl Pictures {
         self.assets.push(asset);
         self.paths.insert(key.to_string(),Some(i));
         Some((i,size))
+    }
+
+    pub fn caption(&mut self,id:usize,alt:&str) {
+        let alt=alt.trim();
+        if !alt.is_empty() {self.captions.entry(id).or_insert_with(||alt.chars().take(256).collect());}
+    }
+
+    pub fn enlarge(&self,id:usize)->Option<(crate::Raster,String)> {
+        let asset=self.assets.get(id)?;
+        let size=match asset.source {
+            Image::Raster(_)=>asset.size,
+            Image::Vector(_)=>asset.size.fit(Size{w:2800.,h:2800.}),
+        };
+        let (width,height)=size.raster();
+        let mut pixmap=Pixmap::new(width,height)?;
+        pixmap.fill(tiny_skia::Color::WHITE);
+        self.paint(&mut pixmap,id,Rect{x:0.,y:0.,w:width as f32,h:height as f32},1.)?;
+        Some((crate::Raster::from_rgba(width,height,pixmap.take()),self.captions.get(&id).cloned().unwrap_or_default()))
     }
 
     pub fn paint(&self,pixmap:&mut Pixmap, i:usize, rect:Rect, scale:f32)->Option<()> {

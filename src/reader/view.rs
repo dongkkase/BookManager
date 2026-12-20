@@ -6,6 +6,8 @@ use gpui::{div,img,rgb,rgba,Div,ElementId,MouseButton,Stateful,SharedString,Obje
 mod panels;
 #[path="scroll_controls.rs"]
 mod scroll_controls;
+#[path="interaction_view.rs"]
+mod interaction_view;
 
 const INK:u32=0x152532;
 const MUTED:u32=0x536575;
@@ -209,6 +211,10 @@ impl Reader {
         let logical=self.meta.sizes[page];
         let dx=place.rect.w/logical.w;
         let dy=place.rect.h/logical.h;
+        for rect in text.links.iter().map(|(r,_)|r).chain(text.sites.iter().map(|(r,_)|r))
+            .chain(text.illustrations.iter().map(|(r,_)|r)).take(512) {
+            node=node.child(at(rect.x*dx,rect.y*dy,rect.w*dx,rect.h*dy).cursor_pointer());
+        }
         for (rect, color) in self.annotations(page, text) {
             node = node.child(at(rect.x*dx, rect.y*dy, rect.w*dx, rect.h*dy)
                 .bg(rgba(color)).rounded(px(1.5)));
@@ -344,6 +350,9 @@ impl Render for Reader {
             .when(!self.scrolling(),|r|r.child(self.footer(cx)));
         if self.scrolling() {root=self.scroll_controls(root,cx);}
         if !self.toolbar && self.voice.open {root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.voice_toolbar(cx)));}
+        if self.interaction.back() && self.panel==Panel::None && self.animation.is_none() {
+            root=root.child(self.return_link(cx));
+        }
         if self.panel!=Panel::None {root=root.child(self.panel_view(cx));}
         let error=self.writer.failed.load(Ordering::Relaxed);
         if error || self.notice.as_ref().is_some_and(|(_,t)|t.elapsed().as_secs_f32()<2.85) {
@@ -352,6 +361,7 @@ impl Render for Reader {
                 .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
                     .child(label(text,13.,600.,WHITE))));
         }
+        if self.interaction.modal() {root=root.child(self.interaction_view(cx));}
         if self.automated {self.probe_render(w,cx);}
         root
     }

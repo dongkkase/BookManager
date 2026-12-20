@@ -1,11 +1,11 @@
 #[path="boxes.rs"]
 mod boxes;
-use super::container::{self,Archive,Section};
+use super::container::{Archive,Section};
 use super::css::{self,Align,Float,Sheet,Style,Vertical,Wrap};
 use super::font::{Glyph,Metrics,Shaper};
 use super::decor::Surface;
 use super::picture::Pictures;
-use super::{Layout,Page,spoken,Passage};
+use super::{Layout,Page,spoken,Passage,Target};
 use crate::{Rect,Size};
 use anyhow::{Result,ensure};
 use scraper::ElementRef;
@@ -20,7 +20,7 @@ pub struct Typesetter<'a,'b> {
     pub layout:Layout,
     pub pages:Vec<Page>,
     pub targets:HashMap<String,usize>,
-    pub links:Vec<String>,
+    pub links:Vec<Target>,
     pub glyph_count:usize,
 }
 
@@ -312,6 +312,17 @@ impl Flow<'_,'_,'_> {
         self.nodes+=1;
         ensure!(self.nodes<=250_000 && depth<=128,"EPUB 문서 구조가 너무 깊습니다.");
         let tag=el.value().name();
+        if matches!(tag,"iframe"|"object"|"embed") && el.attr("hidden").is_none()
+            && let Some(raw)=el.attr("src").or_else(||el.attr("data")) && let Some(url)=super::video(raw) {
+            let style=self.sheet.compute(el,inherited,self.engine.layout,parent.width);
+            if !style.hidden {
+                let index=self.engine.links.len();
+                let title=if url.starts_with("https://vimeo.com/") {"Vimeo에서 보기"}else{"YouTube에서 보기"};
+                self.engine.links.push(Target::Site(url.into()));
+                self.push_text(title,style,Some(index));
+            }
+            return Ok(());
+        }
         if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"iframe"|"object"|"audio"|"video"|"embed"|"form"|"button"|"input"|"rt"|"rp")
             || el.attr("hidden").is_some() {return Ok(());}
         let layout=self.engine.layout;
@@ -377,7 +388,7 @@ impl Flow<'_,'_,'_> {
         if let Some(id)=el.attr("id").or_else(||el.attr("name")) && !id.is_empty() && id.len()<1024 {
             self.pending.push(format!("{}#{}",self.path,id).nfc().collect());
         }
-        if tag=="a" && let Some(path)=el.attr("href").and_then(|src|container::resolve(self.path,src)) {
+        if tag=="a" && let Some(path)=el.attr("href").and_then(|src|Target::resolve(self.path,src)) {
             link=Some(self.engine.links.len());
             self.engine.links.push(path);
         }
@@ -416,6 +427,9 @@ impl Flow<'_,'_,'_> {
                         Size{w,h}
                     } else {size}
                 }else{size};
+                if let Some(alt)=el.attr("alt").or_else(||el.attr("aria-label")) {
+                    self.engine.images.caption(index,alt);
+                }
                 self.image(parent,s,index,size,link,recovered)?;
                 if layout.optimized && let Some(alt)=el.attr("alt").filter(|a|!a.trim().is_empty()) {
                     self.flush(parent)?;
@@ -444,6 +458,7 @@ impl Flow<'_,'_,'_> {
             pic.block=true;
             for i in 0..4 {pic.margin[i]+=s.margin[i]+s.padding[i];}
             if pic.width<=0. && s.width>0. {pic.width=s.width;}
+            if let Some(alt)=child.attr("alt") {self.engine.images.caption(asset,alt);}
             self.image(parent,pic,asset,size,link,false)?;
             return Ok(());
         }

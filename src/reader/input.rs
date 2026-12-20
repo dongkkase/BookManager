@@ -9,15 +9,18 @@ pub(super) enum Action {
     Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
+    Interact(interactions::Cmd),
     ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
 }
 
 impl Reader {
     pub(super) fn action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
+        if self.interaction.modal() && !matches!(action,Action::Interact(_)) {return;}
         let mut changed=false;
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
         if !matches!(action,Action::ScrollMenu(_)) {self.scroller.menu=None;}
         match action {
+            Action::Interact(cmd)=>self.interaction_cmd(cmd,w,cx),
             Action::ScrollMenu(field)=>{
                 self.scroller.menu=(self.scroller.menu!=Some(field)).then_some(field);
                 w.focus(&self.focus,cx);
@@ -262,6 +265,19 @@ impl Reader {
             w.remove_window();
             return;
         }
+        if self.interaction.modal() {
+            use interactions::Cmd;
+            cx.stop_propagation();
+            let op=match key {
+                "escape"=>Cmd::Close,
+                "+"|"="=>Cmd::Zoom(1),
+                "-"=>Cmd::Zoom(-1),
+                "0"=>Cmd::Zoom(0),
+                _=>return,
+            };
+            self.interaction_cmd(op,w,cx);
+            return;
+        }
         let search=self.search.focus_handle(cx).is_focused(w);
         let jump=self.page_input.focus_handle(cx).is_focused(w);
         if search || jump {
@@ -274,6 +290,12 @@ impl Reader {
                     w.focus(&self.focus,cx);
                 }
             } else if key=="escape" {self.action(Action::Dismiss,w,cx);}
+            return;
+        }
+        if self.panel==Panel::None && self.interaction.back()
+            && (key=="backspace" || mods.alt && key=="left") {
+            cx.stop_propagation();
+            if !e.is_held {self.interaction_cmd(interactions::Cmd::Back,w,cx);}
             return;
         }
         if self.voice.open && (key=="escape" || (key=="space" && !cmd && !mods.alt && !mods.shift)) {
@@ -369,7 +391,6 @@ impl Reader {
             return;
         }
         if self.voice.state().0 {self.stop_reading();}
-        if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
         if self.animation.is_some() || self.reflowing {return;}
         self.selection=None;
         let x=f32::from(e.position.x);
@@ -381,6 +402,8 @@ impl Reader {
             return;
         }
         let places=self.places(self.page);
+        if !e.modifiers.alt && self.interact(&places,x,y,w,cx) {return;}
+        if e.click_count>=2 {self.action(Action::FullScreen,w,cx);return;}
         if self.curl_allowed() && !e.modifiers.alt {
             let left=places[0].rect;
             let right=places.last().unwrap().rect;
@@ -401,10 +424,6 @@ impl Reader {
                 if !place.rect.contains(x,y) {continue;}
                 if let Some(text)=self.text_at(place.index) {
                     let (u,v)=self.logical_point(*place,x,y);
-                    if let Some((_,target))=text.links.iter().find(|(r,_)|r.contains(u,v)) {
-                        self.jump(*target,w,cx);
-                        return;
-                    }
                     if let Some(first)=text.hit(u,v) {
                         self.drag=Some(Drag::Select{page:place.index,first,x,y});
                         return;
@@ -437,6 +456,27 @@ impl Reader {
         let x=f32::from(e.position.x);
         let y=f32::from(e.position.y)-self.top();
         match self.drag.take() {
+            Some(Drag::Illustration{page,asset,x:sx,y:sy})=>{
+                let dx=(x-sx).abs();
+                let dy=(y-sy).abs();
+                if dx.max(dy)<8. {self.drag=Some(Drag::Illustration{page,asset,x:sx,y:sy});}
+                else if dx>dy && self.curl_allowed() {
+                    let left=x>sx;
+                    if self.neighbor(self.page,if left^self.prefs.rtl {-1}else{1}).is_some() {
+                        self.drag_turn((sx,sy),(x,y),left,w,cx);
+                        self.drag=Some(Drag::Edge{start:sx,y:sy,left,started:true});
+                    }
+                } else if self.scrolling() {
+                    self.drag=Some(Drag::Pan(x,y));
+                }
+            }
+            Some(Drag::Enlarge(px,py))=>{
+                if let Some(photo)=&mut self.interaction.photo {
+                    photo.shift(self.viewport,x-px,y-py);
+                    self.drag=Some(Drag::Enlarge(x,y));
+                    cx.notify();
+                }
+            }
             Some(Drag::Thumb(grab))=>self.drag_thumb(y,grab,w,cx),
             Some(Drag::Edge{start,y:sy,left,mut started})=>{
                 let distance=(x-start)*if left {1.}else{-1.};
@@ -481,6 +521,11 @@ impl Reader {
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Illustration{page,asset,x,y})=>{
+                let dx=f32::from(e.position.x)-x;
+                let dy=f32::from(e.position.y)-self.top()-y;
+                if dx.abs().max(dy.abs())<8. {self.enlarge(page,asset,cx);}
+            }
             Some(Drag::Edge{start,y,left,started:true})=>{
                 let point=(f32::from(e.position.x),f32::from(e.position.y)-self.top());
                 self.drag_turn((start,y),point,left,w,cx);

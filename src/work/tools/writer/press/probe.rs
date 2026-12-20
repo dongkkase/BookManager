@@ -17,6 +17,11 @@ impl Desk {
                 is_held:false,prefer_character_input:false},w,cx),
             op if op.starts_with("press-auth-")=>crate::narration::manage::exercise(&op[11..],self.lib.shared.clone(),self.c,cx),
             op if op.starts_with("press-voice-")=>crate::reader::preview::voice_probe(&op[12..],cx),
+            "press-sample"=>{
+                let data=std::fs::read(folder.join("Actions.epub")).expect("isolated page fixture");
+                crate::reader::preview::show(data.into(),"동작 확인","reduced".into(),true,cx).unwrap();
+            }
+            op if op.starts_with("press-page-")=>crate::reader::preview::page_probe(&op[11..],cx),
             "press-last"=>crate::reader::preview::last(cx),
             "press-return"=>crate::reader::preview::close(cx),
             "press-source"|"press-body"=>self.writer_source(w,cx),

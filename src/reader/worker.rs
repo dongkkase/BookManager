@@ -21,6 +21,7 @@ pub enum Task {
     Find(u64,String),
     Read(u64,u64,usize,usize),
     StopReading,
+    Illustration(u64,u64,usize,usize),
 }
 
 #[derive(Clone)]
@@ -37,6 +38,7 @@ pub enum Event {
     Measured(usize, Size),
     Painted(Key,Picture,Arc<Text>),
     Failed(Key),
+    Artwork(u64,Option<(Picture,String)>),
     Error,
     Found(u64,Vec<Hit>,bool),
     Transcript(u64,u64,usize,Result<String>),
@@ -129,9 +131,11 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             Some(t)
         } else {None};
         let mut layout=None;
+        let mut artwork=None;
         for task in first.into_iter().chain(rx.try_iter()) {
             match task {
                 Task::Pages(wanted)=>queue=wanted.into(),
+                Task::Illustration(token,epoch,page,id)=>artwork=Some((token,epoch,page,id)),
                 Task::Layout(id,s)=>{
                     generation=id;
                     layout=Some(s);
@@ -152,6 +156,13 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             }
         }
         if events.is_closed(){break;}
+        if let Some((token,epoch,page,id))=artwork {
+            let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+                if epoch!=generation {return None;}
+                doc.illustration(page,id).ok().map(|(pixels,alt)|(texture(pixels),alt))
+            })).ok().flatten();
+            if events.send_blocking(Event::Artwork(token,result)).is_err(){break;}
+        }
         if let Some(s)=layout {
             reflow(&mut doc,s)?;
             if events.send_blocking(Event::Ready(generation,doc.meta())).is_err(){break;}

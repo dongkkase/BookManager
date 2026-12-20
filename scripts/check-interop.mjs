@@ -1568,6 +1568,43 @@ async function verify() {
             assert.deepEqual(cfg().api_keys,{...old,tts_openai_key:''});
             await auth('close');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const page = async op => (await run('press-page-' + op)).press.viewer;
+            const { default: Zip } = await import('../backup/legacy2/node_modules/adm-zip/adm-zip.js');
+            const epub = new Zip();
+            epub.addFile('META-INF/container.xml', Buffer.from('<container><rootfile full-path="O/book.opf"/></container>'));
+            epub.addFile('O/book.opf', Buffer.from('<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>' +
+                '<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'));
+            epub.addFile('O/art.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">' +
+                '<rect width="320" height="180" fill="#c9e7ed"/><circle cx="247" cy="55" r="25" fill="#ffe59a"/>' +
+                '<path d="M0 140L100 43L250 180H0Z" fill="#84adb2"/><path d="M0 178L199 77L320 137V180H0Z" fill="#425974"/></svg>'));
+            epub.addFile('O/a.xhtml', Buffer.from('<body><h2>산책길</h2><p>여기서 <a href="b.xhtml#note">각주로 이동</a></p>' +
+                '<img src="art.svg" alt="산 너머 보이는 해" style="width:240px"/><p><a href="https://example.org/guide">자료 보기</a></p></body>'));
+            epub.addFile('O/b.xhtml', Buffer.from('<body><h3 id="note">보충 설명</h3><p>그림 속 풍경에 관한 짧은 각주입니다.</p></body>'));
+            epub.writeZip(join(folder, 'Actions.epub'));
+            await run('home');
+            await run('new');
+            assert.ok((await run('press-sample')).press.viewer.ready);
+            const first = await page('single');
+            assert.equal(first.pages, 2);
+            const link = await page('link');
+            assert.ok(link.page === 1 && link.interaction.back && !link.interaction.turning);
+            await page('font');
+            const restored = await page('backspace');
+            assert.ok(restored.page === 0 && !restored.interaction.back);
+            await page('link');
+            assert.equal((await page('alt-left')).page, 0);
+            const picture = await page('picture');
+            assert.ok(picture.interaction.alt && picture.interaction.photo === 1 && picture.page === 0);
+            assert.equal((await page('zoom')).interaction.photo, 1.25);
+            assert.equal((await page('right')).page, 0);
+            assert.equal((await page('escape')).interaction.photo, null);
+            const site = await page('site');
+            assert.ok(site.interaction.site && site.page === 0 && !site.interaction.turning);
+            assert.equal((await page('escape')).interaction.site, false);
+            await run('press-return');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

@@ -12,7 +12,7 @@ pub(super) struct Fragment {
     offset:usize,
     glyphs:usize,
     targets:Vec<String>,
-    links:Vec<String>,
+    links:Vec<super::Target>,
     margin:[f32;4],
 }
 

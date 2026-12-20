@@ -390,3 +390,32 @@ fn a_third_font_family_can_supply_hangul_after_two_latin_faces() {
     #[cfg(target_os="macos")]
     assert_eq!(glyphs[1].font,4);
 }
+
+#[test]
+fn illustration_requires_a_visible_source_and_has_an_independent_raster() {
+    let doc=read(r#"<body><p>본문</p><img src="../Art.svg" alt=" 색상  " style="width:64px"/></body>"#);
+    let text=doc.pages[0].text();
+    let (rect,asset)=text.illustrations[0];
+    let (image,caption)=doc.illustration(0,asset).unwrap();
+    assert!(rect.w<image.width as f32 && image.width==image.height*2 && image.width<=2800);
+    assert_eq!(caption,"색상");
+    assert!(doc.illustration(0,asset+1).is_err() && doc.illustration(50,asset).is_err());
+}
+
+#[test]
+fn internal_sites_and_external_video_have_disjoint_destinations() {
+    let doc=read(r##"<body>
+        <p><a href="#주석">주석</a> <a href="https://example.org/index?t=2">웹</a>
+        <a href="mailto:test@example.org">메일</a> <a href="https://a:b@example.org/">가입</a></p>
+        <iframe src="https://www.youtube.com/embed/qwertyuiopa?start=20"></iframe>
+        <iframe src="https://example.org/no"></iframe>
+        <p style="break-before:page" id="주석">각주</p></body>"##);
+    let text=doc.pages[0].text();
+    assert_eq!(text.links[0].1,1);
+    let urls:std::collections::HashSet<_>=text.sites.iter().map(|(_,u)|u.as_ref()).collect();
+    assert_eq!(urls,std::collections::HashSet::from(["https://example.org/index?t=2","https://www.youtube.com/watch?v=qwertyuiopa&t=20"]));
+    assert!(text.value.contains("YouTube"));
+    for target in ["//site.test","javascript:alert(0)","file:///temp","data:,x","https://www.tld/\na"] {
+        assert!(Target::resolve("OPS/1.html",target).is_none());
+    }
+}

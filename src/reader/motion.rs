@@ -6,6 +6,8 @@ pub(super) enum Drag {
     Select{page:usize,first:usize,x:f32,y:f32},
     Pan(f32,f32),
     Tap(f32,f32),
+    Illustration{page:usize,asset:usize,x:f32,y:f32},
+    Enlarge(f32,f32),
     Slider,
     Thumb(f32),
 }

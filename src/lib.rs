@@ -87,6 +87,8 @@ pub struct Text {
     pub letters: Vec<Letter>,
     pub links: Vec<(Rect, usize)>,
     pub images: usize,
+    pub illustrations: Vec<(Rect,usize)>,
+    pub sites: Vec<(Rect,Arc<str>)>,
     pub voice: Vec<epub::Passage>,
 }
 
@@ -155,6 +157,9 @@ pub trait Source {
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
     fn text(&mut self, index: usize) -> Result<Arc<Text>>;
     fn search_text(&mut self, index: usize) -> Result<Arc<Text>> { self.text(index) }
+    fn illustration(&self, _page:usize, _asset:usize)->Result<(Raster,String)> {
+        anyhow::bail!("이 형식에서 그림을 따로 열 수 없습니다.")
+    }
     fn render(&mut self, index: usize, bounds: Size) -> Result<Raster>;
 }
 

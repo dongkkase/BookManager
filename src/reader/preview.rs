@@ -47,7 +47,7 @@ pub(crate) fn show(bytes:leaf::BookBytes,title:&str,motion:String,automated:bool
 pub(crate) fn waiting(cx:&App)->bool {
     if PENDING.get().is_some_and(|at|at.elapsed()<Duration::from_secs(20)) {return true;}
     let Some((_,window))=PROOF.get() else {return false;};
-    window.read(cx).is_ok_and(|r|!r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some()))
+    window.read(cx).is_ok_and(|r|!r.fatal && r.last_active.elapsed()<Duration::from_secs(60) && (r.reflowing || r.interaction.photo.as_ref().is_some_and(|p|p.picture.is_none()) || !r.ready(r.page) || r.voice.state()==(true,false,true) || r.voice.changed.is_some()))
 }
 
 #[cfg(feature="visual-checks")]
@@ -55,6 +55,9 @@ pub(crate) fn report(cx:&App)->Value {
     let Some((id,window))=PROOF.get() else {return Value::Null;};
     let Ok(r)=window.read(cx) else {return Value::Null;};
     json!({"generation":id,"ready":!r.fatal && r.ready(r.page),"pages":r.count(),"page":r.page,
+        "interaction":{"back":r.interaction.back(),"photo":r.interaction.photo.as_ref().map(|p|p.zoom),
+            "alt":r.interaction.photo.as_ref().is_some_and(|p|!p.alt.is_empty()),
+            "site":r.interaction.site.is_some(),"turning":r.animation.is_some() || !r.pending.is_empty()},
         "voice":{"open":r.voice.open,"panel":r.panel==Panel::Speech,"state":r.voice.state(),"motion":r.voice.changed.is_some(),
             "auto":r.voice.settings.auto_advance,"engine":r.voice.settings.engine,"height":r.stage().h,
             "layout":r.generation,"advanced":r.voice.advanced,"steps":r.voice.settings.supertonic_reading.total_step,
@@ -102,11 +105,45 @@ pub(crate) fn voice_probe(op:&str,cx:&mut App) {
 
 #[cfg(feature="visual-checks")]
 pub(crate) fn capture(path:&Path,cx:&mut App) {
-    if let Some((_,window))=PROOF.get() {
-        let _=window.update(cx,|r,w,_|{
-            if r.automated && r.session.proof {w.render_to_image().expect("proof surface").save(path).expect("proof capture");}
+    if let Some((_,window))=PROOF.get() && window.read(cx).is_ok_and(|r|r.automated && r.session.proof) {
+        let _=cx.update_window(window.into(),|_,w,cx|{
+            w.draw(cx).clear(cx);
+            w.render_to_image().expect("proof surface").save(path).expect("proof capture");
         });
     }
+}
+
+#[cfg(feature="visual-checks")]
+pub(crate) fn page_probe(op:&str,cx:&mut App) {
+    let Some((_,window))=PROOF.get() else {return;};
+    let _=window.update(cx,|r,w,cx|{
+        if !r.automated || !r.session.proof {return;}
+        match op {
+            "single"=>r.action(input::Action::Mode(Flow::Single),w,cx),
+            "font"=>r.action(input::Action::Font(1),w,cx),
+            "zoom"=>r.interaction_cmd(interactions::Cmd::Zoom(1),w,cx),
+            "escape"|"backspace"|"right"|"alt-left"=>{
+                let key=match op {"escape"=>"escape","right"=>"right","alt-left"=>"alt-left",_=>"backspace"};
+                r.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),is_held:false,
+                    prefer_character_input:false},w,cx);
+            }
+            _=>{
+                let place=r.places(r.page)[0];
+                let text=r.text_at(place.index).unwrap();
+                let rect=match op {
+                    "picture"=>text.illustrations[0].0,
+                    "link"=>text.links[0].0,
+                    "site"=>text.sites[0].0,
+                    _=>panic!("unexpected page test"),
+                };
+                let page=r.meta.sizes[place.index];
+                let position=point(px(place.rect.x+(rect.x+rect.w*0.5)*place.rect.w/page.w),
+                    px(r.top()+place.rect.y+(rect.y+rect.h*0.5)*place.rect.h/page.h));
+                r.mouse_down(&gpui::MouseDownEvent{button:gpui::MouseButton::Left,position,click_count:1,..Default::default()},w,cx);
+                r.mouse_up(&gpui::MouseUpEvent{button:gpui::MouseButton::Left,position,click_count:1,..Default::default()},w,cx);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -443,7 +443,7 @@
 
 ## <a id="read"></a>READ · 문서 뷰어
 
-[reader/input](../../src/reader/input.rs) · [reader/view](../../src/reader/view.rs) · [reader/panels](../../src/reader/panels.rs) · [reader/lookup](../../src/reader/lookup.rs) · [reader/annotations](../../src/reader/annotations.rs) · [reader/epub](../../src/reader/epub) · [reader/storage](../../src/reader/storage.rs) · [shared/progress](../../src/shared/progress.rs)
+[reader/input](../../src/reader/input.rs) · [reader/view](../../src/reader/view.rs) · [reader/panels](../../src/reader/panels.rs) · [reader/lookup](../../src/reader/lookup.rs) · [reader/annotations](../../src/reader/annotations.rs) · [reader/epub](../../src/reader/epub) · [reader/storage](../../src/reader/storage.rs) · [shared/progress](../../src/shared/progress.rs) · [reader/interactions](../../src/reader/interactions.rs) · [reader/interaction_view](../../src/reader/interaction_view.rs) · [reader/epub/actions](../../src/reader/epub/actions.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -462,7 +462,7 @@
 | <a id="read-13"></a>[READ-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L340) | P1 | 용지 판형과 확대 범위 | [109](README.screens.md#s109) [110](README.screens.md#s110) [115](README.screens.md#s115) | 부분 | 부분 | 판형과 확대 수준 차이 |
 | <a id="read-14"></a>[READ-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L341) | P1 | 서체·테마와 문단 배치 | [109](README.screens.md#s109) [110](README.screens.md#s110) [115](README.screens.md#s115) | 부분 | 부분 | 글꼴과 문단 설정 일부 |
 | <a id="read-15"></a>[READ-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L342) | P0 | EPUB 원본 스타일·읽기 최적화 | [109](README.screens.md#s109) [115](README.screens.md#s115) [117](README.screens.md#s117) | 부분 | 부분 | 원본·최적화, CSS 일부 미지원 |
-| <a id="read-16"></a>[READ-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L343) | P1 | EPUB 본문 내 상호작용 | [109](README.screens.md#s109) [114](README.screens.md#s114) [118](README.screens.md#s118) | 없음 | 없음 | — |
+| <a id="read-16"></a>[READ-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L343) | P1 | EPUB 본문 내 상호작용 | [109](README.screens.md#s109) [114](README.screens.md#s114) [118](README.screens.md#s118) | 없음 | 부분 | 각주·장 링크와 돌아가기, 외부 주소 확인, 삽화 확대·이동. 오디오 연결 전. |
 | <a id="read-17"></a>[READ-17](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L344) | P1 | TXT 읽기와 오프셋 | [110](README.screens.md#s110) [115](README.screens.md#s115) [117](README.screens.md#s117) | 지원 | 지원 | 텍스트 인코딩과 위치 |
 | <a id="read-18"></a>[READ-18](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L345) | P2 | 도움말과 문맥 안내 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [122](README.screens.md#s122) | 부분 | 부분 | 기본 단축키 중심 |
 

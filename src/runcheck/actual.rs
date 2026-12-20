@@ -194,7 +194,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 if let Some(op)=stage.strip_prefix("organize-tool-writer-press-auth-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
                     crate::narration::manage::capture(&PathBuf::from(&path).join(format!("auth-{op}.png")),cx);
                 }
-                if let Some(op)=stage.strip_prefix("organize-tool-writer-press-voice-") && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
+                if let Some(op)=stage.strip_prefix("organize-tool-writer-press-voice-")
+                    .or_else(||stage.strip_prefix("organize-tool-writer-press-page-")) && op.chars().all(|c|c.is_ascii_alphanumeric() || c=='-') {
                     reader::preview::capture(&PathBuf::from(&path).join(format!("proof-{op}.png")),cx);
                 }
                 w.render_to_image().expect("surface").save(PathBuf::from(path).join(format!("{stage}.png"))).expect("png");
