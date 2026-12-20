@@ -66,6 +66,14 @@ impl Reader {
             "pin"=>Some(Action::Toolbar),
             "escape"=>Some(Action::Dismiss),
             "optimized"=>Some(Action::Optimized(true)),
+            "fonts"=>Some(Action::Fonts),
+            "font-nanum"|"font-jua"|"font-system"=>{
+                let index=self.typefaces.items.iter().position(|(name,header)|!*header && match op {
+                    "font-jua"=>name=="Jua","font-nanum"=>name=="Nanum Gothic",
+                    _=>self.typefaces.system.as_ref().is_some_and(|v|v.contains(name)),
+                });
+                index.map(Action::Typeface)
+            }
             "original"=>Some(Action::Optimized(false)),
             "turn-page"=>Some(Action::Effect(Effect::Page)),
             "comic-right"|"comic-left"=>{
@@ -161,7 +169,7 @@ impl Reader {
         let pending = self.animation.as_ref().is_some_and(|a| {
             !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
         });
-        if !failed && (!self.ready(self.page) || pending || !self.pending.is_empty()
+        if !failed && (self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
             || (matches!(check.stage.as_str(),"find"|"select-find") && self.finding)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
@@ -214,6 +222,8 @@ impl Reader {
             "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,
             "held":self.animation.as_ref().is_some_and(|a|a.holding),
             "panel":matches!(self.panel,Panel::Find|Panel::Contents|Panel::Highlights|Panel::Bookmarks),
+            "fonts":{"open":self.typefaces.open,"bundled":leaf::epub::BUNDLED.iter().position(|s|*s==self.active_font()),
+                "system":self.typefaces.system.as_ref().map_or(0,Vec::len),"book":self.families.len()},
             "settings":self.panel==Panel::Settings,"pages":self.count(),"results":self.results.len(),
             "spread":self.spread(),"scroll":self.scrolling(),"reader":if epub {pages.len()}else{0},
             "prefs":{"mode":self.prefs.mode,"cover":self.prefs.cover_alone,"fit":self.has_fit_choices(),

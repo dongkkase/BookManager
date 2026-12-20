@@ -5,6 +5,9 @@ use rustybuzz::{Face, UnicodeBuffer};
 use std::{collections::HashMap, fs::File, sync::Arc};
 use swash::{FontRef, CacheKey, scale::{Render, ScaleContext, Source, StrikeWith, image::{Image,Content}}, zeno::{Angle, Transform, Vector}};
 
+mod picker;
+pub use picker::{BUNDLED,Typeface,installed_families};
+
 enum Data {
     #[cfg(target_os = "macos")]
     System(Mmap),
@@ -123,6 +126,8 @@ impl Family {
 }
 
 pub struct Fonts {
+    selected:Option<picker::Selected>,
+    labels:HashMap<String,String>,
     fonts: Vec<Font>,
     families: Vec<Family>,
     fallback: Vec<u8>,
@@ -199,7 +204,7 @@ impl Fonts {
             fallback.push(fonts.len() as u8);
             fonts.push(face);
         }
-        let mut result = Self{fonts,families,fallback,emoji,names:HashMap::new(),linked:HashMap::new()};
+        let mut result = Self{selected:None,labels:HashMap::new(),fonts,families,fallback,emoji,names:HashMap::new(),linked:HashMap::new()};
         for (name,id) in [("apple sd gothic neo",0),("applesdgothicneo",0),("sans-serif",0),
             ("system-ui",0),("-apple-system",0),("arial",1),("serif",2),("applemyungjo",2),
             ("apple 명조",2),("times new roman",4)] {
@@ -266,6 +271,7 @@ impl Fonts {
                         Some(id)
                     });
                     let Some(face) = *face else {continue};
+                    result.labels.entry(name.clone()).or_insert_with(||css::family_label(family));
                     let group = result.linked.entry(path.clone()).or_default();
                     let family = *group.entry(name.clone()).or_insert_with(|| {
                         result.families.push(Family::default());
@@ -499,7 +505,7 @@ impl Shaper<'_> {
 #[derive(Default)]
 pub struct Painter {
     context:ScaleContext,
-    cache:HashMap<(u8,u16,u16,u8,u8),Image>,
+    cache:HashMap<(CacheKey,u16,u16,u8,u8),Image>,
     bytes:usize,
 }
 
@@ -561,7 +567,8 @@ impl Painter {
         let green=g.ink>>8 & 255;
         let b=g.ink&255;
         let dark=54*r+183*green+19*b<128*256;
-        let key=(g.font,g.id,(size*16.).round() as u16,q,g.flags | (u8::from(dark)<<7));
+        // A new reader typeface may reuse the previous face's numeric slot.
+        let key=(fonts.fonts[g.font as usize].key,g.id,(size*16.).round() as u16,q,g.flags | (u8::from(dark)<<7));
         if self.bytes>6*1024*1024 || self.cache.len()>=18_000 {
             self.bytes=0;
             self.cache.clear();

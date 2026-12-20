@@ -61,6 +61,9 @@ impl Preferences {
         Layout{
             width:(paper.w/zoom).floor().clamp(80.,8192.),height:(paper.h/zoom).floor().clamp(100.,8192.),
             pad_x:self.pad_x.clamp(0,80) as f32/zoom,pad_y:self.pad_y.clamp(0,80) as f32/zoom,
+            typeface:if self.optimized && (!self.text.font_family.is_empty() || self.sans) {
+                leaf::epub::Typeface::selected(&self.text.font_family)
+            }else{Default::default()},
             optimized:self.optimized,tint:self.theme!=0,sans:self.optimized && self.sans,
             font_size:if self.optimized {self.text.scale.map_or(self.font.clamp(8,42) as f32,|n|n.clamp(50,200) as f32*0.16)}else{16.},
             leading:if self.optimized {self.leading.clamp(100,300) as f32*0.01}else{1.2},

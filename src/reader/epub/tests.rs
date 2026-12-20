@@ -157,6 +157,35 @@ fn matching_classes_use_their_own_embedded_weight_and_unicode_range() {
 }
 
 #[test]
+fn optimized_font_selection_keeps_embedded_faces_and_repaints_reused_slots() {
+    let raw=book(r#"<style>@font-face{font-family:'Local Serif';src:url(../M.ttf)}</style>
+        <p>아침 바다 The morning sea</p>"#,"",&[("O/M.ttf",include_bytes!("../../../assets/Reader500.ttf"))]);
+    let mut doc=Document::new(raw,Layout::default()).unwrap();
+    assert_eq!(doc.families(),["Local Serif"]);
+    let layout=|name:&str|Layout{optimized:true,sans:true,typeface:Typeface::selected(name),..Layout::default()};
+    doc.reflow(layout("")).unwrap();
+    let matched=doc.pages[0].glyphs[0].font;
+    let bounds=Size{w:500.,h:700.};
+    let original=doc.render(0,bounds).unwrap().pixels;
+    let mut render=|name:&str|{
+        doc.reflow(layout(name)).unwrap();
+        doc.render(0,bounds).unwrap().pixels
+    };
+    let first=render(BUNDLED[0]);
+    let second=render(BUNDLED[1]);
+    assert!(first!=second);
+    assert!(second!=render(BUNDLED[2]));
+    assert!(first!=render(BUNDLED[3]));
+    assert!(first==render(BUNDLED[0]));
+    assert!(original==render("Local Serif"));
+    assert_eq!(matched,doc.pages[0].glyphs[0].font);
+    let mut txt=PlainText::new("가나다 ABC 123".as_bytes().to_vec(),layout("Jua")).unwrap();
+    let first=txt.render(0,bounds).unwrap().pixels;
+    txt.reflow(layout("Nanum Gothic")).unwrap();
+    assert!(first!=txt.render(0,bounds).unwrap().pixels);
+}
+
+#[test]
 fn very_deep_content_is_rejected_on_a_normal_worker_stack() {
     let content=format!("{}본문{}","<div>".repeat(162),"</div>".repeat(162));
     assert!(Document::new(book(&content,"",&[]),Layout::default()).is_err());

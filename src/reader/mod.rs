@@ -30,6 +30,7 @@ mod input;
 mod interactions;
 mod positions;
 mod preferences;
+mod typefaces;
 mod facing;
 mod strips;
 mod sound;
@@ -377,6 +378,8 @@ struct Reader {
     session:Session,
     prefs:Preferences,
     writer:storage::Writer,
+    families:Vec<String>,
+    typefaces:typefaces::Menu,
     facing:facing::State,
     voice:voice::Bar,
     soundtrack:sound::Playlist,
@@ -479,7 +482,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
+        Self{session,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
@@ -500,6 +503,7 @@ impl Reader {
                 self.session.map_cover(cover);
                 relocate::install(&mut self.session, matches);
             }
+            Event::Families(names)=>self.families=names,
             Event::Ready(id,meta,locations) if id==self.generation=>{
                 self.meta=meta;
                 self.positions=locations;

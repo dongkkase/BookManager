@@ -6,7 +6,7 @@ pub(super) enum Action {
     Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
     Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
-    Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
+    Padding(bool,i32),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
@@ -23,6 +23,7 @@ impl Reader {
     pub(super) fn action(&mut self,action:Action,w:&mut Window,cx:&mut Context<Self>) {
         if self.interaction.modal() && !matches!(action,Action::Interact(_)) {return;}
         let mut changed=false;
+        if !matches!(action,Action::Fonts) {self.typefaces.open=false;}
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
         if !matches!(action,Action::ScrollMenu(_)) {self.scroller.menu=None;}
         match action {
@@ -119,7 +120,11 @@ impl Reader {
                 *side=(*side+n).clamp(0,80);
                 changed=true;
             }
-            Action::Sans=>{self.prefs.sans = !self.prefs.sans;changed=true;}
+            Action::Fonts=>{
+                self.toggle_fonts(cx);
+                w.focus(&self.focus,cx);
+            }
+            Action::Typeface(index)=>changed=self.pick_font(index),
             Action::Speed(n)=>{self.prefs.speed=(self.prefs.speed+n).clamp(200,1400);changed=true;}
             Action::Reset=>{
                 self.facing.manual=false;
@@ -294,6 +299,10 @@ impl Reader {
                 _=>return,
             };
             self.interaction_cmd(op,w,cx);
+            return;
+        }
+        if self.typefaces.open && self.font_key(key,w,cx) {
+            cx.stop_propagation();
             return;
         }
         if self.soundtrack.menu && key=="escape" {

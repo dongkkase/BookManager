@@ -185,7 +185,9 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         }
         let processed = s.pictures.len();
         cx.on_next_frame(w, move |s, w, cx| {
-            if reader::preview::waiting(cx) || s.checking_matches() || !s.loads.is_empty() || processed != s.pictures.len() {
+            // Saving the profile can schedule its new thumbnail during the intervening render.
+            if reader::preview::waiting(cx) || s.checking_matches() || s.portraits.pending()
+                || !s.loads.is_empty() || processed != s.pictures.len() {
                 ready(stage, w, cx, Some(listed));
                 return;
             }

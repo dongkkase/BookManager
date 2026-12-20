@@ -162,6 +162,7 @@ pub struct Positions {
 
 pub trait Source {
     fn positions(&self)->Positions {Positions::default()}
+    fn families(&self)->Vec<String> {vec![]}
     fn meta(&self) -> Meta;
     fn measure(&mut self, _index: usize) -> Result<Option<Size>> { Ok(None) }
     fn tiled(&self,_index:usize)->bool {false}

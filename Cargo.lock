@@ -613,6 +613,7 @@ dependencies = [
  "encoding_rs",
  "fastrand",
  "flate2",
+ "fontdb 0.24.0",
  "gpui",
  "gpui_platform",
  "hayro",

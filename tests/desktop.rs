@@ -704,3 +704,55 @@ fn webtoon_keeps_the_visible_rows_sharp_through_zoom_jump_and_reopen() {
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn reader_typefaces_keep_the_bookmark_and_format_preferences() {
+    let home=tempfile::tempdir().unwrap();
+    let books=home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("fonts.epub");
+    let text=books.join("text.txt");
+    fs::write(&pdf,include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub,include_bytes!("../examples/typography/방파제의 작은 기록.epub")).unwrap();
+    fs::write(&text,"아침 바다 풍경을 따라 걷는 길.\n".repeat(160)).unwrap();
+    let manifest=home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"samples":{"sample-txt":text}}).to_string()).unwrap();
+    let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    let opened=app.operation("epub");
+    assert!(opened["fonts"]["book"].as_u64().unwrap()>0);
+    app.operation("optimized");
+    app.operation("next");
+    assert_eq!(app.operation("bookmark")["visibleBookmark"],true);
+    app.operation("settings");
+    let groups=app.operation("fonts");
+    assert_eq!(groups["fonts"]["open"],true);
+    assert!(groups["fonts"]["system"].as_u64().unwrap()>0);
+    assert_eq!(app.operation("font-nanum")["fonts"]["bundled"],1);
+    assert_eq!(app.operation("first-bookmark")["visibleBookmark"],true);
+    app.operation("fonts");
+    assert_eq!(app.operation("font-system")["fonts"]["open"],false);
+    app.operation("fonts");
+    let chosen=app.operation("font-jua");
+    assert_eq!(chosen["fonts"]["bundled"],3);
+    assert_eq!(chosen["page"]["broken"],0);
+    app.operation("close");
+    let again=app.operation("epub");
+    assert_eq!(again["fonts"]["bundled"],3);
+    assert_eq!(again["saved"],chosen["saved"]);
+    assert_eq!(again["marks"],1);
+    app.operation("original");
+    assert_eq!(app.operation("first-bookmark")["visibleBookmark"],true);
+    app.operation("close");
+    assert_eq!(app.operation("sample-txt")["fonts"]["bundled"],0);
+    app.operation("settings");
+    app.operation("fonts");
+    assert_eq!(app.operation("font-nanum")["fonts"]["bundled"],1);
+    app.operation("close");
+    assert_eq!(app.operation("sample-txt")["fonts"]["bundled"],1);
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}

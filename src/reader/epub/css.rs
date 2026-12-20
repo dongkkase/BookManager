@@ -191,7 +191,8 @@ pub struct Style {
 impl Style {
     pub fn root(layout: Layout) -> Self {
         Self {
-            fonts:[if layout.optimized {if layout.sans {3}else{2}} else {0},0,0,0,0,0], size: layout.font_size,
+            fonts:[if layout.optimized {layout.typeface.family().unwrap_or(if layout.sans {3}else{2})}else{0},0,0,0,0,0],
+            size:layout.font_size,
             leading: if layout.optimized {Leading::Factor(layout.leading)} else {Leading::Normal},
             ink:layout.ink, weight:400, widows:2, orphans:2,
             ..Self::default()
@@ -232,7 +233,9 @@ struct Declaration {
     image:Option<u16>,
 }
 
-fn parse(css: &str) -> Vec<Declaration> {
+fn parse(css:&str)->Vec<Declaration> {parse_rules(css,false)}
+
+fn parse_rules(css:&str,descriptor:bool)->Vec<Declaration> {
     let mut out=vec![];
     for line in css.split(';').take(256) {
         let Some((key,value))=line.split_once(':') else {continue};
@@ -252,7 +255,7 @@ fn parse(css: &str) -> Vec<Declaration> {
         let important=value.rsplit_once('!').is_some_and(|(_,s)|s.trim().eq_ignore_ascii_case("important"));
         if important {value=value.rsplit_once('!').unwrap().0.trim_end();}
         if key.is_empty() || value.is_empty() {continue;}
-        let value=if key=="src" || key.contains("background") {value.to_string()} else {value.to_ascii_lowercase()};
+        let value=if key=="src" || key.contains("background") || descriptor && key=="font-family" {value.to_string()} else {value.to_ascii_lowercase()};
         out.push(Declaration{key,value,important,image:None});
     }
     out
@@ -302,16 +305,18 @@ pub struct Sheet {
 }
 
 pub fn declarations(css: &str) -> Vec<(String,String)> {
-    parse(css).into_iter().map(|d|(d.key,d.value)).collect()
+    parse_rules(css,true).into_iter().map(|d|(d.key,d.value)).collect()
 }
 
 pub fn unquote(v: &str) -> &str { v.trim().trim_matches(['\'','"']) }
 
 // Publisher styles may spell the same Korean family with escaped Unicode in
 // @font-face and with literal characters in subsequent font-family rules.
-pub fn family_name(raw:&str)->String {
+pub fn family_name(raw:&str)->String { family_label(raw).to_lowercase() }
+
+pub fn family_label(raw:&str)->String {
     let value=unquote(raw);
-    if !value.contains('\\') {return value.to_lowercase();}
+    if !value.contains('\\') {return value.to_string();}
     let mut chars=value.chars().peekable();
     let mut output=String::new();
     while let Some(c)=chars.next() {
@@ -331,7 +336,7 @@ pub fn family_name(raw:&str)->String {
             if chars.peek().is_some_and(|v|v.is_ascii_whitespace()) {chars.next();}
         }
     }
-    output.to_lowercase()
+    output
 }
 
 fn media_ok(query:&str,layout:Layout)->bool {

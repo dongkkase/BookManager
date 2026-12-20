@@ -35,6 +35,7 @@ pub struct Hit {
 }
 
 pub enum Event {
+    Families(Vec<String>),
     Ready(u64,Meta,leaf::Positions),
     Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size, bool),
@@ -127,6 +128,8 @@ impl Search {
 
 fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Event>,
     reflow:impl Fn(&mut D,Layout)->Result<()>)->Result<()> {
+    let families=doc.families();
+    if !families.is_empty() && events.send_blocking(Event::Families(families)).is_err() {return Ok(());}
     if events.send_blocking(Event::Ready(0,doc.meta(),doc.positions())).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();

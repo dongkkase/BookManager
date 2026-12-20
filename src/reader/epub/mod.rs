@@ -15,6 +15,7 @@ mod css;
 mod flow;
 mod decor;
 mod font;
+pub use font::{Typeface,BUNDLED,installed_families};
 mod plain;
 pub use plain::PlainText;
 pub use plain::decode as decode_text;
@@ -46,6 +47,7 @@ pub struct Layout {
     pub pad_x:f32,
     pub pad_y:f32,
     pub font_size:f32,
+    pub typeface:Typeface,
     pub leading:f32,
     pub sans:bool,
     pub optimized:bool,
@@ -57,7 +59,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default()->Self {
         Self{width:526.,height:779.,pad_x:40.,pad_y:40.,font_size:16.,leading:1.2,
-            sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
+            typeface:Typeface::default(),sans:false,optimized:false,tint:false,paper:0xffffff,ink:0}
     }
 }
 
@@ -146,6 +148,7 @@ impl Document {
             "책 화면 크기가 올바르지 않습니다.");
         layout.pad_x=layout.pad_x.clamp(0.,(layout.width-40.)/2.);
         layout.pad_y=layout.pad_y.clamp(0.,(layout.height-40.)/2.);
+        self.fonts.activate(&mut layout);
         let mut shaper=self.fonts.shaper();
         let mut flow=Typesetter {
             pages:vec![],targets:HashMap::new(),links:vec![],glyph_count:0,layout,
@@ -253,6 +256,7 @@ impl Document {
 
 impl Source for Document {
     fn meta(&self)->Meta {self.meta.clone()}
+    fn families(&self)->Vec<String> {self.fonts.choices()}
 
     fn text(&mut self,index:usize)->Result<Arc<Text>> {
         Ok(Arc::new(self.pages.get(index).context("범위를 벗어난 쪽입니다.")?.text()))

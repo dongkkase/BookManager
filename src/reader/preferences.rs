@@ -57,7 +57,7 @@ impl TextStyle {
         let migrated=numeric(&v["fontSize"]).map_or(100,|n|((n/14.*100.).round() as i32).clamp(50,200));
         Self{
             font_family:v["fontFamily"].as_str().map(str::trim)
-                .filter(|s|s.len()<=240 && !s.contains(['/', '\\', ':']) && !s.chars().any(char::is_control))
+                .filter(|s|s.len()<=128 && !s.contains(['/', '\\', ':']) && !s.chars().any(char::is_control))
                 .unwrap_or_default().to_string(),
             spacing:number(&v["letterSpacing"],0,20,0),
             paragraph:number(&v["paragraphSpacing"],0,120,28),
@@ -92,7 +92,8 @@ impl Preferences {
         let sheet=Sheet::imported(reader,optimized);
         let step=number(&reader["lineHeightStep"],1,16,4);
         let seconds=number(&scroll["autoSeconds"],0,60,20);
-        let text=TextStyle::imported(reader);
+        let mut text=TextStyle::imported(reader);
+        if kind=="epub" && text.font_family=="Noto Sans KR" {text.font_family.clear();}
         let zoom=numeric(&prefs["zoom"]).filter(|n|*n!=0.).unwrap_or(100.);
         let keyboard=numeric(&scroll["keyboardPercent"]).filter(|n|*n>0.).unwrap_or(85.);
         Self{

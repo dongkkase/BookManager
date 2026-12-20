@@ -57,6 +57,7 @@ impl PlainText {
         ensure!((80.0..=8192.).contains(&layout.width) && (100.0..=8192.).contains(&layout.height),
             "책 화면 크기가 올바르지 않습니다.");
         layout.optimized = true;
+        self.fonts.activate(&mut layout);
         layout.font_size = layout.font_size.clamp(8., 72.);
         layout.leading = layout.leading.clamp(1., 3.);
         layout.pad_x = layout.pad_x.clamp(0., (layout.width - 40.) * 0.5);

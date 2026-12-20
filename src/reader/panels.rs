@@ -79,6 +79,42 @@ impl Reader {
                 .child(label("Aa 가나다",18.,500.,ink))))
     }
 
+    fn font_list(&self,cx:&Context<Self>)->Div {
+        let menu=&self.typefaces;
+        let head=row().w_full().h(px(35.)).px(px(10.)).gap(px(8.)).flex_none()
+            .rounded(px(7.)).border_1().border_color(rgb(if menu.open {BLUE}else{HAIR}))
+            .child(label(self.active_font().to_owned(),12.,500.,INK).truncate().flex_1())
+            .child(icon(if menu.open {"ChevronUp"}else{"ChevronDown"},13.,INK));
+        let mut chooser=col().w_full().flex_none().gap(px(4.))
+            .child(tap(cx,"font-select",Action::Fonts,head).hover(|n|n.border_color(rgb(BLUE))));
+        if menu.open {
+            let names=gpui::uniform_list("font-options",menu.items.len(),cx.processor(
+                |s,range:std::ops::Range<usize>,_,cx|{
+                    let menu=&s.typefaces;
+                    let active=s.active_font();
+                    range.filter_map(|index|{
+                        let (name,header)=menu.items.get(index)?;
+                        let selected=!header && name.eq_ignore_ascii_case(active);
+                        let line=row().w_full().h(px(29.)).px(px(10.)).gap(px(5.)).flex_none()
+                            .when(*header,|n|n.bg(rgb(GREY)))
+                            .when(index==menu.cursor,|n|n.bg(rgb(TINT)))
+                            .child(label(name.clone(),if *header {11.}else{12.},if selected || *header {600.}else{500.},
+                                if *header {MUTED}else if selected {BLUE}else{INK}).truncate().flex_1())
+                            .when(selected,|n|n.child(icon("Check",13.,BLUE)));
+                        Some(if *header {line.into_any_element()}else{
+                            tap(cx,("typeface",index),Action::Typeface(index),line)
+                                .hover(|n|n.bg(rgb(TINT))).into_any_element()
+                        })
+                    }).collect::<Vec<_>>()
+                }
+            )).track_scroll(&menu.scroll).size_full();
+            chooser=chooser.child(div().w_full().h(px((menu.items.len() as f32*29.+2.).min(204.)))
+                .flex_none().rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(HAIR)).child(names));
+            if menu.loading {chooser=chooser.child(hint("시스템 폰트 불러오는 중…"));}
+        }
+        chooser
+    }
+
     fn paper_choices(&self,cx:&Context<Self>)->Div {
         let i=self.prefs.paper.min(layout::PAPER_LABELS.len()-1);
         let paper=|index:usize|{
@@ -189,10 +225,8 @@ impl Reader {
                 .child(stepper(cx,"pad-h","좌우 여백",format!("{} px",p.pad_x),Action::Padding(true,-4),Action::Padding(true,4)))
                 .child(stepper(cx,"pad-v","위아래 여백",format!("{} px",p.pad_y),Action::Padding(false,-4),Action::Padding(false,4)));
             if p.optimized {
-                list=list.child(choices(cx,"font",&[
-                    ("고딕","",p.sans,if p.sans {Action::Mode(p.mode)}else{Action::Sans}),
-                    ("명조","",!p.sans,if p.sans {Action::Sans}else{Action::Mode(p.mode)}),
-                ])).child(stepper(cx,"font-size","글자 크기",format!("{} px",p.font),Action::Font(-1),Action::Font(1)))
+                list=list.child(subtitle("글꼴")).child(self.font_list(cx))
+                    .child(stepper(cx,"font-size","글자 크기",format!("{} px",p.font),Action::Font(-1),Action::Font(1)))
                     .child(stepper(cx,"line-spacing","줄 간격",format!("{}%",p.leading),Action::Leading(-10),Action::Leading(10)));
             }
         }
