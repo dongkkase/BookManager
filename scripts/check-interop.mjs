@@ -1811,6 +1811,8 @@ async function verify() {
             const stopped = await run('service-stop');
             assert.ok(stopped.started === 0 && stopped.events >= 2);
             assert.equal((await run('service-reset')).events,0);
+            const { checkReadive } = await import('../scripts/check-readive.mjs');
+            await checkReadive({ source,port,config,run });
             console.log('공유 서버 · 설정 저장과 자격 증명, 탭 이동 중 WebDAV 유지 및 종료를 확인했습니다.');
         }
         const done = once(child, 'exit');

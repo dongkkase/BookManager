@@ -3,9 +3,11 @@ use super::*;
 use crate::sharing::{self,Options,Interface,Protocol,Server};
 use std::collections::VecDeque;
 mod panel;
+mod connection;
 
 pub(super) struct Service {
     base:Option<Options>,
+    direct:connection::Panel,
     draft:Options,
     fields:[Entity<TextInput>;5],
     devices:Vec<Interface>,
@@ -38,13 +40,13 @@ impl Service {
             cx.observe(&entry,|_,_,cx|cx.notify()).detach();
             entry
         });
-        Self{base:None,draft:Options::read(&serde_json::Value::Null),fields,
+        Self{base:None,direct:connection::Panel::new(cx),draft:Options::read(&serde_json::Value::Null),fields,
             devices:vec![],started:[None,None,None],loading:false,saving:false,busy:None,launch:None,confirm:None,
             error:None,did_enter:false,visible:false,help:false,addresses:false,logs:VecDeque::new(),
             lines:ScrollHandle::new(),scroll:ScrollHandle::new(),watch:false,tx,rx,debounce:0,pending:false}
     }
 
-    pub(super) fn waiting(&self)->bool {self.loading || self.saving || self.busy.is_some() || self.pending}
+    pub(super) fn waiting(&self)->bool {self.loading || self.saving || self.busy.is_some() || self.pending || self.direct.busy}
 
     fn enabled(&self)->bool {self.base.is_some() && !self.loading && self.busy.is_none() && self.launch.is_none()}
 
@@ -156,11 +158,14 @@ impl Desk {
         m.did_enter=tab;
         if !tab {
             m.mask(false,cx);
+            m.direct.dismiss();
             m.confirm=None;
             m.addresses=false;
         }
         if enter && !m.waiting() {
+            let direct=m.direct.open;
             self.load_services(w,cx);
+            if direct {self.refresh_direct(w,cx);}
             return;
         }
         if m.capture(w,cx,!tab) {
@@ -303,6 +308,7 @@ impl Desk {
     }
 
     pub(crate) fn service_key(&mut self,key:&str,shift:bool,w:&mut Window,cx:&mut Context<Self>) {
+        if self.work.share.direct.open {self.direct_key(key,shift,w,cx);return;}
         let m=&mut self.work.share;
         if key=="escape" {
             m.addresses=false;
@@ -329,7 +335,7 @@ impl Desk {
 }
 
 impl Desk {
-    pub(crate) fn service_count(&self)->usize {self.work.share.count()}
+    pub(crate) fn service_count(&self)->usize {self.work.share.count()+usize::from(self.work.share.direct.running())}
 
     pub(crate) fn open_services(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         self.select_tab(Tab::Sharing,w,cx);
@@ -339,7 +345,7 @@ impl Desk {
     pub(super) fn sharing_probe(&self)->serde_json::Value {
         let m=&self.work.share;
         serde_json::json!({"ready":m.enabled(),"started":m.count(),"masked":!m.visible,"events":m.logs.len(),
-            "error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting()})
+            "error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
     }
 
     #[cfg(feature="visual-checks")]
@@ -347,6 +353,7 @@ impl Desk {
         let m=&mut self.work.share;
         assert!(self.automated && m.draft.address.is_loopback() && m.enabled() && self.work.tab==Tab::Sharing);
         match command {
+            op if op.starts_with("direct-")=>self.exercise_direct(&op[7..],w,cx),
             "credentials"=>{
                 m.set(3,"qa-reader",w,cx);
                 m.set(4,"fixture only",w,cx);

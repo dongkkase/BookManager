@@ -1132,6 +1132,7 @@ impl Render for Desk {
             .relative()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::direct_capture))
             .capture_key_down(cx.listener(Self::writer_capture))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back),
@@ -1198,6 +1199,7 @@ impl Render for Desk {
             root = root.child(div().absolute().size_full().occlude());
         }
         if self.work_busy() {root=root.child(self.job_overlay(cx));}
+        if let Some(prompt)=self.direct_prompt(cx) {root=root.child(prompt);}
         root
     }
 }

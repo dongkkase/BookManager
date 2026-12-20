@@ -1,6 +1,6 @@
 use super::*;
 
-fn hint(s:&str,c:Colors)->Div {
+pub(super) fn hint(s:&str,c:Colors)->Div {
     label(s.to_owned(),12.5,520.,c.muted).whitespace_normal().min_w_0()
 }
 
@@ -127,7 +127,7 @@ impl Desk {
             .when(tls,|n|n.child(hint("자체 서명 인증서를 사용합니다.",c)))
     }
 
-    fn service_logs(&self,cx:&Context<Self>)->Div {
+    pub(super) fn service_logs(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let m=&self.work.share;
         let mut body=col().w_full().flex_1().gap(px(6.)).id("service-log").track_scroll(&m.lines).overflow_y_scroll();
@@ -147,6 +147,7 @@ impl Desk {
     pub(in crate::work) fn sharing_view(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let m=&self.work.share;
+        if m.direct.open {return self.direct_view(cx);}
         let padding=(self.width*0.03).clamp(22.,50.);
         let gap=(self.width*0.016).clamp(14.,20.);
         let compact=self.width<900.;
@@ -162,6 +163,7 @@ impl Desk {
                 .child(col().flex_1().gap(px(5.)).child(label("공유 서버",25.,740.,c.ink))
                     .child(hint("같은 네트워크에서 공유할 서버의 주소와 실행 상태를 확인하세요.",c)))
                 .when(m.waiting(),|n|n.child(hint("처리 중",c)))
+                .child(button(chip("Smartphone","리디브 연동",c),"open-readive",c,cx,Self::show_direct))
                 .child(button(square("RefreshCw",c),"refresh-services",c,cx,Self::load_services)));
         if let Some(message)=&m.error {
             inner=inner.child(row().w_full().gap(px(9.)).p(px(10.)).rounded(px(7.)).bg(rgb(mix(c.card,0xd25048,0.09)))

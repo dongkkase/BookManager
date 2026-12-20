@@ -410,6 +410,7 @@ SOFTWARE.
 | [prost-derive](https://crates.io/crates/prost-derive/0.14.6) | 0.14.6 | Apache-2.0 |
 | [pxfm](https://crates.io/crates/pxfm/0.2.2) | 0.2.2 | BSD-3-Clause OR Apache-2.0 |
 | [qoi](https://crates.io/crates/qoi/0.4.1) | 0.4.1 | MIT/Apache-2.0 |
+| [qrcode](https://crates.io/crates/qrcode/0.14.1) | 0.14.1 | MIT OR Apache-2.0 |
 | [quick-error](https://crates.io/crates/quick-error/2.0.1) | 2.0.1 | MIT/Apache-2.0 |
 | [quote](https://crates.io/crates/quote/1.0.47) | 1.0.47 | MIT OR Apache-2.0 |
 | [rand](https://crates.io/crates/rand/0.10.5) | 0.10.5 | MIT OR Apache-2.0 |
@@ -529,6 +530,7 @@ SOFTWARE.
 | [syn](https://crates.io/crates/syn/3.0.10) | 3.0.10 | MIT OR Apache-2.0 |
 | [synstructure](https://crates.io/crates/synstructure/0.13.2) | 0.13.2 | MIT |
 | [synstructure](https://crates.io/crates/synstructure/0.14.0) | 0.14.0 | MIT |
+| [sysinfo](https://crates.io/crates/sysinfo/0.31.4) | 0.31.4 | MIT |
 | [taffy](https://crates.io/crates/taffy/0.16.1) | 0.16.1 | MIT |
 | [tar](https://crates.io/crates/tar/0.4.47) | 0.4.47 | MIT OR Apache-2.0 |
 | [tempfile](https://crates.io/crates/tempfile/3.27.0) | 3.27.0 | MIT OR Apache-2.0 |

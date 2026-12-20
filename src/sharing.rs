@@ -6,6 +6,7 @@ mod opds;
 mod pages;
 mod tags;
 mod dav;
+pub(crate) mod direct;
 mod net;
 pub(crate) mod scope;
 mod tls;
