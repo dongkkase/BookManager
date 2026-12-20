@@ -127,6 +127,7 @@ fn apply(run:&mut TextRun,m:&Mark,dark:bool) {
         "link"|"audioRange"|"tts"=>{
             let c=match m.kind.as_str() {"audioRange"=>0x08927a,"tts"=>0xac779c,_=>0x497fdd};
             run.color=rgb(c).into();
+            if m.kind=="audioRange" {run.background_color=Some(rgba(0x13aa891f).into());}
             run.underline=Some(UnderlineStyle{thickness:px(1.),wavy:m.kind=="tts",..Default::default()});
         }
         "textStyle"=>{

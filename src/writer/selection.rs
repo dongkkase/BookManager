@@ -122,6 +122,10 @@ impl Fragment {
             ch.content=copy.root.clone();
             if ch.validate().is_ok() && Flow::new(&ch.content).text==plain {return Some(copy);}
         }
+        if let Some(url)=media::video(plain) {
+            let video=Node::leaf("media",json!({"url":url,"title":"","id":uid("n")}));
+            return Some(Self{version:1,source:String::new(),root:Node::doc(vec![video])});
+        }
         let rich=incoming::pasted_html(&native::html()?).ok()?;
         Some(Self{version:1,source:String::new(),root:rich})
     }

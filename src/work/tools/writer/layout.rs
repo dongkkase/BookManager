@@ -53,6 +53,9 @@ impl Desk {
             }));
         }
         commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
+            .child(button(toggle(false,"오디오",c),"write-audio",c,cx,|s,w,cx|s.author_media(false,false,w,cx)))
+            .child(button(toggle(false,"오디오 연결",c),"write-attach",c,cx,|s,w,cx|s.author_media(false,true,w,cx)))
+            .child(button(toggle(false,"미디어",c),"write-media",c,cx,|s,w,cx|s.author_media(true,false,w,cx)))
             .child(button(toggle(false,"표 삽입",c),"write-table",c,cx,|s,w,cx|s.writer_table(false,w,cx)))
             .child(button(toggle(false,"링크",c),"write-link",c,cx,Self::author_link))
             .child(button(toggle(false,"각주",c),"write-footnote",c,cx,Self::author_note))

@@ -41,6 +41,15 @@ impl Desk {
                 "image"=>"이미지","table"=>"표","columns"=>"다단","audio"=>"오디오","media"=>"미디어",_=>"구분선",
             };
             line=line.child(label(kind,12.5,640.,c.good));
+            if matches!(n.kind.as_str(),"media"|"audio") {
+                let video=n.kind=="media";
+                line=line.child(button(toggle(true,if video {"미디어 수정"} else {"오디오 설정"},c),"write-clip",c,cx,
+                    move|s,w,cx|s.author_media(video,false,w,cx)));
+                if video && let Some(url)=crate::writer::video(n.attr("url")) {
+                    line=line.child(button(toggle(false,"원본 열기",c),"write-media-open",c,cx,
+                        move|s,_,cx|if !s.automated {cx.open_url(&url);}));
+                }
+            }
             if n.kind=="image" {line=line.child(self.picture_controls(n,true,cx));}
             if n.kind=="table" {
                 line=line.child(button(toggle(true,"표와 셀 편집",c),"write-edit-table",c,cx,|s,w,cx|s.writer_table(true,w,cx)));
@@ -55,6 +64,10 @@ impl Desk {
                 (Change::AddLine(true),"뒤 문단"),(Change::Remove,"삭제")].into_iter().enumerate() {
                 line=line.child(button(toggle(false,title,c),("move-block",i),c,cx,move|s,w,cx|s.element_action(op,w,cx)));
             }
+            has=true;
+        }
+        if row_data.node.textblock() && s.flow.marked(r.start,"audioRange").is_some() {
+            line=line.child(button(toggle(true,"오디오 연결 편집",c),"inline-audio",c,cx,|s,w,cx|s.author_media(false,true,w,cx)));
             has=true;
         }
         if row_data.node.textblock() && let Some((mark,_))=s.flow.marked(r.start,"link") {

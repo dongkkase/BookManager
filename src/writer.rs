@@ -26,6 +26,8 @@ mod structure;
 pub(crate) mod history;
 mod validation;
 mod media;
+pub(crate) use media::video;
+pub(crate) mod soundtrack;
 mod package;
 mod recovery;
 #[cfg(test)]

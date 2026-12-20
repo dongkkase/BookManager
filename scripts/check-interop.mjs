@@ -1143,6 +1143,43 @@ async function verify() {
             await run('close');
             console.log('본문 그림 · 글 배치·단위·설명·대체 텍스트, 편집 취소와 한 곳만 픽셀 편집, 실행 취소 및 원본을 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            copyFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3'), join(folder, 'Voice.mp3'));
+            await run('home');
+            await run('new');
+            await run('type');
+            await run('bold');
+            assert.equal((await run('clip-file')).assets, 1);
+            assert.equal((await run('clip-block')).menu, 'Writer');
+            assert.equal((await run('yes')).media.audio, 1);
+            assert.equal((await run('clip-attach')).menu, 'Writer');
+            await run('clip-tune');
+            await run('clip-check');
+            const linked = (await run('yes')).media;
+            assert.ok(linked.groups === 1 && linked.audio === 0 && linked.parts >= 3);
+            assert.equal((await run('undo')).media.audio, 1);
+            assert.equal((await run('redo')).media.groups, 1);
+            await run('clip-edit');
+            assert.equal((await run('clip-remove')).media.parts, 0);
+            await run('undo');
+            await run('clip-web');
+            assert.equal((await run('yes')).media.video, 1);
+            assert.equal((await run('clip-save')).saved, true);
+            const project = await openProjectPackage(join(folder, 'Soundtrack.bmepub'), join(temp, 'verify-track'));
+            const blocks = project.chapters[0].content.content;
+            const media = blocks.find(n => n.type === 'media');
+            assert.equal(media.attrs.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=123');
+            const parts = blocks.flatMap(n => n.content ?? []).flatMap(n => n.marks ?? []).filter(m => m.type === 'audioRange');
+            assert.equal(parts.length, linked.parts);
+            const a = parts[0].attrs;
+            for (const part of parts) assert.deepEqual(part.attrs, a);
+            assert.deepEqual([a.assetId,a.title,a.kind,a.loop,a.controls,a.volume],[project.assets[0].id,'바닷소리','background',true,false,0.45]);
+            await run('back');
+            await run('close');
+            console.log('오디오 · 블록을 다중 문단 구간으로 옮기고 연결 해제·취소, 음량·반복·영상 링크 보존을 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);
