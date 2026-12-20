@@ -92,7 +92,11 @@ impl Desk {
             Menu::NewCollection => ("새 컬렉션", 381., true, 224.),
             Menu::RenameCollection(_) => ("컬렉션 이름 변경", 381., true, 224.),
             Menu::RemoveCollection(_) => ("컬렉션 변경 확인", 398., true, 254.),
-            Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
+            Menu::Note(_) => ("내가 남긴 문장", 506., true, 488.),
+            Menu::NoteBooks => ("주석을 남긴 도서",394.,true,600.),
+            Menu::DeleteNote(_) => ("이 주석을 삭제할까요?",425.,true,399.),
+            Menu::NoteExport => ("주석 내보내기",340.,true,253.),
+            Menu::CopyNote => ("문장 직접 복사",484.,true,233.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
@@ -873,6 +877,18 @@ impl Desk {
                         12., 570., c.muted).px(px(9.))))
                     .child(item(0, "TextQuote", "새 주석만 가져오기", false, c, cx, Self::import_annotations));
             }
+            Menu::NoteBooks => return self.annotated_books(cx),
+            Menu::DeleteNote(ix) => return self.deletion_confirmation(ix,cx),
+            Menu::CopyNote => {
+                body = body.child(hint("클립보드에서 확인할 수 없습니다. 아래 문장을 선택해 복사하세요.",c))
+                    .child(row().h(px(40.)).w_full().px(px(10.)).rounded(px(7.)).border_1().border_color(rgb(c.accent))
+                        .child(self.editor.clone()));
+            }
+            Menu::NoteExport => {
+                for (i,name) in ["Markdown (.md)","스프레드시트 (.csv)","JSON (.json)"].into_iter().enumerate() {
+                    body = body.child(item(i,"FileText",name,false,c,cx,move |s,w,cx|s.export_notes(i,w,cx)));
+                }
+            }
             Menu::Note(ix) => {
                 let Some((id, note)) = self.lib.notes.get(ix) else { return body };
                 let id = *id;
@@ -889,12 +905,9 @@ impl Desk {
                     )
                     .when(self.lib.local, |n| n.child(item(1, "BookOpen", "이 위치에서 읽기", false, c, cx,
                         move |s, w, cx| s.read_note(ix, w, cx))))
-                    .child(item(2, "Copy", "문장 복사", false, c, cx, move |s, _, cx| {
-                        if let Some((_, note)) = s.lib.notes.get(ix) {
-                            cx.write_to_clipboard(ClipboardItem::new_string(note.text.clone()));
-                            s.message("문장을 복사했습니다.", cx);
-                        }
-                    }))
+                    .child(item(2, "Copy", "문장 복사", false, c, cx, move |s,w,cx| s.copy_note(ix,w,cx)))
+                    .when(self.lib.local, |node| node.child(item(3, "Trash2", "주석 삭제", false, c, cx,
+                        move |s,w,cx| s.ask_delete_note(ix,w,cx))))
                     .child(item(0, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                         s.pop(Menu::Book(id), w, cx)
                     }));

@@ -5,6 +5,7 @@ mod duplicates;
 mod file_check;
 mod find;
 mod metadata;
+mod notes;
 mod import;
 mod profile;
 mod settings;
@@ -77,6 +78,10 @@ enum Menu {
     Columns,
     Recommendations,
     Note(usize),
+    DeleteNote(usize),
+    NoteBooks,
+    NoteExport,
+    CopyNote,
     ImportNotes,
     Duplicates,
     FileCheck,
@@ -120,6 +125,7 @@ struct Desk {
     change_warning: bool,
     open_request: u64,
     opening_book: bool,
+    notebook: notes::Notebook,
     annotation_batch: Option<reader::legacy::Batch>,
     importing_notes: bool,
     duplicates: Option<duplicates::Dialog>,
@@ -179,7 +185,6 @@ struct Desk {
     checking_recent: usize,
     suggestion: usize,
     autoplay: bool,
-    quote: usize,
     shelves: [usize; 2],
     journal_details: bool,
     calendar_focus: FocusHandle,
@@ -248,6 +253,7 @@ impl Desk {
             change_warning: false,
             open_request: 0,
             opening_book: false,
+            notebook: notes::Notebook::new(cx),
             annotation_batch: None,
             importing_notes: false,
             duplicates: None,
@@ -307,7 +313,6 @@ impl Desk {
             checking_recent: 0,
             suggestion: 0,
             autoplay,
-            quote: 0,
             shelves: [0, 0],
             journal_details: false,
             calendar_focus: cx.focus_handle(),
@@ -411,6 +416,8 @@ impl Desk {
         self.tree_cursor = None;
         self.letter_at = None;
         if to == Route::Missing { self.find_volumes(w, cx); }
+        if to == Route::Notes { self.notebook.feed = true; }
+        if to == Route::Dashboard && push { self.notebook.passage = None; }
         self.grid_offset = 0;
         cx.on_next_frame(w, |_, _, cx| cx.notify());
         self.grid_scroll = UniformListScrollHandle::new();
@@ -472,6 +479,7 @@ impl Desk {
     }
     fn set_view(&mut self, view: View, w: &mut Window, cx: &mut Context<Self>) {
         self.remember_visit(cx);
+        if self.browser.route==Route::Notes { self.notebook.feed = false; }
         self.browser.view = view;
         self.grid = self.measure_grid();
         self.menu = Menu::None;
@@ -644,7 +652,7 @@ impl Desk {
         self.hero = 0;
         self.suggestion = 0;
         self.shelves = [0, 0];
-        self.quote = 0;
+        self.notebook.reload(&self.lib,&lib);
         let local = lib.local && lib.snapshot.is_none();
         let added = if local && !startup {
             lib.roots.iter().copied().find(|&i| !self.workspace.folders.contains(&lib.folders[i].path))
@@ -750,6 +758,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.note_key(key,cmd,mods.alt,w,cx) { return; }
         if self.menu == Menu::Section && self.link_key(key,mods.shift,cx) { return; }
         if self.search_option(key,w,cx) { return; }
         if self.menu == Menu::Genres {
@@ -967,6 +976,7 @@ impl Render for Desk {
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         if !matches!(self.menu, Menu::ReadingStatus | Menu::ForgetReading) { self.progress_targets.clear(); }
         if self.menu != Menu::ClearHistory { self.history_reset = None; }
+        if !matches!(self.menu,Menu::DeleteNote(_)) { self.notebook.clear_deletion(); }
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         let c = self.c;
@@ -1007,6 +1017,8 @@ impl Render for Desk {
         }
         if self.browser.route == Route::Dashboard {
             content = content.child(self.home(w, cx));
+        } else if self.browser.route == Route::Notes && self.notebook.feed {
+            content = content.child(self.note_feed(w,cx));
         } else {
             content = content.child(self.library_view(w, cx));
         }

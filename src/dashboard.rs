@@ -341,7 +341,7 @@ impl Desk {
             .child(lead)
             .child(self.totals(width, cx).mt(px(gap)))
             .child(self.shelf(0, width, gap, w, cx).mt(px(31.)))
-            .child(self.keepsakes(width, gap, cx).mt(px(29.)))
+            .child(self.keepsakes(width, gap, w, cx).mt(px(29.)))
             .child(self.shelf(1, width, gap, w, cx).mt(px(30.)));
         let journal = self.journal(width,gap,cx).w(px(width)).mt(px(30.)).pb(px(35.));
         col()
@@ -501,8 +501,7 @@ impl Desk {
         let color = if light { 0xffffff } else { c.muted };
         let change = move |s: &mut Desk, index: usize| match which {
             0 => s.hero = index,
-            1 => s.suggestion = index,
-            _ => s.quote = index,
+            _ => s.suggestion = index,
         };
         let mut line = row().gap(px(if light { 4. } else { 6. })).h(px(26.)).child(click(
             center().size(px(24.)).child(icon("ChevronLeft", 14., color)),
@@ -745,7 +744,7 @@ impl Desk {
         }
         col().flex_none().w_full().child(heading).child(books)
     }
-    fn keepsakes(&self, width: f32, gap: f32, cx: &Context<Self>) -> Div {
+    fn keepsakes(&mut self, width: f32, gap: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let wide = width > 824.;
         let card_w = if wide { (width - gap) * 0.5 } else { width };
@@ -822,46 +821,8 @@ impl Desk {
                     .child(label(format!("{} – {}", date(7).format("%m.%d"), today.format("%m.%d")), 12., 520., c.muted)),
             )
             .child(chart);
-        let mut quote = base().child(heading("내가 남긴 문장", "주석 보기", "quote-link"));
-        let n = self.lib.notes.len();
-        if n > 0 {
-            let ix = if snapshot.is_some() { self.quote % n } else { (self.quote + 2) % n };
-            let (id, note) = &self.lib.notes[ix];
-            let b = &self.lib.books[*id];
-            quote = quote
-                .child(click(
-                    col().justify_center().flex_1().overflow_hidden().child(icon("Quote", 17., c.accent)).child(
-                        div()
-                            .mt(px(7.))
-                            .max_h(px(58.))
-                            .overflow_hidden()
-                            .text_color(rgb(c.ink))
-                            .font_weight(FontWeight(560.))
-                            .text_size(px(16.))
-                            .line_height(px(27.))
-                            .child(note.text.clone()),
-                    ),
-                    "passage",
-                    cx,
-                    move |s, w, cx| s.pop(Menu::Note(ix), w, cx),
-                ))
-                .child(
-                    row()
-                        .gap(px(10.))
-                        .child(self.book_cover(*id, 28., 42., 3.))
-                        .child(col().flex_1().child(line(b.title.clone(), 13., 660., c.ink)).child(line(
-                            b.author.clone(),
-                            12.,
-                            500.,
-                            c.muted,
-                        )))
-                        .child(self.pager(2, n, self.quote, cx)),
-                );
-        } else {
-            quote = quote.child(col().flex_1().items_center().justify_center().gap(px(12.))
-                .child(icon("Quote", 22., c.muted))
-                .child(label("책을 읽으며 남긴 주석이 여기에 표시됩니다.", 13., 540., c.muted)));
-        }
+        let quote = base().child(heading("내가 남긴 문장", "주석 보기", "quote-link"))
+            .child(self.passage_content(card_w,w,cx));
         let body = if wide { row() } else { col() };
         body.gap(px(gap)).flex_none().w_full().child(weekly).child(quote)
     }

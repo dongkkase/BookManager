@@ -5,10 +5,10 @@ use gpui::{Context, Window};
 use std::{io::{BufWriter, Write}, path::{Path,PathBuf}};
 use tempfile::NamedTempFile;
 
-fn cell(out: &mut impl Write, text: &str) -> std::io::Result<()> {
+pub(crate) fn cell(out: &mut impl Write, text: &str) -> std::io::Result<()> {
     out.write_all(b"\"")?;
     // A displayed title can be interpreted as a spreadsheet formula even when quoted.
-    if text.trim_start().starts_with(['=', '+', '-', '@']) || text.starts_with(['\t','\r','\n']) {
+    if text.trim_start_matches(|c:char| c=='\u{feff}' || c.is_whitespace()).starts_with(['=', '+', '-', '@']) || text.starts_with(['\t','\r','\n']) {
         out.write_all(b"'")?;
     }
     let mut parts = text.split('"');
@@ -37,10 +37,11 @@ fn chunk(lib: &Library, entries: &[Entry], columns: &[Column], header: bool, rou
     out
 }
 
-fn destination(path: &Path) -> PathBuf {
-    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("csv")) { return path.to_owned(); }
+fn destination(path: &Path, ext: &str) -> PathBuf {
+    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) { return path.to_owned(); }
     let mut value = path.as_os_str().to_owned();
-    value.push(".csv");
+    value.push(".");
+    value.push(ext);
     value.into()
 }
 
@@ -52,12 +53,16 @@ struct Export {
 
 impl Export {
     fn new(chosen: &Path) -> Result<Self> {
-        let target = destination(chosen);
+        Self::prepare(chosen,"csv")
+    }
+
+    fn prepare(chosen: &Path, ext: &str) -> Result<Self> {
+        let target = destination(chosen,ext);
         let before = import::identity(&target)?;
-        ensure!(chosen == target || before.is_none(), "같은 이름의 CSV가 있습니다. 파일명을 다시 선택하세요.");
+        ensure!(chosen == target || before.is_none(), "같은 이름의 파일이 있습니다. 파일명을 다시 선택하세요.");
         let parent = target.parent().context("저장 폴더를 확인하세요.")?;
         let mut temp = BufWriter::new(NamedTempFile::new_in(parent)?);
-        temp.write_all(&[0xef, 0xbb, 0xbf])?;
+        if ext=="csv" { temp.write_all(&[0xef, 0xbb, 0xbf])?; }
         Ok(Self { temp, target, before })
     }
 
@@ -70,6 +75,12 @@ impl Export {
         else { file.persist_noclobber(self.target)?; }
         Ok(())
     }
+}
+
+pub(crate) fn write_report(chosen: &Path, ext: &str, data: &[u8]) -> Result<()> {
+    let mut file = Export::prepare(chosen,ext)?;
+    file.temp.write_all(data)?;
+    file.finish()
 }
 
 impl Desk {

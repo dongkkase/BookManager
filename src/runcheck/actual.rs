@@ -142,7 +142,8 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || (s.menu == Menu::Genres && s.find.tags.waiting)
             || s.file_check.checking() || s.find.index.waiting() || s.browser.needs_results(&s.lib)
-            || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
+            || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()
+                && !(s.browser.route==Route::Notes && s.notebook.feed)) {
             ready(stage, w, cx, first);
             return;
         }
@@ -173,6 +174,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }
             notify(json!({
                 "stage":stage,"pid":std::process::id(),
+                "visibleNotes":s.notes_count(),
                 "journal":if stage=="organize-journal" || stage=="organize-month" { Some(s.journal_probe()) } else { None },
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],
@@ -192,6 +194,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
 
 fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
     match op {
+        op if op.starts_with("organize-notes") => s.probe_notes(op,w,cx),
         "organize-journal" | "organize-month" => {
             s.go(Route::Dashboard,w,cx);
             s.today();

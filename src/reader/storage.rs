@@ -63,15 +63,33 @@ pub(super) struct Record {
     pub elapsed:f64,
 }
 
-fn write(db:&mut Connection,book:&str,kind:&str,record:Record, progress:Option<&mut crate::shared::Progress>)->Result<()> {
+fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<Mark>;2], progress:Option<&mut crate::shared::Progress>)->Result<()> {
     let linked = progress.is_some();
     let remote = progress.map(|p| p.save(kind, &record.state, record.elapsed)).transpose();
     let prefs=format!("prefs:{kind}");
-    save_fields(db, book, &record.state, record.elapsed, linked, &[
-        (book,"bookmarks",serde_json::to_string(&record.marks)?),
-        (book,"highlights",serde_json::to_string(&record.highlights)?),
-        ("",prefs.as_str(),serde_json::to_string(&record.prefs)?),
-    ])?;
+    let mut fields = vec![("",prefs.as_str(),serde_json::to_string(&record.prefs)?)];
+    // Opening a book must not change an annotation's revision just because a
+    // previous build serialized its keys in a different order.
+    let changed = [record.marks,record.highlights];
+    for (i, name) in ["bookmarks","highlights"].into_iter().enumerate() {
+        if saved[i]!=changed[i] {
+            fields.push((book,name,serde_json::to_string(&changed[i])?));
+        }
+    }
+    let mut archive = Vec::new();
+    if saved[1].len()>=super::annotations::LIMIT && changed[1].len()==super::annotations::LIMIT && saved[1]!=changed[1] {
+        let mut kept:Vec<_>=changed[1].iter().collect();
+        for item in &saved[1] {
+            if let Some(index)=kept.iter().position(|m| m.source_id==item.source_id && m.created_at==item.created_at
+                && m.text==item.text && m.color==item.color && m.marker_color==item.marker_color) {
+                kept.swap_remove(index);
+            } else {
+                archive.push(serde_json::to_string(item)?);
+            }
+        }
+    }
+    save_fields(db,book,&record.state,record.elapsed,linked,&fields,&archive)?;
+    *saved=changed;
     remote.map(|_| ())
 }
 
@@ -85,22 +103,29 @@ pub fn audio_resume(book: &str) -> Result<Option<Value>> {
 pub fn audio_save(book: &str, state: &Value, elapsed: f64, progress: Option<&mut crate::shared::Progress>) -> Result<()> {
     let linked = progress.is_some();
     let remote = progress.map(|p| p.save("audio", state, elapsed)).transpose();
-    save_fields(&mut connect()?, book, state, elapsed, linked, &[])?;
+    save_fields(&mut connect()?, book, state, elapsed, linked, &[], &[])?;
     remote?;
     super::VERSION.fetch_add(1, std::sync::atomic::Ordering::Release);
     Ok(())
 }
 
-fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, linked: bool, fields: &[(&str, &str, String)]) -> Result<()> {
+fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, linked: bool, fields: &[(&str, &str, String)], archive: &[String]) -> Result<()> {
     let tx=db.transaction()?;
     let timestamp=Local::now();
     let date=timestamp.date_naive().to_string();
+    if !archive.is_empty() {
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS archived_highlights(book TEXT,updated INTEGER,json TEXT)")?;
+        for json in archive {
+            tx.execute("INSERT INTO archived_highlights VALUES(?1,?2,?3)",params![book,timestamp.timestamp_millis(),json])?;
+        }
+    }
     let resume = (book, "state", state.to_string());
     for (key,field,json) in std::iter::once(&resume).chain(fields) {
         ensure!(json.len()<=8*1024*1024,"저장할 독서 기록이 너무 큽니다.");
         tx.execute(
             "INSERT INTO storage(book,field,json,updated) VALUES (?1,?2,?3,?4)
-             ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated",
+             ON CONFLICT(book,field) DO UPDATE SET json=excluded.json,updated=excluded.updated
+             WHERE storage.field='state' OR storage.json<>excluded.json",
             params![key,field,json,timestamp.timestamp_millis()])?;
     }
     if !linked && state["completed"].as_bool()==Some(true) {
@@ -116,9 +141,15 @@ fn save_fields(db: &mut Connection, book: &str, state: &Value, elapsed: f64, lin
     Ok(())
 }
 
-// The UI never waits on SQLite during a turn. Flush only when leaving the book.
+enum WriteTask {
+    Save(Box<Record>),
+    Delete(Origin,bool,crossbeam_channel::Sender<Result<()>>),
+}
+
+// Page turns enqueue snapshots. An explicit note removal has to be ordered
+// after pending snapshots and acknowledged before showing it as removed.
 pub(super) struct Writer {
-    channel:Option<crossbeam_channel::Sender<Record>>,
+    channel:Option<crossbeam_channel::Sender<WriteTask>>,
     handle:Option<std::thread::JoinHandle<()>>,
     pub failed:std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -130,12 +161,28 @@ impl Writer {
         let book=session.key();
         let kind=session.kind;
         let mut progress = session.progress.clone();
+        let mut saved = [session.marks.clone(),session.highlights.clone()];
         let failed=Arc::new(AtomicBool::new(false));
         let flag=failed.clone();
         let handle=std::thread::spawn(move ||{
             let Ok(mut db)=connect() else {flag.store(true,Ordering::Relaxed);return;};
-            while let Ok(record)=rx.recv() {
-                if write(&mut db,&book,kind,record,progress.as_mut()).is_err() {
+            while let Ok(task)=rx.recv() {
+                let record = match task {
+                    WriteTask::Save(value) => *value,
+                    WriteTask::Delete(origin,bookmark,reply) => {
+                        let index=origin.index;
+                        let same=book==*origin.book;
+                        let result=remove_from(&mut db,origin,bookmark);
+                        if result.is_ok() {
+                            let list=&mut saved[usize::from(!bookmark)];
+                            if same && index<list.len() { list.remove(index); }
+                            super::VERSION.fetch_add(1,Ordering::Release);
+                        }
+                        let _=reply.send(result);
+                        continue;
+                    }
+                };
+                if write(&mut db,&book,kind,record,&mut saved,progress.as_mut()).is_err() {
                     flag.store(true,Ordering::Relaxed);
                 } else {
                     super::VERSION.fetch_add(1, Ordering::Release);
@@ -146,7 +193,15 @@ impl Writer {
     }
 
     pub fn save(&self,record:Record) {
-        if let Some(tx)=&self.channel {let _=tx.send(record);}
+        if let Some(tx)=&self.channel {let _=tx.send(WriteTask::Save(Box::new(record)));}
+    }
+
+    pub(super) fn remove(&self, origin: Origin, bookmark: bool) -> Result<()> {
+        let Some(sender) = self.channel.as_ref() else { anyhow::bail!("뷰어가 닫히고 있습니다.") };
+        ensure!(sender.is_empty(),"뷰어 저장이 끝나면 다시 시도하세요.");
+        let (tx,rx) = crossbeam_channel::bounded(1);
+        sender.send(WriteTask::Delete(origin,bookmark,tx)).map_err(|_|anyhow::anyhow!("주석 저장에 실패했습니다."))?;
+        rx.recv().map_err(|_|anyhow::anyhow!("주석 삭제를 확인하지 못했습니다."))?
     }
 
     pub fn finish(&mut self) {
@@ -157,6 +212,37 @@ impl Writer {
 
 impl Drop for Writer {
     fn drop(&mut self) {self.finish();}
+}
+
+#[derive(Clone,PartialEq,Eq)]
+pub struct Origin {
+    pub(super) book: std::sync::Arc<str>,
+    raw: std::sync::Arc<str>,
+    revision: i64,
+    pub(super) index: usize,
+}
+
+fn remove_from(db: &mut Connection, origin: Origin, bookmark: bool) -> Result<()> {
+    let field = if bookmark { "bookmarks" } else { "highlights" };
+    let mut items = serde_json::from_str::<Vec<Value>>(&origin.raw)?;
+    ensure!(origin.index<items.len(),"삭제할 주석을 찾지 못했습니다.");
+    items.remove(origin.index);
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let updated = Local::now().timestamp_millis().max(origin.revision.saturating_add(1));
+    let changed = tx.execute("UPDATE storage SET json=?1,updated=?2
+        WHERE book=?3 AND field=?4 AND updated=?5 AND json=?6",
+        params![serde_json::to_string(&items)?,updated,&*origin.book,field,origin.revision,&*origin.raw])?;
+    ensure!(changed==1,"주석이 변경되었습니다. F5로 다시 불러온 뒤 확인하세요.");
+    // Keep legacy_annotations intact. A later scan must not resurrect this item.
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn remove(note: Note) -> Result<()> {
+    let Some(origin) = note.stored else { anyhow::bail!("저장된 주석만 삭제할 수 있습니다.") };
+    let lock = annotation_lock()?;
+    lock.try_lock().map_err(|_| anyhow::anyhow!("열린 뷰어를 닫고 다시 시도하세요."))?;
+    remove_from(&mut connect()?, origin, note.bookmark)
 }
 
 pub fn refresh(lib: &mut Library) -> Result<()> {
@@ -183,6 +269,8 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     let mut query = db.prepare("SELECT book,field,json,updated FROM storage WHERE book<>'' ORDER BY updated")?;
     let mut rows = query.query([])?;
     lib.notes.clear();
+    lib.note_read_errors = 0;
+    lib.note_revision = lib.note_revision.wrapping_add(1);
     for b in &mut lib.books {
         b.marks = 0;
     }
@@ -219,27 +307,32 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                 }
             }
             field @ ("highlights" | "bookmarks") => {
-                if let Some(items) = v.as_array() {
-                    b.marks = b.marks.saturating_add(items.len().min(255) as u8);
-                    for item in items {
-                        let Some(text) = ["text", "quote", "label", "note"].iter().find_map(|k| item[*k].as_str())
-                            else { continue };
-                        let created_at = item["createdAt"].as_str().unwrap_or("").to_owned();
-                        let date = if created_at.as_bytes().get(10) == Some(&b'T') {
-                            created_at.chars().take(10).collect()
-                        } else { created_at.clone() };
-                        lib.notes.push((id, Note {
-                            text: text.to_owned(),
-                            page: item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,
-                            date, created_at, bookmark: field == "bookmarks",
-                        }));
-                    }
+                let Some(items) = v.as_array() else { lib.note_read_errors+=1; continue };
+                if items.is_empty() { continue; }
+                let raw: std::sync::Arc<str> = row.get_ref(2)?.as_str()?.into();
+                let book: std::sync::Arc<str> = row.get_ref(0)?.as_str()?.into();
+                let revision = row.get(3)?;
+                for (index,item) in items.iter().enumerate() {
+                    let Some(text) = ["text","quote","label","note"].iter().find_map(|k| item[*k].as_str())
+                        .filter(|s| !s.trim().is_empty()) else { lib.note_read_errors+=1; continue };
+                    let created_at = item["createdAt"].as_str().unwrap_or("").to_owned();
+                    let timestamp = crate::notes::timestamp(&created_at,item["sourceId"].as_str().unwrap_or_default());
+                    let color = |field: &str| item[field].as_u64().filter(|&v|v<12).map(|v| v as usize);
+                    b.marks = b.marks.saturating_add(1);
+                    lib.notes.push((id,Note {
+                        text:text.to_owned(),
+                        page:item["pageIndex"].as_u64().unwrap_or_default().min(999999) as u32 + 1,
+                        date:crate::notes::day(timestamp), created_at, timestamp,
+                        bookmark:field=="bookmarks", color:color("color").unwrap_or_default(), marker_color:color("markerColor"),
+                        stored:Some(Origin { book:book.clone(), raw:raw.clone(), revision, index }),
+                    }));
                 }
             }
             _ => {}
         }
     }
     lib.notes.reverse();
+    lib.notes.sort_by_cached_key(|(_,note)| std::cmp::Reverse(note.time()));
     lib.activity.checking = false;
     lib.activity.resume = None;
     // Older preview profiles stored positions before the daily activity tables existed.
@@ -268,4 +361,48 @@ pub fn apply(lib: &mut Library) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::{Origin,remove_from,Connection,Result};
+
+    #[test]
+    fn rolling_limit_keeps_a_local_copy_and_idle_saves_preserve_revision() -> Result<()> {
+        use super::{Mark,Record,write};
+        let mut db=Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));")?;
+        let old:Mark=serde_json::from_value(serde_json::json!({
+            "pageIndex":1,"text":"같은 글","color":0,"start":0,"end":3,
+            "createdAt":"2024-01-01","extra":true
+        }))?;
+        let mut saved=[Vec::new(),vec![old;300]];
+        let mut list=saved[1].clone();
+        list[0].text="새 문장".into();
+        let next=Record {state:serde_json::json!({}),prefs:Default::default(),marks:Vec::new(),highlights:list,elapsed:0.};
+        write(&mut db,"book","text",next.clone(),&mut saved,None)?;
+        db.execute("UPDATE storage SET updated=7 WHERE field='highlights'",[])?;
+        write(&mut db,"book","text",next,&mut saved,None)?;
+        assert_eq!(db.query_row("SELECT updated FROM storage WHERE field='highlights'",[],|r|r.get::<_,i64>(0))?,7);
+        let (n,value):(i64,String)=db.query_row("SELECT count(*),json FROM archived_highlights",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        assert_eq!(n,1);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&value)?["extra"],true);
+        Ok(())
+    }
+
+    #[test]
+    fn changed_note_is_not_deleted_and_other_values_are_preserved() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));")?;
+        let raw = r#"[{"text":"changed"},{"text":"keep","unknown":42}]"#;
+        db.execute("INSERT INTO storage VALUES('doc','highlights',?1,2)",[raw])?;
+        let origin = Origin {book:"doc".into(),raw:raw.into(),revision:2,index:0};
+        assert!(remove_from(&mut db,Origin {revision:1,..origin.clone()},false).is_err());
+        assert!(remove_from(&mut db,Origin {raw:"[{}]".into(),..origin.clone()},false).is_err());
+        remove_from(&mut db,origin.clone(),false)?;
+        assert!(remove_from(&mut db,origin,false).is_err());
+        let result:String = db.query_row("SELECT json FROM storage",[],|r|r.get(0))?;
+        assert_eq!(result,r#"[{"text":"keep","unknown":42}]"#);
+        Ok(())
+    }
 }

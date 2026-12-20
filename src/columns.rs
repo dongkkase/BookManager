@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 pub(crate) mod sort;
 pub(crate) mod table;
-mod export;
+pub(crate) mod export;
 pub(crate) mod disk;
 mod editor;
 pub use table::{Table, Layouts};

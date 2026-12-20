@@ -231,7 +231,7 @@ impl Reader {
         self.restore_scroll(fraction);
         self.pan=(0.,0.);
         self.selection=None;
-        if self.panel==Panel::Selection {self.panel=Panel::None;}
+        if matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
         self.page_input.update(cx,|el,cx|el.set(&(self.page+1).to_string(),w,cx));
         self.follow_tray();
         self.save();

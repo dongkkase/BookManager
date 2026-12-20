@@ -222,6 +222,14 @@ impl Reader {
         let item=|i:usize,text:&str,page:usize,depth:u8,action:Action,remove:Option<Action>,selected:bool|{
             let mut node=row().w_full().min_h(px(40.)).flex_none().px(px(9.)).py(px(8.)).gap(px(6.)).rounded(px(8.))
                 .border_1().border_color(rgb(if selected {BLUE}else{HAIR})).bg(rgb(if selected {TINT}else{WHITE}))
+                .when_some(self.session.highlights.get(i).filter(|_|matches!(action,Action::SelectMark(true,_))),|n,m|{
+                    let color=MARKS.get(m.marker_color.unwrap_or(m.color)).copied().unwrap_or(0x4d80d7);
+                    let line=matches!(m.color,crate::notes::UNDERLINE|crate::notes::STRIKE);
+                    n.child(center().w(px(15.)).h(px(20.)).flex_none()
+                        .when(line,|n|n.child(label("가",12.,600.,INK))
+                            .child(at(0.,if m.color==crate::notes::UNDERLINE {17.}else{10.},15.,2.).bg(rgb(color))))
+                        .when(!line,|n|n.child(div().size(px(11.)).rounded_full().bg(rgb(color)))))
+                })
                 .child(div().pl(px((depth.min(5)*10) as f32)).flex_1().max_h(px(40.)).overflow_hidden()
                     .text_size(px(13.)).line_height(px(19.)).child(text.replace('\n'," ")))
                 .child(label(format!("{}p",page+1),11.,500.,MUTED));
@@ -287,12 +295,54 @@ impl Reader {
                             ("정지","Square",false,Action::StopSpeech),
                         ])))
             }
-            Panel::Selection=>{
+            Panel::Selection(menu)=>{
+                use lookup::{Lookup::*,Provider::*};
                 let (x,y)=self.selection_point;
-                popup((x-135.).clamp(6.,self.viewport.w-284.),(y-72.).max(6.),276.,60.)
-                    .child(row().gap(px(9.)).children(MARKS.iter().enumerate().map(|(i,&c)|
-                        dot(cx,("mark",i),c,false,Action::Highlight(i))))
-                        .child(tool(cx,"copy","CopyOutline",Action::Copy,false,true)))
+                let width=(self.viewport.w-12.).clamp(252.,390.);
+                let left=(x-width*0.5).clamp(6.,(self.viewport.w-width-6.).max(6.));
+                let height=match menu {Menu=>147.,Preview(_)=>142.,_=>99.};
+                let limit=(self.viewport.h-height-6.).max(6.);
+                let top=if y>height+18. {y-height-12.} else {y+20.}.clamp(6.,limit);
+                let show=|next| Action::Panel(Panel::Selection(next));
+                let back=show(menu.parent().unwrap_or(Menu));
+                let body=col().w_full().gap(px(8.));
+                let body=match menu {
+                    Menu=>{
+                        let size=((width-59.)/10.).floor();
+                        let colors=row().w_full().justify_between().children(MARKS.iter().enumerate().map(|(i,&c)|
+                            dot(cx,("mark",i),c,false,Action::Highlight(i)).size(px(size))));
+                        body.child(colors).child(choices(cx,"annotation-style",&[
+                            ("밑줄","",false,Action::Highlight(crate::notes::UNDERLINE)),
+                            ("취소선","",false,Action::Highlight(crate::notes::STRIKE)),
+                            ("복사","",false,Action::Copy),
+                            #[cfg(target_os="macos")]
+                            ("읽기","",false,Action::Speak),
+                        ])).child(choices(cx,"selection-tools",&[
+                            ("책 검색","",false,Action::FindSelected),
+                            ("구글 검색","",false,show(Preview(Google))),
+                            ("사전","",false,show(Dictionary)),
+                            ("번역","",false,show(Translation)),
+                        ]))
+                    }
+                    Dictionary=>body.child(subtitle("사전 찾기")).child(choices(cx,"lookup-dictionary",&[
+                        ("이전","",false,back),("Google","",false,show(Preview(Define))),
+                        ("Naver","",false,show(Preview(Naver))),("위키백과","",false,show(Preview(Wiki))),
+                    ])),
+                    Translation=>body.child(subtitle("한국어로 번역")).child(choices(cx,"lookup-translate",&[
+                        ("이전","",false,back),("Google 번역","",false,show(Preview(Translate))),
+                        ("DeepL","",false,show(Preview(DeepL))),
+                    ])),
+                    Preview(provider)=>{
+                        let value=self.selected().map(|s|lookup::query(&s.3)).unwrap_or_default();
+                        body.child(hint(format!("선택한 글을 {}에 보냅니다.",provider.host())))
+                            .child(div().w_full().h(px(38.)).overflow_hidden().line_clamp(2)
+                                .text_size(px(13.)).line_height(px(19.)).text_color(rgb(INK)).child(value))
+                            .child(choices(cx,"lookup-open",&[
+                                ("이전","",false,back),("브라우저에서 열기","",true,Action::OpenLookup),
+                            ]))
+                    }
+                };
+                popup(left,top,width,height).child(body)
             }
             Panel::Help=>{
                 let mut body=col().size_full().gap(px(9.)).child(self.header(cx,"뷰어 사용법"));

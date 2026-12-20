@@ -21,6 +21,8 @@ mod annotations;
 pub(crate) mod legacy;
 mod relocate;
 mod input;
+mod lookup;
+use lookup::Lookup;
 mod view;
 mod probe;
 
@@ -117,7 +119,7 @@ impl Default for Preferences {
     }
 }
 
-#[derive(Clone,Serialize,Deserialize)]
+#[derive(Clone,Serialize,Deserialize,PartialEq)]
 #[serde(rename_all="camelCase")]
 struct Mark {
     page_index:usize,
@@ -129,6 +131,12 @@ struct Mark {
     created_at:String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     imported: Option<relocate::Hint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    marker_color: Option<usize>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String,Value>,
 }
 
 pub struct Session {
@@ -192,7 +200,7 @@ impl Opened {
         let s = &mut self.0;
         let (marks, base) = if note.bookmark { (&s.marks, 0) } else { (&s.highlights, s.marks.len()) };
         let index = marks.iter().enumerate()
-            .filter(|(_, m)| m.text == note.text && m.created_at == note.created_at)
+            .filter(|(_, m)| m.text == note.text && m.created_at == note.created_at && m.color == note.color && m.marker_color == note.marker_color)
             .min_by_key(|(_, m)| m.page_index.abs_diff(note.page.saturating_sub(1) as usize))
             .map(|(i, _)| base + i)
             .context("주석이 변경되었습니다. 서재를 새로 고쳐 주세요.")?;
@@ -242,6 +250,25 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
     }
     if kind == "text" { session.prefs.optimized = true; }
     Ok(Opened(session,bytes))
+}
+
+pub fn delete_in_viewer(note: &crate::library::Note, cx: &mut App) -> Result<()> {
+    let (_,window) = ACTIVE.get().context("열린 뷰어가 없습니다.")?;
+    let origin = note.stored.clone().context("저장된 주석이 아닙니다.")?;
+    window.update(cx,|reader,_,cx| {
+        let affected = reader.session.key() == *origin.book;
+        let items = if note.bookmark { &mut reader.session.marks } else { &mut reader.session.highlights };
+        let index = origin.index;
+        if affected {
+            anyhow::ensure!(!reader.reflowing && reader.animation.is_none()
+                && items.get(index).is_some_and(|m| m.text==note.text && m.created_at==note.created_at
+                    && m.color==note.color && m.marker_color==note.marker_color),
+                "뷰어의 주석이 변경되었습니다. 다시 불러온 뒤 확인하세요.");
+        }
+        reader.writer.remove(origin,note.bookmark)?;
+        if affected { items.remove(index); cx.notify(); }
+        Ok::<_,anyhow::Error>(())
+    })?
 }
 
 pub fn close(cx:&mut App) {
@@ -308,7 +335,7 @@ pub fn show(Opened(mut session,bytes):Opened,automated:bool,cx:&mut App)->Result
 }
 
 #[derive(Clone,Copy,Default,PartialEq,Eq)]
-enum Panel {#[default] None,Settings,Contents,Find,Bookmarks,Highlights,Help,Zoom,Selection,Speech}
+enum Panel {#[default] None,Settings,Contents,Find,Bookmarks,Highlights,Help,Zoom,Selection(Lookup),Speech}
 
 struct Tile {
     image:Picture,
@@ -530,7 +557,7 @@ mod cover_tests {
     #[test]
     fn old_bookmarks_and_highlights_follow_the_spine_only_once() {
         let mark=Mark{page_index:5,loc:Some((3,51)),text:"본문".into(),start:1,end:7,color:0,
-            created_at:String::new(),imported:None};
+            created_at:String::new(),imported:None,source_id:None,marker_color:None,extra:Default::default()};
         let mut session=Session{paths:Arc::from([]),index:0,kind:"epub",snapshot:None, _snapshot_lock: None, shared:None, progress:None,
             requested_mark:None,_reading_lock:None,
             resume:json!({"nativeAnchor":[3,50]}),prefs:Preferences::default(),

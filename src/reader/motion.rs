@@ -86,7 +86,7 @@ impl Reader {
         if effect==Effect::None && !dragging && self.ready(target) {self.jump(target,w,cx);return;}
         let left=(delta<0)^self.prefs.rtl;
         self.selection=None;
-        if self.panel==Panel::Selection {self.panel=Panel::None;}
+        if matches!(self.panel,Panel::Selection(_)) {self.panel=Panel::None;}
         self.anim_start=Some(Instant::now());
         let mut turn=Turn::key(0.,left);
         if self.pdf_flipbook() {

@@ -117,18 +117,15 @@ fn convert(field: &str, item: &Value, index: usize) -> Option<(String, Mark)> {
         .as_str().unwrap_or("").trim().to_owned();
     if text.is_empty() && field == "bookmarks" { text = format!("{}쪽", page + 1); }
     if text.is_empty() || text.len() > 128 * 1024 || !item.is_object() { return None; }
-    let date: String = item["createdAt"].as_str().unwrap_or("").chars().take(70).collect();
+    let mut date: String = item["createdAt"].as_str().unwrap_or("").chars().take(70).collect();
+    if date.is_empty() && let Some(n) = item["createdAt"].as_i64() { date = n.to_string(); }
     let id = item["id"].as_str().filter(|s| !s.is_empty() && s.len() < 512)
         .map(str::to_owned).unwrap_or_else(|| format!("{date}/{page}/{index}"));
-    let color = match item["markerColor"].as_str().or_else(|| item["color"].as_str()) {
-        Some("green" | "mint") => 1,
-        Some("blue" | "sky") => 2,
-        Some("red" | "pink" | "orange") => 3,
-        Some("purple" | "violet") => 4,
-        _ => 0,
-    };
-    Some((id, Mark {
+    let color = crate::notes::marker(item["color"].as_str().unwrap_or_default());
+    let marker_color = item["markerColor"].as_str().map(crate::notes::marker);
+    Some((id.clone(), Mark {
         page_index: page, loc: None, start: 0, end: 0, text, color, created_at: date,
+        source_id: Some(id), marker_color, extra: Default::default(),
         imported: Some(super::relocate::Hint::new(&item["epubPosition"], field == "bookmarks")),
     }))
 }
@@ -209,7 +206,9 @@ pub fn sync(lib: &mut Library) {
     if profile::annotation_source().is_none() || !lib.local { return; }
     if scan().and_then(|mut records| {
         lib.sidebar_links = std::mem::take(&mut records.links);
-        records.for_library(lib).save()
+        let batch = records.for_library(lib);
+        lib.annotation_errors = batch.counts.skipped;
+        batch.save()
     }).is_err() {
         lib.annotations_deferred = true;
     }
@@ -250,17 +249,29 @@ impl Batch {
             let mut saved = HashSet::new();
             for item in &marks {
                 let mark: Mark = serde_json::from_value(item.clone())?;
-                saved.insert((mark.page_index, mark.text, mark.created_at));
+                if let Some(id) = mark.source_id { saved.insert(id); }
             }
             let before = marks.len();
+            let mut upgraded = false;
             for (key, mark) in items {
                 let new = tx.execute("INSERT OR IGNORE INTO legacy_annotations VALUES (?1,?2,?3)",
                     params![book, field, key])?;
-                if new == 1 && saved.insert((mark.page_index, mark.text.clone(), mark.created_at.clone())) {
+                if new == 1 && saved.insert(key.clone()) {
                     marks.push(serde_json::to_value(mark)?);
+                } else if new == 0 {
+                    // Earlier native imports folded all styles into five colors.
+                    // Upgrade a single unambiguous match without changing its anchor.
+                    let mut matching = marks.iter_mut().filter(|old| old["imported"].is_object()
+                        && old["sourceId"].is_null() && old["text"] == mark.text && old["createdAt"] == mark.created_at);
+                    if let Some(old) = matching.next() && matching.next().is_none() {
+                        old["color"] = mark.color.into();
+                        old["sourceId"] = key.into();
+                        if let Some(color) = mark.marker_color { old["markerColor"] = color.into(); }
+                        upgraded = true;
+                    }
                 }
             }
-            if marks.len() == before { continue; }
+            if !upgraded && marks.len() == before { continue; }
             self.counts.inserted += marks.len() - before;
             let data = serde_json::to_string(&marks)?;
             ensure!(data.len() <= 8 * 1024 * 1024, "한 권의 주석 데이터가 너무 큽니다.");
@@ -291,6 +302,32 @@ mod tests {
         let mut out = vec![u8::from(latin)];
         if latin { out.extend(text.bytes()); } else { out.extend(text.encode_utf16().flat_map(u16::to_le_bytes)); }
         out
+    }
+
+    #[test]
+    fn keeps_line_style_separate_from_ink_and_upgrades_only_the_matching_import() {
+        let source = json!({"pageIndex":4,"text":"책 속 문장","color":"strikethrough","markerColor":"cyan",
+            "id":"1735729200000-0","createdAt":"2025. 1. 1. 오후 8:00:00"});
+        let (id,mark)=convert("highlights",&source,0).unwrap();
+        assert_eq!((mark.color,mark.marker_color),(11,Some(8)));
+        let mut old=serde_json::to_value(&mark).unwrap();
+        old.as_object_mut().unwrap().remove("sourceId");
+        old.as_object_mut().unwrap().remove("markerColor");
+        old["color"]=json!(0);
+        old["loc"]=json!([3,9]);
+        let mut db=Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));
+            CREATE TABLE legacy_annotations(book,field,source_id,PRIMARY KEY(book,field,source_id));").unwrap();
+        db.execute("INSERT INTO storage VALUES('book','highlights',?1,0)",[json!([old]).to_string()]).unwrap();
+        db.execute("INSERT INTO legacy_annotations VALUES('book','highlights',?1)",[&id]).unwrap();
+        let mut batch=Batch::default();
+        batch.items.insert(("book".into(),"highlights"),vec![(id,mark)]);
+        assert_eq!(batch.merge(&mut db).unwrap().inserted,0);
+        let after:String=db.query_row("SELECT json FROM storage",[],|r|r.get(0)).unwrap();
+        let data:Value=serde_json::from_str(&after).unwrap();
+        assert_eq!(data[0]["color"],11);
+        assert_eq!(data[0]["markerColor"],8);
+        assert_eq!(data[0]["loc"],json!([3,9]));
     }
 
     #[test]

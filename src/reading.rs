@@ -187,7 +187,7 @@ impl Desk {
                             s.message("저장 후 주석을 표시할 수 없습니다. 서재를 새로 고쳐 주세요.", cx);
                             return;
                         }
-                        s.quote = 0;
+                        s.notebook.invalidate();
                         s.go(Route::Notes, w, cx);
                         s.message(format!("새 주석 {}개를 추가했습니다.", stats.inserted), cx);
                     }
@@ -322,8 +322,8 @@ impl Desk {
                         s.message("독서 기록을 반영할 수 없습니다.", cx);
                     }
                     s.hero = 0;
-                    s.quote = 0;
-                    if matches!(s.menu, Menu::Note(_)) { s.menu = Menu::None; }
+                    s.notebook.invalidate();
+                    if matches!(s.menu, Menu::Note(_) | Menu::DeleteNote(_)) { s.menu = Menu::None; }
                     s.tracking_reader = reader::active();
                     if matches!(s.browser.route, Route::Recent | Route::Reading | Route::Finished | Route::Notes) {
                         s.refresh(w, cx);

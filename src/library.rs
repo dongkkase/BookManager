@@ -78,10 +78,18 @@ pub struct Note {
     pub created_at: String,
     #[serde(default)]
     pub bookmark: bool,
+    #[serde(default,deserialize_with="crate::notes::decode_color")]
+    pub color: usize,
+    #[serde(default)]
+    pub marker_color: Option<usize>,
+    #[serde(skip)]
+    pub timestamp: Option<i64>,
+    #[serde(skip)]
+    pub stored: Option<crate::reader::storage::Origin>,
 }
 impl Note {
     pub fn kind(&self) -> &'static str {
-        if self.bookmark { "책갈피" } else { "강조" }
+        ["하이라이트","밑줄","취소선","책갈피"][self.style()]
     }
     pub fn label(&self) -> String {
         format!("{} · {}쪽", self.kind(), self.page)
@@ -90,6 +98,14 @@ impl Note {
         self.text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }
+#[derive(Deserialize)]
+struct SeedNote {
+    #[serde(flatten)]
+    note: Note,
+    #[serde(rename="type",default)]
+    kind: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Seed {
@@ -103,7 +119,7 @@ pub struct Seed {
     suggestions: Vec<usize>,
     summaries: HashMap<usize, String>,
     collections: Vec<SeedCollection>,
-    annotations: BTreeMap<usize, Vec<Note>>,
+    annotations: BTreeMap<usize, Vec<SeedNote>>,
     recent_searches: Vec<String>,
 }
 #[derive(Default)]
@@ -213,6 +229,9 @@ pub struct Library {
     pub shared: Option<crate::shared::Shared>,
     pub source_version: Option<crate::shared::Revision>,
     pub annotations_deferred: bool,
+    pub annotation_errors: usize,
+    pub note_read_errors: usize,
+    pub note_revision: u64,
     pub activity: crate::snapshot::Activity,
     pub directory_ids: HashMap<PathBuf, usize>,
     pub unavailable: usize,
@@ -415,7 +434,15 @@ impl Library {
             ..Default::default()
         };
         for (id, notes) in seed.annotations {
-            lib.notes.extend(notes.into_iter().map(|n| (id, n)));
+            lib.notes.extend(notes.into_iter().map(|sample| {
+                let mut note = sample.note;
+                note.timestamp = note.time();
+                if matches!(sample.kind.as_str(),"밑줄"|"취소선") {
+                    note.marker_color = Some(note.color);
+                    note.color = if sample.kind=="밑줄" { crate::notes::UNDERLINE } else { crate::notes::STRIKE };
+                }
+                (id,note)
+            }));
         }
         let mut by_name = HashMap::new();
         let mut templates = Vec::new();

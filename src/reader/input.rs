@@ -7,7 +7,7 @@ pub(super) enum Action {
     Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Cover,
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Font(i32),Leading(i32),
     Padding(bool,i32),Sans,Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
-    RemoveMark(bool,usize),Copy,Highlight(usize),Toolbar,Immersive(bool),
+    RemoveMark(bool,usize),Copy,FindSelected,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
     Speak,PauseSpeech,StopSpeech,VoiceSpeed(i32),
     ScrollMenu(scroll::Field),ScrollSet(scroll::Field,usize),AutoScroll,
 }
@@ -145,11 +145,36 @@ impl Reader {
                 let list=if highlight {&mut self.session.highlights}else{&mut self.session.marks};
                 if i<list.len() {list.remove(i);self.save();}
             }
+            Action::FindSelected=>{
+                if let Some((_,_,_,value))=self.selected() {
+                    let query=lookup::query(&value);
+                    if !query.is_empty() {
+                        self.selection=None;
+                        self.search.update(cx,|s,cx|s.replace_selection(&query,w,cx));
+                        self.find(cx);
+                        w.focus(&self.search.focus_handle(cx),cx);
+                    }
+                }
+            }
+            Action::OpenLookup=>{
+                if let Panel::Selection(Lookup::Preview(provider))=self.panel
+                    && let Some((_,_,_,text))=self.selected()
+                    && let Some(url)=provider.url(&text) {
+                    cx.open_url(&url);
+                    self.panel=Panel::None;
+                    self.selection=None;
+                }
+            }
             Action::Copy=>{
                 if let Some((_,_,_,text))=self.selected() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    self.message("선택한 문장을 복사했습니다.",cx);
-                    self.panel=Panel::None;
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    if cx.read_from_clipboard().and_then(|c|c.text()).as_deref()==Some(&text) {
+                        self.message("선택한 문장을 복사했습니다.",cx);
+                        self.panel=Panel::None;
+                        self.selection=None;
+                    } else {
+                        self.message("복사할 수 없습니다. 다시 시도해 주세요.",cx);
+                    }
                 }
             }
             Action::Highlight(i)=>self.highlight(i,cx),
@@ -201,7 +226,7 @@ impl Reader {
             let text=self.text_at(self.page).map(|s|s.value.trim().chars().take(42).collect::<String>())
                 .filter(|s|!s.is_empty()).unwrap_or_else(||format!("{}쪽",self.page+1));
             self.session.marks.push(Mark{page_index:self.page,loc:self.loc(self.page),start:0,end:0,
-                text,color:0,created_at:chrono::Local::now().to_rfc3339(),imported:None});
+                text,color:0,created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra:Default::default()});
             self.session.marks.sort_by_key(|m|m.page_index);
             self.message("북마크를 추가했습니다.",cx);
         }
@@ -221,12 +246,16 @@ impl Reader {
         let Some((page,start,end,text))=self.selected() else {return;};
         if text.trim().is_empty() {return;}
         let loc=self.loc(page).map(|(a,b)|(a,b+start));
-        self.session.highlights.push(Mark{page_index:page,loc,start,end,text,color,
-            created_at:chrono::Local::now().to_rfc3339(),imported:None});
+        annotations::add(&mut self.session.highlights,Mark{page_index:page,loc,start,end,text,color,
+            created_at:chrono::Local::now().to_rfc3339(),imported:None,source_id:None,marker_color:None,extra:Default::default()});
         self.selection=None;
         self.panel=Panel::None;
         self.save();
-        self.message("하이라이트를 저장했습니다.",cx);
+        self.message(match color {
+            crate::notes::UNDERLINE => "밑줄을 저장했습니다.",
+            crate::notes::STRIKE => "취소선을 저장했습니다.",
+            _ => "하이라이트를 저장했습니다.",
+        },cx);
     }
 
     pub(super) fn key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -274,6 +303,9 @@ impl Reader {
                 return;
             }
             "escape" if self.paper_open=>Action::PaperList,
+            "escape" if let Panel::Selection(menu)=self.panel && let Some(parent)=menu.parent()=>{
+                Action::Panel(Panel::Selection(parent))
+            }
             "escape" if self.panel!=Panel::None || self.selection.is_some()=>Action::Dismiss,
             "escape" if w.is_fullscreen()=>Action::FullScreen,
             "escape"=>{self.finish();w.remove_window();return;}
@@ -453,7 +485,7 @@ impl Reader {
                 self.navigate(if left^self.prefs.rtl {-1}else{1},w,cx);
             }
             Some(Drag::Select{..}) if self.selection.is_some()=>{
-                self.panel=Panel::Selection;
+                self.panel=Panel::Selection(Lookup::Menu);
                 cx.notify();
             }
             Some(Drag::Tap(x,_)) if x<self.viewport.w*0.38 || x>self.viewport.w*0.62=>{

@@ -30,6 +30,7 @@ impl Desk {
     fn can_refresh(&self, w: &Window, cx: &App) -> bool {
         self.lib.shared.is_some() && self.menu == Menu::None && !self.pending && !self.saving_catalog
             && !self.opening_book && self.drag.is_none() && !self.find.index.busy() && !self.table.exporting
+            && !self.notebook.search.focus_handle(cx).is_focused(w)
             && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w)
             && !matches!(self.browser.route,Route::Checked(_)) && !self.lib.detecting_gaps
             && !self.tracking_reader && (w.is_window_active() || self.automated)

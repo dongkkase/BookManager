@@ -155,11 +155,90 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
         assert_eq!(result["visibleBookmark"], true);
         app.operation("close");
     }
+    app.operation("sample-txt");
+    app.operation("first");
+    assert_eq!(app.operation("text-selection")["selection"],true);
+    for op in ["select-dictionary","select-naver","select-translate"] {
+        assert_eq!(app.operation(op)["lookup"],true);
+    }
+    let found=app.operation("select-find");
+    assert_eq!(found["panel"],true);
+    assert!(found["results"].as_u64().unwrap() > 0);
+    app.operation("escape");
+    for (op,n) in [("mark-underline",1),("mark-strike",2)] {
+        assert_eq!(app.operation("text-selection")["lookup"],true);
+        let result=app.operation(op);
+        assert_eq!(result["highlights"],n);
+        assert_eq!(result["visibleHighlight"],true);
+    }
+    app.operation("close");
+    assert_eq!(app.operation("sample-txt")["highlights"],2);
+    app.operation("close");
     assert_eq!(app.operation("missing")["count"], 0);
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
     assert!(home.path().join("app/Reader.sqlite").is_file());
     assert_eq!(fs::read_dir(books).unwrap().count(), 4);
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn annotations_filter_by_book_style_and_color_and_delete_only_on_confirmation() {
+    let home = tempfile::tempdir().unwrap();
+    let books = home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf = books.join("coast.pdf");
+    let epub = books.join("walk.epub");
+    fs::write(&pdf, include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest = home.path().join("test.json");
+    fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"organize":true}).to_string()).unwrap();
+    let profile = home.path().join("app");
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(),0o700).create(&profile).unwrap();
+    #[cfg(not(unix))]
+    fs::create_dir(&profile).unwrap();
+    let path = profile.join("Reader.sqlite");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE storage(book,field,json,updated,PRIMARY KEY(book,field));").unwrap();
+    let make = |text:&str,color:usize,ink:usize| json!({
+        "pageIndex":1,"text":text,"color":color,"markerColor":ink,"loc":null,"start":0,"end":4,
+        "createdAt":"2026-06-11T10:04:04.000Z"
+    });
+    let mut other = make("그림자를 간직한 모래",11,6);
+    other["extraField"]=json!({"keep":true});
+    let notes = json!([other,make("그림자를 간직한 조약돌 · 주석 확인용",10,6)]);
+    db.execute("INSERT INTO storage VALUES(?1,'highlights',?2,1)",
+        rusqlite::params![pdf.to_str().unwrap(),notes.to_string()]).unwrap();
+    db.execute("INSERT INTO storage VALUES(?1,'highlights',?2,1)",
+        rusqlite::params![epub.to_str().unwrap(),json!([make("담장 너머",10,2)]).to_string()]).unwrap();
+    let flags=["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()];
+    let mut app=App::launch(home.path(),&flags);
+    assert_eq!(app.operation("")["count"],2);
+    for (op,n) in [("",3),("-query",2),("-style",1),("-books",1),("-choose",1),("-ask",1),("-cancel",1),
+        ("-ask",1),("-remove",0),("-reset",2)] {
+        let command=format!("organize-notes{op}");
+        assert_eq!(app.operation(&command)["visibleNotes"],n,"{command}");
+        if op=="-cancel" {
+            let saved:String=db.query_row("SELECT json FROM storage WHERE book=?1 AND field='highlights'",[pdf.to_str().unwrap()],|r| r.get(0)).unwrap();
+            assert_eq!(saved,notes.to_string());
+            assert_eq!(app.operation("pdf")["highlights"],2);
+        }
+        if op=="-remove" {
+            assert_eq!(app.operation("bookmark")["highlights"],1);
+            assert_eq!(app.operation("bookmark")["highlights"],1);
+            app.operation("close");
+        }
+    }
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+    let saved:String=db.query_row("SELECT json FROM storage WHERE book=?1 AND field='highlights'",[pdf.to_str().unwrap()],|r|r.get(0)).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(),json!([other]));
+    let mut second=App::launch(home.path(),&flags);
+    second.operation("");
+    assert_eq!(second.operation("organize-notes")["visibleNotes"],2);
+    writeln!(second.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    second.finished();
 }
 
 #[test]

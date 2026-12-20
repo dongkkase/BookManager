@@ -72,14 +72,23 @@ impl Reader {
                 Some(Action::Find)
             }
             "chapter-link"=>self.text_at(self.page).and_then(|t|t.links.first().map(|x|Action::Page(x.1))),
-            "highlight"=>{
+            "mark-underline"=>Some(Action::Highlight(crate::notes::UNDERLINE)),
+            "mark-strike"=>Some(Action::Highlight(crate::notes::STRIKE)),
+            "select-dictionary"=>Some(Action::Panel(Panel::Selection(Lookup::Dictionary))),
+            "select-translate"=>Some(Action::Panel(Panel::Selection(Lookup::Translation))),
+            "select-naver"=>Some(Action::Panel(Panel::Selection(Lookup::Preview(lookup::Provider::Naver)))),
+            "select-find"=>Some(Action::FindSelected),
+            "text-selection"|"highlight"=>{
                 if let Some(t)=self.text_at(self.page) && !t.letters.is_empty() {
                     // Select the same body paragraph as the browser fixture.
                     let offset = if self.session.reflowable() {t.value.find("아직 가게들이").unwrap_or(0)} else {0};
                     let first = t.letters.iter().position(|ch| ch.start >= offset).unwrap_or(0);
                     self.selection=Some(Selection{page:self.page,first,last:(first+9).min(t.letters.len()-1)});
                 }
-                Some(Action::Highlight(0))
+                if op=="text-selection" {
+                    self.selection_point=(self.viewport.w*0.5,self.viewport.h*0.5);
+                    Some(Action::Panel(Panel::Selection(Lookup::Menu)))
+                } else { Some(Action::Highlight(0)) }
             }
             "hold-lower"|"hold-upper"=>{
                 let places = self.places(self.page);
@@ -132,7 +141,7 @@ impl Reader {
             !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
         });
         if !failed && (!self.ready(self.page) || pending || !self.pending.is_empty()
-            || (check.stage=="find" && self.finding)
+            || (matches!(check.stage.as_str(),"find"|"select-find") && self.finding)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
         cx.on_next_frame(w,move |_,w,cx|{
@@ -179,6 +188,7 @@ impl Reader {
             .any(|mark| mark.page_index == place.index));
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
+            "selection":self.selected().is_some(),"lookup":matches!(self.panel,Panel::Selection(_)),
             "visibleHighlight":visible_highlight,"visibleBookmark":visible_bookmark,
             "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,
             "held":self.animation.as_ref().is_some_and(|a|a.holding),

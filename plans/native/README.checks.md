@@ -71,7 +71,7 @@
 
 ## <a id="dash"></a>DASH · 대시보드
 
-[dashboard](../../src/dashboard.rs) · [dashboard/continue_reading](../../src/dashboard/continue_reading.rs) · [dashboard/journal](../../src/dashboard/journal.rs) · [snapshot/statistics](../../src/snapshot/statistics.rs) · [shared/progress](../../src/shared/progress.rs)
+[dashboard](../../src/dashboard.rs) · [dashboard/continue_reading](../../src/dashboard/continue_reading.rs) · [dashboard/journal](../../src/dashboard/journal.rs) · [notes/feed](../../src/notes/feed.rs) · [snapshot/statistics](../../src/snapshot/statistics.rs) · [shared/progress](../../src/shared/progress.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -79,7 +79,7 @@
 | <a id="dash-02"></a>[DASH-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L60) | P1 | 이어서 읽기 우선순위 | [002](README.screens.md#s002) [033](README.screens.md#s033) | 부분 | 지원 | 최근 50건에서 미완독과 읽은 시각 우선, 중복·누락 제외 후 3권 |
 | <a id="dash-03"></a>[DASH-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L61) | P1 | 요약 숫자와 이동 | [002](README.screens.md#s002) [034](README.screens.md#s034) [036](README.screens.md#s036) | 지원 | 지원 | 합계와 목록 간 이동 |
 | <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 전체 서재 추가일·수정일 기준 최신순, 완독일 기준 각 12권과 페이지 경계 |
-| <a id="dash-05"></a>[DASH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L63) | P1 | 내가 남긴 문장 | [002](README.screens.md#s002) [042](README.screens.md#s042) | 지원 | 지원 | 개별 문장과 위치 열기 |
+| <a id="dash-05"></a>[DASH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L63) | P1 | 내가 남긴 문장 | [002](README.screens.md#s002) [042](README.screens.md#s042) | 지원 | 지원 | 남긴 문장에서 다른 문장·책 위치로 이동, 원문 복사와 수동 대안 |
 | <a id="dash-06"></a>[DASH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L64) | P1 | 하루 추천 후보 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 부분 | 부분 | 날짜와 폴더 중복만 반영 |
 | <a id="dash-07"></a>[DASH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L65) | P1 | 추천 자동 전환 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 부분 | 12초 전환과 재생 정지 |
 | <a id="dash-08"></a>[DASH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L66) | P1 | 추천 취향과 제외 복원 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 없음 | 없음 | — |
@@ -247,7 +247,7 @@
 
 ## <a id="auth"></a>AUTH · 저자와 주석
 
-[library](../../src/library.rs) · [reading](../../src/reading.rs) · [reader/legacy](../../src/reader/legacy.rs)
+[library](../../src/library.rs) · [reading](../../src/reading.rs) · [notes](../../src/notes.rs) · [notes/index](../../src/notes/index.rs) · [notes/feed](../../src/notes/feed.rs) · [notes/actions](../../src/notes/actions.rs) · [notes/export](../../src/notes/export.rs) · [reader/legacy](../../src/reader/legacy.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -257,8 +257,8 @@
 | <a id="auth-04"></a>[AUTH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L178) | P1 | 저자 검색 소스와 부분 실패 | [041](README.screens.md#s041) | 없음 | 없음 | — |
 | <a id="auth-05"></a>[AUTH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L179) | P1 | 저자 사진 선택·편집·업로드 | [041](README.screens.md#s041) [094](README.screens.md#s094) | 없음 | 없음 | — |
 | <a id="auth-06"></a>[AUTH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L180) | P1 | 프로필 저장과 자동 정보 | [040](README.screens.md#s040) [041](README.screens.md#s041) | 없음 | 없음 | — |
-| <a id="auth-07"></a>[AUTH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L181) | P1 | 주석 모아보기와 필터 | [042](README.screens.md#s042) [116](README.screens.md#s116) | 부분 | 부분 | 기존 뷰어의 새 책갈피·강조 불러오기, 검색과 위치 열기. 새 주석은 별도 저장 |
-| <a id="auth-08"></a>[AUTH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L182) | P0 | 문장 펼치기·복사·읽기·삭제 | [002](README.screens.md#s002) [042](README.screens.md#s042) [116](README.screens.md#s116) [118](README.screens.md#s118) | 부분 | 부분 | 복사·이동, 목록 삭제 없음 |
+| <a id="auth-07"></a>[AUTH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L181) | P1 | 주석 모아보기와 필터 | [042](README.screens.md#s042) [116](README.screens.md#s116) | 부분 | 지원 | 월별 그래프와 기간·표시 방식·색·도서·검색 필터, 날짜·도서별 묶기와 내보내기 |
+| <a id="auth-08"></a>[AUTH-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L182) | P0 | 문장 펼치기·복사·읽기·삭제 | [002](README.screens.md#s002) [042](README.screens.md#s042) [116](README.screens.md#s116) [118](README.screens.md#s118) | 부분 | 지원 | 원문 펼치기·복사, 해당 위치 열기, 확인 후 개별 삭제와 열린 뷰어 반영 |
 
 ## <a id="org"></a>ORG · 압축 정리
 
@@ -429,7 +429,7 @@
 
 ## <a id="read"></a>READ · 문서 뷰어
 
-[reader/input](../../src/reader/input.rs) · [reader/view](../../src/reader/view.rs) · [reader/epub](../../src/reader/epub) · [reader/storage](../../src/reader/storage.rs) · [shared/progress](../../src/shared/progress.rs)
+[reader/input](../../src/reader/input.rs) · [reader/view](../../src/reader/view.rs) · [reader/panels](../../src/reader/panels.rs) · [reader/lookup](../../src/reader/lookup.rs) · [reader/annotations](../../src/reader/annotations.rs) · [reader/epub](../../src/reader/epub) · [reader/storage](../../src/reader/storage.rs) · [shared/progress](../../src/shared/progress.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -443,8 +443,8 @@
 | <a id="read-08"></a>[READ-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L335) | P1 | 목차·하이라이트·검색 패널 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [117](README.screens.md#s117) [122](README.screens.md#s122) | 지원 | 지원 | 목차·강조·찾기 |
 | <a id="read-09"></a>[READ-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L336) | P1 | 책 전체 검색 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [117](README.screens.md#s117) | 부분 | 부분 | 열린 문서 검색, 일부 형식 제한 |
 | <a id="read-10"></a>[READ-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L337) | P0 | 책갈피 메뉴와 본문 위치 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [116](README.screens.md#s116) | 지원 | 지원 | 책갈피와 위치 이동 |
-| <a id="read-11"></a>[READ-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L338) | P0 | 선택 도구와 강조 표시 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [116](README.screens.md#s116) [118](README.screens.md#s118) | 지원 | 지원 | 선택·복사·색상별 강조 |
-| <a id="read-12"></a>[READ-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L339) | P1 | 선택 문장의 검색·사전·번역 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [118](README.screens.md#s118) | 없음 | 없음 | — |
+| <a id="read-11"></a>[READ-11](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L338) | P0 | 선택 도구와 강조 표시 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [116](README.screens.md#s116) [118](README.screens.md#s118) | 지원 | 지원 | 선택 도구 10색·밑줄·취소선, 최근 300개와 원문 위치, 목록 삭제 동기화 |
+| <a id="read-12"></a>[READ-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L339) | P1 | 선택 문장의 검색·사전·번역 | [109](README.screens.md#s109) [110](README.screens.md#s110) [112](README.screens.md#s112) [118](README.screens.md#s118) | 없음 | 부분 | 책 안 검색, 웹 검색·사전 3종·번역 2종은 선택 문장 확인 후 브라우저로 연결 |
 | <a id="read-13"></a>[READ-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L340) | P1 | 용지 판형과 확대 범위 | [109](README.screens.md#s109) [110](README.screens.md#s110) [115](README.screens.md#s115) | 부분 | 부분 | 판형과 확대 수준 차이 |
 | <a id="read-14"></a>[READ-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L341) | P1 | 서체·테마와 문단 배치 | [109](README.screens.md#s109) [110](README.screens.md#s110) [115](README.screens.md#s115) | 부분 | 부분 | 글꼴과 문단 설정 일부 |
 | <a id="read-15"></a>[READ-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L342) | P0 | EPUB 원본 스타일·읽기 최적화 | [109](README.screens.md#s109) [115](README.screens.md#s115) [117](README.screens.md#s117) | 부분 | 부분 | 원본·최적화, CSS 일부 미지원 |
