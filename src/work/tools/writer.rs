@@ -25,6 +25,7 @@ mod media;
 mod tts;
 mod sheets;
 mod zoom;
+mod shortcuts;
 mod press;
 mod device;
 mod assets;
@@ -95,6 +96,7 @@ pub(super) struct Editor {
     displayed:Option<String>,
     positions:HashMap<String,crate::manuscript::ChapterPosition>,
     zoom_menu:bool,
+    toolbar:shortcuts::Toolbar,
     css:Entity<Manuscript>,
     filter:Entity<TextInput>,
     title:Entity<TextInput>,
@@ -158,7 +160,7 @@ impl Editor {
             }).detach();
         }
         Self{records:vec![],missing:0,loaded:false,locale:0,active_record:0,recent_focus:std::array::from_fn(|_|cx.focus_handle()),
-            session:None,displayed:None,positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
+            session:None,displayed:None,toolbar:shortcuts::Toolbar::new(cx),positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
             illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),device:device::Device::new(cx),

@@ -62,7 +62,12 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                             cx.notify();
                             return;
                         }
-                        if matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
+                        let author=op.strip_prefix("organize-tool-writer-key-").filter(|s|matches!(*s,
+                            "ctrl-alt-w"|"ctrl-alt-shift-w"|"ctrl-alt-u"|"alt-f10"|"right"|"left"|"home"|"end"|"escape"|"alt-0"|"ctrl-alt-v"|
+                            "ctrl-shift-x"|"ctrl-alt-x"|"ctrl-z"|"ctrl-alt-t"|"ctrl-alt-r"|"ctrl-alt-down"|"ctrl-alt-right"|"ctrl-alt-backspace"|
+                            "ctrl-alt-delete"|"ctrl-alt-shift-h"|"ctrl-alt-shift-delete"|"ctrl-alt-2"|"ctrl-alt-0"|"ctrl-alt-shift-r"|"ctrl-alt-shift-y"|
+                            "ctrl-alt-shift-f"|"ctrl-alt-shift-7"|"ctrl-alt-a"|"ctrl-alt-shift-s"|"ctrl-alt-s"|"ctrl-f"|"ctrl-enter"));
+                        if author.is_some() || matches!(op, "organize-enter" | "organize-tab" | "organize-backtab" |
                             "organize-key-meta-latest"|"organize-key-meta-save"|"organize-key-meta-batch"|"organize-key-meta-down"|"organize-key-meta-select"|"organize-key-meta-cover"|
                             "organize-key-delete"|"organize-key-backspace"|"organize-key-rename"|"organize-key-undo"|"organize-key-f1"|"organize-key-f2"|"organize-key-f3"|"organize-key-escape"|"organize-key-space") {
                             let key = match op { "organize-tab" => "tab", "organize-backtab" => "shift-tab", "organize-key-f1"=>"f1","organize-key-f2"=>"f2","organize-key-f3"=>"f3",
@@ -73,7 +78,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                                 "organize-key-rename"=>"shift-r","organize-key-undo"=>if cfg!(target_os="macos") {"cmd-z"} else {"ctrl-z"},
                                 "organize-key-escape"=>"escape","organize-key-space"=>"space",_=>"enter" };
                             let desk = cx.entity();
-                            let stroke=Keystroke::parse(key).unwrap();
+                            let stroke=Keystroke::parse_with_os(author.unwrap_or(key),if cfg!(target_os="macos") {OperatingSystem::Mac} else {OperatingSystem::Windows}).unwrap();
                             w.on_next_frame(move |w, cx| {
                                 w.dispatch_keystroke(stroke, cx);
                                 desk.update(cx, |_, cx| ready(operation, w, cx, None));

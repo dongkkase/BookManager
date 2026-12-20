@@ -19,7 +19,8 @@ impl Desk {
                 _=>{}
             }
         }
-        t.dialog=dialog;
+        if self.menu!=Menu::Writer {self.studio_mut().toolbar.save(w,cx);}
+        self.studio_mut().dialog=dialog;
         if self.menu!=Menu::Writer {self.pop(Menu::Writer,w,cx);}
         let t=self.studio();
         match dialog {
@@ -58,7 +59,10 @@ impl Desk {
         t.media.clear();
         t.target=None;
         t.exit=None;
-        if t.session.is_some() {self.restore_writer_focus(w,cx);}
+        if t.session.is_some() {
+            if let Some(previous)=t.toolbar.take() {previous.focus(w,cx);}
+            else {self.restore_writer_focus(w,cx);}
+        }
         else if !t.records.is_empty() {t.recent_focus[t.active_record].focus(w,cx);}
     }
 
@@ -238,16 +242,7 @@ impl Desk {
             Dialog::Css(local)=>return self.sheet_panel(local,cx),
             Dialog::Shortcuts=>{
                 cancel=false;
-                let cmd=if cfg!(target_os="macos") {"⌘"} else {"Ctrl"};
-                for (name,keys) in [("프로젝트 열기","Mod + O"),("TXT 불러오기","Mod + Alt + O"),("장 나누기 / 합치기","Mod + Enter / Mod + Alt + Shift + M"),("저장 / 다른 이름으로","Mod + S / Mod + Shift + S"),
-                    ("실행 취소 / 다시 실행","Mod + Z / Mod + Shift + Z"),("굵게 · 기울임 · 밑줄","Mod + B / I / U"),
-                    ("이전 장 / 다음 장","Alt + ↑ / ↓"),("집중 모드","Mod + Shift + F"),("단축키 안내","Alt + 0"),("본문 찾기 / 바꾸기","Mod + F / Mod + H"),("이전 / 다음 결과","Shift + Enter / Enter"),
-                    ("문단 형식 관리 / 템플릿","Mod + Alt + Shift + G / L"),
-                    ("뷰어로 열기","Mod + Alt + Shift + W"),
-                    ("원고 검사 / EPUB 내보내기","Mod + Alt + V / E"),("XHTML 소스","Mod + Alt + U"),
-                    ("공통 / 장 CSS","Mod + Alt + S / Mod + Alt + Shift + S"),("CSS 적용","Mod + Enter"),("창 닫기 / 집중 모드 해제","Esc")] {
-                    form=form.child(row().w_full().child(label(name,13.,560.,c.ink)).child(grow()).child(muted(keys.replace("Mod",cmd),c)));
-                }
+                form=self.author_help(form);
             }
         }
         let mut footer=row().w_full().gap(px(7.)).mt(px(6.)).child(grow());

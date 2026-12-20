@@ -1431,6 +1431,47 @@ async function verify() {
             await run('close');
             console.log('기기 미리보기 · 휴대폰·직접 입력과 취소, 회전과 확대, 안팎 스크롤 경계, 모드 전환 뒤 위치 복원을 확인했습니다.');
         }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            await run('home');
+            await run('new');
+            const text = await run('type');
+            assert.ok((await run('key-start')).toolbar[1]);
+            const strike = await run('key-ctrl-shift-x');
+            assert.ok(strike.strike && strike.chars === text.chars && strike.rev > text.rev);
+            assert.equal((await run('key-ctrl-z')).strike,false);
+            assert.equal((await run('key-ctrl-alt-2')).block,'heading');
+            assert.equal((await run('key-ctrl-alt-0')).block,'paragraph');
+            assert.equal((await run('key-alt-f10')).toolbar[0],0);
+            assert.equal((await run('key-right')).toolbar[0],1);
+            assert.ok((await run('key-end')).toolbar[0] > 34);
+            assert.equal((await run('key-home')).toolbar[0],0);
+            assert.equal((await run('key-alt-0')).dialog,'Shortcuts');
+            assert.ok((await run('key-end')).help < -500);
+            assert.equal((await run('key-escape')).toolbar[0],0);
+            assert.ok((await run('key-escape')).toolbar[1]);
+            assert.equal((await run('key-ctrl-alt-v')).dialog,'Export(false)');
+            await run('key-escape');
+            assert.ok((await run('key-ctrl-alt-u')).press.source);
+            assert.ok((await run('key-ctrl-alt-w')).device.tiles);
+            assert.equal((await run('key-ctrl-alt-w')).device,null);
+            assert.equal((await run('key-ctrl-alt-t')).dialog,'Table(false)');
+            const table = await run('yes');
+            assert.deepEqual(table.cells.slice(0,2),[3,3]);
+            assert.deepEqual((await run('key-ctrl-alt-down')).cells.slice(0,2),[4,3]);
+            assert.deepEqual((await run('key-ctrl-alt-right')).cells.slice(0,2),[4,4]);
+            assert.deepEqual((await run('key-ctrl-alt-delete')).cells.slice(0,2),[4,3]);
+            assert.deepEqual((await run('key-ctrl-alt-backspace')).cells.slice(0,2),[3,3]);
+            assert.equal((await run('key-ctrl-alt-r')).dialog,'Table(true)');
+            await run('key-escape');
+            assert.equal((await run('key-ctrl-alt-shift-delete')).cells,null);
+            assert.equal((await run('key-ctrl-alt-shift-r')).dialog,'Pronunciation');
+            await run('key-escape');
+            await run('back');
+            await run('yes');
+            await run('close');
+            console.log('제작 단축키 · 서식·되돌리기, 도구 모음과 초점 복귀, 검사·소스·기기 전환과 표 행열 조작을 확인했습니다.');
+        }
         const done = once(child, 'exit');
         child.stdin.end('quit\n');
         assert.equal((await done)[0], 0);

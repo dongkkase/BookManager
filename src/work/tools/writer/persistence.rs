@@ -22,6 +22,11 @@ impl Desk {
             return;
         }
         self.writer_sync(w,cx);
+        #[cfg(feature="visual-checks")]
+        {
+            let t=self.studio_mut();
+            t.toolbar.state=(t.toolbar.active(w),t.body.focus_handle(cx).is_focused(w));
+        }
         if self.source_tick(w,cx) {return;}
         self.device_tick(w,cx);
         self.chapter_tick(w,cx);

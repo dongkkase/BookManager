@@ -1129,6 +1129,7 @@ impl Render for Desk {
             .relative()
             .overflow_hidden()
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::writer_capture))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|s,_,w,cx| s.navigate_mouse(false, w, cx)))

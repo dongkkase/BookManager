@@ -39,10 +39,7 @@ impl Matrix {
         let action=match command {
             Operation::Action(a)=>a,
             Operation::Header(row)=>{
-                let (start,end)=if row {((sel.area.top,0),(sel.area.bottom,sel.grid.columns-1))}
-                    else {((0,sel.area.left),(sel.grid.rows-1,sel.area.right))};
-                sel.area=sel.grid.extent(start,end)?;
-                Action::Header
+                header(&mut sel,row)?
             }
             Operation::Style=>{
                 let background=if self.value(4,cx).is_empty() {None} else {
@@ -59,6 +56,13 @@ impl Matrix {
     fn fill(&mut self,values:&[String],w:&mut Window,cx:&mut Context<Desk>) {
         for (field,value) in self.fields.iter().zip(values) {field.update(cx,|v,cx|v.set(value,w,cx));}
     }
+}
+
+fn header(sel:&mut Selection,row:bool)->Result<Action> {
+    let (start,end)=if row {((sel.area.top,0),(sel.area.bottom,sel.grid.columns-1))}
+        else {((0,sel.area.left),(sel.grid.rows-1,sel.area.right))};
+    sel.area=sel.grid.extent(start,end)?;
+    Ok(Action::Header)
 }
 
 #[derive(Clone)]
@@ -109,6 +113,20 @@ impl Desk {
             let (rows,columns)=size?;
             let table=table::create(rows,columns,header)?;
             s.place(r.start,vec![table])
+        });
+    }
+
+    pub(super) fn direct_table(&mut self,op:Operation,w:&mut Window,cx:&mut Context<Self>) {
+        self.writer_edit(w,cx,move|s,range|{
+            let mut root=s.current().content.clone();
+            let mut selection=s.flow.table(&root,&range)?;
+            let action=match op {
+                Operation::Header(row)=>header(&mut selection,row)?,
+                Operation::Action(action)=>action,
+                _=>bail!("표 편집 창에서 세부 항목을 입력하세요."),
+            };
+            let at=selection.change(&mut root,&s.flow,action)?;
+            s.edited(root,at..at)
         });
     }
 

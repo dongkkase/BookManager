@@ -7,7 +7,8 @@ impl Desk {
         let cmd=k.modifiers.platform || k.modifiers.control;
         let shift=k.modifiers.shift;
         let alt=k.modifiers.alt;
-        if self.menu==Menu::None && self.studio().session.is_some() && !self.studio().body.read(cx).composing() {
+        if self.menu==Menu::None && self.studio().session.is_some() {
+            if self.studio().body.read(cx).composing() || event.prefer_character_input {return true;}
             let device=self.studio().device.open;
             let source=self.studio().press.source.is_some() || device;
             let hot=cmd && alt && !shift && !event.is_held;
@@ -46,6 +47,7 @@ impl Desk {
         let t=self.studio();
         if matches!(self.menu,Menu::TxtSymbols(_)) {return self.symbol_key(event,w,cx);}
         if self.menu==Menu::Writer {
+            if t.dialog==Dialog::Shortcuts && self.scroll_author_help(key,cx) {return true;}
             if matches!(t.dialog,Dialog::Css(_)) && t.sheets.composing(cx) {return true;}
             if t.dialog==Dialog::Pronunciation && t.voice.composing(cx) {return true;}
             if matches!(t.dialog,Dialog::Media{..}) && t.media.composing(cx) {return true;}

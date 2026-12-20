@@ -31,54 +31,55 @@ impl Desk {
     fn writer_tools(&self,s:&Session,cx:&Context<Self>)->Div {
         let c=self.c;
         let t=self.studio();
+        t.toolbar.start();
         let at=t.body.read(cx).range().start;
         let mut commands=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(panel,name)) in [(Panel::Chapters,"책 구성"),(Panel::Elements,"요소"),(Panel::Assets,"자료"),(Panel::Properties,"속성")].into_iter().enumerate() {
             let on = !t.focus && (t.left==Some(panel) || panel==Panel::Properties && t.right.is_some());
-            commands=commands.child(button(toggle(on,name,c),("write-panel",j),c,cx,move|s,_,cx|s.writer_panel(panel,cx)));
+            commands=commands.child(t.toolbar.button(toggle(on,name,c),("write-panel",j),c,cx,move|s,_,cx|s.writer_panel(panel,cx)));
         }
         commands=commands.child(rule(c.line,18.).mx(px(3.)))
-            .child(button(toggle(false,"↶",c),"write-undo",c,cx,|s,w,cx|s.writer_history(false,false,w,cx)))
-            .child(button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
-            .child(button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
-            .child(button(toggle(false,"템플릿",c),"write-templates",c,cx,|s,w,cx|s.open_presets(presets::Page::Templates,false,w,cx)))
-            .child(button(toggle(false,"미리보기",c),"write-device",c,cx,Self::writer_device))
-            .child(button(toggle(false,"XHTML",c),"write-source",c,cx,Self::writer_source))
-            .child(button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
-            .child(button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
+            .child(t.toolbar.button(toggle(false,"↶",c),"write-undo",c,cx,|s,w,cx|s.writer_history(false,false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"↷",c),"write-redo",c,cx,|s,w,cx|s.writer_history(true,false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"TXT 불러오기",c),"write-plain",c,cx,|s,w,cx|s.begin_writer_text(None,w,cx)))
+            .child(t.toolbar.button(toggle(false,"템플릿",c),"write-templates",c,cx,|s,w,cx|s.open_presets(presets::Page::Templates,false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"미리보기",c),"write-device",c,cx,Self::writer_device))
+            .child(t.toolbar.button(toggle(false,"XHTML",c),"write-source",c,cx,Self::writer_source))
+            .child(t.toolbar.button(toggle(false,"공통 CSS",c),"write-css",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(false),w,cx)))
+            .child(t.toolbar.button(toggle(false,"장 CSS",c),"write-local",c,cx,|s,w,cx|s.writer_prompt(Dialog::Css(true),w,cx)));
         commands=commands.child(rule(c.line,18.).mx(px(3.)));
         for (j,label) in ["특수문자","이모지"].into_iter().enumerate() {
-            commands=commands.child(button(toggle(false,label,c),("write-symbols",j),c,cx,move|s,w,cx|s.show_symbols(j==1,w,cx)));
+            commands=commands.child(t.toolbar.button(toggle(false,label,c),("write-symbols",j),c,cx,move|s,w,cx|s.show_symbols(j==1,w,cx)));
         }
         for (j,pair) in crate::manuscript::QUOTES.into_iter().enumerate() {
-            commands=commands.child(button(toggle(false,format!("{}{}",pair.0,pair.1),c),("write-quote",j),c,cx,move|s,w,cx|{
+            commands=commands.child(t.toolbar.button(toggle(false,format!("{}{}",pair.0,pair.1),c),("write-quote",j),c,cx,move|s,w,cx|{
                 let body=&s.studio().body;
                 body.focus_handle(cx).focus(w,cx);
                 body.update(cx,|m,cx|m.wrap(pair,false,w,cx));
             }));
         }
-        commands=commands.child(button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
-            .child(button(toggle(false,"TTS 교정",c),"write-voice",c,cx,Self::writer_voice))
-            .child(button(toggle(false,"오디오",c),"write-audio",c,cx,|s,w,cx|s.author_media(false,false,w,cx)))
-            .child(button(toggle(false,"오디오 연결",c),"write-attach",c,cx,|s,w,cx|s.author_media(false,true,w,cx)))
-            .child(button(toggle(false,"미디어",c),"write-media",c,cx,|s,w,cx|s.author_media(true,false,w,cx)))
-            .child(button(toggle(false,"표 삽입",c),"write-table",c,cx,|s,w,cx|s.writer_table(false,w,cx)))
-            .child(button(toggle(false,"링크",c),"write-link",c,cx,Self::author_link))
-            .child(button(toggle(false,"각주",c),"write-footnote",c,cx,Self::author_note))
-            .child(button(toggle(false,"구분선",c),"write-divider",c,cx,|s,w,cx|s.writer_prompt(Dialog::Divider,w,cx)))
-            .child(button(toggle(false,"2단",c),"write-columns-2",c,cx,|s,w,cx|s.editor_columns(2,w,cx)))
-            .child(button(toggle(false,"3단",c),"write-columns-3",c,cx,|s,w,cx|s.editor_columns(3,w,cx)))
-            .child(button(toggle(false,"빈 줄 삭제",c),"write-blank",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)));
+        commands=commands.child(t.toolbar.button(toggle(t.find.open,"찾기·바꾸기",c),"write-find",c,cx,|s,w,cx|s.writer_find_open(true,w,cx)))
+            .child(t.toolbar.button(toggle(false,"TTS 교정",c),"write-voice",c,cx,Self::writer_voice))
+            .child(t.toolbar.button(toggle(false,"오디오",c),"write-audio",c,cx,|s,w,cx|s.author_media(false,false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"오디오 연결",c),"write-attach",c,cx,|s,w,cx|s.author_media(false,true,w,cx)))
+            .child(t.toolbar.button(toggle(false,"미디어",c),"write-media",c,cx,|s,w,cx|s.author_media(true,false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"표 삽입",c),"write-table",c,cx,|s,w,cx|s.writer_table(false,w,cx)))
+            .child(t.toolbar.button(toggle(false,"링크",c),"write-link",c,cx,Self::author_link))
+            .child(t.toolbar.button(toggle(false,"각주",c),"write-footnote",c,cx,Self::author_note))
+            .child(t.toolbar.button(toggle(false,"구분선",c),"write-divider",c,cx,|s,w,cx|s.writer_prompt(Dialog::Divider,w,cx)))
+            .child(t.toolbar.button(toggle(false,"2단",c),"write-columns-2",c,cx,|s,w,cx|s.editor_columns(2,w,cx)))
+            .child(t.toolbar.button(toggle(false,"3단",c),"write-columns-3",c,cx,|s,w,cx|s.editor_columns(3,w,cx)))
+            .child(t.toolbar.button(toggle(false,"빈 줄 삭제",c),"write-blank",c,cx,|s,w,cx|s.inspect_blank(false,w,cx)));
         let mut tools=row().w_full().gap(px(4.)).flex_wrap().py(px(3.)).flex_none().px(px(10.));
         for (j,(page,label)) in [(typography::Page::Paragraph,"문단 ▾"),(typography::Page::Font,"글꼴 ▾"),
             (typography::Page::Style,"스타일 ▾"),(typography::Page::Text,"글자색"),(typography::Page::Background,"배경색"),(typography::Page::Marker,"하이라이트")].into_iter().enumerate() {
             let name=s.flow.row(at).node.attrs["paragraphFormat"]["name"].as_str();
             let title=if j==0 && let Some(name)=name {format!("{} ▾",name.chars().take(12).collect::<String>())} else {label.into()};
-            tools=tools.child(button(toggle(j==0 && name.is_some(),title,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
+            tools=tools.child(t.toolbar.button(toggle(j==0 && name.is_some(),title,c),("writer-typeface",j),c,cx,move|s,w,cx|s.typeface(page,w,cx)));
         }
         for (j,&(style,title)) in format::TOOLS.iter().enumerate() {
             if matches!(j,4|9|13) {tools=tools.child(rule(c.line,18.).mx(px(2.)));}
-            tools=tools.child(button(toggle(s.on(style,at),title,c),("writer-format",j),c,cx,
+            tools=tools.child(t.toolbar.button(toggle(s.on(style,at),title,c),("writer-format",j),c,cx,
                 move|s,w,cx|s.writer_format(style,w,cx)));
         }
         col().w_full().flex_none().bg(rgb(c.card)).pb(px(4.))

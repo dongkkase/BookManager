@@ -74,16 +74,27 @@ impl Desk {
     }
 
     pub(super) fn choose_writer_assets(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        self.pick_writer_asset(false,w,cx);
+    }
+
+    pub(super) fn pick_writer_asset(&mut self,picture:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.automated {return;}
-        let Some(s)=&self.studio().session else {return;};
+        let t=self.studio();
+        let Some(s)=&t.session else {return;};
         let owner=s.work.id.clone();
-        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:true,prompt:Some("자료 등록".into())});
+        let revision=s.project().revision;
+        let at=picture.then(||t.body.read(cx).range().start);
+        let label=if picture {"이미지 삽입"} else {"자료 등록"};
+        let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:true,prompt:Some(label.into())});
         cx.spawn_in(w,async move|view,cx|{
             if let Ok(Ok(Some(paths)))=choose.await {
                 let _=view.update_in(cx,|s,w,cx|{
-                    if s.studio().session.as_ref().is_some_and(|session|session.work.id==owner) && s.menu==Menu::None {
-                        s.register_writer_assets(paths,None,w,cx);
+                    if s.studio().session.as_ref().is_none_or(|session|session.work.id!=owner || session.project().revision!=revision) || s.menu!=Menu::None {return;}
+                    if picture && paths.iter().any(|path|!matches!(intake::ext(path).as_str(),"jpg"|"jpeg"|"png"|"webp")) {
+                        s.message("PNG·JPEG·WebP 이미지를 선택하세요.",cx);
+                        return;
                     }
+                    s.register_writer_assets(paths,at,w,cx);
                 });
             }
         }).detach();
