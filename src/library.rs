@@ -56,10 +56,18 @@ struct SeedGroup {
     group: String,
 }
 #[derive(Deserialize)]
+struct SeedCollection {
+    name: String,
+    files: Vec<usize>,
+    folders: Vec<String>,
+}
+#[derive(Default, Clone)]
 pub struct Collection {
+    pub key: String,
     pub name: String,
     pub files: Vec<usize>,
-    pub folders: Vec<String>,
+    pub folders: Vec<usize>,
+    pub original: Option<Box<Collection>>,
 }
 #[derive(Deserialize, Clone)]
 pub struct Note {
@@ -94,7 +102,7 @@ pub struct Seed {
     recent: Vec<usize>,
     suggestions: Vec<usize>,
     summaries: HashMap<usize, String>,
-    collections: Vec<Collection>,
+    collections: Vec<SeedCollection>,
     annotations: BTreeMap<usize, Vec<Note>>,
     recent_searches: Vec<String>,
 }
@@ -177,11 +185,14 @@ pub struct Library {
     pub added: Vec<usize>,
     pub updated: Vec<usize>,
     pub wanted: Vec<usize>,
+    pub folder_wishes: Vec<usize>,
+    pub wish_edits: HashSet<usize>,
     pub finished: Vec<usize>,
     pub reading: Vec<usize>,
     pub suggestions: Vec<usize>,
     pub summaries: HashMap<usize, String>,
     pub collections: Vec<Collection>,
+    pub catalog_revision: i64,
     pub notes: Vec<(usize, Note)>,
     pub searches: Vec<String>,
     pub authors: Vec<(String, usize)>,
@@ -300,7 +311,6 @@ impl Library {
             updated: (0..144).step_by(2).collect(),
             summaries: seed.summaries,
             suggestions: seed.suggestions,
-            collections: seed.collections,
             searches: seed.recent_searches,
             ..Default::default()
         };
@@ -321,6 +331,13 @@ impl Library {
             }
         }
         lib.favorites = seed.favorites.iter().map(|name| by_name[name.as_str()]).collect();
+        lib.collections = seed.collections.into_iter().map(|list| Collection {
+            name: list.name,
+            files: list.files,
+            folders: lib.folders.iter().enumerate()
+                .filter_map(|(i, f)| list.folders.contains(&f.name).then_some(i)).collect(),
+            ..Default::default()
+        }).collect();
         lib.books.reserve_exact(COUNT);
         // Keep the generation order and floating point rounding from web-demo/catalog.js.
         let groups: Vec<Vec<&str>> = [

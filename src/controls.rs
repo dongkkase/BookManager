@@ -73,7 +73,12 @@ impl Desk {
         bar = bar
             .child(path)
             .child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
-        if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
+        if route == Route::Collections && self.lib.local {
+            bar = bar.child(button(chip("Plus", "새 컬렉션", c), "new-list", c, cx, Self::new_collection));
+        } else if let Route::Collection(i) = route && self.lib.local {
+            bar = bar.child(button(chip("Layers", "컬렉션 관리", c), "manage-list", c, cx,
+                move |s, w, cx| s.pop(Menu::Collection(i), w, cx)));
+        } else if route == Route::Missing && self.lib.local && !self.browser.entries.is_empty() {
             bar = bar.child(button(chip("Copy", "목록 복사", c), "copy-gaps", c, cx, Self::copy_gaps));
         } else if route == Route::Notes && self.lib.local && profile::annotation_source().is_some() {
             bar = bar.child(button(chip("TextQuote", "주석 가져오기", c), "import-notes", c, cx, Self::preview_annotations));
@@ -295,6 +300,9 @@ impl Desk {
         match self.browser.selection.active.map(|ix| self.browser.entries[ix]) {
             Some(Entry::Book(i)) => self.pop(Menu::Context(i), w, cx),
             Some(Entry::Note(i)) => self.pop(Menu::Note(i), w, cx),
+            Some(Entry::Collection(i)) if self.lib.local => self.pop(Menu::Collection(i), w, cx),
+            Some(Entry::Collection(i)) => self.go(Route::Collection(i), w, cx),
+            Some(Entry::Author(i)) => self.go(Route::Author(i), w, cx),
             Some(_) => self.pop(Menu::Folders, w, cx),
             None => self.message("먼저 도서나 폴더를 선택해 주세요.", cx),
         }

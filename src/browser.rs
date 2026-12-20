@@ -407,9 +407,7 @@ impl Browser {
             Route::Updated => books(&lib.updated),
             Route::Want => {
                 books(&lib.wanted);
-                if let Some(s) = &lib.snapshot {
-                    entries.extend(s.folder_wishes.iter().copied().map(Entry::Folder));
-                }
+                entries.extend(lib.folder_wishes.iter().copied().map(Entry::Folder));
             }
             Route::Finished => books(&lib.finished),
             Route::Reading => books(&lib.reading),
@@ -425,17 +423,7 @@ impl Browser {
             Route::Collection(i) => {
                 let list = &lib.collections[i];
                 books(&list.files);
-                if let Some(folders) = lib.snapshot.as_ref().and_then(|s| s.collection_folders.get(&i)) {
-                    entries.extend(folders.iter().copied().map(Entry::Folder));
-                } else {
-                    entries.extend(
-                    lib.folders
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, f)| list.folders.contains(&f.name))
-                        .map(|(i, _)| Entry::Folder(i)),
-                    );
-                }
+                entries.extend(list.folders.iter().copied().map(Entry::Folder));
             }
             Route::Notes => entries.extend((0..lib.notes.len()).map(Entry::Note)),
             Route::Missing => {

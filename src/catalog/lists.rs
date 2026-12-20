@@ -1,0 +1,250 @@
+use super::ListChange;
+use crate::{Browser, Desk, Entry, Filter, Library, Menu, Route, number, profile};
+use gpui::{AppContext, Context, Focusable, Window};
+use std::collections::HashSet;
+use unicode_normalization::UnicodeNormalization;
+
+#[derive(Default)]
+pub struct Picker {
+    pub entries: Vec<Entry>,
+    pub matches: Vec<usize>,
+}
+
+impl Picker {
+    fn selected(target: Entry, b: &Browser, lib: &Library) -> Vec<Entry> {
+        let mut entries = vec![];
+        let mut selected = HashSet::new();
+        let item = |e: Entry| e.book(lib).map(Entry::Book).unwrap_or(e);
+        let multi = b.selection.indices.iter().any(|&i| item(b.entries[i]) == item(target));
+        let mut add = |entry| {
+            if matches!(entry, Entry::Book(_) | Entry::Folder(_)) && selected.insert(entry) {
+                entries.push(entry);
+            }
+        };
+        if multi {
+            for &i in &b.selection.indices { add(item(b.entries[i])); }
+        } else {
+            add(item(target));
+        }
+        entries
+    }
+
+    fn new(target: Entry, b: &Browser, lib: &Library) -> Self {
+        let entries = Self::selected(target, b, lib);
+        let selected = entries.iter().copied().collect::<HashSet<_>>();
+        let matches = lib.collections.iter().map(|list| {
+            list.files.iter().filter(|&&id| selected.contains(&Entry::Book(id))).count()
+                + list.folders.iter().filter(|&&id| selected.contains(&Entry::Folder(id))).count()
+        }).collect();
+        Self { entries, matches }
+    }
+}
+
+fn forget(b: &mut Browser, deleted: usize) {
+    for stack in [&mut b.back, &mut b.forward] {
+        stack.retain_mut(|route| {
+            if let Route::Collection(i) = route {
+                if *i == deleted { return false; }
+                if *i > deleted { *i -= 1; }
+            }
+            true
+        });
+    }
+    if let Route::Collection(i) = b.route {
+        b.route = if i == deleted { Route::Collections } else { Route::Collection(i - usize::from(i > deleted)) };
+    }
+}
+
+fn list_name(value: &str, lib: &Library, editing: Option<usize>) -> anyhow::Result<String> {
+    let name: String = value.trim().nfc().collect();
+    anyhow::ensure!(!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control),
+        "컬렉션 이름을 한 줄로 1~80자 입력하세요.");
+    let normalized = name.to_lowercase();
+    anyhow::ensure!(!lib.collections.iter().enumerate().any(|(i, c)|
+        editing != Some(i) && c.name.trim().nfc().collect::<String>().to_lowercase() == normalized),
+        "같은 이름의 컬렉션이 있습니다.");
+    Ok(name)
+}
+
+impl Desk {
+    pub(crate) fn wish_count(&self, target: Entry) -> (usize, usize) {
+        let entries = Picker::selected(target, &self.browser, &self.lib);
+        let folders: HashSet<_> = self.lib.folder_wishes.iter().copied().collect();
+        let count = entries.iter().filter(|e| match e {
+            Entry::Book(i) => self.lib.books[*i].want,
+            Entry::Folder(i) => folders.contains(i),
+            _ => false,
+        }).count();
+        (count, entries.len())
+    }
+
+    pub(crate) fn save_wishes(&mut self, target: Entry, include: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let mut change = ListChange::new("wishlist".into());
+        let folders: HashSet<_> = self.lib.folder_wishes.iter().copied().collect();
+        change.entries = Picker::selected(target, &self.browser, &self.lib);
+        change.entries.retain(|entry| match entry {
+            Entry::Book(i) => self.lib.books[*i].want != include,
+            Entry::Folder(i) => folders.contains(i) != include,
+            _ => false,
+        });
+        if change.entries.is_empty() { return; }
+        change.include = include;
+        let count = number(change.entries.len());
+        let message = if include {
+            format!("읽고 싶은 책에 항목 {count}개를 추가했습니다.")
+        } else {
+            format!("읽고 싶은 책에서 항목 {count}개를 제외했습니다.")
+        };
+        self.save_list(change, message, w, cx);
+    }
+
+    pub(crate) fn pick_collection(&mut self, target: Entry, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog { return; }
+        self.picker = Picker::new(target, &self.browser, &self.lib);
+        self.pop(Menu::PickCollection, w, cx);
+    }
+
+    pub(crate) fn new_collection(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.picker = Picker::default();
+        self.edit_collection(None, w, cx);
+    }
+
+    pub(crate) fn edit_collection(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog { return; }
+        self.form_error = None;
+        self.pop(index.map_or(Menu::NewCollection, Menu::RenameCollection), w, cx);
+        let name = index.map_or("", |i| self.lib.collections[i].name.as_str());
+        self.editor.update(cx, |field, cx| field.set(name, w, cx));
+        self.editor.focus_handle(cx).focus(w, cx);
+    }
+
+    pub(crate) fn save_collection_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let editing = match self.menu {
+            Menu::NewCollection => None,
+            Menu::RenameCollection(i) => Some(i),
+            _ => return,
+        };
+        let name = match list_name(&self.editor.read(cx).content, &self.lib, editing) {
+            Ok(name) => name,
+            Err(e) => {
+                self.form_error = Some(e.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        let key = editing.map_or_else(|| format!("local:{}", self.lib.catalog_revision + 1),
+            |i| self.lib.collections[i].key.clone());
+        let mut change = ListChange::new(key);
+        change.name = Some(name);
+        let message = if editing.is_some() {
+            "컬렉션 이름을 변경했습니다.".to_owned()
+        } else {
+            change.entries = std::mem::take(&mut self.picker.entries);
+            if change.entries.is_empty() {
+                "새 컬렉션을 만들었습니다.".to_owned()
+            } else {
+                format!("새 컬렉션에 항목 {}개를 추가했습니다.", number(change.entries.len()))
+            }
+        };
+        self.save_list(change, message, w, cx);
+    }
+
+    pub(crate) fn clear_collection(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let list = &self.lib.collections[i];
+        if list.imported() && list.original.is_none() { return; }
+        let mut change = ListChange::new(list.key.clone());
+        change.clear = true;
+        let message = if list.imported() { "가져온 컬렉션을 복원했습니다." } else { "컬렉션을 삭제했습니다." };
+        self.save_list(change, message.to_owned(), w, cx);
+    }
+
+    pub(crate) fn toggle_members(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.entries.is_empty() { return; }
+        let mut change = ListChange::new(self.lib.collections[i].key.clone());
+        let total = self.picker.entries.len();
+        let matched = self.picker.matches[i];
+        change.include = matched < total;
+        change.entries = std::mem::take(&mut self.picker.entries);
+        if change.include && matched > 0 {
+            let list = &self.lib.collections[i];
+            let current: HashSet<_> = list.files.iter().copied().map(Entry::Book)
+                .chain(list.folders.iter().copied().map(Entry::Folder)).collect();
+            change.entries.retain(|entry| !current.contains(entry));
+        }
+        let message = if change.include {
+            format!("컬렉션에 항목 {}개를 추가했습니다.", number(total - matched))
+        } else {
+            format!("컬렉션에서 항목 {}개를 제외했습니다.", number(total))
+        };
+        self.save_list(change, message, w, cx);
+    }
+
+    fn save_list(&mut self, change: ListChange, message: String, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog { return; }
+        self.menu = Menu::None;
+        self.focus.focus(w, cx);
+        let paths = match change.paths(&self.lib) {
+            Ok(paths) => paths,
+            Err(e) => {
+                self.message(e.to_string(), cx);
+                cx.notify();
+                return;
+            }
+        };
+        self.saving_catalog = true;
+        let revision = self.lib.catalog_revision;
+        let task = cx.background_spawn(async move {
+            change.store(&profile::root(), revision, &paths).map(|_| change)
+        });
+        cx.spawn_in(w, async move |view, cx| {
+            let result = task.await;
+            let _ = view.update_in(cx, |s, w, cx| {
+                s.saving_catalog = false;
+                match result {
+                    Err(e) => s.message(format!("서재 변경 저장 실패 · {e}"), cx),
+                    Ok(change) => {
+                        let wishes = change.key == "wishlist";
+                        if let Some(i) = change.install(&mut s.lib) { forget(&mut s.browser, i); }
+                        if (wishes && (s.browser.route == Route::Want || s.browser.filter == Filter::Wish))
+                            || (!wishes && matches!(s.browser.route, Route::Collections | Route::Collection(_))) {
+                            s.refresh(w, cx);
+                        }
+                        s.message(message, cx);
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Collection;
+
+    #[test]
+    fn names_and_route_history_keep_the_right_list() {
+        let mut lib = Library::empty();
+        lib.collections.push(Collection { name: "한글 Test".into(), ..Default::default() });
+        assert!(list_name(" 한글 TEST ", &lib, None).is_err());
+        assert!(list_name(" 한글 Test  ", &lib, Some(0)).is_ok());
+        assert!(list_name("\n  ", &lib, None).is_err());
+        assert!(list_name("가\n나", &lib, None).is_err());
+        assert!(list_name(&"가".repeat(81), &lib, None).is_err());
+        let mut b = Browser {
+            route: Route::Collection(2),
+            back: vec![Route::Dashboard, Route::Collection(1), Route::Collection(2)],
+            forward: vec![Route::All, Route::Collection(1)],
+            ..Default::default()
+        };
+        forget(&mut b, 1);
+        assert_eq!(b.route, Route::Collection(1));
+        assert_eq!(b.back, [Route::Dashboard, Route::Collection(1)]);
+        assert_eq!(b.forward, [Route::All]);
+        forget(&mut b, 1);
+        assert_eq!(b.route, Route::Collections);
+        assert_eq!(b.back, [Route::Dashboard]);
+    }
+}

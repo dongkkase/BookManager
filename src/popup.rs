@@ -56,10 +56,15 @@ impl Desk {
             Menu::Format => ("파일 형식", 220., false, 422.),
             Menu::Layout | Menu::More => ("보기 설정", 260., false, 424.),
             Menu::Search => ("최근 검색어", 358., false, 357.),
-            Menu::Book(_) => ("도서 정보", 536., true, 470.),
+            Menu::Book(_) => ("도서 정보", 536., true, 574.),
+            Menu::PickCollection => ("컬렉션에 담기", 391., true, 473.),
+            Menu::Collection(_) => ("컬렉션 관리", 362., true, 281.),
+            Menu::NewCollection => ("새 컬렉션", 381., true, 224.),
+            Menu::RenameCollection(_) => ("컬렉션 이름 변경", 381., true, 224.),
+            Menu::RemoveCollection(_) => ("컬렉션 변경 확인", 398., true, 254.),
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 430.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
-            Menu::Context(_) => ("도서 작업", 260., false, 315.),
+            Menu::Context(_) => ("도서 작업", 260., false, 385.),
             Menu::Folders => ("폴더 탐색", 302., false, 400.),
             Menu::Section => ("모아보기", 244., false, 289.),
             Menu::Goal => ("월간 목표", 345., true, 232.),
@@ -301,7 +306,7 @@ impl Desk {
                             lib.books[id].want,
                             c,
                             cx,
-                            move |s, _, cx| s.toggle_want(id, cx),
+                            move |s, w, cx| s.toggle_want(id, w, cx),
                         ))
                         .child(item(2, "Info", "책 정보", false, c, cx, move |s, w, cx| {
                             s.pop(Menu::Book(id), w, cx)
@@ -419,7 +424,10 @@ impl Desk {
                         body =
                             body.child(item(2, "Monitor", "파일 위치 보기", false, c, cx, move |s, _, cx| {
                                 cx.reveal_path(&s.lib.folders[id].path)
-                            }));
+                            }))
+                            .child(item(usize::MAX, "Layers", "컬렉션에 추가·제외", false, c, cx,
+                                move |s, w, cx| s.pick_collection(Entry::Folder(id), w, cx)));
+                        body = self.wish_options(body, Entry::Folder(id), cx);
                         if lib.snapshot.is_none() && lib.roots.contains(&id) {
                             body = body.child(item(7, "FolderX", "서재에서만 폴더 제거", false, c, cx,
                                 move |s, w, cx| s.detach_folder(id, w, cx)));
@@ -608,10 +616,94 @@ impl Desk {
 }
 
 impl Desk {
+    fn wish_options(&self, mut body: Div, target: Entry, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let (existing, total) = self.wish_count(target);
+        if existing < total {
+            body = body.child(item(usize::MAX - 1, "Bookmark", "읽고 싶은 책에 추가", false, c, cx,
+                move |s, w, cx| s.save_wishes(target, true, w, cx)));
+        }
+        if existing > 0 {
+            body = body.child(item(usize::MAX - 2, "BookmarkFill", "읽고 싶은 책에서 제외", true, c, cx,
+                move |s, w, cx| s.save_wishes(target, false, w, cx)));
+        }
+        body
+    }
+
     fn extra_options(&self, menu: Menu, cx: &Context<Self>) -> Div {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
+            Menu::PickCollection => {
+                let count = self.picker.entries.len();
+                body = body
+                    .child(label(format!("선택한 항목 {}개", number(count)), 13., 650., c.ink).p(px(9.)))
+                    .child(item(0, "Plus", "새 컬렉션에 추가", false, c, cx,
+                        |s, w, cx| s.edit_collection(None, w, cx)))
+                    .child(hairline(c.line).my(px(4.)));
+                for (i, (list, &matched)) in self.lib.collections.iter().zip(&self.picker.matches).enumerate() {
+                    let (symbol, action) = if matched == count {
+                        ("Minus", "제외".to_owned())
+                    } else if matched > 0 {
+                        ("Plus", format!("{}개 추가", number(count - matched)))
+                    } else {
+                        ("Plus", "추가".to_owned())
+                    };
+                    body = body.child(button(
+                        row().w_full().flex_none().h(px(36.)).gap(px(9.)).px(px(9.)).rounded(px(7.))
+                            .child(icon("Layers", 15., c.muted))
+                            .child(line(list.name.clone(), 13., 560., c.ink).flex_1())
+                            .child(icon(symbol, 14., c.accent))
+                            .child(label(action, 12., 620., c.accent)),
+                        ("pick-list", i), c, cx, move |s, w, cx| s.toggle_members(i, w, cx),
+                    ));
+                }
+                body = body.child(hint("원본 파일과 기존 앱의 컬렉션은 그대로 유지됩니다.", c));
+            }
+            Menu::NewCollection | Menu::RenameCollection(_) => {
+                let create = menu == Menu::NewCollection;
+                body = body.p(px(8.)).gap(px(10.))
+                    .child(row().w_full().p(px(10.)).bg(rgb(c.soft)).rounded(px(8.))
+                        .border_1().border_color(rgb(c.accent)).child(self.editor.clone()));
+                if let Some(error) = &self.form_error {
+                    body = body.child(label(error.clone(), 12., 580., c.accent));
+                } else if create && !self.picker.entries.is_empty() {
+                    body = body.child(label(format!("선택한 항목 {}개도 함께 추가합니다.",
+                        number(self.picker.entries.len())), 12., 530., c.muted));
+                }
+                body = body.child(row().w_full().gap(px(8.)).child(grow())
+                    .child(button(outline(c).child(label("취소", 12., 560., c.muted)), "list-cancel", c, cx,
+                        |s, w, cx| { s.menu = Menu::None; s.focus.focus(w, cx); }))
+                    .child(button(chip("Check", if create { "만들기" } else { "저장" }, c),
+                        "list-save", c, cx, Self::save_collection_name)));
+            }
+            Menu::Collection(i) | Menu::RemoveCollection(i) => {
+                let list = &self.lib.collections[i];
+                let imported = list.imported();
+                let (symbol, action) = if imported { ("RotateCcw", "가져온 상태로 복원") } else { ("Trash2", "컬렉션 삭제") };
+                body = body.child(line(list.name.clone(), 16., 680., c.ink).p(px(9.)));
+                if menu == Menu::Collection(i) {
+                    body = body.child(item(0, "Layers", "컬렉션 열기", false, c, cx, move |s, w, cx| {
+                        s.go(Route::Collection(i), w, cx)
+                    })).child(item(1, "Pencil", "이름 변경", false, c, cx, move |s, w, cx| {
+                        s.edit_collection(Some(i), w, cx)
+                    }));
+                    if !imported || list.original.is_some() {
+                        body = body.child(item(2, symbol, action, false, c, cx, move |s, w, cx| {
+                            s.pop(Menu::RemoveCollection(i), w, cx)
+                        }));
+                    }
+                    if imported { body = body.child(hint("기존 앱에서 가져온 컬렉션입니다. 변경 사항은 Rust 앱에만 저장합니다.", c)); }
+                } else {
+                    body = body.child(hint(if imported {
+                        "이 컬렉션에서 변경한 이름과 구성만 지우고 최근에 가져온 상태로 복원합니다."
+                    } else {
+                        "이 컬렉션만 삭제합니다. 안에 있는 책과 폴더, 독서 기록은 모두 남습니다."
+                    }, c))
+                    .child(item(0, symbol, action, false, c, cx, move |s, w, cx| s.clear_collection(i, w, cx)))
+                    .child(item(1, "X", "취소", false, c, cx, |_, _, _| {}));
+                }
+            }
             Menu::ImportNotes => {
                 let Some(batch) = &self.annotation_batch else {
                     return body.child(hint("현재 서재와 기존 주석을 대조하고 있습니다.", c));
@@ -706,7 +798,9 @@ impl Desk {
                     }));
                 }
                 if let Some(file) = self.lib.path(id) {
-                    body = body.child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
+                    body = body.child(item(6, "Layers", "컬렉션에 추가·제외", false, c, cx,
+                        move |s, w, cx| s.pick_collection(Entry::Book(id), w, cx)))
+                    .child(item(1, "Monitor", "파일 위치 보기", false, c, cx, move |_, _, cx| {
                         cx.reveal_path(&file)
                     }));
                 }
@@ -718,19 +812,14 @@ impl Desk {
                             s.grid = s.measure_grid();
                             s.reveal(ix, ScrollStrategy::Center);
                         }
-                    }))
-                    .child(item(
-                        3,
-                        "Bookmark",
-                        if b.want { "읽고 싶은 책에서 제외" } else { "읽고 싶은 책에 추가" },
-                        b.want,
-                        c,
-                        cx,
-                        move |s, _, cx| {
-                            s.toggle_want(id, cx);
-                            s.message(if s.lib.books[id].want { "읽고 싶은 책에 추가했습니다." } else { "읽고 싶은 책에서 제외했습니다." }, cx);
-                        },
-                    ))
+                    }));
+                body = if self.lib.local {
+                    self.wish_options(body, Entry::Book(id), cx)
+                } else {
+                    body.child(item(3, "Bookmark", if b.want { "읽고 싶은 책에서 제외" } else { "읽고 싶은 책에 추가" },
+                        b.want, c, cx, move |s, w, cx| s.toggle_want(id, w, cx)))
+                };
+                body = body
                     .child(item(4, "Copy", "제목 복사", false, c, cx, move |s, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(s.lib.books[id].title.clone()));
                         s.message("제목을 복사했습니다.", cx);

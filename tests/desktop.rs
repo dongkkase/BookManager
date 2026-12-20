@@ -161,3 +161,41 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
     assert!(home.path().join("app/Reader.sqlite").is_file());
     assert_eq!(fs::read_dir(books).unwrap().count(), 4);
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn native_collections_persist_across_restarts() {
+    let home = tempfile::tempdir().unwrap();
+    let books = home.path().canonicalize().unwrap().join("books");
+    fs::create_dir(&books).unwrap();
+    let pdf = books.join("coast.pdf");
+    let epub = books.join("walk.epub");
+    fs::write(&pdf, include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
+    fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
+    let manifest = home.path().join("test.json");
+    fs::write(&manifest, json!({ "pdf": pdf, "epub": epub, "organize": true }).to_string()).unwrap();
+    let launch = || App::launch(home.path(), &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()]);
+    let mut app = launch();
+    assert_eq!(app.operation("")["stats"][2], 0);
+    app.operation("organize-choose");
+    app.operation("organize-new");
+    assert_eq!(app.operation("organize-enter")["stats"][2], 1);
+    assert_eq!(app.operation("organize-wishes")["stats"][3], 2);
+    assert_eq!(app.operation("organize-open")["count"], 2);
+    app.operation("organize-rename");
+    app.operation("organize-enter");
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+    let mut app = launch();
+    assert_eq!(app.operation("")["stats"][2], 1);
+    assert_eq!(app.operation("organize-wishes-remove")["count"], 1);
+    assert_eq!(app.operation("organize-open")["count"], 2);
+    assert_eq!(app.operation("organize-toggle")["count"], 1);
+    app.operation("organize-confirm");
+    assert_eq!(app.operation("organize-delete")["stats"][2], 0);
+    assert_eq!(app.operation("all")["count"], 2);
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+    assert_eq!(fs::read(pdf).unwrap(), include_bytes!("../examples/books/01 Coast.pdf"));
+    assert_eq!(fs::read(epub).unwrap(), include_bytes!("../examples/books/02 바다를 걷는 시간.epub"));
+}

@@ -64,8 +64,6 @@ pub struct Snapshot {
     covers: Vec<Box<str>>,
     pub metadata: Metadata,
     pub counts: [usize; 2],
-    pub folder_wishes: Vec<usize>,
-    pub collection_folders: HashMap<usize, Vec<usize>>,
 }
 
 #[derive(Default)]
@@ -358,15 +356,14 @@ impl Snapshot {
         let mut lists = query.query([])?;
         while let Some(list) = lists.next()? {
             let wish = list.get_ref(2)?.as_str()? == "wishlist";
-            let mut set = Collection { name: list.get(1)?, files: vec![], folders: vec![] };
-            let mut folders = vec![];
-            let mut rows = members.query([list.get_ref(0)?.as_str()?])?;
+            let key = list.get_ref(0)?.as_str()?;
+            let mut set = Collection { key: format!("legacy:{key}"), name: list.get(1)?, ..Default::default() };
+            let mut rows = members.query([key])?;
             while let Some(member) = rows.next()? {
                 let path = member.get_ref(0)?.as_str()?;
                 if member.get::<_, bool>(1)? {
                     if let Some(id) = lib.directory(Path::new(path)) {
-                        set.folders.push(lib.folders[id].name.clone());
-                        folders.push(id);
+                        set.folders.push(id);
                     }
                 } else if let Some(id) = item(lib, path) {
                     set.files.push(id);
@@ -377,9 +374,8 @@ impl Snapshot {
                     lib.books[id].want = true;
                     lib.wanted.push(id);
                 }
-                self.folder_wishes = folders;
+                lib.folder_wishes = set.folders;
             } else {
-                self.collection_folders.insert(lib.collections.len(), folders);
                 lib.collections.push(set);
             }
         }
@@ -471,7 +467,7 @@ impl Library {
     }
 
     pub fn wishes(&self) -> usize {
-        self.wanted.len() + self.snapshot.as_ref().map_or(0, |s| s.folder_wishes.len())
+        self.wanted.len() + self.folder_wishes.len()
     }
 }
 

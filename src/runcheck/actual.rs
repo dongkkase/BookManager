@@ -9,6 +9,8 @@ struct Selection {
     epub: PathBuf,
     root: Option<PathBuf>,
     samples: Option<std::collections::HashMap<String, PathBuf>>,
+    #[serde(default)]
+    organize: bool,
 }
 
 fn notify(data: serde_json::Value) {
@@ -18,6 +20,7 @@ fn notify(data: serde_json::Value) {
 
 pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
     let selected: Selection = serde_json::from_slice(&std::fs::read(manifest).expect("selection")).unwrap();
+    let organize = selected.organize && std::env::var_os("BM_NATIVE_PROFILE").is_some();
     let (pdf, epub, root) = win.update(cx, |s, w, cx| {
         let file = |path: &PathBuf| s.lib.lookup(path).expect("book");
         let root = selected.root.as_ref().map(|p| s.lib.directory(p).expect("root"));
@@ -47,6 +50,18 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "home" => s.go(Route::Dashboard, w, cx),
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    op if organize && s.lib.snapshot.is_none() && op.starts_with("organize-") => {
+                        if op == "organize-enter" {
+                            let desk = cx.entity();
+                            w.on_next_frame(move |w, cx| {
+                                w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+                                desk.update(cx, |_, cx| ready(operation, w, cx, None));
+                            });
+                            cx.notify();
+                            return;
+                        }
+                        organize_test(op, s, pdf, epub, w, cx);
+                    }
                     "missing" => s.go(Route::Missing, w, cx),
                     "notes" | "notes-table" | "notes-tile" => {
                         s.go(Route::Notes, w, cx);
@@ -122,7 +137,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
         let home = s.browser.route == Route::Dashboard;
-        if !s.painted || s.lib.detecting_gaps || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
+        if !s.painted || s.saving_catalog || s.lib.detecting_gaps || (!home && !s.browser.entries.is_empty() && s.visible.is_empty()) {
             ready(stage, w, cx, first);
             return;
         }
@@ -163,4 +178,57 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             }));
         });
     });
+}
+
+fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window, cx: &mut Context<Desk>) {
+    match op {
+        "organize-choose" => {
+            s.go(Route::All, w, cx);
+            for (i, id) in [pdf, epub].into_iter().enumerate() {
+                let index = s.browser.entries.iter().position(|e| *e == Entry::Book(id)).unwrap();
+                s.choose(index, false, i == 1, w, cx);
+            }
+            s.pick_collection(Entry::Book(pdf), w, cx);
+            assert_eq!(s.picker.entries.len(), 2);
+        }
+        "organize-new" => {
+            assert_eq!(s.menu, Menu::PickCollection);
+            s.edit_collection(None, w, cx);
+            assert!(s.editor.focus_handle(cx).is_focused(w));
+            s.editor.update(cx, |input, cx| input.set("주말에 읽을 책", w, cx));
+        }
+        "organize-wishes" => {
+            let target = Entry::Book(pdf);
+            s.save_wishes(target, true, w, cx);
+        }
+        "organize-wishes-remove" => {
+            s.go(Route::Want, w, cx);
+            s.save_wishes(Entry::Book(pdf), false, w, cx);
+        }
+        "organize-open" => {
+            assert_eq!(s.menu, Menu::None);
+            s.go(Route::Collections, w, cx);
+            assert_eq!(s.browser.entries.len(), 1);
+            s.show_entry(Entry::Collection(0), w, cx);
+        }
+        "organize-rename" => {
+            assert_eq!(s.lib.collections[0].name, "주말에 읽을 책");
+            s.edit_collection(Some(0), w, cx);
+            s.editor.update(cx, |input, cx| input.set("여행", w, cx));
+        }
+        "organize-toggle" => {
+            assert_eq!(s.lib.collections[0].name, "여행");
+            s.pick_collection(Entry::Book(pdf), w, cx);
+            s.toggle_members(0, w, cx);
+        }
+        "organize-confirm" => {
+            assert_eq!(s.browser.entries, [Entry::Book(epub)]);
+            s.pop(Menu::RemoveCollection(0), w, cx);
+        }
+        "organize-delete" => {
+            assert_eq!(s.menu, Menu::RemoveCollection(0));
+            s.clear_collection(0, w, cx);
+        }
+        _ => panic!("unknown profile test"),
+    }
 }

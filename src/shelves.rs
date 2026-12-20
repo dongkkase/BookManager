@@ -111,6 +111,10 @@ impl Desk {
                 "파일명에서 누락된 권·화를 찾지 못했습니다."
             } else if self.browser.route == Route::Notes {
                 "책을 읽으며 저장한 책갈피와 강조가 여기에 표시됩니다."
+            } else if self.browser.route == Route::Collections {
+                "함께 보고 싶은 책과 폴더를 모아 보세요."
+            } else if matches!(self.browser.route, Route::Collection(_)) {
+                "서재에서 책이나 폴더를 우클릭해 이 컬렉션에 추가하세요."
             } else {
                 "표시할 항목이 없습니다."
             };
@@ -132,6 +136,11 @@ impl Desk {
                         s.apply_search(String::new(), w, cx);
                     },
                 ));
+            } else if self.lib.local && self.browser.route == Route::Collections {
+                empty = empty.child(button(chip("Plus", "새 컬렉션", c), "empty-new-list", c, cx, Desk::new_collection));
+            } else if self.lib.local && matches!(self.browser.route, Route::Collection(_)) {
+                empty = empty.child(button(chip("LibraryBig", "전체 도서 보기", c), "empty-list-all", c, cx,
+                    |s, w, cx| s.go(Route::All, w, cx)));
             } else if self.lib.local && !missing && self.browser.route != Route::Notes {
                 empty = empty.child(button(chip("FolderOpen", "폴더 열기", c), "empty-open", c, cx, Desk::pick));
             }
@@ -273,6 +282,8 @@ impl Desk {
                         cx.stop_propagation();
                         if !s.browser.selection.indices.contains(&ix) {
                             s.choose(ix, false, false, w, cx);
+                        } else {
+                            s.browser.selection.active = Some(ix);
                         }
                         s.show_context(w, cx);
                     }),

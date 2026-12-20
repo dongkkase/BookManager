@@ -123,6 +123,7 @@ impl Workspace {
         }
         for (path, &state) in &self.wishes {
             let Some(id) = lib.lookup(path) else { continue };
+            if lib.wish_edits.contains(&id) { continue; }
             lib.books[id].want = state;
             lib.wanted.retain(|&i| i != id);
             if state { lib.wanted.push(id); }

@@ -11,6 +11,7 @@ mod reading;
 #[cfg(test)]
 mod checks;
 mod browser;
+mod catalog;
 mod dashboard;
 mod input;
 mod library;
@@ -52,6 +53,11 @@ enum Menu {
     Search,
     Book(usize),
     Context(usize),
+    PickCollection,
+    Collection(usize),
+    NewCollection,
+    RenameCollection(usize),
+    RemoveCollection(usize),
     Settings,
     Folders,
     Section,
@@ -101,6 +107,10 @@ struct Desk {
     focus: FocusHandle,
     search: Entity<TextInput>,
     jump: Entity<TextInput>,
+    editor: Entity<TextInput>,
+    picker: catalog::Picker,
+    form_error: Option<String>,
+    saving_catalog: bool,
     width: f32,
     height: f32,
     sidebar: f32,
@@ -157,6 +167,7 @@ impl Desk {
         focus.focus(window, cx);
         let search = cx.new(|cx| TextInput::new("제목, 파일명, 작가, 출판사 검색", cx));
         let jump = cx.new(|cx| TextInput::new("1", cx));
+        let editor = cx.new(|cx| TextInput::new("컬렉션 이름", cx));
         workspace.apply(&mut lib);
         let (browser, thumb_size) = Browser::for_library(&lib);
         let autoplay = true;
@@ -175,6 +186,10 @@ impl Desk {
             focus,
             search,
             jump,
+            editor,
+            picker: catalog::Picker::default(),
+            form_error: None,
+            saving_catalog: false,
             home_scroll: ScrollHandle::new(),
             tree_scroll: ScrollHandle::new(),
             libs_scroll: ScrollHandle::new(),
@@ -220,6 +235,7 @@ impl Desk {
         };
         view.today();
         view.restore_display(cx);
+        if view.lib.catalog_revision < 0 { view.message(catalog::READ_ERROR, cx); }
         if view.lib.local && view.lib.snapshot.is_none() && !view.lib.roots.is_empty() {
             view.browser.visit(Route::Folder(view.lib.roots[0]), &view.lib, false);
         }
@@ -270,6 +286,7 @@ impl Desk {
         if self.sidebar_open { self.sidebar.min((self.width * 0.4).max(175.)) } else { 0. }
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
+        if self.saving_catalog { return; }
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
         if !matches!(menu, Menu::Search) {
@@ -374,17 +391,17 @@ impl Desk {
         self.search.focus_handle(cx).focus(w, cx);
         cx.notify();
     }
-    fn toggle_want(&mut self, id: usize, cx: &mut Context<Self>) {
+    fn toggle_want(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.lib.local {
+            self.save_wishes(Entry::Book(id), !self.lib.books[id].want, w, cx);
+            return;
+        }
         let b = &mut self.lib.books[id];
         b.want = !b.want;
         if b.want {
             self.lib.wanted.insert(0, id);
         } else {
             self.lib.wanted.retain(|x| *x != id);
-        }
-        if let Some(path) = self.lib.path(id) {
-            self.workspace.wishes.insert(path, self.lib.books[id].want);
-            self.workspace.changed = true;
         }
         if self.browser.route == Route::Want || self.browser.filter == Filter::Wish {
             self.browser.rebuild(&self.lib);
@@ -426,17 +443,22 @@ impl Desk {
         self.switch_catalog(Vec::new(), true, true, window, cx);
     }
     fn detach_folder(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if self.pending || self.lib.snapshot.is_some() || !self.lib.roots.contains(&id) { return; }
+        if self.pending || self.saving_catalog || self.lib.snapshot.is_some() || !self.lib.roots.contains(&id) { return; }
         let remaining: Vec<_> = self.lib.roots.iter().filter(|&&i| i != id)
             .map(|&i| self.lib.folders[i].path.clone()).collect();
         if remaining.is_empty() {
-            self.install_library(Library::empty(), false, false, w, cx);
+            let mut lib = Library::empty();
+            if let Err(e) = catalog::load(&mut lib, &profile::root(), true) {
+                self.message(e.to_string(), cx);
+                return;
+            }
+            self.install_library(lib, false, false, w, cx);
         } else {
             self.replace_catalog(remaining, false, w, cx);
         }
     }
     fn switch_catalog(&mut self, paths: Vec<PathBuf>, use_copy: bool, import: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pending {
+        if self.pending || self.saving_catalog {
             return;
         }
         self.menu = Menu::None;
@@ -455,6 +477,7 @@ impl Desk {
                 Ok(Library::demo())
             }?;
             reader::storage::apply(&mut lib)?;
+            catalog::load(&mut lib, &profile::root(), false)?;
             Ok::<_, anyhow::Error>(lib)
         });
         cx.spawn_in(window, async move |view, cx| {
@@ -502,7 +525,9 @@ impl Desk {
         self.restore_display(cx);
         self.tree_scroll = ScrollHandle::new();
         self.go(to, w, cx);
-        if imported {
+        if self.lib.catalog_revision < 0 {
+            self.message(catalog::READ_ERROR, cx);
+        } else if imported {
             self.message(format!("내 서재에 {}권을 가져왔습니다.", number(self.lib.books.len())), cx);
         } else if self.lib.unavailable > 0 {
             self.message(format!("접근할 수 없는 항목 {}개를 건너뛰었습니다.", self.lib.unavailable), cx);
@@ -568,7 +593,20 @@ impl Desk {
         let mods = event.keystroke.modifiers;
         let cmd = mods.platform || mods.control;
         if cmd && matches!(key, "q" | "w") {
+            if self.saving_catalog { return; }
             w.remove_window();
+            return;
+        }
+        if matches!(self.menu, Menu::NewCollection | Menu::RenameCollection(_)) {
+            if self.editor.read(cx).marked_range.is_none() {
+                if key == "enter" {
+                    self.save_collection_name(w, cx);
+                } else if key == "escape" {
+                    self.menu = Menu::None;
+                    self.focus.focus(w, cx);
+                    cx.notify();
+                }
+            }
             return;
         }
         if key == "escape" && self.opening_book {
@@ -695,6 +733,9 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.remember_settings(cx);
+        if !matches!(self.menu, Menu::NewCollection | Menu::PickCollection) {
+            self.picker = catalog::Picker::default();
+        }
         if self.menu != Menu::ImportNotes { self.annotation_batch = None; }
         let c = self.c;
         self.painted = true;
@@ -737,7 +778,9 @@ impl Render for Desk {
         if self.audio.is_some() { root = root.child(self.audio_bar(cx)); }
         root = root.child(self.footer(cx));
         if let Some(text) =
-            if self.pending && !self.lib.roots.is_empty() {
+            if self.saving_catalog {
+                Some("서재 변경 내용을 저장하고 있습니다…")
+            } else if self.pending && !self.lib.roots.is_empty() {
                 Some("서재를 불러오고 있습니다…")
             } else if self.opening_book {
                 Some("책을 열고 있습니다. 저장소 연결과 접근 권한을 확인해 주세요.    Esc  취소")
@@ -759,6 +802,9 @@ impl Render for Desk {
         }
         if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
+        }
+        if self.saving_catalog {
+            root = root.child(div().absolute().size_full().occlude());
         }
         root
     }
@@ -851,6 +897,7 @@ fn main() -> anyhow::Result<()> {
             Library::local(paths)?
         };
         reader::storage::apply(&mut lib).map_err(|e| e.context("독서 기록을 반영할 수 없습니다."))?;
+        catalog::load(&mut lib, &profile::root(), catalog_check || do_import || automated)?;
         Ok::<_, anyhow::Error>(lib)
     });
     if catalog_check || do_import {
