@@ -105,6 +105,8 @@ npm run build:mac
 
 ## 전환 범위
 
+[기존 앱과의 비교](plans/native/README.md)에서 [기능·UX 373개](plans/native/README.checks.md)와 [화면 143개](plans/native/README.screens.md)의 지원 범위, 기존 앱 진입 경로와 남은 차이를 확인할 수 있습니다.
+
 기본 앱은 한국어 UI로 서재 탐색과 열람을 제공합니다. 파일 일괄 편집, EPUB 제작·최적화, 메타데이터 외부 조회·원본 쓰기, 기기 간 공유 서버와 기존 자동 업데이트는 [Electron 개편판](backup/legacy2)에서 이용하세요. [프로젝트 홈페이지](docs)와 [배포 버전 정보](version.json)는 기존 공개판을 유지합니다.
 
 [MIT 라이선스](LICENSE) · [Rust 구성 요소 고지](THIRD_PARTY_NOTICES.md) · [Electron 구성 요소 고지](backup/legacy2/THIRD_PARTY_NOTICES.md)
