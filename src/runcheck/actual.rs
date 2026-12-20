@@ -54,6 +54,17 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     }
                     "root" => s.go(Route::Folder(root), w, cx),
                     "all" => s.go(Route::All, w, cx),
+                    #[cfg(feature="visual-checks")]
+                    op if organize && op.starts_with("navigation-")=>{
+                        let events=s.navigation_probe(&op["navigation-".len()..],w,cx);
+                        let desk=cx.entity();
+                        w.on_next_frame(move|w,cx|{
+                            for event in events {w.dispatch_event(event,cx);}
+                            desk.update(cx,|_,cx|ready(operation,w,cx,None));
+                        });
+                        cx.notify();
+                        return;
+                    }
                     op if organize && (s.lib.snapshot.is_none() || s.lib.shared.is_some()) && op.starts_with("organize-") => {
                         #[cfg(feature="visual-checks")]
                         if op.starts_with("organize-gesture-") {
@@ -234,6 +245,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             notify(json!({
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,
                 "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
+                "route":format!("{:?}",s.browser.route),
                 "moves":s.move_probe(),
                 "deletion":s.files.deletion.as_ref().map(|b|[b.items.len(),b.count,b.failures.len(),b.errors.len()]),
                 "rename":s.files.probe(),"visibleNotes":s.notes_count(),

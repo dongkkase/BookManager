@@ -449,6 +449,33 @@ fn sample_books(home:&Path)->impl Fn()->App + '_ {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn native_browser_navigation_pairs_events_without_skipping_clicks_or_entering_a_modal(){
+    let tmp=tempfile::tempdir().unwrap();
+    let launch=sample_books(tmp.path());
+    let mut app=launch();
+    app.operation("");
+    let root=app.operation("root")["route"].clone();
+    let all=app.operation("all")["route"].clone();
+    assert_ne!(root,all);
+    for op in ["capture","modal","locked"] {
+        assert_eq!(app.operation(&format!("navigation-{op}"))["route"],all);
+    }
+    assert_eq!(app.operation("navigation-native-pair")["route"],root);
+    assert_eq!(app.operation("navigation-held")["route"],root);
+    assert_eq!(app.operation("navigation-browser")["route"],all);
+    assert_eq!(app.operation("navigation-back")["route"],root);
+    assert_eq!(app.operation("navigation-forward")["route"],all);
+    assert_eq!(app.operation("navigation-double")["route"],"Dashboard");
+    assert_eq!(app.operation("navigation-alt")["route"],root);
+    #[cfg(target_os="macos")]
+    assert_eq!(app.operation("navigation-bracket")["route"],"Dashboard");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn restored_window_content_sizes_remain_constant_for_shelf_and_document(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();

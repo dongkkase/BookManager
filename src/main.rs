@@ -469,6 +469,8 @@ impl Desk {
         view.track_windows(window,cx);
         if automated && cx.try_global::<placement::Positions>().is_some(){Self::watch_settings(cx);}
         if !automated {
+            #[cfg(windows)]
+            view.watch_app_commands(window,cx);
             let weak=cx.weak_entity();
             window.on_window_should_close(cx,move |w,cx|weak.update(cx,|s,cx|{
                 if s.work_busy() || s.saving_catalog || s.find.index.busy() {
@@ -869,6 +871,7 @@ impl Desk {
             if key == "escape" { self.find.index.cancel(); cx.notify(); }
             return;
         }
+        if self.history_key(event,w,cx){return;}
         if self.image_key(event,w,cx) {return;}
         if self.tool_key(event,w,cx) {return;}
         if self.metadata_key(event,w,cx) {return;}
@@ -1056,8 +1059,6 @@ impl Desk {
             "f1"|"f2"|"f3" if !cmd && !mods.shift && !mods.alt=>{
                 self.send_work_key(match key {"f1"=>0,"f2"=>1,_=>2},w,cx);
             }
-            "left" if mods.alt || cmd => self.history(false, w, cx),
-            "right" if mods.alt || cmd => self.history(true, w, cx),
             "up" if mods.alt || cmd => self.go(self.parent_route(self.browser.route), w, cx),
             "1" | "2" | "3" => {
                 if self.browser.route == Route::Dashboard {

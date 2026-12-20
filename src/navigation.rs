@@ -4,8 +4,11 @@ use crate::settings::Location;
 use std::{collections::BTreeSet, path::Path};
 use unicode_normalization::UnicodeNormalization;
 
+mod input;
+
 #[derive(Default)]
 pub struct Navigation {
+    inputs:input::Inputs,
     places: VecDeque<(Location, Visit)>,
     origin: Option<(Location, PathBuf)>,
     pub cursor: Option<usize>,
@@ -280,13 +283,6 @@ impl Desk {
         route.parent(&self.lib)
     }
 
-    pub fn navigate_mouse(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.work.folder() && !self.work_busy() && self.menu == Menu::None && !self.pending && !self.saving_catalog
-            && !self.search.focus_handle(cx).is_focused(w) && !self.jump.focus_handle(cx).is_focused(w) {
-            self.history(forward, w, cx);
-            cx.stop_propagation();
-        }
-    }
 }
 
 fn history_key(path: &Path) -> String {
