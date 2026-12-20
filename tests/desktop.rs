@@ -382,19 +382,60 @@ fn file_check_distinguishes_missing_and_changed_and_reuses_the_list() {
     app.finished();
 }
 
-#[test]
-#[ignore = "requires a desktop session"]
-fn native_collections_persist_across_restarts() {
-    let home = tempfile::tempdir().unwrap();
-    let books = home.path().canonicalize().unwrap().join("books");
+fn sample_books(home:&Path)->impl Fn()->App + '_ {
+    let books = home.canonicalize().unwrap().join("books");
     fs::create_dir(&books).unwrap();
     let pdf = books.join("coast.pdf");
     let epub = books.join("walk.epub");
     fs::write(&pdf, include_bytes!("../examples/books/01 Coast.pdf")).unwrap();
     fs::write(&epub, include_bytes!("../examples/books/02 바다를 걷는 시간.epub")).unwrap();
-    let manifest = home.path().join("test.json");
+    let manifest = home.join("test.json");
     fs::write(&manifest, json!({ "pdf": pdf, "epub": epub, "organize": true }).to_string()).unwrap();
-    let launch = || App::launch(home.path(), &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()]);
+    move || App::launch(home, &["--folder", books.to_str().unwrap(), "--reader-check", manifest.to_str().unwrap()])
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    app.operation("organize-edit");
+    app.operation("organize-enter");
+    app.operation("organize-check");
+    app.operation("organize-author-library");
+    app.operation("organize-author-edit");
+    app.operation("organize-author-find");
+    app.operation("organize-author-use");
+    assert_eq!(app.operation("organize-author-cancel")["authors"],json!([1,0,0,0]));
+    app.operation("organize-author-profile");
+    app.operation("organize-author-edit");
+    app.operation("organize-author-find");
+    app.operation("organize-author-use");
+    app.operation("organize-author-photos");
+    app.operation("organize-author-upload");
+    assert_eq!(app.operation("organize-author-crop")["authors"],json!([1,0,0,0]));
+    assert_eq!(app.operation("organize-author-save")["authors"],json!([1,1,1,1]));
+    writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
+    app.finished();
+    let mut app = launch();
+    app.operation("");
+    assert_eq!(app.operation("organize-check")["count"], 1);
+    assert_eq!(app.operation("organize-author-reload")["authors"],json!([1,1,1,1]));
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn native_collections_persist_across_restarts() {
+    let home = tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let books=home.path().canonicalize().unwrap().join("books");
+    let pdf=books.join("coast.pdf");
+    let epub=books.join("walk.epub");
     let mut app = launch();
     assert_eq!(app.operation("")["stats"][2], 0);
     app.operation("organize-choose");

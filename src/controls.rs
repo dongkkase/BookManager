@@ -287,12 +287,13 @@ impl Desk {
             modes = modes.child(button(node, ("view", i), c, cx, move |s, w, cx| s.set_view(view, w, cx)));
         }
         let selection = !b.selection.indices.is_empty();
+        let author=b.route==Route::Authors;
         let work = outline(c)
             .h(px(30.))
             .gap(px(5.))
             .when(selection, |n| n.bg(rgb(c.accent)))
-            .child(icon("Wrench", 15., if selection { c.button } else { c.edge }))
-            .when(!compact, |n| n.child(label("파일 작업", 11.5, 610., if selection { c.button } else { c.edge })));
+            .child(icon(if author {"Pencil"} else {"Wrench"}, 15., if selection { c.button } else { c.edge }))
+            .when(!compact, |n| n.child(label(if author {"저자 편집"} else {"파일 작업"}, 11.5, 610., if selection { c.button } else { c.edge })));
         bar.child(modes)
             .child(button(square("Ellipsis", c), "more", c, cx, |s, w, cx| s.pop(Menu::More, w, cx)))
             .child(button(
@@ -322,7 +323,7 @@ impl Desk {
             Some(Entry::Note(i)) => self.pop(Menu::Note(i), w, cx),
             Some(Entry::Collection(i)) if self.lib.local => self.pop(Menu::Collection(i), w, cx),
             Some(Entry::Collection(i)) => self.go(Route::Collection(i), w, cx),
-            Some(Entry::Author(i)) => self.go(Route::Author(i), w, cx),
+            Some(Entry::Author(i)) => self.edit_author(i,authors::Tab::Edit,w,cx),
             Some(_) => self.pop(Menu::Folders, w, cx),
             None => self.message("먼저 도서나 폴더를 선택해 주세요.", cx),
         }
@@ -472,8 +473,12 @@ impl Desk {
             desc.push_str(&format!("폴더 {}개 · ", number(b.folders)));
         }
         let total = if b.size_unknown { "—".to_string() } else { bytes(b.total) };
-        desc.push_str(&format!("파일 {}개 · {total}", number(b.files)));
-        if selected > 0 {
+        if b.route==Route::Authors {
+            desc=format!("저자 {}명",number(b.entries.len()));
+        } else {
+            desc.push_str(&format!("파일 {}개 · {total}", number(b.files)));
+        }
+        if selected > 0 && b.route!=Route::Authors {
             let unknown = b.size_unknown && b.selection.indices.iter().any(|&i| b.entries[i].known_size(&self.lib).is_none());
             desc.push_str(&format!(" · 선택 용량 {}", if unknown { "—".to_owned() } else { bytes(b.selection.bytes) }));
         }

@@ -10,7 +10,7 @@ const actions = {
     run: ['cargo', 'run', '--release', '--locked', '--bin', 'bookmanager-native', '--'],
     build: ['cargo', 'build', '--release', '--locked', '--bin', 'bookmanager-native'],
     test: ['cargo', 'test', '--release', '--locked'],
-    desktop: ['cargo', 'test', '--release', '--locked', '--test', 'desktop', '--', '--ignored', '--test-threads=1'],
+    desktop: ['cargo', 'test', '--release', '--locked', '--features', 'visual-checks', '--test', 'desktop', '--', '--ignored', '--test-threads=1'],
     lint: ['cargo', 'clippy', '--release', '--locked', '--all-targets', '--all-features', '--', '-D', 'warnings'],
     mac: ['/bin/bash', 'build-mac.sh'],
 };

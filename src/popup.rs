@@ -85,6 +85,8 @@ impl Desk {
             Menu::Columns => ("컬럼과 레이아웃", 602., true, 682.),
             Menu::Search => ("최근 검색어", 358., false, 357.),
             Menu::Book(_) => ("도서 정보", 536., true, 678.),
+            Menu::AuthorEdit(_) => ("저자 정보 편집", 734f32.min(self.width - 24.), true, 748.),
+            Menu::Contributors(_) => ("저자 선택", 388., true, 448.),
             Menu::Rating(_) => ("평점 편집", 424., true, 508.),
             Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
             Menu::PickCollection => ("컬렉션에 담기", 391., true, 473.),
@@ -526,7 +528,7 @@ impl Desk {
                     .child(item(6, "FolderPlus", "폴더 열기", false, c, cx, Self::pick));
             }
             Menu::Sort => {
-                if b.route.recent().is_some() {
+                if b.route.activity_sort() {
                     body = body.child(item(26,if b.sort == Sort::Activity && b.descending { "ArrowDown" } else { "ArrowUp" },
                         b.route.activity_label(),b.sort == Sort::Activity,c,cx,|s,w,cx|s.set_sort(Sort::Activity,w,cx)));
                 }
@@ -740,6 +742,8 @@ impl Desk {
         let c = self.c;
         let mut body = col().flex_none().w_full().gap(px(3.));
         match menu {
+            Menu::AuthorEdit(id) => return self.author_dialog(id,cx),
+            Menu::Contributors(id) => return self.contributor_list(id,cx),
             Menu::Rating(id) => return self.rating_dialog(id,cx),
             Menu::EditBook(id) => {
                 body = body.p(px(8.)).gap(px(10.))

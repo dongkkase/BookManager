@@ -227,6 +227,8 @@ pub struct Library {
     pub searches: Vec<String>,
     pub duplicate_counts: HashMap<usize, usize>,
     pub authors: Vec<(String, usize)>,
+    pub author_items: Vec<Vec<usize>>,
+    pub profiles: crate::authors::store::Profiles,
     pub local: bool,
     pub snapshot: Option<crate::snapshot::Snapshot>,
     pub sync: crate::import::Sync,
@@ -381,16 +383,6 @@ impl Library {
             self.roots.push(id);
         }
         id
-    }
-    pub(crate) fn index_authors(&mut self) {
-        let mut authors = HashMap::<&str, usize>::new();
-        for b in self.registered() {
-            if !b.author.is_empty() {
-                *authors.entry(&b.author).or_default() += 1;
-            }
-        }
-        self.authors = authors.into_iter().map(|(name, count)| (name.to_owned(), count)).collect();
-        self.authors.sort_unstable();
     }
 
     pub(crate) fn index(&mut self) {

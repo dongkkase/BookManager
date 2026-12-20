@@ -30,7 +30,7 @@ struct Conditions {
 
 impl Conditions {
     fn get(b: &Browser) -> Self {
-        Self { text: b.query.clone(), recent: b.route.recent().map(|_|(b.period,b.sort,b.descending)),
+        Self { text: b.query.clone(), recent: b.route.independent_sort().then_some((b.period,b.sort,b.descending)),
             global: b.global_search, target: b.target, recursive: b.recursive, files_only: b.files_only, filter: b.filter,
             formats: b.formats.clone(), tags: b.tags.clone(), initial: b.initial_filter, folded: b.folded.clone() }
     }
@@ -209,7 +209,7 @@ impl Desk {
         };
         self.navigation.origin = origin;
         let Some(visit) = self.navigation.current(&self.browser, &self.lib) else { return };
-        if history || self.browser.route.recent().is_some() {
+        if history || self.browser.route.independent_sort() {
             if visit.filters != Conditions::get(&self.browser) {
                 visit.filters.apply(&mut self.browser);
                 self.browser.rebuild(&self.lib);

@@ -165,8 +165,7 @@ fn update_authors(lib: &mut Library, browser: &mut Browser) {
     lib.index_authors();
     for route in browser.back.iter_mut().chain(&mut browser.forward).chain(std::iter::once(&mut browser.route)) {
         if let Route::Author(i) = *route {
-            *route = lib.authors.binary_search_by(|(name, _)| name.cmp(&previous[i].0))
-                .map_or(Route::Authors, Route::Author);
+            *route = lib.author_id(&previous[i].0).map_or(Route::Authors, Route::Author);
         }
     }
 }

@@ -68,6 +68,7 @@ impl Desk {
     }
 
     pub fn request_entry_covers(&mut self,entry:Entry,w:&mut Window,cx:&mut Context<Self>) {
+        if let Entry::Author(id)=entry {self.request_author(id,w,cx);return;}
         if !self.lib.local {return;}
         if let Some(id) = entry.book(&self.lib) {
             self.request_cover(id,w,cx);

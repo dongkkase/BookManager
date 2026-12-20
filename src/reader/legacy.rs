@@ -83,10 +83,11 @@ fn storage_key(origin: &str, name: &str, latin: bool) -> Vec<u8> {
 }
 
 fn preference(db: &mut DB, name: &str) -> Value {
+    let limit=if matches!(name,crate::authors::store::MANUAL|crate::authors::store::AUTO) { 8 * 1024 * 1024 } else {64 * 1024};
     for origin in ORIGINS {
         for latin in [true,false] {
             if let Some(bytes) = db.get(&storage_key(origin,name,latin))
-                && bytes.len() <= 64 * 1024
+                && bytes.len() <= limit
                 && let Some(s) = string(&bytes)
                 && let Ok(value) = serde_json::from_str(&s) {
                 return value;
@@ -136,13 +137,16 @@ pub struct Records {
     rows: Vec<(PathBuf, &'static str, Vec<Value>)>,
     links: crate::sidebar::Arrangement,
     daily: crate::daily::Saved,
+    profiles: crate::authors::store::Profiles,
 }
 
 fn collect(db: &mut DB) -> Result<Records> {
     let links = crate::sidebar::Arrangement::imported(&preference(db,crate::sidebar::ORDER),
         &preference(db,crate::sidebar::VISIBLE));
     let daily = crate::daily::Saved::imported(preference(db,crate::daily::PREFERENCES),preference(db,crate::daily::RECORD));
-    let mut data = Records { links, daily, ..Default::default() };
+    let profiles=crate::authors::store::Profiles::imported(preference(db,crate::authors::store::MANUAL),
+        preference(db,crate::authors::store::AUTO));
+    let mut data = Records { links, daily, profiles, ..Default::default() };
     let mut iter = db.new_iter()?;
     let mut size = 0usize;
     for origin in ORIGINS {
@@ -209,6 +213,7 @@ pub fn sync(lib: &mut Library) {
     if scan().and_then(|mut records| {
         lib.sidebar_links = std::mem::take(&mut records.links);
         lib.initial_daily = std::mem::take(&mut records.daily);
+        lib.profiles = std::mem::take(&mut records.profiles);
         let batch = records.for_library(lib);
         lib.annotation_errors = batch.counts.skipped;
         batch.save()

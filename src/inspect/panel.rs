@@ -96,7 +96,11 @@ impl Desk {
                 "bitrate"=>format!("{text} kbps"),"sample_rate"=>format!("{text} Hz"),
                 _=>text.to_owned(),
             };
-            body=body.child(detail(label,&text,c));
+            let field=detail(label,&text,c);
+            if key=="writer" && !book.author.is_empty() {
+                body=body.child(button(field.cursor_pointer(),if dialog {"info-writer"} else {"inspect-writer"},
+                    c,cx,move |s,w,cx|s.open_contributors(id,w,cx)));
+            } else {body=body.child(field);}
         }
         if let Some(link)=external_link(value("web")) {
             let button_text=format!("관련 링크 열기 · {}",Url::parse(&link).ok().and_then(|v|v.host_str().map(str::to_owned)).unwrap_or_default());

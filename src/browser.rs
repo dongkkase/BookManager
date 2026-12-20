@@ -416,7 +416,7 @@ impl Browser {
                 node = lib.folders[id].parent;
             }
         }
-        if target.recent().is_some() {
+        if target.independent_sort() {
             self.folder_sort.get_or_insert((self.sort,self.descending));
         } else if let Some((sort,descending)) = self.folder_sort.take() {
             self.sort = sort;
@@ -501,13 +501,9 @@ impl Browser {
             Route::Finished => books(&lib.finished),
             Route::Reading => books(&lib.reading),
             Route::Authors => entries.extend((0..lib.authors.len()).map(Entry::Author)),
-            Route::Author(i) => entries.extend(
-                lib.registered()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, b)| b.author == lib.authors[i].0)
-                    .map(|(id, _)| Entry::Book(id)),
-            ),
+            Route::Author(i) => {
+                if let Some(items)=lib.author_items.get(i) {books(items);}
+            }
             Route::Collections => entries.extend((0..lib.collections.len()).map(Entry::Collection)),
             Route::Collection(i) => {
                 let list = &lib.collections[i];
@@ -563,7 +559,8 @@ impl Browser {
                     && self.filter == Filter::Off
                     && !self.tags.active()
                     && (query.is_empty() || item.title(lib).to_lowercase().contains(&query)
-                        || item.display(lib,source).to_lowercase().contains(&query))
+                        || item.display(lib,source).to_lowercase().contains(&query)
+                        || matches!(item,Entry::Author(i) if lib.matches_author(*i,&query)))
             }
         });
         if whole && !indexed { entries.truncate(crate::find::LIMIT); }

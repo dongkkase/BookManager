@@ -38,7 +38,7 @@ pub struct Art {
     pub covers: Vec<Picture>,
 }
 
-fn texture(mut raster: RgbaImage) -> Picture {
+pub(crate) fn texture(mut raster: RgbaImage) -> Picture {
     // GPUI's native texture layout is BGRA.
     for pixel in raster.as_mut().as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);

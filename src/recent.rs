@@ -14,6 +14,14 @@ impl Route {
         }
     }
 
+    pub fn independent_sort(self)->bool {
+        self.recent().is_some() || matches!(self,Self::Authors|Self::Author(_))
+    }
+
+    pub fn activity_sort(self)->bool {
+        self.recent().is_some() || matches!(self,Self::Author(_))
+    }
+
     pub fn default_period(self) -> u8 {
         if matches!(self,Self::Updated | Self::Added) {14} else {0}
     }
@@ -21,13 +29,17 @@ impl Route {
     pub fn activity_label(self) -> &'static str {
         match self {
             Self::Recent => "읽은 날짜",
-            Self::Added => "추가일",
+            Self::Added | Self::Author(_) => "추가일",
             Self::Updated => "업데이트일",
             _ => "최근 활동",
         }
     }
 
     pub fn date(self, lib: &Library, id: usize) -> i64 {
+        if matches!(self,Self::Author(_)) {
+            return lib.activity.added_at.get(id).copied().filter(|t|*t>0)
+                .unwrap_or_else(||lib.books[id].created.max(0).saturating_mul(1000));
+        }
         self.recent().and_then(|slot| lib.activity.dates[slot].get(&id)).copied().unwrap_or_default()
     }
 
@@ -70,6 +82,9 @@ impl Browser {
         if self.route.recent().is_some() {
             self.sort = Sort::Activity;
             self.descending = true;
+        } else if matches!(self.route,Route::Authors|Route::Author(_)) {
+            self.sort=Sort::Title;
+            self.descending=false;
         }
     }
 

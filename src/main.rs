@@ -1,4 +1,6 @@
 mod art;
+mod authors;
+mod net;
 mod audio;
 mod volumes;
 mod duplicates;
@@ -70,6 +72,8 @@ enum Menu {
     Book(usize),
     EditBook(usize),
     Rating(usize),
+    AuthorEdit(usize),
+    Contributors(usize),
     Context(usize),
     PickCollection,
     Collection(usize),
@@ -211,6 +215,7 @@ struct Desk {
     pictures: HashMap<usize, Option<Picture>>,
     loads: HashSet<usize>,
     cover_cache: cover::Cache,
+    portraits: authors::Portraits,
     visible: std::ops::Range<usize>,
     painted: bool,
 }
@@ -343,6 +348,7 @@ impl Desk {
             pictures: HashMap::new(),
             loads: HashSet::new(),
             cover_cache: cover::Cache::default(),
+            portraits: authors::Portraits::default(),
             visible: 0..0,
             painted: false,
         };
@@ -630,6 +636,7 @@ impl Desk {
         };
         if imported || lib.snapshot.is_none() { self.frozen_snapshot = false; }
         self.generation += 1;
+        self.portraits.reset(w,cx);
         self.find = find::Search::default();
         self.duplicates = None;
         self.file_check = file_check::Dialog::default();
@@ -771,6 +778,10 @@ impl Desk {
                 _ => return,
             }
             cx.notify();
+            return;
+        }
+        if matches!(self.menu, Menu::AuthorEdit(_)) {
+            self.author_key(key,mods.shift,cmd,w,cx);
             return;
         }
         if let Menu::Rating(id) = self.menu {
@@ -952,6 +963,9 @@ impl Render for Desk {
         if self.menu != Menu::Duplicates { self.duplicates = None; }
         if self.menu != Menu::FileCheck { self.file_check.cancel(); }
         self.cover_cache.begin();
+        self.portraits.begin(self.menu);
+        self.update_portraits(w,cx);
+        if let Menu::AuthorEdit(id)=self.menu {self.request_author(id,w,cx);}
         self.reset_closed_daily();
         if self.menu!=Menu::Cover {self.end_cover(w,cx);}
         let c = self.c;
@@ -983,7 +997,8 @@ impl Render for Desk {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::end_drag))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|s, _, _, cx| { s.drag = None; cx.notify(); }))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
-                s.open_paths(paths.paths(), w, cx);
+                if matches!(s.menu, Menu::AuthorEdit(_)) {s.author_drop(paths.paths(),cx);}
+                else {s.open_paths(paths.paths(), w, cx);}
             }))
             .child(self.header(cx));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();

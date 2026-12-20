@@ -22,7 +22,7 @@ impl Desk {
         let detail = self.detail_length();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin =
-            156. + self.search_extra() + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
+            156. + self.search_extra() + self.author_header_size() + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
             - if self.audio.is_some() { 64. } else { 0. };
         let content = (width - 82.).max(132.);
@@ -86,6 +86,10 @@ impl Desk {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
         let mut body = col().relative().h_full().flex_1().child(self.path_bar(cx)).child(self.filter_bar(cx));
+        if let Route::Author(id)=self.browser.route {
+            self.request_author(id,w,cx);
+            body=body.child(self.author_header(id,false,cx));
+        }
         if self.extra_bar() {
             body = body.child(self.filter_tags(cx));
         }
@@ -363,6 +367,9 @@ impl Desk {
         out
     }
     fn picture(&self, entry: Entry, width: f32, height: f32, selected: bool, show_count: bool) -> Div {
+        if let Entry::Author(id)=entry {
+            return center().w(px(width)).h(px(height)).child(self.author_avatar(id,width.min(height)));
+        }
         let c = self.c;
         let mut pic = div()
             .relative()
@@ -693,6 +700,10 @@ impl Desk {
             .when(!side, |e| e.h(px(size)).w_full());
         if self.browser.selection.indices.len()>1 {
             pane = pane.child(self.selection_information(side,cx));
+        } else if let Some(Entry::Author(id))=selected {
+            self.request_author(id,w,cx);
+            pane=pane.child(col().id("author-detail").size_full().overflow_y_scroll().p(px(12.))
+                .child(self.author_header(id,side,cx)));
         } else if let Some(entry) = selected {
             self.request_entry_covers(entry,w,cx);
             pane = pane.child(self.detail_body(entry, size, side, cx));
@@ -887,6 +898,9 @@ impl Desk {
                         if *name == "평점" && self.lib.path(i).is_some() {
                             each = each.child(button(field.rounded(px(6.)), "detail-rating", c, cx,
                                 move |s,w,cx|s.rate_book(i,w,cx)));
+                        } else if matches!(*name,"작가"|"제작진"|"아티스트") && !b.author.is_empty() {
+                            each=each.child(button(field.rounded(px(6.)), "detail-writer", c, cx,
+                                move |s,w,cx|s.open_contributors(i,w,cx)));
                         } else {
                             each = each.child(field);
                         }
