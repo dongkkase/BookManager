@@ -797,7 +797,7 @@ impl Focusable for TextInput {
 impl TextInput {
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(), content: "".into(), masked:false,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false,
             history: history::History::default(),
             placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,

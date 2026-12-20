@@ -127,7 +127,6 @@ impl Desk {
         self.browser.reset_filters();
         self.browser.folded.clear();
         self.search.update(cx,|input,cx|input.reset(w,cx));
-        self.find.option = None;
         self.refresh(w,cx);
         self.message("이 목록의 검색과 필터를 초기화했습니다.",cx);
     }

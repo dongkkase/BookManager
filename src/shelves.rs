@@ -86,7 +86,9 @@ impl Desk {
         if last.cols != g.cols || last.height != g.height || last.step != g.step || last.origin != g.origin {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
-        let mut body = col().relative().h_full().flex_1().child(self.path_bar(cx)).child(self.filter_bar(cx));
+        let mut body = self.controls(keyboard::Area::Toolbar,|s| {
+            col().relative().h_full().flex_1().child(s.path_bar(cx)).child(s.filter_bar(cx))
+        });
         if let Route::Author(id)=self.browser.route {
             self.request_author(id,w,cx);
             body=body.child(self.author_header(id,false,cx));
@@ -183,8 +185,8 @@ impl Desk {
         results = results.child(list).child(self.status_bar(g.width, cx));
         let mut panel = if self.right_detail { row().items_stretch() } else { col() };
         panel = panel.relative().flex_1().w_full().min_h_0().child(results);
-        if self.detail {
-            panel = panel.child(self.details(w, cx));
+        if let Some(view)=self.controls(keyboard::Area::Details,|s|s.detail.then(||s.details(w,cx))) {
+            panel = panel.child(view);
         }
         if !self.right_detail {
             let toggle = button(

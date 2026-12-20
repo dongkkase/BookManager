@@ -487,6 +487,79 @@ fn ime_input_keeps_commands_and_history_in_the_focused_search_field() {
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn dropdown_keyboard_traverses_dynamic_rows_scrolls_and_restores_its_trigger() {
+    let home=tempfile::tempdir().unwrap();
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    app.operation("root");
+    let mut run=|op:&str|app.operation(&format!("organize-keys-{op}"))["controls"].clone();
+    assert_eq!(run("focus-filters")["control"],"filters");
+    let group=run("tab");
+    assert_eq!(group["control"],"groups");
+    assert_eq!(group["hint"],true);
+    assert_eq!(run("shift-tab")["control"],"filters");
+    let open=run("down");
+    assert_eq!(open["menu"],"filter","{open}");
+    assert_eq!(open["cursor"],0,"{open}");
+    let last=open["count"].as_u64().unwrap()-1;
+    assert!(last>5);
+    assert_eq!(run("up")["cursor"],last);
+    assert_eq!(run("down")["cursor"],0);
+    assert_eq!(run("end")["cursor"],last);
+    assert_eq!(run("home")["cursor"],0);
+    for i in 1..=7 {assert_eq!(run("down")["cursor"],i);}
+    assert_eq!(run("enter")["menu"],"format");
+    let parent=run("escape");
+    assert_eq!(parent["menu"],"filter","{parent}");
+    assert_eq!(parent["cursor"],7,"{parent}");
+    assert_eq!(run("home")["cursor"],0);
+    assert_eq!(run("down")["cursor"],1);
+    assert_eq!(run("space")["control"],"filters");
+    let selected=run("enter");
+    assert_eq!(selected["checked"],1,"{selected}");
+    assert_eq!(selected["cursor"],1);
+    assert_eq!(run("home")["cursor"],0);
+    assert_eq!(run("enter")["menu"],"none");
+    assert_eq!(run("tab")["control"],"groups");
+    let groups=run("up");
+    assert_eq!(groups["menu"],"group","{groups}");
+    assert_eq!(groups["cursor"],groups["count"].as_u64().unwrap()-1);
+    let back=run("tab");
+    assert_eq!(back["control"],"groups","{back}");
+    assert_eq!(back["menu"],"none");
+    assert_eq!(run("tab")["control"],"sort");
+    let sort=run("up");
+    assert_eq!(sort["cursor"],sort["count"].as_u64().unwrap()-1);
+    assert!(sort["scroll"].as_f64().unwrap()>0. && sort["inView"]==true,"{sort}");
+    let first=run("home");
+    assert!(first["scroll"].as_f64().unwrap()<5. && first["inView"]==true,"{first}");
+    assert_eq!(run("escape")["control"],"sort");
+    assert_eq!(run("escape")["main"],true);
+    assert_eq!(run("target")["count"],4);
+    assert_eq!(run("end")["cursor"],3);
+    assert_eq!(run("escape")["main"],true);
+    assert_eq!(run("book")["selection"],1);
+    assert_eq!(run("focus-detail-more")["control"],"detail-more");
+    let context=run("down");
+    assert_eq!(context["menu"],"context","{context}");
+    assert_eq!(context["cursor"],0);
+    for key in ["f1","f2","f3","backspace"] {
+        let lock=run(key);
+        assert_eq!(lock["menu"],"context","{lock}");
+        assert_eq!(lock["selection"],1);
+        assert_eq!(lock["tab"],true);
+    }
+    assert_eq!(run("shift-tab")["control"],"detail-more");
+    assert_eq!(run("up")["menu"],"context");
+    assert_eq!(run("escape")["control"],"detail-more");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn release_list_tracks_focus_card_positions_and_refresh_without_network(){
     let home=tempfile::tempdir().unwrap();
     let launch=sample_books(home.path());

@@ -46,6 +46,7 @@ mod navigation;
 mod catalog;
 mod dashboard;
 mod input;
+mod keyboard;
 mod manuscript;
 mod writer;
 mod library;
@@ -294,6 +295,7 @@ struct Desk {
     show_pages: bool,
     show_progress: bool,
     menu: Menu,
+    keys: keyboard::Keys,
     popup_origin: Point<Pixels>,
     drag: Option<Drag>,
     c: Colors,
@@ -420,6 +422,7 @@ impl Desk {
             show_progress: true,
             show_pages: true,
             menu: Menu::None,
+            keys: keyboard::Keys::default(),
             popup_origin: Default::default(),
             drag: None,
             c: Colors::new(false, 0),
@@ -518,7 +521,6 @@ impl Desk {
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving_catalog || self.work_busy() || self.find.index.busy() {return;}
         if menu==Menu::Preferences && self.preference_waiting(){return;}
-        self.find.option = None;
         if self.show_inline_guide(menu,w,cx){return;}
         self.menu = if self.menu == menu { Menu::None } else { menu };
         self.popup_origin = w.mouse_position();
@@ -883,6 +885,7 @@ impl Desk {
             cx.stop_propagation();
             return;
         }
+        if self.control_key(event,w,cx) {return;}
         if self.menu==Menu::Update {self.update_key(event,w,cx);return;}
         if self.result_open(){self.result_keys(event,w,cx);return;}
         if self.guide_keys(event,w,cx){return;}
@@ -935,7 +938,6 @@ impl Desk {
         if self.daily_key(key,w,cx) {return;}
         if self.note_key(key,cmd,mods.alt,w,cx) { return; }
         if self.menu == Menu::Section && self.link_key(key,mods.shift,cx) { return; }
-        if self.search_option(key,w,cx) { return; }
         if self.menu == Menu::Genres {
             if self.tag_text.read(cx).marked_range.is_some() { return; }
             match key {
@@ -1203,6 +1205,7 @@ impl Desk {
         if size_before != (self.width, self.height) {
             cx.on_next_frame(w, |_, _, cx| cx.notify());
         }
+        self.control_frame(w,cx);
         let wallpaper = self.wallpaper(w, cx);
         let mut root = col()
             .id("bookmanager")
@@ -1231,7 +1234,7 @@ impl Desk {
             .on_drag_move::<ExternalPaths>(cx.listener(Self::external_moved))
             .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx|s.external_drop(paths.paths(),w,cx)))
             .when_some(wallpaper, |root, pic| root.child(img(pic).absolute().left_0().top_0().size_full().object_fit(ObjectFit::Fill)))
-            .child(self.header(w,cx));
+            .child(self.controls(keyboard::Area::Header,|s|s.header(w,cx)));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();
         if self.work.folder() && self.sidebar_open {
             content = content.child(self.sidebar_view(cx));
@@ -1265,12 +1268,14 @@ impl Desk {
             root = root.child(
                 center().absolute().bottom(px(if self.audio.is_some() { 87. } else { 70. })).left_0().right_0().child(
                     center()
-                        .h(px(45.))
+                        .min_h(px(45.)).max_w(px((self.width-36.).min(840.)))
+                        .max_h(px((self.height-190.).max(80.))).py(px(9.))
+                        .id("status-text").overflow_y_scroll()
                         .px(px(18.))
                         .rounded(px(12.))
                         .bg(rgb(c.ink))
                         .shadow(shadow(0x0000002b, 4., 20.))
-                        .child(label(interface::tr(text).to_owned(), 13., 620., c.bg)),
+                        .child(label(interface::tr(text).to_owned(), 13., 620., c.bg).whitespace_normal().min_w_0()),
                 ),
             );
         }
@@ -1286,6 +1291,7 @@ impl Desk {
         } else if self.menu != Menu::None {
             root = root.child(self.popup(w, cx));
         }
+        if let Some(hint)=self.control_hint(w) {root=root.child(hint);}
         if self.saving_catalog {
             root = root.child(div().absolute().size_full().occlude());
         }

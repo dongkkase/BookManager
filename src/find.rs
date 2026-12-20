@@ -170,7 +170,6 @@ pub struct Search {
     pub restore_selection: bool,
     pub index: panel::Index,
     pub tags: tags::Panel,
-    pub option: Option<usize>,
     pub history: Option<usize>,
     pub draft: Option<SharedString>,
 }
@@ -200,31 +199,6 @@ impl Desk {
         self.menu = Menu::Search;
         self.search.update(cx, |t,cx| t.replace_selection(text,w,cx));
         cx.notify();
-    }
-
-    pub fn search_option(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let modes = [Target::Metadata,Target::Content,Target::All];
-        let (selected, count) = match self.menu {
-            Menu::Scope => (usize::from(!self.browser.global_search),2),
-            Menu::Target => (modes.iter().position(|m|*m==self.browser.target).unwrap_or(0),3),
-            _ => return false,
-        };
-        let i = self.find.option.unwrap_or(selected).min(count-1);
-        match key {
-            "up" | "left" => self.find.option = Some((i+count-1)%count),
-            "down" | "right" => self.find.option = Some((i+1)%count),
-            "home" => self.find.option = Some(0),
-            "end" => self.find.option = Some(count-1),
-            "enter" | "space" => {
-                if self.menu == Menu::Scope { self.browser.global_search = i == 0; }
-                else { self.browser.target = modes[i]; }
-                self.find.invalidate(&mut self.browser);
-                self.refresh(w,cx);
-            }
-            _ => return false,
-        }
-        cx.notify();
-        true
     }
 
     pub fn drive_search(&mut self, cx: &mut Context<Self>) {

@@ -176,11 +176,7 @@ pub fn click(
     cx: &Context<Desk>,
     action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
 ) -> Stateful<Div> {
-    node.id(id).cursor_pointer().on_click(cx.listener(move |desk, _, window, cx| {
-        cx.stop_propagation();
-        action(desk, window, cx);
-        cx.notify();
-    }))
+    crate::keyboard::click(node,id.into(),cx,action)
 }
 pub fn button(
     node: Div,
@@ -213,6 +209,7 @@ pub(crate) fn explanation(text:String,c:Colors,cx:&mut App)->AnyView{
 
 pub fn explain(node:Stateful<Div>, text:impl crate::interface::Caption, c:Colors)->Stateful<Div> {
     let content=text.caption();
+    crate::keyboard::describe(&content);
     node.tooltip(move|_,cx|cx.new(|_|Explanation(content.clone(),c)).into())
 }
 

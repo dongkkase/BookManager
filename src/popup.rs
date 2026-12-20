@@ -15,7 +15,7 @@ pub(crate) fn item(
     action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static,
 ) -> Stateful<Div> {
     let ink = if on { c.accent } else { c.ink };
-    button(
+    let entry=button(
         row()
             .w_full()
             .flex_none()
@@ -36,7 +36,9 @@ pub(crate) fn item(
             s.focus.focus(w, cx);
             action(s, w, cx);
         },
-    )
+    );
+    keyboard::checked(on);
+    entry
 }
 fn hint(text: &'static str, c: Colors) -> Div {
     div().w_full().flex_none().text_size(px(interface::size(12.))).line_height(px(interface::size(20.))).text_color(rgb(c.muted)).p(px(9.)).child(interface::tr(text))
@@ -81,7 +83,7 @@ impl Desk {
         }).detach();
     }
 
-    pub fn popup(&self, _: &mut Window, cx: &Context<Self>) -> Div {
+    pub fn popup(&mut self, _: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let menu = self.menu;
         if menu==Menu::Preferences{return self.preferences_view(cx);}
@@ -207,7 +209,9 @@ impl Desk {
             .child(label(title, 14., 690., c.ink))
             .child(grow())
             .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
-        let content = self.options(menu, cx);
+        let content = if menu.dropdown() || matches!(menu, Menu::Book(_)) {
+            self.controls(keyboard::Area::Options, |s|s.options(menu,cx))
+        } else { self.options(menu,cx) };
         let popup = card(c).bg(rgb(c.card))
             .rounded(c.round(13.))
             .w(px(width))
@@ -219,6 +223,7 @@ impl Desk {
             .child(
                 col()
                     .id(("menu-list", title.len()))
+                    .when(menu.dropdown(),|n|n.track_scroll(&self.keys.scroll))
                     .w_full()
                     .max_h(px(max_height - 64.))
                     .overflow_y_scroll()
@@ -252,6 +257,9 @@ impl Desk {
         }
         if modal {
             area.child(popup)
+        } else if menu.dropdown() && let Some(anchor)=self.keys.anchor() {
+            area.child(anchored().attach(anchor,Anchor::BottomLeft)
+                .offset(point(px(0.),px(5.))).snap_to_window_with_margin(px(9.)).child(popup))
         } else {
             area.child(popup.absolute().left(px(left.clamp(10., self.width - width - 10.))).top(px(top)))
         }
@@ -674,7 +682,7 @@ impl Desk {
                         s.browser.target = kind;
                         s.find.invalidate(&mut s.browser);
                         s.refresh(w,cx);
-                    }).when(self.find.option==Some(i),|n| n.border_1().border_color(rgb(c.accent))));
+                    }));
                 }
                 body = body.child(sep()).child(item(3,"Database","내용 검색 인덱스",false,c,cx,Self::open_index))
                     .child(hint("전체는 파일 정보와 본문 결과를 합칩니다.",c));
@@ -692,7 +700,7 @@ impl Desk {
                             s.browser.global_search = all;
                             s.refresh(w, cx);
                         },
-                    ).when(self.find.option==Some(i),|n| n.border_1().border_color(rgb(c.accent))));
+                    ));
                 }
                 body = body.child(hint("제목, 작가, 파일 형식, 출판사, 장르와 한글 초성을 검색합니다.", c));
             }
