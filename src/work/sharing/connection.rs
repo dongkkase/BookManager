@@ -316,6 +316,7 @@ impl Desk {
     }
 
     pub(crate) fn direct_capture(&mut self,event:&KeyDownEvent,_:&mut Window,cx:&mut Context<Self>) {
+        if self.work_busy(){return;}
         let key=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         if let Some(prompt)=self.work.share.direct.prompt.clone() {

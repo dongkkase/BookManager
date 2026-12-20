@@ -239,6 +239,7 @@ impl Shared {
         let force;
         let mut files=match scope {
             Scope::Library{root,priority,metadata,force:all}=>{
+                stage.progress.library_stage(metadata);
                 let path=key(&root)?;
                 let root=PathBuf::from(&path);
                 ensure!(roots.contains(&root),"등록된 라이브러리가 변경됐습니다.");
@@ -276,6 +277,7 @@ impl Shared {
             }
         };
         report.total=files.len();
+        if tree.is_some(){stage.progress.library_stage(true);}
         let covers=extract::prepare(db,&files,force,optimize,stage,&mut report)?;
         if let Some(walk)=&tree {walk.verify(stage)?;}
         for (i,f) in files.drain(..).enumerate() {

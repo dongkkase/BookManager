@@ -88,12 +88,14 @@ fn roundtrip(snapshot:Option<&Path>)->Result<()> {
     let cancelled=Progress::default();
     cancelled.cancel();
     assert!(lib.scan(scan(false,false),&cancelled).is_err());
-    let first=run(false,false)?;
+    let progress=Progress::for_window(false);
+    let first=lib.scan(scan(false,false),&progress)?;
     assert_eq!((first.total,first.added,first.processed,first.failed),(2,2,2,0));
     assert_eq!(first.covers,1);
     let db=lib.read()?;
     let thumb:String=db.query_row("SELECT thumb_path FROM files WHERE path=?1",[&path],|r|r.get(0))?;
     assert!(Path::new(&thumb).is_file());
+    assert_eq!(progress.first_cover().unwrap().as_slice(),fs::read(&thumb)?);
     let get=|sql:&str|db.query_row(sql,[&root],|r|r.get::<_,i64>(0));
     assert_eq!(get("SELECT count(*) FROM library_folders WHERE library_path=?1")?,3);
     assert_eq!(get("SELECT recursive_file_count FROM library_folders WHERE library_path=?1 AND folder_path=?1")?,2);

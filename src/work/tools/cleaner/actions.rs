@@ -29,7 +29,7 @@ impl Desk {
     pub(super) fn load_cleaner_prefs(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let import=self.lib.local && !self.automated;
         self.txt_mut().loaded=true;
-        self.run_job("최근 작업을 불러오고 있습니다",w,cx,move|_|txt::Preferences::load(&profile::root(),import),
+        self.run_atomic("최근 작업을 불러오고 있습니다",w,cx,move||txt::Preferences::load(&profile::root(),import),
             |s,prefs,_,cx|{s.txt_mut().prefs=prefs;cx.notify();});
     }
 

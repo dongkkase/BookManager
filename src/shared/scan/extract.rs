@@ -111,10 +111,11 @@ pub(super) fn prepare(db:&Connection,files:&[Entry],force:bool,optimize:bool,sta
                 let e=item.entry;
                 let latest=Entry::read(Path::new(&item.path))?;
                 ensure!(e.same(latest.size,latest.modified),"읽는 동안 도서가 바뀌었습니다. 다시 갱신하세요.");
-                let cover=if let Some(bytes)=value.cover {
+                let cover=if let Some(bytes)=&value.cover {
                     report.covers+=1;
-                    Some(thumbs.stage(stage.link,&bytes,&item.previous)?)
+                    Some(thumbs.stage(stage.link,bytes,&item.previous)?)
                 } else {None};
+                stage.progress.preview(Path::new(&item.path),value.cover);
                 let has=value.fields.keys().any(|&k|matches!(k,"title"|"writer"|"genre"|"series"|"publisher"|"album"|"summary"|"rating"));
                 add.execute(params![item.path,e.modified,e.size,serde_json::to_string(&value.fields)?,cover,has,e.created])?;
                 report.processed+=1;

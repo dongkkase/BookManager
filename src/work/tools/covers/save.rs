@@ -61,7 +61,7 @@ fn run(link:&Shared,root:&Path,items:Vec<(usize,Request)>,p:&Progress)->(Report,
         }
         p.mark("표지 저장",&name,n,total);
         let hash=request.draft.text_hash().map(str::to_string);
-        let local=Progress::default();
+        let local=p.file_progress();
         let result=(||{
             if hash.as_ref().is_some_and(|h|written.contains(h)) {
                 let fresh=Draft::load(Some(&link.read()?),&path,&request.stamp,Default::default(),Default::default(),&local)?;

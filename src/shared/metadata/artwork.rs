@@ -114,7 +114,7 @@ impl Request {
         ensure!(draft.media==Media::of(path),"파일 형식을 다시 확인하세요.");
         draft.verify(&link.read()?,path)?;
         draft.change=Change::Set(self.image.clone());
-        let cover=if method==Method::Linked {Cover::local(link,&self.image)?} else {Cover::prepare(link,draft,path)?};
+        let cover=if method==Method::Linked {Cover::local(link,&self.image,path,job)?} else {Cover::prepare(link,draft,path,job)?};
         if method==Method::Convert {return self.convert(link,root,cover,job);}
         let related=if let Some(hash)=&draft.hash {
             ensure!(text::digest(path,stamp,job)?==*hash,"TXT 내용이 변경되었습니다.");

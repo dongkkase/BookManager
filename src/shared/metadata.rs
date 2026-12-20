@@ -183,7 +183,7 @@ impl Draft {
         self.verify(&link.read()?,path)?;
         let mut data=fields.clone();
         for value in data.values_mut() {*value=value.trim().to_string();}
-        let cover=cover::Cover::prepare(link,self,path)?;
+        let cover=cover::Cover::prepare(link,self,path,p)?;
         let image=if let Change::Set(pic)=&self.change {Some(pic)} else {None};
         let mut embedded=self.embedded.clone();
         let mut adjustment=None;

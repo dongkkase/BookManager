@@ -19,15 +19,18 @@ fn stage(folder:&Path,prefix:&str,ext:&str,bytes:&[u8])->Result<tempfile::TempPa
 }
 
 impl Cover {
-    pub(super) fn local(link:&Shared,pic:&artwork::Candidate)->Result<Self> {
+    pub(super) fn local(link:&Shared,pic:&artwork::Candidate,book:&Path,p:&Job)->Result<Self> {
         let ext=artwork::extension(pic.format());
         let prefix=format!("local-cover-override-{}",uuid::Uuid::new_v4());
-        let file=stage(&link.0.source.join("thumbnails"),&prefix,&format!(".{ext}"),&pic.bytes()?)?;
+        let data=pic.bytes()?;
+        let file=stage(&link.0.source.join("thumbnails"),&prefix,&format!(".{ext}"),&data)?;
+        let (w,h)=pic.dimensions();
+        p.preview(book,(w<=540 && h<=720).then_some(data));
         let path=key(&file)?;
         Ok(Self{path:Some(PathBuf::from(&path)),thumbnail:Some(path),file:Some(file)})
     }
 
-    pub(super) fn prepare(link:&Shared,draft:&Draft,book:&Path)->Result<Self> {
+    pub(super) fn prepare(link:&Shared,draft:&Draft,book:&Path,p:&Job)->Result<Self> {
         let mut cover=Self{file:None,path:draft.cover.clone(),thumbnail:None};
         let data=&link.0.source;
         match &draft.change {
@@ -37,7 +40,7 @@ impl Cover {
                 cover.path=None;
                 cover.thumbnail=Some(String::new());
                 if draft.media==Media::Audio && let Ok(bytes)=artwork::embedded_audio(book) {
-                    cover.picture(&data.join("thumbnails"),&bytes)?;
+                    cover.picture(&data.join("thumbnails"),&bytes,book,p)?;
                 }
             }
             Change::Set(image) if draft.media==Media::Text=>{
@@ -47,6 +50,8 @@ impl Cover {
                 ensure!(raw.len()<=16<<20,"TXT 표지를 16 MiB 이하로 줄여 주세요.");
                 let prefix=format!("{hash}-{}",uuid::Uuid::new_v4());
                 let file=stage(&data.join("text-thumbnails"),&prefix,".webp",&raw)?;
+                let (w,h)=image.dimensions();
+                p.preview(book,(w<=540 && h<=720).then_some(raw));
                 cover.path=Some(file.to_path_buf());
                 cover.thumbnail=Some(key(&file)?);
                 cover.file=Some(file);
@@ -54,17 +59,18 @@ impl Cover {
             Change::Set(image)=>{
                 ensure!(matches!(draft.media,Media::Book|Media::Audio|Media::Comic),"이 형식은 표지 도구에서 변경하세요.");
                 cover.path=None;
-                cover.picture(&data.join("thumbnails"),&image.bytes()?)?;
+                cover.picture(&data.join("thumbnails"),&image.bytes()?,book,p)?;
             }
         }
         Ok(cover)
     }
 
-    fn picture(&mut self,folder:&Path,bytes:&[u8])->Result<()> {
+    fn picture(&mut self,folder:&Path,bytes:&[u8],book:&Path,p:&Job)->Result<()> {
         let image=crate::work::bitmap::decode(bytes)?;
         let small=image.thumbnail(image.width().min(360),image.height().min(540));
         let data=artwork::encode(small,ImageFormat::Jpeg,89)?;
         let file=stage(folder,"bm-cover-",".jpg",&data)?;
+        p.preview(book,Some(data));
         self.thumbnail=Some(key(&file)?);
         self.file=Some(file);
         Ok(())

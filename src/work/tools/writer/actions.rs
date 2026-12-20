@@ -23,7 +23,7 @@ impl Desk {
     pub(super) fn refresh_manuscripts(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let store=self.writer_store();
         self.studio_mut().loaded=true;
-        self.run_job("이어 쓸 작업을 확인하고 있습니다",w,cx,move|_|store.list(),|s,(records,missing),_,cx|{
+        self.run_atomic("이어 쓸 작업을 확인하고 있습니다",w,cx,move||store.list(),|s,(records,missing),_,cx|{
             let t=s.studio_mut();
             t.records=records;
             t.missing=missing;

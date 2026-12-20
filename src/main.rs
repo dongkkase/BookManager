@@ -504,7 +504,7 @@ impl Desk {
         self.sidebar.max(minimum).min((self.width*0.4).max(175.))
     }
     fn pop(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
-        if self.saving_catalog || self.work_busy() {return;}
+        if self.saving_catalog || self.work_busy() || self.find.index.busy() {return;}
         if menu==Menu::Preferences && self.preference_waiting(){return;}
         self.find.option = None;
         if self.show_inline_guide(menu,w,cx){return;}
@@ -858,8 +858,12 @@ impl Desk {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let cmd = mods.platform || mods.control;
-        if self.work_busy() {
-            if key=="escape" {self.stop_work();cx.notify();}
+        if self.work_busy(){self.job_keys(event,w,cx);return;}
+        if self.saving_catalog || self.find.index.busy(){
+            if key=="escape" && !event.is_held && !event.prefer_character_input && self.find.index.busy(){
+                self.find.index.cancel();
+                cx.notify();
+            }
             cx.stop_propagation();
             return;
         }
@@ -878,11 +882,6 @@ impl Desk {
         if cmd && key=="," && self.shell_shortcut(event,w) {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_book_drop() {cx.notify();cx.stop_propagation();return;}
         if key=="escape" && self.cancel_lift(w,cx) {cx.stop_propagation();return;}
-        if self.saving_catalog { return; }
-        if self.find.index.busy() {
-            if key == "escape" { self.find.index.cancel(); cx.notify(); }
-            return;
-        }
         if self.history_key(event,w,cx){return;}
         if self.image_key(event,w,cx) {return;}
         if self.tool_key(event,w,cx) {return;}
@@ -1198,6 +1197,7 @@ impl Desk {
             .overflow_hidden()
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::exit_key))
+            .capture_key_down(cx.listener(Self::job_keys))
             .capture_key_down(cx.listener(Self::direct_capture))
             .capture_key_down(cx.listener(Self::writer_capture))
             .on_key_down(cx.listener(Self::key))
@@ -1268,9 +1268,9 @@ impl Desk {
         if self.saving_catalog {
             root = root.child(div().absolute().size_full().occlude());
         }
-        if self.work_busy() {root=root.child(self.job_overlay(cx));}
         if let Some(layer)=self.delivery_view(cx) {root=root.child(layer);}
         if let Some(prompt)=self.direct_prompt(cx) {root=root.child(prompt);}
+        if let Some(panel)=self.job_overlay(){root=root.child(panel);}
         if self.exit.active(){root=root.child(self.exit_overlay(cx));}
         root
     }

@@ -22,7 +22,7 @@ impl Desk {
             self.message("확장자를 유지하고 파일명과 길이를 확인하세요.",cx);
             return;
         }
-        self.run_job("변경할 이름을 확인하고 있습니다",w,cx,move |_|{
+        self.run_atomic("변경할 이름을 확인하고 있습니다",w,cx,move ||{
             row.state=row.examine();
             row.checked=row.state==State::Ready;
             Ok(row)

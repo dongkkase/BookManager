@@ -85,7 +85,7 @@ impl Desk {
 
     pub(super) fn cbz_pending(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let root=profile::root();
-        self.run_job("중단된 태그 작업 확인",w,cx,move|_|batch::pending(&root),|s,items,w,cx|{
+        self.run_atomic("중단된 태그 작업 확인",w,cx,move||batch::pending(&root),|s,items,w,cx|{
             let t=&mut s.work.tools.tags;
             t.recovery_page=0;
             t.recovery=items;

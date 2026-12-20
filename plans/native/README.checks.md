@@ -57,16 +57,16 @@
 
 ## <a id="lock"></a>LOCK · 진행·잠금·취소
 
-[main](../../src/main.rs) · [file_check](../../src/file_check.rs) · [duplicates](../../src/duplicates.rs) · [work/jobs](../../src/work/jobs.rs)
+[main](../../src/main.rs) · [file_check](../../src/file_check.rs) · [duplicates](../../src/duplicates.rs) · [work/jobs](../../src/work/jobs.rs) · [work/jobs/view](../../src/work/jobs/view.rs) · [work/jobs/rail](../../src/work/jobs/rail.rs) · [shared/scan](../../src/shared/scan.rs) · [shared/scan/extract](../../src/shared/scan/extract.rs)
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="lock-01"></a>[LOCK-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L47) | P0 | 전체 잠금의 범위 | [021](README.screens.md#s021) [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [079](README.screens.md#s079) [088](README.screens.md#s088) | 부분 | 부분 | 공통 분석과 저장·색인 중 전환 및 드롭 제한. 일부 이전 작업별 예외 |
-| <a id="lock-02"></a>[LOCK-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L48) | P0 | 취소 가능한 단계와 대기 | [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [088](README.screens.md#s088) | 부분 | 부분 | 체크·분석·조회 중단 및 반영 단계 경계, 실제 종료 후 잠금 해제 |
-| <a id="lock-03"></a>[LOCK-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L49) | P0 | 수집 중 레인보우캣과 표지 전환 | [049](README.screens.md#s049) [131](README.screens.md#s131) | 없음 | 없음 | — |
-| <a id="lock-04"></a>[LOCK-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L50) | P1 | 표지 대기열과 메모리 | [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [089](README.screens.md#s089) | 부분 | 부분 | 화면 표지 요청과 보관량 제한 |
-| <a id="lock-05"></a>[LOCK-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L51) | P0 | 진행률·현재 항목과 종료 | [021](README.screens.md#s021) [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [088](README.screens.md#s088) | 부분 | 부분 | 분석 단계·현재 이름·수량·진행률, 종료까지 대기 |
-| <a id="lock-06"></a>[LOCK-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L52) | P0 | 일반 분석과 저장 진행 | [057](README.screens.md#s057) [066](README.screens.md#s066) [068](README.screens.md#s068) [077](README.screens.md#s077) [079](README.screens.md#s079) [086](README.screens.md#s086) [088](README.screens.md#s088) | 없음 | 부분 | 공통 작업 분석 진행과 중지, 탭별 실제 저장은 별도 단계 |
+| <a id="lock-01"></a>[LOCK-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L47) | P0 | 전체 잠금의 범위 | [021](README.screens.md#s021) [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [079](README.screens.md#s079) [088](README.screens.md#s088) | 부분 | 지원 | 공통 잠금, 메뉴·기능 키·뒤로 가기와 드롭 차단, 마지막 작업 뒤 화면에 남은 초점만 복원. 수신 대기 허용 도구 제외 |
+| <a id="lock-02"></a>[LOCK-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L48) | P0 | 취소 가능한 단계와 대기 | [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [088](README.screens.md#s088) | 부분 | 지원 | 단계별 중단과 대기, 반복 요청 병합, 저장 구간과 단일 호출에는 중단 미표시 |
+| <a id="lock-03"></a>[LOCK-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L49) | P0 | 수집 중 레인보우캣과 표지 전환 | [049](README.screens.md#s049) [131](README.screens.md#s131) | 없음 | 지원 | 기존 애니메이션과 준비된 표지의 왼쪽 전환. 동작 줄이기는 앱 정지 이미지 |
+| <a id="lock-04"></a>[LOCK-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L50) | P1 | 표지 대기열과 메모리 | [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [089](README.screens.md#s089) | 부분 | 지원 | 대기 120개, 표지 24개·빈 카드 8개, 최근 5개와 일반 8개 표시. 900ms 간격과 10만 건 검사 |
+| <a id="lock-05"></a>[LOCK-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L51) | P0 | 진행률·현재 항목과 종료 | [021](README.screens.md#s021) [049](README.screens.md#s049) [066](README.screens.md#s066) [077](README.screens.md#s077) [088](README.screens.md#s088) | 부분 | 지원 | 전체 수·현재 항목·진행률, 미정 총량, 단계별 최신값 병합, 작업별 표시 자원 해제 |
+| <a id="lock-06"></a>[LOCK-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L52) | P0 | 일반 분석과 저장 진행 | [057](README.screens.md#s057) [066](README.screens.md#s066) [068](README.screens.md#s068) [077](README.screens.md#s077) [079](README.screens.md#s079) [086](README.screens.md#s086) [088](README.screens.md#s088) | 없음 | 지원 | 분석·저장 중 화면 잠금과 동작 줄이기, 파일별 표지와 재시도. 진행 문구 한·영·일 |
 | <a id="lock-07"></a>[LOCK-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L53) | P0 | 결과와 다음 작업 | [067](README.screens.md#s067) [078](README.screens.md#s078) [089](README.screens.md#s089) | 부분 | 부분 | 중복·제외 사유 가상 목록, 연결 검사 결과로 이동 |
 
 ## <a id="dash"></a>DASH · 대시보드

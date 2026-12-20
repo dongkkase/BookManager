@@ -646,6 +646,73 @@ fn rendering_errors_are_isolated_between_windows_and_retry_preserves_the_open_bo
 #[cfg(feature="visual-checks")]
 #[test]
 #[ignore = "requires a desktop session"]
+fn work_lock_follows_real_phases_restores_focus_and_waits_for_the_worker(){
+    let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
+    let home=tmp.path().canonicalize().unwrap();
+    let _samples=sample_books(&home);
+    let folder=home.join("books");
+    let manifest=home.join("test.json");
+    let mut app=App::launch(&home,&["--window-check","--folder",folder.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
+    app.operation("");
+    app.operation("root");
+    let mut run=|op:&str|{
+        let response=app.operation(&format!("closing-{op}"));
+        assert_eq!(response["work"]["menu"],"None","{op}");
+        response["work"]["job"].clone()
+    };
+    run("lock-full");
+    run("lock-focus");
+    run("start");
+    let index=run("lock-index");
+    assert_eq!(index["mode"],"Index");
+    assert!(index["fraction"].is_null());
+    for key in ["f1","f2","f3","lock-blocked"]{
+        assert_eq!(run(key)["cancelled"],false);
+    }
+    let pending=run("lock-metadata");
+    assert_eq!(pending["mode"],"Metadata");
+    assert_eq!(pending["count"],0);
+    assert!(pending["fraction"].as_f64().is_some_and(|n|(n-0.15).abs()<0.001));
+    run("lock-card");
+    let complete=|check:&dyn Fn(&serde_json::Value)->bool,run:&mut dyn FnMut(&str)->serde_json::Value|{
+        let started=std::time::Instant::now();
+        loop{
+            let state=run("lock-wait");
+            if check(&state){break;}
+            assert!(started.elapsed().as_secs()<10,"{state}");
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+    };
+    complete(&|j|j["images"]==5 && j["count"]==5 && j["frames"].as_u64().is_some_and(|f|f>1),&mut run);
+    run("lock-broken");
+    assert_eq!(run("tab")["focused"],true);
+    for key in ["space","escape","enter"]{
+        assert_eq!(run(key)["cancelled"],true);
+    }
+    assert!(run("release").is_null());
+    run("lock-restored");
+    run("commit");
+    assert_eq!(run("enter")["finishing"],true);
+    assert_eq!(run("escape")["cancelled"],false);
+    run("release");
+    run("start");
+    run("lock-card");
+    complete(&|j|j["images"]==8 && j["mode"]=="Files",&mut run);
+    run("release");
+    run("lock-reduced");
+    run("start");
+    run("lock-metadata");
+    run("lock-card");
+    complete(&|j|j["frames"]==1 && j["count"]==0 && j["reduced"]==true,&mut run);
+    run("lock-empty");
+    run("release");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
+    app.finished();
+}
+
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
 fn exit_confirmation_stays_open_on_cancel_reentry_and_timeout_then_drains_before_closing(){
     let tmp=tempfile::Builder::new().prefix("bm-windows-").tempdir().unwrap();
     let home=tmp.path().canonicalize().unwrap();

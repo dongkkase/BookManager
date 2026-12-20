@@ -2,7 +2,12 @@
 use super::*;
 use std::sync::Mutex;
 
-#[derive(Default,Clone)]
+mod rail;
+mod view;
+#[cfg(feature="visual-checks")]
+mod probe;
+
+#[derive(Default,Clone,PartialEq,Eq)]
 struct Notice {
     phase:String,
     current:String,
@@ -13,13 +18,55 @@ struct Notice {
     bytes:bool,
 }
 
+impl Notice {
+    fn fraction(&self)->Option<f32>{
+        (self.total>0).then(||self.done.min(self.total) as f32/self.total as f32)
+    }
+}
+
 #[derive(Clone,Default)]
 pub(crate) struct Progress {
     notice:Arc<Mutex<Notice>>,
     cancelled:Arc<AtomicBool>,
+    feed:Option<Arc<Mutex<rail::Rail>>>,
+    start:Option<Instant>,
 }
 
 impl Progress {
+    pub(crate) fn for_window(reduced:bool)->Self{
+        Self{feed:(!reduced).then(Default::default),start:Some(Instant::now()),..Default::default()}
+    }
+
+    fn elapsed(&self)->Duration{self.start.map_or(Duration::ZERO,|t|t.elapsed())}
+
+    #[cfg(test)]
+    pub(crate) fn first_cover(&self)->Option<Arc<Vec<u8>>>{
+        let feed=self.feed.as_ref()?;
+        let (phase,cards)=feed.lock().ok()?.visible(self.elapsed());
+        assert_eq!(phase,rail::Mode::Metadata);
+        cards.into_iter().find_map(|item|item.image)
+    }
+
+    // A cover save can finish the current file even after the user stops
+    // the batch. Only its preview belongs to the parent progress feed.
+    pub(in crate::work) fn file_progress(&self)->Self{
+        Self{feed:self.feed.clone(),start:self.start,..Default::default()}
+    }
+
+    fn snapshot(&self)->Notice{self.notice.lock().unwrap_or_else(|e|e.into_inner()).clone()}
+
+    pub(crate) fn library_stage(&self,metadata:bool){
+        if let Some(feed)=&self.feed{
+            feed.lock().unwrap_or_else(|e|e.into_inner()).begin(if metadata{rail::Mode::Metadata}else{rail::Mode::Index});
+        }
+    }
+
+    pub(crate) fn preview(&self,path:&Path,thumb:Option<Vec<u8>>){
+        if let Some(feed)=&self.feed && !self.stopped(){
+            feed.lock().unwrap_or_else(|e|e.into_inner()).push(path,thumb,self.elapsed());
+        }
+    }
+
     pub fn mark(&self,phase:&str,current:&str,done:usize,total:usize) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
         state.bytes=false;
@@ -46,7 +93,7 @@ impl Progress {
 
     pub fn cancel(&self) {
         let mut state=self.notice.lock().unwrap_or_else(|e|e.into_inner());
-        if !state.finishing {
+        if !state.finishing && !state.stopped {
             state.stopped=true;
             self.cancelled.store(true,Ordering::Release);
         }
@@ -62,9 +109,10 @@ impl Progress {
 
 pub struct Job {
     pub(super) accepts_more:bool,
-    title:&'static str,
+    panel:Entity<view::Panel>,
     signal:Progress,
-    started:Instant,
+    previous:Option<FocusHandle>,
+    tab:Tab,
 }
 
 impl Drop for Job {
@@ -78,29 +126,56 @@ impl Desk {
         if let Some(job)=&self.work.job {job.signal.cancel();}
     }
 
+    pub(crate) fn job_keys(&mut self,event:&KeyDownEvent,_:&mut Window,cx:&mut Context<Self>){
+        let Some(job)=&self.work.job else{return;};
+        if self.exit.active(){return;}
+        cx.stop_propagation();
+        if event.prefer_character_input || event.is_held{return;}
+        let key=event.keystroke.key.as_str();
+        let mods=event.keystroke.modifiers;
+        if mods.platform || mods.control || mods.alt{return;}
+        job.panel.update(cx,|panel,cx|{
+            let state=job.signal.snapshot();
+            if state.stopped || state.finishing{return;}
+            match key{
+                "tab"=>{panel.focused=true;cx.notify();}
+                "escape"=>panel.cancel(cx),
+                "space"|"enter" if panel.focused=>panel.cancel(cx),
+                _=>{}
+            }
+        });
+    }
+
     pub(crate) fn run_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
+        operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
+        done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
+        self.start_job(title,w,cx,true,operation,done);
+    }
+
+    pub(in crate::work) fn run_atomic<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,
+        operation:impl FnOnce()->anyhow::Result<T>+Send+'static,
+        done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
+        self.start_job(title,w,cx,false,move |_|operation(),done);
+    }
+
+    fn start_job<T:Send+'static>(&mut self,title:&'static str,w:&mut Window,cx:&mut Context<Self>,cancellable:bool,
         operation:impl FnOnce(Progress)->anyhow::Result<T>+Send+'static,
         done:impl FnOnce(&mut Desk,T,&mut Window,&mut Context<Self>)+'static) {
         if self.exit.draining() || self.work_busy() || self.saving_catalog || self.pending || self.find.index.busy() {
             self.message("진행 중인 작업이 끝난 뒤 다시 시도하세요.",cx);
             return;
         }
+        let previous=w.focused(cx);
+        self.cancel_lift(w,cx);
         self.focus.focus(w,cx);
         self.menu=Menu::None;
         self.drag=None;
         self.status=None;
-        let signal=Progress::default();
-        self.work.job=Some(Job {title,accepts_more:false,signal:signal.clone(),started:Instant::now()});
+        let signal=Progress::for_window(cx.global::<settings::Motion>().reduced(cx));
+        if !cancellable{signal.finish();}
+        let panel=cx.new(|cx|view::Panel::new(title,signal.clone(),w,cx));
+        self.work.job=Some(Job {panel,accepts_more:false,signal:signal.clone(),previous,tab:self.work.tab});
         let marker=signal.cancelled.clone();
-        cx.spawn(async move |view,cx|loop {
-            cx.background_executor().timer(Duration::from_millis(80)).await;
-            let active=view.update(cx,|s,cx|{
-                let active=s.work.job.as_ref().is_some_and(|j|Arc::ptr_eq(&marker,&j.signal.cancelled));
-                if active {cx.notify();}
-                active
-            }).unwrap_or(false);
-            if !active {break;}
-        }).detach();
         let worker=cx.background_spawn(async move {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(||operation(signal)))
                 .unwrap_or_else(|_|{
@@ -111,13 +186,33 @@ impl Desk {
         cx.spawn_in(w,async move |view,cx|{
             let result=worker.await;
             let _=view.update_in(cx,|s,w,cx|{
-                let Some(job)=s.work.job.take() else {return;};
+                let Some(mut job)=s.work.job.take_if(|j|Arc::ptr_eq(&marker,&j.signal.cancelled)) else{return;};
                 let cancelled=job.signal.stopped();
+                job.panel.update(cx,|p,cx|p.close(w,cx));
+                let previous=job.previous.take();
+                let tab=job.tab;
                 drop(job);
                 match result {
                     Ok(value)=>done(s,value,w,cx),
                     Err(_) if cancelled=>s.message("작업을 중단했습니다.",cx),
                     Err(err)=>s.message(err.to_string(),cx),
+                }
+                if let Some(next)=&mut s.work.job {
+                    next.previous=previous;
+                    next.tab=tab;
+                }else if let Some(previous)=previous && s.menu==Menu::None && s.work.tab==tab
+                    && !s.exit.active() && s.focus.is_focused(w){
+                    // The callback may retire the focused input or open another
+                    // task. Inspect the next dispatch tree before restoring.
+                    let view=cx.weak_entity();
+                    w.on_next_frame(move|w,cx|{
+                        let _=view.update(cx,|s,cx|{
+                            if s.menu==Menu::None && s.work.tab==tab && !s.work_busy() && !s.exit.active()
+                                && s.focus.is_focused(w) && previous.is_rendered(w){
+                                previous.focus(w,cx);
+                            }
+                        });
+                    });
                 }
                 cx.notify();
             });
@@ -125,34 +220,8 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn job_overlay(&self,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let job=self.work.job.as_ref().unwrap();
-        let status=job.signal.notice.lock().unwrap_or_else(|e|e.into_inner()).clone();
-        let fraction=if status.total==0 {0.} else {(status.done as f32/status.total as f32).min(1.)};
-        let detail=if status.stopped {"중단을 기다리고 있습니다…".into()}
-            else if status.bytes {format!("{:.0}%",fraction*100.)}
-            else if status.total>0 {format!("{} / {}  ·  {:.0}%",number(status.done),number(status.total),fraction*100.)}
-            else if status.done>0 {format!("{}개 확인",number(status.done))} else {"준비 중…".into()};
-        let mut track=div().relative().w(px(350.)).h(px(7.)).bg(rgb(c.soft)).rounded_full().overflow_hidden();
-        let bar=div().bg(rgb(c.accent)).rounded_full().h_full();
-        if status.total>0 {
-            track=track.child(bar.w(px(fraction*350.)));
-        } else {
-            let elapsed=job.started.elapsed().as_secs_f32();
-            let x=if cx.global::<settings::Motion>().reduced(cx) {130.} else {(elapsed*270.)%440.-90.};
-            track=track.child(bar.absolute().left(px(x)).w(px(90.)));
-        }
-        let mut body=card(c).w(px(428.)).flex().flex_col().items_center().gap(px(14.)).p(px(26.))
-            .shadow(shadow(0x00000036,10.,36.)).child(icon("FolderSync",30.,c.accent))
-            .child(label(job.title,17.,710.,c.ink))
-            .child(row().w(px(350.)).gap(px(6.)).child(line(interface::tr(&status.phase).to_owned(),12.,580.,c.muted))
-                .child(grow()).child(label(detail,12.,600.,c.accent))).child(track)
-            .child(line(status.current,12.,520.,c.muted).w(px(350.)).text_center());
-        if !status.finishing && !status.stopped {
-            body=body.child(button(chip("X","중단",c),"stop-work",c,cx,|s,_,_|s.stop_work()));
-        }
-        center().absolute().size_full().bg(rgba(0x111c304d)).occlude().child(body)
+    pub fn job_overlay(&self)->Option<impl IntoElement+use<>> {
+        self.work.job.as_ref().map(|job|job.panel.clone())
     }
 }
 
@@ -169,5 +238,22 @@ mod tests {
         assert!(after.finish());
         after.cancel();
         assert!(!after.stopped());
+    }
+
+    #[test]
+    fn progress_is_clamped_and_coalesced_and_reduced_mode_keeps_no_covers(){
+        let p=Progress::for_window(true);
+        assert!(p.feed.is_none());
+        p.library_stage(true);
+        p.preview(std::path::Path::new("first.cbz"),Some(vec![0;2000]));
+        p.mark("파일 수집","",34,0);
+        assert!(p.snapshot().fraction().is_none());
+        for i in 0..100_000 {p.mark("검사","sample",i,300);}
+        let n=p.snapshot();
+        assert_eq!((n.done,n.total,n.fraction()),(99999,300,Some(1.)));
+        assert_eq!(n.current,"sample");
+        p.cancel();
+        p.cancel();
+        assert!(p.snapshot().stopped && !p.finish());
     }
 }

@@ -1276,3 +1276,114 @@ Windows	Windows	Windows
 도움말 닫기	Close guide	ガイドを閉じる
 업데이트 화면 열기	Open updates	更新画面を開く
 지원 및 문의	Support and feedback	サポートとお問い合わせ
+CBZ 정보 검사	Checking CBZ metadata	CBZ の情報を確認
+CSS 프리셋 열기	Opening CSS presets	CSS プリセットを開く
+CSS 프리셋 저장	Saving CSS presets	CSS プリセットを保存
+EPUB 3 내보내기	Exporting EPUB 3	EPUB 3 を書き出し
+EPUB 분석	Analyzing EPUB	EPUB を解析
+EPUB 저장 위치 확인	Checking the EPUB destination	EPUB の保存先を確認
+EPUB 제작 프로젝트를 준비하고 있습니다	Preparing the EPUB project	EPUB 制作プロジェクトを準備中
+EPUB 최적화 실행	Optimizing EPUB	EPUB を最適化
+UTF-8 BOM으로 저장하고 있습니다	Saving as UTF-8 with BOM	UTF-8（BOM 付き）で保存中
+검사 목록 갱신	Refreshing the checklist	確認リストを更新
+겹치는 폴더 펼치기	Expanding overlapping folders	重複するフォルダを展開
+공백 · 개행 정리	Cleaning up whitespace and line breaks	空白と改行を整理
+권별 압축을 확인하는 중	Checking volume archives	巻ごとの圧縮ファイルを確認中
+그림 불러오기	Loading pictures	画像を読み込み
+기존 색인과 대조	Comparing with the previous index	既存の索引と照合
+기존 서재 정보 연결	Linking library records	既存の本棚情報を関連付け
+기존 이름 보관	Keeping the previous name	以前の名前を保持
+내부 파일명과 순서 확인	Checking names and order in the archive	圧縮ファイル内の名前と順序を確認
+다른 디스크로 복사	Copying to another disk	別のディスクにコピー
+대상 경로와 중복 확인	Checking destinations and conflicts	保存先と重複を確認
+대상 찾기	Finding items	対象を検索
+도서 경로와 크기 확인	Checking book paths and sizes	本のパスとサイズを確認
+도서 목록 수집	Collecting books	本の一覧を取得
+따옴표 검사	Checking quotation marks	引用符を確認
+메타데이터 확인	Checking metadata	メタデータを確認
+메타데이터와 표지 읽기	Reading metadata and covers	メタデータと表紙を読み込み
+문단 형식 불러오기	Loading paragraph styles	段落のスタイルを読み込み
+문단 형식 저장	Saving paragraph styles	段落のスタイルを保存
+문서 검사	Checking documents	文書を確認
+백업 검사	Checking the backup	バックアップを確認
+변경 미리보기	Previewing changes	変更をプレビュー
+변경 전 확인	Checking before applying changes	変更前の確認
+변경된 도서 확인	Checking changed books	変更された本を確認
+변경할 이름을 확인하고 있습니다	Checking new names	変更後の名前を確認中
+보관함 열기	Opening the collection	保管庫を開く
+복사 내용 확인	Checking the copy	コピーした内容を確認
+본문 바꾸기	Replacing text	本文を置換
+본문 템플릿 저장	Saving the text template	本文テンプレートを保存
+본문과 내부 링크 가져오기	Importing text and internal links	本文と内部リンクを取り込み
+본문과 자료 검증	Verifying content and resources	本文と素材を検証
+본문에 원고를 추가하고 있습니다	Adding manuscript text	本文に原稿を追加中
+사용자 색상 불러오기	Loading custom colors	カスタムカラーを読み込み
+삭제 가능한 빈 줄을 확인하고 있습니다	Finding removable blank lines	削除できる空行を確認中
+삭제 대상 확인	Checking items to remove	削除対象を確認
+새 경로 적용	Applying new paths	新しいパスを適用
+색인에 없는 파일 대조	Checking unindexed files	索引にないファイルを照合
+서재 갱신	Refreshing the library	本棚を更新
+서재에 저장 중	Saving to the library	本棚に保存中
+서재와 색인 확인	Checking the library and index	本棚と索引を確認
+성공한 항목 정리	Finalizing completed items	完了した項目を整理
+압축 파일 다시 불러오기	Reloading the archive	圧縮ファイルを再読み込み
+압축 파일 생성 및 검증	Creating and verifying the archive	圧縮ファイルを作成して検証
+연결된 기록 확인	Checking linked records	関連する記録を確認
+오디오 확인	Checking audio	音声を確認
+원고 검사	Checking the manuscript	原稿を確認
+원고를 해석하고 있습니다	Parsing the manuscript	原稿を解析中
+원고에 사용할 자료를 확인하고 있습니다	Checking manuscript resources	原稿に使う素材を確認中
+원본 무결성 확인	Checking original files	元ファイルの整合性を確認
+원본과 결과 검증	Verifying source and output	元ファイルと出力を検証
+이력 및 서재 저장	Saving history and library data	履歴と本棚を保存
+이름 변경 준비	Preparing to rename	名前の変更を準備
+이미지 최적화	Optimizing images	画像を最適化
+이어 쓸 작업을 확인하고 있습니다	Finding projects to resume	再開できる作業を確認中
+인코딩 확인	Checking text encoding	文字コードを確認
+자료 가져오기	Importing resources	素材を取り込み
+자료 등록	Registering resources	素材を登録
+자료 추가	Adding resources	素材を追加
+자료 확인	Checking resources	素材を確認
+장 XHTML 생성	Generating chapter XHTML	章の XHTML を生成
+장 XHTML 준비	Preparing chapter XHTML	章の XHTML を準備
+장과 목차 검사	Checking chapters and contents	章と目次を確認
+장르·태그 일괄 저장	Saving genres and tags in bulk	ジャンルとタグを一括保存
+저장 위치 확인	Checking the destination	保存先を確認
+저장한 중복 후보 열기	Opening saved duplicate candidates	保存した重複候補を開く
+저장한 후보 확인	Checking saved candidates	保存した候補を確認
+정리 규칙을 적용하고 있습니다	Applying cleanup rules	整理ルールを適用中
+중단 상태 확인 및 복구	Checking and recovering interrupted work	中断した作業を確認して復旧
+중단된 태그 작업 확인	Checking interrupted tag changes	中断したタグの変更を確認
+중복 검사 결과 비우기	Clearing duplicate scan results	重複検査の結果をクリア
+중복 검사 결과 저장	Saving duplicate scan results	重複検査の結果を保存
+최근 변경 확인	Checking recent changes	最近の変更を確認
+최근 작업을 불러오고 있습니다	Loading recent work	最近の作業を読み込み中
+최신 원고를 뷰어로 열기	Opening the latest draft in the reader	最新の原稿をビューアで開く
+최적화 · 검증	Optimizing and verifying	最適化と検証
+추가된 데이터 확인	Checking added data	追加されたデータを確認
+추가할 경로 확인	Checking paths to add	追加するパスを確認
+출력 검증	Verifying output	出力を検証
+태그 변경 미리보기	Previewing tag changes	タグの変更をプレビュー
+텍본을 열고 있습니다	Opening the text file	テキストを開いています
+템플릿 삽입	Inserting the template	テンプレートを挿入
+템플릿 자료 불러오기	Loading template resources	テンプレートの素材を読み込み
+파일 분석	Analyzing files	ファイルを解析
+파일 상태 확인	Checking file status	ファイルの状態を確認
+파일 수집	Collecting files	ファイルを収集
+파일 크기와 수정 시각 대조	Comparing file sizes and modification dates	サイズと更新日時を照合
+파일명 검사	Checking file names	ファイル名を確認
+파일명 검사 완료	File name check complete	ファイル名の確認が完了
+편집 준비	Preparing to edit	編集を準備
+폴더 변경 확인	Checking folder changes	フォルダの変更を確認
+폴더와 도서 확인	Checking folders and books	フォルダと本を確認
+표지를 저장하고 있습니다	Saving covers	表紙を保存中
+프로젝트 검증과 복구 기록	Verifying the project and writing recovery data	プロジェクトを検証して復旧情報を記録
+프로젝트 저장	Save project	プロジェクトを保存
+프로젝트를 저장하고 있습니다	Saving the project	プロジェクトを保存中
+프로젝트의 저장 위치를 확인하고 있습니다	Checking the project location	プロジェクトの保存先を確認中
+중단을 기다리고 있습니다…	Waiting for the task to stop…	作業の中断を待っています…
+중단	Stop	中断
+{}개 확인	{} checked	{} 件確認
+작업을 중단했습니다.	The task was stopped.	作業を中断しました。
+진행 중인 작업이 끝난 뒤 다시 시도하세요.	Try again when the current task finishes.	現在の作業が終わってからもう一度お試しください。
+작업을 완료하지 못했습니다. 파일 상태를 확인하세요.	The task could not finish. Check your files.	作業を完了できませんでした。ファイルを確認してください。
