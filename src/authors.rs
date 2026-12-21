@@ -44,6 +44,7 @@ struct Editor {
     inputs:[Entity<TextInput>;7],
     query:Entity<TextInput>,
     draft:Profile,
+    pending_profile:Option<Profile>,
     photo_data:Option<Vec<u8>>,
     preview:Option<Picture>,
     photo_edit:Option<photo::Edit>,
@@ -101,7 +102,7 @@ impl Desk {
         if let Some(e)=&state.editor {
             if let Some(p)=&e.photo_edit {visible.push(p.image.clone());}
             if let Some(p)=&e.preview && e.photo_data.is_some() {visible.push(p.clone());}
-            if e.tab==Tab::Pictures && let Some(report)=&e.report {
+            if e.tab==Tab::Pictures && let Some(report)=e.current(cx) {
                 urls.extend(report.items.iter().take(e.shown).map(|p|p.photo_url.clone()));
             }
         }
@@ -256,7 +257,7 @@ impl Desk {
                 .child(p.description.clone()))} else {labels.child(line(p.description.clone(),12.,540.,c.ink))};
         }
         let mut actions=if side {col()} else {row()};
-        if let Some(p)=record && search::reference(&p.source_url) {
+        if let Some(p)=record && search::profile_reference(p) {
             let link=p.source_url.clone();
             actions=actions.child(button(outline(c).child(label("출처",12.,540.,c.muted)),"author-reference",c,cx,
                 move |_,_,cx|cx.open_url(&link)));

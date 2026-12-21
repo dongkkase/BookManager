@@ -9,6 +9,7 @@ pub(crate) mod limits;
 mod organizer;
 mod metadata;
 mod tools;
+pub(crate) use tools::google_images;
 pub(crate) mod container;
 pub(crate) mod bitmap;
 mod jobs;

@@ -3746,3 +3746,14 @@ Wikidata, Wikipedia, Open Library에 저자명을 보내고 일치한 소개와 
 여기에 사진 한 장 또는 웹 이미지 주소를 끌어 놓으세요.	Drop a photo or web image URL here.	写真1枚またはウェブ画像のURLをここにドロップしてください。
 사진 파일이나 웹 이미지 주소 한 개를 끌어 놓으세요.	Drop one photo or web image URL.	写真1枚またはウェブ画像のURLを1件ドロップしてください。
 공개 웹 이미지 주소를 사용하세요.	Use a public image URL.	公開ウェブ画像のURLを使用してください。
+네이버 이미지	Naver image	NAVER画像
+검색하면 선택한 서비스에 검색어를 보냅니다. 일치하는 저자를 선택하세요.	Your search is sent to the selected services. Choose the matching author.	選択したサービスに検索語を送信します。一致する著者を選んでください。
+결과가 제한되면 브라우저에서 검색하세요. 사진은 업로드 탭에 끌어 놓을 수 있습니다.	If results are limited, use the browser. Drop images onto the upload tab.	結果が少ない場合はブラウザで検索し、写真をアップロードタブにドロップできます。
+‘전체’에서는 등록한 네이버 키로 사진도 찾습니다. Google 이미지는 따로 검색하세요.	All includes Naver if configured. Search Google Images separately.	「すべて」では登録済みのキーでNAVER画像も検索します。Google画像は個別に検索してください。
+브라우저에서 검색을 계속하세요.	Continue the search in your browser.	ブラウザで検索を続けてください。
+API 설정에서 네이버 Client ID와 Client Secret을 입력하세요.	Enter your Naver Client ID and Client Secret in API settings.	API設定でNAVERのClient IDとClient Secretを入力してください。
+네이버 사진을 더 불러오지 못했습니다. 다시 시도해 주세요.	Could not load more Naver images. Please retry.	NAVERの画像を追加で読み込めませんでした。もう一度お試しください。
+선택한 프로필에 사진이 없습니다. 현재 사진을 유지할까요?	The selected profile has no photo. Keep the current one?	選択したプロフィールに写真がありません。現在の写真を残しますか？
+프로필 정보와 함께 사진도 변경할까요?	Use the photo from the selected profile too?	プロフィールと一緒に写真も変更しますか？
+후보 사진으로 교체	Use new photo	候補の写真を使用
+현재 사진 유지	Keep current photo	現在の写真を残す

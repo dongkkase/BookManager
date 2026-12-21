@@ -7,15 +7,17 @@ use url::Url;
 
 mod knowledge;
 mod catalogs;
+mod pages;
+mod naver;
 
 pub const SOURCES:&[(&str,&str)]=&[
     ("all","전체"),("wikidata","Wikidata"),("wikipedia","Wikipedia"),("openlibrary","Open Library"),
     ("aladin","알라딘"),("kyobo","교보문고"),("cartoon","한국만화가협회"),("kmas","한국웹툰"),
     ("google","Google"),("namuwiki","나무위키"),("naver","네이버"),
 ];
-const HOSTS:&[&str]=&["www.wikidata.org","ko.wikipedia.org","ja.wikipedia.org","en.wikipedia.org",
+const HOSTS:&[&str]=&["namu.wiki","www.google.com","www.wikidata.org","ko.wikipedia.org","ja.wikipedia.org","en.wikipedia.org",
     "commons.wikimedia.org","openlibrary.org","www.aladin.co.kr","store.kyobobook.co.kr","docs.google.com","www.kmas.or.kr"];
-const PHOTOS:&[&str]=&["covers.openlibrary.org","upload.wikimedia.org","thumb.wikimedia.org",
+const PHOTOS:&[&str]=&["i.namu.wiki","namu.wiki","covers.openlibrary.org","upload.wikimedia.org","thumb.wikimedia.org",
     "image.aladin.co.kr","contents.kyobobook.co.kr","www.kmas.or.kr","kmas.or.kr"];
 
 pub fn label(source:&str)->&'static str {
@@ -38,9 +40,22 @@ pub fn web(source:&str,query:&str,photo:bool)->Option<String> {
     Some(query_url(base,&[(key,query)]))
 }
 
+pub fn profile_reference(p:&Profile)->bool {
+    reference(&p.source_url) || matches!(p.provider.as_str(),"google"|"naver")
+        && crate::work::image_origin(&p.source_url).is_some()
+}
+
+fn preview_allowed(url:&str)->bool {
+    if net::allowed(url,PHOTOS) {return true;}
+    let Ok(parsed)=Url::parse(url) else {return false;};
+    parsed.host_str().is_some_and(|host|[".gstatic.com",".googleusercontent.com",".naver.net",".pstatic.net"].iter()
+        .any(|suffix|host.ends_with(suffix)) && net::allowed(url,&[host]))
+}
+
 pub fn photo(url:&str)->Result<Vec<u8>> {
-    ensure!(net::allowed(url,PHOTOS),"허용된 사진 제공처가 아닙니다.");
-    net::get(url,PHOTOS,super::photo::MAX)
+    ensure!(preview_allowed(url),"허용된 사진 제공처가 아닙니다.");
+    if net::allowed(url,PHOTOS) {net::get(url,PHOTOS,super::photo::MAX)}
+    else {crate::work::image_bytes(url)}
 }
 
 fn query_url(base:&str,pairs:&[(&str,&str)])->String {
@@ -101,9 +116,15 @@ fn candidates(source:&str,query:&str,cancel:&AtomicBool)->Result<Vec<Profile>> {
 pub struct Report {
     pub items:Vec<Profile>,
     pub failures:Vec<&'static str>,
+    pub originals:std::collections::HashMap<String,String>,
+    pub next:Option<usize>,
+    pub missing_key:bool,
+    pub query:String,
 }
 
 impl Report {
+    fn missing_key()->Self {Self{missing_key:true,..Self::default()}}
+
     fn extend(&mut self,source:&str,result:Result<Vec<Profile>>) {
         match result {
             Ok(items)=>self.items.extend(items),
@@ -111,28 +132,71 @@ impl Report {
         }
     }
 
+    pub fn combine(&mut self,other:Self) {
+        self.items.extend(other.items);
+        self.originals.extend(other.originals);
+        for source in other.failures {
+            if !self.failures.contains(&source) {self.failures.push(source);}
+        }
+        self.next=other.next.or(self.next);
+        self.missing_key|=other.missing_key;
+    }
+
     fn finish(&mut self,query:&str,photos:bool) {
         let target=key(query);
         let mut seen=HashSet::new();
-        self.items.retain(|p| !p.name.is_empty() && reference(&p.source_url)
-            && if photos {net::allowed(&p.photo_url,PHOTOS) && seen.insert(p.photo_url.clone())}
+        self.query=query.to_owned();
+        self.items.retain(|p| !p.name.is_empty() && profile_reference(p)
+            && if photos {preview_allowed(&p.photo_url) && seen.insert(p.photo_url.clone())}
             else {seen.insert(format!("{}:{}",p.provider,p.id))});
         self.items.sort_by_key(|p|(!matches_name(p,&target),p.photo_url.is_empty()));
-        self.items.truncate(80);
+        self.items.truncate(if photos {200}else{80});
+        if self.items.len()>=200 {self.next=None;}
+        self.originals.retain(|k,_|self.items.iter().any(|p|p.photo_url==*k));
+    }
+
+    pub fn append_photos(&mut self,other:Self) {
+        let query=self.query.clone();
+        self.next=None;
+        self.combine(other);
+        self.finish(&query,true);
     }
 }
 
-pub fn lookup(query:&str,source:&str,photos:bool,cancel:&AtomicBool)->Report {
+fn selected(source:&str,photos:bool)->Vec<&'static str> {
+    SOURCES.iter().map(|&(s,_)|s).filter(|&s|s!="all" && (photos || s!="naver") &&
+        match source {
+            "automatic"=>matches!(s,"wikidata"|"wikipedia"|"openlibrary"),
+            "all"=>!photos || s!="google",
+            _=>s==source,
+        }).collect()
+}
+
+pub fn more(query:&str,start:usize,link:Option<&crate::shared::Shared>,cancel:&AtomicBool)->Result<Report> {
+    let mut page=naver::photos(link,query,start,cancel)?;
+    page.finish(query,true);
+    Ok(page)
+}
+
+pub fn lookup(query:&str,source:&str,photos:bool,link:Option<&crate::shared::Shared>,cancel:&AtomicBool)->Report {
     let mut report=Report::default();
-    let selected=SOURCES.iter().map(|&(s,_)|s).filter(|&s|s!="all" && web(s,query,true).is_none()
-        && (source==s || source=="all" || source=="automatic" && matches!(s,"wikidata"|"wikipedia"|"openlibrary")))
-        .collect::<Vec<_>>();
-    for group in selected.chunks(3) {
+    for group in selected(source,photos).chunks(3) {
         if cancel.load(Ordering::Relaxed) {break;}
         std::thread::scope(|scope|{
-            let workers=group.iter().map(|&s| (s,scope.spawn(move ||candidates(s,query,cancel)))).collect::<Vec<_>>();
+            let workers=group.iter().map(|&s| (s,scope.spawn(move ||match s {
+                "google"|"namuwiki"=>pages::search(s,query,photos,cancel),
+                "naver"=>naver::photos(link,query,1,cancel),
+                _=>{
+                    let mut out=Report::default();
+                    out.extend(s,candidates(s,query,cancel));
+                    Ok(out)
+                }
+            }))).collect::<Vec<_>>();
             for (s,worker) in workers {
-                report.extend(s,worker.join().unwrap_or_else(|_|Err(anyhow::anyhow!("검색을 완료하지 못했습니다."))));
+                match worker.join() {
+                    Ok(Ok(batch))=>report.combine(batch),
+                    _=>report.failures.push(label(s)),
+                }
             }
         });
     }

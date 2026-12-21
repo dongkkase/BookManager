@@ -4,7 +4,26 @@ use anyhow::{Result,ensure};
 pub(super) const INPUTS:[&str;7]=["이름","생년월일","사망일","대표작","소개","다른 이름","작품 목록"];
 
 impl Editor {
+    pub(super) fn current(&self,cx:&App)->Option<&search::Report> {
+        self.report.as_ref().filter(|r|self.query.read(cx).content.trim()==r.query)
+    }
+
+    pub(super) fn report_notice(&mut self) {
+        let Some(report)=&self.report else {return;};
+        let total=report.items.len();
+        let mut text=if !report.failures.is_empty() {
+            crate::interface::translated!("검색 결과 {}건 · 연결 실패  {}",total,report.failures.join(", "))
+        } else if total==0 {crate::interface::tr("검색 결과가 없습니다.").to_owned()}
+        else {crate::interface::translated!("검색 결과 {}건",total)};
+        if report.missing_key && self.source=="naver" {
+            text.push_str(" · ");
+            text.push_str(crate::interface::tr("API 설정에서 네이버 Client ID와 Client Secret을 입력하세요."));
+        }
+        self.notice=Some(text);
+    }
+
     pub(super) fn stop(&mut self) {
+        self.pending_profile=None;
         self.task.store(true,Ordering::Relaxed);
         self.task=Arc::new(AtomicBool::new(false));
         self.busy=false;
@@ -74,7 +93,7 @@ impl Desk {
         let mut editor=Editor {
             author:id,revision:self.lib.profiles.revision(&k),key:k,tab,
             inputs:INPUTS.map(|name|cx.new(|cx|TextInput::new(name,cx))),
-            query,draft:profile,preview,photo_edit:None,photo_data:None,photo_source:None,source:"all",
+            query,draft:profile,pending_profile:None,preview,photo_edit:None,photo_data:None,photo_source:None,source:"all",
             notice:self.lib.profiles.error.then(||"저장된 저자 정보를 읽을 수 없습니다. 저장 경로를 확인하세요.".into()),
             report:None,shown:6,busy:false,task:Arc::new(AtomicBool::new(false)),restore:false,hide:false,
         };
@@ -102,6 +121,9 @@ impl Desk {
         let Some(edit)=self.portraits.editor.as_ref() else {return;};
         if edit.inputs.iter().chain([&edit.query]).any(|f|f.read(cx).marked_range.is_some()) {return;}
         match key {
+            "escape" if edit.pending_profile.is_some()=>{
+                self.portraits.editor.as_mut().unwrap().pending_profile=None;
+            }
             "escape"=>{
                 self.portraits.editor=None;
                 self.menu=Menu::None;
@@ -122,6 +144,20 @@ impl Desk {
     }
 
     pub(super) fn author_search(&mut self,cx:&mut Context<Self>) {
+        self.lookup_author(None,false,cx);
+    }
+
+    pub(super) fn more_authors(&mut self,cx:&mut Context<Self>) {
+        let Some(edit)=self.portraits.editor.as_mut() else {return;};
+        let Some(report)=edit.current(cx) else {return;};
+        if report.items.len()>edit.shown {
+            edit.shown+=6;
+        } else if let Some(next)=report.next {
+            self.lookup_author(Some(next),false,cx);
+        }
+    }
+
+    pub(super) fn lookup_author(&mut self,next:Option<usize>,browser:bool,cx:&mut Context<Self>) {
         let Some(edit)=self.portraits.editor.as_mut() else {return;};
         let query=edit.query.read(cx).content.trim().to_owned();
         if query.is_empty() || query.chars().count()>200 || query.chars().any(char::is_control) {
@@ -130,16 +166,20 @@ impl Desk {
         }
         let source=edit.source;
         let photos=edit.tab==Tab::Pictures;
-        if let Some(link)=search::web(source,&query,photos) {
-            cx.open_url(&link);
-            edit.notice=Some("브라우저에서 찾은 사진은 업로드 탭에 붙여넣거나 끌어 놓으세요.".into());
+        if self.automated {return;}
+        if browser {
+            if let Some(link)=search::web(source,&query,photos) {cx.open_url(&link);}
             return;
         }
+        let link=self.lib.shared.clone();
         let token=edit.start();
-        edit.report=None;
-        edit.shown=6;
+        if next.is_none() {
+            edit.report=None;
+            edit.shown=6;
+        }
         let task=cx.background_spawn(async move {
-            let report=search::lookup(&query,source,photos,&token);
+            let report=if let Some(start)=next {search::more(&query,start,link.as_ref(),&token)}
+                else {Ok(search::lookup(&query,source,photos,link.as_ref(),&token))};
             (query,token,report)
         });
         cx.spawn(async move |view,cx|{
@@ -147,34 +187,59 @@ impl Desk {
             let _=view.update(cx,|s,cx|{
                 let Some(edit)=s.portraits.editor.as_mut().filter(|edit|Arc::ptr_eq(&token,&edit.task)) else {return;};
                 edit.busy=false;
-                if edit.query.read(cx).content.trim()!=query {cx.notify();return;}
-                let total=report.items.len();
-                edit.notice=Some(if !report.failures.is_empty() {crate::interface::translated!("검색 결과 {}건 · 연결 실패  {}", total,report.failures.join(", "))}
-                    else if total==0 {"검색 결과가 없습니다.".into()} else {crate::interface::translated!("검색 결과 {}건", total)});
-                edit.report=Some(report);
                 cx.notify();
+                if edit.query.read(cx).content.trim()!=query {return;}
+                let Ok(result)=report else {
+                    edit.notice=Some("네이버 사진을 더 불러오지 못했습니다. 다시 시도해 주세요.".into());
+                    return;
+                };
+                if let Some(previous)=&mut edit.report && next.is_some() {
+                    previous.append_photos(result);
+                    edit.shown+=6;
+                } else {edit.report=Some(result);}
+                edit.report_notice();
             });
         }).detach();
+        cx.notify();
     }
 
     pub(super) fn use_candidate(&mut self,slot:usize,w:&mut Window,cx:&mut Context<Self>) {
         let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let Some(p)=edit.report.as_ref().and_then(|r|r.items.get(slot)).cloned() else {return;};
+        let Some(report)=edit.current(cx) else {return;};
+        let Some(p)=report.items.get(slot).cloned() else {return;};
         if edit.tab==Tab::Pictures {
-            self.download_portrait(p,cx);
+            if let Some(original)=report.originals.get(&p.photo_url).cloned() {
+                if self.automated {return;}
+                self.read_portrait(Some(p),move ||crate::work::image_bytes(&original),cx);
+            } else {self.download_portrait(p,cx);}
         } else {
-            edit.remove_photo();
-            edit.draft=p;
-            edit.hide=false;
-            edit.restore=false;
-            edit.fill(w,cx);
-            self.author_tab(Tab::Edit,w,cx);
+            let has_photo=!edit.draft.photo.is_empty() || !edit.draft.photo_url.is_empty();
+            edit.pending_profile=Some(p);
+            if !has_photo {self.resolve_candidate(false,w,cx);}
+            cx.notify();
         }
+    }
+
+    pub(super) fn resolve_candidate(&mut self,keep:bool,w:&mut Window,cx:&mut Context<Self>) {
+        let Some(edit)=self.portraits.editor.as_mut() else {return;};
+        let Some(mut p)=edit.pending_profile.take() else {return;};
+        if keep {
+            p.photo.clone_from(&edit.draft.photo);
+            p.photo_url.clone_from(&edit.draft.photo_url);
+            p.image_source_url.clone_from(&edit.draft.image_source_url);
+            p.image_artist.clone_from(&edit.draft.image_artist);
+            p.image_license.clone_from(&edit.draft.image_license);
+        } else {edit.remove_photo();}
+        edit.draft=p;
+        edit.hide=false;
+        edit.restore=false;
+        edit.fill(w,cx);
+        self.author_tab(Tab::Edit,w,cx);
     }
 
     pub(super) fn automatic_author(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         let Some(edit)=self.portraits.editor.as_mut() else {return;};
-        let Some(report)=edit.report.as_ref() else {return;};
+        let Some(report)=edit.current(cx) else {return;};
         let works=self.lib.author_items[edit.author].iter().map(|&i|key(&self.lib.books[i].title)).collect::<HashSet<_>>();
         let info=search::automatic(report,&edit.key,&works);
         if info.is_none() {

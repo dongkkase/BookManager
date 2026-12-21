@@ -89,9 +89,9 @@ impl Job {
         #[cfg(feature="visual-checks")]
         if self.sample {
             return search::Report {items:vec![Profile{name:self.name.clone(),provider:"openlibrary".into(),
-                id:"fixture".into(),description:"자동 조회 예시".into(),..Default::default()}],failures:vec![]};
+                id:"fixture".into(),description:"자동 조회 예시".into(),..Default::default()}],..Default::default()};
         }
-        search::lookup(&self.name,"automatic",false,&self.cancel)
+        search::lookup(&self.name,"automatic",false,None,&self.cancel)
     }
 
     fn run(&self,root:&std::path::Path)->anyhow::Result<Option<Automatic>> {

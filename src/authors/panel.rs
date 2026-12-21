@@ -69,7 +69,8 @@ impl Desk {
                     |s,_,_|if let Some(e)=s.portraits.editor.as_mut(){e.remove_photo();}));
         }
         for (name,link) in [("정보 출처",&edit.draft.source_url),("사진 출처",&edit.draft.image_source_url)] {
-            if !(search::reference(link) || name=="사진 출처" && crate::work::image_origin(link).is_some()) {continue;}
+            if !(search::reference(link) || name=="사진 출처" && crate::work::image_origin(link).is_some()
+                || name=="정보 출처" && search::profile_reference(&edit.draft)) {continue;}
             let link=link.clone();
             actions=actions.child(button(outline(c).child(label(name,12.,580.,c.accent)),name,c,cx,
                 move |_,_,cx|cx.open_url(&link)));
@@ -111,16 +112,33 @@ impl Desk {
                     e.stop();e.source=source;e.report=None;e.notice=None;
                 }));
         }
+        if let Some(p)=&edit.pending_profile {
+            let empty=p.photo_url.is_empty() && p.photo.is_empty();
+            return col().w_full().gap(px(12.)).p(px(10.))
+                .child(line(p.name.clone(),16.,680.,c.ink))
+                .child(label(if empty {"선택한 프로필에 사진이 없습니다. 현재 사진을 유지할까요?"}
+                    else {"프로필 정보와 함께 사진도 변경할까요?"},14.,620.,c.ink).whitespace_normal())
+                .child(row().gap(px(7.)).flex_wrap()
+                    .child(button(outline(c).child(label("취소",13.,550.,c.muted)),"author-revise",c,cx,|s,_,_|{
+                        if let Some(e)=s.portraits.editor.as_mut() {e.pending_profile=None;}
+                    }))
+                    .child(button(outline(c).child(label(if empty {"사진 제거"} else {"후보 사진으로 교체"},13.,620.,c.ink)),
+                        "author-new-photo",c,cx,|s,w,cx|s.resolve_candidate(false,w,cx)))
+                    .child(button(chip("Check","현재 사진 유지",c),"author-keep-photo",c,cx,|s,w,cx|s.resolve_candidate(true,w,cx))));
+        }
         let web=search::web(edit.source,"test",photos).is_some();
         let mut body=col().gap(px(10.)).w_full().child(providers)
-            .child(row().w_full().gap(px(9.)).child(input(&edit.query,c)).child(button(chip("Search",
-                if web {"브라우저에서 검색"} else {"검색"},c),"author-search",c,cx,|s,_,cx|s.author_search(cx))))
-            .child(hint(if web {"기본 브라우저에서 열립니다. 사진은 업로드 탭에서 파일이나 클립보드로 가져옵니다."}
-                else {"검색할 때 선택한 서비스에 검색어를 보냅니다. ‘전체’에서는 브라우저 검색을 제외합니다."},c));
-        let Some(report)=&edit.report else {return body;};
-        if !photos && !report.items.is_empty() {
+            .child(row().w_full().gap(px(9.)).child(input(&edit.query,c))
+                .child(button(chip("Search","검색",c),"author-search",c,cx,|s,_,cx|s.author_search(cx)))
+                .when(web,|n|n.child(button(outline(c).child(label("브라우저에서 검색",12.,580.,c.muted)),
+                    "author-web",c,cx,|s,_,cx|s.lookup_author(None,true,cx)))))
+            .child(hint(crate::interface::tr(if web {"결과가 제한되면 브라우저에서 검색하세요. 사진은 업로드 탭에 끌어 놓을 수 있습니다."}
+                else if photos && edit.source=="all" {"‘전체’에서는 등록한 네이버 키로 사진도 찾습니다. Google 이미지는 따로 검색하세요."}
+                else {"검색하면 선택한 서비스에 검색어를 보냅니다. 일치하는 저자를 선택하세요."}),c));
+        let Some(report)=edit.current(cx) else {return body;};
+        if !photos && report.items.iter().any(|p|matches!(p.provider.as_str(),"openlibrary"|"wikidata"|"wikipedia")) {
             body=body.child(row().w_full().gap(px(8.)).child(button(chip("Check","일치하는 자동 정보 저장",c),
-                "author-auto",c,cx,|s,w,cx|s.automatic_author(w,cx))).child(line("직접 저장한 내용이 우선합니다.",12.,520.,c.muted)));
+                "author-current-auto",c,cx,|s,w,cx|s.automatic_author(w,cx))).child(line("직접 저장한 내용이 우선합니다.",12.,520.,c.muted)));
         }
         for (i,p) in report.items.iter().take(edit.shown).enumerate() {
             let provider=search::label(&p.provider);
@@ -129,7 +147,11 @@ impl Desk {
                     .child(label(provider,11.,600.,c.accent).px(px(5.)).bg(rgb(c.tint)).rounded(px(4.))));
             let summary=[p.birth_date.as_str(),p.top_work.as_str(),p.description.as_str()].into_iter()
                 .filter(|s|!s.is_empty()).collect::<Vec<_>>().join("  ·  ");
-            if !summary.is_empty() {info=info.child(line(summary,12.,520.,c.muted));}
+            if !summary.is_empty() {
+                info=if !photos && p.provider=="google" {
+                    info.child(label(summary.chars().take(200).collect::<String>(),12.,520.,c.muted).whitespace_normal())
+                } else {info.child(line(summary,12.,520.,c.muted))};
+            }
             let source=p.source_url.clone();
             let preview=if photos {
                 let frame=center().size(px(64.)).flex_none().rounded(px(8.)).overflow_hidden().bg(rgb(c.soft));
@@ -146,10 +168,8 @@ impl Desk {
                 .child(button(chip(if photos {"Pencil"} else {"Check"},if photos {"사진 열기"} else {"선택"},c),
                     ("profile-choose",i),c,cx,move |s,w,cx|s.use_candidate(i,w,cx))));
         }
-        if report.items.len()>edit.shown {
-            body=body.child(button(chip("ChevronDown","더 보기",c),"profile-more",c,cx,|s,_,_| {
-                if let Some(e)=s.portraits.editor.as_mut(){e.shown+=6;}
-            }));
+        if !edit.busy && (report.items.len()>edit.shown || report.next.is_some()) {
+            body=body.child(button(chip("ChevronDown","더 보기",c),"profile-more",c,cx,|s,_,cx|s.more_authors(cx)));
         }
         body
     }

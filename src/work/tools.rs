@@ -5,6 +5,10 @@ use std::collections::VecDeque;
 mod catalog;
 mod targets;
 mod covers;
+
+pub(crate) fn google_images(query:&str)->anyhow::Result<Vec<covers::web::Hit>> {
+    covers::web::Engine::Google.search(query,1)
+}
 mod optimizer;
 mod tags;
 mod epub;

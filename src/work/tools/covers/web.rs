@@ -6,10 +6,10 @@ use scraper::{Html,Selector};
 use url::Url;
 
 #[derive(Clone,Copy,Default,Debug,PartialEq)]
-pub(super) enum Engine {#[default] Google,Bing,Naver}
+pub(in crate::work::tools) enum Engine {#[default] Google,Bing,Naver}
 
 #[derive(Clone)]
-pub(super) struct Hit {
+pub(crate) struct Hit {
     pub preview:String,
     pub original:String,
     pub title:String,

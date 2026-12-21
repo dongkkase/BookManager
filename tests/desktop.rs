@@ -1493,6 +1493,15 @@ fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     app.operation("organize-author-upload");
     assert_eq!(app.operation("organize-author-crop")["authors"],json!([1,0,0,0]));
     assert_eq!(app.operation("organize-author-save")["authors"],json!([1,1,1,1]));
+    app.operation("organize-author-edit");
+    app.operation("organize-author-web");
+    app.operation("organize-author-stale");
+    app.operation("organize-author-web");
+    app.operation("organize-author-replace");
+    app.operation("organize-author-cancel");
+    app.operation("organize-author-replace");
+    app.operation("organize-author-keep");
+    assert_eq!(app.operation("organize-author-save")["authors"],json!([1,1,1,1]));
     writeln!(app.0.stdin.as_mut().unwrap(), "quit").unwrap();
     app.finished();
     let mut app = launch();
@@ -1500,6 +1509,7 @@ fn author_drafts_and_portraits_are_saved_only_on_confirmation() {
     assert_eq!(app.operation("organize-check")["count"], 1);
     app.operation("organize-author-cached");
     assert_eq!(app.operation("organize-author-reload")["authors"],json!([1,1,1,1]));
+    app.operation("organize-author-kept");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();
 }

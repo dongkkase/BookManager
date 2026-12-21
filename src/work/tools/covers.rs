@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context as _,Result,ensure};
 
 mod preview;
-mod web;
+pub(super) mod web;
 mod search;
 mod preferences;
 mod group;

@@ -39,6 +39,7 @@ impl Desk {
             "organize-author-find"=>{
                 self.author_tab(Tab::Find,w,cx);
                 let editor=self.portraits.editor.as_mut().unwrap();
+                let e_query=editor.query.read(cx).content.trim().to_owned();
                 editor.report=Some(search::Report {
                     items:vec![Profile {
                         name:"한 바다".into(),birth_date:"1987".into(),provider:"openlibrary".into(),
@@ -46,9 +47,47 @@ impl Desk {
                         works:vec!["작은 파도".into(),"함께 걷는 해안".into()],
                         description:"바다 가까운 곳에서 살며 소설과 산문을 씁니다.".into(),
                         alternate_names:vec!["테스트 작가".into()],..Default::default()
-                    }],failures:vec!["Wikipedia"],
+                    }],failures:vec!["Wikipedia"],query:e_query,..Default::default()
                 });
-                editor.notice=Some("검색 결과 1건 · 연결 실패  Wikipedia".into());
+                editor.report_notice();
+            }
+            "organize-author-web"=>{
+                self.author_tab(Tab::Find,w,cx);
+                let editor=self.portraits.editor.as_mut().unwrap();
+                editor.source="google";
+                let query=editor.query.read(cx).content.trim().to_owned();
+                editor.report=Some(search::Report {
+                    items:vec![Profile{name:"한 바다".into(),provider:"google".into(),
+                        description:"한 바다 작가 · 소설과 산문".into(),source_url:"https://example.org/author".into(),
+                        top_work:"작은 파도".into(),works:vec!["작은 파도".into(),"함께 걷는 해안".into()],
+                        ..Default::default()}],query,..Default::default()
+                });
+                editor.report_notice();
+            }
+            "organize-author-stale"=>{
+                let edit=self.portraits.editor.as_mut().unwrap();
+                edit.query.update(cx,|v,cx|v.set("바뀐 검색어",w,cx));
+                assert!(edit.current(cx).is_none());
+                self.use_candidate(0,w,cx);
+                assert!(self.portraits.editor.as_ref().unwrap().pending_profile.is_none());
+            }
+            "organize-author-replace"=>{
+                self.use_candidate(0,w,cx);
+                let e=self.portraits.editor.as_ref().unwrap();
+                assert!(e.pending_profile.is_some() && !e.draft.photo.is_empty());
+            }
+            "organize-author-keep"=>{
+                let before=self.portraits.editor.as_ref().unwrap().draft.photo.clone();
+                self.resolve_candidate(true,w,cx);
+                let e=self.portraits.editor.as_ref().unwrap();
+                assert_eq!(e.draft.photo,before);
+                assert_eq!(e.draft.provider,"google");
+            }
+            "organize-author-kept"=>{
+                let p=self.lib.profiles.current("테스트 작가").unwrap();
+                assert_eq!(p.provider,"google");
+                assert_eq!(p.source_url,"https://example.org/author");
+                assert!(!p.photo.is_empty());
             }
             "organize-author-use"=>self.use_candidate(0,w,cx),
             "organize-author-photos"=>self.author_tab(Tab::Pictures,w,cx),
