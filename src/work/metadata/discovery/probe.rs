@@ -6,6 +6,7 @@ impl Desk {
         serde_json::json!({
             "index":d.session.as_ref().map(|v|v.selected),
             "next":d.session.as_ref().is_some_and(|v|v.results.next),
+            "assist":d.session.as_ref().map(Session::assist_status),
             "draft":d.form.is_some(),"omitted":d.policy.filter(Media::Comic).0[2].len(),
             "saved":self.metadata_active().is_some_and(|v|get(v.values(true),"writer")=="가온"),
         })
@@ -14,6 +15,7 @@ impl Desk {
     pub(in crate::work::metadata) fn exercise_discovery(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap());
         match op {
+            op if op.starts_with("organize-meta-api-assist-")=>self.exercise_assist(op,w,cx),
             "organize-meta-api-art"=>{
                 let media=self.metadata_active().unwrap().media();
                 let mut v=Session::new(media,Provider::Unified,"밤바다".into(),1,false);
@@ -42,6 +44,7 @@ impl Desk {
                 for (i,(p,title)) in [(Provider::Ridi,"바다 1권"),(Provider::Kmas,"바다의 노래"),(Provider::Vine,"Sea")].into_iter().enumerate() {
                     let mut hit=Hit::new(p,title);
                     hit.id=format!("{i}");
+                    if i==0 {hit.link="https://ridibooks.com/books/123".into();}
                     hit.fields.insert("writer",if i==1 {"가온"} else {"연필"}.to_owned());
                     hit.fields.insert("publisher","바닷가".into());
                     hit.fields.insert("tags","여행, 모험".to_owned());

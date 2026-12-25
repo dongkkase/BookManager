@@ -57,6 +57,10 @@ impl Session {
         self.visible=self.results.items.iter().enumerate()
             .filter_map(|(i,h)|(self.source==Provider::Library || policy.filter(self.media).visible(h)).then_some(i)).collect();
         self.selected=selected.and_then(|id|self.visible.iter().position(|&i|i==id)).unwrap_or(0);
+        if self.current()!=selected {
+            self.assist.translated=false;
+            self.assist.result=None;
+        }
     }
 
     fn current(&self)->Option<usize> {self.visible.get(self.selected).copied()}
@@ -190,7 +194,7 @@ impl Desk {
     }
 
     fn active_discovery(&self,id:u64,path:&Path)->bool {
-        self.menu==Menu::MetaSearch && self.work.metadata.lookup.id==id
+        matches!(self.menu,Menu::MetaSearch|Menu::MetaCover) && self.work.metadata.lookup.id==id
             && self.metadata_active().is_some_and(|file|file.path==path)
     }
 
@@ -204,6 +208,7 @@ impl Desk {
         let hit=session.results.items[index].clone();
         let media=session.media;
         if let Some((img,_))=session.image.take() {cx.drop_image(img,Some(w));}
+        if let Some(pic)=session.assist.preview.take() {cx.drop_image(pic,Some(w));}
         session.assist=Default::default();
         session.notice.clear();
         session.selected=position;
@@ -337,11 +342,15 @@ mod tests {
         v.results=api::Batch{items:vec![hit,Hit::new(Provider::Vine,"작품 2")],next:true,received:2,..Default::default()};
         v.filter(&policy);
         assert_eq!(v.current(),Some(1));
+        v.assist.translated=true;
+        v.assist.result=Some(Hit::new(Provider::Vine,"translated"));
         v.results.items[1].fields.insert("genre","종료".into());
         v.filter(&policy);
         assert!(v.visible.is_empty() && v.current().is_none() && v.results.next);
+        assert!(v.hit().is_none() && v.assist.result.is_none());
         v.filter(&Policy::default());
         assert_eq!(v.visible,[0,1]);
+        assert_eq!(v.hit().unwrap().title,"작품 1");
     }
 
     #[::core::prelude::v1::test]

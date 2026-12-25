@@ -1,0 +1,86 @@
+use super::*;
+
+impl Session {
+    pub(in crate::work::metadata::discovery) fn assist_status(&self)->serde_json::Value {
+        let a=&self.assist;
+        serde_json::json!({
+            "confirm":a.confirm.as_ref().map(|v|match v.task {Request::Identify=>"cover",Request::Translate(lang)=>lang}),
+            "preview":a.preview.is_some(),"translated":a.translated,"cached":a.result.is_some(),
+            "source":self.hit().is_some_and(|h|h.link=="https://ridibooks.com/books/123"),
+            "translation":self.hit().is_some_and(|h|h.title=="Wave" && get(&h.fields,"writer")=="Pencil"),
+            "error":!a.status.is_empty() && a.candidates.is_empty() && !a.busy,
+            "candidates":a.candidates.len(),"selected":a.selected,
+        })
+    }
+}
+
+impl Desk {
+    pub(in crate::work::metadata::discovery) fn exercise_assist(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>) {
+        assert!(self.automated && self.menu==Menu::MetaSearch);
+        match op.trim_start_matches("organize-meta-api-assist-") {
+            "language"=>self.next_assist_language(w,cx),
+            "translate"=>{
+                let i=self.work.metadata.explorer.session.as_ref().unwrap().assist.language;
+                self.prompt_assist(Request::Translate(LANGUAGES[i].0),w,cx);
+            }
+            "identify"|"empty"=>{
+                let q=&mut self.work.queues[2];
+                let i=q.active.unwrap();
+                let saved=op.ends_with("-empty").then(||{
+                    let m=q.files[i].meta.as_mut().unwrap();
+                    std::mem::replace(&mut m.change,Change::Remove)
+                });
+                let policy=&mut self.work.metadata.explorer.policy;
+                let ready=std::mem::replace(&mut policy.ai_ready,true);
+                self.prompt_assist(Request::Identify,w,cx);
+                self.work.metadata.explorer.policy.ai_ready=ready;
+                if let Some(previous)=saved {
+                    self.work.queues[2].files[i].meta.as_mut().unwrap().change=previous;
+                }
+            }
+            "query"=>{
+                let state=&self.work.metadata;
+                let v=state.explorer.session.as_ref().unwrap();
+                assert_eq!(state.query.read(cx).content,"Song of the Sea");
+                assert_eq!(v.term,"Song of the Sea");
+                assert_eq!(v.page,1);
+                assert_eq!(state.lookup.error,"자동 검증 중에는 외부 요청이 차단됩니다.");
+            }
+            action=>{
+                let pending=self.begin_assist(w,cx).expect("confirmed request");
+                let mut answer=ai::Answer{fields:Fields::new(),candidates:vec![],references:0};
+                if pending.approval.task==Request::Identify {
+                    let data=ai::thumbnail_data(pending.picture.as_ref().unwrap()).unwrap();
+                    assert!(!data.is_empty());
+                    answer.candidates=[("원제","海の歌","鉛筆"),("영문명","Song of the Sea","Pencil"),("한글명","바다의 노래","연필")]
+                        .map(|(kind,title,author)|ai::Title{kind,title:title.into(),author:author.into()}).into();
+                    answer.references=2;
+                } else {
+                    assert!(pending.picture.is_none());
+                    answer.fields=Fields::from([("title","Wave".into()),("writer","Pencil".into())]);
+                }
+                let result=match action {
+                    "late"=>{
+                        self.inspect_hit(1,w,cx);
+                        assert!(pending.cancel.load(Ordering::Acquire));
+                        Ok(answer)
+                    }
+                    "cancel"=>{
+                        assert!(self.end_assist(w,cx));
+                        assert!(pending.cancel.load(Ordering::Acquire));
+                        Ok(answer)
+                    }
+                    "replace"=>{
+                        let v=self.work.metadata.explorer.session.as_mut().unwrap();
+                        v.results.items[0].id="changed".into();
+                        Ok(answer)
+                    }
+                    "reply"=>Ok(answer),
+                    "error"=>Err(anyhow::anyhow!("검사용 요청 오류")),
+                    _=>panic!("unknown assistance check"),
+                };
+                self.finish_assist(pending,result,w,cx);
+            }
+        }
+    }
+}

@@ -337,7 +337,7 @@
 | <a id="src-07"></a>[SRC-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L240) | P0 | 선택한 결과를 일괄 편집란으로 | [081](README.screens.md#s081) [082](README.screens.md#s082) [086](README.screens.md#s086) | 없음 | 지원 | 제목 장식·언어·만화 방향 보완, 수동 선택을 일괄 초안으로 병합하고 비어 있는 TXT만 표지도 자동 지정 |
 | <a id="src-08"></a>[SRC-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L241) | P0 | 시리즈 자동 매칭 | [079](README.screens.md#s079) [081](README.screens.md#s081) [086](README.screens.md#s086) [087](README.screens.md#s087) | 없음 | 지원 | 추정 검색어, 첫 표시 후보와 같은 그룹·유형의 초안 채우기, 권차 등 파일별 보완 |
 | <a id="src-09"></a>[SRC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L242) | P1 | 리디 출간일과 Comic Vine 상세 | [081](README.screens.md#s081) [082](README.screens.md#s082) | 없음 | 지원 | 리디와 Vine 등 세부 조회, 요청과 책 식별자 검사, 보완 후 다시 제외 조건 적용 |
-| <a id="src-10"></a>[SRC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L243) | P1 | 번역·표지 제목 추정·원문 연결 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) | 없음 | 부분 | 원문·번역, 축소 표지 확인·검색 대조와 제목 후보 선택, 원문 연결. 실서비스 미검증 |
+| <a id="src-10"></a>[SRC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L243) | P1 | 번역·표지 제목 추정·원문 연결 | [081](README.screens.md#s081) [082](README.screens.md#s082) [085](README.screens.md#s085) | 없음 | 지원 | 원문·번역 전환, 축소 표지 확인, 원제·영문명·한글명 후보와 검색, 원문 연결. 모의 응답으로 취소·지연·오류와 키보드 동작 확인. 실서비스 미검증 |
 
 ## <a id="art"></a>ART · 표지 편집
 

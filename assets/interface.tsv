@@ -3757,3 +3757,7 @@ API 설정에서 네이버 Client ID와 Client Secret을 입력하세요.	Enter 
 프로필 정보와 함께 사진도 변경할까요?	Use the photo from the selected profile too?	プロフィールと一緒に写真も変更しますか？
 후보 사진으로 교체	Use new photo	候補の写真を使用
 현재 사진 유지	Keep current photo	現在の写真を残す
+원제	Original title	原題
+영문명	English title	英語名
+한글명	Korean title	韓国語名
+선택하면 {}에서 바로 검색합니다.	Select a title to search {}.	選ぶと{}で検索します。

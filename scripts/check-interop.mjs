@@ -486,6 +486,8 @@ async function verify() {
         assert.deepEqual(loaded.work.queues[2], [5, 5, 0, 0]);
         assert.equal((await step('organize-meta-group')).work.metadata.rows, 1);
         assert.equal((await step('organize-meta-first')).work.metadata.rows, 6);
+        const { checkMetadataAssist } = await import('./check-metadata-assist.mjs');
+        await checkMetadataAssist({ step });
         await step('organize-meta-edit');
         assert.equal((await step('organize-tab')).work.metadata.editing, 'writer');
         await step('organize-key-escape');
