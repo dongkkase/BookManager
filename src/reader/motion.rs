@@ -10,7 +10,7 @@ pub(super) enum Drag {
     Enlarge(f32,f32),
     Volume(f32,f32),
     Setting(typesetting::Range,f32,f32,i32),
-    Slider,
+    Slider(usize),
     Thumb(f32),
 }
 

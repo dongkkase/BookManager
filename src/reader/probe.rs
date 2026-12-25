@@ -31,6 +31,37 @@ impl Reader {
                 w.resize(size(px(831.),px(545.)));
                 None
             }
+            #[cfg(feature="visual-checks")]
+            "position-preview"|"position-finish"|"position-left"|"position-end"=>{
+                let (x,width)=self.slider_bounds();
+                let right=x+width+12.;
+                if op=="position-preview" {self.start_seek(x,w,cx);self.preview_seek(right,cx);}
+                else if op=="position-finish" {self.finish_seek(right,w,cx);}
+                else if op=="position-left" {self.start_seek(x-4.,w,cx);}
+                else {self.finish_seek(x-4.,w,cx);}
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "position-g"|"position-enter"|"position-cancel"|"position-tab"=>{
+                let key=match op {"position-g"=>"g","position-enter"=>"enter","position-tab"=>"tab",_=>"escape"};
+                self.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),is_held:false,
+                    prefer_character_input:false},w,cx);
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "position-input"|"position-zero"=>{
+                let text=if op=="position-input" {"a3-"}else{"0"};
+                self.page_input.update(cx,|f,cx|f.set(text,w,cx));
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "position-blur"=>{w.focus(&self.focus,cx);None}
+            #[cfg(feature="visual-checks")]
+            "position-vertical"|"position-horizontal"|"position-scroll-end"=>{
+                let (dx,dy)=match op {"position-horizontal"=>(23.5,0.),"position-vertical"=>(0.,-23.5),_=>(0.,-9999.)};
+                self.move_strip(dx,dy);
+                None
+            }
             "next"|"curl-next"=>Some(Action::Move(1)),
             "previous"|"curl-previous"=>Some(Action::Move(-1)),
             "first"=>Some(Action::Page(0)),
@@ -116,8 +147,11 @@ impl Reader {
             "turn-slide"=>Some(Action::Effect(Effect::Slide)),
             "turn-fade"=>Some(Action::Effect(Effect::Fade)),
             "toggle-tray"=>Some(Action::ToggleTray),
-            "tray-next"=>Some(Action::Tray(1)),
-            "tray-back"=>Some(Action::Tray(-1)),
+            "tray-next"|"tray-back"=>{
+                let distance=self.tray_pages().iter().map(|&i|self.tray_step(i)).sum::<f32>();
+                self.move_strip(0.,if op=="tray-next" {-distance}else{distance});
+                None
+            }
             "adjacent"=>{self.action(Action::Adjacent(1),w,cx);self.check=None;return;}
             "find-no"|"find-last"|"find-first"|"find-while-layout"=>{
                 let term=match op {"find-no"=>"없는구절","find-first"=>"첫번째구절",_=>"마지막구절"};
@@ -226,19 +260,21 @@ impl Reader {
         });
         if !failed && (self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
+            || ((check.stage.starts_with("position-") || check.stage.starts_with("snapshot-"))
+                && self.strip.captions.len()!=self.strip.requested.len())
             || self.follow_hit.is_some() || matches!(self.lookup.state,lookup::State::Pending)
             || (check.stage=="turn-page" && self.neighbor(self.page,1).is_some_and(|i|!self.ready(i)))) {return;}
         self.check.as_mut().unwrap().waiting=true;
         cx.on_next_frame(w,move |_,w,cx|{
-            cx.on_next_frame(w,move |s,w,_|{
-                if let Some(check)=s.check.take() {s.report(&check.stage,w,failed);}
+            cx.on_next_frame(w,move |s,w,cx|{
+                if let Some(check)=s.check.take() {s.report(&check.stage,w,failed,cx);}
             });
             cx.notify();
         });
         w.request_animation_frame();
     }
 
-    fn report(&self,op:&str,_w:&mut Window,failed:bool) {
+    fn report(&self,op:&str,_w:&mut Window,failed:bool,cx:&App) {
         if op.starts_with("snapshot-") {
             #[cfg(feature="visual-checks")]
             let saved=if let Some(root)=std::env::var_os("BM_READER_PICTURES")
@@ -271,6 +307,16 @@ impl Reader {
             .is_some_and(|text| !self.annotations(place.index, &text).is_empty()));
         let visible_bookmark = pages.iter().any(|place| self.session.marks.iter()
             .any(|mark| mark.page_index == place.index));
+        let comic=json!({
+            "tray":self.tray_pages(),"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
+            "single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
+            "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
+            "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>(),
+            "position":{"draft":self.indicated_page(cx),"typed":self.typed_page(cx),"rtl":self.tray_rtl(),
+                "offset":self.strip.offset,"requested":self.strip.requested.len(),
+                "captions":self.strip.captions.values().filter(|v|!v.is_empty()).count(),
+                "focused":gpui::Focusable::focus_handle(&self.page_input,cx).is_focused(_w)}
+        });
         notify(json!({
             "stage":op,"viewport":[self.viewport.w,self.viewport.h],"dpr":self.scale,
             "chrome":{"dark":chrome().dark,"accent":chrome().accent,"paper":self.prefs.backdrop(),"language":crate::interface::current(),
@@ -294,10 +340,7 @@ impl Reader {
             "spread":self.spread(),"scroll":self.scrolling(),"reader":if epub {pages.len()}else{0},
             "prefs":{"mode":self.prefs.mode,"cover":self.prefs.cover_alone,"fit":self.has_fit_choices(),
                 "zoom":self.prefs.zoom,"effect":self.prefs.effect,"active":if self.scrolling(){Effect::None}else{self.prefs.page_effect(self.spread())}},
-            "comic":{"tray":self.tray_pages(),"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
-                "single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
-                "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
-                "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>()},
+            "comic":comic,
             "canvas":if epub {0}else{pages.len()},"frames":0,
             "scrollY":self.scroll_position(),"running":self.scroller.auto,"scrollMax":self.scroll_limit(),
             "page":page,"saved":self.page,

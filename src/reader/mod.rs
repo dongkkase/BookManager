@@ -31,6 +31,8 @@ mod relocate;
 mod input;
 mod interactions;
 mod positions;
+mod position_bar;
+mod tray;
 mod preferences;
 mod typefaces;
 mod search;
@@ -443,6 +445,7 @@ struct Reader {
     focus:FocusHandle,
     search:Entity<TextInput>,
     page_input:Entity<TextInput>,
+    position_focused:bool,
     panel:Panel,
     paper_open:bool,
     panel_scroll:ScrollHandle,
@@ -470,7 +473,7 @@ struct Reader {
     scroller:scroll::State,
     restore_fraction:Option<f32>,
     pan:(f32,f32),
-    tray_start:usize,
+    strip:tray::Strip,
     drag:Option<Drag>,
     animation:Option<Animation>,
     pending:VecDeque<i32>,
@@ -497,6 +500,7 @@ impl Reader {
         let focus=cx.focus_handle();
         let search=cx.new(|cx|TextInput::new("책에서 검색",cx));
         let page_input=cx.new(|cx|TextInput::new("1",cx));
+        Self::attach_position_bar(&page_input,w,cx);
         w.focus(&focus,cx);
         let dims=w.viewport_size();
         let viewport=Size{w:dims.width.into(),h:dims.height.into()};
@@ -530,6 +534,7 @@ impl Reader {
                     s.scroller.menu=None;
                     cx.notify();
                 }
+                if s.position_focused {s.reset_position_bar(w,cx);}
                 if s.drag.is_some() {
                     s.cancel_motion(w,cx);
                     cx.notify();
@@ -544,12 +549,12 @@ impl Reader {
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
         Self{session,adjacent_request:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
-            soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
+            soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,position_focused:false,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
             tick:0,fatal:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
-            pan:(0.,0.),tray_start:0,drag:None,animation:None,
+            pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
             check:(automated && !proof).then(||probe::Check::new(initial)),frames:vec![],last_wheel:None,last_turn_ms:0.,anim_start:None}
@@ -563,6 +568,11 @@ impl Reader {
             Event::Located(cover, matches) => {
                 self.session.map_cover(cover);
                 relocate::install(&mut self.session, matches);
+            }
+            Event::Captions(generation,captions) if generation==self.generation=>{
+                for (page,text) in captions {
+                    if self.strip.requested.contains(&page) {self.strip.captions.insert(page,text);}
+                }
             }
             Event::Families(names)=>self.families=names,
             Event::Ready(id,meta,locations) if id==self.generation=>{
@@ -618,9 +628,11 @@ impl Reader {
                         self.jump_at(target,offset,w,cx);
                     }
                 } else if self.spread() && size.w>size.h {
+                    let follow=self.tray_pages().contains(&self.first_of(self.page));
                     self.index_pairs();
                     self.page=self.first_of(self.page);
-                    self.follow_tray();
+                    if follow {self.follow_tray();}else{self.move_strip(0.,0.);}
+                    if !gpui::Focusable::focus_handle(&self.page_input,cx).is_focused(w) {self.reset_position_bar(w,cx);}
                     if let Some(a)=&self.animation && self.first_of(a.target)!=a.target {
                         self.cancel_motion(w,cx);
                     }

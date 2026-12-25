@@ -4,7 +4,7 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 #[derive(Clone,Copy)]
 pub(super) enum Action {
     Move(i32),Page(usize),Adjacent(i32),Panel(Panel),Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
-    Mode(Flow),ToggleTray,Tray(i32),Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
+    Mode(Flow),ToggleTray,Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
@@ -90,14 +90,6 @@ impl Reader {
             Action::ResetZoom=>{self.facing.manual=self.facing.decided==Some(true);self.prefs.zoom=100;changed=true;}
             Action::ToggleTray=>{self.prefs.tray = !self.prefs.tray;changed=true;}
             Action::Toolbar=>{self.peek=false;self.toolbar = !self.toolbar;changed=true;}
-            Action::Tray(d)=>{
-                let mut i=self.tray_start;
-                for _ in 0..self.tray_count() {
-                    let Some(next)=self.neighbor(i,d) else {break;};
-                    i=next;
-                }
-                self.tray_start=i;
-            }
             Action::Bookmark=>self.toggle_bookmark(cx),
             Action::Effect(e)=>{
                 self.prefs.set_effect(e);
@@ -357,12 +349,15 @@ impl Reader {
         if search || jump {
             let field=if search {&self.search}else{&self.page_input};
             if field.read(cx).marked_range.is_some(){return;}
+            if jump && matches!(key,"enter"|"escape") {
+                if key=="enter" && self.can_seek() && let Some(page)=self.typed_page(cx) {self.jump(page,w,cx);}
+                self.reset_position_bar(w,cx);
+                w.focus(&self.focus,cx);
+                cx.stop_propagation();
+                return;
+            }
             if key=="enter" {
-                if search {self.find(cx);}
-                else {
-                    if let Ok(i)=self.page_input.read(cx).content.trim().parse::<usize>() {self.jump(i.saturating_sub(1),w,cx);}
-                    w.focus(&self.focus,cx);
-                }
+                self.find(cx);
             } else if key=="escape" {self.action(Action::Dismiss,w,cx);}
             return;
         }
@@ -401,6 +396,7 @@ impl Reader {
             "escape" if self.drag.is_some()=>{
                 self.drag=None;
                 self.release_turn(true,cx);
+                cx.notify();
                 return;
             }
             "escape" if self.paper_open=>Action::PaperList,
@@ -437,7 +433,11 @@ impl Reader {
             "]"=>Action::Adjacent(1),
             "tab"=>Action::Toolbar,
             "t"=>Action::ToggleTray,
-            "g"=>{w.focus(&self.page_input.focus_handle(cx),cx);return;}
+            "g" if self.can_seek()=>{
+                if !self.toolbar {self.action(Action::Toolbar,w,cx);}
+                w.focus(&self.page_input.focus_handle(cx),cx);
+                return;
+            }
             _=>return,
         };
         self.action(action,w,cx);
@@ -533,6 +533,10 @@ impl Reader {
         let peek= !self.toolbar && self.panel==Panel::None && self.drag.is_none()
             && f32::from(e.position.y)<=if self.peek {52.}else{9.};
         if peek!=self.peek {self.peek=peek;cx.notify();}
+        if e.pressed_button!=Some(MouseButton::Left) && matches!(self.drag,Some(Drag::Slider(_))) {
+            self.drag=None;
+            cx.notify();
+        }
         if self.drag.is_none() || e.pressed_button!=Some(MouseButton::Left) {return;}
         let x=f32::from(e.position.x);
         let y=f32::from(e.position.y)-self.top();
@@ -577,7 +581,7 @@ impl Reader {
                 if started {self.drag_turn((start,sy),(x,y),left,w,cx);}
                 self.drag=Some(Drag::Edge{start,y:sy,left,started});
             }
-            Some(Drag::Slider)=>self.seek_to(x,w,cx),
+            Some(Drag::Slider(_))=>self.preview_seek(x,cx),
             Some(Drag::Select{page,first,x:sx,y:sy})=>{
                 if (x-sx).abs()+(y-sy).abs()>3.
                     && let Some(place)=self.places(self.page).into_iter().find(|p|p.index==page)
@@ -621,6 +625,7 @@ impl Reader {
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::Slider(_))=>self.finish_seek(e.position.x.into(),w,cx),
             Some(Drag::Setting(option,left,width,_))=>{
                 self.action(Action::Adjust(option,option.at(e.position.x.into(),left,width)),w,cx);
             }
@@ -655,19 +660,12 @@ impl Reader {
         }
     }
 
-    pub(super) fn seek_to(&mut self,x:f32,w:&mut Window,cx:&mut Context<Self>) {
-        let (left,width)=self.slider_bounds();
-        let ratio=((x-left)/width).clamp(0.,1.);
-        let page=(self.count().saturating_sub(1) as f32*ratio).round() as usize;
-        if self.first_of(page)!=self.page {self.jump(page,w,cx);}
-        self.drag=Some(Drag::Slider);
-    }
-
     pub(super) fn slider_bounds(&self)->(f32,f32) {
         let (l,r)=self.inset();
         let width=self.viewport.w-l-r;
         let side=((width-320.)*0.105).clamp(8.,101.);
-        (l+side+93.,(width-2.*side-150.).max(80.))
+        let (input,total)=self.position_widths();
+        (l+side+input+total,(width-2.*side-input-total-119.).max(36.))
     }
 
     pub(super) fn wheel(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {

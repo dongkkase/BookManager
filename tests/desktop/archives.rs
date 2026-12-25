@@ -86,6 +86,21 @@ fn archive_windows_release_jobs_and_cache_on_close_and_replacement()->anyhow::Re
         let second=app.operation("tray-next");
         assert_eq!(second["comic"]["tray"][0],start["comic"]["tray"].as_array().unwrap().len());
         assert_eq!(app.operation("tray-back")["comic"]["tray"],start["comic"]["tray"]);
+        if i==0 {
+            assert_eq!(app.operation("direction")["comic"]["position"]["rtl"],true);
+            let strip=app.operation("position-horizontal");
+            assert_eq!(strip["comic"]["position"]["offset"],23.5);
+            assert_eq!(strip["saved"],0);
+            let left=app.operation("position-left");
+            assert_eq!(left["comic"]["position"]["draft"],31);
+            assert_eq!(left["saved"],0);
+            assert_eq!(app.operation("position-cancel")["comic"]["position"]["draft"],0);
+            app.operation("position-left");
+            assert_eq!(app.operation("position-end")["saved"],31);
+            app.operation("position-preview");
+            assert_eq!(app.operation("position-finish")["saved"],0);
+            assert_eq!(app.operation("direction")["comic"]["position"]["rtl"],false);
+        }
         app.operation("turn-none");
         assert_eq!(app.operation("burst")["saved"],2);
         let usage=app.operation("comic-usage");

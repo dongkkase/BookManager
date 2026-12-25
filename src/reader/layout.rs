@@ -35,7 +35,7 @@ impl Preferences {
 
     fn content(&self,view:Size,toolbar:bool)->Size {
         let top=if toolbar {51.}else{0.};
-        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else{42.};
+        let bottom=if self.mode==Flow::Scroll {if self.tray {116.}else{0.}}else if toolbar {42.}else{0.};
         Size{w:view.w,h:(view.h-top-bottom).max(120.)}
     }
 
@@ -87,7 +87,7 @@ pub(super) struct Place {
 impl Reader {
     pub(super) fn top(&self)->f32 {if self.toolbar {51.}else{0.}}
     pub(super) fn stage(&self)->Size {
-        let footer=if self.scrolling() {0.}else{42.};
+        let footer=if self.scrolling() || !self.toolbar {0.}else{42.};
         Size{w:self.viewport.w,h:(self.viewport.h-self.top()-footer-if self.prefs.tray {116.}else{0.}).max(120.)}
     }
     pub(super) fn spread(&self)->bool {!self.scrolling() && self.prefs.spread(self.prefs.content(self.viewport,self.toolbar))}
@@ -210,31 +210,6 @@ impl Reader {
         }
     }
 
-    pub(super) fn tray_count(&self)->usize {
-        let (l,r)=self.inset();
-        ((self.viewport.w-l-r-244.)/if self.spread(){120.}else{78.}).floor().max(1.) as usize
-    }
-
-    pub(super) fn tray_pages(&self)->Vec<usize> {
-        if !self.prefs.tray || self.count()==0 {return vec![];}
-        let mut index=self.first_of(self.tray_start);
-        let mut tray=vec![];
-        for _ in 0..self.tray_count() {
-            tray.push(index);
-            if let Some(next)=self.neighbor(index,1){index=next;}else{break;}
-        }
-        tray
-    }
-
-    pub(super) fn follow_tray(&mut self) {
-        if self.tray_pages().contains(&self.first_of(self.page)) {return;}
-        let mut at=self.page;
-        for _ in 0..self.tray_count()/2 {
-            if let Some(prev)=self.neighbor(at,-1){at=prev;}else{break;}
-        }
-        self.tray_start=at;
-    }
-
     pub(super) fn jump(&mut self,index:usize,w:&mut Window,cx:&mut Context<Self>) {
         self.jump_at(index,0.,w,cx);
     }
@@ -294,6 +269,8 @@ impl Reader {
             self.layout=next;
             self.restore_fraction=Some(fraction);
             self.generation+=1;
+            self.strip.requested.clear();
+            self.strip.captions.clear();
             self.anchor=self.anchor.or_else(||self.loc(self.page));
             self.reflowing=true;
             self.invalid.clear();
@@ -344,7 +321,9 @@ impl Reader {
                 wanted.push(place.key);
             }
         }
-        if !self.session.reflowable() {
+        if self.session.reflowable() {
+            self.request_captions();
+        } else {
             for i in self.tray_pages() {
                 for n in i..=self.end_of(i) {wanted.push(self.thumbnail(n));}
             }

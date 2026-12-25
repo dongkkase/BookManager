@@ -16,6 +16,10 @@ struct App(Child, mpsc::Receiver<String>);
 #[path="desktop/archives.rs"]
 mod archives;
 
+#[cfg(feature="visual-checks")]
+#[path="desktop/position.rs"]
+mod position;
+
 impl Drop for App {
     fn drop(&mut self) {
         if self.0.try_wait().ok().flatten().is_none() {

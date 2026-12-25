@@ -18,6 +18,7 @@ pub struct Key {
 
 pub enum Task {
     Pages(Vec<(Key,leaf::comic::Priority)>),
+    Captions(Vec<usize>),
     Layout(u64,Box<Layout>,Option<(usize,u64)>),
     Find(u64,String),
     Read(u64,u64,usize,usize),
@@ -36,6 +37,7 @@ pub struct Hit {
 
 pub enum Event {
     Families(Vec<String>),
+    Captions(u64,Vec<(usize,String)>),
     Ready(u64,Meta,leaf::Positions),
     Located(bool, Vec<super::relocate::Located>),
     Measured(usize, Size, bool),
@@ -129,13 +131,14 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     if events.send_blocking(Event::Ready(0,doc.meta(),doc.positions())).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
+    let mut captions=VecDeque::new();
     let mut search:Option<Search>=None;
     let mut pass=0;
     let mut read=None;
     let mut cue=None;
     let mut phrases=crate::narration::Replacements::default();
     loop {
-        let first=if queue.is_empty() && search.is_none() && read.is_none() && cue.is_none() {
+        let first=if queue.is_empty() && captions.is_empty() && search.is_none() && read.is_none() && cue.is_none() {
             let Ok(t)=rx.recv() else {break;};
             Some(t)
         } else {None};
@@ -144,6 +147,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
         for task in first.into_iter().chain(rx.try_iter()) {
             match task {
                 Task::Pages(wanted)=>queue=wanted.into(),
+                Task::Captions(pages)=>captions=pages.into(),
                 Task::Cue(token,epoch,page,id,source)=>cue=Some((token,epoch,page,id,source)),
                 Task::Illustration(token,epoch,page,id)=>artwork=Some((token,epoch,page,id)),
                 Task::Layout(id,s,toggle)=>{
@@ -151,6 +155,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                     generation=id;
                     layout=Some(*s);
                     queue.clear();
+                    captions.clear();
                     search=None;
                     read=None;
                     phrases=Default::default();
@@ -217,6 +222,15 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
                 Ok(lines.join("\n"))
             })).unwrap_or_else(|_|Err(anyhow::anyhow!("낭독할 문장을 가져올 수 없습니다.")));
             if events.send_blocking(Event::Transcript(pass,generation,first,result)).is_err() {break;}
+        } else if !captions.is_empty() {
+            let mut values=Vec::new();
+            while values.len()<8 && rx.is_empty() && !events.is_closed() && let Some(page)=captions.pop_front() {
+                let text=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||{
+                    doc.search_text(page).map(|t|super::tray::excerpt(&t.value)).unwrap_or_default()
+                })).unwrap_or_default();
+                values.push((page,text));
+            }
+            if !values.is_empty() && events.send_blocking(Event::Captions(generation,values)).is_err() {break;}
         } else if let Some(s)=&mut search && s.step(&mut doc,events) {
             search=None;
         }

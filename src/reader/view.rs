@@ -120,14 +120,15 @@ impl Reader {
         let wide=last!=i;
         let width=if wide {110.}else{68.};
         let mut pages=row().w_full().h(px(70.)).flex_none().justify_center().gap(px(2.)).overflow_hidden();
-        for j in i..=last {
+        for n in i..=last {
+            let j=if self.tray_rtl() {last-(n-i)}else{n};
             if self.session.reflowable() {
-                let name=self.meta.toc.iter().rev().find(|c|c.page<=j).map(|s|s.title.as_str()).unwrap_or("본문");
-                pages=pages.child(col().w(px(if wide {52.}else{66.})).h(px(70.)).bg(rgb(0x181818))
-                    .px(px(5.)).pt(px(4.)).overflow_hidden()
-                    .child(label(format!("{}",j+1),11.,700.,WHITE))
-                    .child(div().w_full().text_size(px(9.)).line_height(px(11.)).text_color(rgb(0xadadad))
-                        .child(name.chars().take(19).collect::<String>())));
+                pages=pages.child(col().w(px(if wide {52.}else{66.})).h(px(70.)).bg(rgb(0x191919))
+                    .px(px(if wide {4.}else{6.})).pt(px(6.)).gap(px(3.)).overflow_hidden()
+                    .child(label(format!("{}",j+1),if wide {11.}else{13.},700.,0xf2f2f2))
+                    .child(div().w_full().h(px(42.)).overflow_hidden().text_size(px(if wide {9.}else{10.}))
+                        .line_height(px(if wide {10.5}else{12.})).text_color(rgb(0xaaaaaa))
+                        .child(self.tray_caption(j))));
             } else {
                 let key=self.thumbnail(j);
                 pages=pages.child(center().w(px(if wide {52.}else{66.})).h(px(70.))
@@ -152,9 +153,14 @@ impl Reader {
                 div().flex_none().child(tap(cx,id,action,node).hover(|n|n.bg(rgb(chrome().tint))))
             } else {node.opacity(0.52)}
         };
-        let mut indices=self.tray_pages();
-        let rtl=self.prefs.rtl;
-        if rtl {indices.reverse();}
+        let rtl=self.tray_rtl();
+        let mut offset= -self.strip.offset;
+        let cells=self.tray_pages().into_iter().map(|i|{
+            let width=self.tray_step(i)-10.;
+            let x=if rtl {self.tray_width()-offset-width}else{offset};
+            offset+=width+10.;
+            at(x,2.,width,86.).child(self.tray_cell(i,cx))
+        });
         let dir=if rtl {-1}else{1};
         let left=self.neighbor(self.page,-dir).is_some();
         let right=self.neighbor(self.page,dir).is_some();
@@ -163,41 +169,47 @@ impl Reader {
         row().w_full().h(px(116.)).flex_none().pl(px(12.+l)).pr(px(12.+r)).gap(px(6.)).bg(rgb(chrome().soft)).border_t_1().border_color(rgb(chrome().line))
             .child(btn("tray-first","previous_page",Action::Page(if rtl {last}else{0}),32.,left))
             .child(btn("tray-prev","ChevronLeft",Action::Move(-dir),44.,left))
-            .child(row().flex_1().pl(px(22.)).gap(px(10.)).h_full().overflow_hidden()
-                .on_scroll(cx.listener(move |s,e:&gpui::ScrollEvent,w,cx|{
+            .child(row().flex_1().min_w_0().px(px(24.)).h_full().overflow_hidden()
+                .on_scroll(cx.listener(|s,e:&gpui::ScrollEvent,_,cx|{
                     let delta=e.delta.pixel_delta(px(42.));
-                    let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
-                    let distance=if dx.abs()>dy.abs(){dx*dir as f32}else{dy};
-                    if distance.abs()>2. && s.last_wheel.is_none_or(|t|t.elapsed()>Duration::from_millis(180)){
-                        s.last_wheel=Some(Instant::now());
-                        s.action(Action::Tray(if distance<0.{1}else{-1}),w,cx);
-                    }
+                    s.move_strip(delta.x.into(),delta.y.into());
+                    cx.notify();
                     cx.stop_propagation();
                 }))
-                .children(indices.into_iter().map(|i|self.tray_cell(i,cx))))
+                .child(div().relative().w_full().h(px(90.)).overflow_hidden().children(cells)))
             .child(btn("tray-next","ChevronRight",Action::Move(dir),44.,right))
             .child(btn("tray-last","next_page",Action::Page(if rtl {0}else{last}),32.,right))
     }
 
     fn footer(&self,cx:&Context<Self>)->Div {
         let (x,width)=self.slider_bounds();
-        let frac=(self.page as f32/self.count().saturating_sub(1).max(1) as f32).clamp(0.,1.);
-        let progress=(width-14.)*frac+7.;
+        let (field,total)=self.position_widths();
+        let page=self.indicated_page(cx);
+        let progress=self.progress_x(page);
+        let (offset,fill)=if self.tray_rtl() {(progress,width-progress)} else {(0.,progress)};
+        let percent=if self.can_seek() {
+            format!("{}%",((page+1) as f32*100./self.count() as f32).round() as usize)
+        }else{"–".to_owned()};
+        let input=if !self.can_seek() {div().into_any_element()}
+            else if matches!(self.drag,Some(Drag::Slider(_))) {
+                label((page+1).to_string(),12.,600.,chrome().ink).into_any_element()
+            } else {self.page_input.clone().into_any_element()};
         row().w_full().h(px(42.)).flex_none().bg(rgb(chrome().card)).border_t_1().border_color(rgb(chrome().line))
-            .pl(px(x-93.))
-            .child(center().w(px(49.)).h(px(28.)).rounded(px(6.)).bg(rgb(chrome().soft)).border_1().border_color(rgb(chrome().line))
+            .pl(px(x-field-total))
+            .child(center().flex_none().w(px(field)).h(px(28.)).rounded(px(6.)).bg(rgb(chrome().soft)).border_1().border_color(rgb(chrome().line))
                 .pl(px(9.)).text_size(px(12.)).text_color(rgb(chrome().ink)).font_weight(FontWeight(600.))
-                .child(self.page_input.clone()))
-            .child(row().w(px(44.)).pl(px(10.)).child(label(format!("/ {}",self.count()),11.,500.,chrome().muted)))
-            .child(div().relative().id("scrubber").w(px(width)).h(px(32.)).cursor_pointer()
+                .child(input))
+            .child(row().flex_none().w(px(total)).pl(px(6.)).child(label(if self.can_seek(){format!("/ {}",self.count())}else{"/ –".into()},11.,500.,chrome().muted)))
+            .child(div().relative().id("scrubber").flex_none().w(px(width)).h(px(32.))
+                .when(self.can_seek() && self.count()>1,|node|node.cursor_pointer())
                 .on_mouse_down(MouseButton::Left,cx.listener(|s,e:&gpui::MouseDownEvent,w,cx|{
-                    s.seek_to(e.position.x.into(),w,cx);
+                    s.start_seek(e.position.x.into(),w,cx);
                     cx.stop_propagation();
                 }))
                 .child(at(0.,12.,width,8.).bg(rgb(chrome().line)).border_1().border_color(rgb(chrome().edge)).rounded(px(5.)))
-                .child(at(0.,12.,progress,8.).bg(rgb(chrome().accent)).rounded(px(5.)))
+                .child(at(offset,12.,fill,8.).bg(rgb(chrome().accent)).rounded(px(5.)))
                 .child(at(progress-7.5,8.5,15.,15.).bg(rgb(chrome().accent)).rounded_full()))
-            .child(center().w(px(67.)).child(label(format!("{}%",self.percent()),12.,700.,chrome().accent)))
+            .child(center().w(px(67.)).child(label(percent,12.,700.,chrome().accent)))
             .child(grow())
             .child(tap(cx,"collapse",Action::ToggleTray,center().w(px(38.)).h(px(32.)).bg(rgb(chrome().tint)).rounded(px(7.))
                 .child(icon(if self.prefs.tray {"ChevronDown"}else{"ChevronUp"},18.,chrome().accent))))
@@ -368,6 +380,7 @@ impl Reader {
             self.scale=w.scale_factor();
             self.relayout(w,cx);
         }
+        self.sync_position_bar(w,cx);
         self.detect_strip(w,cx);
         self.advance_scroll(w,cx);
         self.load_visible(w,cx);
@@ -388,7 +401,7 @@ impl Reader {
                 .relative().left(px(8.*(1.-transition).powi(2)))))
             .child(book)
             .when(self.prefs.tray,|r|r.child(self.tray(cx)))
-            .when(!self.scrolling(),|r|r.child(self.footer(cx)));
+            .when(!self.scrolling() && self.toolbar,|r|r.child(self.footer(cx)));
         if self.scrolling() {root=self.scroll_controls(root,cx);}
         if !self.toolbar && (self.voice.open || self.peek) {
             root=root.child(at(0.,0.,self.viewport.w,51.).occlude().child(self.toolbar_view(cx)));
