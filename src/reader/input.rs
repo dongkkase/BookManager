@@ -585,7 +585,7 @@ impl Reader {
                 {
                     let (u,v)=self.logical_point(place,x,y);
                     let nearest=text.hit(u,v).or_else(||text.letters.iter().enumerate().min_by_key(|(_,l)|{
-                        if text.vertical {
+                        if text.orientation(l.start).vertical() {
                             let dx=((l.rect.x+l.rect.w*0.5-u).abs()-l.rect.w*0.42).max(0.);
                             return ((l.rect.y-v).abs()+dx*40.) as usize;
                         }

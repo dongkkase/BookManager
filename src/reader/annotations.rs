@@ -1,15 +1,19 @@
 //! Anchor marks to the spine text while pages are resized. Static sheets and
 //! turning sheets share rectangles, including a mark that now spans two pages.
 use super::{Mark, Picture, Place, Reader, Rect, RenderImage, Text, Arc};
+use leaf::TextOrientation;
 
 pub(super) use crate::notes::COLORS as MARKS;
 
-fn paint(mut rect: Rect, style: usize, marker: Option<usize>, vertical:bool) -> (Rect,u32) {
+fn paint(mut rect: Rect, style: usize, marker: Option<usize>, direction:TextOrientation) -> (Rect,u32) {
     let ink = marker.and_then(|index| MARKS.get(index)).copied();
     if matches!(style,crate::notes::UNDERLINE | crate::notes::STRIKE) {
+        let vertical=direction.vertical();
         let span=if vertical {rect.w}else{rect.h};
         let thickness=(span*0.073).clamp(1.,3.).min(span);
-        let at = if style == crate::notes::UNDERLINE { 0.96 } else { 0.5 };
+        let at=if style==crate::notes::STRIKE {0.5}
+            else if matches!(direction,TextOrientation::Clockwise|TextOrientation::Flipped) {0.04}
+            else {0.96};
         if vertical {
             rect.x+=(rect.w-thickness)*at;
             rect.w=thickness;
@@ -67,7 +71,7 @@ impl Reader {
         let mut marks = Vec::new();
         for mark in &self.session.highlights {
             if let Some((start, end)) = mark.on_sheet(page, self.loc(page), &text.value) {
-                marks.extend(text.boxes(start,end).into_iter().map(|r| paint(r,mark.color,mark.marker_color,text.vertical)));
+                marks.extend(text.oriented_boxes(start,end).into_iter().map(|(r,direction)|paint(r,mark.color,mark.marker_color,direction)));
             }
         }
         let mut add = |start, end, color| {
@@ -143,12 +147,17 @@ mod tests {
     #[test]
     fn colored_lines_do_not_paint_an_entire_character_box() {
         let rect = Rect { x:3., y:5., w:25., h:18. };
-        let (line,ink) = paint(rect,crate::notes::UNDERLINE,Some(6),false);
-        let (strike,_) = paint(rect,crate::notes::STRIKE,None,false);
+        let (line,ink) = paint(rect,crate::notes::UNDERLINE,Some(6),TextOrientation::Horizontal);
+        let (strike,_) = paint(rect,crate::notes::STRIKE,None,TextOrientation::Horizontal);
         assert!(line.h < 2. && strike.h < 2.);
         assert!(line.y>20. && strike.y>12. && strike.y<15.);
         assert_eq!(ink>>8,MARKS[6]);
-        let (fill,tint) = paint(rect,7,None,false);
+        let underline=|o|paint(rect,crate::notes::UNDERLINE,None,o).0;
+        assert!(underline(TextOrientation::Clockwise).x<5.);
+        assert!(underline(TextOrientation::CounterClockwise).x>24.);
+        assert!(underline(TextOrientation::Vertical).x>24.);
+        assert!(underline(TextOrientation::Flipped).y<7.);
+        let (fill,tint) = paint(rect,7,None,TextOrientation::Horizontal);
         assert_eq!(fill.h,rect.h);
         assert_eq!(tint,0xa8b95f80);
     }

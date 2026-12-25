@@ -1698,6 +1698,21 @@ fn pdf_auto_pairs_respect_rotation_and_the_preceding_page() {
     assert_eq!(app.operation("previous")["saved"],1);
     assert_eq!(app.operation("previous")["saved"],0);
     assert_eq!(app.operation("spread")["comic"]["sheets"],json!([0,1]));
+    #[cfg(feature="visual-checks")]
+    {
+        assert!(app.operation("find")["results"].as_u64().unwrap()>=7);
+        let found=app.operation("hit-rotated");
+        assert_eq!(found["hitPage"],1);
+        assert_eq!(found["visibleHighlight"],true);
+        assert_eq!(app.operation("pdf-select-hit")["selection"],true);
+        let marked=app.operation("mark-underline");
+        assert_eq!(marked["highlights"],1);
+        assert_eq!(marked["visibleHighlight"],true);
+        app.operation("close");
+        let again=app.operation("pdf");
+        assert_eq!(again["highlights"],1);
+        assert_eq!(again["visibleHighlight"],true);
+    }
     app.operation("close");
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();

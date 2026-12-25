@@ -1,5 +1,5 @@
 //! PDF rendering and text hit testing. Both consumers use the same page transform.
-use crate::{Chapter, Meta, Raster, Rect, Size, Source, Text};
+use crate::{Chapter, Meta, Raster, Rect, Size, Source, Text, TextOrientation};
 use anyhow::{Context as _, Result, ensure};
 use hayro::hayro_interpret::{self as hi, font::{Glyph, GlyphRun}, hayro_cmap::BfString, util::TransformExt};
 use hayro::hayro_syntax::{object::{self, Array, Dict, ObjectIdentifier}, page::Page};
@@ -9,6 +9,10 @@ use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 pub use hayro::hayro_syntax::Pdf;
+
+#[cfg(test)]
+#[path="pdf/tests.rs"]
+mod tests;
 
 pub struct Document<'a> {
     pdf: &'a Pdf,
@@ -171,13 +175,26 @@ impl hi::Device<'_> for Extract {
             let affine = props.transform*g.transform();
             let r = affine.transform_rect_bbox(KRect::new(0., -190., advance.max(80.) as f64, 810.));
             let rect = Rect {x:r.x0 as f32,y:r.y0 as f32,w:r.width() as f32,h:r.height() as f32};
+            let [a,b,c,d,_,_]=affine.as_coeffs();
+            let upright=run.writing_mode()==hi::hayro_cmap::WritingMode::Vertical;
+            let (dx,dy)=if upright {(-c,-d)}else{(a,b)};
+            let orientation=if dx.abs()>=dy.abs() {
+                if dx>=0. {TextOrientation::Horizontal}else{TextOrientation::Flipped}
+            } else if dy<0. {TextOrientation::CounterClockwise}
+            else if upright {TextOrientation::Vertical}
+            else {TextOrientation::Clockwise};
             if let Some(prev) = self.0.letters.last() {
-                let b = prev.rect;
-                if (b.y-rect.y).abs() > b.h*0.62 {
+                let last=orientation.along_line(prev.rect);
+                let current=orientation.along_line(rect);
+                if self.0.orientation(prev.start)!=orientation || (last.y-current.y).abs()>last.h*0.62 {
                     self.0.value.push('\n');
-                } else if rect.x - b.x - b.w > rect.h*0.19 && !self.0.value.ends_with(' ') {
+                } else if current.x-last.x-last.w>current.h*0.19 && !self.0.value.ends_with(' ') {
                     self.0.value.push(' ');
                 }
+            }
+            if self.0.orientations.last().is_none_or(|&(_,v)|v!=orientation) {
+                if self.0.orientations.is_empty() {self.0.vertical=orientation.vertical();}
+                self.0.orientations.push((self.0.value.len(),orientation));
             }
             match value {
                 BfString::Char(c) => self.0.push(c.encode_utf8(&mut [0;4]),rect),

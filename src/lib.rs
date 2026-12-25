@@ -84,9 +84,31 @@ pub struct Letter {
     pub end: usize,
 }
 
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum TextOrientation { Horizontal,Vertical,Clockwise,Flipped,CounterClockwise }
+
+impl TextOrientation {
+    pub fn vertical(self)->bool {
+        matches!(self,Self::Vertical|Self::Clockwise|Self::CounterClockwise)
+    }
+
+    // In this coordinate system the next letter advances along +x. The
+    // origin is immaterial for line breaks and gaps between neighbours.
+    fn along_line(self,r:Rect)->Rect {
+        match self {
+            Self::Horizontal=>r,
+            Self::Vertical=>Rect{x:r.y,y:r.x,w:r.h,h:r.w},
+            Self::Clockwise=>Rect{x:r.y,y:-r.x-r.w,w:r.h,h:r.w},
+            Self::Flipped=>Rect{x:-r.x-r.w,y:-r.y-r.h,..r},
+            Self::CounterClockwise=>Rect{x:-r.y-r.h,y:r.x,w:r.h,h:r.w},
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug)]
 pub struct Text {
     pub vertical: bool,
+    pub orientations: Vec<(usize,TextOrientation)>,
     pub value: String,
     pub letters: Vec<Letter>,
     pub links: Vec<(Rect, usize)>,
@@ -99,6 +121,13 @@ pub struct Text {
 }
 
 impl Text {
+    pub fn orientation(&self,offset:usize)->TextOrientation {
+        let i=self.orientations.partition_point(|(start,_)|*start<=offset);
+        if i>0 {self.orientations[i-1].1}
+        else if self.vertical {TextOrientation::Vertical}
+        else {TextOrientation::Horizontal}
+    }
+
     pub fn push(&mut self, t: &str, rect: Rect) {
         let start = self.value.len();
         self.value.push_str(t);
@@ -109,31 +138,32 @@ impl Text {
         self.letters.iter().position(|l| l.rect.contains(x,y)).or_else(|| {
             self.letters.iter().enumerate().filter(|(_,c)| {
                 let r = c.rect;
-                if self.vertical {(r.y-y).abs()<=r.h+2. && (r.x+r.w*0.5-x).abs()<=r.w*0.62}
+                if self.orientation(c.start).vertical() {(r.y-y).abs()<=r.h+2. && (r.x+r.w*0.5-x).abs()<=r.w*0.62}
                 else {(r.x-x).abs()<=r.w+2. && (r.y+r.h*0.5-y).abs()<=r.h*0.62}
-            }).min_by_key(|(_,c)| (if self.vertical {(c.rect.y-y).abs()}else{(c.rect.x-x).abs()}*100.) as usize).map(|(i,_)|i)
+            }).min_by_key(|(_,c)| (if self.orientation(c.start).vertical() {(c.rect.y-y).abs()}else{(c.rect.x-x).abs()}*100.) as usize).map(|(i,_)|i)
         })
     }
 
     pub fn boxes(&self, start: usize, end: usize) -> Vec<Rect> {
-        let mut result: Vec<Rect> = vec![];
+        self.oriented_boxes(start,end).into_iter().map(|(r,_)|r).collect()
+    }
+
+    pub fn oriented_boxes(&self,start:usize,end:usize)->Vec<(Rect,TextOrientation)> {
+        let mut result:Vec<(Rect,TextOrientation)>=vec![];
         for c in self.letters.iter().filter(|c| c.start < end && c.end > start) {
             let r = c.rect;
-            if self.vertical {
-                if let Some(last)=result.last_mut() && (r.x-last.x).abs()<r.w*0.32 && r.y>=last.y && r.y-last.y-last.h<r.w*0.45 {
-                    last.h=last.h.max(r.y+r.h-last.y);
-                    last.w=last.w.max(r.w);
-                }else{result.push(r);}
-                continue;
+            let direction=self.orientation(c.start);
+            if let Some((last,previous))=result.last_mut() && *previous==direction {
+                let a=direction.along_line(*last);
+                let b=direction.along_line(r);
+                if (b.y-a.y).abs()<b.h*0.32 && b.x>=a.x && b.x-a.x-a.w<b.h*0.45 {
+                    let x=last.x.min(r.x);
+                    let y=last.y.min(r.y);
+                    *last=Rect{x,y,w:(last.x+last.w).max(r.x+r.w)-x,h:(last.y+last.h).max(r.y+r.h)-y};
+                    continue;
+                }
             }
-            if let Some(last) = result.last_mut()
-                && (r.y-last.y).abs() < r.h*0.32 && r.x >= last.x && r.x-last.x-last.w < r.h*0.45
-            {
-                last.w = last.w.max(r.x+r.w-last.x);
-                last.h = last.h.max(r.h);
-            } else {
-                result.push(r);
-            }
+            result.push((r,direction));
         }
         result
     }

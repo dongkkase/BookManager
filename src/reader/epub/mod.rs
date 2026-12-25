@@ -104,7 +104,7 @@ impl Page {
             letters.push(Letter{rect,start,end});
         }
         let vertical=self.glyphs.iter().any(|g|g.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0);
-        Text{vertical,letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
+        Text{vertical,orientations:vec![],letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
             illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
     }
 }

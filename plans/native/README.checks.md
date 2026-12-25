@@ -480,7 +480,7 @@
 | <a id="comic-06"></a>[COMIC-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L351) | P0 | 단독장·읽기 방향과 키 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 지원 | 지원 | 표지와 가로 쪽, 실제 선택한 쪽만 우클릭해 단독장 지정·해제. 좌우 방향은 방향키 설정과 독립 |
 | <a id="comic-07"></a>[COMIC-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L352) | P1 | 슬라이드 탐색 바 | [109](README.screens.md#s109) [110](README.screens.md#s110) [111](README.screens.md#s111) [112](README.screens.md#s112) [120](README.screens.md#s120) | 지원 | 지원 | 미리보기 탐색 |
 | <a id="comic-08"></a>[COMIC-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L353) | P1 | 확대·드래그 이동·스와이프 | [111](README.screens.md#s111) [112](README.screens.md#s112) [119](README.screens.md#s119) | 부분 | 지원 | 포인터 기준 확대, 스크롤·이동과 64px 스와이프, 방향과 입력·선택·오버레이 예외 |
-| <a id="comic-09"></a>[COMIC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L354) | P0 | PDF 데이터와 텍스트 레이어 | [112](README.screens.md#s112) [115](README.screens.md#s115) [117](README.screens.md#s117) | 지원 | 지원 | PDF 렌더링과 텍스트 |
+| <a id="comic-09"></a>[COMIC-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L354) | P0 | PDF 데이터와 텍스트 레이어 | [112](README.screens.md#s112) [115](README.screens.md#s115) [117](README.screens.md#s117) | 지원 | 지원 | 잘라낸 페이지와 회전된 글자 좌표에 맞춘 검색·선택·밑줄·링크. 네 방향에서 문자열과 렌더링 픽셀을 확인 |
 | <a id="comic-10"></a>[COMIC-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L355) | P1 | PDF 회전과 두 장 배치 | [112](README.screens.md#s112) [120](README.screens.md#s120) | 부분 | 지원 | PDF 회전을 반영해 자동 보기에서 가로 쪽과 앞의 짝 없는 쪽을 단독으로 표시. 수동 두 쪽 보기 우선 |
 
 ## <a id="sound"></a>SOUND · 오디오북·낭독

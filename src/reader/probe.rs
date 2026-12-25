@@ -126,6 +126,27 @@ impl Reader {
                 Some(Action::Find)
             }
             "hit-first"=>Some(Action::Result(0)),
+            #[cfg(feature="visual-checks")]
+            "hit-rotated"=>Some(Action::Result(self.results.iter().position(|hit|hit.page==1).unwrap())),
+            #[cfg(feature="visual-checks")]
+            "pdf-select-hit"=>{
+                let hit=&self.results[self.found.unwrap()];
+                let place=self.places(self.page).into_iter().find(|p|p.index==hit.page).unwrap();
+                let text=self.text_at(hit.page).unwrap();
+                let size=self.meta.sizes[hit.page];
+                let pick=|offset:usize|{
+                    let r=text.letters.iter().find(|l|l.start<=offset && offset<l.end).unwrap().rect;
+                    let x=place.rect.x+(r.x+r.w*0.5)*place.rect.w/size.w;
+                    let y=place.rect.y+(r.y+r.h*0.5)*place.rect.h/size.h;
+                    let (u,v)=self.logical_point(place,x,y);
+                    text.hit(u,v).unwrap()
+                };
+                self.selection=Some(Selection{page:hit.page,first:pick(hit.end-1),last:pick(hit.start)});
+                assert_eq!(self.selected().unwrap().3,"journal");
+                self.found=None;
+                self.selection_point=(self.viewport.w*0.5,self.viewport.h*0.5);
+                Some(Action::Panel(Panel::Selection(Lookup::Menu)))
+            }
             "hit-last"=>Some(Action::Result(self.results.len().saturating_sub(1))),
             "find"=>{
                 let term=if self.session.reflowable() {"아침"}else{"journal"};
