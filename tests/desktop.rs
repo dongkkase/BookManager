@@ -12,6 +12,10 @@ use std::{
 
 struct App(Child, mpsc::Receiver<String>);
 
+#[cfg(feature="visual-checks")]
+#[path="desktop/archives.rs"]
+mod archives;
+
 impl Drop for App {
     fn drop(&mut self) {
         if self.0.try_wait().ok().flatten().is_none() {

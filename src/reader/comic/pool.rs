@@ -190,9 +190,18 @@ impl Drop for Permit {
     }
 }
 
+static SHARED:OnceLock<Arc<Pool>>=OnceLock::new();
+
+#[cfg(feature="visual-checks")]
+pub fn check_usage()->[usize;6] {
+    let Some(pool)=SHARED.get() else {return [0;6];};
+    let state=pool.lock();
+    [state.active.values().sum(),state.jobs.len(),state.jobs.iter().filter(|j|j.running).count(),
+        state.jobs.iter().map(|j|j.subscribers.len()).sum(),state.recent.len(),state.used]
+}
+
 impl Lease {
     pub fn new(path:&Path,info:&Metadata,_file:&File)->Result<Arc<Self>> {
-        static SHARED:OnceLock<Arc<Pool>>=OnceLock::new();
         let actual=path.canonicalize().or_else(|_|crate::book_file::locate(path).and_then(|(p,_)|p.canonicalize()))?;
         Ok(SHARED.get_or_init(||Pool::new(BYTE_BUDGET)).open(Edition{
             path:actual,revision:Revision::new(info),#[cfg(windows)] id:file_id(_file),

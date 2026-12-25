@@ -149,7 +149,7 @@ fn is_metadata(name:&str)->bool {
     name.rsplit(['/', '\\']).next().is_some_and(|n|n.eq_ignore_ascii_case("ComicInfo.xml"))
 }
 
-fn declared(archive:&mut Archive)->Option<bool> {
+fn declared(archive:&mut Archive,stop:&dyn Fn()->bool)->Option<bool> {
     const LIMIT:u64=1024*1024;
     let data=match archive {
         Archive::Zip(z)=>{
@@ -161,13 +161,12 @@ fn declared(archive:&mut Archive)->Option<bool> {
             data
         }
         Archive::Seven(z)=>{
-            let entry=z.archive().files.iter().find(|e|is_metadata(e.name()) && e.size()<=LIMIT)?;
-            let name=entry.name().to_owned();
-            z.read_file(&name).ok()?
+            let id=z.archive().files.iter().position(|e|is_metadata(e.name()) && e.size()<=LIMIT)?;
+            z.read(id,LIMIT,stop).ok()?
         }
         Archive::Rar(z)=>{
             let id=z.members.iter().find(|m|!m.directory && is_metadata(&m.name) && m.size<=LIMIT)?.index;
-            z.read(id,LIMIT).ok()?
+            z.read_while(id,LIMIT,stop).ok()?
         }
     };
     if data.len() as u64>LIMIT {return None;}
@@ -181,7 +180,7 @@ fn classify(path:&Path,stop:&dyn Fn()->bool)->Option<bool> {
     let Content::Images(mut doc)=Document::open_while(path,Priority::Preview,stop).ok()? else {return None;};
     let directory=doc.lease.directory(Priority::Preview,stop).ok()?;
     if stop() {return None;}
-    if declared(&mut doc.archive)==Some(true) {return Some(true);}
+    if declared(&mut doc.archive,stop)==Some(true) {return Some(true);}
     let count=doc.pages.len();
     let mut lengths=Vec::with_capacity(count);
     let mut sum=0_u64;

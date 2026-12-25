@@ -243,7 +243,7 @@ struct Desk {
     tracking_reader: bool,
     checking_changes: bool,
     change_warning: bool,
-    open_request: u64,
+    open_request: reader::OpenRequests,
     preparing_book: bool,
     opening_book: bool,
     notebook: notes::Notebook,
@@ -373,7 +373,7 @@ impl Desk {
             tracking_reader: false,
             checking_changes: false,
             change_warning: false,
-            open_request: 0,
+            open_request: Default::default(),
             preparing_book: false,
             opening_book: false,
             notebook: notes::Notebook::new(cx),
@@ -807,7 +807,7 @@ impl Desk {
         self.file_check = file_check::Dialog::default();
         self.annotation_batch = None;
         self.importing_notes = false;
-        self.open_request += 1;
+        self.open_request.cancel();
         self.preparing_book = false;
         self.opening_book = false;
         self.loads.clear();
@@ -1046,7 +1046,7 @@ impl Desk {
             return;
         }
         if key == "escape" && self.opening_book {
-            self.open_request += 1;
+            self.open_request.cancel();
             self.preparing_book = false;
             self.opening_book = false;
             cx.notify();

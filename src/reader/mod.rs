@@ -1,6 +1,8 @@
 //! Independent GPUI reader. Shared progress is written on the storage worker.
 pub mod storage;
 mod worker;
+mod opening;
+pub(crate) use opening::OpenRequests;
 pub(crate) use worker::texture;
 #[cfg(target_os = "macos")]
 pub(crate) mod speech;
@@ -282,8 +284,9 @@ impl Opened {
     }
 }
 
-pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
-    shared: Option<crate::shared::Shared>) -> Result<Opened> {
+pub(crate) fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
+    shared: Option<crate::shared::Shared>,request:&opening::Request) -> Result<Opened> {
+    anyhow::ensure!(!request.cancelled(),"책 열기가 취소됐습니다.");
     let mut kind=kind(&path).context("지원하는 책 파일을 선택하세요.")?;
     paths.retain(|p|self::kind(p).is_some() && p.parent()==path.parent());
     if !paths.contains(&path){paths.push(path.clone());}
@@ -291,7 +294,7 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
     paths.dedup();
     let index=paths.iter().position(|p| p == &path).expect("active file");
     let bytes = match kind {
-        "comic" => match leaf::comic::Document::open_book(&path)? {
+        "comic" => match leaf::comic::Document::open_book_while(&path,&||request.cancelled())? {
             leaf::comic::Content::Images(doc) => BookData::Comic(doc),
             leaf::comic::Content::Text(bytes) => {
                 kind = "text";
@@ -302,6 +305,7 @@ pub fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<PathBuf>,
         "text" => BookData::Text(leaf::load_text(&path)?),
         _ => BookData::Pdf(leaf::load_book(&path)?),
     };
+    anyhow::ensure!(!request.cancelled(),"책 열기가 취소됐습니다.");
     let lock = storage::annotation_lock()?;
     lock.try_lock_shared().context("주석을 가져오는 중입니다. 잠시 후 다시 시도하세요.")?;
     let lease = snapshot.as_deref().map(crate::import::hold).transpose()?.flatten();
@@ -423,6 +427,8 @@ struct Selection {
 
 struct Reader {
     session:Session,
+    adjacent_request:OpenRequests,
+    page_events:async_channel::Receiver<Event>,
     prefs:Preferences,
     writer:storage::Writer,
     families:Vec<String>,
@@ -502,6 +508,7 @@ impl Reader {
         let writer=storage::Writer::new(&session);
         let initial=session.kind;
         let proof=session.proof;
+        let page_events=events.clone();
         cx.spawn_in(w,async move |view,cx|{
             while let Ok(event)=events.recv().await {
                 if view.update_in(cx,|s,w,cx|s.receive(event,w,cx)).is_err() {break;}
@@ -536,7 +543,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
+        Self{session,adjacent_request:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
@@ -675,6 +682,8 @@ impl Reader {
 
     fn finish(&mut self) {
         if self.saved {return;}
+        self.adjacent_request.cancel();
+        self.page_events.close();
         self.save();
         self.stop_reading();
         self.facing.pending=None;

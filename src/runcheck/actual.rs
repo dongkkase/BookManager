@@ -193,6 +193,11 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         }
                         return;
                     }
+                    #[cfg(feature="visual-checks")]
+                    "comic-usage"=>{
+                        notify(json!({"stage":"comic-usage","usage":leaf::comic::check_usage()}));
+                        return;
+                    }
                     "close" => {
                         reader::close(cx);
                         let _ = reader::storage::refresh(&mut s.lib);

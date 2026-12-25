@@ -71,7 +71,7 @@ impl Desk {
         let background=task.clone();
         let route=self.browser.route;
         let generation=self.generation;
-        let request=self.open_request;
+        let request=self.open_request.current();
         let scan=cx.background_spawn(async move{Report::inspect(paths,&background)});
         cx.spawn_in(w,async move |view,cx|{
             let result=scan.await;
@@ -79,7 +79,7 @@ impl Desk {
                 if !s.work.drops.finish(&task) {return;}
                 cx.notify();
                 if s.transfer_locked() || !s.work.folder() || s.menu!=Menu::None
-                    || s.browser.route!=route || s.generation!=generation || s.open_request!=request {return;}
+                    || s.browser.route!=route || s.generation!=generation || request.cancelled() {return;}
                 let Some(report)=result else{return;};
                 if report.rejected.is_empty(){s.open_drop(report,w,cx);}
                 else {

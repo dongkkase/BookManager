@@ -116,6 +116,8 @@ impl Reader {
             "turn-slide"=>Some(Action::Effect(Effect::Slide)),
             "turn-fade"=>Some(Action::Effect(Effect::Fade)),
             "toggle-tray"=>Some(Action::ToggleTray),
+            "tray-next"=>Some(Action::Tray(1)),
+            "tray-back"=>Some(Action::Tray(-1)),
             "adjacent"=>{self.action(Action::Adjacent(1),w,cx);self.check=None;return;}
             "find-no"|"find-last"|"find-first"|"find-while-layout"=>{
                 let term=match op {"find-no"=>"없는구절","find-first"=>"첫번째구절",_=>"마지막구절"};
@@ -271,7 +273,7 @@ impl Reader {
             "spread":self.spread(),"scroll":self.scrolling(),"reader":if epub {pages.len()}else{0},
             "prefs":{"mode":self.prefs.mode,"cover":self.prefs.cover_alone,"fit":self.has_fit_choices(),
                 "zoom":self.prefs.zoom,"effect":self.prefs.effect,"active":if self.scrolling(){Effect::None}else{self.prefs.page_effect(self.spread())}},
-            "comic":{"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
+            "comic":{"tray":self.tray_pages(),"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
                 "single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
                 "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
                 "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>()},

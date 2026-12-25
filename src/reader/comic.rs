@@ -17,7 +17,11 @@ use unicode_normalization::UnicodeNormalization;
 mod webtoon;
 #[path="comic/pool.rs"]
 mod pool;
+#[path="comic/seven.rs"]
+mod seven;
 pub use pool::Priority;
+#[cfg(feature="visual-checks")]
+pub use pool::check_usage;
 pub use webtoon::detect_webtoon;
 #[path="comic/bands.rs"]
 mod bands;
@@ -33,7 +37,7 @@ type Input = BufReader<File>;
 enum Archive {
     Rar(Box<crate::rar::Reader>),
     Zip(zip::ZipArchive<Input>),
-    Seven(Box<sevenz_rust2::ArchiveReader<Input>>),
+    Seven(Box<seven::Reader>),
 }
 
 struct Page {
@@ -143,10 +147,15 @@ impl Document {
     }
 
     pub fn open_book(path: &Path) -> Result<Content> {
-        Self::open_while(path,Priority::Visible,&||false)
+        Self::open_book_while(path,&||false)
+    }
+
+    pub fn open_book_while(path:&Path,stop:&dyn Fn()->bool)->Result<Content> {
+        Self::open_while(path,Priority::Visible,stop)
     }
 
     fn open_while(path:&Path,priority:Priority,stop:&dyn Fn()->bool)->Result<Content> {
+        ensure!(!stop(),"압축 목록 읽기가 중단됐습니다.");
         let file = crate::book_file::open(path).context("만화 파일을 열 수 없습니다. 저장소 연결을 확인하세요.")?;
         let info = file.metadata()?;
         ensure!(info.is_file() && info.len() > 0, "빈 압축 파일입니다.");
@@ -164,21 +173,20 @@ impl Document {
         };
         let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let archive = if crate::rar::signature(&mut input)? {
-            let rar = crate::rar::Reader::open(path)?;
+            let rar=crate::rar::Reader::open_while(file.try_clone()?,stop)?;
             for m in &rar.members {
+                ensure!(!stop(),"압축 목록 읽기가 중단됐습니다.");
                 if !m.directory && m.size > 0 { add(m.index, &m.name); }
             }
             Archive::Rar(Box::new(rar))
         } else if matches!(ext.as_str(), "7z" | "cb7") {
-            let mut archive = sevenz_rust2::ArchiveReader::new_with_memory_limit(
-                input, sevenz_rust2::Password::empty(), 128 * 1024,
-            ).context("7z 목록을 열 수 없습니다. 파일 손상과 암호 설정을 확인하세요.")?;
-            archive.set_thread_count(1);
+            let archive=seven::Reader::open(input,stop)?;
             let list = &archive.archive().files;
             ensure!(list.len() <= MAX_FILES, "압축 항목이 너무 많습니다.");
             let mut names = HashSet::new();
             let mut total = 0u64;
             for (id, entry) in list.iter().enumerate() {
+                ensure!(!stop(),"압축 목록 읽기가 중단됐습니다.");
                 total = total.saturating_add(entry.size());
                 ensure!(total <= 12 * 1024 * 1024 * 1024, "7z 해제 크기가 한도를 넘었습니다.");
                 if !entry.is_directory() && !entry.is_anti_item() && entry.has_stream() && eligible(entry.name()) {
@@ -191,6 +199,7 @@ impl Document {
             let zip = zip::ZipArchive::new(input).context("ZIP 목록을 읽지 못했습니다.")?;
             ensure!(zip.len() <= MAX_FILES, "압축 항목이 너무 많습니다.");
             for (i, name) in zip.file_names().enumerate() {
+                ensure!(!stop(),"압축 목록 읽기가 중단됐습니다.");
                 add(i, name);
             }
             Archive::Zip(zip)
@@ -204,6 +213,7 @@ impl Document {
         let mut toc = vec![];
         let mut last = None;
         for (index, page) in pages.iter().enumerate() {
+            ensure!(!stop(),"압축 목록 읽기가 중단됐습니다.");
             let parent = page.name.rsplit_once(['/', '\\']).map_or("", |p| p.0);
             if last != Some(parent) && !parent.is_empty() && toc.len() < 4096 {
                 toc.push(Chapter { page: index, title: parent.nfc().take(120).collect(), depth: 0 });
@@ -259,7 +269,7 @@ impl Document {
         let page=self.pages.get(index).context("범위를 벗어난 만화 페이지입니다.")?;
         ensure!(!cancelled(),"읽기가 중단됐습니다.");
         let data = match &mut self.archive {
-            Archive::Rar(reader) => reader.read(page.id, MAX_ENTRY)?,
+            Archive::Rar(reader) => reader.read_while(page.id,MAX_ENTRY,cancelled)?,
             Archive::Zip(zip) => {
                 let entry = zip.by_index(page.id)?;
                 let size = entry.size();
@@ -277,13 +287,7 @@ impl Document {
                 ensure!(bytes.len() as u64 == size, "그림 데이터가 손상됐습니다.");
                 bytes
             }
-            Archive::Seven(reader) => {
-                let size = reader.archive().files[page.id].size();
-                ensure!((1..=MAX_ENTRY).contains(&size), "그림의 크기가 한도를 넘었습니다.");
-                let data = reader.read_file(&page.name)?;
-                ensure!(data.len() as u64 == size, "그림 데이터가 손상됐습니다.");
-                data
-            }
+            Archive::Seven(reader) => reader.read(page.id,MAX_ENTRY,cancelled)?,
         };
         Ok(data)
     }

@@ -194,10 +194,14 @@ impl Reader {
         let queue=self.session.paths.to_vec();
         let snapshot=self.session.snapshot.clone();
         let shared = self.session.shared.clone();
-        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot,shared)});
+        let request=self.adjacent_request.begin();
+        let background=request.clone();
+        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot,shared,&background)});
         let automated=self.automated;
         cx.spawn_in(w,async move |weak,cx|{
-            match task.await {
+            let result=task.await;
+            if request.cancelled() {return;}
+            match result {
                 Ok(opened)=>{
                     if weak.upgrade().is_some() {
                         let _=cx.update(|_,cx|{let _=super::show(opened,automated,cx);});

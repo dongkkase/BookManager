@@ -133,7 +133,7 @@ impl Desk {
         if self.confirm_text_quit(w,cx) || self.confirm_writer_quit(w,cx){return;}
         self.exit.stage=Stage::Stopping;
         telemetry::quitting(true);
-        self.open_request=self.open_request.wrapping_add(1);
+        self.open_request.cancel();
         cx.notify();
         let Some(stop)=self.take_service_shutdown() else{
             self.finish_exit(w,cx);

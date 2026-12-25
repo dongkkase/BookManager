@@ -472,7 +472,7 @@
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="comic-01"></a>[COMIC-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L346) | P0 | 만화 페이지 요청과 취소 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 부분 | 부분 | 전체 2건·파일당 1건, 본문 우선과 중복 요청 통합, 개별 취소. ZIP은 64 KiB마다 중단하고 7z·RAR은 내부 추출이 끝나면 취소분 폐기. 분할 RAR 제한 |
+| <a id="comic-01"></a>[COMIC-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L346) | P0 | 만화 페이지 요청과 취소 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 부분 | 지원 | 전체 2건·파일당 1건, 본문 우선과 중복 통합. 마지막 구독 해제 시 ZIP·7z 읽기와 RAR 해제를 중단. 분할·암호화 RAR 제외 |
 | <a id="comic-02"></a>[COMIC-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L347) | P0 | 공유 캐시와 렌더러 대체 경로 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 부분 | 지원 | 모든 만화 작업이 그림 바이트 64 MiB·12개를 공유. 화면 텍스처는 별도 64 MiB·24개 기준으로 필요한 그림을 보호하고 나머지는 오래된 순으로 정리 |
 | <a id="comic-03"></a>[COMIC-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L348) | P0 | 연속 스크롤과 복원 | [111](README.screens.md#s111) [119](README.screens.md#s119) [120](README.screens.md#s120) | 지원 | 지원 | 연속 스크롤, 실제 그림 높이 확인 후 쪽 내부 위치와 책갈피 복원 |
 | <a id="comic-04"></a>[COMIC-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L349) | P0 | 긴 PNG 분할 렌더링 | [111](README.screens.md#s111) [119](README.screens.md#s119) | 없음 | 지원 | 긴 정적 비인터레이스 PNG는 원본 2,048줄 단위로 최대 8구간을 읽고 역이동·취소·짧은 끝 구간 처리. 인터레이스는 전체 축소 |

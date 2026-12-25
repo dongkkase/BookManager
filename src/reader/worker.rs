@@ -223,3 +223,56 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use leaf::comic::Priority;
+    use std::time::{Duration,Instant};
+
+    struct Waiting(Sender<usize>);
+
+    impl Source for Waiting {
+        fn meta(&self)->Meta {
+            Meta{sizes:vec![Size{w:64.,h:96.};5].into(),toc:Arc::from([]),locators:Arc::from([]),added_cover:false}
+        }
+
+        fn prepare_image(&mut self,i:usize,_:Priority,stop:&dyn Fn()->bool)->Result<bool> {
+            self.0.send(i)?;
+            let start=Instant::now();
+            while !stop() {
+                assert!(start.elapsed()<Duration::from_secs(5),"discarded request still active");
+                std::thread::yield_now();
+            }
+            Ok(false)
+        }
+
+        fn release_image(&mut self) {self.0.send(usize::MAX).unwrap();}
+        fn text(&mut self,_:usize)->Result<Arc<Text>> {unreachable!()}
+        fn render(&mut self,_:usize,_:Size)->Result<Raster> {unreachable!()}
+    }
+
+    #[test]
+    fn replacement_and_close_interrupt_work_even_if_the_event_consumer_is_still_waiting() {
+        let (commands,rx)=crossbeam_channel::unbounded();
+        let (events,consumer)=async_channel::bounded(4);
+        let close=consumer.clone();
+        let (signal,seen)=crossbeam_channel::unbounded();
+        let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,|_,_|Ok(())));
+        let next=||seen.recv_timeout(Duration::from_secs(3)).expect("no release");
+        let ask=|index,priority|{
+            let key=Key{index,w:64,h:96,generation:0,small:priority==Priority::Thumbnail,band:None};
+            commands.send(Task::Pages(vec![(key,priority)])).unwrap();
+        };
+        assert!(matches!(consumer.recv_blocking().unwrap(),Event::Ready(..)));
+        ask(1,Priority::Thumbnail);
+        assert_eq!(next(),1);
+        ask(4,Priority::Visible);
+        assert_eq!(next(),usize::MAX);
+        assert_eq!(next(),4);
+        close.close();
+        assert_eq!(next(),usize::MAX);
+        worker.join().unwrap().unwrap();
+        assert!(consumer.is_closed() && consumer.is_empty());
+    }
+}
