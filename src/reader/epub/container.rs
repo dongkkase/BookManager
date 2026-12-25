@@ -149,6 +149,7 @@ pub struct Section {
     pub path:String,
     pub html:Arc<str>,
     pub leading_bom:bool,
+    pub(super) layout:super::fixed::Metadata,
 }
 
 /// Read the visible text in spine order without opening a window or rasterizing the book.
@@ -297,6 +298,7 @@ impl Package {
         let mut toc=vec![];
         if !preview && let Some(path)=nav && let Ok(doc)=archive.string(&path) {toc=nav_links(&path,&doc);}
         if !preview && toc.is_empty() && let Some(path)=ncx && let Ok(doc)=archive.string(&path) {toc=ncx_links(&path,&doc);}
+        let layout=super::fixed::Metadata::read(&xml);
         let mut spine=vec![];
         let mut total=0;
         for item in xml.descendants().filter(|n|n.has_tag_name("itemref")) {
@@ -315,7 +317,8 @@ impl Package {
             };
             total+=html.len();
             ensure!(spine.len()<10000 && total<=48*1024*1024,"EPUB의 본문이 너무 큽니다.");
-            spine.push(Section{path:path.clone(),html:html.into(),leading_bom});
+            let layout=layout.item(item.attribute("properties").unwrap_or_default());
+            spine.push(Section{path:path.clone(),html:html.into(),leading_bom,layout});
         }
         let mut added_cover=false;
         if let Some(path)=cover {
@@ -334,7 +337,7 @@ impl Package {
                     .replace('&',"&amp;").replace('"',"&quot;");
                 let html=format!(r#"<body style="margin:0"><img src="/{src}" style="display:block;width:100%;margin:auto"/></body>"#);
                 added_cover=true;
-                spine.insert(0,Section{path,html:html.into(),leading_bom:false});
+                spine.insert(0,Section{path,html:html.into(),leading_bom:false,layout:Default::default()});
             }
         }
         ensure!(!spine.is_empty(),"표시할 장이 없습니다.");

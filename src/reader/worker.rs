@@ -48,6 +48,7 @@ pub enum Event {
     Sound(super::sound::Options),
     Cue(u64,u64,Vec<u8>),
     Error,
+    EmptyPublication,
     Found(u64,Vec<Hit>,bool),
     Transcript(u64,u64,usize,Result<String>),
 }
@@ -85,7 +86,12 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
                 }
             }
         }));
-        if !matches!(result,Ok(Ok(()))){let _=events.send_blocking(Event::Error);}
+        let failure=match result {
+            Ok(Ok(()))=>return,
+            Ok(Err(e)) if e.is::<epub::EmptyContent>()=>Event::EmptyPublication,
+            _=>Event::Error,
+        };
+        let _=events.send_blocking(failure);
     }).expect("document worker");
     (tx,output)
 }

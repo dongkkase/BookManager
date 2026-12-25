@@ -187,6 +187,19 @@ impl Reader {
                 self.search.update(cx,|s,cx|s.set(term,w,cx));
                 Some(Action::Find)
             }
+            #[cfg(feature="visual-checks")]
+            "epub-tap-link"=>{
+                let places=self.places(self.page);
+                let p=places.iter().find(|p|p.index==self.page).unwrap();
+                let r=self.text_at(p.index).unwrap().links[0].0;
+                let size=self.meta.sizes[p.index];
+                let x=p.rect.x+(r.x+r.w*0.5)*p.rect.w/size.w;
+                let y=p.rect.y+(r.y+r.h*0.5)*p.rect.h/size.h;
+                assert!(self.interact(&places,x,y,w,cx));
+                None
+            }
+            #[cfg(feature="visual-checks")]
+            "epub-return"=>Some(Action::Interact(interactions::Cmd::Back)),
             "chapter-link"=>self.text_at(self.page).and_then(|t|t.links.first().map(|x|Action::Page(x.1))),
             "mark-underline"=>Some(Action::Highlight(crate::notes::UNDERLINE)),
             "mark-strike"=>Some(Action::Highlight(crate::notes::STRIKE)),
@@ -308,7 +321,7 @@ impl Reader {
         let visible_bookmark = pages.iter().any(|place| self.session.marks.iter()
             .any(|mark| mark.page_index == place.index));
         let comic=json!({
-            "tray":self.tray_pages(),"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
+            "emptyEpub":self.empty_epub,"tray":self.tray_pages(),"bands":pages.iter().filter_map(|p|p.key.band).collect::<Vec<_>>(),
             "single":self.session.singles.len(),"chosen":self.facing.menu.map(|v|v.0),
             "webtoon":self.facing.decided,"width":self.strip_width().map(|v|v.0),
             "sheets":pages.iter().map(|p|p.index).collect::<Vec<_>>(),

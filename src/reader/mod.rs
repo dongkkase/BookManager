@@ -468,6 +468,7 @@ struct Reader {
     desired:Vec<Key>,
     tick:u64,
     fatal:bool,
+    empty_epub:bool,
     recovery:crate::recovery::Screen,
     scroll:f32,
     scroller:scroll::State,
@@ -553,7 +554,7 @@ impl Reader {
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
-            tick:0,fatal:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
+            tick:0,fatal:false,empty_epub:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
@@ -662,8 +663,9 @@ impl Reader {
                 if done && self.found.is_some_and(|i|i>=self.results.len()) {self.found=None;}
             }
             Event::Transcript(id,layout,page,text) if layout==self.generation=>self.transcript(id,page,text,w,cx),
-            Event::Error=>{
-                if !self.fatal && !self.session.proof{
+            Event::Error|Event::EmptyPublication=>{
+                self.empty_epub=matches!(event,Event::EmptyPublication);
+                if !self.empty_epub && !self.fatal && !self.session.proof{
                     use crate::telemetry::{self,Area,Fault,Format};
                     telemetry::fault(Area::Viewer,Fault::Open,Some(Format::book(self.session.path())));
                 }

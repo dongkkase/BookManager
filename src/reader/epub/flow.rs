@@ -1,5 +1,7 @@
 #[path="boxes.rs"]
 mod boxes;
+#[path="positioned.rs"]
+mod positioned;
 use super::container::{Archive,Section};
 use super::css::{self,Align,Float,Sheet,Style,Vertical,Wrap};
 use super::font::{Glyph,Metrics,Shaper};
@@ -173,6 +175,7 @@ struct Flow<'a,'b,'c> {
     continued:Option<usize>,
     deferred:Vec<boxes::PendingFloat>,
     fragment:Option<Style>,
+    fixed:Option<Rect>,
     measure:f32,
 }
 
@@ -215,6 +218,7 @@ impl Typesetter<'_,'_> {
         }
         let block=Block{id:0,left:layout.pad_x,width,style};
         let mut flow=Flow {
+            fixed:sheet.fixed.then_some(Rect{x:0.,y:0.,w:layout.width,h:layout.height}),
             engine:self,section:n,offset:0,path,sheet,sounds,labels,revealed:false,page:Page::new(n,0,layout.paper),
             y:layout.pad_y+layout.heading(),margin:0.,paper:layout.paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
@@ -230,6 +234,12 @@ impl Typesetter<'_,'_> {
         flow.walk(body,block,style,None,0)?;
         flow.flush(block)?;
         flow.anchor();
+        if sheet.fixed {
+            // Preserve blank leaves as well as fully positioned illustrations.
+            flow.engine.pages.push(flow.page);
+            ensure!(flow.engine.pages.len()<80_000,"EPUB 쪽수 제한을 넘었습니다.");
+            return Ok(());
+        }
         if flow.page.empty() && flow.page.wall.is_some() && flow.engine.pages.last().is_none_or(|p|p.loc.0!=n) {
             let rect=Rect{x:layout.pad_x,y:layout.pad_y,w:width,h:layout.height-2.*layout.pad_y};
             flow.page.decor.push((rect,flow.page.wall.take().unwrap()));
@@ -251,6 +261,7 @@ impl Flow<'_,'_,'_> {
     }
 
     fn finish_column(&mut self,explicit:bool)->Result<()> {
+        if self.fixed.is_some() {return Ok(());}
         // An authored blank line followed by a forced column break can fill
         // its own leaf. Do not discard it and shift all subsequent spreads.
         let blank=explicit && !self.engine.layout.optimized && self.page.empty()
@@ -284,7 +295,10 @@ impl Flow<'_,'_,'_> {
         let bottom=self.bottom();
         if self.y+self.margin+height>bottom+0.03 && !self.page.empty() {self.finish()?;}
         self.anchor();
-        self.y=(self.y+self.margin).clamp(self.engine.layout.pad_y,(bottom-height).max(self.engine.layout.pad_y));
+        self.y+=self.margin;
+        if self.fixed.is_none() {
+            self.y=self.y.clamp(self.engine.layout.pad_y,(bottom-height).max(self.engine.layout.pad_y));
+        }
         self.margin=0.;
         self.y+=height;
         Ok(self.y-height)
@@ -302,7 +316,7 @@ impl Flow<'_,'_,'_> {
         result
     }
 
-    fn walk_element(&mut self, el:ElementRef<'_>, parent:Block, inherited:Style, mut link:Option<usize>,depth:usize)->Result<()> {
+    fn walk_element(&mut self, el:ElementRef<'_>, parent:Block, inherited:Style, link:Option<usize>,depth:usize)->Result<()> {
         self.nodes+=1;
         ensure!(self.nodes<=250_000 && depth<=128,"EPUB 문서 구조가 너무 깊습니다.");
         let tag=el.value().name();
@@ -335,11 +349,20 @@ impl Flow<'_,'_,'_> {
         if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"iframe"|"object"|"video"|"embed"|"form"|"button"|"input"|"rt"|"rp")
             || el.attr("hidden").is_some() {return Ok(());}
         let layout=self.engine.layout;
-        let mut s=if self.nodes==1 && let Some(root)=self.fragment {
-            root
-        } else {self.sheet.compute(el,inherited,layout,parent.width)};
+        let (mut s,pos)=if self.nodes==1 && let Some(root)=self.fragment {
+            (root,Default::default())
+        } else {self.sheet.resolve_style(el,inherited,layout,parent.width,self.fixed)};
         if self.revealed && s.concealed {s.hidden=false;s.backdrop.alpha=1.;}
         if s.hidden {return Ok(());}
+        if pos.relative || pos.absolute {
+            return self.positioned(el,parent,s,pos,link,depth);
+        }
+        self.contents(el,parent,s,link,depth,inherited)
+    }
+
+    fn contents(&mut self,el:ElementRef<'_>,parent:Block,mut s:Style,mut link:Option<usize>,depth:usize,inherited:Style)->Result<()> {
+        let layout=self.engine.layout;
+        let tag=el.value().name();
         if s.block && !s.break_after
             && let Some(next)=el.next_siblings().find_map(ElementRef::wrap)
             && (s.avoid_after || self.sheet.check_next ||
@@ -511,7 +534,8 @@ impl Flow<'_,'_,'_> {
             if s.max_width>0. {width=width.min(s.max_width-sizing);}
             width=width.max((s.min_width-sizing).min(available)).clamp(1.,layout.width);
             let auto=auto_margins(s,(available-width).max(0.));
-            let left=(parent.left+s.margin[3]+dx+auto).clamp(0.,layout.width-1.);
+            let left=parent.left+s.margin[3]+dx+auto;
+            let left=if self.fixed.is_some() {left}else{left.clamp(0.,layout.width-1.)};
             Block{id:self.nodes,left,width,style:s}
         } else {parent};
         let start_y=self.y+self.margin;
@@ -778,7 +802,7 @@ impl Flow<'_,'_,'_> {
             let x=block.left+if s.float==Float::Right {block.width-image.width()}else{0.};
             let y=self.y+self.margin;
             let pending=boxes::PendingFloat::Image{image,x,side:s.float,link,targets:std::mem::take(&mut self.pending)};
-            if y+image.height()>self.bottom() && !self.page.empty() {
+            if self.fixed.is_none() && y+image.height()>self.bottom() && !self.page.empty() {
                 self.deferred.push(pending);
             } else {self.place_float(pending,y)?;}
         } else if s.block || layout.optimized || (oversized && !keep_line && self.para.text.is_empty()) {
@@ -993,6 +1017,7 @@ impl Flow<'_,'_,'_> {
     }
 
     fn line_count(&self,start:usize,style:Style)->usize {
+        if self.fixed.is_some() {return self.lines.len()-start;}
         let available=self.bottom()-self.y-self.margin;
         let mut used=0.;
         let remaining=&self.lines[start..];

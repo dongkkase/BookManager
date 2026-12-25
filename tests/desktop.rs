@@ -20,6 +20,10 @@ mod archives;
 #[path="desktop/position.rs"]
 mod position;
 
+#[cfg(feature="visual-checks")]
+#[path="desktop/fixed.rs"]
+mod fixed;
+
 impl Drop for App {
     fn drop(&mut self) {
         if self.0.try_wait().ok().flatten().is_none() {
@@ -53,7 +57,12 @@ impl App {
     }
 
     fn line(&self) -> String {
-        self.1.recv_timeout(Duration::from_secs(50)).expect("missing GPUI frame")
+        self.line_for("window")
+    }
+
+    fn line_for(&self,command:&str)->String {
+        self.1.recv_timeout(Duration::from_secs(50))
+            .unwrap_or_else(|e|panic!("missing GPUI response to {command:?} ({e:?})"))
     }
 
     fn operation(&mut self, command: &str) -> Value {
@@ -61,7 +70,7 @@ impl App {
             writeln!(self.0.stdin.as_mut().unwrap(), "{command}").unwrap();
         }
         loop {
-            if let Some(data) = self.line().strip_prefix("BM ") {
+            if let Some(data) = self.line_for(command).strip_prefix("BM ") {
                 let response: Value = serde_json::from_str(data).unwrap();
                 assert!(response["error"] != true && response["stage"] != "failed", "{command} {response}");
                 return response;

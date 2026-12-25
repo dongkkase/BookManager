@@ -308,8 +308,9 @@ impl Reader {
             book=book.child(at(0.,0.,area.w,area.h).bg(rgba(0x06080a87)));
         }
         if self.fatal {
-            book=book.child(center().size_full().child(label(
-                "이 책을 표시할 수 없습니다. 파일 손상, 암호화와 지원 형식을 확인해 주세요.",15.,500.,WHITE)));
+            let reason=if self.empty_epub {"이 EPUB에는 표시할 본문이나 그림이 없습니다."}
+                else {"이 책을 표시할 수 없습니다. 파일 손상, 암호화와 지원 형식을 확인해 주세요."};
+            book=book.child(center().size_full().child(label(reason,15.,500.,WHITE)));
         } else if self.count()==0 {
             book=book.child(center().size_full().child(label("책을 불러오는 중…",14.,500.,WHITE)));
         } else if let Some((image,r))=self.curl_picture(w,cx) {

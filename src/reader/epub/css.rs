@@ -306,6 +306,7 @@ pub struct Sheet {
     index: Option<Index>,
     backgrounds: Vec<(String,String)>,
     pub check_next: bool,
+    pub fixed:bool,
     fonts: HashMap<String,u16>,
 }
 
@@ -494,7 +495,7 @@ fn percent(v:&str) -> Option<f32> {
 
 impl Sheet {
     pub fn new(fonts: HashMap<String,u16>) -> Self {
-        Self {rules:vec![],index:None,backgrounds:vec![],check_next:false,fonts}
+        Self {rules:vec![],index:None,backgrounds:vec![],check_next:false,fixed:false,fonts}
     }
 
     pub fn background(&self,id:u16)->Option<(&str,&str)> {
@@ -561,6 +562,11 @@ impl Sheet {
     }
 
     pub fn compute(&self, el:ElementRef<'_>, parent:Style, layout:Layout, area:f32) -> Style {
+        self.resolve_style(el,parent,layout,area,None).0
+    }
+
+    pub(super) fn resolve_style(&self,el:ElementRef<'_>,parent:Style,layout:Layout,area:f32,frame:Option<crate::Rect>)
+        ->(Style,super::fixed::Position) {
         let tag=el.value().name();
         let mut s=parent.inherit();
         if let Some(lang)=el.attr("lang").or_else(||el.attr("xml:lang")) {
@@ -655,6 +661,13 @@ impl Sheet {
             s.margin[0]=0.;
             s.margin[2]=if tag.starts_with('h'){21.*layout.unit()}else{layout.typesetting().map_or(28.,|t|t.paragraph)};
         }
+        let mut pos=super::fixed::Position::default();
+        let (area,parent_height)=if let Some(rect)=frame {
+            let position=list.iter().rev().find(|d|d.key=="position").map(|d|d.value.as_str());
+            pos.absolute=matches!(position,Some("absolute"|"fixed"));
+            pos.relative=position==Some("relative");
+            if pos.absolute {(rect.w,rect.h)}else{(area,parent.height)}
+        }else{(area,parent.height)};
         let vw=(layout.width-2.*layout.pad_x).floor();
         let vh=(layout.height-2.*layout.pad_y).floor();
         let relative=|v:&str,base:f32| {
@@ -667,10 +680,10 @@ impl Sheet {
             length(v,s.size,base,layout.font_size).map(units)
         };
         let len=|v:&str|relative(v,area);
-        let vertical=|v:&str|relative(v,parent.height);
+        let vertical=|v:&str|relative(v,parent_height);
         let dimension=|v:&str,base:f32|length(v,s.size,base,layout.font_size).map(units);
         s.width=el.attr("width").and_then(|v|dimension(v,area)).unwrap_or(0.);
-        s.height=el.attr("height").and_then(|v|dimension(v,parent.height)).unwrap_or(0.);
+        s.height=el.attr("height").and_then(|v|dimension(v,parent_height)).unwrap_or(0.);
         let mut invisible=false;
         for d in list {
             let raw=d.value.as_str();
@@ -715,6 +728,16 @@ impl Sheet {
                 ("word-break","keep-all")=>s.wrap=Wrap::Keep,
                 ("word-break","normal"|"break-word")=>s.wrap=Wrap::Normal,
                 ("box-sizing",v)=>s.border_box=v=="border-box",
+                ("top"|"right"|"bottom"|"left",v) if pos.absolute || pos.relative=>{
+                    if let Some(edge)=side(key) {
+                        pos.edges[edge]=if edge%2==0 {vertical(v)}else{len(v)};
+                    }
+                }
+                ("inset",v) if pos.absolute || pos.relative=>{
+                    if let Some(raw)=edges(&v.split_ascii_whitespace().take(4).collect::<Vec<_>>()) {
+                        pos.edges=[vertical(raw[0]),len(raw[1]),vertical(raw[2]),len(raw[3])];
+                    }
+                }
                 ("width","inherit")=>s.width=parent.width,
                 ("width",v)=>s.width=len(v).unwrap_or(0.),
                 ("min-width",v)=>s.min_width=len(v).unwrap_or(0.),
@@ -844,6 +867,6 @@ impl Sheet {
         if s.float!=Float::None {s.block=true;}
         if tag=="tr" {s.table=true;}
         if matches!(tag,"td"|"th"){s.cell=true;s.block=true;}
-        s
+        (s,pos)
     }
 }

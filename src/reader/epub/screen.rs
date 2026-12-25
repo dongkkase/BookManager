@@ -11,7 +11,7 @@ pub struct Screen {
 
 impl Screen {
     pub fn open(self,width:u16,height:u16,dark:bool)->Result<Document> {
-        let spine=vec![Section{path:self.path,html:self.html.into(),leading_bom:false}];
+        let spine=vec![Section{path:self.path,html:self.html.into(),leading_bom:false,layout:Default::default()}];
         let mut files=self.resources;
         files.extend(self.styles.iter().map(|(path,css)|(path.clone(),Arc::from(css.as_bytes()))));
         let package=Package{overlays:Default::default(),spine,styles:self.styles,toc:vec![],added_cover:false,archive:Archive::editing(files)};

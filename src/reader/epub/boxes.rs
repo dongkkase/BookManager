@@ -64,7 +64,7 @@ impl Flow<'_,'_,'_> {
             spoken:self.spoken.clone(),declared:self.declared,
             pending:vec![],para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],
             spacing:vec![],breaks:vec![],floats:vec![],rubies:vec![],continued:None,
-            fragment:Some(style),measure:0.,deferred:vec![],
+            fragment:Some(style),fixed:None,measure:0.,deferred:vec![],
         };
         let outer=Block{id:0,width,left:0.,style:parent.style};
         sub.walk(el,outer,parent.style,link,depth)?;

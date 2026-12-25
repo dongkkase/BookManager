@@ -667,3 +667,6 @@ fn vertical_korean_and_sideways_latin_keep_order_links_images_and_selection() {
     plain.reflow(normal).unwrap();
     assert!(!plain.text(0).unwrap().vertical);
 }
+
+#[path="fixed_tests.rs"]
+mod fixed_tests;

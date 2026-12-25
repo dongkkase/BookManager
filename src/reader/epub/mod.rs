@@ -1,5 +1,6 @@
-//! Reflowable EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
+//! Reflowable and fixed-layout EPUB. HTML/CSS are parsed as data, then shaped and painted by Rust.
 mod container;
+mod fixed;
 mod actions;
 mod sound;
 mod checks;
@@ -69,6 +70,7 @@ impl Default for Layout {
 
 struct Page {
     loc:(usize,usize),
+    frame:Option<Rect>,
     paper:u32,
     pictures:Vec<(usize,Rect)>,
     tall_artwork:bool,
@@ -88,7 +90,7 @@ struct Page {
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
+        Self{loc:(section,offset),frame:None,paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty() && self.links.is_empty()}
@@ -100,14 +102,28 @@ impl Page {
             let end=self.glyphs.get(i+1).map_or(self.value.len(),|g|g.offset as usize);
             if start>=end {continue;}
             let end=start+self.value[start..end].trim_end_matches('\n').len();
-            let rect=g.bounds();
-            letters.push(Letter{rect,start,end});
+            if let Some(rect)=self.visible_rect(g.bounds()) {
+                letters.push(Letter{rect,start,end});
+            }
         }
         let vertical=self.glyphs.iter().any(|g|g.flags&(vertical::UPRIGHT|vertical::SIDEWAYS)!=0);
         Text{vertical,orientations:vec![],letters,value:self.value.clone(),voice:self.voice.clone(),links:self.links.clone(),images:self.pictures.len(),
-            illustrations:self.pictures.iter().map(|(asset,rect)|(*rect,*asset)).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
+            illustrations:self.pictures.iter().filter_map(|(asset,rect)|Some((self.visible_rect(*rect)?,*asset))).collect(),sites:self.sites.clone(),cues:self.cues.clone(),toggles:self.toggles.clone()}
     }
 }
+
+/// A parsed spine can be completely blank. Treat it separately from broken
+/// containers so the reader can explain the result without changing progress.
+#[derive(Debug)]
+pub struct EmptyContent;
+
+impl std::fmt::Display for EmptyContent {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+        f.write_str("이 EPUB에는 표시할 본문이나 그림이 없습니다.")
+    }
+}
+
+impl std::error::Error for EmptyContent {}
 
 pub struct Document {
     package:Package,
@@ -197,12 +213,16 @@ impl Document {
             }
             if cache.len()>32 {cache.clear();}
             sources.sort_by_key(|(path,_)|path.is_empty());
-            let key = (sources, self.fonts.inline_fonts(&section.path).then_some(i));
-            let sheet=cache.entry(key).or_insert_with_key(|(sources,_)|{
+            let viewport=if layout.optimized {None}else{section.layout.viewport(&html)};
+            flow.layout=if let Some(v)=viewport {Layout{width:v.w,height:v.h,pad_x:0.,pad_y:0.,..layout}}else{layout};
+            let dimensions=viewport.map(|v|(v.w.to_bits(),v.h.to_bits()));
+            let key = (sources, self.fonts.inline_fonts(&section.path).then_some(i),dimensions);
+            let sheet=cache.entry(key).or_insert_with_key(|(sources,_,_)|{
                 let mut sheet=css::Sheet::new(self.fonts.names(sources,&section.path));
+                sheet.fixed=viewport.is_some();
                 for (path,inline) in sources {
-                    if path.is_empty() {sheet.add(inline,layout,path);}
-                    else if let Some((_,style))=stylesheets.get(path.as_str()) {sheet.add(style,layout,path);}
+                    if path.is_empty() {sheet.add(inline,flow.layout,path);}
+                    else if let Some((_,style))=stylesheets.get(path.as_str()) {sheet.add(style,flow.layout,path);}
                 }
                 sheet.compile();
                 sheet
@@ -210,6 +230,9 @@ impl Document {
             let start=flow.pages.len();
             let sounds=sound::Map::build(i,&section.path,root,flow.archive,&self.package.overlays,has_inline);
             flow.section(i,section,root,sheet,&sounds,&labels)?;
+            if let Some(v)=viewport {
+                for page in &mut flow.pages[start..] {page.fit_viewport(v,layout);}
+            }
             if flow.pages.len()>start {
                 let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
                 let name=name.trim().chars().take(128).collect::<String>();
@@ -219,7 +242,7 @@ impl Document {
                 headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
             }
         }
-        ensure!(!flow.pages.is_empty(),"표시할 본문이나 이미지가 없습니다. 파일의 내용과 암호화 여부를 확인하세요.");
+        ensure!(!flow.pages.is_empty(),EmptyContent);
         let count=flow.pages.len();
         if physical.vertical() {
             for page in &mut flow.pages {page.vertical_positions(physical.width);}
@@ -233,6 +256,15 @@ impl Document {
         let target=|path:&str|flow.targets.get(path)
             .or_else(||flow.targets.get(path.split('#').next()?)).copied().filter(|&i|i<count);
         for page in &mut flow.pages {
+            if page.frame.is_some() {
+                let mut visible=std::mem::take(&mut page.links);
+                visible.retain_mut(|(rect,_)|{
+                    let Some(r)=page.visible_rect(*rect) else {return false;};
+                    *rect=r;
+                    true
+                });
+                page.links=visible;
+            }
             page.links.retain_mut(|(rect,id)|{
                 let mut item=flow.links.get(*id);
                 if let Some(Target::Sound(signal,next))=item {
@@ -319,8 +351,8 @@ impl Source for Document {
         let mut pix=Pixmap::new(w,h).context("쪽을 그릴 수 없습니다.")?;
         pix.fill(color(page.paper));
         if let Some(wall)=page.wall {
-            let rect=Rect{x:self.layout.pad_x,y:self.layout.pad_y,
-                w:self.layout.width-2.*self.layout.pad_x,h:self.layout.height-2.*self.layout.pad_y};
+            let rect=page.frame.unwrap_or(Rect{x:self.layout.pad_x,y:self.layout.pad_y,
+                w:self.layout.width-2.*self.layout.pad_x,h:self.layout.height-2.*self.layout.pad_y});
             wall.paint(&mut pix,rect,scale,&self.pictures);
         }
         for &(rect,surface) in &page.decor {surface.paint(&mut pix,rect,scale,&self.pictures);}
@@ -349,6 +381,9 @@ impl Source for Document {
                 rectangle(&mut pix,Rect{x:glyph.x,y:glyph.y+glyph.size*0.12,w:glyph.advance+0.25,
                     h:(glyph.size*0.06).max(1.)},glyph.ink,scale);
             }
+        }
+        if let Some(frame)=page.frame {
+            fixed::clip(&mut pix,frame,scale,self.layout.paper);
         }
         Ok(Raster::from_rgba(w,h,pix.take()))
     }
