@@ -3,6 +3,37 @@ import assert from 'node:assert/strict';
 import { basename,dirname,join } from 'node:path';
 import { copyFileSync,existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync } from 'node:fs';
 
+export async function checkProcessingControls(pref, initial) {
+    assert.equal(initial.page,1);
+    assert.equal(initial.quality,100);
+    assert.equal(initial.form.hints,0);
+    assert.ok((await pref('slide-quality-focus')).form.visible);
+    const low=await pref('slide-quality-low');
+    assert.equal(low.quality,1);
+    assert.equal(low.form.hints,initial.counts.some(Boolean)?1:0);
+    const mid=await pref('slide-quality-mid');
+    assert.equal(mid.quality,80);
+    assert.equal((await pref('shift-left')).quality,75);
+    assert.equal((await pref('end')).quality,100);
+    const drag=await pref('slide-quality-drag');
+    assert.equal(drag.quality,100);
+    assert.ok(!drag.form.dragging && !drag.form.hints);
+    await pref('tab');
+    await pref('tab');
+    const threads=await pref('tab');
+    assert.ok(threads.form.visible && threads.scrollY < 0);
+    assert.equal((await pref('slide-threads-low')).threads,1);
+    const high=await pref('slide-threads-drag');
+    assert.equal(high.threads,initial.form.limit);
+    assert.ok(!high.form.dragging);
+    assert.equal((await pref('home')).threads,1);
+    assert.equal((await pref('end')).threads,initial.form.limit);
+    const undo=await pref('slide-threads-restore');
+    assert.equal(undo.threads,initial.threads);
+    assert.equal(undo.dirty,initial.dirty);
+    await pref('back');
+}
+
 export async function checkProcessing({source,folder,config,step,root}) {
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
     assert.equal(folder,join(dirname(source),'books'));
@@ -66,6 +97,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.ok((await run('key-escape')).metadata.draft);
         assert.deepEqual((await pref('open')).counts,[1,3,4]);
         const initial=await pref('processing');
+        await checkProcessingControls(pref,initial);
         assert.ok(initial.detail && !initial.logging && !initial.pass && initial.backup);
         assert.equal((await pref('low')).quality,1);
         assert.equal((await pref('high')).quality,100);
@@ -74,6 +106,7 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.ok(!(await pref('detail')).detail);
         const edited=await pref('accel');
         assert.ok(edited.rendering.unsaved);
+        assert.equal(edited.form.hints,Number(!initial.rendering.restart));
         assert.equal(edited.rendering.cpu,initial.rendering.cpu);
         const applied=await pref('apply');
         assert.ok(!applied.rendering.unsaved);
@@ -90,7 +123,8 @@ export async function checkProcessing({source,folder,config,step,root}) {
         assert.deepEqual(applied.counts,[1,3,4]);
         assert.ok(!existsSync(log));
         for (const op of ['quality','webp','format']) {
-            await pref(op);
+            const changed=await pref(op);
+            assert.equal(changed.form.hints,1);
             assert.equal((await pref('apply')).reset,false);
             const cancelled=await pref(op==='webp'?'escape':'enter');
             assert.ok(cancelled.open && cancelled.reset===null && cancelled.dirty);

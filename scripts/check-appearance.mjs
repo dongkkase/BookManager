@@ -33,6 +33,7 @@ export async function checkAppearance({ source, step }) {
     await run('motif');
     assert.ok((await run('reset-pattern')).painted);
     assert.equal((await run('drag')).settings.app_pattern_scale, 185);
+    assert.equal((await run('glow-drag')).settings.app_top_glow, 150);
     await run('system');
     await run('basic');
     assert.equal((await run('prism')).settings.app_background, 'prism');

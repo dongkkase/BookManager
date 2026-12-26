@@ -45,6 +45,21 @@ impl Desk {
                 }
                 self.appearance.scroll.scroll_to_bottom();
             }
+            "glow-drag" => {
+                let track = self.appearance.glow_track.get().expect("glow track");
+                let at = |t: f32| track.origin + point(px(9.) + (track.size.width - px(18.)) * t, track.size.height * 0.5);
+                return vec![
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position: at(0.1), button: MouseButton::Left, click_count: 1, ..Default::default()
+                    }),
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: at(0.75), pressed_button: Some(MouseButton::Left), modifiers: Default::default()
+                    }),
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position: at(0.75), button: MouseButton::Left, click_count: 1, ..Default::default()
+                    }),
+                ];
+            }
             "burst" => {
                 for i in [1, 3, 2, 37, 40, 5, 46, 39] {
                     self.choose_appearance(Control::Accent, i, w, cx);

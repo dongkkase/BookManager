@@ -41,6 +41,8 @@ pub(crate) struct State {
     hover: Option<(Control, usize)>,
     previous: Option<FocusHandle>,
     pub scroll: ScrollHandle,
+    #[cfg(feature = "visual-checks")]
+    glow_track: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     wallpaper: Option<(Paint, Picture)>,
     previews: Option<(Theme, bool, Vec<Picture>)>,
     drawing: bool,

@@ -25,6 +25,12 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.bounds(i) {
+            let viewport=p.scroll.bounds();
+            b.top()>=viewport.top() && b.bottom()<=viewport.bottom()
+        }else{false};
+        result["form"]=json!({"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
+            "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
         result["folders"]=self.folder_preference_report();
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
             "restart":startup::graphics::restart(p.saved.hardware_acceleration),
@@ -32,9 +38,48 @@ impl Desk {
         result
     }
 
+    fn exercise_processing(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
+        assert!(self.menu==Menu::Preferences && self.prefs.page==1);
+        let slider=if op.starts_with("quality-") {Slider::Quality}else{Slider::Threads};
+        let p=&self.prefs;
+        let track=p.form.tracks[slider as usize].get().expect("slider");
+        let position=|fraction:f32|track.origin+point(track.size.width*fraction,track.size.height*0.5);
+        let press=|position|PlatformInput::MouseDown(MouseDownEvent{
+            position,button:MouseButton::Left,click_count:1,..Default::default()});
+        let release=|position|PlatformInput::MouseUp(MouseUpEvent{
+            position,button:MouseButton::Left,click_count:1,..Default::default()});
+        let moved=|position|PlatformInput::MouseMove(MouseMoveEvent{
+            position,pressed_button:Some(MouseButton::Left),modifiers:Default::default()});
+        let events=match op {
+            "quality-low"|"threads-low"=>vec![press(position(0.)),release(position(0.))],
+            "quality-drag"|"threads-drag"=>vec![press(position(0.1)),moved(position(0.65)),moved(position(1.04)),release(position(1.04))],
+            "quality-mid"=>vec![press(position(0.8)),release(position(0.8))],
+            "threads-restore"=>{
+                let at=position((p.saved.archive.max_threads-1) as f32/(slider.limit()-1).max(1) as f32);
+                vec![press(at),release(at)]
+            }
+            "quality-focus"|"threads-focus"=>{
+                let action=if slider==Slider::Quality {PrefAction::Quality}else{PrefAction::Threads};
+                let i=p.actions().iter().position(|&a|a==action).unwrap();
+                self.prefs.focus=Focus::Body(i);
+                self.prefs.keyboard_nav=true;
+                self.scroll_preference(i);
+                cx.notify();
+                return;
+            }
+            _=>panic!("unknown processing slider check"),
+        };
+        w.on_next_frame(move|w,cx|{for e in events {w.dispatch_event(e,cx);}});
+        cx.notify();
+    }
+
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            op if op.starts_with("slide-")=>self.exercise_processing(&op[6..],w,cx),
+            "form-wide"=>w.resize(size(px(1440.),px(960.))),
+            "form-narrow"=>w.resize(size(px(802.),px(580.))),
+            "shift-left"=>self.preference_command("left",true,false,w,cx),
             op if op.starts_with("folders-")=>self.exercise_folder_preferences(&op["folders-".len()..],w,cx),
             op if op.starts_with("boot-")=>self.exercise_startup(op,w,cx),
             "quick"=>self.open_language(w,cx),

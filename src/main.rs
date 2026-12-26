@@ -208,6 +208,7 @@ enum Drag {
     AppearanceThumb(f32),
     WriterToolbarThumb(f32),
     AppearanceSlider(appearance::Slider, f32, f32),
+    PreferenceSlider(preferences::Slider),
     ColumnWidth(usize, f32, f32),
     RenameWidth(usize,f32,f32),
     Chapter(usize,f32,usize),

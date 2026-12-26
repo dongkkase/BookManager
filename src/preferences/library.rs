@@ -45,6 +45,13 @@ impl State {
     }
 
     pub(super) fn dirty(&self)->bool {self.rows!=self.saved}
+    // An alias edit or reordering alone does not schedule an index refresh.
+    pub(super) fn roots_changed(&self)->Option<bool> {
+        if !self.dirty() {return None;}
+        let keys=|rows:&[Registration]|rows.iter().map(|r|snapshot::key(&r.path)).collect::<HashSet<_>>();
+        (keys(&self.saved)!=keys(&self.rows)).then_some(self.rows.is_empty())
+    }
+
     pub(super) fn busy(&self)->bool {self.choosing}
 
     pub(super) fn composing(&self,cx:&App)->bool {

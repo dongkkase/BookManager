@@ -4,7 +4,7 @@ pub(super) fn help(text:impl crate::interface::Caption,c:Colors)->Div {
     div().text_size(px(interface::size(12.5))).line_height(px(interface::size(20.))).font(interface::ui_font(500.)).text_color(rgb(c.muted)).child(text.caption())
 }
 
-fn choice_name(list:List,name:&str)->String {
+pub(super) fn choice_name(list:List,name:&str)->String {
     match list {
         List::Format|List::Compression=>interface::tr(name).to_owned(),
         List::Font if name=="Default"=>interface::tr("기본값").into(),
@@ -12,9 +12,9 @@ fn choice_name(list:List,name:&str)->String {
     }
 }
 
-fn toggle(enabled:bool,c:Colors)->Div {
-    row().w(px(35.)).h(px(21.)).rounded_full().p(px(3.)).flex_none().bg(rgb(if enabled {c.accent}else{c.edge}))
-        .when(enabled,|n|n.justify_end()).child(div().size(px(15.)).rounded_full().bg(rgb(0xffffff)))
+pub(super) fn toggle(enabled:bool,c:Colors)->Div {
+    row().w(px(40.)).h(px(24.)).rounded_full().p(px(4.)).flex_none().bg(rgb(if enabled {c.accent}else{c.edge}))
+        .when(enabled,|n|n.justify_end()).child(div().size(px(16.)).rounded_full().bg(rgb(0xffffff)))
 }
 
 fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
@@ -30,16 +30,8 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Data=>return ("저장 폴더",p.data.display().to_string()),
         Screen=>("화면 설정","테마, 사이드바, 추천 도서 자동 넘김과 화면 효과를 설정합니다."),
         Show(List::Format)=>("변환 형식","원래 형식을 유지하거나 저장할 압축 형식을 지정합니다."),
-        Backup=>("원본 백업","파일을 바꾸기 전에 원본을 bak 폴더에 보관합니다."),
-        Flatten=>("폴더 평탄화","압축 안의 하위 폴더를 정리합니다."),
-        Pass=>("건너뛴 파일도 메타데이터로 전달","내부 파일명 변경에서 건너뛴 파일을 다음 작업에 포함합니다."),
-        Webp=>("전체 WebP 변환","압축 파일 안의 이미지를 WebP로 변환합니다."),
-        Quality=>("이미지 품질","1~100% 사이에서 선택합니다. WebP는 100%에서 무손실로 저장합니다."),
-        Show(List::Compression)=>("압축 수준","내부 파일명 변경 시 사용할 압축 수준을 선택합니다."),
-        Threads=>return ("동시 처리 수",interface::format("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",&[&values::cores().to_string(),&values::core_limit(values::cores()).to_string()])),
-        Acceleration=>("하드웨어 가속",startup::graphics::caption(p.saved.hardware_acceleration,p.draft.hardware_acceleration)),
-        Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
-        Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
+        Show(List::Compression)=>("압축 수준",""),
+        Backup|Flatten|Pass|Webp|Quality|Threads|Acceleration|Log|Detail=>unreachable!("processing form"),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
         Association(_)=>("파일 연결",""),
         Folder(_)=>("라이브러리",""),
@@ -147,17 +139,9 @@ impl Desk {
             .when(!caption.is_empty(),|n|n.child(help(caption,c)));
         let mut panel=row().w_full().flex_none().gap(px(12.)).px(px(14.)).py(px(13.)).min_h(px(50.)).rounded(px(9.))
             .border_1().border_color(rgb(if p.focus==Focus::Body(i){c.accent}else{c.line})).bg(rgb(c.card)).child(text);
-        let mut separate=false;
         use PrefAction::*;
         panel=match action {
             Play=>panel.child(toggle(a.play_sound,c)),
-            Backup=>panel.child(toggle(a.backup,c)),
-            Flatten=>panel.child(toggle(a.flatten,c)),
-            Webp=>panel.child(toggle(a.webp,c)),
-            Pass=>panel.child(toggle(v.pass_skip_meta,c)),
-            Acceleration=>panel.child(toggle(v.hardware_acceleration,c)),
-            Log=>panel.child(toggle(a.logging,c)),
-            Detail=>panel.child(toggle(a.detailed,c)),
             Errors=>panel.child(toggle(v.telemetry_error_reports,c)),
             Usage=>panel.child(toggle(v.telemetry_usage_stats,c)),
             Show(list)=>panel.child(outline(c).max_w(px(if self.width<740. {150.}else{218.}))
@@ -165,21 +149,10 @@ impl Desk {
             Listen=>panel.child(chip("Play","미리 듣기",c)),
             Native|Data=>panel.child(chip("FolderOpen","폴더 열기",c)),
             Notice(n)=>panel.child(icon(if p.expanded==Some(n){"ChevronUp"}else{"ChevronDown"},15.,c.muted)),
-            Threads|Quality=>{
-                let text=if action==Quality {format!("{}%",a.quality)}else{a.max_threads.to_string()};
-                separate=true;
-                for (j,delta) in [-1,1].into_iter().enumerate(){
-                    if j==1 {panel=panel.child(center().w(px(47.)).child(label(text.clone(),13.,620.,c.ink)));}
-                    panel=panel.child(button(square(if j==0 {"Minus"}else{"Plus"},c).bg(rgb(c.soft)),("prefs-step",i*2+j),c,cx,
-                        move|s,w,cx|s.preference_action(action,delta,w,cx)));
-                }
-                panel
-            }
             _=>panel.child(icon("ChevronRight",16.,c.accent)),
         };
         let mut node=col().w_full().flex_none().gap(px(8.));
-        if separate {node=node.child(panel);}
-        else{node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));}
+        node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));
         if action==Show(List::Scale) {
             let size=14.*v.font_scale as f32/100.;
             let name=&v.font_family;
@@ -241,6 +214,7 @@ impl Desk {
         pane=pane.child(row().w_full().flex_none().gap(px(20.)).child(heading).child(icon(symbol,28.,c.accent)));
         if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
         if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
+        if p.page==1 {return pane.child(self.preference_processing(cx));}
         if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
         let mut context=col().w_full().flex_none().gap(px(6.));
         match p.page {
@@ -293,6 +267,43 @@ impl Desk {
         center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(body.child(buttons))
     }
 
+    pub(super) fn apply_notes(&self)->Vec<(&'static str,&'static str)> {
+        let p=&self.prefs;
+        let mut notes=Vec::new();
+        if p.draft.requires_reset(&p.saved) && self.task_counts()!=[0;3] {
+            notes.push(("적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.","작업 목록 초기화"));
+        }
+        if let Some(empty)=p.folders.as_ref().and_then(library::State::roots_changed) {
+            notes.push(if empty {("등록한 폴더를 모두 해제하면 대시보드로 이동합니다.","대시보드로 이동")}else{
+                ("라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다.","폴더 인덱스 갱신")
+            });
+        }
+        if p.saved.hardware_acceleration!=p.draft.hardware_acceleration && startup::graphics::restart(p.draft.hardware_acceleration) {
+            notes.push(("가속 변경은 재시작 후 반영됩니다.","재시작 필요"));
+        }
+        notes
+    }
+
+    fn preference_message(&self,narrow:bool,short:bool)->Div {
+        let p=&self.prefs;
+        let c=self.c;
+        let notes=self.apply_notes();
+        let mut text=help(p.status.as_deref().map(interface::tr).unwrap_or_else(||interface::tr(
+            if p.saving {"설정을 저장하고 있습니다."}
+            else if p.dirty() {"적용하지 않은 변경이 있습니다."}
+            else if self.lib.shared.is_none() {"Rust 앱에만 저장"}
+            else if narrow {"기존 서재와 설정 공유 중"}
+            else {"적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다."}
+        )).to_owned(),c);
+        if !p.saving && !notes.is_empty() {
+            let brief=narrow || notes.len()>1 || self.width<interface::size(965.);
+            let labels=notes.into_iter().map(|(full,small)|interface::tr(if brief {small}else{full})).collect::<Vec<_>>();
+            let message=if brief {format!("{} · {}",interface::tr("변경 적용 시"),labels.join(" · "))}else{labels.join(" ")};
+            text=form::copy(message,c).font(interface::ui_font(650.)).text_color(rgb(c.gold));
+        }
+        text.flex_1().max_h(px(if short {42.}else{58.})).overflow_hidden()
+    }
+
     pub(crate) fn preferences_view(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
@@ -312,12 +323,7 @@ impl Desk {
             bottom=bottom.child(help(e.clone(),c).text_color(rgb(0xd05045)).flex_1().max_h(px(48.)).overflow_hidden())
                 .child(button(chip("RefreshCw","다시 불러오기",c),"prefs-refresh",c,cx,|s,_,cx|s.read_preferences(cx)));
         }else{
-            let msg=p.status.as_deref().unwrap_or(if p.saving {"설정을 저장하고 있습니다."}
-                else if p.dirty() {"적용하지 않은 변경이 있습니다."}
-                else if self.lib.shared.is_none() {"Rust 앱에만 저장"}
-                else if narrow {"기존 서재와 설정 공유 중"}
-                else {"적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다."});
-            bottom=bottom.child(help(interface::tr(msg).to_owned(),c).flex_1().max_h(px(if short {42.}else{58.})).overflow_hidden());
+            bottom=bottom.child(self.preference_message(narrow,short));
         }
         let apply=outline(c).min_w(px(76.)).bg(rgb(c.accent)).px(px(18.)).h(px(36.)).child(label(if p.saving{"저장 중"}else{"적용"},13.,660.,0xffffff))
             .when(p.focus==Focus::Apply,|n|n.border_2().border_color(rgb(c.ink)));
@@ -329,6 +335,7 @@ impl Desk {
         let dialog=col().w_full().max_w(px(1240.)).h_full().overflow_hidden()
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
         let mut mask=col().absolute().inset_0().occlude().pt(px(56.))
+            .on_mouse_move(cx.listener(Self::drag_in_panel))
             .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog));
         if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}

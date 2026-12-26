@@ -6,6 +6,9 @@ use anyhow::Result;
 
 mod values;
 mod view;
+mod form;
+mod processing;
+pub(crate) use processing::Slider;
 mod keys;
 mod library;
 mod language;
@@ -74,6 +77,7 @@ pub(crate) struct Panel {
     navigation:ScrollHandle,
     subnavigation:ScrollHandle,
     scroll:ScrollHandle,
+    form:form::Layout,
     choices:UniformListScrollHandle,
     preview:Option<sound::Preview>,
     saved:Values,
@@ -93,6 +97,7 @@ impl Panel {
         self.selected=None;
         self.preview=None;
         self.scroll=ScrollHandle::new();
+        self.form=form::Layout::default();
     }
     fn actions(&self)->Vec<PrefAction>{
         use PrefAction::*;
@@ -106,7 +111,7 @@ impl Panel {
                 all
             }
             1=>{
-                let mut all=vec![Show(List::Format),Backup,Flatten,Pass,Webp,Quality,Show(List::Compression),Threads,Acceleration,Log];
+                let mut all=vec![Show(List::Format),Backup,Flatten,Pass,Quality,Show(List::Compression),Webp,Threads,Acceleration,Log];
                 if self.draft.archive.logging {all.push(Detail);}
                 all
             }
@@ -508,6 +513,7 @@ impl Desk {
             Log=>v.archive.logging= !v.archive.logging,
             Detail if !v.archive.logging=>return,
             Detail=>v.archive.detailed= !v.archive.detailed,
+            Quality|Threads if delta==0=>return,
             Quality=>v.archive.quality=(i32::from(v.archive.quality)+delta).clamp(1,100) as u8,
             Threads=>v.archive.max_threads=(v.archive.max_threads as i32+delta).clamp(1,values::core_limit(values::cores()) as i32) as usize,
         }

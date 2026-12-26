@@ -151,6 +151,8 @@ impl Desk {
         let fraction = f32::from(value - min) / f32::from(max - min);
         let focused = p.focus == Control::Slide(slider);
         let cell = Rc::new(Cell::new(None));
+        #[cfg(feature = "visual-checks")]
+        let cell = if slider == Slider::Glow { p.glow_track.clone() } else { cell };
         let bounds = cell.clone();
         let range = center().relative().flex_1().h(px(24.)).rounded(px(5.)).border_1()
             .border_color(focus_color(c, focused)).px(px(8.))
@@ -221,12 +223,14 @@ impl Desk {
         let pane = col().absolute().w(px(width)).top(px(top)).right(px((self.width - width - 12.).clamp(12., 171.)))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.card)).rounded(c.card_radius())
             .shadow(shadow(if c.dark { 0x00000066 } else { 0x10223222 }, 14., 48.))
-            .occlude().overflow_hidden().child(header_bar).child(hairline(c.line))
+            .occlude().on_mouse_move(cx.listener(Self::drag_in_panel))
+            .overflow_hidden().child(header_bar).child(hairline(c.line))
             .when(p.error, |n| n.child(line("화면 꾸미기를 저장하지 못했습니다. F5로 다시 확인하세요.", 11., 590., c.danger)
                 .px(px(14.)).h(px(interface::row_height(30.)))))
             .child(col().relative().w_full().max_h(px(body_h)).child(body)
                 .child(self.scroll_thumb(&p.scroll, body_h, 6, cx)));
         let outside = div().absolute().size_full().occlude()
+            .on_mouse_move(cx.listener(Self::drag_in_panel))
             .on_mouse_down(MouseButton::Left, cx.listener(|s, _, w, cx| {
                 s.close_appearance(w, cx);
                 cx.stop_propagation();

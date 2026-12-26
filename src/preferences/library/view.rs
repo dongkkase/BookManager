@@ -1,5 +1,5 @@
 use super::*;
-use super::super::view::help;
+use super::super::{form::fieldset,view::help};
 use order::{Group,Slot};
 
 #[derive(Clone)]
@@ -17,11 +17,6 @@ impl Render for FolderDrag {
         outline(c).shadow_sm().max_w(px(300.)).child(icon("GripVertical",15.,c.muted))
             .child(line(self.title.clone(),12.,640.,c.ink))
     }
-}
-
-fn fieldset(c:Colors,inset:f32)->Div {
-    col().w_full().flex_none().border_1().border_color(rgb(c.line)).bg(rgb(c.card))
-        .p(px(inset)).rounded(px(13.)).gap(px(16.)).shadow_sm()
 }
 
 fn after(list:&ScrollHandle,index:usize,w:&Window)->bool{

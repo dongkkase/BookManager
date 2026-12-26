@@ -697,6 +697,14 @@ impl Desk {
         }
         track
     }
+    // An occluding panel owns pointer motion even while the mouse is held.
+    // Only forward drags originating in these panels to the window handler.
+    pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.drag, Some(Drag::PreferenceSlider(_) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_))) {
+            self.dragging(e, w, cx);
+        }
+    }
+
     pub fn dragging(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.organizer_motion(e,cx) || self.pointer_motion(e,w,cx) {return;}
         let Some(drag) = self.drag else {
@@ -749,6 +757,7 @@ impl Desk {
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
             }
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
+            Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
             Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {

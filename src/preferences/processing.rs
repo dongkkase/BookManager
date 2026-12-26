@@ -1,0 +1,128 @@
+use super::*;
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+pub(crate) enum Slider { Quality, Threads }
+
+impl Slider {
+    fn action(self)->PrefAction {
+        match self {Self::Quality=>PrefAction::Quality,Self::Threads=>PrefAction::Threads}
+    }
+
+    fn value(self,p:&Panel)->usize {
+        let a=&p.draft.archive;
+        match self {Self::Quality=>a.quality as usize,Self::Threads=>a.max_threads}
+    }
+
+    pub(super) fn limit(self)->usize {
+        match self {Self::Quality=>100,Self::Threads=>values::core_limit(values::cores())}
+    }
+}
+
+fn at_point(x:f32,left:f32,width:f32,limit:usize)->usize {
+    let t=((x-left)/width.max(1.)).clamp(0.,1.);
+    1+(t*limit.saturating_sub(1) as f32).round() as usize
+}
+
+impl Desk {
+    pub(crate) fn slide_preference(&mut self,slider:Slider,x:f32,w:&mut Window,cx:&mut Context<Self>) {
+        let p=&mut self.prefs;
+        if self.menu!=Menu::Preferences || p.page!=1 || !p.ready || p.loading || p.selected.is_some() || p.confirm_reset.is_some() {return;}
+        let Some(track)=p.form.tracks[slider as usize].get() else {return;};
+        let value=at_point(x,track.left().into(),track.size.width.into(),slider.limit());
+        let delta=value as i32-slider.value(p) as i32;
+        p.keyboard_nav=false;
+        self.preference_action(slider.action(),delta,w,cx);
+        cx.notify();
+    }
+
+    fn processing_slider(&self,slider:Slider,cx:&Context<Self>)->Div {
+        let p=&self.prefs;
+        let c=self.c;
+        let limit=slider.limit();
+        let value=slider.value(p).clamp(1,limit);
+        let (title,output)=match slider {
+            Slider::Quality=>("이미지 압축 품질 (Quality)",if value==100 {interface::tr("100% (무손실)").to_owned()}else{format!("{value}%")}),
+            Slider::Threads=>("다중 스레드 (Threads)",interface::translated!("{}개 동시 처리",value)),
+        };
+        let fraction=(value-1) as f32/(limit-1).max(1) as f32;
+        let track=p.form.tracks[slider as usize].clone();
+        let bar=row().relative().w_full().h(px(7.)).rounded_full().bg(rgb(c.edge))
+            .child(canvas(move|area,_,_|track.set(Some(area)),|_,_,_,_|{}).absolute().size_full())
+            .child(div().h_full().w(relative(fraction)).rounded_full().bg(rgb(c.accent)))
+            .child(div().absolute().left(relative(fraction)).ml(px(-7.5)).size(px(15.)).rounded_full()
+                .bg(rgb(c.accent)).shadow(shadow(0x11223324,1.,3.)));
+        let hit=center().flex_1().h(px(30.)).px(px(8.)).child(bar)
+            .id(("prefs-slider",slider as usize)).cursor_pointer()
+            .on_mouse_down(MouseButton::Left,cx.listener(move|s,event:&MouseDownEvent,w,cx|{
+                s.drag=Some(Drag::PreferenceSlider(slider));
+                s.slide_preference(slider,event.position.x.into(),w,cx);
+                cx.stop_propagation();
+            }));
+        let space=self.width.min(1240.)-self.preference_sidebar()-self.preference_inset()*2.-52.;
+        let stack=space<interface::size(485.);
+        let control=row().gap(px(8.)).child(hit)
+            .child(label(output,12.5,550.,c.ink).text_right().flex_none()
+                .min_w(px(interface::size(if interface::current()==1 {119.}else{82.}))));
+        let field=if stack {col().py(px(6.)).gap(px(3.))}else{row().gap(px(12.))};
+        let field=field.min_h(px(interface::row_height(40.))).pl(px(12.)).pr(px(10.))
+            .child(label(title,12.5,530.,c.ink).whitespace_normal())
+            .child(if stack {control.w_full()}else{control.flex_1()});
+        self.form_field(field,slider.action(),true)
+    }
+
+    pub(super) fn preference_processing(&self,cx:&Context<Self>)->Stateful<Div> {
+        use PrefAction::*;
+        let c=self.c;
+        let p=&self.prefs;
+        let v=&p.draft;
+        let a=&v.archive;
+        let files=self.form_group("파일 변환 및 보관")
+            .child(self.form_select(List::Format,"변환 포맷",cx))
+            .child(self.form_switch(Backup,a.backup,"원본 백업 (bak 폴더 생성)","",cx))
+            .child(self.form_switch(Flatten,a.flatten,"폴더 구조 평탄화 (하위 폴더 제거)",
+                "압축 파일 내의 폴더를 모두 무시하고 이미지를 최상단으로 꺼냅니다.",cx))
+            .child(self.form_switch(Pass,v.pass_skip_meta,"스킵된 파일도 메타데이터 관리로 넘기기",
+                "내부 파일명 변경에서 건너뛴 파일도 메타데이터 탭으로 보냅니다. 파일이 많으면 시간이 걸릴 수 있습니다.",cx));
+        let quality=col().flex_none()
+            .child(form::copy("JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%입니다.",c))
+            .child(form::copy("100% 미만은 손실 압축을 사용합니다. 용량이 줄지 않으면 원본 이미지를 유지합니다.",c));
+        let images=self.form_group("이미지 및 압축")
+            .child(self.processing_slider(Slider::Quality,cx)).child(quality)
+            .child(self.form_select(List::Compression,"재압축 강도",cx))
+            .child(form::copy("내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.",c))
+            .child(self.form_switch(Webp,a.webp,"이미지를 WebP로 일괄 변환",
+                "변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.",cx));
+        let notice=row().items_start().gap(px(8.)).px(px(14.)).py(px(12.)).rounded(px(6.))
+            .border_1().border_color(rgb(c.line)).bg(rgb(c.soft)).child(icon("Info",15.,c.muted))
+            .child(form::copy(interface::translated!(
+                "동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.",
+                Slider::Threads.limit()),c).flex_1().text_color(rgb(c.ink)));
+        let acceleration=format!("{} {}",interface::tr("화면이 깜빡이거나 표시 오류가 있으면 꺼 보세요."),
+            interface::tr(startup::graphics::caption(p.saved.hardware_acceleration,v.hardware_acceleration)));
+        let performance=self.form_group("처리 성능")
+            .child(self.processing_slider(Slider::Threads,cx)).child(notice)
+            .child(self.form_switch(Acceleration,v.hardware_acceleration,"하드웨어 가속 사용",acceleration,cx));
+        let logs=self.form_group("작업 기록")
+            .child(self.form_switch(Log,a.logging,"로그 파일 남기기",
+                "압축 파일 구조 정리, 내부 파일명 변경, 메타데이터 관리의 변경 내역을 작업한 파일 폴더의 BookManager.operations.bmlog 하나에 계속 추가합니다. 텍스트 편집기로 열 수 있습니다.",cx))
+            .child(self.form_switch(Detail,a.detailed,"디테일한 기록",
+                "내부 파일명과 메타데이터 항목의 변경 전후 값을 자세히 기록합니다. 끄면 변경한 항목과 수치만 간단히 기록합니다.",cx));
+        self.form_page().child(files).child(images).child(performance).child(logs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::at_point;
+
+    #[test]
+    fn sliders_clamp_both_edges_and_round_to_an_available_value() {
+        assert_eq!(at_point(-10.,20.,200.,100),1);
+        assert_eq!(at_point(20.,20.,200.,100),1);
+        assert_eq!(at_point(120.,20.,200.,100),51);
+        assert_eq!(at_point(220.,20.,200.,100),100);
+        assert_eq!(at_point(250.,20.,200.,18),18);
+        assert_eq!(at_point(120.,20.,200.,18),10);
+        assert_eq!(at_point(30.,20.,0.,1),1);
+    }
+}

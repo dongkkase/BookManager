@@ -31,7 +31,9 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
     };
     try {
         assert.equal((await open()).count,1);
-        const first=await state('add');
+        const added=await run('folders-add');
+        assert.equal(added.form.hints,1);
+        const first=added.folders;
         assert.ok(first.warning && first.count===4 && first.saved===1 && first.active===1);
         let f=await state('edit');
         assert.ok(f.changed && f.active===1 && f.edited===1 && f.groups===3 && f.sideBySide);
@@ -94,7 +96,9 @@ export async function checkLibraryPreferences({run,source,folder,config,db,libra
         assert.ok(db.prepare('SELECT path FROM files WHERE path=?').get(library.normalizeFilePath(book)));
         const indexed=scans();
         await state('second');
-        assert.equal((await key('alt-shift-up')).edited,0);
+        const reordered=await run('folders-press-alt-shift-up');
+        assert.equal(reordered.folders.edited,0);
+        assert.equal(reordered.form.hints,0);
         await key('ctrl-s');
         assert.equal(names()[0],'NAS 만화');
         assert.deepEqual(scans(),indexed);

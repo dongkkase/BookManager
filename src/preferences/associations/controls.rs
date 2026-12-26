@@ -37,6 +37,10 @@ impl State {
 impl Desk {
     pub(in super::super) fn scroll_preference(&self,i:usize){
         let p=&self.prefs;
+        if p.page==1 {
+            if let Some(bounds)=p.form.bounds(i) {crate::keyboard::reveal(&p.scroll,bounds);}
+            return;
+        }
         if p.page==2 && p.folders.is_some() {self.scroll_folder_action(i);return;}
         if p.page!=3 || i<BEGIN {p.scroll.scroll_to_item(i);return;}
         let mut index=BEGIN;

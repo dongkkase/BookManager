@@ -3845,3 +3845,37 @@ NAS나 대용량 드라이브의 폴더를 지정할 수 있습니다.	You can s
 별칭과 그룹 이름은 256자 이내로 입력하세요.	Use up to 256 characters for the alias and group name.	別名とグループ名は256文字以内で入力してください。
 추가할 라이브러리의 실제 폴더를 확인하세요.	Check that the library folder exists and can be opened.	追加するライブラリのフォルダを確認してください。
 다른 창에서 라이브러리 설정을 변경했습니다. F5로 다시 읽으세요.	Library settings changed in another window. Press F5 to reload.	別のウィンドウでライブラリ設定が変更されました。F5で再読み込みしてください。
+파일 변환 및 보관	File conversion & retention	ファイルの変換と保管
+변환 포맷	Output Format	変換フォーマット
+원본 백업 (bak 폴더 생성)	Backup Original (bak folder)	元ファイルをバックアップ (bak フォルダを作成)
+폴더 구조 평탄화 (하위 폴더 제거)	Flatten Folders (Remove Sub-folders)	フォルダ構成をフラット化 (サブフォルダを削除)
+압축 파일 내의 폴더를 모두 무시하고 이미지를 최상단으로 꺼냅니다.	Extracts all images to the root, ignoring folders.	アーカイブ内のフォルダをすべて無視し、画像を最上位に移動させます。
+스킵된 파일도 메타데이터 관리로 넘기기	Pass skipped files to Metadata Manager	スキップされたファイルもメタデータ管理へ渡す
+내부 파일명 변경에서 건너뛴 파일도 메타데이터 탭으로 보냅니다. 파일이 많으면 시간이 걸릴 수 있습니다.	Also send skipped files from Inner Renamer to Metadata Manager. Large batches may take a while.	内部ファイル名の変更でスキップしたファイルもメタデータタブに送ります。大量のファイルには時間がかかります。
+이미지 및 압축	Images & compression	画像と圧縮
+이미지 압축 품질 (Quality)	Image Compression Quality	画像圧縮品質 (Quality)
+JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%입니다.	Quality for JPEG compression and WebP conversion. The recommended range is 80–85%.	JPEG圧縮とWebP変換の画質を設定します。推奨値は80～85%です。
+재압축 강도	Re-archive Strength	再圧縮の強度
+내부 파일명 변경에서 다시 압축할 때만 적용됩니다. 빠름은 속도 우선, 최대 압축은 용량 우선입니다.	Only used when re-archiving in Inner Renamer. Fast prioritizes speed. Maximum compression prioritizes file size.	内部ファイル名変更で再圧縮する場合にのみ適用されます。高速は速度優先、最大圧縮は容量優先です。
+이미지를 WebP로 일괄 변환	Convert images to WebP	画像をWebPに一括変換
+변환 후 용량이 줄어드는 이미지만 WebP로 바꿉니다. 움직이는 이미지와 고색심도 이미지는 그대로 둡니다.	Convert only images that become smaller. Animated and high bit depth images keep their original format.	サイズが小さくなる画像だけをWebPに変換します。アニメーションと高ビット深度の画像はそのままにします。
+처리 성능	Processing performance	処理性能
+다중 스레드 (Threads)	Multi-threads	マルチスレッド (Threads)
+동시에 처리할 작업 수입니다. 값을 높이면 CPU 사용량이 늘어납니다. 이 기기에서는 시스템 여유를 남기도록 최대 {}개까지 사용할 수 있습니다.	The number of tasks to process at the same time. Higher values increase CPU usage. This device allows up to {} to leave capacity for the system.	同時に処理する作業数です。値を上げるとCPU使用率が増えます。この端末では、システムの余裕を残すために最大{}件まで使用できます。
+하드웨어 가속 사용	Use hardware acceleration	ハードウェアアクセラレーションを使用
+화면이 깜빡이거나 표시 오류가 있으면 꺼 보세요.	Try turning this off if the screen flickers or displays incorrectly.	画面がちらつく場合や正しく表示されない場合はオフにしてください。
+작업 기록	Operation history	作業履歴
+압축 파일 구조 정리, 내부 파일명 변경, 메타데이터 관리의 변경 내역을 작업한 파일 폴더의 BookManager.operations.bmlog 하나에 계속 추가합니다. 텍스트 편집기로 열 수 있습니다.	Append changes from Archive Organizer, Inner Renamer, and Metadata Manager to one BookManager.operations.bmlog file in each processed file’s folder. Open it with a text editor.	圧縮ファイルの構造整理、内部ファイル名変更、メタデータ管理の変更履歴を、処理したファイルのフォルダーごとに1つのBookManager.operations.bmlogへ追記します。テキストエディターで開けます。
+내부 파일명과 메타데이터 항목의 변경 전후 값을 자세히 기록합니다. 끄면 변경한 항목과 수치만 간단히 기록합니다.	Record detailed before-and-after values for internal filenames and metadata fields. When off, briefly record only changed items and figures.	内部ファイル名とメタデータ項目の変更前後の値を詳しく記録します。オフの場合は変更した項目と数値のみを簡潔に記録します。
+100% 미만은 손실 압축을 사용합니다. 용량이 줄지 않으면 원본 이미지를 유지합니다.	Values below 100% use lossy compression. The original image is kept if the file size does not decrease.	100%未満では非可逆圧縮を使用します。容量が減らない場合は元の画像を保持します。
+등록한 폴더를 모두 해제하면 대시보드로 이동합니다.	Removing all library folders opens the dashboard.	登録したフォルダをすべて解除するとダッシュボードに移動します。
+작업 목록 초기화	Clear task lists	作業一覧をクリア
+폴더 인덱스 갱신	Refresh index	索引を更新
+재시작 필요	Restart needed	再起動が必要
+대시보드로 이동	Open dashboard	ダッシュボードへ
+100% (무손실)	100% (lossless)	100%（ロスレス）
+{}개 동시 처리	{} concurrent tasks	{}件を同時処理
+변경 적용 시	On apply	適用時
+적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.	Applying clears the archive, renaming and metadata queues.	適用すると圧縮整理・ファイル名変更・メタデータの作業一覧が空になります。
+라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다.	After the library changes, the Folders tab refreshes the index.	ライブラリ変更後、フォルダタブでインデックスを更新します。
+가속 변경은 재시작 후 반영됩니다.	Restart to apply the acceleration change.	高速化の変更は再起動後に有効になります。
