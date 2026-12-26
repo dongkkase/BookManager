@@ -6,7 +6,9 @@ use tiny_skia::{FillRule,FilterQuality,Paint,PathBuilder,Pattern,Pixmap,SpreadMo
 #[derive(Clone,Copy)]
 pub(super) enum Surface {
     Solid(u32),
+    Dashed{ink:u32,dots:bool},
     Round(u32,[f32;4],f32),
+    Outline{ink:u32,radii:[f32;4],width:f32,dots:bool},
     Artwork(usize,Size,Backdrop),
 }
 
@@ -25,11 +27,56 @@ fn rounded(path:&mut PathBuilder,r:Rect,radii:[f32;4]) {
     path.close();
 }
 
+// Keep the layout cost per edge constant. Build at most one bounded path
+// for the dashed edge at paint time, even when a book sets an enormous size.
+fn dashed(pix:&mut Pixmap,r:Rect,scale:f32,ink:u32,dots:bool) {
+    let horizontal=r.w>=r.h;
+    let length=r.w.max(r.h);
+    let width=r.w.min(r.h);
+    let dash=if dots {width}else{width*3.};
+    let gap=if dots {width}else{width*2.};
+    let count=((length+gap)/(dash+gap)).round().clamp(1.,1024.) as usize;
+    if count<=1 || width*scale<0.5 {return rectangle(pix,r,ink,scale);}
+    let stride=(length-dash)/(count-1) as f32;
+    let mut path=PathBuilder::new();
+    for i in 0..count {
+        let offset=stride*i as f32;
+        let (x,y,w,h)=if horizontal {(r.x+offset,r.y,dash,width)}else{(r.x,r.y+offset,width,dash)};
+        if dots {
+            path.push_circle(x+w*0.5,y+h*0.5,width*0.5);
+        } else if let Some(rect)=tiny_skia::Rect::from_xywh(x,y,w,h) {
+            path.push_rect(rect);
+        }
+    }
+    let Some(path)=path.finish() else {return;};
+    let mut paint=Paint::default();
+    paint.set_color(color(ink));
+    pix.fill_path(&path,&paint,FillRule::Winding,Transform::from_scale(scale,scale),None);
+}
+
 impl Surface {
     pub(super) fn paint(self,pix:&mut Pixmap,r:Rect,scale:f32,pictures:&Pictures) {
         if r.w<=0. || r.h<=0. {return;}
         match self {
             Self::Solid(c)=>rectangle(pix,r,c,scale),
+            Self::Dashed{ink,dots}=>dashed(pix,r,scale,ink,dots),
+            Self::Outline{ink,radii,width,dots}=>{
+                use tiny_skia::{LineCap,Stroke,StrokeDash};
+                let inset=width*0.5;
+                let inside=Rect{x:r.x+inset,y:r.y+inset,w:r.w-width,h:r.h-width};
+                if inside.w<=0. || inside.h<=0. {return;}
+                let mut path=PathBuilder::new();
+                rounded(&mut path,inside,radii.map(|v|(v-inset).max(0.)));
+                let Some(path)=path.finish() else {return;};
+                let mut paint=Paint::default();
+                paint.set_color(color(ink));
+                let step=width.max((r.w+r.h)/1024.);
+                let (pattern,line_cap)=if dots {
+                    (vec![step*0.01,step*1.99],LineCap::Round)
+                }else{(vec![step*3.,step*2.],LineCap::Butt)};
+                let stroke=Stroke{width,line_cap,dash:StrokeDash::new(pattern,0.),..Stroke::default()};
+                pix.stroke_path(&path,&paint,&stroke,Transform::from_scale(scale,scale),None);
+            }
             Self::Round(c,radii,stroke)=>{
                 let mut path=PathBuilder::new();
                 rounded(&mut path,r,radii);

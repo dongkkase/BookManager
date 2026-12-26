@@ -49,11 +49,36 @@ impl Illustration {
     }
 }
 
+#[derive(Clone,Copy)]
+struct PageItems {
+    pictures:usize,
+    glyphs:usize,
+    links:usize,
+    furniture:usize,
+    decor:usize,
+}
+
+impl PageItems {
+    fn at(page:&Page)->Self {
+        Self{pictures:page.pictures.len(),glyphs:page.glyphs.len(),links:page.links.len(),
+            furniture:page.furniture.len(),decor:page.decor.len()}
+    }
+
+    fn shift_to(self,end:Self,page:&mut Page,dy:f32) {
+        for (_,rect) in &mut page.pictures[self.pictures..end.pictures] {rect.y+=dy;}
+        for glyph in &mut page.glyphs[self.glyphs..end.glyphs] {glyph.y+=dy;}
+        for (rect,_) in &mut page.links[self.links..end.links] {rect.y+=dy;}
+        for glyph in &mut page.furniture[self.furniture..end.furniture] {glyph.y+=dy;}
+        for (rect,_) in &mut page.decor[self.decor..end.decor] {rect.y+=dy;}
+    }
+}
+
 struct Run {
     end:usize,
     style:Style,
     link:Option<usize>,
     picture:Option<Illustration>,
+    enclosing:Option<[f32;2]>,
 }
 
 struct Annotation {
@@ -84,7 +109,7 @@ impl Paragraph {
     fn commit_space(&mut self) {
         if let Some((style,link))=self.space.take() {
             self.text.push(' ');
-            self.runs.push(Run{end:self.text.len(),style,link,picture:None});
+            self.runs.push(Run{end:self.text.len(),style,link,enclosing:None,picture:None});
         }
     }
 
@@ -106,7 +131,7 @@ impl Paragraph {
             }
         }
         if start<self.text.len() {
-            self.runs.push(Run{end:self.text.len(),style,link,picture:None});
+            self.runs.push(Run{end:self.text.len(),style,link,enclosing:None,picture:None});
         }
         if pending && self.space.is_none() {self.space=Some((style,link));}
     }
@@ -114,7 +139,7 @@ impl Paragraph {
     fn image(&mut self, picture:Illustration, style:Style,link:Option<usize>) {
         self.commit_space();
         self.text.push('\u{fffc}');
-        self.runs.push(Run{end:self.text.len(),style,link,picture:Some(picture)});
+        self.runs.push(Run{end:self.text.len(),style,link,enclosing:None,picture:Some(picture)});
     }
 }
 
@@ -138,6 +163,7 @@ struct Line {
     end:usize,
     left:f32,
     extra:f32,
+    last_adjust:f32,
     above:f32,
     height:f32,
 }
@@ -345,6 +371,13 @@ impl Flow<'_,'_,'_> {
         } else {self.sheet.resolve_style(el,inherited,layout,parent.width,self.fixed)};
         if self.revealed && s.concealed {s.hidden=false;s.backdrop.alpha=1.;}
         if s.hidden {return Ok(());}
+        if s.cell {
+            // For a cell, vertical-align positions the whole content in
+            // the row. Do not also raise or lower each individual glyph.
+            s.middle_box=s.vertical==Vertical::Middle;
+            s.end_box=s.vertical==Vertical::Bottom;
+            s.vertical=Vertical::Baseline;
+        }
         if pos.relative || pos.absolute {
             return self.positioned(el,parent,s,pos,link,depth);
         }
@@ -388,7 +421,8 @@ impl Flow<'_,'_,'_> {
         if tag=="br" && parent.style.legacy_box {return Ok(());}
         let replaced=matches!(tag,"img"|"svg"|"image");
         let in_flow=self.fragment.is_none() && !replaced && tag!="body";
-        let group=matches!(tag,"div"|"section"|"aside"|"p"|"figure") ||
+        let standalone=!replaced && inherited.block && self.standalone_label(el,&mut s,parent);
+        let group=standalone || matches!(tag,"div"|"section"|"aside"|"p"|"figure") ||
             (s.inline_box && el.descendent_elements().take(32).any(|n|matches!(n.value().name(),"img"|"svg")));
         let simple_table=s.table && s.width==0. && !matches!(tag,"tr"|"table")
             && (s.auto_left || s.auto_right)
@@ -461,7 +495,9 @@ impl Flow<'_,'_,'_> {
                 self.advance(metrics.height())?;
                 self.para.space=None;
             } else {
-                self.flush(parent)?;
+                let more=el.next_siblings().any(|n|n.value().is_element() ||
+                    n.value().as_text().is_some_and(|v|!v.trim().is_empty()));
+                self.flush_before_break(parent,more)?;
             }
             self.continued=Some(parent.id);
             return Ok(());
@@ -533,7 +569,7 @@ impl Flow<'_,'_,'_> {
                 // A fixed-size child can occupy its parent's right margin, but
                 // must stay inside the visible column (never spill into its neighbour).
                 let visible=layout.width-layout.pad_x-parent.left-s.margin[3]-inset;
-                width=(s.width-sizing).min(if self.fragment.is_none() {visible.max(available)}else{available});
+                width=(s.width-sizing).min(if self.fragment.is_none() && !s.cell {visible.max(available)}else{available});
             }
             if s.max_width>0. {width=width.min(s.max_width-sizing);}
             width=width.max((s.min_width-sizing).min(available)).clamp(1.,layout.width);
@@ -544,8 +580,7 @@ impl Flow<'_,'_,'_> {
         } else {parent};
         let start_y=self.y+self.margin;
         let start_page=self.engine.pages.len();
-        let start_index=self.page.decor.len();
-        let starts=(self.page.pictures.len(),self.page.glyphs.len(),self.page.links.len(),self.page.furniture.len());
+        let starts=PageItems::at(&self.page);
         let mut ornaments=vec![];
         if let Some((url,title))=media {
             let index=self.engine.links.len();
@@ -553,7 +588,7 @@ impl Flow<'_,'_,'_> {
             self.engine.links.push(Target::Site(url.into()));
             let label=if title.trim().is_empty() {fallback}else{title.trim()};
             self.push_text(label,Style{underline:true,..s},Some(index));
-        } else if tag=="hr" {
+        } else if tag=="hr" && layout.optimized {
             let height=s.height.max(1.);
             let y=self.advance(height)?;
             self.page.decor.push((Rect{x:block.left,y,w:block.width,h:height},Surface::Solid(s.background.unwrap_or(s.ink))));
@@ -578,6 +613,17 @@ impl Flow<'_,'_,'_> {
             let first=self.para.text.len();
             ornaments=self.children(el,0,block,s,link,depth)?;
             if !s.block && first<self.para.text.len() {
+                // A baseline-aligned inline ancestor contributes its own
+                // line box even when all its text lives in a super/subscript.
+                if s.vertical==Vertical::Baseline && el.child_elements().next().is_some() {
+                    let m=self.engine.fonts.metrics(s);
+                    let start=self.para.runs.partition_point(|r|r.end<=first);
+                    for run in &mut self.para.runs[start..] {
+                        let extents=run.enclosing.get_or_insert([m.above,m.below]);
+                        extents[0]=extents[0].max(m.above);
+                        extents[1]=extents[1].max(m.below);
+                    }
+                }
                 let left=s.margin[3]+s.padding[3]+s.border[3].width;
                 let right=s.margin[1]+s.padding[1]+s.border[1].width;
                 let width=if s.inline_box {s.width.max(s.min_width)}else{0.};
@@ -594,19 +640,19 @@ impl Flow<'_,'_,'_> {
                     let space=(start_y+min-self.y).max(0.);
                     let shift=if s.end_box {space} else if s.middle_box {space*0.5} else {0.};
                     if shift>0. {
-                        for (_,rect) in &mut self.page.pictures[starts.0..] {rect.y+=shift;}
-                        for glyph in &mut self.page.glyphs[starts.1..] {glyph.y+=shift;}
-                        for (rect,_) in &mut self.page.links[starts.2..] {rect.y+=shift;}
-                        for glyph in &mut self.page.furniture[starts.3..] {glyph.y+=shift;}
-                        for (rect,_) in &mut self.page.decor[start_index..] {rect.y+=shift;}
+                        starts.shift_to(PageItems::at(&self.page),&mut self.page,shift);
                     }
-                    self.y+=space;
+                    if s.cell {
+                        self.y+=space.max(self.margin);
+                    }else{
+                        self.y+=space;
+                    }
                     self.margin=0.;
                 }
                 if !ornaments.is_empty() {
                     self.paint_ornaments(ornaments,block,start_y,depth)?;
                 }
-                self.decorate(block,start_y,start_index,artwork);
+                self.decorate(block,start_y,starts.decor,artwork);
             }
             let bottom=s.padding[2]+s.border[2].width;
             if bottom>0. {self.y+=self.margin+bottom;self.margin=0.;}
@@ -659,7 +705,7 @@ impl Flow<'_,'_,'_> {
                         if i>0 {
                             if self.para.text.is_empty() {
                                 self.advance(self.engine.fonts.metrics(s).height())?;
-                            } else {self.flush(block)?;}
+                            } else {self.flush_before_break(block,!line.is_empty())?;}
                             self.continued=Some(block.id);
                         }
                         self.push_text(line,s,link);
@@ -683,8 +729,9 @@ impl Flow<'_,'_,'_> {
                 if s.hidden {continue;}
                 if s.cell {
                     if cells.len()==16 {return Ok(false);}
-                    let width=if s.width>0. {s.width+s.padding[1]+s.padding[3]}else{0.};
-                    cells.push((node,width));
+                    let inset=if s.border_box {0.}else{s.padding[1]+s.padding[3]+s.border[1].width+s.border[3].width};
+                    let width=if s.width>0. {s.width+inset}else{0.};
+                    cells.push((node,width,s.vertical));
                     continue;
                 }
             } else if !child.value().as_text().is_some_and(|s|!s.trim().is_empty()) {
@@ -694,23 +741,32 @@ impl Flow<'_,'_,'_> {
             break;
         }
         if cells.is_empty() || (cells.len()==1 && tail.is_none()) {return Ok(false);}
-        let total=cells.iter().map(|(_,w)|*w).sum::<f32>();
-        let auto=cells.iter().filter(|(_,w)|*w==0.).count()+usize::from(tail.is_some());
+        let total=cells.iter().map(|(_,w,_)|*w).sum::<f32>();
+        let auto=cells.iter().filter(|(_,w,_)|*w==0.).count()+usize::from(tail.is_some());
         let each=(block.width-total)/auto.max(1) as f32;
         if total>block.width || (auto>0 && each<1.) {return Ok(false);}
         let height=self.engine.fonts.metrics(block.style).height();
-        if self.y+self.margin+height>self.bottom() && !self.page.empty() {self.finish()?;}
+        let room=self.bottom()-self.y-self.margin;
+        if !self.page.empty() && (room+0.001<height ||
+            (tail.is_some() && self.row_needs_break(el,block,link,depth,room,height)?)) {
+            self.finish()?;
+        }
         let page=self.engine.pages.len();
         let y=self.y+self.margin;
         let mut bottom=y;
         let mut x=block.left;
-        for (cell,w) in cells {
+        let mut alignments=vec![];
+        for (cell,w,alignment) in cells {
             let width=if w==0. {each}else{w};
             if self.engine.pages.len()==page {self.y=y;}
             self.margin=0.;
             let column=Block{left:x,width,..block};
+            let start=PageItems::at(&self.page);
             self.walk(cell,column,block.style,link,depth+1)?;
             self.flush(column)?;
+            if matches!(alignment,Vertical::Middle|Vertical::Bottom) {
+                alignments.push((start,PageItems::at(&self.page),self.y,alignment));
+            }
             bottom=bottom.max(self.y);
             x+=width;
         }
@@ -722,7 +778,13 @@ impl Flow<'_,'_,'_> {
             self.flush(column)?;
             bottom=bottom.max(self.y);
         }
-        if self.engine.pages.len()==page {self.y=bottom;}
+        if self.engine.pages.len()==page {
+            for (start,end,edge,alignment) in alignments {
+                let shift=if alignment==Vertical::Middle {(bottom-edge)*0.5}else{bottom-edge};
+                if shift>0. {start.shift_to(end,&mut self.page,shift);}
+            }
+            self.y=bottom;
+        }
         self.margin=0.;
         Ok(true)
     }
@@ -745,14 +807,45 @@ impl Flow<'_,'_,'_> {
         if let Some(artwork)=artwork && h>0. {
             self.page.decor.insert(index,(Rect{x:x+l,y:y+t,w:w-r-l,h:h-t-b},artwork));
         }
+        let strokes=s.border.map(|edge|if edge.line==css::BorderLine::Double && edge.width>=3. {
+            (edge.width/3.).round()
+        }else{edge.width});
         if rounded && t>0. && s.border[0].ink<=0xffffff && s.border.iter().all(|b|b==&s.border[0]) {
-            self.page.decor.push((Rect{x,y,w,h},Surface::Round(s.border[0].ink,s.radius,t)));
+            let stroke=strokes[0];
+            let ink=s.border[0].ink;
+            let line=s.border[0].line;
+            if matches!(line,css::BorderLine::Dotted|css::BorderLine::Dashed) && stroke<w.min(h) {
+                let dots=line==css::BorderLine::Dotted;
+                let frame=Surface::Outline{ink,radii:s.radius,width:stroke,dots};
+                self.page.decor.push((Rect{x,y,w,h},frame));
+                return;
+            }
+            self.page.decor.push((Rect{x,y,w,h},Surface::Round(ink,s.radius,stroke)));
+            let inset=t-stroke;
+            if inset>0. && w>2.*inset && h>2.*inset {
+                let rect=Rect{x:x+inset,y:y+inset,w:w-2.*inset,h:h-2.*inset};
+                let radii=s.radius.map(|v|(v-inset).max(0.));
+                self.page.decor.push((rect,Surface::Round(ink,radii,stroke)));
+            }
             return;
         }
-        for (border,rect) in s.border.into_iter().zip([
-            Rect{x,y,w,h:t},Rect{x:x+w-r,y,w:r,h},Rect{x,y:y+h-b,w,h:b},Rect{x,y,w:l,h},
-        ]) {
-            if border.width>0. && border.ink<=0xffffff {self.page.decor.push((rect,Surface::Solid(border.ink)));}
+        let [top,right,bottom,left]=strokes;
+        let sides=|x:f32,y:f32,w:f32,h:f32|[
+            Rect{x,y,w,h:top},Rect{x:x+w-right,y,w:right,h},Rect{x,y:y+h-bottom,w,h:bottom},Rect{x,y,w:left,h},
+        ];
+        let outer=sides(x,y,w,h);
+        let inner=sides(x+l-left,y+t-top,w-l+left-r+right,h-t+top-b+bottom);
+        for (i,border) in s.border.into_iter().enumerate() {
+            if border.width<=0. || border.ink>0xffffff {continue;}
+            let paint=match border.line {
+                css::BorderLine::Dotted=>Surface::Dashed{ink:border.ink,dots:true},
+                css::BorderLine::Dashed=>Surface::Dashed{ink:border.ink,dots:false},
+                _=>Surface::Solid(border.ink),
+            };
+            self.page.decor.push((outer[i],paint));
+            if strokes[i]<border.width && inner[i].w>0. && inner[i].h>0. {
+                self.page.decor.push((inner[i],paint));
+            }
         }
     }
 
@@ -855,6 +948,12 @@ impl Flow<'_,'_,'_> {
                 (m.above,m.below)
             };
             let raise=rise(s.vertical,parent,above,below);
+            // Tight line-height can put the lower edge above the baseline.
+            // Only compare it against an actual ancestor, never a zero box.
+            let (above,below)=if let Some([top,bottom])=run.enclosing
+                && !matches!(s.vertical,Vertical::Top|Vertical::Bottom) {
+                (above.max(top-raise),below.max(bottom+raise))
+            }else{(above,below)};
             self.spacing.resize(self.glyphs.len(),Span{
                 above,below,inset:[0.;2],raise,vertical:s.vertical,link:run.link,background:s.background,
                 run:id,wrap:s.wrap,nowrap:s.nowrap,
@@ -881,7 +980,9 @@ impl Flow<'_,'_,'_> {
                     || (previous==' ' && ch=='.' && para.text.as_bytes().get(pos+1).is_some_and(u8::is_ascii_digit)),
                 Wrap::Keep=>normal && (!ch.is_alphanumeric() || !previous.is_alphanumeric()),
                 Wrap::All=>!prohibited(previous,ch)
-                    && !(matches!(previous,'’'|'”') && ch.is_alphanumeric()),
+                    && (previous==' ' || !matches!(ch,'…'|'"'|'\''))
+                    && !(ch=='-' && matches!(previous,'가'..='힣'))
+                    && !(matches!(previous,'’'|'”'|'"'|'\'') && ch.is_alphanumeric()),
             };
             let nowrap=span.nowrap && i>0 && self.spacing[i-1].nowrap;
             self.breaks.push(cluster && !nowrap && !preserved && (allowed || atomic));
@@ -955,6 +1056,44 @@ impl Flow<'_,'_,'_> {
         Ok(())
     }
 
+    // Plain-text dividers are often authored as one unbreakable run. Keep
+    // its original glyphs and selection offsets while fitting the final mark
+    // inside the column. Never condense prose, links, or preformatted text.
+    fn fit_divider(&mut self,para:&Paragraph,limit:f32) {
+        let n=self.glyphs.len();
+        if !(12..=512).contains(&n) || n!=para.text.len() || para.runs.len()!=1
+            || self.engine.layout.optimized || self.fixed.is_some() {return;}
+        let run=&para.runs[0];
+        let bytes=para.text.as_bytes();
+        // A row of hyphens still takes normal line breaks in the reader.
+        if run.link.is_some() || run.style.pre || run.style.vertical_flow || run.style.wrap!=Wrap::Normal
+            || !bytes.iter().all(|c|*c==b'=')
+            || self.breaks.iter().any(|allowed|*allowed)
+            || self.spacing.iter().any(|s|s.inset!=[0.;2]) {return;}
+        let last=self.glyphs[n-1].advance;
+        let step=(limit-last)/(n-1) as f32;
+        if step>=last || step<(last*0.25).max(1.) {return;}
+        for g in &mut self.glyphs[..n-1] {g.advance=step;}
+    }
+
+    // A pair adjustment in a shaped Latin word applies only while both
+    // letters share a line. Keep ligatures and other clusters intact.
+    fn line_end_adjustment(&self,para:&Paragraph,end:usize)->f32 {
+        if end==0 || end==self.glyphs.len() || !self.breaks[end] {return 0.;}
+        let span=self.spacing[end-1];
+        if span.wrap!=Wrap::All || span.run!=self.spacing[end].run {return 0.;}
+        let last=self.glyphs[end-1];
+        let next=self.glyphs[end];
+        let bytes=para.text.as_bytes();
+        if last.font!=next.font || last.offset+1!=next.offset
+            || !bytes[last.offset as usize].is_ascii_alphabetic()
+            || !bytes[next.offset as usize].is_ascii_alphabetic() {return 0.;}
+        let style=para.runs[span.run].style;
+        if style.vertical_flow || span.inset!=[0.;2] {return 0.;}
+        let Some(advance)=self.engine.fonts.unpaired_advance(last) else {return 0.;};
+        (advance+style.space).clamp(0.,style.size*5.+64.)-last.advance
+    }
+
     fn build_lines(&mut self, block:Block, para:&Paragraph, parent:Metrics,mut from:usize) {
         let mut indent=if from>0 || self.continued==Some(block.id) {0.} else {
             block.style.indent_percent.map_or(block.style.indent,|r|css::units(r*block.width))
@@ -973,6 +1112,7 @@ impl Flow<'_,'_,'_> {
                 }
             }
             let limit=(right-left-indent).max(1.);
+            if from==0 {self.fit_divider(para,limit);}
             let mut last=None;
             let mut end=from;
             let mut width=0.;
@@ -986,6 +1126,14 @@ impl Flow<'_,'_,'_> {
                 width+=g.advance;
                 end+=1;
             }
+            let mut last_adjust=self.line_end_adjustment(para,end);
+            while end>from+1 && last_adjust>0. && width+last_adjust>limit+1./64. {
+                let Some(earlier)=(from+1..end).rev().find(|i|self.breaks[*i]) else {break;};
+                for g in &self.glyphs[earlier..end] {width-=g.advance;}
+                end=earlier;
+                last_adjust=self.line_end_adjustment(para,end);
+            }
+            width+=last_adjust;
             let mut visible=end;
             if !block.style.pre {
                 while visible>from && para.text.as_bytes()[self.glyphs[visible-1].offset as usize]==b' ' {
@@ -1025,7 +1173,7 @@ impl Flow<'_,'_,'_> {
                 let height=(above+below).max(0.);
                 self.measure=self.measure.max(left+indent+width);
                 let extra=(limit-width).max(0.);
-                self.lines.push(Line{start:from,end:visible,left:left+indent,extra,above,height});
+                self.lines.push(Line{start:from,end:visible,left:left+indent,extra,last_adjust,above,height});
                 y+=height;
             }
             from=end.max(from+1);
@@ -1119,6 +1267,7 @@ impl Flow<'_,'_,'_> {
             g.offset=(base+pos-src) as u32;
             g.x+=x;
             g.y+=baseline;
+            if i+1==end {g.advance+=line.last_adjust;}
             if space || (blanks==0 && i+1<end) {g.advance+=spread;}
             let rect=Rect{x,y,w:g.advance,h:height};
             if let Some(bg)=span.background && bg!=self.paper && Some(bg)!=block.style.background {
@@ -1146,6 +1295,13 @@ impl Flow<'_,'_,'_> {
         Ok(())
     }
 
+    fn flush_before_break(&mut self,mut block:Block,more:bool)->Result<()> {
+        // A following line after <br> or a preserved newline counts toward
+        // the widow limit. A final break does not create an extra line.
+        if more {block.style.widows=block.style.widows.saturating_sub(1).max(1);}
+        self.flush(block)
+    }
+
     fn flush(&mut self, block:Block)->Result<()> {
         if self.para.text.is_empty(){return Ok(());}
         let mut para=std::mem::take(&mut self.para);
@@ -1155,7 +1311,8 @@ impl Flow<'_,'_,'_> {
         // An explicit break continues the existing paragraph. Earlier lines
         // in that paragraph already count toward its orphan requirement.
         let mut block=block;
-        if self.continued==Some(block.id) {block.style.orphans=1;block.style.widows=1;}
+        // Its last lines still belong to the paragraph's widow limit.
+        if self.continued==Some(block.id) {block.style.orphans=1;}
         let mut start=0;
         while start<self.lines.len() {
             let mut n=self.line_count(start,block.style);

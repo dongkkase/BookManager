@@ -35,6 +35,42 @@ fn near(a:f32,b:f32) {
 }
 
 #[test]
+fn break_all_keeps_hangul_punctuation_and_handles_latin_hyphens() {
+    let split=|s:&str,width:u32| {
+        let doc=read(&format!(r#"<style>p{{width:{width}px;font-size:16px;line-height:28px;word-break:break-all;text-align:left;margin:0}}</style><p>{s}</p>"#));
+        let glyphs=&doc.pages[0].glyphs;
+        let count=glyphs.iter().take_while(|g|(g.y-glyphs[0].y).abs()<7.).count();
+        s.chars().take(count).collect::<String>()
+    };
+    assert_eq!(split("가나-다",33),"가");
+    assert_eq!(split("가나'다",33),"가");
+    assert_eq!(split("가나다……라",49),"가나");
+    assert_eq!(split("가나”다",44),"가");
+    assert_eq!(split("가H-가",29),"가H");
+}
+
+#[test]
+fn break_all_releases_the_kerning_pair_across_a_line_boundary() {
+    let shape=|s:&str,width:f32|Document::new(book(&format!(r#"<style>
+        @font-face{{font-family:Pair;src:url(../pair.ttf)}}
+        p{{font-family:Pair;width:{width}px;font-size:32px;line-height:40px;text-align:left;word-break:break-all;margin:0}}
+        </style><p>{s}</p>"#),"",&[("O/pair.ttf",include_bytes!("../../../assets/Reader500.ttf"))]),Layout::default()).unwrap();
+    let single=shape("HA",240.);
+    let pairs=shape("HAV",240.);
+    let g=&single.pages[0].glyphs;
+    let gain=g[1].advance-pairs.pages[0].glyphs[1].advance;
+    assert!(gain>0.1,"test font should kern AV, gain {gain}");
+    let width=g[0].advance+g[1].advance;
+    let narrow=shape("HAV",width-gain*0.5);
+    near(narrow.pages[0].glyphs[1].y-narrow.pages[0].glyphs[0].y,40.);
+    let wide=shape("HAV",width+0.2);
+    assert_eq!(wide.pages[0].value,"HAV\n");
+    near(wide.pages[0].glyphs[1].y,wide.pages[0].glyphs[0].y);
+    near(wide.pages[0].glyphs[1].advance,g[1].advance);
+    near(wide.pages[0].glyphs[2].y-wide.pages[0].glyphs[0].y,40.);
+}
+
+#[test]
 fn only_unambiguous_local_zip_resources_are_repaired() {
     let raw=archive(&[("O/i/A.svg",ART),("O/i/a.svg",ART),("O/i/B.svg",ART),("O/i/C#3.svg",ART)]);
     let a=container::Archive::new(raw).unwrap();
@@ -240,6 +276,217 @@ fn keep_next_and_border_insets_are_preserved_across_columns() {
 }
 
 #[test]
+fn a_standalone_inline_label_wraps_inside_its_own_padding() {
+    let source=r##"<style>
+        body,p,div{margin:0;line-height:22px}
+        div{width:200px;text-align:right;break-inside:avoid}
+        a{display:inline-block;max-width:60%;box-sizing:border-box;padding:6px 10px;
+          background:#abcdef;text-align:left}
+        </style><div><p><a href="#end">파란등대곁에서바람을기다립니다</a></p></div><p id="end">끝</p>"##;
+    for html in [source.to_string(),source.replace("break-inside:avoid","break-inside:auto")] {
+        let d=read(&html);
+        let p=&d.pages[0];
+        let rect=p.decor.iter().find(|(_,s)|matches!(s,decor::Surface::Solid(0xabcdef))).unwrap().0;
+        near(rect.x,120.);
+        near(rect.w,120.);
+        near(p.glyphs[0].x,130.);
+        assert!(rect.h>=56.);
+        assert_eq!(p.value.replace('\n',""),"파란등대곁에서바람을기다립니다끝");
+        assert!(p.glyphs[..p.glyphs.len()-1].iter().all(|g|
+            g.x>=rect.x+9.99 && g.x+g.advance<=rect.x+rect.w-9.99));
+        assert!(p.glyphs.last().unwrap().y>rect.y+rect.h);
+        assert!(p.links.len()>=2);
+        assert!(p.links.iter().all(|(r,_)|r.x>=rect.x && r.x+r.w<=rect.x+rect.w+0.01));
+    }
+    let d=read(&source.replace("파란등대곁에서바람을기다립니다","섬"));
+    let rect=d.pages[0].decor.iter().find(|(_,s)|matches!(s,decor::Surface::Solid(0xabcdef))).unwrap().0;
+    assert!(rect.w<60.);
+    near(rect.x+rect.w,240.);
+}
+
+#[test]
+fn long_inline_label_continues_on_later_pages_with_links_intact() {
+    let text="나무와숲".repeat(850);
+    let d=read(&format!(r##"<style>
+        body,p{{margin:0;text-align:right}}
+        a{{display:inline-block;max-width:50%;text-align:left}}
+        </style><p><a href="#end">{text}</a></p><p id="end">끝</p>"##));
+    assert!(d.pages.len()>3);
+    let joined=d.pages.iter().map(|p|p.value.replace('\n',"")).collect::<String>();
+    assert_eq!(joined,format!("{text}끝"));
+    assert!(d.pages.iter().take(d.pages.len()-1).all(|p|
+        !p.links.is_empty() && p.links.iter().all(|(r,_)|r.x>=262.99 && r.x+r.w<=486.05)));
+}
+
+#[test]
+fn adjacent_inline_labels_and_surrounding_text_stay_on_one_line() {
+    let d=read(r#"<style>body,p{margin:0}span{display:inline-block;max-width:30%;padding:2px}</style>
+        <p>가<span>나</span><span>다</span>라</p>"#);
+    let p=&d.pages[0];
+    assert_eq!(p.value.trim(),"가나다라");
+    assert!(p.glyphs.iter().all(|g|g.y==p.glyphs[0].y));
+}
+
+#[test]
+fn kept_groups_collapse_their_margins_like_normal_flow() {
+    let html=r#"<style>body,div,p{margin:0;line-height:20px}
+        div{break-inside:avoid;margin:5px 0 8px}
+        div p{margin:17px 0 14px}</style>
+        <p style="margin-bottom:12px">가</p><div><p>나</p></div>
+        <div><p>다</p></div><p style="margin-top:6px">라</p>"#;
+    let normal=read(&html.replace("break-inside:avoid","break-inside:auto"));
+    let kept=read(html);
+    let a=&normal.pages[0].glyphs;
+    let b=&kept.pages[0].glyphs;
+    assert_eq!(b.len(),4);
+    for (x,y) in a.iter().zip(b) {near(x.y,y.y);}
+    near(b[1].y-b[0].y,37.);
+    near(b[2].y-b[1].y,37.);
+    near(b[3].y-b[2].y,34.);
+}
+
+#[test]
+fn kept_block_drops_the_leading_gap_only_at_an_automatic_break() {
+    let label=r##"<div style="break-inside:avoid;margin:12px 0;padding:5px;background:#228866"><p>다음</p></div>"##;
+    let before="<p>가</p><p>나</p><p>다</p><p>라</p>";
+    for (prefix,y) in [("",22.),(before,10.),("<p style=\"break-after:page\">끝</p>",22.)] {
+        let doc=short(&format!("{prefix}{label}<p>마</p>"));
+        assert_eq!(doc.pages.len(),if prefix.is_empty() {1}else{2});
+        let p=doc.pages.last().unwrap();
+        let rect=p.decor.iter().find(|(_,s)|matches!(s,decor::Surface::Solid(0x228866))).unwrap().0;
+        near(rect.y,y);
+        near(rect.h,30.);
+        near(p.glyphs[2].y-p.glyphs[0].y,37.);
+    }
+}
+
+#[test]
+fn horizontal_rule_uses_both_default_edges_or_the_specified_height() {
+    let d=read(r##"<style>body,p,hr{margin:0;line-height:20px}</style>
+        <p>가</p><hr/><p>나</p><hr style="border:0;height:4px;background:#345678"/>
+        <p>다</p><hr style="border:none"/><p>라</p>"##);
+    let p=&d.pages[0];
+    let g=&p.glyphs;
+    assert_eq!(g.len(),4);
+    near(g[1].y-g[0].y,22.);
+    near(g[2].y-g[1].y,24.);
+    near(g[3].y-g[2].y,20.);
+    assert!(p.decor.iter().any(|(r,s)|r.h==4. && matches!(s,decor::Surface::Solid(0x345678))));
+}
+
+#[test]
+fn separator_longhands_respect_order_and_restore_width_when_visible() {
+    let d=read(r##"<style>body,p,hr{margin:0;line-height:20px}
+        hr{border-width:4px 0 3px;border-style:none;border-bottom-style:solid;
+           border-color:rgb(16, 32, 48) #555 #456;border-bottom-width:2px}
+        </style><p>가</p><hr/><p>나</p><hr style="border:0"/><p>다</p>
+        <hr style="border-top-style:solid;border-bottom:0"/><p>라</p>"##);
+    let p=&d.pages[0];
+    let g=&p.glyphs;
+    near(g[1].y-g[0].y,22.);
+    near(g[2].y-g[1].y,20.);
+    near(g[3].y-g[2].y,24.);
+    assert!(p.decor.iter().any(|(r,s)|r.h==2. && matches!(s,decor::Surface::Solid(0x445566))));
+    assert!(p.decor.iter().any(|(r,s)|r.h==4. && matches!(s,decor::Surface::Solid(0x102030))));
+}
+
+#[test]
+fn dotted_and_dashed_edges_preserve_gaps_at_each_scale() {
+    let doc=read(r##"<style>body,p{margin:0}
+        p{width:100px;height:100px;border:0;border-top:4px dotted #123456;
+          border-left-style:dashed;border-left-width:4px;border-left-color:#456789}
+        </style><p>선</p>"##);
+    let p=&doc.pages[0];
+    let mut edges=0;
+    for (rect,surface) in &p.decor {
+        let decor::Surface::Dashed{ink,dots}=*surface else {continue;};
+        edges+=1;
+        assert_eq!(ink,if dots {0x123456}else{0x456789});
+        let horizontal=rect.w>rect.h;
+        assert_eq!(dots,horizontal);
+        for step in [1usize,2] {
+            let (w,h)=((rect.w as usize)*step,(rect.h as usize)*step);
+            let mut out=tiny_skia::Pixmap::new(w as u32,h as u32).unwrap();
+            surface.paint(&mut out,Rect{x:0.,y:0.,..*rect},step as f32,&picture::Pictures::default());
+            let alpha=|n:usize| {
+                let index=if horizontal {(h/2)*w+n}else{n*w+w/2};
+                out.data()[index*4+3]
+            };
+            let samples=(0..w.max(h)).map(|i|alpha(i)>127).collect::<Vec<_>>();
+            assert!(samples[step] && samples[samples.len()-step-1]);
+            let gaps=samples.windows(2).filter(|pair|pair[0] && !pair[1]).count();
+            assert_eq!(gaps,if dots {13}else{5});
+        }
+    }
+    assert_eq!(edges,2);
+}
+
+#[test]
+fn rounded_dashes_turn_the_corner_without_filling_it() {
+    let doc=read(r##"<div style="width:120px;height:60px;border:3px dashed #aabbcc;border-radius:16px">가</div>"##);
+    let (r,s)=doc.pages[0].decor.iter().find(|(_,s)|matches!(s,decor::Surface::Outline{..})).unwrap();
+    let mut out=tiny_skia::Pixmap::new(r.w as u32,r.h as u32).unwrap();
+    s.paint(&mut out,Rect{x:0.,y:0.,..*r},1.,&picture::Pictures::default());
+    let alpha=|x:usize,y:usize|out.data()[4*(y*out.width() as usize+x)+3];
+    assert_eq!(alpha(1,1),0);
+    let top=(20..100).filter(|x|alpha(*x,1)>127).count();
+    assert!((25..68).contains(&top));
+}
+
+#[test]
+fn double_rules_have_an_unpainted_gap_with_no_extra_line() {
+    let d=read(r##"<style>
+        body,p{margin:0;line-height:20px}
+        hr{margin:0;border:0;border-top:3px double #334455}
+        </style><p>시작</p><hr/><p>끝</p>"##);
+    let p=&d.pages[0];
+    let lines=p.decor.iter().filter_map(|(r,s)|matches!(s,decor::Surface::Solid(0x334455)).then_some(r)).collect::<Vec<_>>();
+    assert_eq!(lines.len(),2);
+    near(lines[0].h,1.);
+    near(lines[1].h,1.);
+    near(lines[1].y-lines[0].y,2.);
+    near(p.glyphs[2].y-p.glyphs[0].y,23.);
+}
+
+#[test]
+fn table_number_stays_with_wrapped_anonymous_cell() {
+    let row=|s:&str|short(&format!(r##"<style>
+        div{{display:table;word-break:break-all}}
+        a{{display:table-cell;width:25px}}
+        </style><p id="top">가<br>나<br>다<br>라</p><div><a href="#top">1</a>{s}</div>"##));
+    let one=row("한 줄");
+    assert_eq!(one.pages.len(),1);
+    assert!(one.pages[0].value.ends_with("1\n한 줄\n"));
+    let two=row("가나다라마바사아자차카타파하");
+    assert_eq!(two.pages.len(),2);
+    assert_eq!(two.pages[0].value,"가\n나\n다\n라\n");
+    let next=&two.pages[1];
+    assert!(next.value.starts_with("1\n가나다"));
+    assert_eq!(next.links.len(),1);
+    assert_eq!(next.links[0].1,0);
+    near(next.glyphs[0].y,next.glyphs[1].y);
+    near(next.glyphs[1].x-next.glyphs[0].x,25.);
+}
+
+#[test]
+fn table_cells_shift_their_links_along_with_the_text() {
+    let html=r##"<style>
+        body,div{margin:0;line-height:20px}
+        div{display:table}
+        a,span{display:table-cell;width:90px}
+        a{vertical-align:middle}
+        </style><div><a href="#next">별</a><span>봄<br/>여름<br/>가을</span></div><div id="next">끝</div>"##;
+    for (alignment,dy) in [("top",0.),("middle",20.),("bottom",40.)] {
+        let d=read(&html.replace("middle",alignment));
+        let p=&d.pages[0];
+        near(p.glyphs[0].y-p.glyphs[1].y,dy);
+        let rect=p.links[0].0;
+        assert!(rect.y<=p.glyphs[0].y && p.glyphs[0].y<=rect.y+rect.h);
+        assert!(p.glyphs.last().unwrap().y>p.glyphs[5].y);
+    }
+}
+
+#[test]
 fn inline_cells_and_flex_captions_follow_their_columns() {
     let doc=read(r#"<style>
         body,p{margin:0} p{display:table;margin-left:8px}
@@ -420,6 +667,91 @@ fn explicit_line_breaks_continue_the_paragraph_across_a_page() {
     assert_eq!(doc.pages.len(),2);
     assert!(doc.pages[0].value.contains("가나다"));
     assert!(doc.pages[1].value.contains("아자차"));
+}
+
+#[test]
+fn line_breaks_count_earlier_lines_but_leave_two_at_the_end() {
+    let html=r#"<p style="width:53px;word-break:break-all">하<br>늘<br>길<br>가나다라마바사아자</p>"#;
+    let doc=short(html);
+    assert_eq!(doc.pages.len(),2);
+    assert_eq!(doc.pages[0].value.replace('\n',""),"하늘길가나다");
+    assert_eq!(doc.pages[1].value.replace('\n',""),"라마바사아자");
+    let doc=short(&html.replace("width:53px","width:53px;widows:1"));
+    assert_eq!(doc.pages[1].value.replace('\n',""),"사아자");
+}
+
+#[test]
+fn explicit_breaks_only_count_lines_that_follow_them() {
+    let html=r#"<p style="width:53px;word-break:break-all">하<br>늘<br>길<br>가나다라마바사아자<br></p>"#;
+    let end=short(html);
+    assert_eq!(end.pages[0].value.replace('\n',""),"하늘길가나다");
+    let middle=short(&html.replace("아자<br>","아자<br>끝"));
+    assert_eq!(middle.pages[0].value.replace('\n',""),"하늘길가나다라마바");
+    assert_eq!(middle.pages[1].value,"사아자\n끝\n");
+}
+
+#[test]
+fn only_unbreakable_dividers_fit_without_changing_text_or_prose() {
+    let chars=|ch:&str|ch.repeat(66);
+    for ch in ["-","="] {
+        let rule=chars(ch);
+        let doc=read(&format!(r#"<p style="width:220px">{rule}</p>"#));
+        let p=&doc.pages[0];
+        assert_eq!(p.value,format!("{rule}\n"));
+        let g=&p.glyphs;
+        assert_eq!(g.len(),66);
+        if ch=="-" {
+            assert!(g[65].y>g[0].y);
+        } else {
+            near(g[0].y,g[65].y);
+            near(g[65].x+g[65].advance,g[0].x+220.);
+        }
+        assert_eq!(p.text().letters.len(),66);
+        let mixed=read(&format!(r#"<p style="width:300px">a{rule}b</p>"#));
+        let text=&mixed.pages[0].glyphs;
+        assert!(text.last().unwrap().y>text[0].y);
+    }
+}
+
+#[test]
+fn tight_line_heights_can_have_a_negative_descent() {
+    let test=read(r#"<style>p{margin:0;line-height:4px;font-size:20px}</style><p>가</p><p>나</p>"#);
+    let g=&test.pages[0].glyphs;
+    near(g[1].y-g[0].y,4.);
+}
+
+#[test]
+fn inline_ancestor_with_only_a_superscript_still_sets_line_height() {
+    let html=r#"<style>
+        body,p{line-height:20px;margin:0}
+        span{font-size:15px;line-height:40px}
+        sup{font-size:10px;line-height:12px}
+        </style><p>가<span><sup>1</sup></span>나</p><p>다</p>"#;
+    let reference=read(&html.replace("<sup>1</sup>","1"));
+    let doc=read(html);
+    let a=&reference.pages[0].glyphs;
+    let b=&doc.pages[0].glyphs;
+    assert_eq!(b.len(),4);
+    near(a[0].y,b[0].y);
+    near(a[3].y,b[3].y);
+    assert!(b[1].y<b[0].y);
+}
+
+#[test]
+fn a_wide_cell_keeps_the_inner_margin_inside_the_table() {
+    let doc=read(r#"<style>
+        body,p{margin:0;line-height:20px}
+        body{width:220px}
+        table{border-collapse:collapse;border-width:medium;border-style:double}
+        td{width:300pt;height:3pt;border-width:1pt;border-style:double}
+        td p{margin:16px 0}
+        </style><table><tr><td><p>가나다라마바사아자차카타파하거너더</p></td></tr></table><p>끝</p>"#);
+    let p=&doc.pages[0];
+    let (last,cell)=p.glyphs.split_last().unwrap();
+    near(cell[0].x,44.);
+    assert!(cell.iter().all(|g|g.x+g.advance<=256.01));
+    near(cell.last().unwrap().y-cell[0].y,20.);
+    near(last.y-cell.last().unwrap().y,40.);
 }
 
 #[test]

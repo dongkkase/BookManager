@@ -1,4 +1,6 @@
 //! The paged reader's CSS subset. Style rules never trigger requests or script execution.
+#[path="border.rs"]
+mod border;
 use super::{Layout,lists::Marker};
 use scraper::{ElementRef, Selector};
 use std::collections::HashMap;
@@ -33,10 +35,17 @@ pub enum Float {
     None, Left, Right,
 }
 
+#[derive(Clone,Copy,Debug,Default,PartialEq)]
+pub enum BorderLine {
+    #[default]
+    Hidden, Solid, Double, Dashed, Dotted,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Border {
     pub width: f32,
     pub ink: u32,
+    pub line:BorderLine,
 }
 
 #[derive(Clone,Copy,Debug,Default,PartialEq)]
@@ -595,7 +604,14 @@ impl Sheet {
                 top=[0.67,0.83,1.,1.33,1.67,2.33][level];
             }
             "p"|"dl"|"pre" => top=if layout.optimized {0.52} else {1.},
-            "hr" => top=0.5,
+            "hr" => {
+                top=0.5;
+                if !layout.optimized {
+                    s.auto_left=true;
+                    s.auto_right=true;
+                    s.border=[Border{width:1.,ink:if layout.tint {s.ink}else{0x808080},line:BorderLine::Solid};4];
+                }
+            }
             "blockquote"|"figure" => {s.margin=[0.,40.,0.,40.];top=1.;}
             "ul"|"ol"|"menu" => {
                 s.padding[3]=40.;
@@ -697,6 +713,7 @@ impl Sheet {
         s.width=el.attr("width").and_then(|v|dimension(v,area)).unwrap_or(0.);
         s.height=el.attr("height").and_then(|v|dimension(v,parent_height)).unwrap_or(0.);
         let mut invisible=false;
+        let mut borders=None;
         for d in list {
             let raw=d.value.as_str();
             let key=d.key.as_str();
@@ -851,20 +868,8 @@ impl Sheet {
                     } else {s.padding[i]=len(v).unwrap_or(0.).max(0.);}
                 }
                 (k,v) if k=="border" || k.starts_with("border-")=>{
-                    let edge=k.strip_prefix("border-").and_then(side);
-                    if k!="border" && edge.is_none() {continue;}
-                    let mut b=Border{width:3.,ink:s.ink};
-                    for entry in v.split_whitespace() {
-                        // A hash token can immediately follow a dimension, e.g. 1px#888.
-                        let (token,hash)=entry.split_at(entry.find('#').unwrap_or(entry.len()));
-                        if matches!(token,"none"|"hidden") {b.width=0.;break;}
-                        if let Some(w)=len(token) {b.width=if w>0. {w.floor().max(1.)}else{0.};}
-                        if token=="thin" {b.width=1.;}
-                        if token=="thick" {b.width=5.;}
-                        if token=="transparent" {b.ink=0x1000000;}
-                        if !layout.tint && let Some(ink)=color(if hash.is_empty(){token}else{hash}) {b.ink=ink;}
-                    }
-                    if let Some(i)=edge {s.border[i]=b;}else{s.border=[b;4];}
+                    let rules=borders.get_or_insert_with(||border::Edges::new(s.border,s.ink,layout.tint));
+                    rules.apply(k,v,&len);
                 }
                 _=>{}
             }
@@ -873,6 +878,7 @@ impl Sheet {
             if matches!(tag,"body"|"section"|"div"|"article"|"p"|"pre"|"blockquote"|"li") {s.align=t.alignment();}
             s.wrap=t.wrap();
         }
+        if let Some(rules)=borders {s.border=rules.finish();}
         s.concealed=invisible && !s.hidden;
         s.hidden|=invisible;
         if tag=="html" {s.width=vw;s.height=vh;s.margin=[0.;4];s.padding=[0.;4];}

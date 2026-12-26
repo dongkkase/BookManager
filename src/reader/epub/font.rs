@@ -401,6 +401,12 @@ impl Shaper<'_> {
         (f32::from(face.ascender())*scale).round().clamp(0.,glyph.size*4.)
     }
 
+    pub fn unpaired_advance(&self,g:Glyph)->Option<f32> {
+        let face=&self.faces[g.font as usize];
+        let width=face.glyph_hor_advance(rustybuzz::ttf_parser::GlyphId(g.id))?;
+        Some(f32::from(width)*(g.size/face.units_per_em().max(1) as f32))
+    }
+
     pub fn metrics(&self, style: Style) -> Metrics {
         let face = &self.faces[self.face(style.fonts[0],style) as usize];
         let scale = style.size / face.units_per_em().max(1) as f32;

@@ -26,11 +26,48 @@ pub(super) enum PendingFloat {
     Image{image:super::Illustration,x:f32,side:Float,link:Option<usize>,targets:Vec<String>},
 }
 
+// Preventing a page break does not create a new block formatting context.
+// Adjacent vertical margins still collapse around a kept block.
+fn keeps_margins(s:Style,parent:Block)->bool {
+    s.block && s.avoid_inside && s.float==Float::None && !s.inline_box && !s.flex && !s.table && !parent.style.flex
+}
+
 fn horizontal(s:Style)->f32 {
     s.padding[1]+s.padding[3]+s.border[1].width+s.border[3].width
 }
 
 impl Flow<'_,'_,'_> {
+    // A label in a paragraph of its own has two alignments. The paragraph
+    // positions the box, and the text wraps inside its padding and border.
+    // In particular, an outer keep-together fragment cannot start a second
+    // scratch page to measure a nested label.
+    pub(super) fn standalone_label(&mut self,el:ElementRef<'_>,s:&mut Style,parent:Block)->bool {
+        if !s.inline_box || s.float!=Float::None || !parent.style.block || !self.para.text.is_empty()
+            || (s.max_width<=0. && s.width<=0.) || el.child_elements().next().is_some()
+            || el.prev_siblings().chain(el.next_siblings()).any(|n|n.value().is_element()
+                || n.value().as_text().is_some_and(|t|!t.trim().is_empty())) {
+            return false;
+        }
+        if !el.text().any(|t|!t.trim().is_empty()) {return false;}
+        // Bound the extra shaping pass and scratch page. Long passages
+        // keep their full text and width in the normal paged flow.
+        if el.text().map(str::len).sum::<usize>()>8192 {
+            s.inline_box=false;
+            if s.width<=0. {s.width=s.max_width;}
+        } else if s.width<=0. {
+            let mut para=Paragraph::default();
+            for text in el.text() {para.push(text,*s,None);}
+            let mut glyphs=vec![];
+            self.engine.fonts.shape(&para.text,*s,0,&mut glyphs);
+            let ink=glyphs.iter().map(|g|g.advance).sum::<f32>();
+            s.width=ink+if s.border_box {horizontal(*s)}else{0.};
+        }
+        s.block=true;
+        s.auto_left=matches!(parent.style.align,super::Align::Center|super::Align::Right);
+        s.auto_right=parent.style.align==super::Align::Center;
+        true
+    }
+
     fn measure_box(&mut self, el:ElementRef<'_>, parent:Block, mut style:Style, width:f32,
         link:Option<usize>,depth:usize)->Result<Option<(Fragment,f32)>> {
         // One level of scratch layout only. If the content is too large, lay
@@ -47,8 +84,14 @@ impl Flow<'_,'_,'_> {
             fonts:self.engine.fonts,archive:self.engine.archive,images:self.engine.images,
             pages:vec![],targets:HashMap::new(),links,glyph_count:0,layout,
         };
-        let margin=style.margin;
+        let mut margin=style.margin;
+        let merge=keeps_margins(style,parent);
         style.margin=[0.;4];
+        if merge {
+            let previous=if style.break_before {0.}else{self.margin};
+            style.margin[0]=super::collapse(previous,margin[0]);
+            style.margin[2]=margin[2];
+        }
         style.float=Float::None;
         style.width=0.;
         style.min_width=0.;
@@ -74,12 +117,38 @@ impl Flow<'_,'_,'_> {
         self.nodes+=sub.nodes.saturating_sub(1);
         ensure!(self.nodes<=250_000,"EPUB 문서의 요소가 너무 많습니다.");
         let used=sub.measure+style.padding[1]+style.border[1].width;
-        let height=sub.y+sub.margin;
+        let height=if merge {
+            margin[0]=0.;
+            margin[2]=sub.margin;
+            sub.y
+        }else{sub.y+sub.margin};
         let fragment=Fragment{
             page:sub.page,width,height,offset:sub.offset,glyphs:engine.glyph_count,margin,
             targets:engine.targets.into_keys().collect(),links:engine.links,
         };
         Ok(Some((fragment,used)))
+    }
+
+    // A short first cell (such as a footnote number) must not be left
+    // behind when the adjoining text moves to the next column. Only measure
+    // the row near a column edge, and keep one-line entries where they fit.
+    pub(super) fn row_needs_break(&mut self,el:ElementRef<'_>,block:Block,link:Option<usize>,
+        depth:usize,room:f32,line:f32)->Result<bool> {
+        let mut style=block.style;
+        if self.fragment.is_some() || self.fixed.is_some() || style.orphans<2
+            || line*style.orphans as f32<=room+0.001 {
+            return Ok(false);
+        }
+        // The column has already paid for the outside of the row.
+        style.padding=[0.;4];
+        style.margin=[0.;4];
+        style.border=Default::default();
+        style.min_height=0.;
+        style.height=0.;
+        let nodes=self.nodes;
+        let row=self.measure_box(el,block,style,block.width,link,depth)?;
+        self.nodes=nodes;
+        Ok(row.is_none_or(|(fragment,_)|fragment.height>room+0.001))
     }
 
     fn capture(&mut self,el:ElementRef<'_>,parent:Block,s:Style,link:Option<usize>,depth:usize)
@@ -185,8 +254,16 @@ impl Flow<'_,'_,'_> {
             } else {self.place_float(pending,y)?;}
         } else {
             let shift=if s.inline_box {align(parent.style.align,extra)}else{super::auto_margins(s,extra)};
-            let y=self.advance(h.max(0.))?;
+            let (y,tail)=if keeps_margins(s,parent) {
+                // The scratch page already contains the leading gap. Let
+                // advance discard it at an automatic column break, keeping
+                // the padding and border inside the fragment in either case.
+                let gap=super::collapse(self.margin,s.margin[0]).clamp(0.,f.height.max(0.));
+                self.margin=gap;
+                (self.advance((f.height-gap).max(0.))?-gap,f.margin[2])
+            }else{(self.advance(h.max(0.))?,0.)};
             self.paste(f,parent.left+shift,y)?;
+            self.margin=tail;
         }
         if s.break_after {self.finish()?;}
         Ok(true)

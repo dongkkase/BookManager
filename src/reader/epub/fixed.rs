@@ -101,7 +101,7 @@ impl Page {
         for (rect,_) in &mut self.decor {transform(rect);}
         for surface in self.wall.iter_mut().chain(self.decor.iter_mut().map(|(_,s)|s)) {
             match surface {
-                Surface::Round(_,radii,width)=>{
+                Surface::Round(_,radii,width)|Surface::Outline{radii,width,..}=>{
                     *radii=radii.map(|n|n*scale);
                     *width*=scale;
                 }
@@ -113,7 +113,7 @@ impl Page {
                         if *h>0. {*h*=scale;}
                     }
                 }
-                Surface::Solid(_)=>{}
+                Surface::Solid(_)|Surface::Dashed{..}=>{}
             }
         }
         self.consumed=frame.y+frame.h;
