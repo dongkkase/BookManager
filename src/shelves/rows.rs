@@ -181,6 +181,15 @@ impl Rows {
         self.runs.get(first+i).map(|run|run.top)
     }
 
+    // On a view change, move only far enough to show the selected item.
+    // Space after the row belongs to the gap and can remain offscreen.
+    pub(crate) fn initial_offset(&self, i: usize, height: f32, view: View) -> f64 {
+        if i >= self.len { return 0.; }
+        let top = self.top(i);
+        let bottom = top + self.step - f64::from(row_gap(view));
+        (bottom - f64::from(height.max(1.))).clamp(0., top)
+    }
+
     pub(crate) fn reveal(&self,i:usize,how:ScrollStrategy,scroll:&ScrollHandle,view:f32) {
         if self.len==0 {return;}
         let i=i.min(self.len-1);
@@ -267,6 +276,22 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{Rows,View,ScrollHandle,ScrollStrategy};
+
+    #[test]
+    fn changing_views_preserves_the_first_visible_row_and_skips_the_final_gap() {
+        let mut tiles = Rows::new(8, &[], 1, 171., 36.);
+        tiles.runs[0].top = 18.;
+        assert_eq!(tiles.initial_offset(0, 278., View::Tile), 0.);
+        assert_eq!(tiles.initial_offset(1, 278., View::Tile), 70.);
+        assert_eq!(tiles.initial_offset(2, 278., View::Tile), 241.);
+        assert_eq!(tiles.initial_offset(1, 80., View::Tile), 189.);
+        assert_eq!(tiles.initial_offset(8, 278., View::Tile), 0.);
+        let list = Rows::new(8, &[], 1, 68., 33.);
+        assert_eq!(list.initial_offset(1, 243., View::Table), 0.);
+        assert_eq!(list.initial_offset(6, 243., View::Table), 233.);
+        let grouped = sections(2, &[4], 2);
+        assert_eq!(grouped.initial_offset(2, 190., View::Grid), 30.);
+    }
 
     fn sections(prefix:usize,counts:&[usize],cols:usize)->Rows {
         let mut ix=prefix;

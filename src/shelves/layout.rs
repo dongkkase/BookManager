@@ -87,11 +87,15 @@ impl Grid {
         }
         let width = self.width - if rail && self.height > 92. { RAIL } else { 0. };
         let font = interface::size(12.);
-        self.columns(view, width, size, font);
-        if self.overflows(count, groups) {
-            self.columns(view, width - SCROLLBAR, size, font);
+        // A list starts with a single column until the viewport is measured.
+        // At a column breakpoint, keep the gutter if those rows still need it.
+        let mut inset = self;
+        inset.columns(view, width - SCROLLBAR, size, font);
+        if inset.overflows(count, groups) {
+            return inset;
         }
-        self
+        self.columns(view, width, size, font);
+        if self.overflows(count, groups) { inset } else { self }
     }
 }
 
@@ -165,6 +169,12 @@ mod tests {
         assert_eq!(tiles.cover, 94.);
         assert_eq!(tiles.step, 171.);
         assert_eq!(tiles.tile_width, 559.);
+        let selected = Grid { width: 1216., height: 551., ..Grid::default() }
+            .arrange(View::Tile, 75., true, 8, &[]);
+        assert_eq!((selected.cols, selected.tile_width), (2, 559.));
+        let tall = Grid { width: 1216., height: 722., ..Grid::default() }
+            .arrange(View::Tile, 75., true, 8, &[]);
+        assert_eq!(tall.cols, 3);
         let small = grid(22., 90., 10, true);
         assert_eq!((small.cols, small.cover), (1, 1.));
         let mut large = Grid::default();

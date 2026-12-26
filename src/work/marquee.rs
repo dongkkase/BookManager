@@ -70,7 +70,15 @@ impl Desk {
                 let run=TextRun {len:text.len(),font:style.font(),color:style.color,background_color:None,underline:None,strikethrough:None};
                 let shaped=w.text_system().shape_line(text.into(),px(if matches!(k,8|9){12.}else{11.}),&[run],None);
                 let hit=f32::from(shaped.width)+9.;
-                return if matches!(k,3|5|10|11|21|22) {x<width-hit} else {x>hit};
+                return if self.browser.route == Route::Notes {
+                    x > hit
+                } else if columns::table::numeric(k) {
+                    x < width - hit
+                } else if columns::table::centered(k) {
+                    (x - width * 0.5).abs() > hit * 0.5
+                } else {
+                    x > hit
+                };
             }
             x-=field.width as f32;
         }

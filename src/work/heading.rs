@@ -13,6 +13,8 @@ impl EntryPoint {
     fn title(self)->&'static str {
         match self {
             Self::Writer=>Tool::Writer.title(),
+            Self::Tab(_,Tab::Organizer)=>"압축 파일 구조 정리(평탄화)",
+            Self::Tab(_,Tab::Metadata)=>"메타데이터 관리",
             Self::Tab(_,t)=>t.name(),
         }
     }
@@ -50,30 +52,58 @@ fn entries()->impl Iterator<Item=EntryPoint> {
     })
 }
 
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone, Copy, Debug)]
 struct Layout {
-    brand:f32,
-    menu:bool,
-    full:bool,
-    short:bool,
-    active:bool,
-    open:bool,
+    brand: f32,
+    menu: bool,
+    full: bool,
+    short: bool,
+    active: bool,
+    open: bool,
+    labels_only: bool,
+    inset: f32,
 }
 
-fn fit(width:f32,brand:f32,menu:f32,labels:[f32;3],count:usize,open:f32)->Layout {
-    // Eight controls (30 px), seven gaps and the right margin. Each tab
-    // always has a 15 px glyph, 10 px of padding and at least a 2 px gap.
-    let free=width-(8.*30.+7.*3.+18.)-6.;
-    let icons=count as f32*27.;
-    let brand=brand.min(free-icons).max(0.);
-    let room=(free-brand-icons).max(0.);
-    let [long,brief,selected]=labels;
-    let full=room>=long;
-    let short=!full && room>=brief;
-    let active=!full && !short && room>=selected;
-    let used=if full {long} else if short {brief} else if active {selected} else {0.};
-    let menu=if room-used>=menu && width>=1000. {menu} else {0.};
-    Layout{brand,menu:menu>0.,full,short,active,open:full && room-used-menu>=open}
+fn brand_width(width: f32, sidebar: f32, em: f32) -> f32 {
+    let inner = width - 2. * 18.;
+    if inner <= 512. + 49. * em {
+        92.
+    } else if inner <= 680. + 51. * em || sidebar == 0. {
+        207.
+    } else {
+        26. + (sidebar - 29.).clamp(182., 222.)
+    }
+}
+
+fn fit(width: f32, brand: f32, menu: f32, labels: [f32; 3], count: usize, open: f32) -> Layout {
+    // Keep the active tab visible while the others switch from text and
+    // symbols to text only, then to symbols only. Reserve all native actions.
+    let free = width - (8. * 30. + 7. * 3. + 18.) - 6.;
+    let icons = count as f32 * 27.;
+    let brand = brand.min(free - icons).max(0.);
+    let room = (free - brand - icons).max(0.);
+    let [long, brief, selected] = labels;
+    let menu = if brand > 92. && room >= menu + selected { menu } else { 0. };
+    let strip = free - brand - menu;
+    let em = 12.5 * interface::scale();
+    let (compact, text) = if interface::current() == interface::language("ja") {
+        (165. + 49. * em, 272. + 50. * em)
+    } else {
+        (180. + 40. * em, 311. + 43. * em)
+    };
+    let preferred = strip > compact;
+    let labels_only = preferred && strip <= text;
+    let saved = if labels_only { count.saturating_sub(1) as f32 * 20. } else { 0. };
+    let budget = room - menu + saved;
+    let full = preferred && budget >= long;
+    let short = preferred && !full && budget >= brief;
+    let active = !full && !short && room - menu >= selected;
+    let labels_only = labels_only && (full || short);
+    let inset = if !full && !short && room - menu >= selected + count as f32 * 10. { 10. } else { 5. };
+    Layout {
+        brand, menu: menu > 0., full, short, active, labels_only, inset,
+        open: full && !labels_only && budget - long >= open,
+    }
 }
 
 impl Desk {
@@ -97,7 +127,7 @@ impl Desk {
             if selected(e){widths[2]=short+6.;}
             count+=1;
         }
-        let brand = if self.width < 940. { 92. } else if self.sidebar_open { self.left().max(205.) } else { 212. };
+        let brand = brand_width(self.width, self.left(), interface::size(13.));
         let layout=fit(self.width,brand,
             19.+caption_width(w,"전체 메뉴",12.,620.),widths,count,46.+caption_width(w,"책 열기",12.,620.));
         let mut tabs=row().h_full().flex_1().min_w_0().gap(px(if layout.full {8.} else {2.})).overflow_hidden();
@@ -106,8 +136,8 @@ impl Desk {
             let ink=if active {c.accent} else {c.muted};
             let title=if layout.full {e.title()}else{e.short()};
             let show=layout.full || layout.short || layout.active && active;
-            let item=row().relative().gap(px(5.)).px(px(5.)).flex_none().h_full()
-                .child(icon(e.symbol(),15.,ink))
+            let item=row().relative().gap(px(5.)).px(px(layout.inset)).flex_none().h_full()
+                .when(active || !layout.labels_only, |n| n.child(icon(e.symbol(),15.,ink)))
                 .when(matches!(e,EntryPoint::Tab(_,Tab::Releases)) && self.unread_releases(),|n|
                     n.child(dot(6.,c.accent).absolute().top(px(12.)).right(px(1.))))
                 .when(show,|el|el.child(label(title,12.5,if active {680.}else{560.},ink)))
@@ -141,6 +171,25 @@ mod tests {
     }
 
     #[test]
+    fn header_tracks_the_visible_strip_and_the_effective_font_size() {
+        for (width, brand, menu, text, compact) in [
+            (1440., 221., true, false, false),
+            (1280., 207., true, true, false),
+            (1200., 207., true, false, true),
+            (1120., 92., false, true, false),
+            (864., 92., false, false, true),
+        ] {
+            let wanted = super::brand_width(width, 224., 13.);
+            assert_eq!(wanted, brand);
+            let layout = fit(width, wanted, 67., [500., 246., 30.], 8, 97.);
+            assert_eq!((layout.menu, layout.labels_only, layout.active), (menu, text, compact));
+        }
+        assert_eq!(super::brand_width(1440., 520., 13.), 248.);
+        assert_eq!(super::brand_width(1280., 224., 17.), 92.);
+        assert_eq!(super::brand_width(1920., 0., 13.), 207.);
+    }
+
+    #[test]
     fn all_buttons_fit_even_at_minimum_size_with_wide_sidebar() {
         for width in [790.,862.,980.,1040.,1200.,1440.,1600.,1920.] {
             for scale in [0.8,1.,1.25,1.55] {
@@ -149,7 +198,8 @@ mod tests {
                     let menu=20.+80.*scale;
                     let open=46.+80.*scale;
                     let layout=fit(width,width*0.4,menu,labels,8,open);
-                    let mut actual=279.+layout.brand+8.*27.;
+                    let mut actual=279.+layout.brand+8.*(17.+layout.inset*2.);
+                    if layout.labels_only {actual-=7.*20.;}
                     assert!(layout.brand>=205.);
                     if layout.menu {actual+=menu;}
                     if layout.open {actual+=open;}

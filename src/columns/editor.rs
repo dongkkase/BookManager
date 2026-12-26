@@ -125,7 +125,7 @@ impl Desk {
                 .child(button(row().w(px(185.)).h(px(30.)).gap(px(9.)).rounded(px(5.)).pl(px(8.))
                     .child(icon(if column.visible { "SquareCheck" } else { "Square" },15.,
                         if column.visible { c.accent } else { c.muted }))
-                    .child(label(column.label(),12.,570.,c.ink)),
+                    .child(label(super::table::heading(column.index()),12.,570.,c.ink)),
                     ("toggle-column", i),c,cx,move |s,_,_| {
                         let col = &mut s.table.draft.columns[i];
                         col.visible = !col.visible;

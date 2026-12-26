@@ -648,7 +648,10 @@ impl Desk {
         let active = self.browser.selection.active;
         self.grid_scroll = UniformListScrollHandle::new();
         if let Some(ix) = active {
-            self.reveal(ix, ScrollStrategy::Center);
+            let scroll = &self.grid_scroll.0.borrow().base_handle;
+            let rows = self.shelf_rows();
+            let offset = rows.initial_offset(ix, self.grid.height, view);
+            rows.set_offset(scroll, offset, self.grid.height);
         } else {
             self.restore_scroll();
         }

@@ -671,7 +671,8 @@ impl Desk {
                         _ => columns::table::text(&self.lib, entry, i, false,self.browser.route),
                     };
                     let primary = matches!(i, 8 | 9);
-                    field = field.when(matches!(i, 3 | 5 | 10 | 11 | 21 | 22), |v| v.justify_end())
+                    field = field.when(columns::table::numeric(i), |v| v.justify_end())
+                        .when(columns::table::centered(i), |v| v.justify_center())
                         .child(line(text, if primary { 12. } else { 11. }, if primary { 600. } else { 530. },
                             if primary { ink } else { muted }));
                 }

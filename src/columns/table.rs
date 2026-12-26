@@ -65,6 +65,36 @@ impl Table {
     }
 }
 
+// Keep exported column names stable. These captions follow the original
+// table and layout chooser, including the two icon-only status columns.
+pub(crate) fn heading(index: usize) -> &'static str {
+    match index {
+        0 => "읽기현황",
+        1 => "책갈피현황",
+        2 => "커버",
+        3 => "중복 검사",
+        5 => "용량",
+        6 => "생성일",
+        12 => "작가",
+        13 => "수정일",
+        15 => "제작진",
+        17 => "파일경로",
+        19 => "출판 레이블",
+        21 => "전체권수",
+        22 => "페이지수",
+        23 => "포맷",
+        _ => FIELDS.get(index).map_or("파일명", |v| v.1),
+    }
+}
+
+pub(crate) fn numeric(index: usize) -> bool {
+    matches!(index, 5 | 10 | 11 | 21 | 22)
+}
+
+pub(crate) fn centered(index: usize) -> bool {
+    matches!(index, 0 | 1 | 4 | 18 | 23)
+}
+
 pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> String {
     let id = entry.book(lib);
     let b = id.map(|id| &lib.books[id]);
@@ -157,8 +187,11 @@ impl Desk {
         for (slot,col) in self.table.saved.columns.iter().enumerate().filter(|(_,c)| c.visible) {
             let i = col.index();
             let width = col.width as f32;
+            let sorted = Some(self.browser.sort) == col.sort();
+            let ink = if sorted { c.accent } else { c.ink };
             let mut node = row().id(("column", i)).relative().h_full().w(px(width)).flex_none().gap(px(3.))
                 .pl(px(5.)).pr(px(5.)).overflow_hidden().cursor_pointer()
+                .when(sorted, |n| n.bg(rgb(c.tint)).border_b_1().border_color(rgb(c.accent)))
                 .hover(move |n| n.bg(rgb(c.hover)))
                 .when(target == Some(slot), |n| n.border_l_2().border_color(rgb(c.accent)))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s,e:&MouseDownEvent,_,cx| {
@@ -166,16 +199,19 @@ impl Desk {
                     cx.stop_propagation();
                 })).child(icon("GripVertical", 11., c.edge));
             if i < 2 {
-                node = node.child(icon(if i == 0 { "BookMarked" } else { "Bookmark" }, 13., c.ink));
+                node = node.child(icon(if i == 0 { "BookMarked" } else { "Bookmark" }, 13., ink));
             } else {
                 let label = match (self.browser.route, i) {
                     (Route::Notes, 3) => "구분", (Route::Notes, 4) => "위치", (Route::Notes, 6) => "기록일",
                     (Route::Notes, 7) => "제목", (Route::Notes, 8) => "내용", (Route::Notes, 9) => "작가",
-                    (Route::Missing, 9) => "누락 권·화", _ => FIELDS[i].1,
+                    (Route::Missing, 9) => "누락 권·화", _ => heading(i),
                 };
-                node = node.child(line(label, 11., 640., c.ink));
+                let title = line(label, 11., 570., ink)
+                    .when(centered(i) && self.browser.route != Route::Notes, |n| n.flex_1().text_center())
+                    .when(numeric(i), |n| n.flex_1().text_right().pr(px(5.)));
+                node = node.child(title);
             }
-            if Some(self.browser.sort) == col.sort() {
+            if sorted {
                 node = node.child(icon(if self.browser.descending { "ArrowDown" } else { "ArrowUp" }, 12., c.accent));
             }
             node = node.child(center().id(("column-resize",i)).absolute().right_0().w(px(7.)).h_full()
@@ -197,6 +233,23 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::Table;
+
+    #[test]
+    fn captions_and_cell_alignment_follow_the_column_across_moves() {
+        let mut table = Table::default();
+        table.saved.columns.swap(4, 5);
+        let size = &table.saved.columns[4];
+        let resolution = &table.saved.columns[5];
+        assert_eq!(super::heading(size.index()), "용량");
+        assert_eq!(size.label(), "크기");
+        assert!(super::numeric(size.index()));
+        assert!(super::centered(resolution.index()));
+        assert_eq!(super::heading(resolution.index()), "해상도");
+        for i in 0..super::FIELDS.len() {
+            assert!(!super::heading(i).is_empty());
+            assert!(!(super::numeric(i) && super::centered(i)));
+        }
+    }
 
     #[test]
     fn moving_columns_ignores_hidden_slots_and_accounts_for_horizontal_scroll() {

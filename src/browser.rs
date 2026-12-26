@@ -198,7 +198,7 @@ impl Sort {
             Self::Format => "형식",
             Self::Rating => "평점",
             Self::Progress => "읽기 진도",
-            Self::Column(i) => crate::columns::FIELDS.get(i).map_or("파일명", |v| v.1),
+            Self::Column(i) => crate::columns::table::heading(i),
         }
     }
 }

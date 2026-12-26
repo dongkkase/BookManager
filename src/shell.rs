@@ -6,11 +6,11 @@ impl Desk {
         let (tabs,brand_width,show_menu_title)=self.work_tabs(w,cx);
         let brand = row()
             .pl(px(18.))
-            .pr(px(10.))
-            .gap(px(7.))
+            .pr(px(if brand_width > 92. { 8. } else { 10. }))
+            .gap(px(4.))
             .w(px(brand_width))
             .flex_none()
-            .child(self.brand_button(self.footer_space(self.running_services().len()).0<580.,cx))
+            .child(self.brand_button(self.footer_space(self.running_services().len()).0<580.,brand_width>92.,cx))
             .child(grow())
             .child(explain(button(
                 square(if self.sidebar_open { "PanelLeftClose" } else { "PanelLeftOpen" }, c).bg(rgb(c.tint)),
