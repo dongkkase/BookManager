@@ -189,6 +189,7 @@ impl Flow<'_,'_,'_> {
             g.x+=x;g.y+=y;g.offset+=offset;
         }
         spoken::transfer(&mut self.page.voice,&f.page.voice,0..f.page.value.len(),self.page.value.len());
+        self.page.shared_text.join(f.page.shared_text);
         self.page.value.push_str(&f.page.value);
         self.page.decor.append(&mut f.page.decor);
         self.page.pictures.append(&mut f.page.pictures);

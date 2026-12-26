@@ -18,6 +18,13 @@ pub(super) fn portable(meta:&Meta,positions:&Positions,page:usize)->Option<Value
         let section=meta.locators.get(page)?.0;
         let name=positions.paths.get(section)?;
         if name.is_empty() || name.encode_utf16().count()>2048 || name.contains('\0') {return None;}
+        // Keep the chapter start exact and never advance into another leaf.
+        if offset>0 && let Some(&inside)=positions.interior.get(page)
+            && let Some(point)=offset.checked_add(u32::from(inside))
+            && (meta.locators.get(page+1).is_none_or(|next|next.0!=section)
+                || positions.utf16.get(page+1).is_some_and(|&next|point<next)) {
+            loc["sourceOffset"]=json!(point);
+        }
         loc["kind"]=json!("epub-text");
         loc["sectionHref"]=json!(name);
     }
@@ -162,7 +169,7 @@ mod tests {
     #[test]
     fn shared_offsets_skip_empty_pages_but_do_not_cross_chapters() {
         let meta=pages(&[(0,0),(0,1),(0,2),(0,3),(1,0),(1,1),(2,0)]);
-        let pos=Positions{paths:vec!["a".into(),"b".into(),"c".into()],utf16:vec![0,3,3,3,0,0,0]};
+        let pos=Positions{paths:vec!["a".into(),"b".into(),"c".into()],utf16:vec![0,3,3,3,0,0,0],..Default::default()};
         for page in [0,3,5,6] {
             let state=portable(&meta,&pos,page).unwrap();
             assert_eq!(resolve(&meta,&pos,&state),Some(page));
@@ -170,16 +177,34 @@ mod tests {
         for page in [1,2,4] {assert!(portable(&meta,&pos,page).is_none());}
         let locator=json!({"kind":"epub-text","sectionHref":"a","sourceOffset":2});
         assert_eq!(resolve(&meta,&pos,&locator),Some(0));
-        let text=Positions{paths:vec![],utf16:vec![0,3,3,3,4,4,5]};
+        let text=Positions{paths:vec![],utf16:vec![0,3,3,3,4,4,5],..Default::default()};
         let locator=json!({"kind":"text-offset","sourceOffset":3});
         assert_eq!(resolve(&meta,&text,&locator),Some(3));
         assert!(portable(&meta,&text,2).is_none());
     }
 
     #[test]
+    fn an_interior_epub_location_is_only_used_inside_its_own_leaf() {
+        let meta=pages(&[(0,0),(0,20),(0,23),(0,25),(1,0)]);
+        let mut pos=Positions{paths:vec!["a".into(),"b".into()],utf16:vec![0,10,10,13,0],
+            interior:vec![2,2,1,4,4]};
+        assert_eq!(portable(&meta,&pos,0).unwrap()["sourceOffset"],0);
+        assert!(portable(&meta,&pos,1).is_none());
+        for (page,offset) in [(2,11),(3,17),(4,0)] {
+            let state=portable(&meta,&pos,page).unwrap();
+            assert_eq!(state["sourceOffset"],offset);
+            assert_eq!(resolve(&meta,&pos,&state),Some(page));
+        }
+        pos.interior[2]=3;
+        assert_eq!(portable(&meta,&pos,2).unwrap()["sourceOffset"],10);
+        pos.interior.clear();
+        assert_eq!(portable(&meta,&pos,3).unwrap()["sourceOffset"],13);
+    }
+
+    #[test]
     fn another_layout_can_restore_the_same_chapter_at_a_utf16_boundary() {
         let meta=pages(&[(0,0),(1,0),(1,3),(1,8),(2,0)]);
-        let pos=Positions{paths:vec!["a".into(),"OPS/장.xhtml".into(),"b".into()],utf16:vec![0,0,1,4,0]};
+        let pos=Positions{paths:vec!["a".into(),"OPS/장.xhtml".into(),"b".into()],utf16:vec![0,0,1,4,0],..Default::default()};
         let mut state=portable(&meta,&pos,3).unwrap();
         assert_eq!(state["sourceOffset"],4);
         assert_eq!(state["kind"],"epub-text");
@@ -191,7 +216,7 @@ mod tests {
         assert_eq!(resolve(&meta,&pos,&state),Some(3));
         state["sectionHref"]=json!("missing.xhtml");
         assert_eq!(resolve(&meta,&pos,&state),None);
-        let text=Positions{paths:vec![],utf16:vec![0,1,4,5,10]};
+        let text=Positions{paths:vec![],utf16:vec![0,1,4,5,10],..Default::default()};
         assert_eq!(resolve(&meta,&text,&state),None);
         let state=portable(&meta,&text,2).unwrap();
         assert_eq!(state["kind"],"text-offset");

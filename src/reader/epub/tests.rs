@@ -145,6 +145,44 @@ fn indexed_cascade_keeps_specificity_source_order_and_important() {
 }
 
 #[test]
+fn shared_epub_text_counts_ruby_and_inline_nodes_without_changing_selection() {
+    let html = r#"<body><p>  새<strong>벽</strong>에  <i>𠀀</i> </p>
+        <p>산과 <ruby>海<rt>바다</rt></ruby>를</p>
+        <p style="break-before:page">다음 쪽 첫 문장은 여기에서 시작합니다.</p>
+        <p style="break-before:page">끝</p></body>"#;
+    let doc = read(html);
+    let positions = doc.positions();
+    let first = "새 벽 에 𠀀 산과 海 바다 를".encode_utf16().count() as u32;
+    let second = "다음 쪽 첫 문장은 여기에서 시작합니다.".encode_utf16().count() as u32;
+    assert_eq!(positions.utf16, [0, first, first + second]);
+    assert_eq!(positions.interior.len(), 3);
+    assert_eq!(positions.interior[0], 0);
+    assert!((1..=6).contains(&positions.interior[1]));
+    assert_eq!(positions.interior[2], 0);
+    assert!(doc.pages[0].value.contains("새벽에"));
+    assert!(doc.pages[0].value.contains("산과 海를"));
+    assert!(!doc.pages[0].value.contains("바다"));
+}
+
+#[test]
+fn shared_epub_text_does_not_add_spaces_on_visual_line_breaks() {
+    let text = "긴문단에서줄만바뀌는것을검사합니다".repeat(96);
+    let mut doc = read(&format!("<p>{text}</p>"));
+    for width in [526., 382.] {
+        doc.reflow(Layout {width, height:566., ..Layout::default()}).unwrap();
+        let positions = doc.positions();
+        assert!(doc.pages.len() > 1);
+        let mut total = 0;
+        for (i, page) in doc.pages.iter().enumerate() {
+            assert_eq!(positions.utf16[i], total);
+            assert!(u32::from(positions.interior[i]) < page.shared_text.units);
+            total += page.shared_text.units;
+        }
+        assert_eq!(total, text.encode_utf16().count() as u32);
+    }
+}
+
+#[test]
 fn reading_marks_and_inline_illustrations_keep_text_and_links() {
     let html=r##"<body style="margin:0;line-height:32px"><a href="#last">앞<img src="../Art.svg"
         style="width:24px;vertical-align:middle"/>뒤</a><p id="last" style="break-before:page">

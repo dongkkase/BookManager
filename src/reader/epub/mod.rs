@@ -10,6 +10,7 @@ pub use actions::{video,embedded_video};
 use actions::Target;
 mod screen;
 mod spoken;
+mod shared_text;
 pub use spoken::{Passage,Reading};
 pub use screen::Screen;
 mod css;
@@ -71,6 +72,7 @@ impl Default for Layout {
 }
 
 struct Page {
+    shared_text:shared_text::SharedText,
     loc:(usize,usize),
     frame:Option<Rect>,
     paper:u32,
@@ -92,7 +94,7 @@ struct Page {
 
 impl Page {
     fn new(section:usize,offset:usize,paper:u32)->Self {
-        Self{loc:(section,offset),frame:None,paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
+        Self{shared_text:Default::default(),loc:(section,offset),frame:None,paper,pictures:vec![],tall_artwork:false,consumed:0.,decor:vec![],wall:None,glyphs:vec![],shadows:vec![],furniture:vec![],value:String::new(),links:vec![],sites:vec![],cues:vec![],toggles:vec![],voice:vec![]}
     }
 
     fn empty(&self)->bool {self.glyphs.is_empty() && self.pictures.is_empty() && self.decor.is_empty() && self.links.is_empty()}
@@ -358,13 +360,15 @@ impl Source for Document {
         let paths=self.package.spine.iter().map(|s|s.path.clone()).collect();
         let mut section=None;
         let mut units=0u32;
+        let mut interior=Vec::with_capacity(self.pages.len());
         let utf16=self.pages.iter().map(|page|{
             if section!=Some(page.loc.0) {section=Some(page.loc.0);units=0;}
             let start=units;
-            units+=page.value.encode_utf16().count() as u32;
+            interior.push(if start==0 {0}else{page.shared_text.interior()});
+            units+=page.shared_text.units;
             start
         }).collect();
-        crate::Positions{paths,utf16}
+        crate::Positions{paths,utf16,interior}
     }
 
     fn toggle(&mut self,page:usize,id:u64) {

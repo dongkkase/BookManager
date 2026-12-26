@@ -427,7 +427,7 @@ mod tests {
                     units += text.encode_utf16().count() as u32;
                     start
                 }).collect();
-                let pos = Positions { paths, utf16 };
+                let pos = Positions { paths, utf16, ..Positions::default() };
                 let shared = super::super::positions::resolve(&book.meta, &pos, &case.locator);
                 assert_eq!(shared, Some(case.portable), "shared {layout} {n}");
                 let state = serde_json::json!({"pageIndex":case.target,"epubPosition":case.position});

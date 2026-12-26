@@ -71,5 +71,6 @@ window.readSample = async (chapter, width, height, padding) => {
     await doc.fonts.ready;
     await nextFrame();
     await nextFrame();
-    return measure(doc, layout.pageCount, padding);
+    const pages = measure(doc, layout.pageCount, padding);
+    return { ...pages, textUnits: layout.textByPage.map(text => text.length) };
 };

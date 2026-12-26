@@ -1,0 +1,9 @@
+sample,legacy_width,rust_width,books,sections,empty,legacy_to_rust,matched_position,with_quote,found_quote,rust_to_legacy,no_quote,missing_quote,repeated_quote,unique,exact_before,exact_after,distance_1_before,distance_1_after,distance_over_1_before,distance_over_1_after,early_before,early_after,late_before,late_after,page_distance_before,page_distance_after,gained,lost,past_first_page,past_first_exact_before,past_first_exact_after
+all,526,526,200,1189,3,2973,2973,2429,2373,2745,318,23,6,2398,2268,2394,121,4,9,0,115,4,15,0,183,4,128,2,1516,1386,1512
+all,382,382,200,1189,3,3075,3075,2503,2449,2820,318,25,9,2468,2350,2463,101,4,17,1,98,4,20,1,243,30,115,2,1586,1468,1581
+all,526,382,200,1189,3,2973,2973,2429,2373,2820,318,26,10,2466,2383,2412,73,50,10,4,15,54,68,0,139,60,73,44,1587,1504,1533
+all,382,526,200,1189,3,3075,3075,2503,2449,2745,318,41,7,2379,2238,2335,123,44,18,0,17,0,124,44,256,44,102,5,1494,1353,1450
+validation,526,526,40,237,1,579,579,460,448,530,70,4,1,455,434,455,19,0,2,0,17,0,4,0,23,0,21,0,284,263,284
+validation,382,382,40,237,1,603,603,479,473,550,70,2,2,476,455,476,14,0,7,0,16,0,5,0,31,0,21,0,306,285,306
+validation,526,382,40,237,1,579,579,460,448,550,70,3,2,475,452,465,21,9,2,1,6,10,17,0,25,11,22,9,306,283,296
+validation,382,526,40,237,1,603,603,479,473,530,70,4,1,455,423,451,25,4,7,0,5,0,27,4,42,4,28,0,283,251,279

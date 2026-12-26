@@ -147,6 +147,8 @@ function compare(work) {
             assert.ok(after);
             assert.equal(after.missing, 0);
             assert.equal(after.count, before.count);
+            assert.equal(before.textUnits.length, before.count);
+            assert.deepEqual(after.textUnits, before.textUnits, '공유 위치를 계산할 때 쪽별 글자 수가 다릅니다.');
             totals.pages += before.count;
             const a = lines(before, true);
             const b = lines(after, false);
@@ -174,7 +176,7 @@ function compare(work) {
             }
         }
         console.log(width + ' × ' + height, totals.pages + '쪽',
-            '주 글꼴과 크기', totals.faces + '/' + totals.samples, '내장', totals.embedded,
+            '공유 위치 글자 수', totals.pages + '/' + pages, '주 글꼴과 크기', totals.faces + '/' + totals.samples, '내장', totals.embedded,
             '쪽과 줄바꿈', totals.wraps + '/' + totals.lines,
             '위치와 글자 크기', totals.positions + '/' + totals.lines, '그림', totals.boxes + '/' + totals.images);
         assert.equal(totals.pages, pages);

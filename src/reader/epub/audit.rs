@@ -48,6 +48,8 @@ impl Document {
                 k = j;
             }
         }
-        Some((start, json!({"count":end-start,"styles":styles,"runs":runs,"images":images,"missing":missing})))
+        let units: Vec<_> = self.pages[start..end].iter().map(|page| page.shared_text.units).collect();
+        Some((start, json!({"count":end-start,"styles":styles,"runs":runs,"images":images,"missing":missing,
+            "textUnits":units})))
     }
 }

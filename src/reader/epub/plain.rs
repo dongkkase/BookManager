@@ -227,7 +227,7 @@ impl Source for PlainText {
             before=offset;
             units
         }).collect();
-        crate::Positions{utf16,paths:vec![]}
+        crate::Positions{utf16,..Default::default()}
     }
 
     fn meta(&self) -> Meta { self.meta.clone() }

@@ -199,7 +199,10 @@ impl Raster {
 #[derive(Default)]
 pub struct Positions {
     pub paths:Vec<String>,
+    /// Chapter-relative page starts. Plain text uses a single range.
     pub utf16:Vec<u32>,
+    /// Optional distance to an interior EPUB character for shared reading positions.
+    pub interior:Vec<u8>,
 }
 
 pub trait Source {

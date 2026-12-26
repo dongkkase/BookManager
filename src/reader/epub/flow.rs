@@ -106,6 +106,27 @@ struct Paragraph {
 }
 
 impl Paragraph {
+    fn count_text(&self, mut from: usize, end: usize, target: &mut super::shared_text::SharedText) {
+        if from >= end { return; }
+        let first = self.runs.partition_point(|r| r.end <= from);
+        let mut note = self.annotations.partition_point(|n| n.end <= from);
+        let mut start = if first == 0 { 0 } else { self.runs[first - 1].end };
+        for run in &self.runs[first..] {
+            let to = end.min(run.end);
+            if run.picture.is_none() {
+                target.extend(&self.text[from..to], from == start);
+            }
+            // Ruby is a visible text node but stays out of search and speech.
+            while let Some(reading) = self.annotations.get(note).filter(|n| n.end <= to) {
+                target.extend(&reading.value, true);
+                note += 1;
+            }
+            if to == end { break; }
+            start = to;
+            from = to;
+        }
+    }
+
     fn commit_space(&mut self) {
         if let Some((style,link))=self.space.take() {
             self.text.push(' ');
@@ -1256,6 +1277,7 @@ impl Flow<'_,'_,'_> {
             let run=&para.runs[span.run];
             if let Some(image)=run.picture {
                 spoken::transfer(&mut self.page.voice,&para.voice,src..pos,self.page.value.len());
+                para.count_text(src,pos,&mut self.page.shared_text);
                 self.page.value.push_str(&para.text[src..pos]);
                 self.offset+=pos-src;
                 self.place_image(image,x,baseline-image.height(),span.link);
@@ -1290,6 +1312,7 @@ impl Flow<'_,'_,'_> {
             self.page.glyphs.push(g);
         }
         spoken::transfer(&mut self.page.voice,&para.voice,src..until,self.page.value.len());
+        para.count_text(src,until,&mut self.page.shared_text);
         self.page.value.push_str(&para.text[src..until]);
         self.offset+=until-src;
         Ok(())
