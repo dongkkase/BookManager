@@ -4,10 +4,15 @@ use super::Provider;
 use crate::net;
 use scraper::{Html,Selector};
 
-pub(super) fn read(provider:Provider,value:&str)->Vec<String> {
-    if provider==Provider::DeepL {return vec![];}
+pub(super) fn read(provider:Provider,value:&str,cancel:&super::AtomicBool)->Vec<String> {
+    if provider==Provider::DeepL || cancel.load(super::Ordering::Acquire) {return vec![];}
+    if provider==Provider::Translate {
+        return crate::providers::ai::reader_translation(value,super::language(),cancel)
+            .ok().filter(|s|!s.trim().is_empty()).map(|s|s.chars().take(12_000).collect()).into_iter().collect();
+    }
     let Some(url)=provider.url(value) else {return vec![];};
     let Ok(data)=net::get(&url,&[provider.host()],2*1024*1024) else {return vec![];};
+    if cancel.load(super::Ordering::Acquire) {return vec![];}
     let Ok(markup)=std::str::from_utf8(&data) else {return vec![];};
     extract(provider,markup)
 }

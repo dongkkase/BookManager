@@ -309,9 +309,10 @@ impl Reader {
         let width=(self.viewport.w*0.92).min(560.);
         let selected=self.selected().map(|s|lookup::query(&s.3)).unwrap_or_default();
         let previous=Lookup::Preview(provider).parent().unwrap_or(Lookup::Menu);
+        let host=if provider==Provider::Translate {"translate.googleapis.com"} else {provider.host()};
         let mut body=col().id("lookup-result").flex_1().min_h_0().w_full().gap(px(14.)).p(px(18.))
             .overflow_y_scroll().track_scroll(&self.panel_scroll)
-            .child(hint(crate::interface::translated!("선택한 글 · {}",provider.host())))
+            .child(hint(crate::interface::translated!("선택한 글 · {}",host)))
             .child(div().rounded(px(9.)).p(px(14.)).w_full().flex_none().bg(rgb(chrome().soft))
                 .text_size(px(14.)).line_height(px(23.)).text_color(rgb(chrome().ink)).child(selected));
         let status=match &self.lookup.state {
@@ -320,7 +321,8 @@ impl Reader {
             State::Pending=>"검색 결과를 불러오는 중입니다.",
             State::Failed=>"이 창에 결과를 표시할 수 없습니다. 다시 시도하거나 브라우저에서 열어 보세요.",
             State::Ready(lines)=>{
-                body=body.child(subtitle("조회 결과"));
+                body=body.child(row().w_full().gap(px(8.)).child(subtitle("조회 결과")).child(grow())
+                    .child(choices(cx,"lookup-copy",&[("결과 복사","",false,Action::CopyLookup)])));
                 for line in lines {
                     body=body.child(div().w_full().flex_none().pb(px(12.)).border_b_1().border_color(rgb(chrome().line))
                         .text_size(px(14.)).line_height(px(23.)).text_color(rgb(chrome().ink)).child(line.clone()));

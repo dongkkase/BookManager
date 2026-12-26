@@ -420,7 +420,7 @@ struct Tile {
     used:u64,
 }
 
-#[derive(Clone,Copy)]
+#[derive(Clone,Copy,PartialEq,Eq)]
 struct Selection {
     page:usize,
     first:usize,

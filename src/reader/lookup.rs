@@ -1,5 +1,10 @@
 //! Selection actions stay local until the user explicitly opens a provider.
 use percent_encoding::{utf8_percent_encode,NON_ALPHANUMERIC};
+use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+
+fn language()->&'static str {
+    crate::interface::LANGUAGES.get(crate::interface::current()).map_or("ko",|v|v.0)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Lookup {
@@ -24,7 +29,7 @@ impl Provider {
         match self {
             Self::Google | Self::Define => "www.google.com",
             Self::Naver => "dict.naver.com",
-            Self::Wiki => "ko.wikipedia.org",
+            Self::Wiki => match language() {"en"=>"en.wikipedia.org","ja"=>"ja.wikipedia.org",_=>"ko.wikipedia.org"},
             Self::Translate => "translate.google.com",
             Self::DeepL => "www.deepl.com",
         }
@@ -34,13 +39,14 @@ impl Provider {
         let value = query(text);
         if value.is_empty() { return None; }
         let encoded = utf8_percent_encode(&value, NON_ALPHANUMERIC);
+        let lang=language();
         let path = match self {
             Self::Google => format!("search?q={encoded}"),
             Self::Define => format!("search?q=define%3A{encoded}"),
             Self::Naver => format!("search.dict?query={encoded}"),
             Self::Wiki => format!("w/index.php?search={encoded}"),
-            Self::Translate => format!("?sl=auto&tl=ko&text={encoded}&op=translate"),
-            Self::DeepL => format!("translator#auto/ko/{encoded}"),
+            Self::Translate => format!("?sl=auto&tl={lang}&text={encoded}&op=translate"),
+            Self::DeepL => format!("translator#auto/{lang}/{encoded}"),
         };
         Some(format!("https://{}/{path}",self.host()))
     }
@@ -60,6 +66,28 @@ impl Lookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lookup_language_and_permission_are_bound_to_the_open_sheet() {
+        for (id,lang) in [(0,"ko"),(1,"en"),(2,"ja")] {
+            crate::interface::with_language(id,||{
+                let text="A B/一?한글";
+                assert_eq!(Provider::Wiki.host(),format!("{lang}.wikipedia.org"));
+                assert!(Provider::Wiki.url(text).unwrap().starts_with(&format!("https://{lang}.wikipedia.org/w/")));
+                assert!(Provider::DeepL.url(text).unwrap().contains(&format!("#auto/{lang}/A%20B%2F")));
+                assert!(Provider::Translate.url(text).unwrap().contains(&format!("&tl={lang}&text=A%20B%2F")));
+                assert_eq!(Provider::Naver.host(),"dict.naver.com");
+            });
+        }
+        let cancel=Arc::new(AtomicBool::new(false));
+        let mut sheet=Sheet{state:State::Pending,cancel:Some(cancel.clone()),..Sheet::default()};
+        let token=sheet.request;
+        sheet.clear();
+        assert!(cancel.load(Ordering::Acquire));
+        assert_ne!(sheet.request,token);
+        assert!(matches!(sheet.state,State::Preview));
+        assert!(results::read(Provider::Translate,"A",&cancel).is_empty());
+    }
 
     #[test]
     fn links_escape_selection_once_and_keep_the_original_hosts() {
@@ -82,6 +110,8 @@ mod results;
 pub(super) struct Sheet {
     pub state:State,
     request:u64,
+    owner:Option<(Provider,usize,super::Selection)>,
+    cancel:Option<Arc<AtomicBool>>,
 }
 
 #[derive(Default)]
@@ -99,34 +129,61 @@ impl Provider {
     }
 }
 
+impl Drop for Sheet {
+    fn drop(&mut self) {self.cancel();}
+}
+
 impl Sheet {
+    fn cancel(&mut self) {
+        if let Some(flag)=self.cancel.take() {flag.store(true,Ordering::Release);}
+    }
+
     pub(super) fn clear(&mut self) {
+        self.cancel();
+        self.owner=None;
         self.request=self.request.wrapping_add(1);
         self.state=State::Preview;
     }
 }
 
 impl super::Reader {
+    pub(super) fn sync_lookup(&mut self) {
+        if let Some((provider,locale,selection))=self.lookup.owner
+            && (self.panel!=super::Panel::Selection(Lookup::Preview(provider))
+                || self.selection!=Some(selection) || crate::interface::current()!=locale) {
+            self.lookup.clear();
+        }
+    }
+
     pub(super) fn lookup_text(&mut self,cx:&mut gpui::Context<Self>) {
         use gpui::AppContext;
         let super::Panel::Selection(Lookup::Preview(provider))=self.panel else {return;};
         if provider==Provider::DeepL || matches!(self.lookup.state,State::Pending) {return;}
+        let Some(selection)=self.selection else {return;};
         let Some((_,_,_,text))=self.selected() else {return;};
         let text=query(&text);
         if text.is_empty() {return;}
         self.lookup.clear();
         let token=self.lookup.request;
+        let locale=crate::interface::current();
+        let cancel=Arc::new(AtomicBool::new(false));
+        self.lookup.owner=Some((provider,locale,selection));
+        self.lookup.cancel=Some(cancel.clone());
         self.lookup.state=State::Pending;
         self.panel_scroll=gpui::ScrollHandle::new();
         let automated=self.automated;
         let operation=cx.background_spawn(async move {
-            if automated {return vec![];}
-            results::read(provider,&text)
+            if automated {
+                return if provider==Provider::Translate {vec!["번역 결과 예시".into()]}else{vec![]};
+            }
+            crate::interface::with_language(locale,||results::read(provider,&text,&cancel))
         });
         cx.spawn(async move |view,cx|{
             let entries=operation.await;
             let _=view.update(cx,|reader,cx|{
+                reader.sync_lookup();
                 if token!=reader.lookup.request || reader.panel!=super::Panel::Selection(Lookup::Preview(provider)) {return;}
+                reader.lookup.cancel=None;
                 reader.lookup.state=if entries.is_empty() {State::Failed}else{State::Ready(entries)};
                 cx.notify();
             });

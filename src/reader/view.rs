@@ -348,6 +348,7 @@ impl Reader {
 impl Render for Reader {
     fn render(&mut self,w:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
         use crate::{recovery,telemetry::{Area,Format}};
+        self.sync_lookup();
         if !self.recovery.failed{
             if let Some(view)=recovery::attempt(||{
                 #[cfg(feature="visual-checks")]

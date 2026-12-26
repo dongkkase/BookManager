@@ -99,6 +99,17 @@ fn ask(c:&Client,prompt:&str,image:Option<&str>,web:bool)->Result<(Value,usize)>
     Ok((unpack(&text)?,count))
 }
 
+// Only the explicitly confirmed passage goes to Google. The reader never
+// inherits a metadata provider, model credentials, or a book identifier.
+pub(crate) fn reader_translation(value:&str,language:&str,cancel:&AtomicBool)->Result<String> {
+    ensure!(matches!(language,"ko"|"en"|"ja") && !value.trim().is_empty()
+        && value.encode_utf16().take(1801).count()<=1800,"번역할 내용을 확인하세요.");
+    let access=Access::read(&Value::Null);
+    let transport=Remote::default();
+    let client=Client{access:&access,transport:&transport,cancel};
+    google(&client,value,language)
+}
+
 fn google(c:&Client,value:&str,language:&str)->Result<String> {
     let mut output=String::new();
     let chars=value.chars().take(9601).collect::<Vec<_>>();
@@ -196,6 +207,34 @@ pub fn request(access:&Access,recipient:Key,task:Task,hit:Option<&Hit>,image:Opt
 mod tests {
     use super::*;
     use http::{Request,check::Mock};
+
+    #[test]
+    fn reader_translation_uses_only_the_confirmed_text_and_target_language()->Result<()> {
+        use std::sync::atomic::{AtomicUsize,Ordering};
+        let cancel=AtomicBool::new(false);
+        let calls=AtomicUsize::new(0);
+        let input="鳥/?한 #✓".repeat(200);
+        let access=Access::read(&Value::Null);
+        let data=input.chars().collect::<Vec<_>>();
+        let mock=Mock(|r:&Request|{
+            let i=calls.fetch_add(1,Ordering::Relaxed);
+            assert!(r.target==Target::Translate && r.headers.is_empty() && r.body.is_none());
+            let url=url::Url::parse(&r.url)?;
+            assert_eq!(url.host_str(),Some("translate.googleapis.com"));
+            let params=url.query_pairs().collect::<std::collections::HashMap<_,_>>();
+            assert_eq!(params["tl"],"ja");
+            assert_eq!(params["q"],data.chunks(720).nth(i).unwrap().iter().collect::<String>());
+            Ok(json!([[[format!("part{i}"),""]]]).to_string())
+        });
+        let client=Client{access:&access,transport:&mock,cancel:&cancel};
+        assert_eq!(google(&client,&input,"ja")?,"part0part1");
+        cancel.store(true,Ordering::Release);
+        assert!(google(&client,&input,"en").is_err());
+        assert_eq!(calls.load(Ordering::Relaxed),2);
+        assert!(reader_translation(&"𠀀".repeat(901),"ko",&cancel).is_err());
+        assert!(reader_translation("x","unexpected",&cancel).is_err());
+        Ok(())
+    }
 
     #[test]
     fn identification_sends_thumbnail_only_to_the_first_step_and_requires_search_evidence()->Result<()> {

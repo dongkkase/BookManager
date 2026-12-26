@@ -223,6 +223,15 @@ fn reader_turns_scroll_bookmarks_and_reopen() {
         assert_eq!(back["lookupFailed"],false);
     }
     assert_eq!(app.operation("select-translate")["lookupLevel"],2);
+    let preview=app.operation("select-google-translate");
+    assert_eq!(preview["lookupLevel"],3);
+    assert_eq!(preview["lookupReady"],false);
+    let translated=app.operation("lookup-read");
+    assert_eq!(translated["lookupReady"],true);
+    assert_eq!(translated["selection"],true);
+    let back=app.operation("lookup-back");
+    assert_eq!(back["lookupReady"],false);
+    assert_eq!(back["lookupLevel"],2);
     assert_eq!(app.operation("select-deepl")["lookupLevel"],3);
     assert_eq!(app.operation("lookup-back")["lookupLevel"],2);
     assert_eq!(app.operation("lookup-back")["lookupLevel"],1);

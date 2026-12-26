@@ -7,7 +7,7 @@ pub(super) enum Action {
     Mode(Flow),ToggleTray,Bookmark,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
     Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
-    RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,Highlight(usize),Toolbar,Immersive(bool),
+    RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,CopyLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
     Sound(sound::Cmd),
@@ -154,6 +154,16 @@ impl Reader {
                 }
             }
             Action::ReadLookup=>self.lookup_text(cx),
+            Action::CopyLookup=>{
+                self.sync_lookup();
+                if !self.automated && let lookup::State::Ready(lines)=&self.lookup.state {
+                    let text=lines.join("\n\n");
+                    if text.is_empty() {return;}
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    let copied=cx.read_from_clipboard().and_then(|c|c.text()).as_deref()==Some(&text);
+                    self.message(if copied {"조회 결과를 복사했습니다."} else {"클립보드에 복사하지 못했습니다."},cx);
+                }
+            }
             Action::OpenLookup=>{
                 if self.automated {return;}
                 if let Panel::Selection(Lookup::Preview(provider))=self.panel
@@ -162,7 +172,6 @@ impl Reader {
                     cx.open_url(&url);
                     self.lookup.clear();
                     self.panel=Panel::None;
-                    self.selection=None;
                 }
             }
             Action::Copy=>{
