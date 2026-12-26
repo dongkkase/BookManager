@@ -134,3 +134,83 @@ fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_rec
     assert!(app.0.wait()?.success());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn next_file_requires_a_new_input_at_the_boundary_and_keeps_the_reader_window()->anyhow::Result<()> {
+    let home=tempfile::tempdir()?;
+    let launch=sample_books(home.path());
+    let mut app=launch();
+    app.operation("");
+    let opened=app.operation("pdf");
+    let count=opened["pages"].as_u64().unwrap();
+    assert!(count>=3);
+    let first=app.operation("file-state");
+    let window=first["window"].as_u64().unwrap();
+    assert_eq!(first["another"],true);
+    assert_eq!(first["canBack"],false);
+    assert_eq!(first["hint"],false);
+    app.operation("full-motion");
+    for effect in ["turn-fade","turn-slide","turn-page"] {
+        app.operation("first");
+        app.operation("single");
+        let view=app.operation(effect);
+        let step=if view["spread"]==true {2}else{1};
+        let result=app.operation("forward-burst");
+        assert_eq!(result["saved"],step,"{effect}");
+        assert_eq!(app.operation("file-state")["window"],window);
+    }
+    for mode in ["single","spread","scroll"] {
+        app.operation("turn-none");
+        app.operation(mode);
+        app.operation("first");
+        let last=app.operation(if mode=="scroll" {"scroll-end"}else{"last"});
+        let edge=app.operation("file-state");
+        assert_eq!(edge["kind"],"pdf");
+        assert_eq!(edge["atEnd"],true,"{mode}");
+        assert_eq!(edge["canForward"],true);
+        assert_eq!(edge["hint"],true);
+        assert_eq!(app.operation("forward-held")["saved"],last["saved"]);
+        if mode=="scroll" {
+            app.operation("scroll-wheel");
+            assert_eq!(app.operation("file-state")["kind"],"pdf");
+        }
+        let next=if mode=="spread" {
+            app.operation("direction");
+            app.operation("forward-rtl")
+        } else {app.operation("forward-burst")};
+        assert_eq!(next["stage"],"epub","{mode}");
+        let switched=app.operation("file-state");
+        assert_eq!(switched["window"],window);
+        assert_eq!(switched["another"],false);
+        app.operation("single");
+        app.operation("last");
+        let end=app.operation("file-state");
+        assert_eq!(end["atEnd"],true);
+        assert_eq!(end["hint"],false);
+        assert_eq!(end["canForward"],false);
+        app.operation("next");
+        assert_eq!(app.operation("file-state")["kind"],"epub");
+        assert_eq!(app.operation("prior-file")["stage"],"pdf");
+        assert_eq!(app.operation("file-state")["window"],window);
+        if mode=="spread" {app.operation("direction");}
+    }
+    app.operation("single");
+    app.operation("last");
+    let epub=home.path().join("books/walk.epub");
+    let held=home.path().join("moved.epub");
+    fs::rename(&epub,&held)?;
+    let failed=app.operation("next");
+    let stayed=app.operation("file-state");
+    assert_eq!(failed["saved"],count-1);
+    assert_eq!(stayed["window"],window);
+    assert_eq!(stayed["failedOpen"],true);
+    assert_eq!(stayed["canForward"],true);
+    fs::rename(held,epub)?;
+    assert_eq!(app.operation("next")["stage"],"epub");
+    assert_eq!(app.operation("file-state")["window"],window);
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit")?;
+    app.finished();
+    Ok(())
+}

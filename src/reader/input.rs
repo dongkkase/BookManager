@@ -192,32 +192,6 @@ impl Reader {
         cx.notify();
     }
 
-    fn adjacent(&mut self,n:i32,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(index)=self.session.index.checked_add_signed(n as isize) else {return;};
-        let Some(path)=self.session.paths.get(index).cloned() else {return;};
-        let queue=self.session.paths.to_vec();
-        let snapshot=self.session.snapshot.clone();
-        let shared = self.session.shared.clone();
-        let request=self.adjacent_request.begin();
-        let background=request.clone();
-        let task=cx.background_spawn(async move {super::prepare(path,queue,snapshot,shared,&background)});
-        let automated=self.automated;
-        cx.spawn_in(w,async move |weak,cx|{
-            let result=task.await;
-            if request.cancelled() {return;}
-            match result {
-                Ok(opened)=>{
-                    if weak.upgrade().is_some() {
-                        let _=cx.update(|_,cx|{let _=super::show(opened,automated,cx);});
-                    }
-                }
-                Err(_)=>{
-                    let _=weak.update(cx,|s,cx|s.message("인접한 파일을 열 수 없습니다.",cx));
-                }
-            }
-        }).detach();
-    }
-
     pub(super) fn find(&mut self,cx:&mut Context<Self>) {
         self.panel=Panel::Find;
         self.submitted=self.search.read(cx).content.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -394,8 +368,8 @@ impl Reader {
                 "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
                 "escape" if self.scroller.auto=>self.scroller.stop(),
                 "end"=>self.jump_at(self.count().saturating_sub(1),1.,w,cx),
-                "pageup"|"up"=>self.scroll_key(-1,w,cx),
-                "pagedown"|"down"|"space"=>self.scroll_key(if mods.shift {-1}else{1},w,cx),
+                "pageup"|"up"=>self.navigate(-1,w,cx),
+                "pagedown"|"down"|"space"=>self.page_key(if mods.shift {-1}else{1},e.is_held,w,cx),
                 _=>return,
             }
             cx.notify();
@@ -452,10 +426,19 @@ impl Reader {
             }
             _=>return,
         };
-        self.action(action,w,cx);
+        if let Action::Move(n)=action {
+            self.page_key(n,e.is_held,w,cx);
+        } else {
+            self.action(action,w,cx);
+        }
         cx.stop_propagation();
     }
 
+    fn page_key(&mut self,delta:i32,held:bool,w:&mut Window,cx:&mut Context<Self>) {
+        // Reaching the boundary while holding a key is not a second press.
+        if held && delta>0 && self.at_end() {return;}
+        self.action(Action::Move(delta),w,cx);
+    }
 
     pub(super) fn logical_point(&self,place:Place,x:f32,y:f32)->(f32,f32) {
         let size=self.meta.sizes[place.index];
@@ -682,6 +665,9 @@ impl Reader {
 
     pub(super) fn wheel(&mut self,e:&ScrollEvent,w:&mut Window,cx:&mut Context<Self>) {
         if matches!(self.panel,Panel::Help|Panel::Selection(_)) {return;}
+        let end=self.at_end();
+        let at_boundary=end && self.animation.is_none() && !self.scrolling();
+        let allow_next=self.adjacent.wheel(e,at_boundary);
         let delta=e.delta.pixel_delta(px(42.));
         let (dx,dy)=(f32::from(delta.x),f32::from(delta.y));
         if e.modifiers.platform || e.modifiers.control {
@@ -705,6 +691,7 @@ impl Reader {
         }
         if self.animation.is_some() || self.last_wheel.is_some_and(|t|t.elapsed()<Duration::from_millis(260)) {return;}
         let d=if dx.abs()>dy.abs(){if self.prefs.rtl {-dx}else{dx}}else{dy};
+        if end && d<0. && !allow_next {return;}
         if d.abs()>=3. {
             self.last_wheel=Some(Instant::now());
             self.navigate(if d<0. {1}else{-1},w,cx);

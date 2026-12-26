@@ -47,8 +47,8 @@ impl Reader {
         let epub=self.session.reflowable();
         let title=self.session.name();
         let count=self.count();
-        let prev=self.page>0;
-        let next=self.end_of(self.page)+1<count;
+        let prev=self.can_step(-1);
+        let next=self.can_step(1);
         let compact=self.viewport.w<1160.;
         let small=self.viewport.w<930.;
         let marked=self.session.marks.iter().any(|m|m.page_index==self.page);
@@ -67,14 +67,14 @@ impl Reader {
                 .when(count>0 && !small,|d|d.child(label(summary,11.,500.,chrome().muted).flex_none())));
         if !compact {
             bar=bar.child(cluster()
-                .child(tool(cx,"file-prev","double_left",Action::Adjacent(-1),false,self.session.index>0))
-                .child(tool(cx,"file-next","double_right",Action::Adjacent(1),false,self.session.index+1<self.session.paths.len())));
+                .child(tool(cx,"file-prev","double_left",Action::Adjacent(-1),false,self.session.index>0 && !self.adjacent.loading))
+                .child(tool(cx,"file-next","double_right",Action::Adjacent(1),false,self.has_next_file() && !self.adjacent.loading)));
         }
         bar=bar.child(cluster()
             .when(!small,|n|n.child(tool(cx,"first","previous_page",Action::Page(0),false,prev)))
             .child(tool(cx,"prev","ChevronLeft",Action::Move(-dir),false,if dir>0 {prev}else{next}))
             .child(tool(cx,"next","ChevronRight",Action::Move(dir),false,if dir>0 {next}else{prev}))
-            .when(!small,|n|n.child(tool(cx,"last","next_page",Action::Page(count.saturating_sub(1)),false,next))));
+            .when(!small,|n|n.child(tool(cx,"last","next_page",Action::Page(count.saturating_sub(1)),false,count>0 && !self.at_end()))));
         if self.has_fit_choices() {
             let mut fit=cluster();
             for (name,f) in [("fit_width_or_height",Fit::Width),("fit_height",Fit::Height),
@@ -162,8 +162,8 @@ impl Reader {
             at(x,2.,width,86.).child(self.tray_cell(i,cx))
         });
         let dir=if rtl {-1}else{1};
-        let left=self.neighbor(self.page,-dir).is_some();
-        let right=self.neighbor(self.page,dir).is_some();
+        let left=self.can_step(-dir);
+        let right=self.can_step(dir);
         let last=self.count().saturating_sub(1);
         let (l,r)=self.inset();
         row().w_full().h(px(116.)).flex_none().pl(px(12.+l)).pr(px(12.+r)).gap(px(6.)).bg(rgb(chrome().soft)).border_t_1().border_color(rgb(chrome().line))
@@ -387,6 +387,7 @@ impl Reader {
         self.advance_scroll(w,cx);
         self.load_visible(w,cx);
         self.advance(w,cx);
+        self.update_end_hint(cx);
         self.sound_tick(w,cx);
         let book=self.book(w,cx);
         let transition=self.voice.changed.filter(|_|!self.reduce(cx))
@@ -434,7 +435,7 @@ impl Reader {
                         })))));
         }
         if let Some(text)=self.writer.notice().or_else(||self.notice.as_ref()
-            .filter(|(_,t)|t.elapsed().as_secs_f32()<2.85).map(|(s,_)|s.as_str())) {
+            .filter(|(_,until)|Instant::now()<*until).map(|(s,_)|s.as_str())) {
             root=root.child(at(0.,self.top()+self.stage().h-60.,self.viewport.w,36.).flex().justify_center()
                 .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
                     .child(label(crate::interface::tr(text).to_owned(),13.,600.,WHITE))));

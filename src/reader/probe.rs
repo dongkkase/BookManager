@@ -159,7 +159,21 @@ impl Reader {
                 self.move_strip(0.,if op=="tray-next" {-distance}else{distance});
                 None
             }
-            "adjacent"=>{self.action(Action::Adjacent(1),w,cx);self.check=None;return;}
+            "adjacent"=>Some(Action::Adjacent(1)),
+            #[cfg(feature="visual-checks")]
+            "prior-file"=>Some(Action::Adjacent(-1)),
+            #[cfg(feature="visual-checks")]
+            "file-state"=>None,
+            #[cfg(feature="visual-checks")]
+            "forward-key"|"forward-held"|"forward-burst"|"forward-rtl"=>{
+                let key=if op=="forward-rtl" {"left"}else{"pagedown"};
+                let repeats=if op=="forward-burst" {6}else{1};
+                for i in 0..repeats {
+                    self.key(&gpui::KeyDownEvent{keystroke:gpui::Keystroke::parse(key).unwrap(),
+                        is_held:i>0 || op=="forward-held",prefer_character_input:false},w,cx);
+                }
+                None
+            }
             "find-no"|"find-last"|"find-first"|"find-while-layout"=>{
                 let term=match op {"find-no"=>"없는구절","find-first"=>"첫번째구절",_=>"마지막구절"};
                 if op=="find-while-layout" {self.action(Action::Adjust(typesetting::Range::Scale,130),w,cx);}
@@ -279,7 +293,7 @@ impl Reader {
         let pending = self.animation.as_ref().is_some_and(|a| {
             !allow_hold || !a.holding || !self.ready(a.target) || a.effect!=Effect::Page
         });
-        if !failed && (self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
+        if !failed && (self.adjacent.loading || self.typefaces.loading || !self.ready(self.page) || pending || !self.pending.is_empty()
             || ((check.stage.starts_with("find") || check.stage=="select-find" || self.panel==Panel::Find) && self.finding)
             || ((check.stage.starts_with("position-") || check.stage.starts_with("snapshot-"))
                 && self.strip.captions.len()!=self.strip.requested.len())
@@ -296,6 +310,15 @@ impl Reader {
     }
 
     fn report(&self,op:&str,_w:&mut Window,failed:bool,cx:&App) {
+        #[cfg(feature="visual-checks")]
+        if op=="file-state" {
+            notify(json!({"stage":op,"error":failed,"kind":self.session.kind,"index":self.session.index,
+                "window":_w.window_handle().window_id().as_u64(),"canForward":self.can_step(1),
+                "canBack":self.can_step(-1),"atEnd":self.at_end(),"another":self.has_next_file(),
+                "hint":self.notice.as_ref().is_some_and(|(text,t)|text==adjacent::HINT && Instant::now()<*t),
+                "failedOpen":self.notice.as_ref().is_some_and(|(text,_)|text=="인접한 파일을 열 수 없습니다.")}));
+            return;
+        }
         if op.starts_with("snapshot-") {
             #[cfg(feature="visual-checks")]
             let saved=if let Some(root)=std::env::var_os("BM_READER_PICTURES")

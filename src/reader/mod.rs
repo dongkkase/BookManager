@@ -23,6 +23,7 @@ pub(crate) mod speech {
 }
 mod layout;
 mod motion;
+mod adjacent;
 mod voice;
 mod scroll;
 mod annotations;
@@ -429,7 +430,7 @@ struct Selection {
 
 struct Reader {
     session:Session,
-    adjacent_request:OpenRequests,
+    adjacent:adjacent::State,
     page_events:async_channel::Receiver<Event>,
     prefs:Preferences,
     writer:storage::Writer,
@@ -556,7 +557,7 @@ impl Reader {
             let slot=preview::slot(proof);
             if slot.get().is_some_and(|(current,_)|current==id){slot.take();}
         }).detach();
-        Self{session,adjacent_request:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
+        Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,position_focused:false,
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
@@ -714,7 +715,7 @@ impl Reader {
 
     fn finish(&mut self) {
         if self.saved {return;}
-        self.adjacent_request.cancel();
+        self.adjacent.request.cancel();
         self.page_events.close();
         self.save();
         self.stop_reading();
@@ -726,10 +727,20 @@ impl Reader {
     }
 
     fn message(&mut self,s:impl Into<String>,cx:&mut Context<Self>) {
-        self.notice=Some((s.into(),Instant::now()));
+        self.message_for(s,Duration::from_millis(2850),cx);
+    }
+
+    fn message_for(&mut self,s:impl Into<String>,duration:Duration,cx:&mut Context<Self>) {
+        let until=Instant::now()+duration;
+        self.notice=Some((s.into(),until));
         cx.spawn(async move |r,cx|{
-            cx.background_executor().timer(Duration::from_secs(3)).await;
-            let _=r.update(cx,|_,cx|cx.notify());
+            cx.background_executor().timer(duration).await;
+            let _=r.update(cx,|reader,cx| {
+                if reader.notice.as_ref().is_some_and(|(_,t)|*t==until) {
+                    reader.notice=None;
+                    cx.notify();
+                }
+            });
         }).detach();
         cx.notify();
     }

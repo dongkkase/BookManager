@@ -70,13 +70,24 @@ impl Reader {
     }
 
     pub(super) fn navigate(&mut self,delta:i32,w:&mut Window,cx:&mut Context<Self>) {
+        if self.adjacent.loading || self.reflowing || self.fatal {return;}
+        if delta>0 && self.animation.is_none() && self.at_end() {
+            if self.has_next_file() && self.ready(self.page) && self.facing.deferred.is_none() {
+                self.adjacent(1,w,cx);
+            }
+            return;
+        }
         if self.scrolling() {self.scroll_key(delta,w,cx);return;}
         self.start_turn(delta,false,w,cx);
     }
 
     fn start_turn(&mut self,delta:i32,dragging:bool,w:&mut Window,cx:&mut Context<Self>) {
         if self.reflowing || self.fatal {return;}
-        if self.animation.is_some() {
+        if let Some(turn)=&self.animation {
+            // Like the archived viewer, consume repeated inputs while a
+            // transition or drag owns the page. Instant moves can still
+            // be waiting for their target image on the rendering worker.
+            if turn.holding || turn.effect!=Effect::None {return;}
             if self.pending.back().is_some_and(|&last|last==-delta){
                 self.pending.pop_back();
             } else if self.pending.len()<4 {
@@ -145,7 +156,7 @@ impl Reader {
     }
 
     pub(super) fn curl_allowed(&self)->bool {
-        self.prefs.page_effect(self.spread())==Effect::Page && !self.scrolling() && self.animation.is_none()
+        self.prefs.page_effect(self.spread())==Effect::Page && !self.scrolling() && self.animation.is_none() && !self.adjacent.loading
             && !self.places(self.page).is_empty()
     }
 
@@ -153,7 +164,9 @@ impl Reader {
     // time determines progress. No frame queue can build up behind a slow page.
     pub(super) fn advance(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.animation.is_none() && let Some(delta)=self.pending.pop_front() {
-            self.navigate(delta,w,cx);
+            // A queued move belongs to the current file only.
+            self.start_turn(delta,false,w,cx);
+            if self.animation.is_none() {self.pending.clear();}
         }
         let Some(a)=&self.animation else {
             for img in self.old_frames.drain(..){cx.drop_image(img,Some(w));}
