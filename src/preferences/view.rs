@@ -6,7 +6,7 @@ pub(super) fn help(text:impl crate::interface::Caption,c:Colors)->Div {
 
 pub(super) fn choice_name(list:List,name:&str)->String {
     match list {
-        List::Format|List::Compression|List::Motion=>interface::tr(name).to_owned(),
+        List::Format|List::Compression|List::Motion|List::Search(_)=>interface::tr(name).to_owned(),
         List::Sound=>name.strip_suffix(".wav").or_else(||name.strip_suffix(".mp3")).unwrap_or(name).to_owned(),
         List::Font if name=="Default"=>interface::tr("기본값").into(),
         _=>name.to_owned(),
@@ -18,20 +18,19 @@ pub(super) fn toggle(enabled:bool,c:Colors)->Div {
         .when(enabled,|n|n.justify_end()).child(div().size(px(16.)).rounded_full().bg(rgb(0xffffff)))
 }
 
-fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
+fn details(action:PrefAction,_p:&Panel)->(&'static str,String) {
     use PrefAction::*;
     let (title,caption)=match action{
         Show(list)=>(match list {
             List::Language=>"언어",List::Font=>"앱 글꼴",List::Scale=>"표시 배율",List::Motion=>"애니메이션",
             List::Sound=>"알림음",List::Format=>"변환 형식",List::Compression=>"압축 수준",
+            List::Search(choice)=>choice.title(),
         },""),
         Play|Listen|Native|Data|Screen|Backup|Flatten|Pass|Webp|Quality|Threads|Acceleration|Log|Detail=>unreachable!("grouped form"),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
         Association(_)|Viewer(_)|Reader=>unreachable!("grouped form"),
         Folder(_)=>("라이브러리",""),
-        Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
-            "표지를 분석할 서비스와 모델, API 키를 관리합니다.","같은 뜻으로 쓰이는 태그를 대표 태그로 묶습니다.",
-            "표시할 검색 결과와 제외할 장르, 태그를 정합니다.","확인 후 검색 결과 캐시만 비웁니다."][p.section]).into()),
+        Service(_)=>unreachable!("grouped form"),
         Voice=>("음성 읽기와 API 키","기본 음성, 클라우드와 로컬 음성, 발음과 재생 설정을 관리합니다."),
         Errors|Usage|Notice(_)=>unreachable!("grouped form"),
     };
@@ -109,10 +108,10 @@ impl Desk {
             let node=row().h(px(30.)).gap(px(7.)).flex_none().rounded(px(6.)).px(px(7.))
                 .border_1().border_color(if on && p.keyboard_nav && p.focus==Focus::Sections {rgb(c.accent)}else{rgba(0)})
                 .child(dot(2.5,if on {c.accent}else{c.edge})).child(line(title,12.,if on{650.}else{540.},if on {c.accent}else{c.muted}));
-            tabs=tabs.child(button(node,("pref-section",i),c,cx,move|s,_,_|{
-                s.prefs.section=i;
+            tabs=tabs.child(button(node,("pref-section",i),c,cx,move|s,w,cx|{
+                s.focus.focus(w,cx);
+                s.prefs.set_section(i);
                 s.prefs.keyboard_nav=false;
-                s.prefs.focus=Focus::Sections;
             }));
         }
         if compact {div().w_full().child(tabs.id("pref-section-sm").track_scroll(&p.subnavigation).overflow_x_scroll())}else{tabs.flex_none()}
@@ -175,6 +174,7 @@ impl Desk {
         if p.page==1 {return pane.child(self.preference_processing(cx));}
         if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
         if p.page==3 {return pane.child(self.preference_viewers(cx));}
+        if p.page==4 {return pane.child(self.preference_services(cx));}
         if p.page==6 {return pane.child(self.preference_privacy(cx));}
         if p.page==7 {return pane.child(self.preference_licenses(cx));}
         let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
@@ -279,6 +279,7 @@ impl Desk {
         let mut mask=col().absolute().inset_0().occlude().pt(px(56.))
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog));
+        if let Some(modal)=self.service_dialog(cx) {return mask.child(modal);}
         if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}

@@ -2,6 +2,10 @@ use super::*;
 
 // Fixed destinations from the existing app's provider directory. Search
 // response data and credentials are never used to build registration links.
+pub const NAVER_PHOTO:(Key,Option<Key>)=(
+    "https://guide.ncloud-docs.com/docs/apihub-application",Some("https://console.ncloud.com/"),
+);
+
 impl Provider {
     pub fn guide(self)->(Key,Option<Key>) {
         use Provider::*;

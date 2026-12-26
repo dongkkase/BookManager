@@ -36,6 +36,7 @@ impl Desk {
         result["form"]=json!({"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
         result["folders"]=self.folder_preference_report();
+        result["search"]=self.service_report(cx);
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
             "restart":startup::graphics::restart(p.saved.hardware_acceleration),
             "unsaved":p.draft.hardware_acceleration!=p.saved.hardware_acceleration});
@@ -125,7 +126,7 @@ impl Desk {
                 self.save_preferences(w,cx);
                 self.preference_action(PrefAction::Usage,1,w,cx);
             }
-            "api"=>self.preference_action(PrefAction::Api,1,w,cx),
+            _ if op.starts_with("search-")=>self.exercise_services(&op[7..],w,cx),
             "privacy"|"processing"|"libraries"|"services"|"general"|"licenses"=>{
                 self.prefs.set_page(match op{"privacy"=>6,"processing"=>1,"libraries"=>2,"services"=>4,"licenses"=>7,_=>0});
             }

@@ -32,9 +32,46 @@ fn setup(snapshot:Option<&Path>)->Result<(Fixture,PathBuf)> {
 }
 
 #[test]
+fn search_and_library_edits_share_the_same_commit_and_reject_stale_values()->Result<()> {
+    use crate::providers::{Draft,Provider};
+    let (f,_root)=setup(None)?;
+    let (page,source,rows)=f.link.preferences()?;
+    let before=page.general;
+    let mut changed=before.clone();
+    changed.font_scale=if before.font_scale==140 {145}else{140};
+    let mut folders=rows.clone();
+    folders[0].alias="새 서재".into();
+    let mut api=Draft::new(page.search);
+    api.current.disabled.insert(Provider::Kmas);
+    api.replace("google",Some("placeholder"),false)?;
+    let file=source.join("config.json");
+    let mut external:Value=serde_json::from_slice(&fs::read(&file)?)?;
+    external["api_keys"]["google"]=json!("different");
+    fs::write(&file,serde_json::to_vec(&external)?)?;
+    let kept=fs::read(&file)?;
+    assert!(f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&api)).is_err());
+    assert_eq!(kept,fs::read(&file)?);
+    assert_eq!(rows,f.link.registrations()?);
+    let (page,_,_)=f.link.preferences()?;
+    assert!(page.general==before);
+    let mut fresh=Draft::new(page.search);
+    fresh.current.disabled.insert(Provider::Kmas);
+    fresh.replace("google",Some("accepted"),false)?;
+    let (stored,scan)=f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&fresh))?;
+    assert!(stored.general==changed && scan.is_empty());
+    assert!(stored.search.disabled.contains(&Provider::Kmas));
+    let raw:Value=serde_json::from_slice(&fs::read(file)?)?;
+    assert_eq!(raw["api_keys"]["service"],"kept");
+    assert_eq!(raw["api_keys"]["google"],"accepted");
+    assert_eq!(folders,f.link.registrations()?);
+    Ok(())
+}
+
+#[test]
 fn folder_and_preference_changes_commit_together_or_preserve_both_originals()->Result<()> {
     let (f,root)=setup(None)?;
-    let (before,source,rows)=f.link.preferences()?;
+    let (settings,source,rows)=f.link.preferences()?;
+    let before=settings.general;
     let file=source.join("config.json");
     let mut next=before.clone();
     next.font_scale=if before.font_scale==120 {125}else{120};
@@ -48,33 +85,33 @@ fn folder_and_preference_changes_commit_together_or_preserve_both_originals()->R
     external[0].alias="다른 창의 편집".into();
     f.link.register(&rows,&external)?;
     let changed=fs::read(&file)?;
-    assert!(f.link.apply_preferences(&before,&next,Some((&rows,&folders))).is_err());
+    assert!(f.link.apply_preferences(&before,&next,Some((&rows,&folders)),None).is_err());
     assert_eq!(fs::read(&file)?,changed);
-    assert!(f.link.preferences()?.0==before);
+    assert!(f.link.preferences()?.0.general==before);
     f.link.register(&external,&rows)?;
 
-    f.link.apply_preferences(&before,&next,None)?;
+    f.link.apply_preferences(&before,&next,None,None)?;
     let changed=fs::read(&file)?;
-    assert!(f.link.apply_preferences(&before,&conflict,Some((&rows,&folders))).is_err());
+    assert!(f.link.apply_preferences(&before,&conflict,Some((&rows,&folders)),None).is_err());
     assert_eq!(fs::read(&file)?,changed);
     assert_eq!(f.link.registrations()?,rows);
     let mut invalid=folders.clone();
     invalid.push(Registration::new(root.join("없는 폴더")));
-    assert!(f.link.apply_preferences(&next,&before,Some((&rows,&invalid))).is_err());
+    assert!(f.link.apply_preferences(&next,&before,Some((&rows,&invalid)),None).is_err());
     assert_eq!(fs::read(&file)?,changed);
 
-    let (saved,scan)=f.link.apply_preferences(&next,&before,Some((&rows,&folders)))?;
-    assert!(saved==before && scan.is_empty());
+    let (saved,scan)=f.link.apply_preferences(&next,&before,Some((&rows,&folders)),None)?;
+    assert!(saved.general==before && scan.is_empty());
     assert_eq!(f.link.registrations()?,folders);
     let mut new_folders=folders.clone();
     new_folders.push(Registration::new(root.join("책장")));
-    let (_,scan)=f.link.apply_preferences(&before,&next,Some((&folders,&new_folders)))?;
+    let (_,scan)=f.link.apply_preferences(&before,&next,Some((&folders,&new_folders)),None)?;
     assert_eq!(scan,new_folders.iter().map(|r|r.path.clone()).collect::<Vec<_>>());
     let raw:Value=serde_json::from_slice(&fs::read(file)?)?;
     assert_eq!(raw["libraries"],raw["dup_check_folders"]);
     assert_eq!(raw["library_entries"][0]["other"],1);
     assert_eq!(raw["api_keys"]["service"],"kept");
-    assert!(f.link.preferences()?.0==next);
+    assert!(f.link.preferences()?.0.general==next);
     Ok(())
 }
 

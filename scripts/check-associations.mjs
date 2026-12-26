@@ -75,6 +75,10 @@ export async function checkAssociations({run,source,config}) {
         await open();
         await run('processing');
         await run('pass');
+        await run('services');
+        await run('search-catalog');
+        const beforeKeys=config().api_keys;
+        await run('search-google');
         await run('reader');
         await run('viewer-pdf');
         await exec('zip');
@@ -82,6 +86,9 @@ export async function checkAssociations({run,source,config}) {
         await exec('failure');
         await exec('bottom');
         const partial=await confirm();
+        assert.deepEqual(config().api_keys,beforeKeys);
+        assert.equal((await run('services')).search.staged[1],true);
+        await run('reader');
         assert.equal(partial.error,false);
         assert.equal(partial.associations.error,true);
         assert.equal(partial.associations.applies,1);

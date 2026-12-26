@@ -3916,3 +3916,57 @@ Rust에서 사용하는 창 위치, 화면 배치와 문서 주석을 보관합�
 이전 Rust 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다.	This setting was selected in an earlier Rust version. Choose an option and apply it to share the setting between both apps.	以前のRust版の設定です。ここで選び直して適用すると、両方のアプリで共有します。
 테마, 사이드바, 추천 도서 자동 넘김	Theme, sidebar and automatic rotation of recommendations	テーマ、サイドバー、おすすめ本の自動切り替え
 이전 Rust 버전의 화면 효과를 사용 중입니다.	Using animation settings from an earlier Rust version.	以前のRust版のアニメーション設定を使用中です。
+리디의 도서·만화·웹소설에서 작품 소개, 저자, 출판사와 표지를 검색합니다.	Search RIDI books, comics, and web novels for descriptions, authors, publishers, and covers.	RIDIの書籍・漫画・ウェブ小説から、作品紹介、著者、出版社、表紙を検索します。
+문피아 웹소설의 줄거리, 작가, 장르와 연재 정보를 검색합니다.	Search Munpia web novels for summaries, authors, genres, and serialization details.	Munpiaのウェブ小説から、あらすじ、作者、ジャンル、連載情報を検索します。
+국내 웹툰의 줄거리, 글·그림 작가와 연재 정보를 검색합니다.	Search Korean webtoons for summaries, writers, artists, and serialization details.	韓国のウェブトゥーンから、あらすじ、原作者・作画担当、連載情報を検索します。
+YES24 도서의 저자, 출판사, ISBN, 소개와 표지를 검색합니다.	Search YES24 books for authors, publishers, ISBNs, descriptions, and covers.	YES24の書籍から、著者、出版社、ISBN、紹介文、表紙を検索します。
+Google Books의 도서 목록에서 저자, 출판 정보, 소개와 표지를 검색합니다.	Search the Google Books catalog for authors, publication details, descriptions, and covers.	Google Booksの書籍一覧から、著者、出版情報、紹介文、表紙を検索します。
+AniList의 만화 작품에서 줄거리, 작가, 장르·태그와 표지를 검색합니다.	Search AniList manga for summaries, creators, genres, tags, and covers.	AniListの漫画作品から、あらすじ、作者、ジャンル・タグ、表紙を検索します。
+코믹스 데이터베이스에서 시리즈 소개, 출판사, 이슈 수와 표지를 검색합니다.	Search the comics database for series descriptions, publishers, issue counts, and covers.	コミックデータベースから、シリーズ紹介、出版社、刊行号数、表紙を検索します。
+영어권 독서 커뮤니티의 도서 목록에서 소개, 저자, 시리즈와 표지를 검색합니다.	Search the English-language reading community's catalog for descriptions, authors, series, and covers.	英語圏の読書コミュニティの書籍一覧から、紹介文、著者、シリーズ、表紙を検索します。
+독서 기록·평가 서비스의 도서 목록에서 소개, 저자, 시리즈와 장르를 검색합니다.	Search the reading and rating service's catalog for descriptions, authors, series, and genres.	読書記録・評価サービスの書籍一覧から、紹介文、著者、シリーズ、ジャンルを検索します。
+Internet Archive의 공개 도서 목록에서 저자, 판본별 출판 정보와 표지를 검색합니다.	Search Internet Archive's public book catalog for authors, edition publication details, and covers.	Internet Archiveの公開書籍一覧から、著者、版ごとの出版情報、表紙を検索します。
+Apple Books의 전자책·오디오북 소개, 저자와 표지를 검색합니다. 검색 국가와 표지 해상도를 선택할 수 있습니다.	Search Apple Books ebooks and audiobooks for descriptions, authors, and covers. Choose the search country and cover resolution.	Apple Booksの電子書籍・オーディオブックから、紹介文、著者、表紙を検索します。検索対象の国と表紙の解像度を選択できます。
+Kobo 전자책의 소개, 저자, 시리즈와 표지를 검색합니다. 스토어 국가와 도서 언어를 선택할 수 있습니다.	Search Kobo ebooks for descriptions, authors, series, and covers. Choose the store country and book language.	Koboの電子書籍から、紹介文、著者、シリーズ、表紙を検索します。ストアの国と書籍の言語を選択できます。
+폴란드 도서 서비스의 공개 목록에서 소개, 저자, 출판 정보와 표지를 검색합니다.	Search the Polish book service's public catalog for descriptions, authors, publication details, and covers.	ポーランドの書籍サービスの公開一覧から、紹介文、著者、出版情報、表紙を検索します。
+라이트노벨 데이터베이스에서 판본별 발매 정보, 소개, ISBN과 표지를 검색합니다.	Search the light novel database for edition release details, descriptions, ISBNs, and covers.	ライトノベルデータベースから、版ごとの発売情報、紹介文、ISBN、表紙を検索します。
+Amazon 미국 도서 목록에서 저자, 출판 정보와 표지를 검색합니다.	Search Amazon's US book catalog for authors, publication details, and covers.	Amazonの米国書籍一覧から、著者、出版情報、表紙を検索します。
+선택한 국가의 Audible 오디오북에서 소개, 저자, 시리즈와 표지를 검색합니다.	Search Audible audiobooks in the selected country for descriptions, authors, series, and covers.	選択した国のAudibleオーディオブックから、紹介文、著者、シリーズ、表紙を検索します。
+Audible 검색 결과를 바탕으로 커뮤니티 데이터베이스에서 오디오북 소개, 저자와 시리즈 정보를 가져옵니다.	Use Audible search results to retrieve audiobook descriptions, authors, and series from a community database.	Audibleの検索結果をもとに、コミュニティデータベースからオーディオブックの紹介文、著者、シリーズ情報を取得します。
+Libro.fm의 오디오북 목록에서 제목, 저자, ISBN과 표지를 검색합니다.	Search Libro.fm's audiobook catalog for titles, authors, ISBNs, and covers.	Libro.fmのオーディオブック一覧から、タイトル、著者、ISBN、表紙を検索します。
+활성화한 소스만 검색 API 목록과 통합검색에 사용됩니다. 변경사항은 ‘적용’을 누르면 반영됩니다.	Only enabled sources appear in API lists and unified search. Click Apply for changes to take effect.	有効なソースのみAPI一覧と統合検索に使用します。「適用」を押すと変更が反映されます。
+국가와 언어에 따라 검색되는 도서가 달라집니다. Audible, AudNexus, Libro.fm은 오디오북 검색에서 사용할 수 있습니다.	Available books depend on the country and language. Audible, AudNexus and Libro.fm are available for audiobook searches.	国と言語によって検索結果が変わります。Audible、AudNexus、Libro.fmはオーディオブック検索で利用できます。
+Goodreads, Kobo, LubimyCzytac은 공개 웹페이지를 읽습니다. Audible, AudNexus, Libro.fm 연동은 비공식 방식이므로 서비스 변경이나 접근 제한으로 검색이 실패할 수 있습니다.	Goodreads, Kobo and LubimyCzytac read public web pages. Audible, AudNexus and Libro.fm integrations are unofficial, so service changes or access restrictions can cause searches to fail.	Goodreads、Kobo、LubimyCzytacは公開ウェブページを読み取ります。Audible、AudNexus、Libro.fmは非公式の連携のため、仕様変更やアクセス制限により検索できない場合があります。
+Hardcover에 로그인한 뒤 계정 설정의 API 페이지에서 토큰을 발급해 입력하세요. Bearer 접두사가 있는 값도 사용할 수 있습니다. 인증 오류가 나면 토큰 만료 여부를 확인해 갱신하세요.	Sign in to Hardcover, get a token from the API page in your account settings, and paste it here. Values with a Bearer prefix are accepted. If authentication fails, check whether the token has expired and renew it.	Hardcoverにログインし、アカウント設定のAPIページでトークンを取得して入力してください。Bearer接頭辞付きの値も使えます。認証に失敗した場合は有効期限を確認し、更新してください。
+API 키 없이 공개 도서 검색 페이지에서 제목, 저자, 평점 등의 정보를 가져옵니다. 페이지 변경이나 접근 제한의 영향을 받을 수 있습니다.	Reads titles, authors and ratings from public book search pages without an API key. Page changes or access restrictions may affect results.	APIキーなしで公開書籍検索ページからタイトル、著者、評価などを取得します。ページの変更やアクセス制限の影響を受ける場合があります。
+API 키 없이 Open Library의 공개 도서 검색을 사용합니다. 제목이나 ISBN으로 검색할 수 있으며 일부 도서는 표지나 상세 정보가 없을 수 있습니다.	Uses the public Open Library search without an API key. Search by title or ISBN; some books may have no cover or detailed information.	APIキーなしでOpen Libraryの公開書籍検索を利用します。タイトルやISBNで検索でき、一部の書籍には表紙や詳細情報がありません。
+API 키가 필요하지 않습니다. 검색할 스토어 국가와 표지 해상도를 선택하세요. 오디오북에서는 해당 국가의 오디오북 카탈로그를 검색합니다.	No API key is required. Choose the store country and cover resolution. Audiobook searches use that country’s audiobook catalog.	APIキーは不要です。ストアの国と表紙解像度を選択してください。オーディオブック検索では、その国のカタログを使用します。
+API 키 없이 선택한 국가의 공개 Kobo 스토어를 검색합니다. 도서 언어를 선택하거나 모든 언어로 검색할 수 있습니다. 웹페이지 변경이나 접근 제한으로 검색이 실패할 수 있습니다.	Searches the selected country’s public Kobo store without an API key. Choose a book language or all languages. Page changes or access restrictions can prevent searches.	APIキーなしで選択した国の公開Koboストアを検索します。書籍の言語またはすべての言語を選べます。ページ変更やアクセス制限で検索できない場合があります。
+API 키 없이 폴란드 도서 서비스의 공개 검색 페이지를 사용합니다. 폴란드어 제목으로 검색하면 도움이 됩니다. 웹페이지 변경이나 접근 제한의 영향을 받을 수 있습니다.	Uses public search pages from the Polish book service without an API key. Polish titles may improve matches. Page changes or access restrictions may affect results.	APIキーなしでポーランドの書籍サービスの公開検索ページを使用します。ポーランド語のタイトルで検索すると見つかりやすくなります。ページ変更やアクセス制限の影響を受ける場合があります。
+API 키 없이 라이트노벨의 판본 정보를 검색합니다. 제목이나 ISBN으로 검색해 발매일, 페이지 수, 표지를 가져올 수 있으며 저자나 시리즈 정보는 없을 수 있습니다.	Searches light novel editions without an API key. Search by title or ISBN for release dates, page counts and covers; author or series information may be unavailable.	APIキーなしでライトノベルの版情報を検索します。タイトルやISBNで発売日、ページ数、表紙を取得でき、著者やシリーズ情報がない場合があります。
+API 키 없이 선택한 지역의 오디오북 카탈로그를 검색합니다. 계정 구매 목록을 가져오지는 않으며, 비공식 연동이므로 서비스 변경이나 접근 제한의 영향을 받을 수 있습니다.	Searches the selected region’s audiobook catalog without an API key. It does not access your purchases. This unofficial integration may be affected by service changes or access restrictions.	APIキーなしで選択した地域のオーディオブックカタログを検索します。購入履歴は取得しません。非公式連携のため、仕様変更やアクセス制限の影響を受ける場合があります。
+API 키 없이 제목으로 Audible에서 ASIN을 찾은 뒤 AudNexus의 상세 정보를 가져옵니다. ASIN 직접 검색도 가능합니다. Audible과 같은 지역 설정을 사용하며, AudNexus에 등록되지 않은 도서는 상세 정보가 없을 수 있습니다. 비공식 서비스입니다.	Finds an ASIN through Audible title search, then retrieves AudNexus details without an API key. Direct ASIN searches are also supported. It uses the Audible region setting; books absent from AudNexus may lack details. This is an unofficial service.	APIキーなしでAudibleのタイトル検索からASINを取得し、AudNexusの詳細情報を読み込みます。ASINでの直接検索にも対応します。Audibleと同じ地域設定を使い、未登録の作品には詳細情報がない場合があります。非公式サービスです。
+API 키 없이 공개 오디오북 카탈로그에서 제목, 저자, ISBN, 표지 등 기본 정보를 검색합니다. 계정 구매 목록은 가져오지 않습니다. 비공식 연동으로, 서비스 변경이나 접근 제한에 따라 검색이 실패할 수 있습니다.	Searches the public audiobook catalog for basic information such as title, author, ISBN and cover without an API key. It does not access your purchases. This unofficial integration may fail after service changes or access restrictions.	APIキーなしで公開オーディオブックカタログからタイトル、著者、ISBN、表紙などの基本情報を検索します。購入履歴は取得しません。非公式連携のため、仕様変更やアクセス制限により検索できない場合があります。
+자주 사용하는 검색 API	Frequently Used Search API	よく使う検索API
+선택한 값은 메타데이터 관리의 검색 API 드롭다운 기본값으로 사용됩니다.	The selected values are used as the default Search API dropdown values in Metadata Management.	選択した値は、メタデータ管理の検索APIドロップダウンの初期値として使用されます。
+선택한 AI 모델이 표지를 판독하고 웹 검색으로 검증해 원제·영문명·한글명 후보를 찾습니다. Gemini와 OpenAI API Key는 각각 저장됩니다.	The selected AI model reads the cover and verifies it with web search to find original, English, and Korean title candidates. Gemini and OpenAI API keys are stored separately.	選択したAIモデルが表紙を読み取り、ウェブ検索で検証して原題・英語名・韓国語名の候補を検索します。GeminiとOpenAIのAPIキーは個別に保存されます。
+치환할 태그를 '기존태그 -> 새태그' 형식으로 줄바꿈하여 입력하세요. (예: Shounen, 소년만화 -> 소년)	Enter rules as 'Old Tag -> New Tag' on each line. (e.g. Shounen, Shonen -> Boy)	置換するタグを「元のタグ -> 新しいタグ」の形式で改行して入力してください。
+표지 제목 판독 서비스	Cover title recognition	表紙タイトルの読み取りサービス
+만화와 라이트 노벨의 제목, 작가, 장르와 표지를 검색합니다.	Find titles, authors, genres and covers for comics and light novels.	マンガやライトノベルのタイトル、作者、ジャンル、表紙を検索します。
+키 등록 페이지에서 발급한 키를 복사하고 ‘키 붙여넣기’를 누른 뒤 적용하세요.	Copy the key from the registration page, choose Paste key, then click Apply.	登録ページで発行したキーをコピーし、「キーを貼り付け」を選んでから適用してください。
+이 검색원에는 API 키가 필요합니다.	This source needs an API key.	この検索先には API キーが必要です。
+모델	Model	モデル
+현재 앱의 메모리에 임시로 저장한 검색 결과만 지웁니다. 서재와 API 키는 그대로 유지됩니다.	Clear temporary search results from this app’s memory. Your library and API keys are kept.	このアプリのメモリに保存された一時的な検索結果のみを消去します。本棚と API キーはそのまま残ります。
+적용 시 교체	Will update on Apply	適用時に更新
+적용 시 삭제	Will delete on Apply	適用時に削除
+API 키	API key	API キー
+지우기	Clear	消去
+인증 값의 형식을 확인하세요.	Check the format of the credential.	認証情報の形式を確認してください。
+검색 결과 캐시를 비웠습니다.	Search cache cleared.	検索結果のキャッシュを消去しました。
+저자 사진 검색	Author photo search	著者の写真検索
+네이버 이미지 검색	Naver image search	Naver画像検索
+저자 상세 화면에서 검색한 사진을 직접 선택할 때 사용합니다. 저장한 키는 수동 사진 검색에만 사용됩니다.	Search for photos and choose one in the author details. Saved credentials are used only for manual photo searches.	著者の詳細画面で写真を検索して選択できます。保存した認証情報は手動の写真検索にのみ使用します。
+NAVER API HUB Application의 인증 정보에서 Client ID·Client Secret을 복사한 뒤 적용하세요. NAVER 검색의 이미지를 선택해야 합니다.	Copy the Client ID and Client Secret from your NAVER API HUB Application authentication information, then apply. Enable Image under NAVER Search.	NAVER API HUBのApplicationの認証情報からClient IDとClient Secretをコピーして適用してください。NAVER検索の画像を選択する必要があります。
+검색 API 설정	Search API settings	検索 API 設定
+AI 표지 제목 검색	AI Cover Title Search	AI表紙タイトル検索
+태그 표준화 규칙	Tag Standardization Rules	タグ標準化ルール

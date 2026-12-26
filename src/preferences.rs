@@ -17,6 +17,7 @@ mod viewers;
 mod associations;
 mod notices;
 mod privacy;
+mod services;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use values::Values;
@@ -25,7 +26,7 @@ const PAGES:[(&str,&str);8]=[
     ("Settings2","일반"),("Archive","파일 처리"),("LibraryBig","라이브러리"),("BookOpen","뷰어 및 파일 연결"),
     ("Search","메타데이터 검색 및 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
 ];
-const API:[&str;6]=["우선 검색 API","검색 서비스 및 지역","AI 표지 검색","태그 변환 규칙","검색 결과 및 태그 제외","검색 캐시"];
+const API:[&str;6]=["자주 사용하는 검색 API","검색 API 설정","AI 표지 제목 검색","태그 표준화 규칙","검색 결과 및 태그 제외","검색 캐시"];
 
 #[derive(Clone,Copy,Default,PartialEq,Eq)]
 enum Focus {
@@ -46,11 +47,12 @@ enum List {
     Sound,
     Format,
     Compression,
+    Search(services::Choice),
 }
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Api,Voice,
+    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Service(services::Action),Voice,
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -68,6 +70,7 @@ pub(crate) struct Panel {
     opening_folder:Option<PrefAction>,
     associations:associations::State,
     folders:Option<library::State>,
+    search:Option<services::State>,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -91,13 +94,27 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
-    fn dirty(&self)->bool {self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)}
+    fn dirty(&self)->bool {
+        self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
+            || self.search.as_ref().is_some_and(|state|state.draft.dirty())
+    }
     fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading
+        && !self.search.as_ref().is_some_and(services::State::active)
         && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
         self.navigation.scroll_to_item(self.page);
+        if self.page==4 {self.subnavigation.scroll_to_item(self.section);}
         self.focus=Focus::Pages;
+        self.reset_body();
+    }
+    fn set_section(&mut self,n:usize){
+        self.section=n%API.len();
+        self.subnavigation.scroll_to_item(self.section);
+        self.focus=Focus::Sections;
+        self.reset_body();
+    }
+    fn reset_body(&mut self){
         self.selected=None;
         self.preview=None;
         self.scroll=ScrollHandle::new();
@@ -126,7 +143,7 @@ impl Panel {
             2=>vec![Library],
             3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader])
                 .chain(self.associations.actions().map(Association)).collect(),
-            4=>vec![Api],
+            4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
             5=>vec![Voice],
             6=>vec![Errors,Usage],
             _=>(0..notices::all().len()).map(Notice).collect(),
@@ -140,6 +157,7 @@ impl Panel {
 
     fn titles(&self,list:List)->Vec<&str>{
         match list {
+            List::Search(choice)=>self.search.as_ref().map(|s|choice.values(s)).unwrap_or_default(),
             List::Font=>self.fonts.iter().map(String::as_str).collect(),
             List::Language=>interface::LANGUAGES.iter().map(|v|v.1).collect(),
             List::Scale=>vec!["80%","85%","90%","95%","100%","105%","110%","115%","120%","125%","130%","135%","140%","145%","150%","155%"],
@@ -152,6 +170,7 @@ impl Panel {
     fn index(&self,list:List)->usize {
         let a=&self.draft.archive;
         match list {
+            List::Search(choice)=>self.search.as_ref().map(|s|choice.index(s)),
             List::Font=>self.fonts.iter().position(|s|s.eq_ignore_ascii_case(&self.draft.font_family)),
             List::Language=>Some(interface::language(&self.draft.language)),
             List::Scale=>Some(((self.draft.font_scale.clamp(80,155)-80)/5) as usize),
@@ -164,6 +183,7 @@ impl Panel {
     fn select(&mut self,list:List,index:usize){
         let a=&mut self.draft.archive;
         match list {
+            List::Search(choice)=>if let Some(s)=&mut self.search {choice.select(s,index);},
             List::Font=>self.draft.font_family=self.fonts[index].clone(),
             List::Language=>{
                 self.draft.language=interface::LANGUAGES[index].0.to_owned();
@@ -180,10 +200,7 @@ impl Panel {
     fn changed(&mut self){
         self.status=None;
     }
-    pub(crate) fn api_panel(&self)->(usize,bool){
-        if self.returning && self.page==4 {([1,2,3,4,0,0][self.section],self.section==5)}
-        else {(0,false)}
-    }
+
 }
 
 impl Desk {
@@ -250,6 +267,7 @@ impl Desk {
         p.status=None;
         p.selected=None;
         p.folders=None;
+        p.search=None;
         let Some(link)=self.lib.shared.clone() else {
             p.ready=true;
             p.draft=p.saved.clone();
@@ -268,7 +286,9 @@ impl Desk {
                 if p.revision!=revision || !p.opened {return;}
                 p.loading=false;
                 match result {
-                    Ok((mut config,data,folders))=>{
+                    Ok((page,data,folders))=>{
+                        let mut config=page.general;
+                        p.search=Some(services::State::new(page.search,cx));
                         s.workspace.bind_motion(&mut config);
                         let motion=config.motion();
                         p.folders=Some(library::State::new(folders,cx));
@@ -293,6 +313,9 @@ impl Desk {
         interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
         if !self.prefs.opened {return;}
         self.ensure_associations(cx);
+        if self.prefs.page==4 && let Some(state)=&mut self.prefs.search {
+            state.prepare(w,cx);
+        }
         if self.prefs.waiting_archive && self.menu==Menu::Preferences && !self.archive_preferences_pending() {
             self.read_preferences(cx);
         }
@@ -305,6 +328,7 @@ impl Desk {
         }else if self.menu!=Menu::Preferences && !self.prefs.saving {
             self.prefs.opened=false;
             self.prefs.folders=None;
+            self.prefs.search=None;
             self.prefs.preview=None;
             self.prefs.draft=self.prefs.saved.clone();
         }
@@ -316,6 +340,7 @@ impl Desk {
         p.selected=None;
         p.opened=false;
         p.folders=None;
+        p.search=None;
         p.preview=None;
         p.draft=p.saved.clone();
         self.menu=Menu::None;
@@ -325,7 +350,8 @@ impl Desk {
 
     fn save_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
         if !self.prefs.can_apply() || self.prefs.confirm_reset.is_some() ||
-            self.prefs.folders.as_ref().is_some_and(|state|state.composing(cx)) {return;}
+            self.prefs.folders.as_ref().is_some_and(|state|state.composing(cx))
+            || self.prefs.search.as_ref().is_some_and(|state|state.composing(cx)) {return;}
         if self.prefs.draft.requires_reset(&self.prefs.saved) && self.task_counts()!=[0;3] {
             self.prefs.confirm_reset=Some(false);
             self.prefs.selected=None;
@@ -350,10 +376,12 @@ impl Desk {
             cx.notify();
             return;
         }
-        self.submit_preferences(self.prefs.draft.clone(),folders,w,cx);
+        let search=self.prefs.search.as_ref().map(|s|s.draft.clone());
+        self.submit_preferences(self.prefs.draft.clone(),folders,search,w,cx);
     }
 
-    fn submit_preferences(&mut self,submitted:Values,folders:Option<library::Change>,w:&mut Window,cx:&mut Context<Self>){
+    fn submit_preferences(&mut self,submitted:Values,folders:Option<library::Change>,
+        search:Option<crate::providers::Draft>,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         telemetry::submit(&submitted);
         p.saving=true;
@@ -364,19 +392,24 @@ impl Desk {
         if let Some(link)=self.lib.shared.clone(){
             let task=cx.background_spawn(async move{
                 let edit=folders.as_ref().map(|(before,after)|(before.as_slice(),after.as_slice()));
-                let output=link.apply_preferences(&old,&submitted,edit);
-                (submitted,output,folders.map(|(_,after)|after))
+                let output=link.apply_preferences(&old,&submitted,edit,search.as_ref());
+                (submitted,output,folders.map(|(_,after)|after),search)
             });
             cx.spawn_in(w,async move|s,cx|{
-                let (submitted,result,after)=task.await;
+                let (submitted,result,after,search)=task.await;
                 let _=s.update_in(cx,|s,w,cx|{
                     let mut changed=None;
-                    let saved=result.map(|(saved,scan)|{
+                    let saved=result.map(|(page,scan)|{
+                        if let Some(submitted)=search && let Some(state)=&mut s.prefs.search {
+                            if submitted.invalidates_cache() {crate::providers::clear();}
+                            state.acknowledge(&submitted,page.search.clone(),w,cx);
+                            s.adopt_search_preferences(page.search);
+                        }
                         if let Some(rows)=after {
                             changed=Some((rows.is_empty(),scan));
                             s.prefs.acknowledge_folders(rows);
                         }
-                        saved
+                        page.general
                     });
                     s.preference_result(submitted,saved,w,cx);
                     if let Some((empty,scan))=changed {
@@ -472,6 +505,7 @@ impl Desk {
             }
             Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
+            Service(command)=>{self.service_action(command,delta,w,cx);return;}
             Association(command)=>{self.association_action(command,cx);return;}
             Folder(command)=>{self.library_action(command,w,cx);return;}
             Viewer(index)=>{
@@ -522,7 +556,7 @@ impl Desk {
                 }
                 return;
             }
-            Screen|Library|Reader|Api|Voice=>{
+            Screen|Library|Reader|Voice=>{
                 if p.saving{return;}
                 p.preview=None;
                 if action==Voice {
@@ -534,7 +568,6 @@ impl Desk {
                     Screen=>self.pop(Menu::Settings,w,cx),
                     Library=>self.library_setup(w,cx),
                     Reader=>self.pop(Menu::Help,w,cx),
-                    Api=>self.metadata_preferences(w,cx),
                     _=>{}
                 }
                 if self.menu==Menu::Preferences {self.prefs.returning=false;}

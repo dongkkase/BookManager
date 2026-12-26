@@ -15,10 +15,24 @@ impl Panel {
 }
 
 impl Desk {
+    fn reveal_preference(&mut self,index:usize,w:&mut Window,cx:&mut Context<Self>){
+        self.scroll_preference(index);
+        if let Some(&PrefAction::Service(action @ services::Action::Edit(_)))=self.prefs.actions().get(index) {
+            self.service_action(action,1,w,cx);
+        }
+    }
+
     pub(crate) fn preference_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
         let k=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
         if event.prefer_character_input {return;}
+        if self.service_editor_focused(w,cx) {
+            if self.service_field_key(k,mods.shift,mods.platform||mods.control,w,cx) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
         if !self.preference_folder_key(k,mods.alt,mods.shift,mods.platform||mods.control,w,cx) {
             if self.folder_field(w,cx).is_some() {return;}
             self.preference_command(k,mods.shift,mods.platform||mods.control,w,cx);
@@ -29,6 +43,7 @@ impl Desk {
     }
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
+        if self.service_dialog_key(k,shift,cx) {return;}
         if let Some(accept)=self.prefs.associations.confirm {
             match k {
                 "escape"=>self.prefs.associations.confirm=None,
@@ -92,14 +107,14 @@ impl Desk {
             let at=order.iter().position(|&v|v==p.focus).unwrap_or_default();
             let next=if shift {(at+order.len()-1)%order.len()}else{(at+1)%order.len()};
             p.focus=order[next];
-            if let Focus::Body(i)=p.focus {self.scroll_preference(i);}else{p.reveal_navigation(compact);}
+            if let Focus::Body(i)=p.focus {self.reveal_preference(i,w,cx);}else{p.reveal_navigation(compact);}
             return;
         }
         if let Focus::Body(i)=p.focus {
             if let Some(&action)=actions.get(i){
                 let step=match k {
                     "enter"|"space"=>1,
-                    "delete"|"backspace" if matches!(action,PrefAction::Viewer(_))=>-1,
+                    "delete"|"backspace" if matches!(action,PrefAction::Viewer(_)|PrefAction::Service(services::Action::Key(_)))=>-1,
                     "left"|"down"|"-" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {-5}else{-1},
                     "right"|"up"|"+" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>if shift {5}else{1},
                     "home" if matches!(action,PrefAction::Quality|PrefAction::Threads)=>-10000,
@@ -114,7 +129,10 @@ impl Desk {
             match p.focus {
                 Focus::Apply=>self.save_preferences(w,cx),
                 Focus::Close=>self.close_preferences(w,cx),
-                Focus::Sections=>self.preference_action(PrefAction::Api,1,w,cx),
+                Focus::Sections=>if p.ready && !actions.is_empty() {
+                    p.focus=Focus::Body(0);
+                    self.reveal_preference(0,w,cx);
+                },
                 Focus::Pages=>{
                     p.focus=if p.page==4 {Focus::Sections}else{Focus::Body(0)};
                     if p.page==4 {p.reveal_navigation(compact);}else{self.scroll_preference(0);}
@@ -133,6 +151,6 @@ impl Desk {
             "down"|"right"=>(i+1)%count,
             _=>return,
         };
-        if sub {p.section=next;p.reveal_navigation(compact);}else{p.set_page(next);}
+        if sub {p.set_section(next);p.reveal_navigation(compact);}else{p.set_page(next);}
     }
 }

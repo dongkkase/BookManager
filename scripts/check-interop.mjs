@@ -2200,6 +2200,11 @@ async function verify() {
             await checkAssociations({run,source,config});
         }
         {
+            const { checkProviderPreferences } = await import('../scripts/check-provider-preferences.mjs');
+            const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
+            await checkProviderPreferences({ run, source, config });
+        }
+        {
             const { checkStartup } = await import('../scripts/check-startup.mjs');
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkStartup({run,executable});

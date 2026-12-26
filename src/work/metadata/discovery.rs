@@ -100,6 +100,14 @@ impl Desk {
         else {d.policy.preferences[media.kind()]}
     }
 
+    pub(crate) fn adopt_search_preferences(&mut self,policy:Policy) {
+        let d=&mut self.work.metadata.explorer;
+        d.policy=policy;
+        d.error.clear();
+        // Refresh after any in-flight read of the previous settings finishes.
+        if d.loading {d.catalog=None;}
+    }
+
     pub(super) fn discovery_tick(&mut self,w:&mut Window,cx:&mut Context<Self>) {
         if self.menu==Menu::MetaFilters {self.configure_if_ready(w,cx);}
         if self.menu==Menu::MetaSearch {self.discover_images(w,cx);}

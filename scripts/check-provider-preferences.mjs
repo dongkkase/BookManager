@@ -1,0 +1,139 @@
+// Isolated settings file, no credential reads, clipboard access or requests.
+import assert from 'node:assert/strict';
+import { basename, dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+
+export async function checkProviderPreferences({ run, source, config }) {
+    assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
+    const write=value=>writeFileSync(join(source,'config.json'),JSON.stringify(value));
+    const original=config();
+    const initial={
+        ...original,
+        pass_skip_meta:false,
+        preferred_meta_api_comic:'통합검색',
+        metadata_providers:{ itunes_country:'DK', other:'preserved' },
+        metadata_api_enabled:{ extra:true },
+        api_keys:{ ai_key:'prior-ai', google:'prior-google', tts_openai_key:'voice', other:'preserved' },
+        metadata_search_settings:{ txt:{ extra:5 }, epub:{ excludedTitleTerms:['보관'] } },
+    };
+    const search=async op=>(await run('search-'+op)).search;
+    const open=async()=>{
+        await run('open');
+        return (await run('services')).search;
+    };
+    write(initial);
+    try {
+        const first=await open();
+        assert.equal(first.count,4);
+        assert.equal(first.sources[0],'통합검색');
+        assert.equal(first.options[0],'DK');
+        assert.equal(first.configured[1],true);
+        assert.equal(first.configured[6],true);
+        await run('tab');
+        await run('enter');
+        assert.equal((await run('enter')).list,true);
+        await run('down');
+        assert.equal((await run('enter')).search.sources[0],'리디북스');
+        const catalog=await search('catalog');
+        assert.equal(catalog.count,50);
+        for (let i=0;i<catalog.count;i++) {
+            const state=await run('tab');
+            assert.equal(state.form.visible,true,'source control '+i);
+        }
+        await search('catalog');
+        await run('tab');
+        assert.equal((await run('enter')).search.active,true);
+        assert.equal((await run('escape')).search.active,false);
+        assert.equal((await search('yes24')).active,true);
+        await run('tab');
+        assert.equal((await run('escape')).search.active,false);
+        assert.equal((await search('invalid')).staged[1],null);
+        assert.equal((await search('google')).staged[1],true);
+        assert.equal((await search('remove')).staged[1],false);
+        await run('cancel');
+        assert.deepEqual(config(),initial);
+
+        await open();
+        await search('catalog');
+        assert.equal((await search('ridi')).disabled[0],true);
+        await search('itunes');
+        await search('kobo');
+        await search('audible');
+        await search('google');
+        await search('cover');
+        await run('tab');
+        assert.equal((await run('enter')).list,true);
+        await run('end');
+        assert.equal((await run('enter')).search.ai,'OpenAI');
+        assert.equal((await search('token')).staged[7],true);
+        await search('model');
+        await search('field-escape');
+        await search('tags');
+        assert.equal((await search('rules')).lines,2);
+        await search('field-enter');
+        assert.equal((await search('field-tab')).lines,3);
+        await search('filters');
+        assert.deepEqual((await search('epub')).filters[1],[1,0,0]);
+        await search('txt');
+        await search('terms');
+        await search('field-tab');
+        await search('genres');
+        await search('field-tab');
+        await search('ignore');
+        await search('field-escape');
+        assert.deepEqual((await search('pdf')).filters[2],[2,1,2]);
+        assert.deepEqual((await search('epub')).filters[1],[1,0,0]);
+        await search('cache');
+        assert.equal((await search('clear')).active,true);
+        assert.equal((await run('enter')).search.active,false);
+        await search('clear');
+        await run('right');
+        assert.equal((await run('enter')).search.active,false);
+        assert.deepEqual(config(),initial);
+        const saved=await run('apply');
+        assert.equal(saved.error,false);
+        assert.equal(saved.dirty,false);
+        const live=config();
+        assert.equal(live.metadata_api_enabled['리디북스'],false);
+        assert.equal(live.metadata_api_enabled.extra,true);
+        assert.deepEqual(live.metadata_providers,{ itunes_country:'GB', kobo_language:'fr', audible_region:'uk', other:'preserved' });
+        assert.deepEqual(live.api_keys,{
+            ...initial.api_keys, google:'fixture-google', ai_provider:'OpenAI', ai_openai_model:'fixture-model',
+            ai_key:'fixture-ai', ai_openai_key:'fixture-ai', ai_gemini_key:'prior-ai', tag_rules:'추리, 탐정 -> 미스터리\nSF -> 과학\n',
+        });
+        assert.deepEqual(live.metadata_search_settings,{
+            ...initial.metadata_search_settings,
+            txt:{ extra:5, excludedTitleTerms:['외전','완결'], excludedResultTags:['공포'], excludedTags:['종료','연재'] },
+        });
+        await run('cancel');
+
+        const reopened=await open();
+        assert.deepEqual(reopened.filters[2],[2,1,2]);
+        assert.equal(reopened.ai,'OpenAI');
+        await search('catalog');
+        await search('google');
+        await run('processing');
+        await run('pass');
+        const other={...live,api_keys:{...live.api_keys,google:'concurrent'}};
+        write(other);
+        const conflict=await run('apply');
+        assert.equal(conflict.error,true);
+        assert.equal(conflict.dirty,true);
+        assert.deepEqual(config(),other);
+        await run('cancel');
+
+        await open();
+        await search('catalog');
+        await search('remove');
+        const queued=await run('search-during-save');
+        assert.equal(queued.error,false);
+        assert.equal(queued.dirty,true);
+        assert.equal(queued.search.staged[1],true);
+        assert.equal(config().api_keys.google,'');
+        assert.equal((await run('apply')).dirty,false);
+        assert.equal(config().api_keys.google,'updated-fixture');
+        await run('cancel');
+    } finally {
+        write(original);
+    }
+}

@@ -52,6 +52,11 @@ impl Settings {
     }
 }
 
+pub(crate) struct Preferences {
+    pub general:crate::preferences::Values,
+    pub search:crate::providers::Policy,
+}
+
 impl Shared {
     // A dev instance of legacy2 uses this same SQLite transaction as its
     // settings mutex. Installed copies also get a final file identity check.
@@ -69,20 +74,29 @@ impl Shared {
         }
     }
 
-    pub(crate) fn preferences(&self)->Result<(crate::preferences::Values,PathBuf,Vec<scan::Registration>)> {
+    pub(crate) fn preferences(&self)->Result<(Preferences,PathBuf,Vec<scan::Registration>)> {
         let raw=self.settings()?.value;
         let folders=scan::registry::parse(&raw)?;
-        Ok((crate::preferences::Values::read(&raw),self.0.source.clone(),folders))
+        let values=Preferences {
+            general:crate::preferences::Values::read(&raw),
+            search:crate::providers::Policy::read(&raw),
+        };
+        Ok((values,self.0.source.clone(),folders))
     }
 
     pub(crate) fn apply_preferences(&self,old:&crate::preferences::Values,next:&crate::preferences::Values,
-        folders:Option<(&[scan::Registration],&[scan::Registration])>,
-    )->Result<(crate::preferences::Values,Vec<PathBuf>)>{
+        folders:Option<(&[scan::Registration],&[scan::Registration])>,search:Option<&crate::providers::Draft>,
+    )->Result<(Preferences,Vec<PathBuf>)>{
+        let apply=|raw:&mut Value|->Result<Preferences>{
+            let general=next.commit(old,raw)?;
+            let search=if let Some(draft)=search {draft.commit(raw)?}else{crate::providers::Policy::read(raw)};
+            Ok(Preferences{general,search})
+        };
         if let Some((before,after))=folders {
-            return self.register_with(before,after,|raw|next.commit(old,raw));
+            return self.register_with(before,after,apply);
         }
         let mut settings=self.settings()?;
-        let saved=next.commit(old,&mut settings.value)?;
+        let saved=apply(&mut settings.value)?;
         settings.commit(||Ok((saved,Vec::new())))
     }
 

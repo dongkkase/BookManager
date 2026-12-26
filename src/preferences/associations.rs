@@ -228,7 +228,7 @@ impl Desk {
         a.saving=true;
         let mut submitted=p.saved.clone();
         submitted.viewer_paths.clone_from(&p.draft.viewer_paths);
-        self.submit_preferences(submitted,None,w,cx);
+        self.submit_preferences(submitted,None,None,w,cx);
     }
 
     pub(super) fn apply_associations(&mut self,cx:&mut Context<Self>){

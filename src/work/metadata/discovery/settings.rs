@@ -54,8 +54,7 @@ impl Desk {
         let rules=cx.new(|cx|TextInput::new("원래 태그, 동의어 -> 바꿀 태그",cx));
         rules.update(cx,|f,cx|{f.lines(8,cx);f.set(&policy.tag_rules,w,cx);});
         for (i,input) in models.iter().enumerate() {input.update(cx,|f,cx|f.set(&policy.models[i],w,cx));}
-        let (tab,confirm)=self.prefs.api_panel();
-        let form=Form{policy,media,tab,entries,models,rules,edits:Default::default(),guide:None,confirm};
+        let form=Form{policy,media,tab:0,entries,models,rules,edits:Default::default(),guide:None,confirm:false};
         form.bind(w,cx);
         self.work.metadata.explorer.form=Some(form);
     }
