@@ -1,0 +1,149 @@
+//! GPUI scene coordinates are already scaled to physical pixels.
+use super::atlas::Bitmap;
+use anyhow::{Context as _, Result, ensure};
+use gpui::{AtlasTextureId, Bounds, Corners, DevicePixels, Hsla, PrimitiveBatch, ScaledPixels, Scene, Size};
+use image::RgbaImage;
+use std::collections::HashMap;
+
+pub(super) type Pixel = [u8; 4];
+
+pub(super) fn rgba(c: Hsla) -> Pixel {
+    let v = c.to_rgb();
+    [v.r, v.g, v.b, v.a].map(|component| (component * 255. + 0.5) as u8)
+}
+
+#[inline]
+pub(super) fn mix(from: Pixel, to: Pixel, amount: f32) -> Pixel {
+    let t = amount.clamp(0., 1.);
+    std::array::from_fn(|i| (from[i] as f32 + t * (to[i] as f32 - from[i] as f32) + 0.5) as u8)
+}
+
+#[inline]
+pub(super) fn over(pixel: &mut Pixel, color: Pixel, coverage: f32) {
+    let a = (coverage.clamp(0., 1.) * color[3] as f32 + 0.5) as u32;
+    if a == 0 { return; }
+    if a == 255 { *pixel = color; return; }
+    let b = 255 - a;
+    for i in 0..3 {
+        pixel[i] = ((color[i] as u32 * a + pixel[i] as u32 * b + 127) / 255) as u8;
+    }
+    pixel[3] = (a + (pixel[3] as u32 * b + 127) / 255) as u8;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Rect {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl From<Bounds<ScaledPixels>> for Rect {
+    fn from(b: Bounds<ScaledPixels>) -> Self {
+        let (left, top) = (b.origin.x.0, b.origin.y.0);
+        Self { left, top, right: left + b.size.width.0, bottom: top + b.size.height.0 }
+    }
+}
+
+impl Rect {
+    pub fn width(self) -> f32 { self.right - self.left }
+    pub fn height(self) -> f32 { self.bottom - self.top }
+
+    pub fn clip(self, other: Self) -> Self {
+        Self {
+            left: self.left.max(other.left), top: self.top.max(other.top),
+            right: self.right.min(other.right), bottom: self.bottom.min(other.bottom),
+        }
+    }
+
+    #[inline]
+    pub fn distance(self, x: f32, y: f32, radii: Corners<ScaledPixels>) -> f32 {
+        let x0 = x - self.left;
+        let x1 = self.right - x;
+        let y0 = y - self.top;
+        let y1 = self.bottom - y;
+        let radius = match (x0 < x1, y0 < y1) {
+            (true, true) => radii.top_left.0,
+            (false, true) => radii.top_right.0,
+            (true, false) => radii.bottom_left.0,
+            (false, false) => radii.bottom_right.0,
+        };
+        let dx = radius - x0.min(x1);
+        let dy = radius - y0.min(y1);
+        if dx > 0. && dy > 0. { (dx * dx + dy * dy).sqrt() - radius }
+        else { dx.max(dy) - radius }
+    }
+
+    #[inline]
+    pub fn coverage(self, x: f32, y: f32, radii: Corners<ScaledPixels>) -> f32 {
+        (0.5 - self.distance(x, y, radii)).clamp(0., 1.)
+    }
+}
+
+pub(super) struct Canvas {
+    pub pixels: RgbaImage,
+}
+
+impl Canvas {
+    pub fn new(size: Size<DevicePixels>) -> Result<Self> {
+        let width = u32::try_from(size.width.0)?;
+        let height = u32::try_from(size.height.0)?;
+        let count = u64::from(width) * u64::from(height);
+        ensure!((1..=134_217_728).contains(&count), "Invalid CPU canvas size");
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(count as usize * 4)?;
+        bytes.resize(count as usize * 4, 0);
+        let pixels = RgbaImage::from_raw(width, height, bytes).context("Invalid RGBA layout")?;
+        Ok(Self { pixels })
+    }
+
+    #[inline]
+    pub fn rows(&mut self, rect: Rect, mut visit: impl FnMut(&mut [Pixel], f32, f32)) {
+        let (width, height) = (self.pixels.width() as usize, self.pixels.height() as usize);
+        let bound = |n: f32, end: usize| ((n - 0.5).ceil() as usize).min(end);
+        let x0 = bound(rect.left, width);
+        let x1 = bound(rect.right, width);
+        let y0 = bound(rect.top, height);
+        let y1 = bound(rect.bottom, height);
+        if x1 <= x0 || y1 <= y0 { return; }
+        let (pixels, _) = self.pixels.as_mut().as_chunks_mut::<4>();
+        for y in y0..y1 {
+            let at = y * width;
+            visit(&mut pixels[at + x0..at + x1], x0 as f32 + 0.5, y as f32 + 0.5);
+        }
+    }
+
+    #[inline]
+    pub fn paint(&mut self, rect: Rect, mut visit: impl FnMut(&mut Pixel, f32, f32)) {
+        self.rows(rect, |row, left, y| {
+            for (i, dst) in row.iter_mut().enumerate() {
+                visit(dst, left + i as f32, y);
+            }
+        });
+    }
+
+    pub fn draw(&mut self, scene: &Scene, tiles: &HashMap<AtlasTextureId, Bitmap>) {
+        use PrimitiveBatch::*;
+        for batch in scene.batches() {
+            match batch {
+                Shadows(range) => for shadow in &scene.shadows[range] { self.shadow(shadow); },
+                Quads(range) => for quad in &scene.quads[range] { self.quad(quad); },
+                Paths(range) => self.paths(&scene.paths[range]),
+                Underlines(range) => for line in &scene.underlines[range] { self.underline(line); },
+                MonochromeSprites { texture_id, range } => {
+                    if let Some(tile) = tiles.get(&texture_id) {
+                        for s in &scene.monochrome_sprites[range] { self.glyph(s, tile); }
+                    }
+                }
+                PolychromeSprites { texture_id, range } => {
+                    if let Some(tile) = tiles.get(&texture_id) {
+                        for s in &scene.polychrome_sprites[range] { self.image(s, tile); }
+                    }
+                }
+                // GPUI on macOS provides grayscale glyphs. BookManager has no
+                // external pixel buffers or embedded native video or web views.
+                SubpixelSprites { .. } | Surfaces(_) | NativeViews(_) => {}
+            }
+        }
+    }
+}

@@ -20,6 +20,10 @@ impl Launch {
         }
     }
 
+    pub(crate) fn select_renderer(&self,automated:bool) {
+        graphics::configure(self.prefs.hardware_acceleration,automated);
+    }
+
     pub(crate) fn apply(&self,cx:&mut App) {
         let v=&self.prefs;
         cx.set_global(self.motion);

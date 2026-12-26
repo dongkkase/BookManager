@@ -177,6 +177,9 @@ impl Desk {
         let mut current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
             .or(self.workspace.native_preferences.as_ref()).cloned().unwrap_or_default();
         if self.lib.shared.is_none() {
+            // An imported snapshot cannot select the renderer for this installation.
+            current.hardware_acceleration=self.workspace.native_preferences.as_ref()
+                .is_none_or(|v|v.hardware_acceleration);
             // An imported snapshot cannot nominate programs to execute.
             current.viewer_paths=self.workspace.native_preferences.as_ref()
                 .map(|v|v.viewer_paths.clone()).unwrap_or_default();
@@ -340,7 +343,7 @@ impl Desk {
         match result {
             Ok(saved)=>{
                 telemetry::saved(&saved);
-                let restart=submitted.hardware_acceleration!=p.saved.hardware_acceleration;
+                let restart=startup::graphics::restart(saved.hardware_acceleration);
                 let reset=submitted.requires_reset(&p.saved) && saved.requires_reset(&p.saved);
                 p.draft=Values::reconcile(&saved,&submitted,&p.draft).unwrap_or_else(|_|p.draft.clone());
                 p.saved=saved.clone();
@@ -348,7 +351,7 @@ impl Desk {
                 let mut status=vec![];
                 if p.dirty() {status.push(interface::tr("저장 중 편집한 항목은 아직 적용 전입니다."));}
                 if reset {status.push(interface::tr("파일 작업 목록을 초기화했습니다."));}
-                if restart {status.push(interface::tr("하드웨어 가속은 기존 앱을 다시 시작한 뒤 반영됩니다."));}
+                if restart {status.push(interface::tr("적용했습니다. 하드웨어 가속 변경은 다시 시작한 뒤 반영됩니다."));}
                 if status.is_empty(){status.push(interface::tr("설정을 적용했습니다."));}
                 p.status=Some(status.join(" "));
                 if reset {self.reset_task_queues(w,cx);}
@@ -456,7 +459,6 @@ impl Desk {
             Webp=>v.archive.webp= !v.archive.webp,
             Flatten=>v.archive.flatten= !v.archive.flatten,
             Pass=>v.pass_skip_meta= !v.pass_skip_meta,
-            Acceleration if self.lib.shared.is_none()=>return,
             Acceleration=>v.hardware_acceleration= !v.hardware_acceleration,
             Log=>v.archive.logging= !v.archive.logging,
             Detail if !v.archive.logging=>return,

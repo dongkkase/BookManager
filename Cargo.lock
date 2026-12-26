@@ -682,6 +682,8 @@ dependencies = [
  "futures-util",
  "gpui",
  "gpui_platform",
+ "gpui_platform_apple",
+ "gpui_renderer_d3d11",
  "hayro",
  "http-body-util",
  "httpdate",
@@ -2436,8 +2438,6 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40c66e5c761edd470af0006b280667165bc660767e4baf1f426eed6315ee7c52"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2449,6 +2449,7 @@ dependencies = [
  "core-text",
  "dispatch2",
  "etagere",
+ "foreign-types",
  "futures",
  "gpui",
  "gpui_util",
@@ -2633,8 +2634,6 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447"
 dependencies = [
  "anyhow",
  "etagere",

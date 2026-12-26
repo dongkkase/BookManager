@@ -37,7 +37,7 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Quality=>("이미지 품질","1~100% 사이에서 선택합니다. WebP는 100%에서 무손실로 저장합니다."),
         Show(List::Compression)=>("압축 수준","내부 파일명 변경 시 사용할 압축 수준을 선택합니다."),
         Threads=>return ("동시 처리 수",interface::format("논리 코어 {}개 중 최대 {}개까지 사용할 수 있습니다.",&[&values::cores().to_string(),&values::core_limit(values::cores()).to_string()])),
-        Acceleration=>("기존 앱 하드웨어 가속","기존 앱을 다시 시작하면 반영됩니다. Rust 화면은 GPUI의 그래픽 가속을 사용합니다."),
+        Acceleration=>("하드웨어 가속",startup::graphics::caption(p.saved.hardware_acceleration,p.draft.hardware_acceleration)),
         Log=>("작업 기록 저장","파일과 같은 폴더의 BookManager.operations.bmlog에 기록을 추가합니다."),
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
@@ -120,10 +120,6 @@ impl Desk {
             Flatten=>panel.child(toggle(a.flatten,c)),
             Webp=>panel.child(toggle(a.webp,c)),
             Pass=>panel.child(toggle(v.pass_skip_meta,c)),
-            Acceleration if self.lib.shared.is_none()=>{
-                separate=true;
-                panel.child(label("공유 모드에서 설정",12.,570.,c.muted)).opacity(0.7)
-            }
             Acceleration=>panel.child(toggle(v.hardware_acceleration,c)),
             Log=>panel.child(toggle(a.logging,c)),
             Detail=>panel.child(toggle(a.detailed,c)),

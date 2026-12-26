@@ -11,7 +11,7 @@ impl Desk {
     pub(crate) fn preferences_probe(&self)->Value {
         let p=&self.prefs;
         let a=&p.draft.archive;
-        json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
+        let mut result=json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
             "lang":interface::LANGUAGES[interface::current()].0,"langMenu":self.menu==Menu::Language,
             "captions":[interface::tr("적용"),interface::translated!("작업 목록에 {}개를 추가했습니다.",12)],
             "scale":(interface::scale()*100.).round() as usize,"font":p.index(List::Font),"fonts":p.fonts.len(),
@@ -24,7 +24,11 @@ impl Desk {
             "reset":p.confirm_reset,"counts":self.task_counts(),"pass":p.draft.pass_skip_meta,
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
-                p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()})
+                p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
+            "restart":startup::graphics::restart(p.saved.hardware_acceleration),
+            "unsaved":p.draft.hardware_acceleration!=p.saved.hardware_acceleration});
+        result
     }
 
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){

@@ -2,6 +2,7 @@
 //! A failed migration cannot expose controls for a new, empty catalog.
 use super::*;
 mod first_frame;
+pub(crate) mod graphics;
 #[cfg(feature="visual-checks")]
 pub(crate) mod probe;
 pub(crate) use first_frame::{Failure,Launch};

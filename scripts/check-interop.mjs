@@ -82,10 +82,13 @@ async function verify() {
             BM_LEGACY_ANNOTATIONS: '', HOME: temp, CFFIXED_USER_HOME: temp };
         for (const key of ['BM_READER_PICTURES', 'BM_GPUI_PICTURES', 'ELECTRON_RUN_AS_NODE']) delete env[key];
         if (process.env.BM_INTEROP_PICTURES) env.BM_GPUI_PICTURES = process.env.BM_INTEROP_PICTURES;
-        child = spawn(executable, ['--linked-fixture', '--reader-check', fixture], {
-            cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
-        });
-        const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+        let lines;
+        const launch = () => {
+            child = spawn(executable, ['--linked-fixture', '--reader-check', fixture], {
+                cwd: temp, env, stdio: ['pipe', 'pipe', 'inherit'],
+            });
+            lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+        };
         async function step(command, expected = command || 'dashboard') {
             if (command) child.stdin.write(command + '\n');
             const deadline = setTimeout(() => child.kill(), 25000);
@@ -103,6 +106,39 @@ async function verify() {
                 clearTimeout(deadline);
             }
         }
+        // Verify the saved preference on a new process, before the main scenario.
+        // Each launch uses the same private profile, never a desktop user's settings.
+        if (!env.BM_QA_CPU) {
+            const settingsPath = join(source, 'config.json');
+            const originalSettings = readFileSync(settingsPath);
+            const prefs = async op => (await step('organize-work-prefs-' + op)).work.prefs;
+            for (const [index, cpu] of [false, true, false].entries()) {
+                launch();
+                await step();
+                await prefs('open');
+                const current = await prefs('processing');
+                assert.equal(current.accel, !cpu);
+                assert.deepEqual(current.rendering, {cpu, restart:false, unsaved:false});
+                if (index < 2) {
+                    const toggled = await prefs('accel');
+                    assert.deepEqual(toggled.rendering, {cpu, restart:false, unsaved:true});
+                    const saved = await prefs('apply');
+                    assert.deepEqual(saved.rendering, {cpu, restart:true, unsaved:false});
+                    assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).hardware_acceleration, cpu);
+                }
+                const exit = once(child, 'exit');
+                const deadline = setTimeout(() => child.kill(), 25000);
+                try {
+                    child.stdin.end('quit\n');
+                    assert.equal((await exit)[0], 0);
+                } finally {
+                    clearTimeout(deadline);
+                }
+            }
+            writeFileSync(settingsPath, originalSettings);
+            console.log('화면 표시 · 하드웨어 가속 변경을 저장한 뒤 다음 실행에서 CPU로 전환하고 다시 복원했습니다.');
+        }
+        launch();
         const first = await step();
         assert.ok(first.shared && first.reading === 1 && first.count === 2);
         {

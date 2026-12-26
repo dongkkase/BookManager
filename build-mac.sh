@@ -41,6 +41,11 @@ plutil -replace CFBundleIdentifier -string "$id" "$app/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
 cp assets/BookManager.icns LICENSE THIRD_PARTY_NOTICES.md "$res/"
 cp assets/*.txt "$res/assets/"
+mkdir -p "$res/third_party/gpui_platform_apple" "$res/third_party/gpui_renderer_d3d11"
+cp third_party/README.md "$res/third_party/"
+for package in gpui_platform_apple gpui_renderer_d3d11; do
+    cp "third_party/$package/LICENSE-APACHE" "$res/third_party/$package/"
+done
 if command -v node >/dev/null; then
     node scripts/build-web-client.mjs --if-available
 fi

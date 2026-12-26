@@ -95,6 +95,7 @@ path = "src/lib.rs"
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+gpui_renderer_d3d11 = "=0.3.0"
 raw-window-handle = "0.6.2"
 winapi-util = "0.1"
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -103,6 +104,7 @@ windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform_apple = "=0.3.0"
 core-graphics = "0.24"
 libc = "0.2"
 raw-window-handle = "0.6.2"
@@ -112,6 +114,11 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSAlert", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSWorkspace", "block2", "objc2-uniform-type-identifiers", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSControl", "NSButton", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType"] }
 block2 = "0.6.2"
+
+# GPUI 0.3.0 has no software-renderer selector. Keep the platform patches local.
+[patch.crates-io]
+gpui_platform_apple = { path = "third_party/gpui_platform_apple" }
+gpui_renderer_d3d11 = { path = "third_party/gpui_renderer_d3d11" }
 
 [features]
 layout-audit = []

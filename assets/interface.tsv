@@ -3789,3 +3789,13 @@ API 설정에서 네이버 Client ID와 Client Secret을 입력하세요.	Enter 
 사용할 수 있는 화면을 찾지 못했습니다. 디스플레이 연결을 확인하고 다시 시작하세요.	No display is available. Check the display connection and restart BookManager.	使用できる画面がありません。ディスプレイの接続を確認して再起動してください。
 시작 화면을 준비하지 못했습니다. 앱을 다시 실행하세요.	Could not prepare the startup screen. Restart BookManager.	起動画面を準備できませんでした。アプリを再起動してください。
 기본 창을 열지 못했습니다. 다른 창을 닫고 화면 연결을 확인한 뒤 다시 시도하세요.	Could not open the main window. Close other windows, check your display connection and try again.	メインウィンドウを開けませんでした。他のウィンドウを閉じ、画面の接続を確認して再試行してください。
+적용하면 현재 실행 중인 설정으로 돌아갑니다.	Apply to keep the current rendering mode.	適用すると実行中の描画設定に戻ります。
+적용한 뒤 앱을 다시 시작하면 변경됩니다.	Apply and restart the app to switch modes.	適用後、アプリを再起動すると切り替わります。
+현재 CPU로 표시 중입니다. 다시 시작하면 GPU를 사용합니다.	Using the CPU. Restart to use the GPU.	現在はCPUで描画しています。再起動後はGPUを使います。
+현재 GPU로 표시 중입니다. 다시 시작하면 CPU를 사용합니다.	Using the GPU. Restart to use the CPU.	現在はGPUで描画しています。再起動後はCPUを使います。
+현재 CPU로 표시 중입니다. 변경 시 다시 시작해야 합니다.	Using the CPU. Changes require a restart.	現在はCPUで描画しています。変更には再起動が必要です。
+현재 GPU로 표시 중입니다. 변경 시 다시 시작해야 합니다.	Using the GPU. Changes require a restart.	現在はGPUで描画しています。変更には再起動が必要です。
+GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was unavailable. Using the CPU for this session.	GPUを利用できないため、今回はCPUで描画しています。
+현재 CPU로 표시 중입니다. 다음 실행에도 CPU를 사용합니다.	The CPU is active and will stay in use after restart.	現在はCPUで描画しており、再起動後もCPUで描画します。
+적용하고 다시 시작하면 GPU 사용을 다시 시도합니다.	Apply and restart to try using the GPU again.	適用して再起動すると、GPUの使用を再試行します。
+적용하면 다음 실행에도 CPU를 사용합니다.	Apply to keep using the CPU on next launch.	適用すると次の起動時もCPUを使います。

@@ -16,6 +16,10 @@ struct App(Child, mpsc::Receiver<String>);
 #[path="desktop/archives.rs"]
 mod archives;
 
+#[cfg(all(feature="visual-checks",target_os="macos"))]
+#[path="desktop/rendering.rs"]
+mod rendering;
+
 #[cfg(feature="visual-checks")]
 #[path="desktop/position.rs"]
 mod position;
@@ -35,8 +39,12 @@ impl Drop for App {
 
 impl App {
     fn launch(home: &Path, flags: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_bookmanager-native"))
-            .env("HOME", home)
+        Self::launch_configured(home,flags,|_|{})
+    }
+
+    fn launch_configured(home:&Path,flags:&[&str],configure:impl FnOnce(&mut Command))->Self {
+        let mut command=Command::new(env!("CARGO_BIN_EXE_bookmanager-native"));
+        command.env("HOME", home)
             .env("CFFIXED_USER_HOME", home)
             .env("USERPROFILE", home)
             .env("BM_NATIVE_PROFILE", home.join("app"))
@@ -44,8 +52,9 @@ impl App {
             .env_remove("BM_GPUI_PICTURES")
             .env_remove("BM_READER_PICTURES")
             .env("BM_WIDTH", "1440")
-            .env("BM_HEIGHT", "960")
-            .args(flags).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            .env("BM_HEIGHT", "960");
+        configure(&mut command);
+        let mut child=command.args(flags).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -115,7 +124,8 @@ fn startup_keeps_one_window_and_one_loader_and_explains_failure() {
     let home=tempfile::tempdir().unwrap();
     for (case,reduced,failed) in [("--boot-motion",false,false),("--boot-reduced",true,false),("--boot-failure",true,true)] {
         let mut app=App::launch(home.path(),&["--smoke",case]);
-        assert_eq!(app.line(),format!("STARTUP loading 2 1 true true 1 1.2 {reduced}"));
+        let software=case=="--boot-reduced" || std::env::var_os("BM_QA_CPU").as_deref()==Some(std::ffi::OsStr::new("1"));
+        assert_eq!(app.line(),format!("STARTUP loading 2 1 true true 1 1.2 {reduced} {software}"));
         let loaded=app.line();
         let stage=if failed {4}else if reduced {0}else{3};
         assert!(loaded.starts_with(&format!("STARTUP loaded {stage} 1 {failed} true ")),"{loaded}");

@@ -4,8 +4,8 @@ use super::*;
 fn report(win:WindowHandle<Desk>,cx:&mut AsyncApp,phase:&str) {
     let count=cx.update(|cx|cx.windows().len());
     win.update(cx,|desk,_,cx|{
-        println!("STARTUP {phase} {} {} {} {} {} {} {}",desk.startup_stage(),count,desk.pending,
-            desk.menu==Menu::None,interface::current(),interface::scale(),cx.global::<settings::Motion>().reduced(cx));
+        println!("STARTUP {phase} {} {} {} {} {} {} {} {}",desk.startup_stage(),count,desk.pending,
+            desk.menu==Menu::None,interface::current(),interface::scale(),cx.global::<settings::Motion>().reduced(cx),graphics::using_cpu());
     }).unwrap();
 }
 

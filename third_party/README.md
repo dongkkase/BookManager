@@ -1,0 +1,17 @@
+# GPUI의 그래픽 설정 지원
+
+BookManager는 GPUI 0.3.0을 사용한다. 앱 시작 시 사용자가 저장한 가속 설정을 적용하려면 첫 창이나 그래픽 장치를 만들기 전에 렌더러를 정해야 한다. 두 플랫폼의 관련 패키지만 Cargo의 `[patch.crates-io]`로 고정했다.
+
+| 원본 패키지 | crates.io 원본 .crate의 SHA-256 | 원본 라이선스 |
+| --- | --- | --- |
+| [gpui_platform_apple 0.3.0](https://crates.io/crates/gpui_platform_apple/0.3.0) | `40c66e5c761edd470af0006b280667165bc660767e4baf1f426eed6315ee7c52` | [Apache 2.0](gpui_platform_apple/LICENSE-APACHE) |
+| [gpui_renderer_d3d11 0.3.0](https://crates.io/crates/gpui_renderer_d3d11/0.3.0) | `45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447` | [Apache 2.0](gpui_renderer_d3d11/LICENSE-APACHE) |
+
+각 패키지에서 배포용 Cargo.toml, build.rs, LICENSE-APACHE와 src를 가져왔다. 원본의 별도 잠금 파일은 사용하지 않는다. 앱 전체 버전은 루트 Cargo.lock에서 관리한다.
+
+## 변경 지점
+
+- macOS에서는 단일 창, 기존 글꼴과 입력 처리를 공유한다. 가속을 끄면 GPUI 장면을 CPU에서 그려 Core Animation 레이어에 넘긴다. 운영체제의 최종 화면 합성은 별개다. Metal 장치 준비에 실패하면 같은 경로로 전환한다.
+- Apple 패키지의 Cargo.toml에는 이미 쓰던 라이브러리와 레이어 설정 기능을 연결했다. build.rs는 앱 잠금 파일에서 대상 플랫폼의 GPUI 소스를 찾는다. gpui_platform_apple.rs와 metal_renderer.rs는 창 생성 전에 받은 옵션을 반영한다. software.rs와 software 디렉터리가 CPU 전용 구현이다. 그림자·경로 계산은 원본 shaders.metal의 알고리즘을 따른다.
+- Windows의 `directx_devices.rs`는 소프트웨어 모드에서 DXGI의 WARP 어댑터를 명시적으로 사용한다. gpui_renderer_d3d11.rs가 시작 설정과 선택된 장치의 상태를 전달한다. 장치 복구에도 같은 설정을 쓴다.
+- GPUI 버전을 올릴 때 장면 구조, 색상 직렬화, 텍스처 채널 순서, 곡선 타일 및 레이어 소유권을 먼저 확인한다. 앱의 자동 검사 전용 빌드에서 `BM_QA_CPU=1`로 CPU 화면을 재현할 수 있다. 일반 실행에는 적용되지 않는다.

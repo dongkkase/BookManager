@@ -1480,14 +1480,16 @@ fn main() -> anyhow::Result<()> {
     let art = std::thread::spawn(Art::load);
     let restore_windows=window_check || (!automated && !demo && !use_copy && !invalid_settings
         && std::env::var_os("BM_WIDTH").is_none() && std::env::var_os("BM_HEIGHT").is_none());
-    let shared_settings=!automated && !demo && !use_copy && !workspace.use_folders;
-    let older=if shared_settings {placement::previous().unwrap_or_default()}
+    let shared_settings=open_home && !workspace.use_folders;
+    let older=if shared_settings || fixture {placement::previous().unwrap_or_default()}
         else if boot_check {serde_json::json!({"language":"en","font_scale":120,
+            "hardware_acceleration":args[1]!="--boot-reduced",
             "motion_preference":if args[1]=="--boot-motion" {"full"}else{"reduced"}})}
         else {serde_json::Value::Null};
     let launch=startup::Launch::read(&workspace,&older);
     let locale=launch.locale;
     if !automated && !demo && !use_copy && !invalid_settings {telemetry::install();}
+    launch.select_renderer(automated);
     let app = gpui_platform::application().with_assets(Icons::load());
     if !automated {
         let reopen=requests.clone();
