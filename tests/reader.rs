@@ -91,6 +91,42 @@ fn ink_on_flat_paper_stays_on_its_pixel_grid_as_the_fold_moves() {
 }
 
 #[test]
+fn a_flat_turn_uses_one_image_until_the_fold_returns() {
+    let sheets = [20, 80, 165, 230].map(|c| solid(95, 133, c));
+    let [a, b, c, d] = sheets.each_ref().map(Leaf::from_page);
+    for spread in [true, false] {
+        let scene = if spread {
+            Book::new(95, 133, [a, b, c, d])
+        } else {
+            Book::single(95, 133, a, c)
+        }.unwrap();
+        let draw = |turn| scene.render_padded(turn, (11, 7)).unwrap().pixels;
+        let start = Turn::key(0., false);
+        let end = Turn::key(1., false);
+        let initial = draw(start);
+        let target = draw(end);
+        assert!(initial != target);
+        for left in [true, false] {
+            for top in [true, false] {
+                let at = |progress| Turn { progress, left, top, touch: if top { 0.12 } else { 0.64 } };
+                for p in [0., 0.0001] {
+                    assert_eq!(at(p).raster_pose(spread), start);
+                    assert!(draw(at(p)) == initial);
+                }
+                for p in [0.00011, 0.31, 0.97999, 0.98, 0.999, 1.] {
+                    if p >= 1. || (spread && p >= 0.98) {
+                        assert_eq!(at(p).raster_pose(spread), end);
+                        assert!(draw(at(p)) == target);
+                    } else {
+                        assert_eq!(at(p).raster_pose(spread), at(p));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn single_sheet_exits_the_viewport() {
     let a = solid(134, 182, 254);
     let b = solid(134, 182, 73);

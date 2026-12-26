@@ -291,9 +291,10 @@ impl Reader {
         let spread=self.spread();
         let a=self.animation.as_mut()?;
         let sheets=a.sheets.as_mut()?;
-        // The four textures and bounds belong to this turn only. Hover, toolbar
-        // or probe redraws while a finger is still need no raster or upload.
-        if let Some((turn,image,rect))=&sheets.last && *turn==a.turn {
+        // These sheets and bounds belong to this turn only. Reuse the
+        // stationary image even as time or the finger keeps moving.
+        let pose=a.turn.raster_pose(spread);
+        if let Some((turn,image,rect))=&sheets.last && *turn==pose {
             return Some((image.clone(),*rect));
         }
         let (width,height)=(sheets.width,sheets.height);
@@ -310,7 +311,7 @@ impl Reader {
             scene.render(a.turn)
         };
         let image=worker::texture(raster);
-        sheets.last=Some((a.turn,image.clone(),rect));
+        sheets.last=Some((pose,image.clone(),rect));
         self.old_frames.push_back(image.clone());
         while self.old_frames.len()>2 {
             if let Some(img)=self.old_frames.pop_front() {cx.drop_image(img,Some(w));}

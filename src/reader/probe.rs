@@ -243,11 +243,17 @@ impl Reader {
                     Some(Action::Panel(Panel::Selection(Lookup::Menu)))
                 } else { Some(Action::Highlight(0)) }
             }
-            "hold-lower"|"hold-upper"=>{
+            "hold-lower"|"hold-upper"|"hold-near"|"hold-flat"|"hold-end"=>{
                 let places = self.places(self.page);
                 if let Some(place) = places.last() {
                     let rect = place.rect;
-                    let (progress, height) = if op=="hold-upper" {(0.31,0.29)} else {(0.50,0.86)};
+                    let (progress, height) = match op {
+                        "hold-upper" => (0.31,0.29),
+                        "hold-near" => (0.97,0.86),
+                        "hold-flat" => (0.985,0.86),
+                        "hold-end" => (0.997,0.68),
+                        _ => (0.50,0.86),
+                    };
                     let x = rect.x + rect.w - 5.;
                     let bounds = self.turn_area(&places);
                     let y = bounds.y + bounds.h * height;

@@ -312,6 +312,7 @@ impl<'a> Book<'a> {
         let h=self.height;
         let stride=self.row_bytes()+8*mx;
         assert_eq!(pixels.len(),stride*(h+2*my));
+        let turn=turn.raster_pose(self.spread);
         let current=if self.spread && !turn.left {1}else{0};
         let front=self.pages[current];
         let back=if self.spread {self.pages[3-current]}else{front};
@@ -319,9 +320,9 @@ impl<'a> Book<'a> {
         let mut faces=vec![];
         let mut rear=vec![];
         let mut shadow=None;
-        if turn.progress>=1. || (self.spread && turn.progress>=0.98) {
+        if turn.progress==1. {
             base=[self.pages[2],self.pages[3]];
-        } else if turn.progress>0.0001 {
+        } else if turn.progress>0. {
             base[current]=self.pages[current+2];
             let fold=Fold::new(w as f32,h as f32,turn,self.spread);
             faces=mesh(&fold,front,false);

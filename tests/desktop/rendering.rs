@@ -30,7 +30,17 @@ fn capture(home:&Path,cpu:bool) {
             assert_ne!(app.operation("hold-lower")["turnFrame"],id);
             let again=app.operation("hold-upper")["turnFrame"].as_u64().unwrap();
             assert_ne!(again,id);
-            assert_eq!(app.operation("hold-upper")["turnFrame"],again);
+            let near=app.operation("hold-near")["turnFrame"].as_u64().unwrap();
+            let flat=app.operation("hold-flat")["turnFrame"].as_u64().unwrap();
+            assert_ne!(near,flat);
+            let end=app.operation("hold-end");
+            assert_eq!(end["turnFrame"],flat);
+            assert_eq!(end["held"],true);
+            assert_eq!(end["saved"],result["saved"]);
+            assert_ne!(app.operation("hold-near")["turnFrame"],flat);
+            let upper=app.operation("hold-upper")["turnFrame"].as_u64().unwrap();
+            assert_ne!(upper,again);
+            assert_eq!(app.operation("hold-upper")["turnFrame"],upper);
         } else if op=="undo-drag" {
             assert!(result["turnFrame"].is_null());
         }

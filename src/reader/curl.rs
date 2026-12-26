@@ -90,6 +90,18 @@ pub struct Turn {
 
 impl Turn {
     pub fn key(progress:f32,left:bool)->Self {Self{progress,left,top:false,touch:0.86}}
+
+    /// Only the image is stationary at these limits. Keep the original
+    /// gesture for reversing, releasing and timing the turn.
+    pub fn raster_pose(self, spread: bool) -> Self {
+        if self.progress >= 1. || (spread && self.progress >= 0.98) {
+            Self::key(1., false)
+        } else if self.progress > 0.0001 {
+            self
+        } else {
+            Self::key(0., false)
+        }
+    }
 }
 
 fn elevation(d:f32,arc:f32)->f32 {
