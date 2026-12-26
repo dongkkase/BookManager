@@ -1,14 +1,25 @@
 //! An optional, immutable client bundle is read only by the HTTP server.
 //! No web engine or browser code is initialized by the GPUI application.
 use super::super::wire::*;
-use anyhow::{Context,Result,ensure};
-use std::{fs::File,io::Read,path::{Path,PathBuf},sync::Mutex};
+use anyhow::{Result,ensure};
+#[cfg(not(bookmanager_windows_bundle))]
+use anyhow::Context;
+use std::{io::Read,sync::Mutex};
+#[cfg(not(bookmanager_windows_bundle))]
+use std::{fs::File,path::{Path,PathBuf}};
 use zip::ZipArchive;
 
+#[cfg(not(bookmanager_windows_bundle))]
 const BUNDLE:&str="bookmanager-web-client.zip";
 
-pub(super) struct Assets(Mutex<ZipArchive<File>>);
+#[cfg(not(bookmanager_windows_bundle))]
+type Source=File;
+#[cfg(bookmanager_windows_bundle)]
+type Source=std::io::Cursor<&'static [u8]>;
 
+pub(super) struct Assets(Mutex<ZipArchive<Source>>);
+
+#[cfg(not(bookmanager_windows_bundle))]
 fn candidates(exe:&Path)->Vec<PathBuf> {
     let Some(bin)=exe.parent() else{return vec![];};
     let mut list=vec![bin.join(BUNDLE)];
@@ -32,6 +43,14 @@ fn mime(name:&str)->&'static str {
 }
 
 impl Assets {
+    #[cfg(bookmanager_windows_bundle)]
+    pub fn open()->Result<Self> {
+        // Portable installs and updates replace just BookManager.exe.
+        Self::load(std::io::Cursor::new(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"),
+            "/dist/bookmanager-web-client.zip")).as_slice()))
+    }
+
+    #[cfg(not(bookmanager_windows_bundle))]
     pub fn open()->Result<Self> {
         let file=candidates(&std::env::current_exe()?).into_iter()
             .find(|p|p.symlink_metadata().is_ok_and(|m|m.is_file() && m.len()<=96<<20))
@@ -39,7 +58,7 @@ impl Assets {
         Self::load(File::open(file)?)
     }
 
-    fn load(file:File)->Result<Self> {
+    fn load(file:Source)->Result<Self> {
         let archive=ZipArchive::new(file)?;
         ensure!(archive.len()<4096);
         for name in ["library.html","index.html","assets/web-library.css","assets/web-library.js","licenses.txt"] {

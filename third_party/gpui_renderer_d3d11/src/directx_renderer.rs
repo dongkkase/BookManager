@@ -1788,10 +1788,52 @@ pub(crate) mod shader_resources {
         Fragment,
     }
 
+    #[cfg(not(gpui_runtime_shaders))]
     macro_rules! compiled_shader {
         ($name:literal) => {
             include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".cso"))
         };
+    }
+
+    // BookManager cross builds embed the same source, entry points and shader
+    // profiles as fxc. Only this fixed program is compiled, with no includes.
+    #[cfg(gpui_runtime_shaders)]
+    fn compile(name: &str) -> Result<Vec<u8>> {
+        use anyhow::Context;
+        use windows::Win32::Graphics::Direct3D::Fxc::{D3DCompile, D3DCOMPILE_OPTIMIZATION_LEVEL3};
+        use windows::core::{PCSTR, s};
+
+        const SOURCE: &[u8] = include_bytes!("shaders.hlsl");
+        let (entry, profile) = match name.rsplit_once('_') {
+            Some((module, "vs")) => (format!("{module}_vertex\0"), s!("vs_4_1")),
+            Some((module, "ps")) => (format!("{module}_fragment\0"), s!("ps_4_1")),
+            _ => anyhow::bail!("Unknown shader: {name}"),
+        };
+        let mut code = None;
+        // SAFETY: SOURCE and the NUL-terminated names span the call. The blob
+        // owns its buffer until the bytecode has been copied.
+        unsafe {
+            D3DCompile(
+                SOURCE.as_ptr().cast(), SOURCE.len(), PCSTR::null(), None, None,
+                PCSTR(entry.as_ptr()), profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+                &mut code, None,
+            ).with_context(|| format!("Compiling {name}"))?;
+            let blob = code.context("Shader compiler returned no bytecode")?;
+            let data = blob.GetBufferPointer().cast::<u8>();
+            let len = blob.GetBufferSize();
+            anyhow::ensure!(!data.is_null() && len > 0, "Empty shader: {name}");
+            Ok(std::slice::from_raw_parts(data, len).to_vec())
+        }
+    }
+
+    #[cfg(gpui_runtime_shaders)]
+    macro_rules! compiled_shader {
+        ($name:literal) => {{
+            // One slot per entry point, shared by all windows and device resets.
+            static BYTES: std::sync::OnceLock<Result<Vec<u8>, String>> = std::sync::OnceLock::new();
+            BYTES.get_or_init(|| compile($name).map_err(|e| format!("{e:#}")))
+                .as_deref().map_err(|e| anyhow::anyhow!("{e}"))?
+        }};
     }
 
     pub(crate) fn shader_bytes(module: ShaderModule, stage: ShaderStage) -> Result<&'static [u8]> {
@@ -1825,7 +1867,6 @@ pub(crate) mod shader_resources {
                 compiled_shader!("polychrome_sprite_ps")
             }
         };
-        // The build script emits empty placeholders when it cannot run fxc.exe.
         anyhow::ensure!(
             !bytes.is_empty(),
             "gpui_renderer_d3d11 was built without compiled shaders; see build.rs"

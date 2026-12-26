@@ -1,3 +1,5 @@
+#![cfg_attr(bookmanager_windows_bundle, windows_subsystem = "windows")]
+
 mod art;
 mod instance;
 mod startup;

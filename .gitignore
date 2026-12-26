@@ -100,7 +100,17 @@ temp_screenshot*.png
 *.crt
 *.p12
 *.pfx
+*.p8
+*.pk8
+*.pk8.pub
+*.pkcs8
+*.pkcs12
+*.der
+*.cer
+*.keychain
+*.keychain-db
 *.mobileprovision
+*.provisionprofile
 
 # Python caches used while comparing the legacy project
 __pycache__/

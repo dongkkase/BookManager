@@ -702,6 +702,7 @@ dependencies = [
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers",
+ "object",
  "opus-decoder",
  "percent-encoding",
  "png",

@@ -82,8 +82,8 @@ fn receive(data:&IDataObject)->Option<ImageInput> {
         let text=match kind {
             Kind::Png=>return Some(ImageInput::Bytes(bytes)),
             Kind::Html=>String::from_utf8_lossy(bytes.split(|v|*v==0).next()?).into_owned(),
-            Kind::Wide=>String::from_utf16_lossy(&bytes.chunks_exact(2)
-                .map(|v|u16::from_le_bytes([v[0],v[1]])).take_while(|&v|v!=0).collect::<Vec<_>>()),
+            Kind::Wide=>String::from_utf16_lossy(&bytes.as_chunks::<2>().0.iter()
+                .map(|&v|u16::from_le_bytes(v)).take_while(|&v|v!=0).collect::<Vec<_>>()),
             Kind::Files=>continue,
         };
         if let Some(input)=image_address(&text) {return Some(input);}

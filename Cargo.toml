@@ -115,6 +115,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSVi
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType"] }
 block2 = "0.6.2"
 
+[dev-dependencies]
+object = { version = "0.40", default-features = false, features = ["read_core", "pe", "std"] }
+
 # GPUI 0.3.0 has no software-renderer selector. Keep the platform patches local.
 [patch.crates-io]
 gpui_platform_apple = { path = "third_party/gpui_platform_apple" }

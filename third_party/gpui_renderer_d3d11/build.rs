@@ -23,13 +23,10 @@ fn shader_object_name(module: &str, file_suffix: &str) -> String {
     format!("{module}_{file_suffix}.cso")
 }
 
-/// Builds that target Windows embed precompiled HLSL shaders.
-///
-/// On Windows they are compiled with `fxc.exe`. Other hosts (e.g. cross-compiling
-/// with `cargo-xwin`) have no `fxc.exe`, so set `GPUI_SHADERS_DIR` to a directory
-/// containing the `.cso` files from gpui_renderer_d3d11's `OUT_DIR` in a Windows build with
-/// the same HLSL sources.
+/// BookManager cross builds use Windows' shader compiler on first use when no
+/// matching precompiled shaders were supplied. Native builds still use fxc.
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(gpui_runtime_shaders)");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
     println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
@@ -39,6 +36,7 @@ fn main() {
     if !targets_windows {
         return;
     }
+    #[cfg(windows)]
     let debug_assertions = env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
@@ -49,14 +47,14 @@ fn main() {
         shader_compilation::compile_shaders(&out_dir, debug_assertions);
 
         #[cfg(not(windows))]
-        if debug_assertions {
-            write_placeholder_shaders(&out_dir);
-        } else {
-            panic!(
-                "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows. \
-                 Set GPUI_SHADERS_DIR to a directory containing the .cso files from gpui_renderer_d3d11's \
-                 OUT_DIR in a Windows build."
-            );
+        {
+            let source = include_str!("src/shaders.hlsl");
+            for module in SHADER_MODULES {
+                for (suffix, _) in SHADER_STAGES {
+                    assert!(source.contains(&format!(" {module}_{suffix}(")), "Missing shader {module}_{suffix}");
+                }
+            }
+            println!("cargo:rustc-cfg=gpui_runtime_shaders");
         }
     }
 }
@@ -67,25 +65,14 @@ fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path) {
         for (_, file_suffix) in SHADER_STAGES {
             let name = shader_object_name(module, file_suffix);
             let source = shaders_dir.join(&name);
+            let bytes = fs::read(&source).expect("Missing GPUI shader");
+            assert!(bytes.starts_with(b"DXBC") && bytes.len() >= 32, "Invalid shader: {name}");
             fs::copy(&source, out_dir.join(&name)).unwrap_or_else(|e| {
                 panic!(
                     "Failed to copy {} from GPUI_SHADERS_DIR: {e}",
                     source.display()
                 )
             });
-        }
-    }
-}
-
-/// Lets debug builds for Windows (e.g. `cargo check`) succeed on hosts without `fxc.exe`.
-/// The resulting binary cannot create a D3D11 renderer.
-#[cfg(not(windows))]
-fn write_placeholder_shaders(out_dir: &Path) {
-    for module in SHADER_MODULES {
-        for (_, file_suffix) in SHADER_STAGES {
-            let path = out_dir.join(shader_object_name(module, file_suffix));
-            fs::write(&path, [])
-                .unwrap_or_else(|e| panic!("Failed to write {}: {e}", path.display()));
         }
     }
 }

@@ -10,6 +10,8 @@
         "electron:dev": "node scripts/native.mjs run",
         "build": "node scripts/native.mjs build",
         "build:mac": "node scripts/native.mjs mac",
+        "build:all": "node scripts/native.mjs all",
+        "test:build": "node --test scripts/build-all.test.mjs",
         "test": "node scripts/native.mjs test",
         "test:desktop": "node scripts/native.mjs desktop",
         "test:interop": "node scripts/check-interop.mjs",

@@ -62,7 +62,17 @@ fn mac_native_marker_is_required_and_binaries_are_checked_before_launch(){
     let tag:u16=if cfg!(target_arch="aarch64"){0xaa64}else{0x8664};
     pe[68..70].copy_from_slice(&tag.to_le_bytes());
     assert!(verify_pe(Cursor::new(pe)).is_ok());
-    for member in ["../BookManager.app","BookManager.app/Contents/MacOS/File","BookManager.app/Contents/Resources/assets/../file.txt",
+    assert_eq!(Platform::Mac.name_for_arch("universal"),Some("BookManager-native-mac-universal.zip"));
+    assert_eq!(Platform::Mac.name_for_arch("x86_64"),Some("BookManager-native-mac-x64.zip"));
+    assert_eq!(Platform::Mac.name_for_arch("aarch64"),Some("BookManager-native-mac-arm64.zip"));
+    assert_eq!(Platform::Windows.name_for_arch("universal"),None);
+    assert_eq!(Platform::Windows.name_for_arch("x86_64"),Some("BookManager-native-win-x64.zip"));
+    for resource in ["README.md","gpui_platform_apple/LICENSE-APACHE","gpui_renderer_d3d11/LICENSE-APACHE"] {
+        assert!(Platform::Mac.accepts(&format!("BookManager.app/Contents/Resources/third_party/{resource}")));
+    }
+    for member in ["BookManager.app/Contents/Resources/third_party/other/LICENSE-APACHE",
+        "BookManager.app/Contents/Resources/third_party/gpui_platform_apple/../README.md",
+        "../BookManager.app","BookManager.app/Contents/MacOS/File","BookManager.app/Contents/Resources/assets/../file.txt",
         "x","BookManager.app/Contents/Resources/assets/a:stream.txt","BookManager.app/Contents/Resources/assets/a.exe"]{
         assert!(!Platform::Mac.accepts(member));
     }

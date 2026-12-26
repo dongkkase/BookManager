@@ -23,8 +23,17 @@ impl Platform {
         match self {Self::Mac=>MAC,Self::Windows=>EXE}
     }
 
+    pub fn universal(self)->bool{
+        self==Self::Mac && option_env!("BOOKMANAGER_MAC_UNIVERSAL")==Some("1")
+    }
+
     pub fn name(self)->Option<&'static str>{
-        match (self,ARCH){
+        self.name_for_arch(if self.universal(){"universal"}else{ARCH})
+    }
+
+    pub fn name_for_arch(self,arch:&str)->Option<&'static str>{
+        match (self,arch){
+            (Self::Mac,"universal")=>Some("BookManager-native-mac-universal.zip"),
             (Self::Mac,"aarch64")=>Some("BookManager-native-mac-arm64.zip"),
             (Self::Mac,"x86_64")=>Some("BookManager-native-mac-x64.zip"),
             (Self::Windows,"x86_64")=>Some("BookManager-native-win-x64.zip"),
@@ -38,7 +47,10 @@ impl Platform {
         let Some(path)=name.strip_prefix("BookManager.app/") else{return false;};
         matches!(path,BINARY | MARKER | "Contents/Info.plist" | "Contents/_CodeSignature/CodeResources"
             | "Contents/Resources/BookManager.icns" | "Contents/Resources/bookmanager-web-client.zip"
-            | "Contents/Resources/THIRD_PARTY_NOTICES.md" | "Contents/Resources/LICENSE")
+            | "Contents/Resources/THIRD_PARTY_NOTICES.md" | "Contents/Resources/LICENSE"
+            | "Contents/Resources/third_party/README.md"
+            | "Contents/Resources/third_party/gpui_platform_apple/LICENSE-APACHE"
+            | "Contents/Resources/third_party/gpui_renderer_d3d11/LICENSE-APACHE")
             || path.strip_prefix("Contents/Resources/assets/").is_some_and(|file|{
                 file.len()<=120 && file.ends_with(".txt") && !file.starts_with('.') && !file.contains("..")
                     && file.bytes().all(|c|c.is_ascii_alphanumeric() || b"._-".contains(&c))

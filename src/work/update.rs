@@ -111,7 +111,16 @@ impl Offer {
 pub(crate) fn release_identity()->Option<String>{
     if cfg!(feature="visual-checks") || cfg!(debug_assertions) {return None;}
     let name=Platform::current()?.name()?;
-    Some(format!("{}{}\n",format::manifest(Version::current(),name),format::hex(&format::public_key()?)))
+    let identity=format!("{}{}\n",format::manifest(Version::current(),name),format::hex(&format::public_key()?));
+    #[cfg(bookmanager_windows_bundle)]
+    {
+        // The Mac packager reads the same complete identity from the PE image
+        // without attempting to execute a foreign program or trusting a sidecar.
+        const BUNDLED:&str=concat!("com.bookmanager.native\n",env!("CARGO_PKG_VERSION"),
+            "\nBookManager-native-win-x64.zip\n",env!("BOOKMANAGER_UPDATE_PUBLIC_KEY"),"\n");
+        if identity!=BUNDLED {return None;}
+    }
+    Some(identity)
 }
 
 fn checkpoint(signal:&Progress)->Result<()> {

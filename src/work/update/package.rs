@@ -103,9 +103,13 @@ pub(super) fn verify(target:&Path,version:Version)->Result<()> {
             .output().map_err(|_|Issue::Identity)?;
         if !value.status.success() || String::from_utf8_lossy(&value.stdout).trim()!=expected{return Err(Issue::Identity);}
     }
-    let architecture=if cfg!(target_arch="aarch64"){"arm64"}else{"x86_64"};
-    if !std::process::Command::new("/usr/bin/lipo").arg(target.join(BINARY)).args(["-verify_arch",architecture])
-        .output().is_ok_and(|p|p.status.success()){return Err(Issue::Identity);}
+    let architectures:&[&str]=if Platform::Mac.universal(){&["arm64","x86_64"]}
+        else if cfg!(target_arch="aarch64"){&["arm64"]}else{&["x86_64"]};
+    // Some lipo versions parse the second architecture as another input file.
+    for cpu in architectures{
+        if !std::process::Command::new("/usr/bin/lipo").arg(target.join(BINARY)).arg("-verify_arch").arg(cpu)
+            .output().is_ok_and(|p|p.status.success()){return Err(Issue::Identity);}
+    }
     if !std::process::Command::new("/usr/bin/codesign").args(["--verify","--deep","--strict"]).arg(target)
         .output().is_ok_and(|p|p.status.success()){return Err(Issue::Identity);}
     Ok(())

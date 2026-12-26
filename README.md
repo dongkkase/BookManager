@@ -256,6 +256,20 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 
 ## 빌드와 검증
 
+### Mac에서 macOS와 Windows 배포 파일 함께 만들기
+
+```sh
+npm run build:all
+```
+
+Mac에서 한 번 실행하면 Apple Silicon과 Intel을 모두 지원하는 **Mac Universal** 앱과 **Windows x64** 포터블 앱을 만듭니다. 두 ZIP의 서명과 압축 해제 검사를 마치면 `dist/releases/<버전>-<UTC 시각>/`에 ZIP 2개, 각각의 업데이트 서명(`.sig`)과 `SHA256SUMS`를 저장합니다. 이전 결과와 로컬용 `dist/BookManager.app`은 유지합니다.
+
+- Mac 앱에는 키체인의 Developer ID Application 인증서로 서명합니다. Windows EXE는 인증서 없이 빌드합니다. Apple 공증과 GitHub 업로드는 별도입니다.
+- 처음 실행할 때 빌드에 필요한 Mac과 Windows용 Rust 표준 라이브러리와 LLVM-MinGW가 없으면 내려받습니다. Node.js, npm, rustup, Xcode 명령줄 도구와 유효한 Mac 배포 인증서가 필요합니다. `npm run build:all -- --check`로 먼저 확인할 수 있습니다.
+- **첫 빌드 후 `~/Library/Application Support/BookManager Signing/` 폴더를 안전하게 백업하세요.** 두 ZIP의 서명에 쓰는 개인 키는 저장소 밖에 보관합니다. 다른 Mac이나 기존 배포 키를 쓰는 경우 [배포 설정](plans/native/README.updating.md#mac에서-두-플랫폼-빌드)을 먼저 확인하세요.
+
+### 로컬 빌드와 테스트
+
 ```sh
 npm run build
 npm test
@@ -269,7 +283,7 @@ npm run build:mac
 - `npm run test:positions`는 예제 4,096건에서 기존 앱과 Rust가 이어 읽을 쪽을 대조합니다. Node.js와 Rust로 실행하며 화면과 개인 서재는 필요하지 않습니다.
 - `npm run test:epub`은 macOS에서 [예제 EPUB](examples/typography/방파제의%20작은%20기록.epub)을 두 가지 폭으로 열어 [기존 뷰어와 Rust의 글꼴·줄바꿈·삽화 배치·공유 위치용 글자 수](plans/native/README.epub.md)를 대조합니다. 기존 앱의 의존성과 그래픽 세션이 필요합니다. 임시 프로필만 사용하고 개인 서재는 열지 않습니다.
 - `npm run test:turn`은 [책장과 그림자](plans/native/README.performance.md#같은-각도에서-본-책장과-그림자)를 기존 앱과 대조합니다. 그래픽 세션과 `legacy2`의 Electron이 필요합니다. 두 앱의 서재와 계정은 열지 않습니다.
-- Windows 배포 빌드는 Windows 호스트, Visual Studio C++ 빌드 도구와 `fxc.exe`가 포함된 Windows SDK가 필요합니다. 현재 실행 검증의 기준은 macOS입니다. 다른 운영체제에서 Windows 대상 `cargo check`를 통과해도 Direct3D 화면과 음성·입력은 Windows에서 확인해야 합니다.
+- Windows에서 직접 빌드할 때는 Visual Studio C++ 빌드 도구와 `fxc.exe`가 포함된 Windows SDK가 필요합니다. Mac에서 만드는 Windows 앱은 처음 화면을 그릴 때 Windows의 Direct3D 컴파일러가 내장 셰이더를 준비합니다. 배포 전 Windows에서 화면과 음성·입력을 확인하세요.
 - `layout-audit` 기능으로 빌드하는 `epub_layout` 예제는 macOS 전용 비교 도구입니다. 소유자만 접근하는 임시 폴더에서 실행하세요. 기본 뷰어에는 이 도구가 필요하지 않습니다.
 
 ## 전환 범위
