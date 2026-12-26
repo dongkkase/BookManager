@@ -346,7 +346,7 @@ impl Desk {
                     .child(button(outline(c).child(label("새로고침",12.,640.,c.accent)),"refresh-empty",c,cx,Self::rescan))
             ))
             .child(lead)
-            .child(self.totals(width, cx).mt(px(gap)))
+            .child(self.totals(&cards.totals, cards.stacked, cx).mt(px(gap)))
             .child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap)))
             .child(self.keepsakes(width, gap, w, cx).mt(px(section_gap)))
             .child(self.shelf(1, width, shelf_gap, w, cx).mt(px(section_gap)));
@@ -639,11 +639,12 @@ impl Desk {
             ),
         ))
     }
-    fn totals(&self, width: f32, cx: &Context<Self>) -> Div {
+    fn totals(&self, size: &layout::Totals, stacked: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let compact = width <= 790. * interface::scale().max(1.);
+        let rows = if stacked { 2. } else { 1. };
         let mut strip = col()
-            .h(px(if compact { 2.*interface::row_height(73.) } else { 82. }))
+            .h(px(18. + rows * size.row_height))
+            .py(px(8.))
             .w_full()
             .flex_none()
             .rounded(c.card_radius())
@@ -662,32 +663,35 @@ impl Desk {
         .into_iter()
         .enumerate()
         {
-            if compact && i == 2 {
-                strip = strip.child(cells).child(hairline(c.line));
+            if stacked && i == 2 {
+                strip = strip.child(cells);
                 cells = row().flex_1().w_full();
-            } else if i != 0 {
-                cells = cells.child(rule(c.line, 48.));
             }
             let cell = row()
+                .relative()
                 .h_full()
                 .flex_1()
                 .rounded(px(12.))
-                .gap(px(if width > 900. { 15. } else { 9. }))
-                .px(px(if width > 1000. { 27. } else { 10. }))
-                .when(width > 420.*interface::scale(), |e| {
+                .gap(px(size.gap))
+                .px(px(size.inset))
+                .when(i != 0 && !(stacked && i == 2), |e| {
+                    e.child(rule(c.line, size.row_height - 16.).absolute().left_0().top(px(8.)))
+                })
+                .when(size.icon > 0., |e| {
                     e.child(
                         center()
-                            .size(px(45.))
+                            .size(px(size.icon))
                             .flex_none()
-                            .rounded(px(14.))
-                            .bg(rgb(mix(c.card, color, 0.106)))
-                            .child(icon(name, 18., color)),
+                            .rounded(px(13.))
+                            .bg(rgb(mix(c.card, color, 0.1)))
+                            .child(icon(name, 19., color)),
                     )
                 })
-                .child(col().min_w_0().child(line(title, 12., 530., c.muted)).child(
-                    line(number(value), if width < 790. { 18. } else { 22. }, 750., c.ink).line_height(px(28.)),
-                ))
-                .when(width > 960.*interface::scale() && i > 0, |e| e.child(grow()).child(icon("ChevronRight", 12., c.muted)));
+                .child(col().flex_1().gap(px(size.row_gap))
+                    .child(line(title, 12., 490., c.muted))
+                    .child(line(number(value), size.value, 690., c.ink)
+                        .line_height(px(interface::size(size.value) * 1.3))))
+                .when(i > 0, |e| e.child(icon("ChevronRight", 14., c.muted)));
             cells = cells.child(button(cell, ("count", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
         }
         strip.child(cells)

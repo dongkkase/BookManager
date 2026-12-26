@@ -8,6 +8,7 @@ pub(super) struct Lead {
     pub journey_height: f32,
     pub journey_padding: f32,
     pub recommendation: Recommendation,
+    pub totals: Totals,
 }
 
 pub(super) struct Recommendation {
@@ -17,6 +18,33 @@ pub(super) struct Recommendation {
     pub top: f32,
     pub artwork: f32,
     pub gap: f32,
+}
+
+pub(super) struct Totals {
+    pub inset: f32,
+    pub gap: f32,
+    pub icon: f32,
+    pub value: f32,
+    pub row_height: f32,
+    pub row_gap: f32,
+}
+
+impl Totals {
+    fn measure(available: f32, scale: f32) -> Self {
+        let viewport = available - 10.;
+        let narrow = viewport <= 960.;
+        let value = if narrow { 18. } else { 22. };
+        let text = (12. * 1.45 + value * 1.3) * scale;
+        let row_gap = if narrow { 3. } else { 0. };
+        Self {
+            inset: if narrow { 12. } else { (available * 0.0225).clamp(12., 32.) },
+            gap: if narrow { 8. } else { (available * 0.0125).clamp(8., 18.) },
+            icon: if viewport <= 420. { 0. } else { (available * 0.0365).clamp(34., 50.) },
+            value,
+            row_height: (text + row_gap + 14.).ceil().max(64.),
+            row_gap,
+        }
+    }
 }
 
 impl Lead {
@@ -52,6 +80,7 @@ impl Lead {
             journey_width: if stacked { width } else { width - gap - card },
             journey_height: if stacked { hero } else { shared },
             journey_padding: (available * 0.031).clamp(22., 46.),
+            totals: Totals::measure(available, scale),
             recommendation: Recommendation {
                 width: card,
                 height: if stacked { recommendation_height } else { shared },
@@ -102,6 +131,27 @@ mod tests {
             assert_eq!(columns(lead.width, 13.), count);
             assert_eq!(lead.stacked, window == 864.);
         }
+    }
+
+    #[test]
+    fn summary_tiles_use_the_same_breakpoints_as_the_lead() {
+        for (window, x, icon, count_size) in [
+            (1440., 288.8, 44.4, 22.), (1280., 280.4, 38.5, 22.),
+            (1200., 276.2, 35.6, 22.), (1120., 263.9, 34., 18.),
+        ] {
+            let lead = Lead::measure(window - 224., 1.);
+            let stats = lead.totals;
+            let left = 224. + (window - 224. - 10. - lead.width) * 0.5;
+            assert!((left + 1. + stats.inset - x).abs() < 0.1);
+            assert!((stats.icon - icon).abs() < 0.1);
+            assert_eq!((stats.row_height, stats.value), (64., count_size));
+        }
+        assert!(!Lead::measure(801., 1.).stacked);
+        assert!(Lead::measure(800., 1.).stacked);
+        assert!(Lead::measure(860., 1.25).stacked);
+        assert!(Lead::measure(860., 1.25).totals.row_height > 64.);
+        assert_eq!(Lead::measure(430., 1.).totals.icon, 0.);
+        assert_eq!(Lead::measure(431., 1.).totals.icon, 34.);
     }
 
     #[test]
