@@ -211,9 +211,17 @@ impl Fold {
 
 fn parallel<F:FnOnce()->R+Send,R:Send>(f:F)->R {
     static POOL:OnceLock<rayon::ThreadPool>=OnceLock::new();
-    POOL.get_or_init(||rayon::ThreadPoolBuilder::new().num_threads(
-        std::thread::available_parallelism().map_or(4,|n|n.get().clamp(2,8)))
-        .thread_name(|i|format!("paper-{i}")).build().unwrap()).install(f)
+    POOL.get_or_init(|| {
+        let workers = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8));
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).thread_name(|i| format!("paper-{i}"));
+        #[cfg(target_os = "macos")]
+        let pool = pool.start_handler(|_| {
+            // SAFETY: This only sets the calling page worker's scheduling
+            // class. If unavailable, the worker keeps the system default.
+            unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0); }
+        });
+        pool.build().unwrap()
+    }).install(f)
 }
 
 pub use surface::{Book,Leaf};

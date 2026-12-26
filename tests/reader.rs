@@ -53,6 +53,44 @@ fn keyframe_endpoints_and_drags() {
 }
 
 #[test]
+fn ink_on_flat_paper_stays_on_its_pixel_grid_as_the_fold_moves() {
+    let (width, height) = (307, 411);
+    let mut sheet = solid(width, height, 255);
+    for (i, pixel) in sheet.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = i as u32 % width;
+        let y = i as u32 / width;
+        *pixel = [255 * (x % 2) as u8, 255 * (y % 2) as u8, (x ^ y) as u8, 255];
+    }
+    let blank = solid(width, height, 50);
+    let ink = Leaf::from_page(&sheet);
+    let paper = Leaf::from_page(&blank);
+    for spread in [true, false] {
+        let book = if spread {
+            Book::new(width, height, [ink, ink, paper, paper])
+        } else {
+            Book::single(width, height, ink, paper)
+        }.unwrap();
+        for left in [true, false] {
+            let origin = if spread && !left { width } else { 0 };
+            let x = if left { 3 * width / 4 } else { width / 8 };
+            for top in [true, false] {
+                for progress in [0.04, 0.08, 0.12] {
+                    let turn = Turn { progress, left, top, touch: if top { 0.23 } else { 0.86 } };
+                    let image = book.render_padded(turn, (11, 7)).unwrap();
+                    for y in 0..height {
+                        let from = ((y * width + x) * 4) as usize;
+                        let to = (((y + 7) * image.width + 11 + origin + x) * 4) as usize;
+                        let len = (width / 8 * 4) as usize;
+                        assert!(image.pixels[to..to + len] == sheet.pixels[from..from + len],
+                            "spread={spread} left={left} top={top} progress={progress} y={y}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn single_sheet_exits_the_viewport() {
     let a = solid(134, 182, 254);
     let b = solid(134, 182, 73);

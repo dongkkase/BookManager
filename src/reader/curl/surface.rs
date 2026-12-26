@@ -57,6 +57,7 @@ struct Triangle {
     dv:P,
     shade_x:f32,
     shade_y:f32,
+    flat_origin:Option<usize>,
 }
 
 fn shade(s:f32)->f32 {
@@ -125,6 +126,10 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
         if pair[1]<=pair[0] || pair[1]<min || pair[0]>max {continue;}
         let poly=clip(f,&clip(f,&f.rect,pair[0],1.),pair[1],-1.);
         if poly.len()<3 {continue;}
+        // The unbent part of the front page still lies on its original
+        // pixel grid. Preserve the ink there even when the crease moves.
+        let flat_origin=(!back && pair[1]<=0. && texture.width as f32==f.width
+            && texture.height as f32==f.height).then_some(ox as usize);
         let first=project(poly[0]);
         for i in 1..poly.len()-1 {
             let mut a=first;
@@ -142,7 +147,7 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
             let dv=((c.uv-a.uv)*u.x-(b.uv-a.uv)*v.x)*r;
             let shade_x=((b.shade-a.shade)*v.y-(c.shade-a.shade)*u.y)*r;
             let shade_y=((c.shade-a.shade)*u.x-(b.shade-a.shade)*v.x)*r;
-            triangles.push(Triangle{a,b,c,du,dv,shade_x,shade_y});
+            triangles.push(Triangle{a,b,c,du,dv,shade_x,shade_y,flat_origin});
         }
     }
     triangles
@@ -151,7 +156,7 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
 impl Triangle {
     #[inline]
     fn row(&self,tex:Leaf<'_>,row:&mut [u8],y:f32,x_origin:f32) {
-        let Self{a,b,c,du,dv,shade_x,shade_y}=*self;
+        let Self{a,b,c,du,dv,shade_x,shade_y,flat_origin}=*self;
         if y<a.xy.y || y>=c.xy.y {return;}
         let edge=|l:P,r:P|l.x+(r.x-l.x)*((y-l.y)/(r.y-l.y));
         let x=edge(a.xy,c.xy);
@@ -159,6 +164,19 @@ impl Triangle {
         let start=(x.min(z)+x_origin-0.5).ceil() as usize;
         let end=((x.max(z)+x_origin-0.5).ceil() as usize).min(row.len()/4);
         if start>=end {return;}
+        if let Some(origin)=flat_origin {
+            let left=x_origin as usize+origin;
+            let width=tex.width as usize;
+            if start>=left && end<=left+width && (0.0..tex.height as f32).contains(&y) {
+                let first=y as usize*width+start-left;
+                let src=&tex.pixels[4*first..4*(first+end-start)];
+                let dst=&mut row[4*start..4*end];
+                for (out,pixel) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *out=[pixel[0],pixel[1],pixel[2],255];
+                }
+                return;
+            }
+        }
         let dx=start as f32+0.5-a.xy.x-x_origin;
         let dy=y-a.xy.y;
         let mut uv=a.uv+du*dx+dv*dy;
