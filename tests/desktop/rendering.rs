@@ -20,7 +20,8 @@ fn capture(home:&Path,cpu:bool) {
     let mut app=launch(&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
     assert_eq!(app.operation("")["stage"],"dashboard");
     for op in ["epub","snapshot-epub","spread","snapshot-epub-spread","pdf","snapshot-pdf",
-        "spread","turn-page","hold-upper","snapshot-held","undo-drag","close"] {
+        "spread","turn-page","hold-upper","snapshot-held","undo-drag",
+        "zoom-pointer","zoom-pointer","zoom-pointer","hold-lower","snapshot-zoomed","undo-drag","close"] {
         let result=app.operation(op);
         if op.starts_with("snapshot-") {assert_eq!(result["saved"],true,"{op}");}
         if op=="hold-upper" {
@@ -46,7 +47,7 @@ fn cpu_drawing_matches_the_gpu_on_cropped_covers_text_and_folded_pages() {
     capture(gpu.path(),false);
     capture(cpu.path(),true);
     for name in ["home","folder","child","all","select","table","tile","grid","dark","search","right",
-        "snapshot-epub","snapshot-epub-spread","snapshot-pdf","snapshot-held"] {
+        "snapshot-epub","snapshot-epub-spread","snapshot-pdf","snapshot-held","snapshot-zoomed"] {
         let read=|p:&Path|image::open(p.join("pictures").join(format!("{name}.png"))).unwrap().into_rgb8();
         let (a,b)=(read(gpu.path()),read(cpu.path()));
         assert_eq!(a.dimensions(),b.dimensions(),"{name}");

@@ -5,6 +5,8 @@ use crate::Raster;
 use rayon::prelude::*;
 use std::{f32::consts::PI,ops::{Add,Sub,Mul},sync::OnceLock};
 
+#[path="curl/resize.rs"]
+mod resize;
 #[path="curl/shadow.rs"]
 mod shadow;
 #[path="curl/surface.rs"]

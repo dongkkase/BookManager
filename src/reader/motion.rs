@@ -247,11 +247,16 @@ impl Reader {
                     }
                     let tw=(p.rect.w*factor).round().clamp(1.,w as f32) as u32;
                     let th=(p.rect.h*factor).round().clamp(1.,h as f32) as u32;
-                    let source=image::ImageBuffer::<Rgba<u8>,_>::from_raw(p.key.w,p.key.h,img.as_bytes(0)?)?;
-                    let leaf=imageops::resize(&source,tw,th,imageops::FilterType::Triangle);
+                    let source=Leaf{width:p.key.w,height:p.key.h,pixels:img.as_bytes(0)?};
+                    let page=source.resample(tw,th)?;
+                    let dy=((p.rect.y-top)*factor).round() as i64;
+                    if (tw,th)==(w,h) && dy==0 {
+                        images.push(worker::texture(page));
+                        continue;
+                    }
+                    let leaf=RgbaImage::from_raw(tw,th,page.pixels)?;
                     let mut out=RgbaImage::from_pixel(w,h,paper);
                     let dx=if !spread {(w-tw)/2}else if side==0 {w-tw}else{0};
-                    let dy=((p.rect.y-top)*factor).round() as i64;
                     imageops::replace(&mut out,&leaf,dx as i64,dy);
                     images.push(Arc::new(RenderImage::new([image::Frame::new(out)])));
                 } else {
