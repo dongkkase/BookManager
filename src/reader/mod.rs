@@ -469,6 +469,7 @@ struct Reader {
     tick:u64,
     fatal:bool,
     empty_epub:bool,
+    original_only:bool,
     recovery:crate::recovery::Screen,
     scroll:f32,
     scroller:scroll::State,
@@ -554,7 +555,7 @@ impl Reader {
             panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),invalid:HashSet::new(),desired:vec![],
-            tick:0,fatal:false,empty_epub:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
+            tick:0,fatal:false,empty_epub:false,original_only:false,recovery:Default::default(),scroll:0.,scroller:scroll::State::default(),restore_fraction:None,
             pan:(0.,0.),strip:Default::default(),drag:None,animation:None,
             pending:VecDeque::new(),old_frames:VecDeque::new(),selection:None,selection_point:(0.,0.),
             query_id:0,submitted:String::new(),follow_hit:None,finding:false,results:vec![],found:None,notice:None,
@@ -576,6 +577,14 @@ impl Reader {
                 }
             }
             Event::Families(names)=>self.families=names,
+            Event::OnlyOriginal(id) if id==self.generation && self.prefs.optimized=>{
+                let opening=self.count()==0;
+                self.original_only=true;
+                self.prefs.style(false);
+                self.relayout(w,cx);
+                if opening {self.restore_fraction=None;}
+                self.message("이 책은 원본 스타일로만 볼 수 있습니다.",cx);
+            }
             Event::Ready(id,meta,locations) if id==self.generation=>{
                 self.meta=meta;
                 self.positions=locations;
@@ -690,7 +699,10 @@ impl Reader {
         if let Some(loc)=positions::portable(&self.meta,&self.positions,page) {state["locator"]=loc;}
         let elapsed=self.last_active.elapsed().as_secs_f64();
         self.last_active=Instant::now();
-        self.writer.save(storage::Record{state,prefs:self.prefs.clone(),singles:self.session.singles.clone(),marks:self.session.marks.clone(),
+        let mut prefs=self.prefs.clone();
+        // A book-specific fallback must not change the preferred mode for the next EPUB.
+        if self.original_only {prefs.style(self.session.prefs.optimized);}
+        self.writer.save(storage::Record{state,prefs,singles:self.session.singles.clone(),marks:self.session.marks.clone(),
             highlights:self.session.highlights.clone(),elapsed});
     }
 

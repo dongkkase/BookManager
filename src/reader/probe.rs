@@ -307,7 +307,7 @@ impl Reader {
         let epub=self.session.reflowable();
         let page=pages.first().map(|place|json!({
             "type":self.session.kind,"index":self.page,"width":place.key.w,"height":place.key.h,
-            "original":self.session.kind=="epub" && !self.prefs.optimized,"broken":self.invalid.len(),
+            "original":self.session.kind=="epub" && !self.prefs.optimized,"originalOnly":self.original_only,"broken":self.invalid.len(),
             "images":self.text_at(place.index).map_or(0,|s|s.images)
         }));
         let intervals:Vec<_>=self.frames.windows(2).map(|a|(a[1]-a[0]).as_secs_f64()*1000.).collect();

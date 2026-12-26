@@ -98,6 +98,9 @@ impl Reader {
             Action::Arrows(ltr)=>{self.prefs.arrows_ltr=ltr;changed=true;}
             Action::Direction=>{self.prefs.rtl = !self.prefs.rtl;changed=true;}
             Action::Cover=>{self.prefs.cover_alone = !self.prefs.cover_alone;changed=true;}
+            Action::Optimized(true) if self.original_only=>{
+                self.message("이 책은 원본 스타일로만 볼 수 있습니다.",cx);
+            }
             Action::Optimized(b)=>{
                 self.prefs.style(b);
                 changed=true;

@@ -14,6 +14,10 @@ fn hint(s:impl crate::interface::Caption)->Div {
 fn subtitle(name:&'static str)->Div {label(name,12.,600.,chrome().ink).flex_none()}
 
 fn choices(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static str,bool,Action)])->Div {
+    choices_except(cx,id,items,None)
+}
+
+fn choices_except(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static str,bool,Action)],disabled:Option<usize>)->Div {
     let mut group=row().flex_none().w_full().h(px(if items[0].1.is_empty(){34.}else{46.}))
         .rounded(px(7.)).overflow_hidden().border_1().border_color(rgb(chrome().line)).bg(rgb(chrome().soft));
     for (i,&(text,name,active,action)) in items.iter().enumerate() {
@@ -23,7 +27,8 @@ fn choices(cx:&Context<Reader>,id:&'static str,items:&[(&'static str,&'static st
             .when(active,|n|n.bg(rgb(chrome().tint)))
             .when(!name.is_empty(),|n|n.child(icon(name,15.,color)))
             .child(label(text,11.,if active {600.}else{500.},color));
-        group=group.child(tap(cx,(id,i),action,node).hover(|n|n.bg(rgb(chrome().tint))));
+        group=if disabled==Some(i) {group.child(node.opacity(0.45))}
+            else {group.child(tap(cx,(id,i),action,node).hover(|n|n.bg(rgb(chrome().tint))))};
     }
     group
 }
@@ -208,10 +213,11 @@ impl Reader {
                 }))))
             .child(hairline(chrome().line).mt(px(3.)));
         if self.session.kind == "epub" {
-            list=list.child(subtitle("EPUB 표시 방식")).child(choices(cx,"epub-style",&[
+            list=list.child(subtitle("EPUB 표시 방식")).child(choices_except(cx,"epub-style",&[
                 ("원본 스타일","BookOpen",!p.optimized,Action::Optimized(false)),
                 ("읽기 최적화","SlidersHorizontal",p.optimized,Action::Optimized(true)),
-            ])).child(hint(if p.optimized {"글자 크기, 글꼴과 줄 간격을 조절할 수 있습니다."}
+            ],self.original_only.then_some(1))).child(hint(if self.original_only {"이 책은 원본 스타일로만 볼 수 있습니다."}
+                else if p.optimized {"글자 크기, 글꼴과 줄 간격을 조절할 수 있습니다."}
                 else {"책의 글꼴과 배치를 유지하며 테마와 바깥 여백을 조절할 수 있습니다. 원본 테마를 선택하면 책의 색상을 사용합니다."}))
                 .child(hairline(chrome().line).mt(px(4.)));
         } else if !epub {

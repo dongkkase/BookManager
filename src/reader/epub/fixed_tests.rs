@@ -118,3 +118,47 @@ fn malformed_or_reflowable_viewports_are_not_forced_and_blank_leaves_are_preserv
         assert_eq!(doc.pages[0].frame.is_some(),fixed);
     }
 }
+
+const WALL:&str=r#"<html><head><meta name="viewport" content="width=600,height=800"/></head>
+    <body style="margin:0;background-image:url('../Art.svg');background-position:center;background-size:contain;background-repeat:no-repeat"></body></html>"#;
+
+fn check_paint(doc:&mut Document) {
+    let size=doc.meta.sizes[0];
+    let page=doc.render(0,size).unwrap();
+    let center=((page.height/2*page.width+page.width/2)*4) as usize;
+    assert_eq!(&page.pixels[center..center+4],&[0x27,0x51,0xba,0xff]);
+    assert!(doc.text(0).unwrap().value.is_empty());
+}
+
+#[test]
+fn artwork_only_chapters_do_not_disappear_in_optimized_or_dark_themes() {
+    let data=make(r#"<meta property="rendition:layout">pre-paginated</meta>"#,"",WALL);
+    let mut doc=Document::new(data,layout()).unwrap();
+    check_paint(&mut doc);
+    for (optimized,vertical) in [(false,false),(true,false),(true,true)] {
+        let text=Typography{vertical,header:true,footer:true,..Default::default()};
+        doc.reflow(Layout{optimized,typography:Some(text),paper:0x141415,ink:0xeeeeee,tint:true,..layout()}).unwrap();
+        assert_eq!(doc.layout().optimized,optimized);
+        let first=doc.meta.resolve((2,0));
+        assert_eq!(first,if optimized {1}else{2});
+        assert_eq!(doc.positions().paths.len(),3);
+        assert!(doc.text(first).unwrap().value.contains("새 장"));
+        assert!(doc.pages[0].furniture.is_empty());
+        near(doc.pages[0].frame.unwrap().w,300.);
+        check_paint(&mut doc);
+    }
+}
+
+#[test]
+fn a_book_with_only_background_art_reports_its_effective_style() {
+    let requested=Layout{optimized:true,tint:true,paper:0x101315,ink:0xffffff,..layout()};
+    let mut d=Document::new(book(WALL,"",&[]),requested).unwrap();
+    assert!(!d.layout().optimized && !d.layout().tint);
+    check_paint(&mut d);
+    d.reflow(layout()).unwrap();
+    d.reflow(requested).unwrap();
+    assert!(!d.layout().optimized);
+    check_paint(&mut d);
+    let blank=Document::new(book("<body>   </body>","",&[]),requested);
+    assert!(blank.err().is_some_and(|e|e.is::<EmptyContent>()));
+}

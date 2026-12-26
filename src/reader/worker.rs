@@ -49,6 +49,7 @@ pub enum Event {
     Cue(u64,u64,Vec<u8>),
     Error,
     EmptyPublication,
+    OnlyOriginal(u64),
     Found(u64,Vec<Hit>,bool),
     Transcript(u64,u64,usize,Result<String>),
 }
@@ -66,23 +67,28 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
             match data {
                 BookData::Epub(bytes) => {
                     let mut doc = epub::Document::new(bytes,layout)?;
+                    if layout.optimized && !doc.layout().optimized &&
+                        events.send_blocking(Event::OnlyOriginal(0)).is_err() {return Ok(());}
                     if doc.has_audio() {
                         let settings=sound.unwrap_or_else(super::sound::Options::legacy);
                         if events.send_blocking(Event::Sound(settings)).is_err() {return Ok(());}
                     }
                     locate(&mut doc, queries, &events)?;
-                    run(doc, &rx, &events, |doc,s| doc.reflow(s))
+                    run(doc,&rx,&events,|doc,s|{
+                        doc.reflow(s)?;
+                        Ok(s.optimized && !doc.layout().optimized)
+                    })
                 }
                 BookData::Text(bytes) => {
                     let mut doc = epub::PlainText::new(bytes,layout)?;
                     locate(&mut doc, queries, &events)?;
-                    run(doc, &rx, &events, |doc,s| doc.reflow(s))
+                    run(doc,&rx,&events,|doc,s|doc.reflow(s).map(|()|false))
                 }
-                BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(())),
+                BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(false)),
                 BookData::Pdf(bytes) => {
                     let pdf=pdf::Pdf::new(Arc::new(bytes)).context("PDF")?;
                     let source=pdf::Document::new(&pdf)?;
-                    run(source,&rx,&events,|_,_|Ok(()))
+                    run(source,&rx,&events,|_,_|Ok(false))
                 }
             }
         }));
@@ -131,7 +137,7 @@ impl Search {
 }
 
 fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Event>,
-    reflow:impl Fn(&mut D,Layout)->Result<()>)->Result<()> {
+    reflow:impl Fn(&mut D,Layout)->Result<bool>)->Result<()> {
     let families=doc.families();
     if !families.is_empty() && events.send_blocking(Event::Families(families)).is_err() {return Ok(());}
     if events.send_blocking(Event::Ready(0,doc.meta(),doc.positions())).is_err(){return Ok(());}
@@ -186,7 +192,7 @@ fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Even
             if events.send_blocking(Event::Artwork(token,result)).is_err(){break;}
         }
         if let Some(s)=layout {
-            reflow(&mut doc,s)?;
+            if reflow(&mut doc,s)? && events.send_blocking(Event::OnlyOriginal(generation)).is_err() {break;}
             if events.send_blocking(Event::Ready(generation,doc.meta(),doc.positions())).is_err(){break;}
         } else if let Some((key,priority))=queue.pop_front() {
             if key.generation!=generation {continue;}
@@ -278,7 +284,7 @@ mod tests {
         let (events,consumer)=async_channel::bounded(4);
         let close=consumer.clone();
         let (signal,seen)=crossbeam_channel::unbounded();
-        let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,|_,_|Ok(())));
+        let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,|_,_|Ok(false)));
         let next=||seen.recv_timeout(Duration::from_secs(3)).expect("no release");
         let ask=|index,priority|{
             let key=Key{index,w:64,h:96,generation:0,small:priority==Priority::Thumbnail,band:None};

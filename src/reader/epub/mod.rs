@@ -166,11 +166,21 @@ impl Document {
         Ok(doc)
     }
 
-    pub fn reflow(&mut self, mut layout:Layout)->Result<()> {
+    pub fn reflow(&mut self,layout:Layout)->Result<()> {
+        let original=Layout{width:layout.width,height:layout.height,pad_x:layout.pad_x,pad_y:layout.pad_y,..Layout::default()};
+        if !self.compose(layout,original)? {self.compose(original,original)?;}
+        Ok(())
+    }
+
+    // A book of artwork may have no text layout at all. Keep the same package,
+    // resources and checkbox state when retrying the original presentation.
+    fn compose(&mut self,mut layout:Layout,mut original:Layout)->Result<bool> {
         ensure!((80.0..=8192.).contains(&layout.width) && (100.0..=8192.).contains(&layout.height),
             "책 화면 크기가 올바르지 않습니다.");
         layout.pad_x=layout.pad_x.clamp(0.,(layout.width-40.)/2.);
         layout.pad_y=layout.pad_y.clamp(0.,(layout.height-40.)/2.);
+        original.pad_x=layout.pad_x;
+        original.pad_y=layout.pad_y;
         self.fonts.activate(&mut layout);
         let physical=layout;
         let layout=physical.logical();
@@ -180,6 +190,8 @@ impl Document {
             fonts:&mut shaper,images:&mut self.pictures,archive:&mut self.package.archive,
         };
         let mut headings=vec![];
+        let mut restored=std::collections::HashSet::new();
+        let mut running_content=false;
         let body=Selector::parse("body").unwrap();
         let title=Selector::parse("h1,h2,title").unwrap();
         let styles=Selector::parse("link[href],style").unwrap();
@@ -215,43 +227,73 @@ impl Document {
             }
             if cache.len()>32 {cache.clear();}
             sources.sort_by_key(|(path,_)|path.is_empty());
-            let viewport=if layout.optimized {None}else{section.layout.viewport(&html)};
-            flow.layout=if let Some(v)=viewport {Layout{width:v.w,height:v.h,pad_x:0.,pad_y:0.,..layout}}else{layout};
-            let dimensions=viewport.map(|v|(v.w.to_bits(),v.h.to_bits()));
-            let key = (sources, self.fonts.inline_fonts(&section.path).then_some(i),dimensions);
-            let sheet=cache.entry(key).or_insert_with_key(|(sources,_,_)|{
-                let mut sheet=css::Sheet::new(self.fonts.names(sources,&section.path));
-                sheet.fixed=viewport.is_some();
-                for (path,inline) in sources {
-                    if path.is_empty() {sheet.add(inline,flow.layout,path);}
-                    else if let Some((_,style))=stylesheets.get(path.as_str()) {sheet.add(style,flow.layout,path);}
-                }
-                sheet.compile();
-                sheet
-            });
+            let sources=Arc::new(sources);
             let start=flow.pages.len();
             let sounds=sound::Map::build(i,&section.path,root,flow.archive,&self.package.overlays,has_inline);
-            flow.section(i,section,root,sheet,&sounds,&labels)?;
-            if let Some(v)=viewport {
-                for page in &mut flow.pages[start..] {page.fit_viewport(v,layout);}
+            let mut restore=false;
+            loop {
+                let mode=if restore {original}else{layout};
+                let viewport=if mode.optimized {None}else{section.layout.viewport(&html)};
+                flow.layout=if let Some(v)=viewport {Layout{width:v.w,height:v.h,pad_x:0.,pad_y:0.,..mode}}else{mode};
+                let dimensions=viewport.map(|v|(v.w.to_bits(),v.h.to_bits()));
+                let key=(sources.clone(),self.fonts.inline_fonts(&section.path).then_some(i),dimensions,restore);
+                let sheet=cache.entry(key).or_insert_with_key(|(sources,_,_,_)|{
+                    let mut sheet=css::Sheet::new(self.fonts.names(sources,&section.path));
+                    sheet.fixed=viewport.is_some();
+                    for (path,inline) in sources.iter() {
+                        if path.is_empty() {sheet.add(inline,flow.layout,path);}
+                        else if let Some((_,style))=stylesheets.get(path.as_str()) {sheet.add(style,flow.layout,path);}
+                    }
+                    sheet.compile();
+                    sheet
+                });
+                flow.section(i,section,root,sheet,&sounds,&labels)?;
+                let empty=flow.pages[start..].iter().all(|p|p.empty() && p.wall.is_none());
+                if !restore && empty && (mode.optimized || mode.tint) {
+                    // A theme or a text-only layout may suppress the only image
+                    // in a chapter. Retry that chapter with its own CSS colors.
+                    flow.pages.truncate(start);
+                    restore=true;
+                    continue;
+                }
+                if restore && empty && layout.optimized {
+                    // Authored blank leaves belong to the original spread.
+                    flow.pages.truncate(start);
+                    break;
+                }
+                if let Some(v)=viewport {
+                    for page in &mut flow.pages[start..] {page.fit_viewport(v,mode);}
+                }
+                if restore {
+                    restored.extend(start..flow.pages.len());
+                } else if !empty && (i!=0 || !self.package.added_cover) {
+                    running_content=true;
+                }
+                break;
             }
             if flow.pages.len()>start {
                 let name=html.select(&title).next().map(|el|el.text().collect::<String>()).unwrap_or_default();
                 let name=name.trim().chars().take(128).collect::<String>();
-                if layout.heading()>0. && !name.is_empty() {
+                if layout.heading()>0. && !restore && !name.is_empty() {
                     flow.add_label(start,&name,18.*layout.unit(),layout.pad_y+18.*layout.unit());
                 }
                 headings.push(Chapter{title:if name.is_empty(){format!("{}장",i+1)}else{name},depth:0,page:start});
             }
         }
+        if layout.optimized && !running_content && (flow.pages.is_empty() || !restored.is_empty()) {
+            return Ok(false);
+        }
         ensure!(!flow.pages.is_empty(),EmptyContent);
         let count=flow.pages.len();
         if physical.vertical() {
-            for page in &mut flow.pages {page.vertical_positions(physical.width);}
+            for (i,page) in flow.pages.iter_mut().enumerate() {
+                if !restored.contains(&i) {page.vertical_positions(physical.width);}
+            }
         }
         if physical.folio()>0. {
             flow.layout=physical;
             for page in 0..count {
+                if restored.contains(&page) {continue;}
                 flow.add_label(page,&(page+1).to_string(),11.*physical.unit(),physical.height-19.*physical.unit());
             }
         }
@@ -293,7 +335,7 @@ impl Document {
         };
         self.pages=flow.pages;
         self.layout=physical;
-        Ok(())
+        Ok(true)
     }
 
     pub fn layout(&self)->Layout {self.layout}

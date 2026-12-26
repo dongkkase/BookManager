@@ -123,3 +123,59 @@ fn empty_epub_gives_a_specific_message_without_overwriting_progress()->anyhow::R
     app.finished();
     Ok(())
 }
+
+fn art_only()->anyhow::Result<Vec<u8>> {
+    let mut zip=zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name,body) in [
+        ("META-INF/container.xml",r#"<container><rootfile full-path="index.opf"/></container>"#),
+        ("index.opf",r#"<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+            <item id="image" href="blue.svg" media-type="image/svg+xml"/></manifest>
+            <spine><itemref idref="a"/></spine></package>"#),
+        ("a.xhtml",r#"<html><body style="margin:0;background-image:url('blue.svg');background-size:contain"></body></html>"#),
+        ("blue.svg",r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80"><rect width="60" height="80" fill="#629bd8"/></svg>"##),
+    ] {
+        zip.start_file(name,zip::write::SimpleFileOptions::default())?;
+        zip.write_all(body.as_bytes())?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn original_only_epub_does_not_reset_the_preference_for_the_next_book()->anyhow::Result<()> {
+    let home=tempfile::tempdir()?;
+    let launch=sample_books(home.path());
+    let path=home.path().join("books/walk.epub");
+    let regular=fs::read(&path)?;
+    let mut app=launch();
+    app.operation("");
+    fs::write(&path,art_only()?)?;
+    assert_eq!(app.operation("epub")["page"]["original"],true);
+    app.operation("bookmark");
+    let kept=app.operation("optimized");
+    assert_eq!(kept["page"]["original"],true);
+    assert_eq!(kept["page"]["originalOnly"],true);
+    assert_eq!(kept["visibleBookmark"],true);
+    assert_eq!(kept["pages"],1);
+    app.operation("close");
+
+    fs::write(&path,&regular)?;
+    assert_eq!(app.operation("epub")["page"]["original"],true);
+    assert_eq!(app.operation("optimized")["page"]["original"],false);
+    app.operation("close");
+    fs::write(&path,art_only()?)?;
+    let opened=app.operation("epub");
+    assert_eq!(opened["page"]["originalOnly"],true);
+    assert_eq!(opened["page"]["original"],true);
+    assert_eq!(opened["page"]["broken"],0);
+    assert_eq!(app.operation("optimized")["page"]["original"],true);
+    app.operation("close");
+    fs::write(&path,regular)?;
+    let next=app.operation("epub");
+    assert_eq!(next["page"]["originalOnly"],false);
+    assert_eq!(next["page"]["original"],false);
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit")?;
+    app.finished();
+    Ok(())
+}
