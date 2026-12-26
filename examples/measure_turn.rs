@@ -1,5 +1,6 @@
 //! Frame generation time for a single page turn, independent of the window server and GPU.
 //! Use --verify separately for an exact digest of every frame, including padding.
+//! LEAF_FIXTURE_INPUT may point at four page images exported by measure_pages.
 use leaf::{Raster, curl::{Book, Leaf, Turn, ease}};
 use sha2::{Digest, Sha256};
 use std::{collections::VecDeque, hint::black_box, time::Instant};
@@ -16,7 +17,14 @@ fn sheet(width: u32, height: u32, index: u32) -> Raster {
 }
 
 fn measure(name: &str, width: u32, height: u32, spread: bool, margin: (u32, u32), mode: &str) {
-    let sheets: [_; 4] = std::array::from_fn(|i| sheet(width, height, i as u32));
+    let source = std::env::var_os("LEAF_FIXTURE_INPUT").map(std::path::PathBuf::from);
+    let sheets: [_; 4] = std::array::from_fn(|i| {
+        let Some(dir) = &source else { return sheet(width, height, i as u32); };
+        let mut page = image::open(dir.join(format!("page-{i}.png"))).expect("fixture page").into_rgba8();
+        for p in page.pixels_mut() { p.0.swap(0, 2); }
+        Leaf { width: page.width(), height: page.height(), pixels: page.as_raw() }
+            .resample(width, height).expect("fixture size")
+    });
     let leaves = sheets.each_ref().map(Leaf::from_page);
     let scene = if spread {
         Book::new(width, height, leaves)

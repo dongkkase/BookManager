@@ -25,6 +25,10 @@ impl<'a> Leaf<'a> {
         let fy=v&255;
         let a=u64::from_le_bytes(self.pixels[i..i+8].try_into().unwrap());
         let b=u64::from_le_bytes(self.pixels[j..j+8].try_into().unwrap());
+        // Uniform paper and solid ink are invariant under both interpolations.
+        if a==b && a as u32==(a>>32) as u32 {
+            return a as u32 | 0xff000000;
+        }
         #[inline(always)]
         fn mix(a:u32,b:u32,k:u32)->u32 {
             const RB:u32=0xff00ff;
@@ -382,6 +386,31 @@ mod tests {
                         assert_eq!(value,mix(row(pos),row(pos+4*width as usize),v));
                     }
                     assert_eq!(color[3],255);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn solid_paper_and_thin_ink_keep_every_fractional_sample() {
+        let paper=[251,244,227,255];
+        let ink=[3,72,186,255];
+        for square in [
+            [paper;4], [ink;4], [[49,122,5,0];4],
+            [paper,ink,paper,ink], [ink,ink,paper,paper],
+            [paper,paper,paper,ink], [ink,paper,paper,ink],
+        ] {
+            let tex=Leaf{width:2,height:2,pixels:square.as_flattened()};
+            for v in 0..256 {
+                for u in 0..256 {
+                    let actual=tex.sample(u as f32/256.,v as f32/256.).to_le_bytes();
+                    let mut expected=[255;4];
+                    for (channel,value) in expected[..3].iter_mut().enumerate() {
+                        let [a,b,c,d]=square.map(|color|u32::from(color[channel]));
+                        let mix=|x:u32,y:u32,t:u32|(x*(256-t)+y*t+128)/256;
+                        *value=mix(mix(a,b,u),mix(c,d,u),v) as u8;
+                    }
+                    assert_eq!(actual,expected);
                 }
             }
         }
