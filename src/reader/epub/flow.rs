@@ -95,11 +95,19 @@ struct Ruby {
     glyphs:Vec<Glyph>,
 }
 
+struct InlineInset {
+    from:usize,
+    to:usize,
+    edges:[f32;4],
+    width:f32,
+    alignment:Align,
+}
+
 #[derive(Default)]
 struct Paragraph {
     voice:Vec<Passage>,
     annotations:Vec<Annotation>,
-    insets:Vec<(usize,usize,f32,f32,f32,Align)>,
+    insets:Vec<InlineInset>,
     text:String,
     runs:Vec<Run>,
     space:Option<(Style,Option<usize>)>,
@@ -460,7 +468,7 @@ impl Flow<'_,'_,'_> {
         }
         if atomic {
             self.flush(parent)?;
-            if self.box_element(el,parent,s,link,depth)? {return Ok(());}
+            if self.box_element(el,parent,&mut s,link,depth)? {return Ok(());}
         }
         if s.inline_box && s.width>0. && !replaced && group {
             s.block=true;
@@ -648,8 +656,12 @@ impl Flow<'_,'_,'_> {
                 let left=s.margin[3]+s.padding[3]+s.border[3].width;
                 let right=s.margin[1]+s.padding[1]+s.border[1].width;
                 let width=if s.inline_box {s.width.max(s.min_width)}else{0.};
-                if left!=0. || right!=0. || width>0. {
-                    self.para.insets.push((first,self.para.text.len(),left,right,width,s.align));
+                let vertical=|i:usize|if s.inline_box && s.vertical==Vertical::Baseline {
+                    s.margin[i]+s.padding[i]+s.border[i].width
+                }else{0.};
+                let edges=[vertical(0),right,vertical(2),left];
+                if edges!=[0.;4] || width>0. {
+                    self.para.insets.push(InlineInset{from:first,to:self.para.text.len(),edges,width,alignment:s.align});
                 }
             }
         }
@@ -975,10 +987,20 @@ impl Flow<'_,'_,'_> {
                 && !matches!(s.vertical,Vertical::Top|Vertical::Bottom) {
                 (above.max(top-raise),below.max(bottom+raise))
             }else{(above,below)};
-            self.spacing.resize(self.glyphs.len(),Span{
+            let span=Span{
                 above,below,inset:[0.;2],raise,vertical:s.vertical,link:run.link,background:s.background,
                 run:id,wrap:s.wrap,nowrap:s.nowrap,
-            });
+            };
+            if s.leading==css::Leading::Normal && s.vertical==Vertical::Baseline && run.picture.is_none() {
+                // Normal leading follows secondary faces only where used.
+                let glyphs=&self.glyphs[self.spacing.len()..];
+                for group in glyphs.chunk_by(|a,b|a.font==b.font) {
+                    let m=self.engine.fonts.metrics_for(group[0].font,s);
+                    self.spacing.resize(self.spacing.len()+group.len(),Span{
+                        above:above.max(m.ascent),below:below.max(m.descent),..span
+                    });
+                }
+            } else {self.spacing.resize(self.glyphs.len(),span);}
             prev=run.end;
         }
         self.engine.glyph_count+=self.glyphs.len();
@@ -1010,7 +1032,7 @@ impl Flow<'_,'_,'_> {
             prior=previous;
             previous=ch;
         }
-        for &(from,to,mut left,mut right,width,alignment) in &para.insets {
+        for &InlineInset{from,to,edges:[top,mut right,bottom,mut left],width,alignment} in &para.insets {
             let a=self.glyphs.partition_point(|g|(g.offset as usize)<from);
             let b=self.glyphs.partition_point(|g|(g.offset as usize)<to);
             if a<b {
@@ -1024,6 +1046,21 @@ impl Flow<'_,'_,'_> {
                         self.breaks[a+1..b].fill(false);
                         if b<self.breaks.len() {self.breaks[b]=true;}
                     }
+                }
+                if top!=0. || bottom!=0. {
+                    // Unlike a plain inline, a baseline-aligned inline block
+                    // contributes its vertical margin box to the line. Keep
+                    // the edges on the first and last glyph for long labels.
+                    let first=&self.spacing[a];
+                    let last=&self.spacing[b-1];
+                    let mut above=first.above+first.raise;
+                    let mut below=last.below-last.raise;
+                    for span in &self.spacing[a..b] {
+                        above=above.max(span.above+span.raise);
+                        below=below.max(span.below-span.raise);
+                    }
+                    self.spacing[a].above=above+top-self.spacing[a].raise;
+                    self.spacing[b-1].below=below+bottom+self.spacing[b-1].raise;
                 }
                 self.spacing[a].inset[0]+=left;
                 self.spacing[b-1].inset[1]+=right;
@@ -1202,14 +1239,19 @@ impl Flow<'_,'_,'_> {
         }
     }
 
-    fn line_count(&self,start:usize,style:Style)->usize {
+    fn line_count(&self,start:usize,style:Style,following:f32)->usize {
         if self.fixed.is_some() {return self.lines.len()-start;}
         let available=self.bottom()-self.y-self.margin;
         let mut used=0.;
         let remaining=&self.lines[start..];
         let mut count=0;
         for (idx,line) in remaining.iter().enumerate() {
-            let trailing=if idx+1==remaining.len() {style.padding[2]+style.border[2].width+style.keep_next+style.trailing_inset}else{0.};
+            let trailing=if idx+1==remaining.len() {
+                let tail=style.padding[2]+style.border[2].width+style.keep_next+style.trailing_inset;
+                // Before a manual break the next line still counts for
+                // orphans. Its space can overlap the closing inset.
+                if following>0. && start==0 && remaining.len()<style.orphans {tail.max(following)}else{tail}
+            }else{0.};
             if used+line.height+trailing>available+0.001 {break;}
             used+=line.height;
             count+=1;
@@ -1318,27 +1360,24 @@ impl Flow<'_,'_,'_> {
         Ok(())
     }
 
-    fn flush_before_break(&mut self,mut block:Block,more:bool)->Result<()> {
-        // A following line after <br> or a preserved newline counts toward
-        // the widow limit. A final break does not create an extra line.
-        if more {block.style.widows=block.style.widows.saturating_sub(1).max(1);}
-        self.flush(block)
+    fn flush(&mut self,block:Block)->Result<()> {
+        self.flush_before_break(block,false)
     }
 
-    fn flush(&mut self, block:Block)->Result<()> {
+    fn flush_before_break(&mut self,mut block:Block,more:bool)->Result<()> {
         if self.para.text.is_empty(){return Ok(());}
         let mut para=std::mem::take(&mut self.para);
         let parent=self.engine.fonts.metrics(block.style);
         self.shape(&para,parent)?;
         self.build_lines(block,&para,parent,0);
-        // An explicit break continues the existing paragraph. Earlier lines
-        // in that paragraph already count toward its orphan requirement.
-        let mut block=block;
-        // Its last lines still belong to the paragraph's widow limit.
+        // An explicit break continues this paragraph. Count earlier lines
+        // towards orphans, and the line after the break towards widows.
         if self.continued==Some(block.id) {block.style.orphans=1;}
+        if more {block.style.widows=block.style.widows.saturating_sub(1).max(1);}
+        let following=if more {parent.height()}else{0.};
         let mut start=0;
         while start<self.lines.len() {
-            let mut n=self.line_count(start,block.style);
+            let mut n=self.line_count(start,block.style,following);
             if n==0 && self.page.empty() && self.fixed.is_none() && self.lines.len()==1
                 && para.runs.len()==1 && para.runs[0].picture.is_some() && self.floats.is_empty()
                 && self.y+self.margin+self.lines[0].height>self.bottom()+0.03 {
@@ -1356,7 +1395,7 @@ impl Flow<'_,'_,'_> {
                     self.lines.truncate(start);
                     self.build_lines(block,&para,parent,from);
                 }
-                n=self.line_count(start,block.style);
+                n=self.line_count(start,block.style,following);
             }
             let end=start+n.max(1);
             for li in start..end { self.place_line(li,block,&para)?; }

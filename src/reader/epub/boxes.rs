@@ -219,10 +219,13 @@ impl Flow<'_,'_,'_> {
         }
     }
 
-    pub(super) fn box_element(&mut self,el:ElementRef<'_>,parent:Block,s:Style,
+    pub(super) fn box_element(&mut self,el:ElementRef<'_>,parent:Block,style:&mut Style,
         link:Option<usize>,depth:usize)->Result<bool> {
+        let s=*style;
+        let outer=parent;
         let mut parent=parent;
-        if s.table && s.float==Float::None {
+        let table=s.table && s.float==Float::None;
+        if table {
             // Table margins may overlap the float, its content box may not.
             let mut left=0_f32;
             let mut right=0_f32;
@@ -237,8 +240,33 @@ impl Flow<'_,'_,'_> {
             parent.left+=left;
             parent.width-=left+right;
         }
-        let Some(f)=self.capture(el,parent,s,link,depth)? else {return Ok(false);};
-        if s.break_before {self.finish()?;}
+        let nodes=self.nodes;
+        let Some(mut f)=self.capture(el,parent,s,link,depth)? else {return Ok(false);};
+        let gap=self.margin+f.margin[0];
+        let room=self.bottom()-self.y-gap;
+        let moved=table && !self.page.empty() && self.fixed.is_none() && f.height>room+0.03;
+        if moved && !s.break_before && !s.avoid_inside && f.page.pictures.is_empty()
+            && room>=s.padding[0]+s.border[0].width+self.engine.fonts.metrics(s).height()*s.orphans as f32 {
+            // A multi-line table can start beside the float and continue
+            // in the next column. Let ordinary paragraph pagination split
+            // it while keeping the measured left edge and column width.
+            style.margin[3]+=parent.left-outer.left;
+            style.margin[1]+=(outer.left+outer.width)-(parent.left+parent.width);
+            style.width=if s.border_box {f.width}else{(f.width-horizontal(s)).max(1.)};
+            self.nodes=nodes;
+            return Ok(false);
+        }
+        if s.break_before || moved {
+            self.finish()?;
+            if table && parent.width!=outer.width && self.floats.is_empty() {
+                // The old column's floats no longer narrow the table here.
+                parent=outer;
+                self.nodes=nodes;
+                let Some(wide)=self.capture(el,parent,s,link,depth)? else {return Ok(false);};
+                f=wide;
+            }
+            if moved && !s.break_before {f.margin[0]=0.;}
+        }
         let extra=(parent.width-f.outer_width()).max(0.);
         let h=f.outer_height();
         if s.float!=Float::None {
@@ -262,6 +290,11 @@ impl Flow<'_,'_,'_> {
                 let gap=super::collapse(self.margin,s.margin[0]).clamp(0.,f.height.max(0.));
                 self.margin=gap;
                 (self.advance((f.height-gap).max(0.))?-gap,f.margin[2])
+            }else if table {
+                // Do not force a break for a trailing margin alone.
+                let y=self.advance((h-f.margin[2]).max(0.))?;
+                self.y+=f.margin[2];
+                (y,0.)
             }else{(self.advance(h.max(0.))?,0.)};
             self.paste(f,parent.left+shift,y)?;
             self.margin=tail;

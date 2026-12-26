@@ -234,6 +234,30 @@ fn woff2_normal_and_italic_are_retained_with_a_broken_first_source() {
 }
 
 #[test]
+fn normal_leading_uses_the_fallback_face_only_on_lines_that_contain_it() {
+    let rows=|height:&str| {
+        let data=book(&format!(r#"<style>
+            @font-face{{font-family:Prose;src:url(../latin.woff2)}}
+            @font-face{{font-family:Hangul;src:url(../hangul.ttf)}}
+            body,p{{font-family:Prose,Hangul;font-size:24px;margin:0;line-height:{height}}}
+            </style><p>A<br>A<br>A가<br>A<br>A</p>"#),"",&[
+                ("O/latin.woff2",include_bytes!("../../../docs/home/fonts/fraunces.woff2")),
+                ("O/hangul.ttf",include_bytes!("../../../assets/Reader500.ttf")),
+            ]);
+        let doc=Document::new(data,Layout::default()).unwrap();
+        let g=&doc.pages[0].glyphs;
+        assert_eq!(g.len(),6);
+        assert_ne!(g[2].font,g[3].font);
+        near(g[2].y,g[3].y);
+        [g[1].y-g[0].y,g[2].y-g[1].y,g[4].y-g[2].y,g[5].y-g[4].y]
+    };
+    let gaps=rows("normal");
+    near(gaps[0],gaps[3]);
+    assert!(gaps[1]>gaps[0]);
+    for gap in rows("26px") {near(gap,26.);}
+}
+
+#[test]
 fn matching_classes_use_their_own_embedded_weight_and_unicode_range() {
     let raw=book(r#"<style>
         @font-face{font-family:Local;src:url(../M.ttf);font-weight:400;unicode-range:U+AC00-D7A3}
@@ -354,6 +378,31 @@ fn long_inline_label_continues_on_later_pages_with_links_intact() {
     assert_eq!(joined,format!("{text}끝"));
     assert!(d.pages.iter().take(d.pages.len()-1).all(|p|
         !p.links.is_empty() && p.links.iter().all(|(r,_)|r.x>=262.99 && r.x+r.w<=486.05)));
+}
+
+#[test]
+fn padded_inline_blocks_reserve_vertical_space_once_and_keep_the_link() {
+    let doc=|display:&str,edges:&str|read(&format!(r##"<style>
+        body,p{{margin:0;line-height:26px}}
+        .mark{{display:{display};{edges}}}
+        .larger{{font-size:1.3em}}
+        </style><p>가</p><p><a href="#end"><span class="mark">나<span class="larger">다</span>라</span></a></p>
+        <p id="end">마</p>"##));
+    let base=doc("inline-block","");
+    let edges="margin:2px 0 3px;padding:7px 4px 5px;border:1px solid";
+    let padded=doc("inline-block",edges);
+    let normal=doc("inline",edges);
+    let original=&base.pages[0];
+    let p=&padded.pages[0];
+    assert_eq!(p.value.replace('\n',""),"가나다라마");
+    assert_eq!(p.links.len(),1);
+    assert_eq!(p.glyphs.len(),5);
+    for i in 0..5 {
+        near(normal.pages[0].glyphs[i].y,original.glyphs[i].y);
+        let shift=match i {0=>0.,4=>19.,_=>10.};
+        near(p.glyphs[i].y,original.glyphs[i].y+shift);
+    }
+    near(p.glyphs[1].x,original.glyphs[1].x+5.);
 }
 
 #[test]
@@ -484,6 +533,44 @@ fn double_rules_have_an_unpainted_gap_with_no_extra_line() {
     near(lines[1].h,1.);
     near(lines[1].y-lines[0].y,2.);
     near(p.glyphs[2].y-p.glyphs[0].y,23.);
+}
+
+#[test]
+fn a_table_already_started_beside_a_float_keeps_its_width_on_continuation() {
+    let doc=short(r##"<p>가</p><p>나</p>
+        <div style="float:left;width:48px">옆</div>
+        <div style="display:table;margin:4px auto 5px 10px;padding:3px 4px">
+            <p><a href="#end">월<br>화<br>수</a></p></div>
+        <p id="end">마</p>"##);
+    assert_eq!(doc.pages.len(),2);
+    let (first,second)=(&doc.pages[0],&doc.pages[1]);
+    assert_eq!(first.value.replace('\n',""),"가나옆월화");
+    assert_eq!(second.value.replace('\n',""),"수마");
+    near(first.glyphs.last().unwrap().x,62.);
+    near(second.glyphs[0].x,62.);
+    assert_eq!(first.links.len(),2);
+    assert_eq!(second.links.len(),1);
+    near(second.links[0].0.x,second.glyphs[0].x);
+}
+
+#[test]
+fn a_table_moving_to_the_next_column_uses_its_full_width_and_no_leading_gap() {
+    let html=r##"<p>가</p><p>나</p><p>다</p><p>라</p>
+        <div style="float:left;width:80px">옆</div>
+        <div style="display:table;margin:8px auto 6px 10px;padding:4px">
+            <p><a href="#target">가나다라마바사아자차</a></p></div>
+        <p id="target">끝</p>"##;
+    let doc=short(html);
+    assert_eq!(doc.pages.len(),2);
+    assert!(doc.pages[0].value.contains('옆'));
+    let page=&doc.pages[1];
+    assert_eq!(page.links.len(),1);
+    near(page.glyphs[0].x,24.);
+    let expected=short("<div style='display:table;margin:0 auto 0 10px;padding:4px'><p>가</p></div>");
+    near(page.glyphs[0].y,expected.pages[0].glyphs[0].y);
+    assert_eq!(page.value.replace('\n',""),"가나다라마바사아자차끝");
+    let stays=short("<p>가</p><p>나</p><p>다</p><p>라</p><div style='display:table;margin:0 auto 8px 0'><p>마</p></div>");
+    assert_eq!(stays.pages.len(),1);
 }
 
 #[test]
@@ -697,6 +784,24 @@ fn a_forced_column_after_an_explicit_blank_line_keeps_the_spread() {
     assert!(doc.pages[1].loc<doc.pages[2].loc);
     let doc=short(r#"<p>하나</p><p style="break-after:column"><br></p><p>둘</p>"#);
     assert_eq!(doc.pages.len(),2);
+}
+
+#[test]
+fn a_manual_break_keeps_the_opening_lines_of_a_paragraph_together() {
+    let html="<p>가</p><p>나</p><p>다</p><p>라</p><p>하나<br>둘</p>";
+    let moved=short(html);
+    assert_eq!(moved.pages.len(),2);
+    assert_eq!(moved.pages[0].value.replace('\n',""),"가나다라");
+    assert_eq!(moved.pages[1].value,"하나\n둘\n");
+    let split=short(&html.replace("<p>하나","<p style='orphans:1'>하나"));
+    assert_eq!(split.pages[1].value,"둘\n");
+    let final_break=short(&html.replace("<br>둘","<br>"));
+    assert_eq!(final_break.pages.len(),1);
+    let earlier=short(&html.replace("라</p><p>하나","라<br>하나"));
+    assert_eq!(earlier.pages[1].value,"둘\n");
+    let padded=short("<p>가</p><p>나</p><p>다</p><p style='padding-bottom:16px'>하나<br>둘</p>");
+    assert_eq!(padded.pages[0].value.replace('\n',""),"가나다하나");
+    assert_eq!(padded.pages[1].value,"둘\n");
 }
 
 #[test]

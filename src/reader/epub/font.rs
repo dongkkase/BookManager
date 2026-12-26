@@ -408,7 +408,11 @@ impl Shaper<'_> {
     }
 
     pub fn metrics(&self, style: Style) -> Metrics {
-        let face = &self.faces[self.face(style.fonts[0],style) as usize];
+        self.metrics_for(self.face(style.fonts[0],style),style)
+    }
+
+    pub fn metrics_for(&self, font:u8, style:Style) -> Metrics {
+        let face = &self.faces[font as usize];
         let scale = style.size / face.units_per_em().max(1) as f32;
         let ascent = (f32::from(face.ascender())*scale).round().clamp(0.,style.size*4.);
         let descent = (-f32::from(face.descender())*scale).round().clamp(0.,style.size*4.);
