@@ -20,6 +20,7 @@ struct Sheets {
     height:u32,
     images:[Picture;4],
     margin:(u32,u32),
+    last:Option<(Turn,Picture,Rect)>,
 }
 
 pub(super) struct Animation {
@@ -259,7 +260,7 @@ impl Reader {
                 }
             }
         }
-        Some(Sheets{rect,width:w,height:h,margin,images:images.try_into().ok()?})
+        Some(Sheets{rect,width:w,height:h,margin,images:images.try_into().ok()?,last:None})
     }
 
     pub(super) fn curl_picture(&mut self,w:&mut Window,cx:&mut Context<Self>)->Option<(Picture,Rect)> {
@@ -269,11 +270,17 @@ impl Reader {
             let sheets=self.sheets(a.target)?;
             self.animation.as_mut()?.sheets=Some(sheets);
         }
-        let a=self.animation.as_ref()?;
-        let sheets=a.sheets.as_ref()?;
+        let spread=self.spread();
+        let a=self.animation.as_mut()?;
+        let sheets=a.sheets.as_mut()?;
+        // The four textures and bounds belong to this turn only. Hover, toolbar
+        // or probe redraws while a finger is still need no raster or upload.
+        if let Some((turn,image,rect))=&sheets.last && *turn==a.turn {
+            return Some((image.clone(),*rect));
+        }
         let (width,height)=(sheets.width,sheets.height);
         let textures=std::array::from_fn(|i|Leaf{width,height,pixels:sheets.images[i].as_bytes(0).unwrap()});
-        let scene=if self.spread() {Book::new(width,height,textures)}
+        let scene=if spread {Book::new(width,height,textures)}
             else {Book::single(width,height,textures[0],textures[2])}?;
         let mut rect=sheets.rect;
         let raster = if sheets.margin!=(0,0) && let Some(raster)=scene.render_padded(a.turn,sheets.margin) {
@@ -285,6 +292,7 @@ impl Reader {
             scene.render(a.turn)
         };
         let image=worker::texture(raster);
+        sheets.last=Some((a.turn,image.clone(),rect));
         self.old_frames.push_back(image.clone());
         while self.old_frames.len()>2 {
             if let Some(img)=self.old_frames.pop_front() {cx.drop_image(img,Some(w));}

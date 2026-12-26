@@ -77,7 +77,7 @@ impl P {
     fn mix(self,b:P,t:f32)->P {self+(b-self)*t}
 }
 
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Turn {
     pub progress:f32,
     pub left:bool,

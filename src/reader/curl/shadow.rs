@@ -100,6 +100,7 @@ impl Mask {
 
 pub(super) struct Shadow {
     alpha:Vec<u8>,
+    spans:Vec<std::ops::Range<usize>>,
     width:usize,
     step:f32,
     strength:f32,
@@ -107,16 +108,49 @@ pub(super) struct Shadow {
 
 // A separable, variance-matched triple box approximation. Keep contact shadows
 // at finer resolution than the diffuse shadow in the middle of the turn.
-fn pass(src:&[u8],dst:&mut [u8],w:usize,h:usize,r:usize) {
+fn pass(src:&[u8],dst:&mut [u8],w:usize,h:usize,pitch:(usize,usize),r:usize) {
     let window=(r*2+1) as i32;
     for y in 0..h {
-        let row=&src[y*w..(y+1)*w];
+        let row=&src[y*pitch.0..y*pitch.0+w];
         let mut sum=row[..r.min(w)].iter().map(|&v|v as i32).sum::<i32>();
         for x in 0..w {
             if x+r<w {sum+=row[x+r] as i32;}
             if x>r {sum-=row[x-r-1] as i32;}
-            dst[x*h+y]=((sum+window/2)/window) as u8;
+            dst[x*pitch.1+y]=((sum+window/2)/window) as u8;
         }
+    }
+}
+
+// Blur the shadow's support, including each box pass's reach. Near either
+// end of a turn the contact shadow can cover very little of a large page.
+fn blur_mask(alpha:&mut [u8],w:usize,h:usize,radii:[usize;3]) {
+    let reach=radii.iter().sum::<usize>();
+    if reach==0 {return;}
+    let mut bounds=(0,w,0,h);
+    if w*h>32_768 {
+        let (mut left,mut right,mut top,mut bottom)=(w,0,h,0);
+        for (y,row) in alpha.chunks_exact(w).enumerate() {
+            if let Some(x)=row.iter().position(|&v|v!=0) {
+                top=top.min(y);
+                bottom=y+1;
+                left=left.min(x);
+                right=right.max(row.iter().rposition(|&v|v!=0).unwrap()+1);
+            }
+        }
+        if right==0 {return;}
+        bounds=(left.saturating_sub(reach), (right+reach).min(w),
+            top.saturating_sub(reach), (bottom+reach).min(h));
+    }
+    let (left,right,top,bottom)=bounds;
+    let (width,height)=(right-left,bottom-top);
+    // The mask retains the full row pitch, the transposed scratch image
+    // needs only the affected rectangle. Neither pass copies or shifts rows.
+    let work=&mut alpha[top*w+left..];
+    let mut tmp=vec![0;width*height];
+    for radius in radii {
+        if radius==0 {continue;}
+        pass(work,&mut tmp,width,height,(w,height),radius);
+        pass(&tmp,work,height,width,(height,w),radius);
     }
 }
 
@@ -138,19 +172,23 @@ impl Shadow {
         mask.contact(f,blur);
         mask.edge(f,visibility,height);
         let mut alpha:Vec<_>=mask.pix.data().as_chunks::<4>().0.iter().map(|p|p[3]).collect();
-        let mut tmp=vec![0;w*h];
+        drop(mask);
         let sigma=blur/scale;
         let target=(4.*sigma*sigma+1.).sqrt();
         let small=(((target-1.)*0.5).floor() as usize).min(w.min(h)/2);
         let large=small+1;
         let n=((3.*sigma*sigma-(small*(small+1)) as f32*3.)/(2*large) as f32).round() as usize;
-        for i in 0..3 {
-            let r=if i<n {large}else{small};
-            if r==0 {continue;}
-            pass(&alpha,&mut tmp,w,h,r);
-            pass(&tmp,&mut alpha,h,w,r);
-        }
-        Self{alpha,width:w,step:1./scale,strength:f.opacity*0.5}
+        blur_mask(&mut alpha,w,h,std::array::from_fn(|i|if i<n {large}else{small}));
+        // Only sample the span that can contain shadow. The two neighbouring
+        // mask rows are combined below. Round outwards for bilinear filtering.
+        let spans=alpha.chunks_exact(w).map(|row| {
+            let start=row.iter().position(|&a|a!=0).unwrap_or(w);
+            let end=row.iter().rposition(|&a|a!=0).map_or(0,|i|i+1);
+            let left=(start.saturating_sub(2) as f32*scale) as usize;
+            let right=(end as f32*scale).ceil() as usize;
+            left..right
+        }).collect();
+        Self{alpha,spans,width:w,step:1./scale,strength:f.opacity*0.5}
     }
 
     pub fn row(&self,row:&mut [u8],y:usize) {
@@ -159,7 +197,12 @@ impl Shadow {
         let m=v.fract();
         let w=self.width;
         let a=&self.alpha[iy*w..];
-        for (x,pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (upper,lower)=(&self.spans[iy],&self.spans[iy+1]);
+        let first=upper.start.min(lower.start);
+        let last=upper.end.max(lower.end).min(row.len()/4);
+        if first>=last {return;}
+        for (offset,pixel) in row[4*first..4*last].as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let x=first+offset;
             let u=(x as f32+0.5)*self.step+0.5;
             let ix=u as usize;
             if (a[ix]|a[ix+1]|a[ix+w]|a[ix+w+1])==0 {continue;}
@@ -168,6 +211,62 @@ impl Shadow {
             let alpha=((l+(r-l)*u.fract())*self.strength+0.5) as u16;
             if alpha>0 {
                 for ch in &mut pixel[..3] {*ch=((*ch as u16*(255-alpha)+127)/255) as u8;}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::curl::Turn;
+
+    #[test]
+    fn contact_blur_keeps_edges_and_matches_the_full_mask() {
+        let (w,h)=(293,167);
+        for points in [&[][..],&[(0,0)],&[(292,166)],&[(111,0),(117,50),(110,84)],
+            &[(12,164),(98,163)],&[(0,146),(292,130)],&[(0,166),(292,0)]] {
+            for radii in [[0,0,0],[1,0,0],[3,3,2],[6,5,5]] {
+                let mut full=vec![0;w*h];
+                for &(x,y) in points {
+                    for row in y..(y+4).min(h) {
+                        for col in x..(x+6).min(w) {full[row*w+col]=227;}
+                    }
+                }
+                let mut cropped=full.clone();
+                blur_mask(&mut cropped,w,h,radii);
+                let mut tmp=vec![0;w*h];
+                for radius in radii {
+                    if radius==0 {continue;}
+                    pass(&full,&mut tmp,w,h,(w,h),radius);
+                    pass(&tmp,&mut full,h,w,(h,w),radius);
+                }
+                assert!(full==cropped,"{points:?} {radii:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn shadow_spans_include_every_sample_at_fractional_scales() {
+        for (width,height,spread) in [(13,19,true),(317,451,true),(517,366,false)] {
+            for left in [false,true] {
+                for (top,touch,progress) in [(false,0.9,0.03),(true,0.04,0.22),
+                    (true,0.35,0.53),(false,0.67,0.85),(true,0.28,0.96)] {
+                    let turn=Turn{progress,left,top,touch};
+                    let fold=Fold::new(width as f32,height as f32,turn,spread);
+                    let mut shadow=Shadow::new(&fold);
+                    let bytes=width*if spread {8}else{4};
+                    let render=|s:&Shadow| {
+                        let mut image=vec![255;bytes*height];
+                        for (y,row) in image.chunks_exact_mut(bytes).enumerate() {
+                            s.row(row,y);
+                        }
+                        image
+                    };
+                    let bounded=render(&shadow);
+                    shadow.spans.fill(0..bytes/4);
+                    assert!(bounded==render(&shadow),"{width}x{height} {turn:?}");
+                }
             }
         }
     }

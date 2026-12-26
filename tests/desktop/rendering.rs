@@ -23,6 +23,16 @@ fn capture(home:&Path,cpu:bool) {
         "spread","turn-page","hold-upper","snapshot-held","undo-drag","close"] {
         let result=app.operation(op);
         if op.starts_with("snapshot-") {assert_eq!(result["saved"],true,"{op}");}
+        if op=="hold-upper" {
+            let id=result["turnFrame"].as_u64().unwrap();
+            assert_eq!(app.operation("hold-upper")["turnFrame"],id);
+            assert_ne!(app.operation("hold-lower")["turnFrame"],id);
+            let again=app.operation("hold-upper")["turnFrame"].as_u64().unwrap();
+            assert_ne!(again,id);
+            assert_eq!(app.operation("hold-upper")["turnFrame"],again);
+        } else if op=="undo-drag" {
+            assert!(result["turnFrame"].is_null());
+        }
     }
     writeln!(app.0.stdin.as_mut().unwrap(),"quit").unwrap();
     app.finished();

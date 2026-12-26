@@ -343,6 +343,7 @@ impl Reader {
             "visibleHighlight":visible_highlight,"visibleBookmark":visible_bookmark,
             "app":true,"toolbar":self.toolbar,"loading":false,"error":failed,
             "held":self.animation.as_ref().is_some_and(|a|a.holding),
+            "turnFrame":self.old_frames.back().map(|picture|picture.id.0),
             "panel":matches!(self.panel,Panel::Find|Panel::Contents|Panel::Highlights|Panel::Bookmarks),
             "vertical":self.text_at(self.page).is_some_and(|t|t.vertical),
             "textStyle":[typesetting::Range::Scale.read(&self.prefs),self.prefs.leading,self.prefs.text.paragraph,
