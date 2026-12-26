@@ -256,27 +256,25 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 
 ## 빌드와 검증
 
-### Mac에서 Windows 배포 파일만 만들기
+### Mac에서 배포 파일 만들기
 
-```sh
-npm run build:win
-```
+프로젝트 최상위 폴더에서 필요한 명령 하나를 실행합니다.
 
-Windows x64용 `BookManager.exe`를 빌드하고 ZIP을 만든 뒤 업데이트 서명과 압축 해제 결과를 검증합니다. `dist/releases/<버전>-<UTC 시각>/`에 `BookManager-native-win-x64.zip`, `BookManager-native-win-x64.zip.sig`, `SHA256SUMS`를 저장합니다.
+| 명령 | 빌드 대상 | 최신 파일 |
+| --- | --- | --- |
+| `npm run build:mac` | Mac Universal (Apple Silicon + Intel), 서명과 공증 포함 | `dist/releases/bookmanager-mac.zip` |
+| `npm run build:win` | Windows x64 포터블 앱 | `dist/releases/BookManager-win.zip` |
+| `npm run build:all` | Mac과 Windows | 위 ZIP 두 개 |
+| `npm run build:mac:local` | 로컬 테스트용 Mac 앱 | `dist/BookManager.app` |
 
-Mac 앱 빌드와 Apple 공증은 건너뜁니다. Windows EXE는 인증서 없이 빌드하고 ZIP에는 `build:all`과 같은 [업데이트 키](plans/native/README.updating.md#키-보관과-설정)로 서명합니다. 준비 상태만 확인하려면 `npm run build:win -- --check`를 실행하세요.
+배포 빌드는 검증을 마친 플랫폼의 최신 ZIP만 교체합니다. 한 플랫폼만 빌드하면 다른 플랫폼의 ZIP은 유지합니다. 로컬 테스트용 앱은 배포 파일을 변경하지 않습니다.
 
-### Mac에서 macOS와 Windows 배포 파일 함께 만들기
-
-```sh
-npm run build:all
-```
-
-Mac에서 한 번 실행하면 Apple Silicon과 Intel을 모두 지원하는 **Mac Universal** 앱과 **Windows x64** 포터블 앱을 만듭니다. 두 ZIP의 서명과 압축 해제 검사를 마치면 `dist/releases/<버전>-<UTC 시각>/`에 ZIP 2개, 각각의 업데이트 서명(`.sig`)과 `SHA256SUMS`를 저장합니다. 이전 결과와 로컬용 `dist/BookManager.app`은 유지합니다.
+**자동 업데이트용 GitHub 릴리스**에는 `dist/releases/<버전>-<UTC 시각>/`의 원본 ZIP과 같은 이름의 `.sig`를 함께 올리세요. 업데이트 서명은 원본 파일명을 포함합니다. 버전별 폴더에는 `SHA256SUMS`도 보관합니다.
 
 - Mac 앱에 Developer ID로 서명하고 [Apple 공증](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)을 받습니다. 공증 티켓을 붙인 뒤 ZIP을 만들고 다시 풀어 티켓과 Gatekeeper 검사를 진행합니다. Windows EXE는 인증서 없이 빌드합니다. GitHub에는 자동 업로드하지 않습니다.
-- 처음 실행할 때 터미널에서 `BookManager` 공증 프로필을 찾지 못하면 Apple 도구가 키체인 등록을 안내합니다. [앱 전용 암호](https://support.apple.com/ko-kr/102654)는 해당 도구의 암호 입력란에만 입력하세요. 기존 키체인 프로필을 쓸 때는 [공증 설정](plans/native/README.updating.md#apple-공증-설정)을 확인하세요.
-- Node.js, npm, rustup, `notarytool`과 `stapler`가 포함된 Xcode, 유효한 Mac 배포 인증서가 필요합니다. Mac과 Windows용 Rust 표준 라이브러리와 LLVM-MinGW가 없으면 내려받습니다. `npm run build:all -- --check`는 앱을 제출하지 않고 준비 상태와 Apple 인증을 확인합니다.
+- Mac 배포 빌드를 처음 실행할 때 터미널에서 `BookManager` 공증 프로필을 찾지 못하면 Apple 도구가 키체인 등록을 안내합니다. [앱 전용 암호](https://support.apple.com/ko-kr/102654)는 해당 도구의 암호 입력란에만 입력하세요. 기존 키체인 프로필을 쓸 때는 [공증 설정](plans/native/README.updating.md#apple-공증-설정)을 확인하세요.
+- Node.js, npm, rustup과 Mac 명령줄 개발 도구가 필요합니다. Mac 배포에는 `notarytool`과 `stapler`가 포함된 Xcode, 유효한 Mac 배포 인증서가 필요합니다. Windows만 빌드할 때는 Apple 인증을 건너뜁니다. 필요한 Rust 표준 라이브러리와 Windows용 LLVM-MinGW가 없으면 해당 플랫폼을 빌드할 때 내려받습니다.
+- `npm run build:mac -- --check`, `npm run build:win -- --check`, `npm run build:all -- --check`로 앱을 제출하지 않고 준비 상태를 확인할 수 있습니다.
 - **첫 빌드 후 `~/Library/Application Support/BookManager Signing/` 폴더를 안전하게 백업하세요.** 두 ZIP의 서명에 쓰는 개인 키는 저장소 밖에 보관합니다. 다른 Mac이나 기존 배포 키를 쓰는 경우 [배포 설정](plans/native/README.updating.md#mac에서-두-플랫폼-빌드)을 먼저 확인하세요.
 
 ### 로컬 빌드와 테스트
@@ -286,10 +284,10 @@ npm run build
 npm test
 npm run lint
 npm run test:desktop
-npm run build:mac
+npm run build:mac:local
 ```
 
-- `npm run build`는 `target/release/bookmanager-native`를 만듭니다. macOS에서는 `npm run build:mac` 또는 `bash build-mac.sh`가 `dist/BookManager.app`을 만들고 로컬 서명, 번들 정보와 링크된 프레임워크를 검사합니다. 공개 배포 전에는 별도의 서명과 공증이 필요합니다.
+- `npm run build`는 `target/release/bookmanager-native`를 만듭니다. macOS에서는 `npm run build:mac:local` 또는 `bash build-mac.sh`가 `dist/BookManager.app`을 만들고 로컬 서명, 번들 정보와 링크된 프레임워크를 검사합니다. 공개 배포 전에는 별도의 서명과 공증이 필요합니다.
 - `npm test`는 생성한 테스트 자료와 예제 책으로 수행합니다. `npm run test:desktop`에는 그래픽 세션이 필요합니다. 별도 임시 프로필에서 대시보드, 서재 탐색과 실제 뷰어 창을 검증합니다. macOS에서 기존 앱의 의존성이 설치돼 있으면 `bash build-mac.sh --visual-checks` 후 `npm run test:interop`으로 두 앱의 DB 호환성을 확인할 수 있습니다. 이 검사는 임시 서재와 예제 도서만 사용합니다. 기존 앱 테스트는 `npm run legacy2:test`, 웹 빌드는 `npm run legacy2:build`입니다.
 - `npm run test:positions`는 예제 4,096건에서 기존 앱과 Rust가 이어 읽을 쪽을 대조합니다. Node.js와 Rust로 실행하며 화면과 개인 서재는 필요하지 않습니다.
 - `npm run test:epub`은 macOS에서 [예제 EPUB](examples/typography/방파제의%20작은%20기록.epub)을 두 가지 폭으로 열어 [기존 뷰어와 Rust의 글꼴·줄바꿈·삽화 배치·공유 위치용 글자 수](plans/native/README.epub.md)를 대조합니다. 기존 앱의 의존성과 그래픽 세션이 필요합니다. 임시 프로필만 사용하고 개인 서재는 열지 않습니다.

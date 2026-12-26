@@ -7,6 +7,22 @@
 - 다운로드 중에는 실제 수신한 바이트를 표시합니다. 준비·검증 단계에는 진행 중임을 표시하고, 준비 중 중단할 수 있습니다. 서명, 압축 해제, 앱 식별 검사와 정상 종료를 모두 통과해야 교체를 시작합니다.
 - 개발판, 서명 키가 설정되지 않은 빌드, 다른 운영체제와 CPU용 패키지, 이전 Electron ZIP은 직접 설치할 수 없습니다. 사용자가 선택한 지원 페이지 외에 별도 업로드나 문의 전송은 없습니다.
 
+## 최신 ZIP과 자동 업데이트용 파일
+
+- `npm run build:mac`은 `dist/releases/bookmanager-mac.zip`, `npm run build:win`은 `dist/releases/BookManager-win.zip`을 갱신합니다. `npm run build:all`은 두 파일을 함께 갱신합니다.
+- [배포 파일 저장 단계](../../scripts/release-output.mjs)에서 모든 대상의 서명과 압축 해제 검사를 통과한 ZIP을 복사하고 SHA-256을 대조한 뒤 고정 경로의 파일을 교체합니다. 최신 ZIP과 버전별 원본은 독립된 파일입니다.
+- 자동 업데이트는 원본 ZIP의 파일명까지 검증합니다. GitHub 릴리스에는 `dist/releases/<버전>-<UTC 시각>/`에 저장된 [플랫폼별 원본 ZIP과 서명](#수동-패키징과-업데이트-규격)을 사용하세요. 최신 ZIP은 직접 전달하거나 압축을 풀어 사용할 수 있습니다.
+
+## Mac만 빌드
+
+```sh
+npm run build:mac
+```
+
+- Apple Silicon과 Intel을 지원하는 Universal 앱을 만들고 Developer ID로 서명한 뒤 [Apple 공증](#apple-공증-설정)을 받습니다. Windows용 Rust 표준 라이브러리와 LLVM-MinGW는 설치하지 않습니다. `npm run build:mac -- --check`로 앱을 제출하지 않고 준비 상태를 확인할 수 있습니다.
+- 공증 티켓과 Gatekeeper 검사까지 통과한 결과의 원본은 버전별 폴더에 `BookManager-native-mac-universal.zip`, `BookManager-native-mac-universal.zip.sig`, `SHA256SUMS`로 저장합니다.
+- 로컬 테스트에는 `npm run build:mac:local`을 사용하세요. 기존처럼 `dist/BookManager.app`에 임시 서명한 앱을 만들고, Apple 공증과 배포 ZIP 생성을 건너뜁니다.
+
 ## Mac에서 Windows만 빌드
 
 ```sh
@@ -28,10 +44,10 @@ npm run build:all
 
 - 첫 명령은 버전, Mac 도구, 키체인 인증서, Apple 공증 인증, 업데이트 키와 Windows 도구를 확인합니다. Apple 서비스에 연결하지만 앱을 제출하거나 인증 정보를 새로 등록하지 않습니다. 개인 키 생성, Windows 도구 설치와 서명은 실제 빌드에서 진행합니다.
 - [통합 빌드](../../scripts/build-all.mjs)는 Mac용 Universal 앱과 Windows x64 실행 파일을 만듭니다. 처음에는 rustup으로 현재 Mac에 없는 macOS 대상과 [Windows GNU LLVM 대상](https://doc.rust-lang.org/rustc/platform-support/windows-gnullvm.html)을 추가하고 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215)를 내려받아 SHA-256을 확인한 뒤 프로젝트의 `.cache`에 풉니다. 웹 서재 빌드에 필요한 기존 앱의 패키지는 없을 때만 설치합니다.
-- Mac은 Apple Silicon과 Intel용 실행 파일을 `lipo`로 합칩니다. 키체인에서 유효한 **Developer ID Application**을 한 개 찾아 런타임 보호와 [보안 타임스탬프](https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates)를 적용합니다. 인증서가 없거나 서명이 실패하면 빌드를 중단합니다. `npm run build:mac`은 계속 로컬용 임시 서명을 사용합니다.
+- Mac은 Apple Silicon과 Intel용 실행 파일을 `lipo`로 합칩니다. 키체인에서 유효한 **Developer ID Application**을 한 개 찾아 런타임 보호와 [보안 타임스탬프](https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates)를 적용합니다. 인증서가 없거나 서명이 실패하면 빌드를 중단합니다.
 - Windows용 `BookManager.exe`에는 아이콘, 버전과 웹 서재를 포함합니다. 실행 파일에 Authenticode 인증서 서명은 하지 않습니다. Mac에서 실행 파일의 형식, CPU, 그래픽 앱 여부, 리소스와 배포 버전·공개 키를 확인합니다. [Windows의 셰이더 처리](../../third_party/README.md#변경-지점)는 일반 Windows 호스트에서 빌드할 때와 다릅니다.
 - Mac Universal 빌드는 두 CPU 모두 `BookManager-native-mac-universal.zip`을 업데이트 파일로 사용합니다. 기존 단일 CPU 빌드에서는 CPU별 파일명을 유지합니다.
-- 두 ZIP은 같은 Ed25519 업데이트 키로 서명합니다. 서명을 별도로 검증하고, 압축을 해제해 Mac 앱의 서명과 Windows 실행 파일의 SHA-256을 다시 확인합니다. 둘 다 통과하면 `dist/releases/<버전>-<UTC 시각>/`에 ZIP 2개, `.sig` 2개와 `SHA256SUMS`를 남깁니다. 재빌드가 이전 결과를 덮어쓰지 않습니다.
+- 두 ZIP은 같은 Ed25519 업데이트 키로 서명합니다. 서명을 별도로 검증하고, 압축을 해제해 Mac 앱의 서명과 Windows 실행 파일의 SHA-256을 다시 확인합니다. 둘 다 통과하면 `dist/releases/<버전>-<UTC 시각>/`에 ZIP 2개, `.sig` 2개와 `SHA256SUMS`를 남깁니다. 다시 빌드해도 이전 버전별 폴더는 그대로 유지합니다.
 - [공증 단계](../../scripts/release-notary.mjs)에서 서명한 Mac 앱만 별도 ZIP에 담아 Apple에 제출합니다. `Accepted` 승인을 받으면 앱에 티켓을 붙이고 검증합니다. 티켓 발급이 지연되면 같은 제출 건에서 티켓 부착을 다시 시도합니다. 최종 ZIP을 풀어 두 CPU의 서명과 공증 티켓, Gatekeeper를 확인합니다. 실패하면 이번 결과를 저장하지 않고 이전 배포본을 유지합니다.
 - GitHub 배포 파일은 따로 업로드하세요. Windows는 실제 기기에서 실행을 확인하세요. ZIP을 수정하면 기존 `.sig`와 일치하지 않으므로 앱 파일을 변경했다면 다시 빌드하세요.
 
@@ -39,9 +55,9 @@ npm run build:all
 
 Developer ID로 앱에 서명하는 절차와 Apple 공증 서비스 인증은 별개입니다. [Apple 공증 절차](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)에 따라 공증 인증 정보는 Mac 키체인에 한 번만 등록합니다.
 
-1. Mac 터미널에서 `npm run build:all`을 실행합니다. 기본 프로필 `BookManager`가 없으면 Apple 도구가 등록을 시작합니다. 먼저 등록하거나 갱신하려면 `xcrun notarytool store-credentials "BookManager"`를 실행합니다.
+1. Mac 터미널에서 `npm run build:mac` 또는 `npm run build:all`을 실행합니다. 기본 프로필 `BookManager`가 없으면 Apple 도구가 등록을 시작합니다. 먼저 등록하거나 갱신하려면 `xcrun notarytool store-credentials "BookManager"`를 실행합니다.
 2. Apple 계정을 사용할 때는 API 키 경로를 Enter로 건너뜁니다. 배포할 팀에 속한 [개발자 계정](https://developer.apple.com/account/)의 이메일, 해당 계정에서 발급한 [앱 전용 암호](https://support.apple.com/ko-kr/102654), 팀 ID를 순서대로 입력합니다. 팀 ID는 `security find-identity -v -p codesigning` 결과 중 배포에 쓰는 `Developer ID Application` 이름 끝의 괄호 안 10자리입니다. App Store Connect API 키를 사용할 경우 키 파일은 저장소 밖에 보관합니다.
-3. 등록을 마치면 이후에는 `npm run build:all`만 실행합니다. 기존 키체인 프로필은 아래 환경 변수로 선택할 수 있습니다. 직접 입력할 수 없는 환경에서는 미리 프로필을 등록하세요. 인증이 실패하면 공증 없이 배포 파일을 만들지 않습니다.
+3. 등록을 마치면 이후에는 해당 배포 명령만 실행합니다. 기존 키체인 프로필은 아래 환경 변수로 선택할 수 있습니다. 직접 입력할 수 없는 환경에서는 미리 프로필을 등록하세요. 인증이 실패하면 공증 없이 배포 파일을 만들지 않습니다.
 
 등록 중 `401 Invalid credentials`가 나오면 [Apple 계정](https://account.apple.com/)의 **로그인 및 보안 → 앱 암호**에서 새 앱 전용 암호를 생성하고 다시 등록하세요. 입력할 때는 터미널에 암호가 표시되지 않습니다. 계정의 일반 암호나 6자리 확인 코드는 사용할 수 없습니다. 앱 암호를 생성하려면 이중 인증이 필요합니다. Apple 계정 기본 암호를 변경하거나 재설정하면 기존 앱 암호는 무효화됩니다. 개발자 계정에서 같은 팀에 속해 있는지도 확인하세요.
 
@@ -59,7 +75,7 @@ Mac 코드 서명과 ZIP 업데이트 서명은 서로 다른 키를 사용합�
 | `APPLE_KEYCHAIN` | 별도 파일 키체인을 사용하는 경우에만 지정하는 저장소 밖의 절대 경로 |
 | `BOOKMANAGER_MAC_SIGN_IDENTITY` | Developer ID Application이 여러 개일 때 사용할 인증서의 SHA-1 지문 또는 키체인의 정확한 이름 |
 | `BOOKMANAGER_UPDATE_KEY_FILE` | 이미 사용하는 Ed25519 PKCS#8 DER 개인 키의 절대 경로. 저장소 밖의 본인 소유 일반 파일로 권한은 `600`을 권장합니다. 경로를 지정하면 자동으로 새 키를 만들지 않습니다. |
-| `BOOKMANAGER_UPDATE_PUBLIC_KEY` | 이전에 배포한 앱과의 일치 여부를 확인할 64자리 공개 키. `build:all`과 `build:win`은 개인 키에서 이 값을 계산합니다. 미리 설정한 값과 다르면 중단합니다. |
+| `BOOKMANAGER_UPDATE_PUBLIC_KEY` | 이전에 배포한 앱과의 일치 여부를 확인할 64자리 공개 키. 세 배포 명령은 모두 개인 키에서 이 값을 계산합니다. 미리 설정한 값과 다르면 중단합니다. |
 | `BOOKMANAGER_LLVM_MINGW` | 별도로 설치한 도구 폴더의 절대 경로. 하위에 `bin/x86_64-w64-mingw32-clang` 등이 있어야 합니다. |
 
 서명 키 내용이나 인증서 비밀번호는 명령줄에 넣지 않습니다. `npm run test:build`로 인증서 선택, 키 재사용·보호, 공증 실패 처리와 변경한 ZIP의 거부 동작을 검사할 수 있습니다.

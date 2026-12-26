@@ -1,13 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import {
-    copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-    realpathSync, renameSync, rmSync, writeFileSync,
+    copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultKey, selectIdentity, sha256, updateKey, verifyArchive } from './release-signing.mjs';
 import { checkNotary, notarizeMac, notarySettings, validateTicket } from './release-notary.mjs';
-import { otherMacTarget, prepareTargets, releaseEnv, windowsTarget } from './release-toolchain.mjs';
+import { publishRelease } from './release-output.mjs';
+import { otherMacTarget, prepareTargets, releaseEnv, releaseOptions, windowsTarget } from './release-toolchain.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const dist = join(root, 'dist');
@@ -39,7 +39,7 @@ function prepareMac(version, check) {
     checkVersion(join(root, 'Info.plist'), version);
     const identities = run('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { capture: true });
     const identity = selectIdentity(identities, process.env.BOOKMANAGER_MAC_SIGN_IDENTITY);
-    console.log('BookManager ' + version + ' · Mac Universal (Apple Silicon + Intel) / Windows x64 · Developer ID 확인');
+    console.log('Developer ID 확인');
     const notary = notarySettings(process.env);
     checkNotary(run, notary, !check && !process.env.CI && process.stdin.isTTY && process.stdout.isTTY);
     console.log('Apple 공증 키체인 인증 확인');
@@ -87,7 +87,7 @@ function packageApp({ work, output, version, credentials }, windows) {
             capture: true, failure: '압축을 푼 Mac 앱이 Gatekeeper 검사를 통과하지 못했습니다.',
         });
     }
-    return [digest + '  ' + name, sha256(join(output, name + '.sig')) + '  ' + name + '.sig'];
+    return { name, digest, signatureDigest: sha256(join(output, name + '.sig')) };
 }
 
 function prepareOutput(version) {
@@ -102,11 +102,7 @@ function prepareOutput(version) {
 
 async function main() {
     process.umask(0o077);
-    const args = process.argv.slice(2);
-    const windowsOnly = args[0] === '--windows-only';
-    if (windowsOnly) args.shift();
-    const check = args.length === 1 && args[0] === '--check';
-    if (args.length && !check) throw new Error('사용법  npm run build:' + (windowsOnly ? 'win' : 'all') + ' [-- --check]');
+    const { windowsOnly, macOnly, check } = releaseOptions(process.argv.slice(2));
     if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch)) {
         throw new Error('지원되는 Mac에서 실행하세요.');
     }
@@ -119,8 +115,11 @@ async function main() {
     if (!host.includes('host: ' + (process.arch === 'arm64' ? 'aarch64' : 'x86_64') + '-apple-darwin')) {
         throw new Error('Node와 Rust의 Mac 프로세서 종류가 다릅니다.');
     }
+    const platforms = [];
+    if (!windowsOnly) platforms.push('Mac Universal (Apple Silicon + Intel)');
+    if (!macOnly) platforms.push('Windows x64');
+    console.log('BookManager ' + version + ' · ' + platforms.join(' / '));
     const mac = windowsOnly ? null : prepareMac(version, check);
-    if (windowsOnly) console.log('BookManager ' + version + ' · Windows x64');
     const keyFile = process.env.BOOKMANAGER_UPDATE_KEY_FILE;
     const credentials = updateKey({
         file: keyFile || defaultKey, allowCreate: !keyFile, pin: env.BOOKMANAGER_UPDATE_PUBLIC_KEY, check,
@@ -132,27 +131,31 @@ async function main() {
             ? '새 업데이트 키를 저장했습니다. ~/Library/Application Support/BookManager Signing 폴더를 안전하게 백업하세요.'
             : '기존 업데이트 서명 키 확인');
     }
-    const win = prepareTargets(root, env, run, check, { windowsOnly });
+    const win = prepareTargets(root, env, run, check, { windowsOnly, macOnly });
     if (check) return;
     if (mac) env.BOOKMANAGER_MAC_UNIVERSAL = '1';
-    const steps = windowsOnly ? 3 : 5;
+    const steps = 2 + (win ? 1 : 0) + (mac ? 2 : 0);
+    let step = 0;
+    const progress = message => console.log(++step + '/' + steps + ' ' + message);
     const destination = prepareOutput(version);
     const work = mkdtempSync(join(dist, '.bookmanager-all.'));
     try {
         const output = join(work, 'packages');
         mkdirSync(output);
-        console.log('1/' + steps + ' 웹 서재와 배포 파일 생성기 준비');
+        progress('웹 서재와 배포 파일 생성기 준비');
         if (!existsSync(join(root, 'backup', 'legacy2', 'node_modules'))) {
             run(process.execPath, ['scripts/prepare-legacy2.mjs']);
         }
         run(process.execPath, ['scripts/build-web-client.mjs']);
         run('cargo', ['build', '--release', '--locked', '--example', 'package_update']);
-        console.log('2/' + steps + ' Windows x64 포터블 앱 빌드 · EXE 인증서 서명 생략');
-        run('cargo', ['build', '--release', '--locked', '--bin', 'bookmanager-native', '--target', windowsTarget], { env: win });
-        copyFileSync(join(target, windowsTarget, 'release', 'bookmanager-native.exe'), join(work, 'BookManager.exe'));
+        if (win) {
+            progress('Windows x64 포터블 앱 빌드 · EXE 인증서 서명 생략');
+            run('cargo', ['build', '--release', '--locked', '--bin', 'bookmanager-native', '--target', windowsTarget], { env: win });
+            copyFileSync(join(target, windowsTarget, 'release', 'bookmanager-native.exe'), join(work, 'BookManager.exe'));
+        }
         if (mac) {
             const secondMac = otherMacTarget(process.arch);
-            console.log('3/5 Mac Universal 앱 빌드와 Developer ID 서명');
+            progress('Mac Universal 앱 빌드와 Developer ID 서명');
             run('cargo', ['build', '--release', '--locked', '--bin', 'bookmanager-native', '--target', secondMac]);
             run('/bin/bash', ['build-mac.sh', '--stage', work, secondMac]);
             const app = join(work, 'BookManager.app');
@@ -160,20 +163,19 @@ async function main() {
                 capture: true, failure: 'Mac 서명에 실패했습니다. 키체인 접근 권한과 Apple 타임스탬프 서버 연결을 확인하세요.',
             });
             inspectMac(app, version);
-            console.log('4/5 Mac 앱만 Apple 공증에 제출하고 승인 및 티켓 부착 대기');
+            progress('Mac 앱만 Apple 공증에 제출하고 승인 및 티켓 부착 대기');
             await notarizeMac(run, mac.notary, work);
             inspectMac(app, version);
         }
-        console.log(windowsOnly ? '3/3 Windows 앱 압축, 업데이트 서명 및 압축 해제 검증'
-            : '5/5 두 앱 압축, 업데이트 서명 및 압축 해제 후 공증 검증');
+        progress('ZIP 생성, 업데이트 서명 및 압축 해제 검증');
         const context = { work, output, version, credentials };
-        const hashes = mac ? packageApp(context, false) : [];
-        hashes.push(...packageApp(context, true));
-        writeFileSync(join(output, 'SHA256SUMS'), hashes.join('\n') + '\n', { flag: 'wx' });
-        if (readdirSync(output).length !== hashes.length + 1 || existsSync(destination)) throw new Error('배포 폴더를 확인하세요.');
-        renameSync(output, destination);
-        console.log(windowsOnly ? '완료 · Windows ZIP 1개와 .sig 1개, SHA256SUMS' : '완료 · ZIP 2개와 .sig 2개, SHA256SUMS');
-        console.log(destination);
+        const archives = [];
+        if (mac) archives.push(packageApp(context, false));
+        if (win) archives.push(packageApp(context, true));
+        const copies = publishRelease(output, destination, archives);
+        console.log('업데이트용 원본과 서명, SHA256SUMS · ' + destination);
+        console.log('최신 배포 ZIP');
+        for (const path of copies) console.log(path);
         if (mac) console.log('Apple 공증 및 Gatekeeper 검사 통과');
         console.log('GitHub에는 업로드하지 않았습니다.');
     } finally {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { sign } from 'node:crypto';
 import {
-    chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync,
+    chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync,
     statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { selectIdentity, sha256, updateKey, verifyArchive } from './release-signing.mjs';
 import { checkNotary, notarizeMac, notarySettings, validateTicket } from './release-notary.mjs';
-import { otherMacTarget, prepareTargets, releaseEnv, windowsEnv, windowsTarget } from './release-toolchain.mjs';
+import { publishRelease } from './release-output.mjs';
+import { otherMacTarget, prepareTargets, releaseEnv, releaseOptions, windowsEnv, windowsTarget } from './release-toolchain.mjs';
 
 function temporary(t) {
     const folder = mkdtempSync(join(tmpdir(), 'BookManager build test '));
@@ -106,6 +107,97 @@ test('both Mac hosts pick the complementary CPU for the universal app', () => {
     assert.equal(otherMacTarget('arm64'), 'x86_64-apple-darwin');
     assert.equal(otherMacTarget('x64'), 'aarch64-apple-darwin');
     assert.throws(() => otherMacTarget('ia32'));
+});
+
+test('Mac releases use Universal builds without consulting Windows tools or installing a Windows target', t => {
+    const root = temporary(t);
+    const commands = [];
+    const run = (program, args) => {
+        commands.push([program, ...args]);
+        return '';
+    };
+    const options = releaseOptions(['--mac-only']);
+    const win = prepareTargets(root, { BOOKMANAGER_LLVM_MINGW: 'invalid' }, run, false, options);
+    assert.equal(win, undefined);
+    assert.deepEqual(commands, [
+        ['rustup', 'target', 'list', '--installed'],
+        ['rustup', 'target', 'add', otherMacTarget(process.arch)],
+    ]);
+    assert.deepEqual(readdirSync(root), []);
+    assert.deepEqual(releaseOptions(['--mac-only', '--check']), { macOnly: true, windowsOnly: false, check: true });
+    assert.deepEqual(releaseOptions([]), { macOnly: false, windowsOnly: false, check: false });
+    assert.throws(() => releaseOptions(['--mac-only', '--windows-only']), /build:mac/);
+    assert.throws(() => releaseOptions(['--windows-only', '--mac-only']), /build:win/);
+});
+
+const macZip = 'BookManager-native-mac-universal.zip';
+const winZip = 'BookManager-native-win-x64.zip';
+
+function stagedRelease(root, version, names) {
+    const output = join(mkdtempSync(join(root, 'build-')), 'packages');
+    mkdirSync(output);
+    const archives = names.map(name => {
+        const path = join(output, name);
+        writeFileSync(path, version + '-' + name);
+        writeFileSync(path + '.sig', 'test signature');
+        return { name, digest: sha256(path), signatureDigest: sha256(path + '.sig') };
+    });
+    const destination = join(root, 'releases', version);
+    return { output, archives, destination, publish: () => publishRelease(output, destination, archives) };
+}
+
+test('fixed ZIPs are independent files, keep signed originals and update only selected platforms', t => {
+    const root = temporary(t);
+    const releases = join(root, 'releases');
+    mkdirSync(releases);
+    const mac = join(releases, 'bookmanager-mac.zip');
+    const win = join(releases, 'BookManager-win.zip');
+    const both = stagedRelease(root, 'first', [macZip, winZip]);
+    assert.deepEqual(both.publish(), [mac, win]);
+    assert.deepEqual(readdirSync(releases).sort(), ['BookManager-win.zip', 'bookmanager-mac.zip', 'first']);
+    for (const [path, name] of [[mac, macZip], [win, winZip]]) {
+        const original = join(both.destination, name);
+        assert.ok(lstatSync(path).isFile());
+        assert.notEqual(statSync(original).ino, statSync(path).ino);
+        assert.equal(sha256(original), sha256(path));
+    }
+    const sums = both.archives.map(({ name, digest, signatureDigest }) =>
+        digest + '  ' + name + '\n' + signatureDigest + '  ' + name + '.sig\n').join('');
+    assert.equal(readFileSync(join(both.destination, 'SHA256SUMS'), 'utf8'), sums);
+    const firstMac = sha256(mac);
+    const second = stagedRelease(root, 'second', [winZip]);
+    second.publish();
+    assert.equal(sha256(mac), firstMac);
+    assert.equal(sha256(win), second.archives[0].digest);
+    const third = stagedRelease(root, 'third', [macZip]);
+    third.publish();
+    assert.equal(sha256(mac), third.archives[0].digest);
+    assert.equal(sha256(win), second.archives[0].digest);
+    assert.equal(sha256(join(both.destination, macZip)), firstMac);
+    assert.equal(sha256(join(both.destination, winZip)), both.archives[1].digest);
+});
+
+test('corrupt copies, conflicting paths and repeat destinations preserve the prior release', t => {
+    const root = temporary(t);
+    const releases = join(root, 'releases');
+    mkdirSync(releases);
+    const [mac, win] = stagedRelease(root, 'first', [macZip, winZip]).publish();
+    const before = [sha256(mac), sha256(win)];
+    const changed = stagedRelease(root, 'changed', [macZip, winZip]);
+    writeFileSync(join(changed.output, winZip), 'changed after verification');
+    assert.throws(changed.publish, /검증/);
+    assert.ok(!existsSync(changed.destination));
+    const signature = stagedRelease(root, 'invalid-signature', [macZip]);
+    writeFileSync(join(signature.output, macZip + '.sig'), 'modified signature');
+    assert.throws(signature.publish, /서명 검증/);
+    assert.ok(!existsSync(signature.destination));
+    assert.throws(stagedRelease(root, 'first', [macZip]).publish, /배포 폴더/);
+    assert.deepEqual([sha256(mac), sha256(win)], before);
+    renameSync(win, win + '.saved');
+    symlinkSync(win + '.saved', win);
+    assert.throws(stagedRelease(root, 'conflict', [macZip, winZip]).publish, /일반 파일/);
+    assert.ok(lstatSync(win).isSymbolicLink());
+    assert.deepEqual([sha256(mac), sha256(win + '.saved')], before);
 });
 
 test('preflight does not install targets or create a tool cache', t => {

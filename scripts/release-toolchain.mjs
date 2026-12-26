@@ -73,17 +73,32 @@ export function otherMacTarget(arch) {
     throw new Error('지원되지 않는 Mac 프로세서입니다.');
 }
 
-export function prepareTargets(root, env, run, check, { windowsOnly = false } = {}) {
-    const base = join(root, '.cache', 'native-dev', 'tools');
-    const directory = env.BOOKMANAGER_LLVM_MINGW || join(base, archive);
-    if (!isAbsolute(directory)) throw new Error('BOOKMANAGER_LLVM_MINGW에 도구 폴더의 절대 경로를 지정하세요.');
+export function releaseOptions(args) {
+    const windowsOnly = args[0] === '--windows-only';
+    const macOnly = args[0] === '--mac-only';
+    const rest = windowsOnly || macOnly ? args.slice(1) : args;
+    const check = rest.length === 1 && rest[0] === '--check';
+    if (rest.length && !check) {
+        const command = windowsOnly ? 'win' : macOnly ? 'mac' : 'all';
+        throw new Error('사용법  npm run build:' + command + ' [-- --check]');
+    }
+    return { windowsOnly, macOnly, check };
+}
+
+export function prepareTargets(root, env, run, check, { windowsOnly = false, macOnly = false } = {}) {
     const installed = run('rustup', ['target', 'list', '--installed'], { capture: true });
-    const targets = windowsOnly ? [windowsTarget] : [otherMacTarget(process.arch), windowsTarget];
+    const targets = [];
+    if (!windowsOnly) targets.push(otherMacTarget(process.arch));
+    if (!macOnly) targets.push(windowsTarget);
     for (const triple of targets) {
         if (installed.split(/\s+/).includes(triple)) continue;
         if (check) console.log('첫 빌드 때 Rust 표준 라이브러리를 설치합니다. ' + triple);
         else run('rustup', ['target', 'add', triple]);
     }
+    if (macOnly) return;
+    const base = join(root, '.cache', 'native-dev', 'tools');
+    const directory = env.BOOKMANAGER_LLVM_MINGW || join(base, archive);
+    if (!isAbsolute(directory)) throw new Error('BOOKMANAGER_LLVM_MINGW에 도구 폴더의 절대 경로를 지정하세요.');
     if (!existsSync(directory) && !env.BOOKMANAGER_LLVM_MINGW) {
         if (check) {
             console.log('첫 빌드 때 LLVM-MinGW를 설치합니다.');
