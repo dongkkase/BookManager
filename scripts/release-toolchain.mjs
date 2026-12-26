@@ -73,12 +73,13 @@ export function otherMacTarget(arch) {
     throw new Error('지원되지 않는 Mac 프로세서입니다.');
 }
 
-export function prepareTargets(root, env, run, check) {
+export function prepareTargets(root, env, run, check, { windowsOnly = false } = {}) {
     const base = join(root, '.cache', 'native-dev', 'tools');
     const directory = env.BOOKMANAGER_LLVM_MINGW || join(base, archive);
     if (!isAbsolute(directory)) throw new Error('BOOKMANAGER_LLVM_MINGW에 도구 폴더의 절대 경로를 지정하세요.');
     const installed = run('rustup', ['target', 'list', '--installed'], { capture: true });
-    for (const triple of [otherMacTarget(process.arch), windowsTarget]) {
+    const targets = windowsOnly ? [windowsTarget] : [otherMacTarget(process.arch), windowsTarget];
+    for (const triple of targets) {
         if (installed.split(/\s+/).includes(triple)) continue;
         if (check) console.log('첫 빌드 때 Rust 표준 라이브러리를 설치합니다. ' + triple);
         else run('rustup', ['target', 'add', triple]);

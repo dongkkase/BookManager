@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { sign } from 'node:crypto';
 import {
-    chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync,
+    chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync,
     statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -117,6 +118,58 @@ test('preflight does not install targets or create a tool cache', t => {
     prepareTargets(root, { PATH: '/usr/bin' }, run, true);
     assert.deepEqual(calls, [['rustup', 'target', 'list', '--installed']]);
     assert.deepEqual(readdirSync(root), []);
+});
+
+function mockWindowsTools(root) {
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    for (const tool of ['clang', 'clang++', 'ar', 'windres', 'dlltool']) {
+        writeFileSync(join(bin, 'x86_64-w64-mingw32-' + tool), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    }
+    return bin;
+}
+
+test('Windows alone installs only its Rust target, while build:all still prepares both targets', t => {
+    const root = temporary(t);
+    mockWindowsTools(root);
+    const env = { PATH: '/usr/bin', BOOKMANAGER_LLVM_MINGW: root };
+    const added = [];
+    const run = (program, args) => {
+        if (program === 'rustup' && args[1] === 'add') added.push(args[2]);
+        return '';
+    };
+    const win = prepareTargets(root, env, run, false, { windowsOnly: true });
+    assert.deepEqual(added, [windowsTarget]);
+    assert.equal(win.BOOKMANAGER_WINDOWS_BUNDLE, '1');
+    added.length = 0;
+    prepareTargets(root, env, run, false);
+    assert.deepEqual(added, [otherMacTarget(process.arch), windowsTarget]);
+});
+
+test('build:win --check needs no Apple credentials and creates no signing key', {
+    skip: process.platform !== 'darwin',
+}, t => {
+    const root = temporary(t);
+    const bin = mockWindowsTools(root);
+    const cpu = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+    writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "host: ' + cpu + '-apple-darwin"\n', { mode: 0o700 });
+    writeFileSync(join(bin, 'rustup'), '#!/bin/sh\necho ' + windowsTarget + '\n', { mode: 0o700 });
+    const run = (...args) => spawnSync('npm', ['run', 'build:win', '--', ...args], {
+        cwd: new URL('../', import.meta.url), encoding: 'utf8',
+        env: {
+            HOME: root, CARGO_HOME: root, BOOKMANAGER_LLVM_MINGW: root, PATH: bin + ':' + process.env.PATH,
+            CI: 'true', npm_config_offline: 'true', BOOKMANAGER_MAC_SIGN_IDENTITY: 'invalid',
+            APPLE_KEYCHAIN_PROFILE: '--invalid', APPLE_KEYCHAIN: 'invalid',
+        },
+    });
+    const check = run('--check');
+    assert.equal(check.status, 0, check.stderr);
+    assert.match(check.stdout, /Windows x64/);
+    assert.doesNotMatch(check.stdout, /Apple|Developer ID|apple-darwin|Mac Universal/);
+    const invalid = run('--check', '--check');
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /npm run build:win/);
+    assert.equal(existsSync(join(root, 'Library', 'Application Support', 'BookManager Signing')), false);
 });
 
 test('a corrupt LLVM download is never extracted or kept', t => {

@@ -7,6 +7,16 @@
 - 다운로드 중에는 실제 수신한 바이트를 표시합니다. 준비·검증 단계에는 진행 중임을 표시하고, 준비 중 중단할 수 있습니다. 서명, 압축 해제, 앱 식별 검사와 정상 종료를 모두 통과해야 교체를 시작합니다.
 - 개발판, 서명 키가 설정되지 않은 빌드, 다른 운영체제와 CPU용 패키지, 이전 Electron ZIP은 직접 설치할 수 없습니다. 사용자가 선택한 지원 페이지 외에 별도 업로드나 문의 전송은 없습니다.
 
+## Mac에서 Windows만 빌드
+
+```sh
+npm run build:win
+```
+
+- Node.js와 npm, rustup, Mac의 명령줄 개발 도구가 필요합니다. 처음 실행할 때 Windows x64용 Rust 표준 라이브러리와 LLVM-MinGW가 없으면 설치합니다. `npm run build:win -- --check`로 설치나 키 생성 없이 준비 상태를 확인할 수 있습니다.
+- 통합 빌드와 같은 웹 서재, Windows 실행 파일 생성기와 [업데이트 키](#키-보관과-설정)를 사용합니다. Mac 앱과 다른 Mac CPU용 빌드 대상, Developer ID 인증서와 Apple 공증 프로필은 필요하지 않습니다.
+- Windows EXE에 인증서 서명을 하지 않습니다. ZIP에 업데이트 서명을 적용한 뒤 서명과 압축을 푼 실행 파일을 검증합니다. 성공하면 `dist/releases/<버전>-<UTC 시각>/`에 `BookManager-native-win-x64.zip`, `BookManager-native-win-x64.zip.sig`, `SHA256SUMS` 세 파일만 저장합니다. 이전 배포 폴더는 유지하고 GitHub에 자동으로 업로드하지 않습니다.
+
 ## Mac에서 두 플랫폼 빌드
 
 프로젝트 최상위 폴더에서 Node.js와 npm, rustup 및 Xcode의 `notarytool`과 `stapler`를 사용할 수 있어야 합니다. 아래 두 명령 중 실제 빌드에는 두 번째만 필요합니다.
@@ -49,7 +59,7 @@ Mac 코드 서명과 ZIP 업데이트 서명은 서로 다른 키를 사용합�
 | `APPLE_KEYCHAIN` | 별도 파일 키체인을 사용하는 경우에만 지정하는 저장소 밖의 절대 경로 |
 | `BOOKMANAGER_MAC_SIGN_IDENTITY` | Developer ID Application이 여러 개일 때 사용할 인증서의 SHA-1 지문 또는 키체인의 정확한 이름 |
 | `BOOKMANAGER_UPDATE_KEY_FILE` | 이미 사용하는 Ed25519 PKCS#8 DER 개인 키의 절대 경로. 저장소 밖의 본인 소유 일반 파일로 권한은 `600`을 권장합니다. 경로를 지정하면 자동으로 새 키를 만들지 않습니다. |
-| `BOOKMANAGER_UPDATE_PUBLIC_KEY` | 이전에 배포한 앱과의 일치 여부를 확인할 64자리 공개 키. 통합 빌드는 개인 키에서 이 값을 계산합니다. 미리 설정한 값과 다르면 중단합니다. |
+| `BOOKMANAGER_UPDATE_PUBLIC_KEY` | 이전에 배포한 앱과의 일치 여부를 확인할 64자리 공개 키. `build:all`과 `build:win`은 개인 키에서 이 값을 계산합니다. 미리 설정한 값과 다르면 중단합니다. |
 | `BOOKMANAGER_LLVM_MINGW` | 별도로 설치한 도구 폴더의 절대 경로. 하위에 `bin/x86_64-w64-mingw32-clang` 등이 있어야 합니다. |
 
 서명 키 내용이나 인증서 비밀번호는 명령줄에 넣지 않습니다. `npm run test:build`로 인증서 선택, 키 재사용·보호, 공증 실패 처리와 변경한 ZIP의 거부 동작을 검사할 수 있습니다.

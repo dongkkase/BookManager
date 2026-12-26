@@ -256,6 +256,16 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 
 ## 빌드와 검증
 
+### Mac에서 Windows 배포 파일만 만들기
+
+```sh
+npm run build:win
+```
+
+Windows x64용 `BookManager.exe`를 빌드하고 ZIP을 만든 뒤 업데이트 서명과 압축 해제 결과를 검증합니다. `dist/releases/<버전>-<UTC 시각>/`에 `BookManager-native-win-x64.zip`, `BookManager-native-win-x64.zip.sig`, `SHA256SUMS`를 저장합니다.
+
+Mac 앱 빌드와 Apple 공증은 건너뜁니다. Windows EXE는 인증서 없이 빌드하고 ZIP에는 `build:all`과 같은 [업데이트 키](plans/native/README.updating.md#키-보관과-설정)로 서명합니다. 준비 상태만 확인하려면 `npm run build:win -- --check`를 실행하세요.
+
 ### Mac에서 macOS와 Windows 배포 파일 함께 만들기
 
 ```sh
