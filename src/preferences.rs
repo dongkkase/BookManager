@@ -18,6 +18,7 @@ mod associations;
 mod notices;
 mod privacy;
 mod services;
+mod speech;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use values::Values;
@@ -52,7 +53,7 @@ enum List {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Service(services::Action),Voice,
+    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Service(services::Action),Speech(speech::Action),
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -71,6 +72,7 @@ pub(crate) struct Panel {
     associations:associations::State,
     folders:Option<library::State>,
     search:Option<services::State>,
+    speech:speech::State,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -96,10 +98,10 @@ pub(crate) struct Panel {
 impl Panel {
     fn dirty(&self)->bool {
         self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)
-            || self.search.as_ref().is_some_and(|state|state.draft.dirty())
+            || self.search.as_ref().is_some_and(|state|state.draft.dirty()) || self.speech.dirty()
     }
     fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading
-        && !self.search.as_ref().is_some_and(services::State::active)
+        && !self.search.as_ref().is_some_and(services::State::active) && self.speech.confirm.is_none() && !self.speech.choosing
         && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
@@ -144,7 +146,7 @@ impl Panel {
             3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader])
                 .chain(self.associations.actions().map(Association)).collect(),
             4=>self.search.as_ref().map(|s|s.actions(self.section)).unwrap_or_default(),
-            5=>vec![Voice],
+            5=>self.speech.actions(),
             6=>vec![Errors,Usage],
             _=>(0..notices::all().len()).map(Notice).collect(),
         }
@@ -268,6 +270,7 @@ impl Desk {
         p.selected=None;
         p.folders=None;
         p.search=None;
+        p.speech=Default::default();
         let Some(link)=self.lib.shared.clone() else {
             p.ready=true;
             p.draft=p.saved.clone();
@@ -289,6 +292,7 @@ impl Desk {
                     Ok((page,data,folders))=>{
                         let mut config=page.general;
                         p.search=Some(services::State::new(page.search,cx));
+                        p.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
                         s.workspace.bind_motion(&mut config);
                         let motion=config.motion();
                         p.folders=Some(library::State::new(folders,cx));
@@ -313,6 +317,7 @@ impl Desk {
         interface::sync(lang,&p.saved.font_family,p.saved.font_scale,cx);
         if !self.prefs.opened {return;}
         self.ensure_associations(cx);
+        self.preference_speech_tick(cx);
         if self.prefs.page==4 && let Some(state)=&mut self.prefs.search {
             state.prepare(w,cx);
         }
@@ -329,6 +334,7 @@ impl Desk {
             self.prefs.opened=false;
             self.prefs.folders=None;
             self.prefs.search=None;
+            self.prefs.speech=Default::default();
             self.prefs.preview=None;
             self.prefs.draft=self.prefs.saved.clone();
         }
@@ -341,6 +347,7 @@ impl Desk {
         p.opened=false;
         p.folders=None;
         p.search=None;
+        p.speech=Default::default();
         p.preview=None;
         p.draft=p.saved.clone();
         self.menu=Menu::None;
@@ -376,12 +383,13 @@ impl Desk {
             cx.notify();
             return;
         }
-        let search=self.prefs.search.as_ref().map(|s|s.draft.clone());
-        self.submit_preferences(self.prefs.draft.clone(),folders,search,w,cx);
+        let services=self.prefs.search.as_ref().zip(self.prefs.speech.editor.as_ref())
+            .map(|(s,v)|crate::shared::Services{search:s.draft.clone(),voice:v.clone()});
+        self.submit_preferences(self.prefs.draft.clone(),folders,services,w,cx);
     }
 
     fn submit_preferences(&mut self,submitted:Values,folders:Option<library::Change>,
-        search:Option<crate::providers::Draft>,w:&mut Window,cx:&mut Context<Self>){
+        services:Option<crate::shared::Services>,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         telemetry::submit(&submitted);
         p.saving=true;
@@ -392,17 +400,18 @@ impl Desk {
         if let Some(link)=self.lib.shared.clone(){
             let task=cx.background_spawn(async move{
                 let edit=folders.as_ref().map(|(before,after)|(before.as_slice(),after.as_slice()));
-                let output=link.apply_preferences(&old,&submitted,edit,search.as_ref());
-                (submitted,output,folders.map(|(_,after)|after),search)
+                let output=link.apply_preferences(&old,&submitted,edit,services.as_ref());
+                (submitted,output,folders.map(|(_,after)|after),services)
             });
             cx.spawn_in(w,async move|s,cx|{
-                let (submitted,result,after,search)=task.await;
+                let (submitted,result,after,services)=task.await;
                 let _=s.update_in(cx,|s,w,cx|{
                     let mut changed=None;
                     let saved=result.map(|(page,scan)|{
-                        if let Some(submitted)=search && let Some(state)=&mut s.prefs.search {
-                            if submitted.invalidates_cache() {crate::providers::clear();}
-                            state.acknowledge(&submitted,page.search.clone(),w,cx);
+                        if let Some(submitted)=services && let Some(state)=&mut s.prefs.search {
+                            if submitted.search.invalidates_cache() {crate::providers::clear();}
+                            state.acknowledge(&submitted.search,page.search.clone(),w,cx);
+                            s.prefs.speech.editor=Some(crate::shared::voice::Draft::new(page.voice));
                             s.adopt_search_preferences(page.search);
                         }
                         if let Some(rows)=after {
@@ -505,6 +514,7 @@ impl Desk {
             }
             Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
+            Speech(command)=>{self.speech_action(command,cx);return;}
             Service(command)=>{self.service_action(command,delta,w,cx);return;}
             Association(command)=>{self.association_action(command,cx);return;}
             Folder(command)=>{self.library_action(command,w,cx);return;}
@@ -556,13 +566,9 @@ impl Desk {
                 }
                 return;
             }
-            Screen|Library|Reader|Voice=>{
+            Screen|Library|Reader=>{
                 if p.saving{return;}
                 p.preview=None;
-                if action==Voice {
-                    narration::manage::open(self.lib.shared.clone(),self.c,self.automated,cx);
-                    return;
-                }
                 p.returning=true;
                 match action {
                     Screen=>self.pop(Menu::Settings,w,cx),

@@ -49,7 +49,10 @@ fn search_and_library_edits_share_the_same_commit_and_reject_stale_values()->Res
     external["api_keys"]["google"]=json!("different");
     fs::write(&file,serde_json::to_vec(&external)?)?;
     let kept=fs::read(&file)?;
-    assert!(f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&api)).is_err());
+    let mut speech=voice::Draft::new(page.voice);
+    speech.stage(0,"fixture-speech")?;
+    let edits=Services{search:api,voice:speech};
+    assert!(f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&edits)).is_err());
     assert_eq!(kept,fs::read(&file)?);
     assert_eq!(rows,f.link.registrations()?);
     let (page,_,_)=f.link.preferences()?;
@@ -57,12 +60,21 @@ fn search_and_library_edits_share_the_same_commit_and_reject_stale_values()->Res
     let mut fresh=Draft::new(page.search);
     fresh.current.disabled.insert(Provider::Kmas);
     fresh.replace("google",Some("accepted"),false)?;
-    let (stored,scan)=f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&fresh))?;
+    let mut speech=voice::Draft::new(page.voice);
+    speech.stage(0,"fixture-speech")?;
+    let edits=Services{search:fresh,voice:speech};
+    let (stored,scan)=f.link.apply_preferences(&before,&changed,Some((&rows,&folders)),Some(&edits))?;
+    assert!(stored.voice.present(0));
     assert!(stored.general==changed && scan.is_empty());
     assert!(stored.search.disabled.contains(&Provider::Kmas));
     let raw:Value=serde_json::from_slice(&fs::read(file)?)?;
     assert_eq!(raw["api_keys"]["service"],"kept");
     assert_eq!(raw["api_keys"]["google"],"accepted");
+    assert_eq!(raw["api_keys"]["tts_openai_key"],"fixture-speech");
+    let mut again=Draft::new(stored.search);
+    again.replace("google",Some("next"),false)?;
+    let edits=Services{search:again,voice:voice::Draft::new(stored.voice)};
+    f.link.apply_preferences(&changed,&changed,None,Some(&edits))?;
     assert_eq!(folders,f.link.registrations()?);
     Ok(())
 }

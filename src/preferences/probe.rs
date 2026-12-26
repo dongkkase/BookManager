@@ -37,6 +37,7 @@ impl Desk {
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
         result["folders"]=self.folder_preference_report();
         result["search"]=self.service_report(cx);
+        result["speech"]=self.speech_report();
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
             "restart":startup::graphics::restart(p.saved.hardware_acceleration),
             "unsaved":p.draft.hardware_acceleration!=p.saved.hardware_acceleration});
@@ -155,6 +156,7 @@ impl Desk {
                 self.open_file(file,Vec::new(),w,cx);
             }
             "voice"=>self.prefs.set_page(5),
+            _ if op.starts_with("tts-")=>self.exercise_speech(&op[4..],w,cx),
             "sound"=>self.preference_action(PrefAction::Play,1,w,cx),
             "listen"=>self.preference_action(PrefAction::Listen,1,w,cx),
             "sounds"=>self.preference_action(PrefAction::Show(List::Sound),1,w,cx),

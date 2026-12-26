@@ -55,6 +55,12 @@ impl Settings {
 pub(crate) struct Preferences {
     pub general:crate::preferences::Values,
     pub search:crate::providers::Policy,
+    pub voice:voice::Credentials,
+}
+
+pub(crate) struct Services {
+    pub search:crate::providers::Draft,
+    pub voice:voice::Draft,
 }
 
 impl Shared {
@@ -80,17 +86,29 @@ impl Shared {
         let values=Preferences {
             general:crate::preferences::Values::read(&raw),
             search:crate::providers::Policy::read(&raw),
+            voice:voice::Credentials::from(&raw),
         };
         Ok((values,self.0.source.clone(),folders))
     }
 
     pub(crate) fn apply_preferences(&self,old:&crate::preferences::Values,next:&crate::preferences::Values,
-        folders:Option<(&[scan::Registration],&[scan::Registration])>,search:Option<&crate::providers::Draft>,
+        folders:Option<(&[scan::Registration],&[scan::Registration])>,services:Option<&Services>,
     )->Result<(Preferences,Vec<PathBuf>)>{
+        // Validate any manually selected Google account file off the UI
+        // thread before acquiring the settings or library write locks.
+        if let Some(draft)=services {draft.voice.validate()?;}
         let apply=|raw:&mut Value|->Result<Preferences>{
             let general=next.commit(old,raw)?;
-            let search=if let Some(draft)=search {draft.commit(raw)?}else{crate::providers::Policy::read(raw)};
-            Ok(Preferences{general,search})
+            let (search,voice)=if let Some(draft)=services {
+                // Search checks the revision of all API keys. Apply it
+                // first and return the revision after both edits.
+                let search=draft.search.commit(raw)?;
+                if draft.voice.dirty() {
+                    let voice=draft.voice.apply(raw)?;
+                    (crate::providers::Policy::read(raw),voice)
+                } else {(search,voice::Credentials::from(raw))}
+            } else {(crate::providers::Policy::read(raw),voice::Credentials::from(raw))};
+            Ok(Preferences{general,search,voice})
         };
         if let Some((before,after))=folders {
             return self.register_with(before,after,apply);

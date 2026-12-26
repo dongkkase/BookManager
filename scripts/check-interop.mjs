@@ -2203,6 +2203,8 @@ async function verify() {
             const { checkProviderPreferences } = await import('../scripts/check-provider-preferences.mjs');
             const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
             await checkProviderPreferences({ run, source, config });
+            const { checkSpeechPreferences } = await import('../scripts/check-speech-preferences.mjs');
+            await checkSpeechPreferences({ run, source, config });
         }
         {
             const { checkStartup } = await import('../scripts/check-startup.mjs');

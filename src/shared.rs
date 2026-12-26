@@ -12,6 +12,7 @@ mod positions;
 pub(crate) mod metadata;
 mod lists;
 mod config;
+pub(crate) use config::Services;
 pub(crate) mod recents;
 mod providers;
 mod sharing;

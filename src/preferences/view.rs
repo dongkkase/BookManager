@@ -31,7 +31,7 @@ fn details(action:PrefAction,_p:&Panel)->(&'static str,String) {
         Association(_)|Viewer(_)|Reader=>unreachable!("grouped form"),
         Folder(_)=>("라이브러리",""),
         Service(_)=>unreachable!("grouped form"),
-        Voice=>("음성 읽기와 API 키","기본 음성, 클라우드와 로컬 음성, 발음과 재생 설정을 관리합니다."),
+        Speech(_)=>unreachable!("grouped form"),
         Errors|Usage|Notice(_)=>unreachable!("grouped form"),
     };
     (title,interface::tr(caption).into())
@@ -175,6 +175,7 @@ impl Desk {
         if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
         if p.page==3 {return pane.child(self.preference_viewers(cx));}
         if p.page==4 {return pane.child(self.preference_services(cx));}
+        if p.page==5 {return pane.child(self.preference_speech(cx));}
         if p.page==6 {return pane.child(self.preference_privacy(cx));}
         if p.page==7 {return pane.child(self.preference_licenses(cx));}
         let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
@@ -279,6 +280,7 @@ impl Desk {
         let mut mask=col().absolute().inset_0().occlude().pt(px(56.))
             .on_mouse_move(cx.listener(Self::drag_in_panel))
             .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog));
+        if let Some(yes)=p.speech.confirm {return mask.child(self.speech_question(yes,cx));}
         if let Some(modal)=self.service_dialog(cx) {return mask.child(modal);}
         if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}

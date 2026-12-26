@@ -3970,3 +3970,5 @@ NAVER API HUB Application의 인증 정보에서 Client ID·Client Secret을 복
 검색 API 설정	Search API settings	検索 API 設定
 AI 표지 제목 검색	AI Cover Title Search	AI表紙タイトル検索
 태그 표준화 규칙	Tag Standardization Rules	タグ標準化ルール
+서비스 계정 JSON을 선택할 수 없습니다.	Unable to select the service account JSON file.	サービス アカウントの JSON ファイルを選択できません。
+모델 설치는 확인 후 바로 시작합니다. 아래 ‘적용’ 버튼은 설정을 저장할 때만 사용합니다.	Installation starts as soon as you confirm. Apply saves your settings separately.	モデルのインストールは確認後すぐに始まります。下の「適用」ボタンは設定の保存にのみ使用します。

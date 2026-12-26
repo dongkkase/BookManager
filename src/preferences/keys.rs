@@ -44,6 +44,15 @@ impl Desk {
 
     pub(super) fn preference_command(&mut self,k:&str,shift:bool,cmd:bool,w:&mut Window,cx:&mut Context<Self>){
         if self.service_dialog_key(k,shift,cx) {return;}
+        if let Some(yes)=self.prefs.speech.confirm {
+            match k {
+                "escape"=>self.speech_confirm(false,cx),
+                "tab"|"left"|"right"=>self.prefs.speech.confirm=Some(!yes),
+                "enter"|"space"=>self.speech_confirm(yes,cx),
+                _=>{}
+            }
+            return;
+        }
         if let Some(accept)=self.prefs.associations.confirm {
             match k {
                 "escape"=>self.prefs.associations.confirm=None,

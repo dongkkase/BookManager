@@ -22,7 +22,7 @@ impl State {
 impl Desk {
     pub(in super::super) fn scroll_preference(&self,i:usize){
         let p=&self.prefs;
-        if matches!(p.page,0|1|3|4|6|7) {
+        if matches!(p.page,0|1|3|4|5|6|7) {
             if let Some(bounds)=p.form.bounds(i) {crate::keyboard::reveal(&p.scroll,bounds);}
             return;
         }

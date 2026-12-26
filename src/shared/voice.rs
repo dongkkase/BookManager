@@ -12,7 +12,7 @@ fn secret(j:&Value,i:usize)->&str {
 pub(crate) struct Credentials([Option<String>;2]);
 
 impl Credentials {
-    fn from(j:&Value)->Self {
+    pub(super) fn from(j:&Value)->Self {
         Self(std::array::from_fn(|i|{
             let s=secret(j,i);
             (!s.is_empty()).then(||leaf::neural::model::hash(s.as_bytes()))
@@ -34,6 +34,53 @@ impl Credentials {
     }
 }
 
+// New values can only come from an explicit paste or file choice.
+// A read of the shared profile stores just presence and revision.
+#[derive(Clone)]
+pub(crate) struct Draft {
+    pub original:Credentials,
+    edits:[Option<String>;2],
+}
+
+impl Draft {
+    pub fn new(original:Credentials)->Self {Self {original,edits:Default::default()}}
+
+    pub fn dirty(&self)->bool {self.edits.iter().any(Option::is_some)}
+
+    pub fn staged(&self,i:usize)->Option<bool> {
+        self.edits[i].as_ref().map(|v|!v.is_empty())
+    }
+
+    pub fn stage(&mut self,i:usize,value:&str)->Result<()> {
+        let text=value.trim();
+        ensure!(!text.is_empty() && value.len()<=128*1024,"비어 있지 않은 인증 정보를 확인하세요.");
+        if i==0 {auth::openai(text)?;}
+        self.edits[i]=Some(text.to_owned());
+        Ok(())
+    }
+
+    pub fn toggle_delete(&mut self,i:usize) {
+        if self.edits[i].take().is_none() && self.original.present(i) {
+            self.edits[i]=Some(String::new());
+        }
+    }
+
+    pub(super) fn validate(&self)->Result<()> {validate(&self.edits)}
+
+    pub(super) fn apply(&self,value:&mut Value)->Result<Credentials> {
+        self.original.patch(value,self.edits.clone())
+    }
+}
+
+fn validate(changes:&[Option<String>;2])->Result<()> {
+    for (i,v) in changes.iter().enumerate() {
+        if let Some(raw)=v.as_ref().map(|s|s.trim()).filter(|s|!s.is_empty()) {
+            if i==0 {auth::openai(raw)?;} else {auth::Google::parse(raw)?;}
+        }
+    }
+    Ok(())
+}
+
 impl Shared {
     pub fn voice_status(&self)->Result<Credentials> {
         Ok(Credentials::from(&self.settings()?.value))
@@ -47,11 +94,7 @@ impl Shared {
     }
 
     pub fn save_voice_keys(&self,old:&Credentials,changes:[Option<String>;2])->Result<Credentials> {
-        for (i,v) in changes.iter().enumerate() {
-            if let Some(raw)=v.as_ref().map(|s|s.trim()).filter(|s|!s.is_empty()) {
-                if i==0 {auth::openai(raw)?;} else {auth::Google::parse(raw)?;}
-            }
-        }
+        validate(&changes)?;
         let mut settings=self.settings()?;
         let result=old.patch(&mut settings.value,changes)?;
         settings.commit(||Ok(result))
@@ -61,6 +104,36 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_draft_reverts_staged_edits_and_keeps_valid_input_on_rejection()->Result<()> {
+        let mut raw=json!({"api_keys":{"tts_openai_key":"existing","ai_openai_key":"cover"}});
+        let mut editor=Draft::new(Credentials::from(&raw));
+        assert_eq!(editor.staged(0),None);
+        assert_eq!(editor.staged(1),None);
+        editor.stage(0,"  replacement ")?;
+        assert!(editor.stage(0,"bad\nvalue").is_err());
+        assert!(editor.stage(1,"  ").is_err());
+        assert!(editor.stage(1,&"x".repeat(128*1024+1)).is_err());
+        assert_eq!(editor.staged(0),Some(true));
+        assert_eq!(editor.staged(1),None);
+        editor.stage(1,"{}")?;
+        assert!(editor.validate().is_err());
+        editor.toggle_delete(1);
+        editor.validate()?;
+        assert!(editor.apply(&mut raw)?.present(0));
+        assert_eq!(raw["api_keys"]["tts_openai_key"],"replacement");
+        assert_eq!(raw["api_keys"]["ai_openai_key"],"cover");
+        assert!(raw["api_keys"]["tts_google_key"].is_null());
+        editor.toggle_delete(0);
+        assert!(!editor.dirty());
+        editor.toggle_delete(0);
+        assert_eq!(editor.staged(0),Some(false));
+        assert!(editor.apply(&mut raw).is_err());
+        editor.toggle_delete(0);
+        assert!(!editor.dirty());
+        Ok(())
+    }
 
     #[test]
     fn separate_keys_and_stale_edits() {
