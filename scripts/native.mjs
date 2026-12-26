@@ -10,12 +10,14 @@ const actions = {
     run: ['cargo', 'run', '--release', '--locked', '--bin', 'bookmanager-native', '--'],
     build: ['cargo', 'build', '--release', '--locked', '--bin', 'bookmanager-native'],
     test: ['cargo', 'test', '--release', '--locked'],
+    'build-epub': ['cargo', 'build', '--release', '--locked', '--features', 'layout-audit', '--example', 'epub_layout'],
     'build-turn': ['cargo', 'build', '--release', '--locked', '--example', 'turn', '--example', 'measure_pages'],
     desktop: ['cargo', 'test', '--release', '--locked', '--features', 'visual-checks', '--test', 'desktop', '--', '--ignored', '--test-threads=1'],
     lint: ['cargo', 'clippy', '--release', '--locked', '--all-targets', '--all-features', '--', '-D', 'warnings'],
     mac: ['/bin/bash', 'build-mac.sh'],
 };
 if (!Object.hasOwn(actions, action)) throw new Error('지원하지 않는 작업입니다.');
+if (action === 'build-epub' && process.platform !== 'darwin') throw new Error('예제 EPUB 대조는 macOS에서 실행하세요.');
 if (action === 'mac' && process.platform !== 'darwin') throw new Error('macOS에서 앱 번들을 빌드하세요.');
 
 if (['run','build'].includes(action) && !extra.length) {

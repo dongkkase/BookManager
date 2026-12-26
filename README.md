@@ -256,6 +256,7 @@ npm run build:mac
 
 - `npm run build`는 `target/release/bookmanager-native`를 만듭니다. macOS에서는 `npm run build:mac` 또는 `bash build-mac.sh`가 `dist/BookManager.app`을 만들고 로컬 서명, 번들 정보와 링크된 프레임워크를 검사합니다. 공개 배포 전에는 별도의 서명과 공증이 필요합니다.
 - `npm test`는 생성한 테스트 자료와 예제 책으로 수행합니다. `npm run test:desktop`에는 그래픽 세션이 필요합니다. 별도 임시 프로필에서 대시보드, 서재 탐색과 실제 뷰어 창을 검증합니다. macOS에서 기존 앱의 의존성이 설치돼 있으면 `bash build-mac.sh --visual-checks` 후 `npm run test:interop`으로 두 앱의 DB 호환성을 확인할 수 있습니다. 이 검사는 임시 서재와 예제 도서만 사용합니다. 기존 앱 테스트는 `npm run legacy2:test`, 웹 빌드는 `npm run legacy2:build`입니다.
+- `npm run test:epub`은 macOS에서 [예제 EPUB](examples/typography/방파제의%20작은%20기록.epub)을 두 가지 폭으로 열어 [기존 뷰어와 Rust의 글꼴·줄바꿈·삽화 배치](plans/native/README.epub.md)를 대조합니다. 기존 앱의 의존성과 그래픽 세션이 필요합니다. 임시 프로필만 사용하고 개인 서재는 열지 않습니다.
 - `npm run test:turn`은 [책장과 그림자](plans/native/README.performance.md#같은-각도에서-본-책장과-그림자)를 기존 앱과 대조합니다. 그래픽 세션과 `legacy2`의 Electron이 필요합니다. 두 앱의 서재와 계정은 열지 않습니다.
 - Windows 배포 빌드는 Windows 호스트, Visual Studio C++ 빌드 도구와 `fxc.exe`가 포함된 Windows SDK가 필요합니다. 현재 실행 검증의 기준은 macOS입니다. 다른 운영체제에서 Windows 대상 `cargo check`를 통과해도 Direct3D 화면과 음성·입력은 Windows에서 확인해야 합니다.
 - `layout-audit` 기능으로 빌드하는 `epub_layout` 예제는 macOS 전용 비교 도구입니다. 소유자만 접근하는 임시 폴더에서 실행하세요. 기본 뷰어에는 이 도구가 필요하지 않습니다.
