@@ -262,6 +262,9 @@ npm run build:mac
 
 [기존 앱과의 비교](plans/native/README.md)에서 [기능·UX 373개](plans/native/README.checks.md)와 [화면 143개](plans/native/README.screens.md)의 지원 범위, 기존 앱 진입 경로와 남은 차이를 확인할 수 있습니다.
 
+- [세 앱의 속도와 메모리](plans/native/README.performance.md)에서 161,770권의 서재를 열고 같은 PDF·EPUB 네 권을 읽었을 때 걸린 시간, 메모리 사용량과 책장 넘김을 비교했습니다.
+- [EPUB 200권 조판 비교](plans/native/README.epub.md)에서 글꼴, 줄바꿈, 장별 쪽수와 그림 배치의 일치 범위를 확인할 수 있습니다.
+
 기본 앱은 한국어·영어·일본어로 서재 탐색과 열람을 제공합니다. 일부 도구와 오류 안내는 한국어로 표시됩니다. 이식 현황은 [기능 비교표](plans/native/README.checks.md)에서 확인하세요. [Electron 개편판](backup/legacy2)과 Rust 앱은 서로 다른 업데이트 파일을 사용합니다. [프로젝트 홈페이지](docs)와 [배포 버전 정보](version.json)는 기존 공개판을 유지합니다.
 
 [MIT 라이선스](LICENSE) · [Rust 구성 요소 고지](THIRD_PARTY_NOTICES.md) · [Electron 구성 요소 고지](backup/legacy2/THIRD_PARTY_NOTICES.md)
