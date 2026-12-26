@@ -80,7 +80,10 @@ impl Editor {
         self.picker.update(cx,|input,cx|input.set("",w,cx));
     }
 
-    pub(super) fn busy(&self)->bool {self.old.busy || self.new.busy || self.fetching || self.search.working() || self.prefs.busy || self.new.fade()<1.}
+    pub(super) fn busy(&self)->bool {
+        self.old.busy || self.new.busy || self.fetching || self.search.working() || self.prefs.busy || self.new.fade()<1.
+            || self.transfer.zone.as_ref().is_some_and(|zone|zone.pending())
+    }
 
     pub(super) fn changed(&mut self) {self.revision=None;}
 

@@ -23,7 +23,7 @@ mod platform {
     }
 }
 
-pub(crate) struct Zone(Rc<platform::Destination>);
+pub(crate) struct Zone(Rc<platform::Destination>,async_channel::Receiver<Option<ImageInput>>);
 
 impl Zone {
     pub(crate) fn attach(w:&mut Window,cx:&mut Context<Desk>,
@@ -31,14 +31,18 @@ impl Zone {
         let (send,rx)=async_channel::bounded(1);
         let zone=Rc::new(platform::Destination::new(w,send)?);
         let current=Rc::downgrade(&zone);
+        let pending=rx.clone();
         cx.spawn_in(w,async move |view,cx|{
             while let Ok(input)=rx.recv().await {
                 if current.upgrade().is_none() {break;}
                 if view.update_in(cx,|desk,w,cx|receive(desk,input,w,cx)).is_err() {break;}
             }
         }).detach();
-        Some(Self(zone))
+        Some(Self(zone,pending))
     }
+
+    // The OS can finish the drop before GPUI handles it on the main thread.
+    pub(crate) fn pending(&self)->bool { !self.1.is_empty() }
 
     #[cfg(all(feature="visual-checks",target_os="macos"))]
     pub(crate) fn exercise(&self,html:&str) {self.0.exercise(html);}

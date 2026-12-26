@@ -125,6 +125,7 @@ impl Search {
 impl Editor {
     pub(super) fn switch_search(&mut self,catalog:bool,w:&mut Window,cx:&mut Context<Desk>) {
         if self.search.catalog==catalog {return;}
+        if catalog {self.transfer.zone=None;}
         // Keep the last completed page and its small visible strip on each tab.
         // An unfinished request may not populate the other tab after the swap.
         let v=&mut self.search;

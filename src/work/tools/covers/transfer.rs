@@ -56,8 +56,11 @@ impl Desk {
             self.message("공개 웹 이미지 주소를 사용하세요.",cx);
             return;
         };
-        self.work.tools.covers.transfer.address=Some(address);
         self.pop(Menu::ArtRemote,w,cx);
+        if self.menu==Menu::ArtRemote {
+            // Detach the native destination with the dialog, before the next paint.
+            self.work.tools.covers.transfer=Transfer{zone:None,address:Some(address)};
+        }
     }
 
     pub(super) fn accept_remote_cover(&mut self,w:&mut Window,cx:&mut Context<Self>) {

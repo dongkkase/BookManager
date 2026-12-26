@@ -702,19 +702,24 @@ async function verify() {
         assert.equal(webHits.catalog, false);
         assert.equal(webHits.hits[0], 14);
         if (process.platform === 'darwin') assert.equal(webHits.zone, true);
-        const remote = (await step('organize-tool-web-link')).work;
-        assert.equal(remote.menu, 'ArtRemote');
-        assert.equal(remote.tools.art.zone, false);
-        assert.equal(remote.tools.art.origin, 'https://covers.example.org');
-        const cancelled = (await step('organize-key-escape')).work.tools.art;
-        assert.equal(cancelled.origin, null);
-        assert.deepEqual(cancelled.size, intake.art.size);
-        assert.deepEqual(cancelled.hits, webHits.hits);
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const remote = (await step('organize-tool-web-link')).work;
+            assert.equal(remote.menu, 'ArtRemote');
+            assert.equal(remote.tools.art.zone, false);
+            assert.equal(remote.tools.art.origin, 'https://covers.example.org');
+            const cancelled = (await step('organize-key-escape')).work.tools.art;
+            assert.equal(cancelled.origin, null);
+            if (process.platform === 'darwin') assert.equal(cancelled.zone, true);
+            assert.deepEqual(cancelled.size, intake.art.size);
+            assert.deepEqual(cancelled.hits, webHits.hits);
+        }
         const dropped = (await step('organize-tool-web-drop')).work.tools.art;
         assert.deepEqual(dropped.size, [113, 167]);
         assert.deepEqual(dropped.hits, webHits.hits);
         assert.equal((await step('organize-tool-api-tab')).work.tools.art.zone, false);
-        assert.deepEqual((await step('organize-tool-local-tab')).work.tools.art.hits, webHits.hits);
+        const backToWeb = (await step('organize-tool-local-tab')).work.tools.art;
+        assert.deepEqual(backToWeb.hits, webHits.hits);
+        if (process.platform === 'darwin') assert.equal(backToWeb.zone, true);
         const closedWeb = (await step('organize-tool-web-close')).work.tools.art;
         assert.deepEqual(closedWeb.hits, [0, 0, 0]);
         assert.deepEqual(closedWeb.size, [113, 167]);

@@ -66,6 +66,7 @@ impl Drop for Editor {
 impl Portraits {
     pub fn pending(&self)->bool {
         self.queue.pending() || !self.loading.is_empty() || self.editor.as_ref().is_some_and(|e|e.busy)
+            || self.drop_zone.as_ref().is_some_and(|zone|zone.pending())
     }
 
     pub fn begin(&mut self,menu:Menu) {
