@@ -6,6 +6,7 @@ import {
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultKey, selectIdentity, sha256, updateKey, verifyArchive } from './release-signing.mjs';
+import { checkNotary, notarizeMac, notarySettings, validateTicket } from './release-notary.mjs';
 import { otherMacTarget, prepareTargets, releaseEnv, windowsTarget } from './release-toolchain.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
@@ -18,13 +19,15 @@ function run(command, args, options = {}) {
     const { capture, input } = options;
     const result = spawnSync(command, args, {
         cwd: root, env: options.env || env, encoding: 'utf8', input,
-        stdio: [input ? 'pipe' : 'ignore', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
+        stdio: [options.interactive ? 'inherit' : input ? 'pipe' : 'ignore', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
     });
     if (result.error) throw new Error(basename(command) + ' 실행 오류 (' + result.error.code + ')');
     if (result.status !== 0) {
+        if (capture && options.missing?.test(result.stderr + result.stdout)) return null;
         const reason = result.signal || result.status;
         throw new Error((options.failure || basename(command) + ' 실행 실패') + ' (' + reason + ')');
     }
+    if (capture === 'stdout') return result.stdout;
     return capture ? result.stdout + result.stderr : '';
 }
 
@@ -69,6 +72,10 @@ function packageApp({ work, output, version, credentials }, windows) {
         if (sha256(source) !== sha256(restored)) throw new Error('압축한 Windows 실행 파일이 다릅니다.');
     } else {
         inspectMac(restored, version);
+        validateTicket(run, restored);
+        run('/usr/sbin/spctl', ['--assess', '--type', 'execute', restored], {
+            capture: true, failure: '압축을 푼 Mac 앱이 Gatekeeper 검사를 통과하지 못했습니다.',
+        });
     }
     return [digest + '  ' + name, sha256(join(output, name + '.sig')) + '  ' + name + '.sig'];
 }
@@ -83,7 +90,7 @@ function prepareOutput(version) {
     return join(parent, version + '-' + stamp);
 }
 
-function main() {
+async function main() {
     process.umask(0o077);
     const args = process.argv.slice(2);
     const check = args.length === 1 && args[0] === '--check';
@@ -104,6 +111,9 @@ function main() {
     const identities = run('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { capture: true });
     const identity = selectIdentity(identities, process.env.BOOKMANAGER_MAC_SIGN_IDENTITY);
     console.log('BookManager ' + version + ' · Mac Universal (Apple Silicon + Intel) / Windows x64 · Developer ID 확인');
+    const notary = notarySettings(process.env);
+    checkNotary(run, notary, !check && !process.env.CI && process.stdin.isTTY && process.stdout.isTTY);
+    console.log('Apple 공증 키체인 인증 확인');
     const keyFile = process.env.BOOKMANAGER_UPDATE_KEY_FILE;
     const credentials = updateKey({
         file: keyFile || defaultKey, allowCreate: !keyFile, pin: env.BOOKMANAGER_UPDATE_PUBLIC_KEY, check,
@@ -123,16 +133,16 @@ function main() {
     try {
         const output = join(work, 'packages');
         mkdirSync(output);
-        console.log('1/4 웹 서재와 두 플랫폼의 배포 파일 생성기 준비');
+        console.log('1/5 웹 서재와 두 플랫폼의 배포 파일 생성기 준비');
         if (!existsSync(join(root, 'backup', 'legacy2', 'node_modules'))) {
             run(process.execPath, ['scripts/prepare-legacy2.mjs']);
         }
         run(process.execPath, ['scripts/build-web-client.mjs']);
         run('cargo', ['build', '--release', '--locked', '--example', 'package_update']);
-        console.log('2/4 Windows x64 포터블 앱 빌드 · EXE 인증서 서명 생략');
+        console.log('2/5 Windows x64 포터블 앱 빌드 · EXE 인증서 서명 생략');
         run('cargo', ['build', '--release', '--locked', '--bin', 'bookmanager-native', '--target', windowsTarget], { env: win });
         copyFileSync(join(target, windowsTarget, 'release', 'bookmanager-native.exe'), join(work, 'BookManager.exe'));
-        console.log('3/4 Mac Universal 앱 빌드와 Developer ID 서명');
+        console.log('3/5 Mac Universal 앱 빌드와 Developer ID 서명');
         run('cargo', ['build', '--release', '--locked', '--bin', 'bookmanager-native', '--target', secondMac]);
         run('/bin/bash', ['build-mac.sh', '--stage', work, secondMac]);
         const app = join(work, 'BookManager.app');
@@ -140,7 +150,10 @@ function main() {
             capture: true, failure: 'Mac 서명에 실패했습니다. 키체인 접근 권한과 Apple 타임스탬프 서버 연결을 확인하세요.',
         });
         inspectMac(app, version);
-        console.log('4/4 두 앱 압축, 업데이트 서명과 압축 해제 검증');
+        console.log('4/5 Mac 앱만 Apple 공증에 제출하고 승인 및 티켓 부착 대기');
+        await notarizeMac(run, notary, work);
+        inspectMac(app, version);
+        console.log('5/5 두 앱 압축, 업데이트 서명 및 압축 해제 후 공증 검증');
         const context = { work, output, version, credentials };
         const hashes = [...packageApp(context, false), ...packageApp(context, true)];
         writeFileSync(join(output, 'SHA256SUMS'), hashes.join('\n') + '\n', { flag: 'wx' });
@@ -148,14 +161,14 @@ function main() {
         renameSync(output, destination);
         console.log('완료 · ZIP 2개와 .sig 2개, SHA256SUMS');
         console.log(destination);
-        console.log('Apple 공증 및 GitHub 업로드는 실행하지 않았습니다.');
+        console.log('Apple 공증 및 Gatekeeper 검사 통과 · GitHub에는 업로드하지 않았습니다.');
     } finally {
         rmSync(work, { recursive: true, force: true });
     }
 }
 
 try {
-    main();
+    await main();
 } catch (error) {
     console.error('배포 빌드 중단 · ' + error.message);
     process.exitCode = 1;

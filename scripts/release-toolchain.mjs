@@ -27,6 +27,10 @@ export function releaseEnv(original, root) {
     delete env.BOOKMANAGER_MAC_UNIVERSAL;
     delete env.BOOKMANAGER_UPDATE_KEY_FILE;
     delete env.BOOKMANAGER_MAC_SIGN_IDENTITY;
+    // Legacy signing variables must not reach compilers, npm hooks or the web client.
+    for (const name of Object.keys(env)) {
+        if (/^(?:APPLE_|(?:WIN_)?CSC_|NOTARYTOOL_|APP_STORE_CONNECT_)/i.test(name)) delete env[name];
+    }
     return env;
 }
 

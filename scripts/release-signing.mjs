@@ -23,9 +23,9 @@ export function selectIdentity(list, preference = '') {
     return candidates[0];
 }
 
-function checkParent(folder) {
+export function checkParent(folder) {
     for (let path = folder; ; path = dirname(path)) {
-        if (existsSync(join(path, '.git'))) throw new Error('업데이트 개인 키는 Git 저장소 밖에서만 사용할 수 있습니다.');
+        if (existsSync(join(path, '.git'))) throw new Error('서명용 키와 키체인은 Git 저장소 밖에서만 사용할 수 있습니다.');
         if (path === dirname(path)) return;
     }
 }

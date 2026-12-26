@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { selectIdentity, sha256, updateKey, verifyArchive } from './release-signing.mjs';
+import { checkNotary, notarizeMac, notarySettings, validateTicket } from './release-notary.mjs';
 import { otherMacTarget, prepareTargets, releaseEnv, windowsEnv, windowsTarget } from './release-toolchain.mjs';
 
 function temporary(t) {
@@ -160,4 +161,148 @@ test('release builds keep the developer cache separate and remap absolute paths'
     assert.equal(after.BOOKMANAGER_WINDOWS_BUNDLE, undefined);
     assert.equal(after.BOOKMANAGER_MAC_UNIVERSAL, undefined);
     assert.equal(before.RUSTFLAGS, '-C opt-level=3');
+});
+
+test('only the keychain reference is used and no Apple credentials reach the compilation environment', t => {
+    const folder = temporary(t);
+    const file = join(folder, 'external.keychain-db');
+    writeFileSync(file, 'test keychain path');
+    const source = {
+        APPLE_KEYCHAIN_PROFILE: 'Signing Profile', APPLE_KEYCHAIN: file,
+        APPLE_ID: 'example', APPLE_APP_SPECIFIC_PASSWORD: 'unused', APPLE_TEAM_ID: 'example',
+        APPLE_API_KEY: 'unused', APPLE_API_KEY_ID: 'unused', APPLE_API_ISSUER: 'unused',
+        CSC_LINK: 'unused', CSC_KEY_PASSWORD: 'unused', WIN_CSC_KEY_PASSWORD: 'unused',
+        NOTARYTOOL_PASSWORD: 'unused', APP_STORE_CONNECT_API_KEY: 'unused',
+    };
+    const settings = notarySettings(source);
+    assert.deepEqual(settings.args, ['--keychain-profile', 'Signing Profile', '--keychain', file]);
+    const child = releaseEnv(source, folder);
+    for (const name of Object.keys(source)) assert.equal(child[name], undefined);
+    assert.deepEqual(notarySettings({}).args, ['--keychain-profile', 'BookManager']);
+    assert.throws(() => notarySettings({ APPLE_KEYCHAIN_PROFILE: '--password' }));
+    assert.throws(() => notarySettings({ APPLE_KEYCHAIN: './example.keychain-db' }));
+    mkdirSync(join(folder, '.git'));
+    assert.throws(() => notarySettings(source), /Git/);
+});
+
+test('preflight checks both Apple tools and credentials without creating any profile or uploading', () => {
+    const actions = [];
+    const run = (file, args, options) => {
+        assert.equal(file, '/usr/bin/xcrun');
+        assert.ok(options.capture);
+        actions.push(args);
+        if (args[1] === 'history') return null;
+        return '';
+    };
+    assert.throws(() => checkNotary(run, notarySettings({}), false), /store-credentials/);
+    assert.deepEqual(actions.map(a => a[1]), ['notarytool', 'stapler', 'history']);
+    assert.throws(() => checkNotary(run, notarySettings({ APPLE_KEYCHAIN_PROFILE: 'other' }), true), /프로필/);
+    assert.equal(actions.some(a => a.includes('store-credentials') || a.includes('submit')), false);
+});
+
+test('an interactive first build uses the Apple prompt once and rechecks the saved profile', () => {
+    let registered = false;
+    let checked = 0;
+    let prompts = 0;
+    const run = (file, args, options) => {
+        if (args[1] === 'store-credentials') {
+            assert.deepEqual(args, ['notarytool', 'store-credentials', 'BookManager']);
+            assert.equal(options.interactive, true);
+            assert.equal(options.input, undefined);
+            registered = true;
+            prompts++;
+        } else if (args[1] === 'history') {
+            checked++;
+            assert.ok(options.missing.test('Error: No Keychain password item found for profile: BookManager'));
+            assert.ok(!options.missing.test('Authentication failed'));
+            return registered ? '{}' : null;
+        }
+    };
+    checkNotary(run, notarySettings({}), true);
+    checkNotary(run, notarySettings({}), true);
+    assert.equal(prompts, 1);
+    assert.equal(checked, 3);
+});
+
+test('an authentication error never overwrites an existing profile or bypasses the check', () => {
+    const calls = [];
+    const run = (file, args, options) => {
+        calls.push(args[1]);
+        if (args[1] === 'history') {
+            assert.ok(!options.missing.test('HTTP status code: 401. Invalid credentials.'));
+            throw new Error(options.failure);
+        }
+    };
+    assert.throws(() => checkNotary(run, notarySettings({}), true), /공증 인증.*401.*앱 전용 암호/);
+    assert.deepEqual(calls, ['notarytool', 'stapler', 'history']);
+});
+
+const jobId = '00000000-0000-4000-8000-000000000001';
+const acceptance = JSON.stringify({ id: jobId, status: 'Accepted' });
+
+test('submits only the signed app, waits for acceptance and retries ticket delivery without resubmission', async t => {
+    const folder = temporary(t);
+    const actions = [];
+    const pauses = [];
+    let unavailable = true;
+    const run = (file, args, options) => {
+        if (file === '/usr/bin/ditto') {
+            assert.deepEqual(args.slice(-2), [join(folder, 'BookManager.app'), join(folder, 'BookManager-notary.zip')]);
+            assert.ok(args.includes('--keepParent'));
+            actions.push('archive');
+            return '';
+        }
+        assert.equal(file, '/usr/bin/xcrun');
+        assert.ok(options.capture);
+        actions.push(args[1]);
+        if (args[1] === 'submit') {
+            assert.deepEqual(args, ['notarytool', 'submit', join(folder, 'BookManager-notary.zip'),
+                '--keychain-profile', 'BookManager', '--wait', '--output-format', 'json', '--no-progress']);
+            return acceptance;
+        }
+        assert.equal(args.at(-1), join(folder, 'BookManager.app'));
+        if (args[1] === 'staple' && unavailable) {
+            unavailable = false;
+            throw new Error('ticket pending');
+        }
+    };
+    await notarizeMac(run, notarySettings({}), folder, async ms => pauses.push(ms));
+    assert.deepEqual(actions, ['archive', 'submit', 'staple', 'staple', 'validate']);
+    assert.deepEqual(pauses, [5000]);
+});
+
+test('unapproved or malformed Apple responses never reach stapling and raw responses are not printed', async t => {
+    const folder = temporary(t);
+    for (const response of ['untrusted details', 'null', '{}', '{"status":"Accepted","id":"untrusted details"}',
+        ...['Invalid', 'Rejected', 'In Progress', 'accepted'].map(status =>
+            JSON.stringify({ id: jobId, status, message: 'untrusted details' }))]) {
+        const actions = [];
+        const run = (file, args) => {
+            actions.push(file === '/usr/bin/ditto' ? 'archive' : args[1]);
+            return response;
+        };
+        await assert.rejects(notarizeMac(run, notarySettings({}), folder), error =>
+            /공증/.test(error.message) && !error.message.includes('untrusted details'));
+        assert.deepEqual(actions, ['archive', 'submit']);
+    }
+});
+
+test('a missing ticket fails closed both before packaging and after extraction', async t => {
+    const folder = temporary(t);
+    let submits = 0;
+    let validates = 0;
+    const run = (file, args) => {
+        if (args[1] === 'submit') {
+            submits++;
+            return acceptance;
+        }
+        if (args[1] === 'validate') {
+            validates++;
+            throw new Error('no ticket');
+        }
+    };
+    await assert.rejects(notarizeMac(run, notarySettings({}), folder, async () => {}), /no ticket/);
+    assert.equal(submits, 1);
+    assert.equal(validates, 5);
+    assert.throws(() => validateTicket(run, join(folder, 'restored', 'BookManager.app')), /no ticket/);
 });

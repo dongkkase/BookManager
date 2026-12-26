@@ -45,7 +45,9 @@ impl Platform {
     pub fn accepts(self,name:&str)->bool {
         if self==Self::Windows {return name==EXE;}
         let Some(path)=name.strip_prefix("BookManager.app/") else{return false;};
+        // The stapled notary ticket and the code-signature resource seal are separate files.
         matches!(path,BINARY | MARKER | "Contents/Info.plist" | "Contents/_CodeSignature/CodeResources"
+            | "Contents/CodeResources"
             | "Contents/Resources/BookManager.icns" | "Contents/Resources/bookmanager-web-client.zip"
             | "Contents/Resources/THIRD_PARTY_NOTICES.md" | "Contents/Resources/LICENSE"
             | "Contents/Resources/third_party/README.md"

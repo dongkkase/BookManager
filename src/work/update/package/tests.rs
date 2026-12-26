@@ -37,6 +37,30 @@ fn only_enclosed_native_layouts_with_the_exact_manifest(){
 }
 
 #[test]
+fn mac_update_preserves_the_stapled_ticket_separately_from_the_resource_seal(){
+    let dir=tempfile::tempdir().unwrap();
+    let platform=Platform::Mac;
+    let v=Version::current();
+    let manifest=format::manifest(v,platform.name().unwrap());
+    let mark=format!("{ID}\n");
+    let ticket="BookManager.app/Contents/CodeResources";
+    let seal="BookManager.app/Contents/_CodeSignature/CodeResources";
+    let sample=archive(&[(MANIFEST,manifest.as_bytes()),
+        ("BookManager.app/Contents/MacOS/BookManager",b"fixture"),
+        ("BookManager.app/Contents/Info.plist",b"plist"),
+        ("BookManager.app/Contents/Resources/bookmanager-build",mark.as_bytes()),
+        (ticket,b"ticket"),(seal,b"seal")]);
+    let dest=dir.path().join("out");
+    unzip(platform,sample,&dest,v,&Progress::default()).unwrap();
+    assert_eq!(fs::read(dest.join(ticket)).unwrap(),b"ticket");
+    assert_eq!(fs::read(dest.join(seal)).unwrap(),b"seal");
+    for invalid in ["Contents/CodeResources/extra","Contents/CodeResources.bak","Contents/Resources/CodeResources"] {
+        assert!(!platform.accepts(&format!("{MAC}/{invalid}")));
+    }
+    assert!(!Platform::Windows.accepts(ticket));
+}
+
+#[test]
 fn mac_native_marker_is_required_and_binaries_are_checked_before_launch(){
     let dir=tempfile::tempdir().unwrap();
     let base=dir.path().canonicalize().unwrap();

@@ -264,8 +264,9 @@ npm run build:all
 
 Mac에서 한 번 실행하면 Apple Silicon과 Intel을 모두 지원하는 **Mac Universal** 앱과 **Windows x64** 포터블 앱을 만듭니다. 두 ZIP의 서명과 압축 해제 검사를 마치면 `dist/releases/<버전>-<UTC 시각>/`에 ZIP 2개, 각각의 업데이트 서명(`.sig`)과 `SHA256SUMS`를 저장합니다. 이전 결과와 로컬용 `dist/BookManager.app`은 유지합니다.
 
-- Mac 앱에는 키체인의 Developer ID Application 인증서로 서명합니다. Windows EXE는 인증서 없이 빌드합니다. Apple 공증과 GitHub 업로드는 별도입니다.
-- 처음 실행할 때 빌드에 필요한 Mac과 Windows용 Rust 표준 라이브러리와 LLVM-MinGW가 없으면 내려받습니다. Node.js, npm, rustup, Xcode 명령줄 도구와 유효한 Mac 배포 인증서가 필요합니다. `npm run build:all -- --check`로 먼저 확인할 수 있습니다.
+- Mac 앱에 Developer ID로 서명하고 [Apple 공증](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)을 받습니다. 공증 티켓을 붙인 뒤 ZIP을 만들고 다시 풀어 티켓과 Gatekeeper 검사를 진행합니다. Windows EXE는 인증서 없이 빌드합니다. GitHub에는 자동 업로드하지 않습니다.
+- 처음 실행할 때 터미널에서 `BookManager` 공증 프로필을 찾지 못하면 Apple 도구가 키체인 등록을 안내합니다. [앱 전용 암호](https://support.apple.com/ko-kr/102654)는 해당 도구의 암호 입력란에만 입력하세요. 기존 키체인 프로필을 쓸 때는 [공증 설정](plans/native/README.updating.md#apple-공증-설정)을 확인하세요.
+- Node.js, npm, rustup, `notarytool`과 `stapler`가 포함된 Xcode, 유효한 Mac 배포 인증서가 필요합니다. Mac과 Windows용 Rust 표준 라이브러리와 LLVM-MinGW가 없으면 내려받습니다. `npm run build:all -- --check`는 앱을 제출하지 않고 준비 상태와 Apple 인증을 확인합니다.
 - **첫 빌드 후 `~/Library/Application Support/BookManager Signing/` 폴더를 안전하게 백업하세요.** 두 ZIP의 서명에 쓰는 개인 키는 저장소 밖에 보관합니다. 다른 Mac이나 기존 배포 키를 쓰는 경우 [배포 설정](plans/native/README.updating.md#mac에서-두-플랫폼-빌드)을 먼저 확인하세요.
 
 ### 로컬 빌드와 테스트
