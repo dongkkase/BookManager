@@ -40,6 +40,8 @@ struct Display {
     detail: bool,
     right_detail: bool,
     detail_size: f32,
+    #[serde(default)]
+    manual_detail_height: Option<bool>,
     thumb_size: f32,
     #[serde(default)]
     scales: Option<[f32; 3]>,
@@ -344,6 +346,7 @@ impl Desk {
             });
             self.detail_sizes = ui.detail_sizes.unwrap_or([184., 355.]);
             self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
+            self.manual_detail_height = ui.manual_detail_height.unwrap_or(self.detail_sizes[0] != 184.);
             self.show_initials = ui.show_initials;
             self.show_pages = ui.show_pages;
             self.show_progress = ui.show_progress;
@@ -359,6 +362,7 @@ impl Desk {
             let saved = &snapshot.display.browse;
             self.sidebar = saved.folder_left_panel_width.unwrap_or(224.).clamp(220., 520.);
             self.right_detail = saved.folder_detail_panel_position == "right";
+            self.manual_detail_height = saved.folder_detail_panel_height.is_some_and(|h| h > 0.);
             self.detail_sizes = [
                 saved.folder_detail_panel_height.unwrap_or(184.).clamp(112., 420.),
                 saved.folder_detail_panel_width.unwrap_or(355.).clamp(300., 640.),
@@ -440,6 +444,7 @@ impl Desk {
         let display = Display {
             dark: self.c.dark, accent: self.accent, sidebar: self.sidebar, sidebar_open: self.sidebar_open,
             sections: self.sections, autoplay: self.autoplay, detail: self.detail, right_detail: self.right_detail,
+            manual_detail_height: Some(self.manual_detail_height),
             detail_size: self.detail_size, thumb_size: self.thumb_size, show_initials: self.show_initials,
             scales: Some(self.scales), detail_sizes: Some(self.detail_sizes),
             show_pages: self.show_pages, show_progress: self.show_progress,

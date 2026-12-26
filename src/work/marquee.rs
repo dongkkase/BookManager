@@ -22,22 +22,8 @@ pub(super) struct Area {
     tick:Instant,
 }
 
-impl Grid {
-    pub fn cell_metrics(self,view:View)->(f32,f32,f32,f32) {
-        let width=(self.width-82.).max(132.);
-        match view {
-            View::Grid=>{
-                let gap=((width-(self.cover+2.)*self.cols as f32)/(self.cols.saturating_sub(1).max(1)) as f32-10.).max(2.);
-                (self.cover+12.,gap,13.,6.)
-            }
-            View::Tile=>((width+16.)/self.cols as f32-16.,16.,18.,5.),
-            View::Table=>(self.width-10.,16.,0.,0.),
-        }
-    }
-}
-
 fn span(g:Grid,view:View,start:[f64;2],end:[f64;2],rows:&Rows)->Span {
-    let (cell,gap,left,top)=g.cell_metrics(view);
+    let (cell,gap,left)=g.cell_metrics(view);
     let (x0,x1)=(start[0].min(end[0]),start[0].max(end[0]));
     let (y0,y1)=(start[1].min(end[1]),start[1].max(end[1]));
     let mut columns=(0,0);
@@ -48,7 +34,7 @@ fn span(g:Grid,view:View,start:[f64;2],end:[f64;2],rows:&Rows)->Span {
             columns.1=col+1;
         }
     }
-    let hits=rows.overlap(y0,y1,top);
+    let hits=rows.overlap(y0+f64::from(crate::shelves::row_gap(view)),y1,0.);
     Span {row0:hits.start,row1:hits.end,columns}
 }
 
@@ -186,8 +172,20 @@ mod tests {
     use super::{Grid,View,Rows,auto_speed,span};
 
     #[test]
+    fn empty_space_between_covers_does_not_extend_a_selection() {
+        let g=Grid {width:1216.,cols:9,step:234.,cover:112.89,..Default::default()};
+        let rows=Rows::new(50,&[],g.cols,g.step,36.);
+        let between=span(g,View::Grid,[133.,20.],[145.,25.],&rows);
+        assert_eq!(between.columns,(0,0));
+        let below=span(g,View::Grid,[20.,216.],[30.,230.],&rows);
+        assert_eq!(below.row0,below.row1);
+        let next=span(g,View::Grid,[20.,216.],[150.,235.],&rows);
+        assert_eq!((next.row0,next.row1,next.columns),(1,2,(0,2)));
+    }
+
+    #[test]
     fn logical_range_reaches_unmounted_rows_and_clamps_short_final_rows() {
-        let mut g=Grid {width:910.,cols:5,step:224.,cover:111.,..Default::default()};
+        let mut g=Grid {width:910.,cols:5,step:224.,cover:111.,tile_width:370.,..Default::default()};
         let range=span(g,View::Grid,[16.,20.],[850.,9050.],&Rows::new(184,&[],g.cols,g.step,40.));
         assert_eq!((range.row0,range.row1,range.columns),(0,37,(0,5)));
         let tile=span(g,View::Tile,[90.,2300.],[26.,224.],&Rows::new(360,&[],g.cols,g.step,40.));

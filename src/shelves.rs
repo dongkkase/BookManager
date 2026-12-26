@@ -2,6 +2,9 @@ use super::*;
 use chrono::{DateTime, Local};
 use crate::metadata::Field;
 pub(crate) mod rows;
+pub(crate) mod placeholder;
+mod layout;
+pub(crate) use layout::row_gap;
 
 impl Desk {
     fn detail_length(&self) -> f32 {
@@ -10,46 +13,40 @@ impl Desk {
         } else if self.right_detail {
             self.detail_size.clamp(215., ((self.width - self.left()) * 0.50).max(215.))
         } else {
-            let selected = !self.browser.selection.indices.is_empty();
-            let available = self.height - self.search_extra() - if self.audio.is_some() { 64. } else { 0. }
-                - if self.extra_bar() { 35. } else { 0. };
-            (self.detail_size - if selected { 13. } else { 0. }).min((available - 435.).max(105.))
+            let b = &self.browser;
+            let width = self.width - self.left();
+            let area = self.height - self.shelf_content_top() - 35. - 46.
+                - if self.audio.is_some() { 64. } else { 0. };
+            if self.manual_detail_height {
+                return layout::panel_height(area, Some(self.detail_size), false, 0.);
+            }
+            let single = width >= 1040. && b.selection.indices.len() == 1;
+            let preferred = layout::panel_height(area, None, single, 0.);
+            if b.view == View::Table || b.entries.is_empty() {
+                return preferred;
+            }
+            let grid = Grid { width, height: area - preferred - 1., ..Grid::default() }
+                .arrange(b.view, self.scales[b.view as usize], !b.letters.is_empty(), b.entries.len(), &b.groups);
+            let heading = if b.groups.is_empty() { 0. } else { interface::row_height(36.) };
+            let first = layout::PADDING + heading + grid.step - row_gap(b.view);
+            layout::panel_height(area, None, single, first)
         }
     }
     fn extra_bar(&self) -> bool {
         self.show_initials || self.browser.filter_on() || self.browser.group != Group::Off || self.browser.route.recent().is_some()
     }
+    fn shelf_content_top(&self) -> f32 {
+        156. + self.search_extra() + self.author_header_size() + if self.extra_bar() { 35. } else { 0. }
+    }
     pub fn measure_grid(&self) -> Grid {
         let detail = self.detail_length();
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
-        let origin =
-            156. + self.search_extra() + self.author_header_size() + if self.extra_bar() { 35. } else { 0. } + if self.browser.view == View::Table { 35. } else { 0. };
+        let origin = self.shelf_content_top() + if self.browser.view == View::Table { 35. } else { 0. };
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
             - if self.audio.is_some() { 64. } else { 0. };
-        let content = (width - 82.).max(132.);
-        let size = self.scales[self.browser.view as usize];
-        let (cols, cover, step) = match self.browser.view {
-            View::Grid => {
-                let caption_height=68.+2.*(interface::size(17.)-17.);
-                let limit = ((height - caption_height) / 1.5).max(45.);
-                let requested = (72. + size * 0.52 + (size - 75.).max(0.)).round().min(limit);
-                let n = ((content + 18.) / (requested + 18.)).floor().max(1.);
-                let cover = ((content + 18.) / n - 18.).min(requested * 1.1).min(limit).floor().max(40.);
-                (n as usize, cover, (cover * 1.5).round() + caption_height)
-            }
-            View::Tile => {
-                let desired = ((234. + size * 1.8)*interface::scale().max(1.)).round().max(260.);
-                let n = ((content + 16.) / (desired + 16.)).floor().max(1.);
-                let cover = (52. + size * 0.56).round().min(((content + 16.) / n - 16.) * 0.36)
-                    .min(((height - 30.) / 1.5).max(45.));
-                (n as usize, cover, ((cover * 1.5).round() + 30.).max(30.+interface::size(93.)))
-            }
-            View::Table => {
-                let cover = (32. + size * 0.28).round() / 1.5;
-                (1, cover, interface::row_height((36. + size * 0.42).round()))
-            }
-        };
-        Grid { cols, cover, step, origin, width, height }
+        let b = &self.browser;
+        Grid { width, height, origin, ..Grid::default() }.arrange(b.view, self.scales[b.view as usize],
+            !b.letters.is_empty(), b.entries.len(), &b.groups)
     }
     pub fn reveal(&self, ix: usize, strategy: ScrollStrategy) {
         let rows=self.shelf_rows();
@@ -87,6 +84,7 @@ impl Desk {
     }
     pub fn library_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
+        self.placeholders.update(c, w, cx);
         let last = self.grid;
         let g = self.measure_grid();
         let resized=last.cols!=g.cols || last.step!=g.step || last.height!=g.height;
@@ -196,6 +194,7 @@ impl Desk {
                 }),
             )
             .size_full()
+            .when(!is_table, |items| items.py(px(layout::PADDING)))
             .track_scroll(&self.grid_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
             list = list.child(items);
@@ -326,15 +325,16 @@ impl Desk {
     fn result_row(&mut self, entries: std::ops::Range<usize>, g: Grid, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
         let view = self.browser.view;
-        let (cell,gap,left,top)=g.cell_metrics(view);
-        let mut out=row().items_start().w_full().h(px(g.step)).flex_none().pt(px(top)).pl(px(left)).gap(px(gap));
-        for ix in entries {
+        let (cell,gap,left)=g.cell_metrics(view);
+        let mut out=row().items_start().w_full().h(px(g.step)).flex_none().pl(px(left)).gap(px(gap));
+        for (column, ix) in entries.enumerate() {
             let entry = self.browser.entries[ix];
+            let width = layout::cell_width(cell, column);
             self.request_entry_covers(entry,w,cx);
             let active = self.browser.selection.indices.contains(&ix);
             let child = match view {
-                View::Grid => self.thumbnail(entry, cell, g.cover, active),
-                View::Tile => self.tile(entry, cell, g.cover, active),
+                View::Grid => self.thumbnail(entry, width, g, active),
+                View::Tile => self.tile(entry, width, g.cover, g.step, active),
                 View::Table => self.table_row(entry, cell, g.cover, active),
             };
             let item = child
@@ -374,11 +374,11 @@ impl Desk {
             .w(px(width))
             .h(px(height))
             .rounded(px(4.))
-            .shadow(shadow(0x121f3230, 3., 6.))
+            .when(show_count, |n| n.shadow(shadow(0x121f3230, 3., 6.)))
             .bg(rgb(c.soft));
         if let Some(id) = entry.book(&self.lib) {
             let b = &self.lib.books[id];
-            if self.lib.local && width < 44. && self.pictures.get(&id).and_then(Option::as_ref).is_none() {
+            if self.lib.local && !self.has_picture(id) {
                 pic = pic.child(self.file_art(width, height, false));
             } else {
                 pic = pic.child(self.book_cover(id, width, height, 3.));
@@ -422,8 +422,8 @@ impl Desk {
                             b.percent,
                             width,
                             4.,
-                            if b.percent < 100 { 0x985307 } else { c.muted },
-                            0xf4f7ffde,
+                            if b.percent < 100 { if c.dark { c.gold } else { 0x985307 } } else { c.muted },
+                            if c.dark { 0x0e161bde } else { 0xf4f7ffde },
                         )
                         .absolute()
                         .bottom_0()
@@ -457,9 +457,8 @@ impl Desk {
         } else {
             let samples = self.loaded_covers(entry);
             if self.lib.local && matches!(entry, Entry::Folder(_)) && samples.is_empty() {
-                return pic.child(self.file_art(width, height, true));
-            }
-            if samples.is_empty() {
+                pic = pic.child(self.file_art(width, height, true));
+            } else if samples.is_empty() {
                 pic = pic.child(center().size_full().bg(rgb(c.tint)).rounded(px(6.)).child(icon(
                     if matches!(entry, Entry::Author(_)) { "User" }
                         else if matches!(entry,Entry::Collection(_)) { "Layers" } else { "Folder" },
@@ -509,9 +508,10 @@ impl Desk {
     fn display_title(&self, entry: Entry) -> String {
         self.gap(entry).map_or_else(|| entry.display(&self.lib,self.browser.route).to_owned(), |g| g.title.clone())
     }
-    fn thumbnail(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+    fn thumbnail(&self, entry: Entry, cover: f32, grid: Grid, selected: bool) -> Div {
         let c = self.c;
-        let height = (cover * 1.5).round() + 1.;
+        let step = grid.step;
+        let height = (grid.cover * 1.5).round();
         let subtitle = match (self.browser.route, entry) {
             (Route::Missing, Entry::Book(i)) if !self.lib.local => match i {
                 4 => "3, 6권 누락",
@@ -522,23 +522,26 @@ impl Desk {
             _ => self.gap(entry).map_or_else(|| entry.info(&self.lib), |g| g.label()),
         };
         col()
-            .w(px(cell))
+            .w(px(cover))
+            .h(px(step - row_gap(View::Grid)))
             .flex_none()
-            .rounded(px(8.))
-            .p(px(6.))
-            .when(selected, |n| n.bg(rgb(c.tint)))
+            .rounded(px(5.))
+            .relative()
+            .when(selected, |n| n.child(div().absolute().top(px(-5.)).left(px(-5.))
+                .w(px(cover + 10.)).h(px(step - row_gap(View::Grid) + 10.))
+                .rounded(c.round(8.)).bg(rgb(c.tint))))
             .child(self.picture(entry, cover, height, selected, true))
             .child(
-                line(self.display_title(entry), 12., 660., if selected { c.accent } else { c.ink })
+                line(self.display_title(entry), 12., 620., if selected { c.accent } else { c.ink })
                     .line_height(px(interface::size(17.)))
                     .mt(px(7.)),
             )
             .child(line(subtitle, 11., 520., c.caption()).line_height(px(interface::size(17.))).mt(px(2.)))
     }
-    fn tile(&self, entry: Entry, cell: f32, cover: f32, selected: bool) -> Div {
+    fn tile(&self, entry: Entry, cell: f32, cover: f32, step: f32, selected: bool) -> Div {
         let c = self.c;
-        let height = (cover * 1.5).round() + 1.;
-        let body_height=height.max(interface::size(93.));
+        let height = (cover * 1.5).round();
+        let body_height = step - row_gap(View::Tile) - 18.;
         let mut details = col()
             .flex_1()
             .h(px(body_height))
@@ -553,7 +556,8 @@ impl Desk {
             } else if book.author.is_empty() {
                 book.name()
             } else {
-                format!("{} · {} · {}", book.author, book.publisher, book.genre)
+                [book.author.as_str(), &*book.publisher, &*book.genre]
+                    .into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ")
             };
             let mut counts = self.lib.duration(i).unwrap_or_else(|| {
                 if book.pages > 0 { format!("{}p", book.pages) } else { bytes(book.size) }
@@ -578,15 +582,15 @@ impl Desk {
         }
         row()
             .w(px(cell))
-            .h(px(body_height + 20.))
+            .h(px(step - row_gap(View::Tile)))
             .flex_none()
-            .rounded(px(8.))
+            .rounded(c.round(10.))
             .border_1()
             .border_color(rgb(c.line))
-            .p(px(9.))
-            .gap(px(15.))
+            .p(px(8.))
+            .gap(px(14.))
             .overflow_hidden()
-            .when(selected, |n| n.border_2().border_color(rgb(c.accent)).p(px(8.)).bg(rgb(c.tint)))
+            .when(selected, |n| n.border_2().border_color(rgb(c.accent)).p(px(7.)).bg(rgb(c.tint)))
             .child(self.picture(entry, cover, height, selected, false))
             .child(details)
     }
@@ -681,6 +685,12 @@ impl Desk {
         let size = self.detail_length();
         let side = self.right_detail;
         let selected = self.browser.selection.active.map(|ix| self.browser.entries[ix]);
+        let current = selected.filter(|_| self.browser.selection.indices.len() == 1);
+        if current != self.detail_entry {
+            self.detail_entry = current;
+            self.detail_scroll = ScrollHandle::new();
+            cx.on_next_frame(w, |_, _, cx| cx.notify());
+        }
         let handle = div()
             .absolute()
             .left_0()
@@ -752,12 +762,23 @@ impl Desk {
     fn detail_body(&self, entry: Entry, size: f32, side: bool, cx: &Context<Self>) -> Div {
         let c = self.c;
         let width = if side { size } else { self.grid.width };
-        let height = if side { 194. } else { (size - 34.).clamp(70., 175.) };
         let book = entry.book(&self.lib).map(|id| &self.lib.books[id]);
+        let compact = !side && (565. ..1040.).contains(&width) && book.is_some();
+        let padding = if compact { (width * 0.016).clamp(12., 16.) } else { 19. };
+        let height = if side { 194. } else if compact { 109.5 } else { (size - 34.).clamp(70., 175.) };
+        let text_width = if side { width - 38. } else if compact { (width * 0.192).clamp(165., 187.) } else { 215. };
+        let metadata_width = if side {
+            width - 38.
+        } else if compact {
+            // Deduct the scroll track, margins, poster, gaps and separators.
+            (width - 10. - padding * 2. - 73. - 34. - text_width - 2.) * 0.5
+        } else {
+            382.
+        };
         let title = self.display_title(entry);
         let gap = self.gap(entry);
         let poster =
-            click(self.picture(entry, height * 0.67, height, false, false).child(self.preview.anchor()),
+            click(self.picture(entry, height * (2. / 3.), height, false, false).child(self.preview.anchor()),
                 "detail-pic", cx, move |s, w, cx| {
                 if let Some(id)=entry.book(&s.lib) {
                     s.preview_cover(id,cover::Source::Shelf,w,cx);
@@ -766,7 +787,7 @@ impl Desk {
         let action = row()
             .gap(px(6.))
             .w_full()
-            .mt(px(8.))
+            .mt(px(if compact { 39. } else { 8. }))
             .mb(px(6.))
             .child(click(
                 center()
@@ -788,7 +809,7 @@ impl Desk {
                 else {s.show_context(w,cx);}
             }));
         let mut text = col()
-            .w(px(if side { width - 38. } else { 215. }))
+            .w(px(text_width))
             .flex_none()
             .child(line(title, 18., 720., c.ink))
             .child(
@@ -839,10 +860,15 @@ impl Desk {
         } else {
             text = text.child(line(entry.size_label(&self.lib), 11., 540., c.muted));
         }
-        let head = if side { col().flex_none().items_center().w_full() } else { row().flex_none() };
-        let mut sections =
-            if side { col().w_full().flex_none() } else { row().min_w_0().h_full().items_start().w_full() };
-        sections = sections.gap(px(18.)).child(head.gap(px(17.)).child(poster).child(text));
+        let head = if side { col().flex_none().items_center().w_full() } else { row().flex_none().items_start() };
+        let mut sections = if side {
+            col().w_full().flex_none()
+        } else {
+            row().min_w_0().items_start().w_full()
+                .when(compact, |n| n.min_h(px(228.))).when(!compact, |n| n.h_full())
+        };
+        sections = sections.gap(px(if compact { 0. } else { 18. }))
+            .child(head.gap(px(17.)).when(compact, |n| n.mr(px(17.))).child(poster).child(text));
         if let Some(note) = entry.note(&self.lib) {
             sections = sections.child(col().flex_1().min_w_0().gap(px(9.))
                 .child(line(format!("{} · {}", note.label(), note.date), 12., 630., c.accent))
@@ -884,17 +910,18 @@ impl Desk {
                     },
                 ),
             ];
-            if side || width > 755. {
-                let mut stats = col().w(px(if side { width - 38. } else { 382. })).flex_none();
-                for group in fields.chunks(if side { 1 } else { 2 }) {
-                    let mut each = row().h(px(34.)).flex_none().gap(px(9.)).border_b_1().border_color(rgb(c.line));
+            if side || width >= 565. {
+                let mut stats = col().w(px(metadata_width)).flex_none();
+                for group in fields.chunks(if side || compact { 1 } else { 2 }) {
+                    let mut each = row().h(px(if compact { 28.5 } else { 34. })).flex_none().gap(px(9.))
+                        .border_b_1().border_color(rgb(c.line)).when(compact, |n| n.px(px(8.)));
                     for (icon_name, name, value) in group {
                         let field = row()
                                 .flex_1()
                                 .min_w_0()
                                 .gap(px(7.))
                                 .child(icon(icon_name, 12., c.muted))
-                                .child(line(*name, 11., 560., c.muted).w(px(67.)))
+                                .child(line(*name, 11., 560., c.muted).w(px(if compact { 60. } else { 67. })))
                                 .child(line(
                                     if value.is_empty() { "-".to_owned() } else { value.to_owned() },
                                     11.5,
@@ -914,13 +941,13 @@ impl Desk {
                     stats = stats.child(each);
                 }
                 if !side {
-                    sections = sections.child(rule(c.line, height));
+                    sections = sections.child(rule(c.line, if compact { 228. } else { height }));
                 }
                 sections = sections.child(stats);
             }
-            if side || width > 907. {
+            if side || width >= 565. {
                 if !side {
-                    sections = sections.child(rule(c.line, height));
+                    sections = sections.child(rule(c.line, if compact { 228. } else { height }));
                 }
                 let desc = gap.map(|g| g.label()).or_else(|| self.lib.summary(i))
                     .or_else(||Some(self.inspector.get(entry,"summary").to_owned()).filter(|v|!v.is_empty()))
@@ -930,6 +957,7 @@ impl Desk {
                     col()
                         .when(!side, |e| e.flex_1())
                         .when(side, |e| e.flex_none())
+                        .when(compact, |e| e.px(px(12.)).pt(px(15.)))
                         .pt(px(13.))
                         .gap(px(7.))
                         .child(row().gap(px(6.)).child(icon("FileText", 13., c.gold)).child(label(
@@ -945,76 +973,13 @@ impl Desk {
         } else if let Entry::Folder(i) = entry {
             sections=sections.child(self.folder_information(i,side));
         }
-        let mut content=col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(19.)).py(px(16.))
+        let mut content=col().id("item-details").w_full().h_full().overflow_y_scroll().px(px(padding)).py(px(16.))
+            .track_scroll(&self.detail_scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(sections.flex_none());
         if let Entry::Book(i)=entry && gap.is_none() {
             content=content.child(self.about_book(i,false,cx));
         }
-        col().size_full().child(content)
-    }
-}
-
-impl Desk {
-    fn file_art(&self, width: f32, height: f32, directory: bool) -> Div {
-        let c = self.c;
-        let color = if directory { 0xe9a331 } else { c.accent };
-        let edge = mix(0x132c44, color, 0.62);
-        let frame = center().w(px(width)).h(px(height)).rounded(px(4.)).bg(linear_gradient(
-            155.,
-            linear_color_stop(rgb(mix(c.panel, color, 0.024)), 0.),
-            linear_color_stop(rgb(mix(c.panel, color, 0.11)), 1.),
-        ));
-        if directory {
-            return frame.child(icon("Folder", width * 0.59, color));
-        }
-        let book = col()
-            .relative()
-            .w(px(width * 0.5))
-            .h(px(width * 0.62))
-            .bg(rgb(edge))
-            .rounded(px(width * 0.06))
-            .child(
-                div()
-                    .h(px(width * 0.075))
-                    .rounded_full()
-                    .absolute()
-                    .bottom(px(width * 0.02))
-                    .left(px(width * 0.02))
-                    .right(px(width * 0.022))
-                    .bg(rgb(0xffffff)),
-            )
-            .child(
-                center()
-                    .w_full()
-                    .h(px(width * 0.53))
-                    .rounded(px(width * 0.048))
-                    .border_1()
-                    .border_color(rgb(edge))
-                    .bg(linear_gradient(
-                        160.,
-                        linear_color_stop(rgb(mix(color, 0xffffff, 0.32)), 0.),
-                        linear_color_stop(rgb(mix(color, 0x101f4b, 0.25)), 1.),
-                    ))
-                    .child(icon("Brand", width * 0.2, 0xffffff)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(width * 0.07))
-                    .top_0()
-                    .bottom(px(width * 0.08))
-                    .w(px(1.))
-                    .bg(rgba(0x1833636b)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right(px(width * 0.095))
-                    .top_0()
-                    .w(px(width * 0.075))
-                    .h(px(width * 0.19))
-                    .bg(rgb(0xf0b250)),
-            );
-        frame.child(book)
+        let visible = if side { f32::from(self.detail_scroll.bounds().size.height) } else { size };
+        col().relative().size_full().child(content).child(self.scroll_thumb(&self.detail_scroll, visible, 8, cx))
     }
 }

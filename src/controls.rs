@@ -1,10 +1,32 @@
 use super::*;
 
+#[derive(Debug, PartialEq)]
+enum Crumb {
+    Location(Route),
+    Directory(PathBuf),
+}
+
+fn trail(lib: &Library, routes: &[Route], limit: usize) -> (bool, Vec<Crumb>) {
+    // Show the real path for a local library. Favorites and collections keep
+    // their own path so the route back to the originating list stays intact.
+    if lib.local && routes.first() == Some(&Route::Libraries)
+        && let Some(&Route::Folder(id)) = routes.last()
+        && lib.folders[id].path.is_absolute()
+    {
+        let mut ancestors = lib.folders[id].path.ancestors();
+        let mut parts = ancestors.by_ref().take(limit).map(|p| Crumb::Directory(p.into())).collect::<Vec<_>>();
+        parts.reverse();
+        return (ancestors.next().is_some(), parts);
+    }
+    let skip = routes.len().saturating_sub(limit);
+    (skip > 0, routes[skip..].iter().copied().map(Crumb::Location).collect())
+}
+
 impl Desk {
     pub fn crumbs(&self, route: Route) -> Vec<Route> {
         let mut out = vec![route];
         let mut next = self.parent_route(route);
-        while next != Route::Dashboard {
+        while next != Route::Dashboard && !out.contains(&next) {
             out.push(next);
             next = self.parent_route(next);
         }
@@ -12,15 +34,18 @@ impl Desk {
         out
     }
     pub fn search_extra(&self) -> f32 {
-        if self.width - self.left() < 760. { 46. } else { 0. }
+        if self.width - self.left() < 760. { 33. } else { 0. }
     }
     pub fn path_bar(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
         let avail = self.width - self.left();
         let compact = avail < 890.;
         let action = |name, text: &str| if avail < 680. { square(name, c).bg(rgb(c.tint)) } else { chip(name, text, c) };
-        let mut bar =
-            row().w_full().flex_none().h(px(51.)).pt(px(10.)).px(px(if compact { 8. } else { 19. })).gap(px(3.));
+        let wrap = self.search_extra() > 0.;
+        let tag_title = !compact || (wrap && avail >= 565.);
+        let mut bar = row().w_full().flex_none()
+            .h(px(if wrap { 44. } else { 51. })).pt(px(if wrap { 6. } else { 10. }))
+            .px(px(if compact { 8. } else { 19. })).gap(px(3.));
         let route = self.browser.route;
         for (i, name) in ["ChevronLeft", "ChevronRight", "ChevronUp"].into_iter().enumerate() {
             let enabled = match i {
@@ -48,30 +73,37 @@ impl Desk {
             cx,
             Desk::edit_path,
         ));
-        let crumbs = self.crumbs(route);
-        let limit = if compact {
-            1
-        } else if avail > 1080. {
-            4
-        } else {
-            2
-        };
-        let skip = crumbs.len().saturating_sub(limit);
-        for (i, &part) in crumbs.iter().enumerate().skip(skip) {
-            if i > skip {
+        let limit = if avail > 1080. || (wrap && avail >= 565.) { 3 } else if compact { 1 } else { 2 };
+        let (hidden, parts) = trail(&self.lib, &self.crumbs(route), limit);
+        let last = parts.len().saturating_sub(1);
+        if hidden && !compact {
+            path = path.child(button(row().h(px(28.)).child(label("…", 12., 500., c.muted)),
+                "more-crumbs", c, cx, Desk::edit_path));
+        }
+        for (i, part) in parts.into_iter().enumerate() {
+            if i > 0 || hidden && !compact {
                 path = path.child(icon("ChevronRight", 10., c.muted));
             }
+            let caption = match &part {
+                Crumb::Location(loc) => loc.title(&self.lib).to_owned(),
+                Crumb::Directory(p) => p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned(),
+            };
             path = path.child(button(
                 row().h(px(28.)).rounded(c.round(6.)).min_w_0().child(line(
-                    part.title(&self.lib).to_owned(),
-                    12.,
-                    if part == route { 670. } else { 540. },
-                    if part == route { c.ink } else { c.muted },
+                    caption, 12., if i == last { 630. } else { 540. },
+                    if i == last { c.ink } else { c.muted },
                 )),
-                ("crumb", i),
-                c,
-                cx,
-                move |s, w, cx| if part == route { s.edit_path(w, cx) } else { s.go(part, w, cx) },
+                ("crumb", i), c, cx,
+                move |s, w, cx| {
+                    if i == last { s.edit_path(w, cx); return; }
+                    match &part {
+                        Crumb::Location(loc) => s.go(*loc, w, cx),
+                        Crumb::Directory(p) => {
+                            if let Some(id) = s.lib.directory(p) { s.go(Route::Folder(id), w, cx); }
+                            else { s.browse_here(p.clone(), w, cx); }
+                        }
+                    }
+                },
             ));
         }
         bar = bar
@@ -102,7 +134,7 @@ impl Desk {
         } else if route == Route::Notes {
             bar = bar.child(button(action("TextQuote", "주석 모아보기"), "show-notes", c, cx,
                 |s,_,_| s.notebook.feed = true));
-        } else if !compact {
+        } else if !compact || wrap {
             let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
             let star = center().size(px(30.)).rounded(c.round(6.)).child(icon(
                 if fav { "StarFill" } else { "Star" },
@@ -119,8 +151,7 @@ impl Desk {
                 }))
                 .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
-        let wrap = self.search_extra() > 0.;
-        let search_size = if wrap { (avail - 68.).max(190.) } else if compact { 376. } else { (avail * 0.474).min(710.) };
+        let search_size = if wrap { (avail - if tag_title { 107. } else { 68. }).max(190.) } else if compact { 376. } else { (avail * 0.474).min(710.) };
         let mut search = row()
             .h(px(40.))
             .w(px(search_size))
@@ -200,9 +231,9 @@ impl Desk {
             outline(c)
                 .h(px(40.))
                 .ml(px(6.))
-                .px(px(if compact { 8. } else { 14. }))
+                .px(px(if tag_title { 14. } else { 8. }))
                 .child(icon("Tags", 15., c.ink))
-                .when(!compact, |e| e.child(label("태그", 13., 620., c.ink))),
+                .when(tag_title, |e| e.child(label("태그", 13., 620., c.ink))),
             "genres",
             c,
             cx,
@@ -210,7 +241,7 @@ impl Desk {
         );
         if wrap {
             col().flex_none().w_full().child(bar).child(
-                row().flex_none().h(px(46.)).w_full().px(px(8.)).child(search).child(tags)
+                row().flex_none().h(px(40.)).w_full().px(px(12.)).child(search).child(tags)
             )
         } else { bar.child(search).child(tags) }
     }
@@ -604,5 +635,29 @@ impl Desk {
         self.right_detail = !self.right_detail;
         self.detail = true;
         self.detail_size = self.detail_sizes[usize::from(self.right_detail)];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Crumb, Library, PathBuf, Route, trail};
+
+    #[test]
+    fn disk_breadcrumbs_include_real_parents_while_favorites_stay_logical() {
+        let root = if cfg!(windows) { PathBuf::from(r"C:\") } else { PathBuf::from("/") };
+        let path = root.join("books").join("서재");
+        let mut lib = Library { local: true, ..Library::default() };
+        lib.folders.push(crate::library::Folder { path: path.clone(), ..Default::default() });
+        let route = Route::Folder(0);
+        let physical = [Route::Libraries, route];
+        assert_eq!(trail(&lib, &physical, 2), (true, vec![
+            Crumb::Directory(root.join("books")), Crumb::Directory(path),
+        ]));
+        assert!(!trail(&lib, &physical, 3).0);
+        assert_eq!(trail(&lib, &[Route::Favorites, route], 2), (false, vec![
+            Crumb::Location(Route::Favorites), Crumb::Location(route),
+        ]));
+        lib.local = false;
+        assert_eq!(trail(&lib, &physical, 1), (true, vec![Crumb::Location(route)]));
     }
 }

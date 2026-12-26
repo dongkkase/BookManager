@@ -398,6 +398,7 @@ impl Desk {
                         s.right_detail = false;
                         s.detail = true;
                         s.detail_size = 184.;
+                        s.manual_detail_height = false;
                         s.detail_sizes = [184., 355.];
                         s.scales = [75.; 3];
                         s.thumb_size = 110.;

@@ -609,6 +609,15 @@ mod tests {
     }
 
     #[test]
+    fn empty_legacy_sort_uses_the_filename_in_ascending_order() {
+        use crate::browser::{Browser, Sort};
+        let lib = Library { local: true, snapshot: Some(Snapshot::default()), ..Default::default() };
+        let (browser, _) = Browser::for_library(&lib);
+        assert_eq!(browser.sort, Sort::from_key("name"));
+        assert!(!browser.descending);
+    }
+
+    #[test]
     fn imported_display_settings_control_the_actual_browser() {
         use crate::browser::{Browser, Sort, View};
         let prefs = Display {

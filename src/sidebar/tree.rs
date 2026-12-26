@@ -50,7 +50,7 @@ impl Branch {
 impl Tree {
     pub fn can_expand(&self, lib: &Library, id: usize) -> bool {
         let dir = &lib.folders[id];
-        if !dir.transient { return !dir.children.is_empty(); }
+        if !dir.transient { return !dir.children.is_empty() || dir.parent.is_none(); }
         self.unknown(id) || self.busy(id) || self.failed(id)
             || dir.children.iter().any(|&child| lib.folders[child].transient)
     }
@@ -110,6 +110,19 @@ pub(crate) fn neighbor(rows: &[Branch], index: usize, key: &str) -> Option<Route
 mod tests {
     use super::*;
     use crate::library::Folder;
+
+    #[test]
+    fn an_empty_library_root_can_be_expanded_and_collapsed() {
+        let mut lib = Library::default();
+        lib.folders.push(Folder::default());
+        lib.roots.push(0);
+        let tree = Tree::default();
+        assert!(tree.can_expand(&lib, 0));
+        let rows = tree.rows(&lib, &HashSet::from([0]));
+        assert_eq!(rows[1].kind, Kind::Empty);
+        assert_eq!(neighbor(&rows, 0, "down"), None);
+        assert_eq!(tree.rows(&lib, &HashSet::new()).len(), 1);
+    }
 
     #[test]
     fn status_rows_are_visible_but_never_keyboard_destinations() {

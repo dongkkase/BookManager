@@ -46,9 +46,10 @@ impl Desk {
         let mut current=self.row_cache.0.borrow_mut();
         if let Some((saved,rows))=&*current && *saved==key {return rows.clone();}
         let mut rows=Rows::new(count,&self.browser.groups,columns,step,heading);
-        if self.browser.view!=View::Table && rows.grouped() {
-            for run in &mut rows.runs {run.top+=18.;}
-            rows.height+=36.;
+        if self.browser.view!=View::Table {
+            let inset=f64::from(layout::PADDING);
+            for run in &mut rows.runs {run.top+=inset;}
+            rows.height+=2.*inset;
         }
         let rows=Rc::new(rows);
         *current=Some((key,rows.clone()));
@@ -151,7 +152,7 @@ impl Rows {
 
     // Keep the backing element in the pixel range where f32 still resolves
     // individual points. Only very tall catalogs need a compressed scrollbar.
-    fn physical_height(&self)->f64 {self.height.min(8_000_000.)}
+    pub(crate) fn physical_height(&self)->f64 {self.height.min(8_000_000.)}
 
     pub(crate) fn limit(&self,height:f32)->f64 {(self.height-f64::from(height)).max(0.)}
 

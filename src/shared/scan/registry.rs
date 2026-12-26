@@ -57,7 +57,7 @@ impl Status {
     pub fn text(&self)->String {
         use crate::interface::{tr,format};
         if !self.label.is_empty() {return tr(self.label).into();}
-        let Some(t)=self.checked else {return tr("미스캔").into();};
+        let Some(t)=self.checked else {return tr("인덱스 없음").into();};
         let d=(chrono::Utc::now().timestamp()-t).max(0);
         match d {
             0..60=>tr("방금 전").into(),
@@ -137,7 +137,7 @@ impl Shared {
         for reg in roots {
             let path=key(&reg.path)?;
             let mtime=reg.path.symlink_metadata().ok().filter(fs::Metadata::is_dir).and_then(|v|millis(&v).ok());
-            let mut status=Status{label:"미스캔",retry:true,..Default::default()};
+            let mut status=Status{label:"인덱스 없음",retry:true,..Default::default()};
             let mut rows=q.query(params![path,path.nfc().collect::<String>()])?;
             if let Some(row)=rows.next()? {
                 let field=|i|row.get_ref(i).ok().and_then(|v|v.as_str().ok()).unwrap_or_default();
@@ -150,7 +150,7 @@ impl Shared {
                     "scanning" if status.running=>"진행 중",
                     "error"=>"오류",
                     "cancelled"|"scanning"=>"중단됨",
-                    _ if status.checked.is_none()=>"미스캔",
+                    _ if status.checked.is_none()=>"인덱스 없음",
                     _ if mtime.is_some_and(|v|v>previous+2.)=>"변경 감지",
                     _=>"",
                 };

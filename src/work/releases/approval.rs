@@ -36,7 +36,7 @@ impl Desk {
             .when(compact,|n|n.child(line(format!("v{current}"),10.,610.,c.muted)
                 .text_size(px(11.)).line_height(px(14.))));
         let badge=row().relative().rounded(px(6.)).gap(px(7.)).min_w_0().child(icon("Brand",26.,c.accent))
-            .child(title).when(next.is_some(),|n|n.child(dot(7.,c.accent).absolute().left(px(20.)).top_0()));
+            .when(self.width >= 940., |n| n.child(title)).when(next.is_some(),|n|n.child(dot(7.,c.accent).absolute().left(px(20.)).top_0()));
         explain(button(badge,"brand-version",c,cx,Self::ask_update),tip,c)
     }
 

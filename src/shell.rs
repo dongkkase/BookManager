@@ -158,12 +158,15 @@ impl Desk {
                 .child(icon(name, 14., if active { c.accent } else { c.muted }))
                 .child(line(route.title(lib).to_owned(), 12., if active { 680. } else { 550. }, c.ink))
                 .child(grow());
-            if count > 0 {
-                node = node.child(label(count.to_string(), 11., 530., c.muted));
+            if count > 0 || route != Route::Missing {
+                node = node.child(label(count.to_string(), 11., 500., c.muted));
             }
             links = links.child(button(node, ("shortcut", i), c, cx, move |s, w, cx| s.go(route, w, cx)));
         }
-        let rows = (((self.height - 440.) * 0.61 / link_height).floor()).clamp(3., 10.);
+        let library_height = if self.sections[1] { self.library_display().max_height(&self.lib) } else { 0. };
+        // Reserve the toolbars, section headings and space to scroll the tree.
+        let reserved = 56. + 35. + 44. + 3. * 36. + 20. + if self.sections[2] { 90. } else { 0. };
+        let rows = ((self.height - reserved - library_height) / link_height).floor().clamp(3., 10.);
         block.child(
             col()
                 .id("short-links")
@@ -172,6 +175,11 @@ impl Desk {
                 .track_scroll(&self.sidebar_scroll)
                 .child(links),
         )
+    }
+
+    pub(crate) fn open_library_root(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.browser.expanded.insert(id);
+        self.go(Route::Folder(id), w, cx);
     }
 
     fn libraries(&self, cx: &Context<Self>) -> Div {
@@ -204,22 +212,23 @@ impl Desk {
             }
             let [folders,files,updated]=settings.info;
             let state=self.lib.scan_states.get(idx);
+            let tone = if state.is_some_and(|s| s.retry) { c.gold } else { c.muted };
             let mut desc = row().gap(px(2.)).h(px(interface::row_height(16.)));
             if folders {
-                desc=desc.child(icon("Folder",10.,c.muted))
-                    .child(label(number(dir.children.len()),10.,540.,c.muted));
+                desc=desc.child(icon("Folder",10.,tone))
+                    .child(label(number(dir.children.len()),10.,540.,tone));
             }
             if files {
                 let count=state.map_or(dir.count,|s|s.indexed);
-                desc=desc.child(icon("File",10.,c.muted).when(folders,|n|n.ml(px(5.))))
-                    .child(label(number(count),10.,540.,c.muted));
+                desc=desc.child(icon("File",10.,tone).when(folders,|n|n.ml(px(5.))))
+                    .child(label(number(count),10.,540.,tone));
             }
             if updated && !self.lib.local {
                 if let Some(text)=["2시간 전","12.16","12.15","12.14"].get(idx) {
                     desc=desc.child(label(*text,10.,530.,c.muted).ml(px(6.)));
                 }
             } else if updated && let Some(st)=state {
-                desc=desc.child(line(st.text(),10.,530.,if st.retry {c.accent} else {c.muted}).ml(px(5.)));
+                desc=desc.child(line(st.text(),10.,530.,tone).ml(px(5.)));
             }
             let show=folders || files || updated;
             let node = row()
@@ -248,7 +257,7 @@ impl Desk {
                     ("root", id),
                     c,
                     cx,
-                    move |s, w, cx| s.go(Route::Folder(id), w, cx),
+                    move |s, w, cx| s.open_library_root(id, w, cx),
                 ))
                 .when(state.is_some_and(|v|v.retry),|n|n.child(button(square("RefreshCw",c).w(px(21.)),("scan-root",id),c,cx,
                     move|s,w,cx|s.select_scan(id,false,w,cx))))
@@ -650,8 +659,7 @@ impl Desk {
     }
 }
 
-fn thumb_metrics(handle: &ScrollHandle, height: f32) -> (f32, f32) {
-    let max = f32::from(handle.max_offset().y).max(0.);
+fn thumb_metrics(handle: &ScrollHandle, height: f32, max: f32) -> (f32, f32) {
     let h = ((height - 4.) * height / (height + max).max(1.)).clamp(11., (height - 4.).max(11.));
     let offset = (-f32::from(handle.offset().y) / max.max(1.)).clamp(0., 1.);
     (2. + (height - h - 4.).max(0.) * offset, h)
@@ -659,10 +667,17 @@ fn thumb_metrics(handle: &ScrollHandle, height: f32) -> (f32, f32) {
 
 impl Desk {
     pub fn scroll_thumb(&self, handle: &ScrollHandle, height: f32, index: usize, cx: &Context<Self>) -> Div {
-        let (top, h) = thumb_metrics(handle, height);
+        // Switching layouts creates a new handle. Show the thumb on the
+        // first frame as well, before GPUI has measured that handle.
+        let max = if index == 1 && handle.bounds().size.height <= px(0.) {
+            (self.shelf_rows().physical_height() as f32 - height).max(0.)
+        } else {
+            f32::from(handle.max_offset().y).max(0.)
+        };
+        let (top, h) = thumb_metrics(handle, height, max);
         let c = self.c;
         let scroll = handle.clone();
-        let visible = f32::from(handle.max_offset().y) > 0. && height > 12.;
+        let visible = max > 0. && height > 12.;
         let mut track = div().absolute().right_0().top_0().h_full().w(px(10.));
         if visible {
             track = track.child(
@@ -688,6 +703,7 @@ impl Desk {
                                 5 => Drag::ResultThumb(grab),
                                 6 => Drag::AppearanceThumb(grab),
                                 7 => Drag::WriterToolbarThumb(grab),
+                                8 => Drag::DetailThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -752,6 +768,7 @@ impl Desk {
                 self.detail_size = if self.right_detail {
                     (self.width - x).clamp(230., ((self.width - self.left()) * 0.5).clamp(230., 640.))
                 } else {
+                    self.manual_detail_height = true;
                     (self.height - 35. - y).clamp(112., (self.height - 300.).clamp(120., 420.))
                 };
                 self.detail_sizes[usize::from(self.right_detail)] = self.detail_size;
@@ -759,10 +776,11 @@ impl Desk {
             Drag::Zoom(start) => self.scale_to(x - start, w, cx),
             Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::GuideThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::GridThumb(_) => self.grid_scroll.0.borrow().base_handle.clone(),
+                    Drag::DetailThumb(_) => self.detail_scroll.clone(),
                     Drag::ReleaseThumb(_) => self.release_scroll(),
                     Drag::GuideThumb(_)=>self.guide_scroll(),
                     Drag::ResultThumb(_)=>self.result_scroll(),
@@ -771,7 +789,7 @@ impl Desk {
                     _ => self.tree_scroll.0.borrow().base_handle.clone(),
                 };
                 let height = f32::from(scroll.bounds().size.height);
-                let (_, h) = thumb_metrics(&scroll, height);
+                let (_, h) = thumb_metrics(&scroll, height, f32::from(scroll.max_offset().y).max(0.));
                 let pct =
                     ((y - grab - 2. - f32::from(scroll.bounds().origin.y)) / (height - h - 4.).max(1.)).clamp(0., 1.);
                 let max = scroll.max_offset().y;

@@ -648,7 +648,7 @@ F5로 서재를 다시 읽습니다. 기존 서재에 연결하면 두 앱에서
 완독 도서 수 (권)	Books finished	読了冊数
 독서 시간 (시간)	Reading time (hours)	読書時間（時間）
 0은 목표 해제 · 1.5시간은 1시간 30분입니다.	0 disables a goal. 1.5 hours is 1 hour 30 minutes.	0 で目標を解除します。1.5 時間は 1 時間 30 分です。
-미스캔	Not scanned	未検査
+인덱스 없음	Not indexed	未インデックス
 {}분 전	{}m ago	{} 分前
 {}시간 전	{}h ago	{} 時間前
 {}일 전	{}d ago	{} 日前
@@ -1109,6 +1109,7 @@ BookManager 시작하기	Getting started with BookManager	BookManager をはじ�
 대시보드에서 읽을 책을 만나세요.	Find your next book on the dashboard.	ダッシュボードで次の1冊を見つけましょう。
 책장이 준비되면 이곳에서	Once your bookshelf is ready	本棚が準備できたら
 읽지 않은 첫 권이나 단독권을 매일 최대 8권씩 만나보세요.	Discover up to 8 unread first volumes or standalone books each day.	未読の第1巻や1冊で完結する本に毎日最大8冊出会えます。
+매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.	Up to 8 unread first volumes or standalone books, every day.	毎日、未読の第1巻や1冊で完結する本を最大8冊おすすめします。
 읽던 책을 다시 찾고, 마지막 읽은 곳부터 이어가세요.	Find your current book and pick up where you left off.	読みかけの本を見つけて、最後に読んだ場所から続けられます。
 나의 독서 기록	My reading journal	私の読書記録
 독서 달력과 읽은 시간으로 쌓여가는 일상을 살펴보세요.	See your reading days and time grow on your calendar.	読書カレンダーと読んだ時間で、積み重ねた日々を振り返れます。

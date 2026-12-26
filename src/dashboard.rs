@@ -2,6 +2,7 @@ use super::*;
 use chrono::{Datelike, Local, NaiveDate};
 
 mod journal;
+mod layout;
 mod onboard;
 mod continue_reading;
 
@@ -114,19 +115,22 @@ impl Desk {
                 .bg(rgb(paper))
                 .px(px(width * 0.13))
                 .py(px(width * 0.14));
-            for (ix, size) in [1.52, 1.38, 1.25].into_iter().enumerate() {
+            let diameter = width * 1.12;
+            for edge in [19., 11., 0.] {
                 jacket = jacket.child(
                     div()
                         .absolute()
-                        .size(px(width * size))
+                        .size(px(diameter + 2. * edge))
                         .rounded_full()
-                        .top(px(height * 0.47 + width * ix as f32 * 0.08))
-                        .left(px(width * ix as f32 * 0.08))
-                        .border_1()
-                        .border_color(rgb(mix(paper, ink, 0.17)))
-                        .when(ix == 2, |n| n.bg(rgb(mix(paper, ink, 0.15)))),
+                        .top(px(height * 1.32 - diameter - edge))
+                        .left(px(width * 0.23 - edge))
+                        .when(edge == 0., |n| n.bg(rgb(mix(paper, ink, 0.16))))
+                        .when(edge > 0., |n| n.border_1().border_color(rgb(mix(paper, ink, 0.16)))),
                 );
             }
+            let content = width * 0.74;
+            let caption = (content * 0.12).min(interface::size(11.));
+            let title = (content * 0.19).min(interface::size(23.));
             return jacket
                 .child(
                     div()
@@ -137,20 +141,27 @@ impl Desk {
                         .w(px(2.))
                         .bg(rgb(mix(paper, ink, 0.12))),
                 )
-                .child(line(b.format.to_string(), width * 0.087, 640., ink))
                 .child(
                     div()
-                        .mt(px(width * 0.09))
+                        .font(interface::ui_font(600.))
+                        .text_size(px(caption))
+                        .line_height(px(caption * 1.5))
+                        .text_color(rgb(ink))
+                        .child(b.format.to_string()),
+                )
+                .child(
+                    div()
+                        .mt(px(content * 0.14))
                         .max_h(px(height * 0.41))
-                        .overflow_hidden()
-                        .text_size(px(width * 0.137))
-                        .line_height(px(width * 0.19))
-                        .font_family("BM Reader 600")
+                        .line_clamp(4)
+                        .text_size(px(title))
+                        .line_height(px(title * 1.35))
+                        .font(interface::ui_font(680.))
                         .text_color(rgb(ink))
                         .child(b.title.clone()),
                 )
                 .child(grow())
-                .child(icon("BookOpen", width * 0.125, ink));
+                .child(icon("BookOpen", content * 0.18, ink));
         }
         let palette = [
             0x264c60, 0x7b3931, 0xc9b68d, 0x446447, 0x584578, 0xb46c42, 0x213650, 0x315563, 0x723c50, 0x335469,
@@ -289,24 +300,23 @@ impl Desk {
         }
         let c = self.c;
         let available = self.width - self.left();
-        let padding = (available * 0.03).clamp(18., 56.);
-        let width = (available - 2. * padding - 11.).min(1640.);
-        let wide = width > 790.;
-        let gap = (available * 0.019).clamp(15., 28.).round();
-        let height = (available * 0.235).clamp(260., 360.).round();
+        let cards = layout::Lead::measure(available, interface::scale());
+        let (width, gap) = (cards.width, cards.gap);
+        let shelf_gap = (available * 0.0187).clamp(16., 31.);
+        let section_gap = (available * 0.0255).clamp(20., 40.);
         let body_h = self.height - 91. - if self.audio.is_some() { 64. } else { 0. };
         let top = row()
             .w_full()
             .h(px(38.))
             .flex_none()
-            .child(c.heading("대시보드", if wide { 28. } else { 23. }, 810.))
+            .child(c.heading("대시보드", 28., 770.).truncate())
             .child(grow())
             .child(button(square("FolderOpen", c).mr(px(7.)), "open-folder", c, cx, Desk::pick))
             .child(button(
                 outline(c).h(px(38.)).rounded(c.round(9.)).px(px(13.)).child(icon("LibraryBig", 15., c.ink)).child(label(
                     "라이브러리 열기",
                     12.,
-                    600.,
+                    560.,
                     c.ink,
                 )),
                 "open-library",
@@ -314,26 +324,18 @@ impl Desk {
                 cx,
                 |s, w, cx| s.pop(Menu::Libraries, w, cx),
             ));
-        let rec_w = if !wide {
-            width
-        } else if width <= 960. {
-            ((width - gap) / 2.4).round().max(325.)
-        } else {
-            ((width - gap) / 2.95).round().max(364.)
-        };
-        let hero_w = if wide { width - gap - rec_w } else { width };
-        let first = if wide { row() } else { col() };
+        let first = if cards.stacked { col() } else { row() };
         let lead = first
             .gap(px(gap))
             .w_full()
             .flex_none()
-            .mt(px(20.))
-            .child(self.journey(hero_w, height, cx))
-            .child(self.recommendations(rec_w, height, w, cx));
+            .mt(px((available * 0.0165).clamp(14., 24.)))
+            .child(self.journey(cards.journey_width, cards.journey_height, cards.journey_padding, cx))
+            .child(self.recommendations(cards.recommendation, w, cx));
         let body = col()
             .w(px(width))
             .flex_none()
-            .pt(px(24.))
+            .pt(px((available * 0.02).clamp(16., 30.)))
             .child(top)
             .when(self.lib.local && self.lib.registered().is_empty(),|node| node.child(
                 row().mt(px(18.)).w_full().rounded(px(12.)).p(px(16.)).gap(px(12.)).bg(rgb(c.tint))
@@ -345,9 +347,9 @@ impl Desk {
             ))
             .child(lead)
             .child(self.totals(width, cx).mt(px(gap)))
-            .child(self.shelf(0, width, gap, w, cx).mt(px(31.)))
-            .child(self.keepsakes(width, gap, w, cx).mt(px(29.)))
-            .child(self.shelf(1, width, gap, w, cx).mt(px(30.)));
+            .child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap)))
+            .child(self.keepsakes(width, gap, w, cx).mt(px(section_gap)))
+            .child(self.shelf(1, width, shelf_gap, w, cx).mt(px(section_gap)));
         let journal = self.journal(width,gap,cx).w(px(width)).mt(px(30.)).pb(px(35.));
         col()
             .relative()
@@ -359,7 +361,7 @@ impl Desk {
                     .id("dashboard")
                     .size_full()
                     .items_center()
-                    .pr(px(11.))
+                    .pr(px(10.))
                     .overflow_y_scroll()
                     .track_scroll(&self.home_scroll)
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
@@ -368,10 +370,9 @@ impl Desk {
             )
             .child(self.scroll_thumb(&self.home_scroll, body_h, 0, cx))
     }
-    fn journey(&self, width: f32, height: f32, cx: &Context<Self>) -> Div {
+    fn journey(&self, width: f32, height: f32, pad: f32, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let pad = (width * 0.052).clamp(22., 45.).round();
-        let max = width - pad * 2.;
+        let max = (width - pad * 2.).max(1.);
         let mut hero = col()
             .relative()
             .flex_none()
@@ -416,7 +417,8 @@ impl Desk {
             );
         };
         let b = &self.lib.books[id];
-        let bar = 234_f32.min(max);
+        let heading = interface::size((max * 0.05).clamp(24., 40.));
+        let bar = interface::size(234.).min((max * 0.5).max(interface::size(130.))).min(max);
         let title = button(
             row()
                 .gap(px(7.))
@@ -424,7 +426,7 @@ impl Desk {
                 .w(px(112.))
                 .rounded(px(5.))
                 .child(icon("BookOpen", 16., 0xffffff))
-                .child(label("이어서 읽기", 13., 620., 0xffffff))
+                .child(label("이어서 읽기", 13., 570., 0xf2f5ff))
                 .child(icon("ChevronRight", 12., 0xf0f3ff)),
             "reading",
             Colors::new(true, self.accent),
@@ -443,7 +445,7 @@ impl Desk {
                     .rounded(c.round(9.))
                     .bg(rgb(0xffffff))
                     .child(icon("BookOpenText", 16., 0x101e39))
-                    .child(label("계속 읽기", 13., 680., 0x101e39)),
+                    .child(label("계속 읽기", 13., 580., 0x101e39)),
                 "resume",
                 Colors::new(false, self.accent),
                 cx,
@@ -466,14 +468,21 @@ impl Desk {
             .h_full()
             .justify_center()
             .pl(px(pad))
-            .w(px(width * 0.78))
+            .w(px((max * 0.67).max(180.).min(max) + pad))
             .child(title)
             .child(
-                line(b.title.clone(), if width > 565. { 32. } else { 26. }, 840., 0xffffff)
-                    .line_height(px(42.))
-                    .mt(px(12.)),
+                div()
+                    .w_full()
+                    .line_clamp(2)
+                    .font(interface::ui_font(780.))
+                    .text_size(px(heading))
+                    .text_color(rgb(0xffffff))
+                    .line_height(px(heading * 1.26))
+                    .max_h(px(heading * 2.52))
+                    .mt(px(12.))
+                    .child(b.title.clone()),
             )
-            .child(line(b.credit(), 14., 580., 0xf8faff).mt(px(8.)))
+            .child(line(b.credit(), 14., 450., 0xeef2ff).mt(px(9.)))
             .child(
                 row()
                     .mt(px(18.))
@@ -542,11 +551,10 @@ impl Desk {
             move |s, w, cx| change(s, (at + 1) % n,w,cx),
         ))
     }
-    fn recommendations(&mut self, width: f32, height: f32, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recommendations(&mut self, layout: layout::Recommendation, w: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.c;
         let n = self.lib.suggestions.len();
-        let wide = width > 351.;
-        let pad = if wide { 24. } else { 16. };
+        let layout::Recommendation {width, height, pad, top, artwork, gap} = layout;
         let shuffle=if width>=pad*2.+84.+[190.,227.,239.][interface::current()]*interface::scale() {
             chip("Shuffle","새로운 추천",c)
         }else{square("Shuffle",c).bg(rgb(c.tint))};
@@ -569,9 +577,9 @@ impl Desk {
             .w(px(width))
             .h(px(height))
             .px(px(pad))
-            .pt(px(18.))
-            .pb(px(11.))
-            .bg(linear_gradient(135., linear_color_stop(rgb(c.card), 0.), linear_color_stop(rgb(c.panel), 1.)))
+            .pt(px(top))
+            .pb(px(12.))
+            .bg(linear_gradient(138., linear_color_stop(rgb(c.card), 0.25), linear_color_stop(rgb(mix(c.card,c.accent,0.04)), 1.)))
             .child(title);
         let Some(&id) = self.lib.suggestions.get(self.suggestion) else {
             let text=if self.daily.loading() {"미독 도서를 찾고 있습니다…"} else {"추천할 미독 첫 권이나 단독권이 없습니다."};
@@ -584,26 +592,28 @@ impl Desk {
             self.request_cover(self.lib.suggestions[index],w,cx);
         }
         let b = &self.lib.books[id];
-        let h = (height - 114.).min(200.);
-        let poster=self.book_cover(id,h/1.5,h,7.).relative().shadow(shadow(0x061d3d24,4.,12.))
+        let cover = artwork.min(150.);
+        let poster=self.book_cover(id,cover,cover*1.5,7.).relative().shadow(shadow(0x061d3d24,4.,12.))
             .child(self.daily.anchor()).child(self.preview.anchor());
         let pic=if self.has_picture(id) {
             click(poster,"rec-book",cx,move|s,w,cx|s.preview_cover(id,cover::Source::Daily,w,cx)).into_any_element()
         } else {poster.into_any_element()};
-        let summary = self.lib.summary(id)
-            .unwrap_or_else(|| format!("{} · {}", self.lib.folders[b.folder].name, bytes(b.size)));
+        let summary = self.lib.summary(id).filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| interface::tr("매일, 읽지 않은 첫 권이나 단독권을 최대 8권 추천합니다.").to_owned());
         let info = col()
             .flex_1()
+            .min_w_0()
             .justify_center()
-            .gap(px(8.))
-            .child(line(b.title.clone(), 18., 760., c.ink))
-            .child(line(b.credit(), 12., 550., c.muted))
+            .child(line(b.title.clone(), 18., 720., c.ink))
+            .child(line(b.credit(), 12., 450., c.muted).mt(px(6.)))
             .child(
                 div()
-                    .max_h(px(42.))
-                    .overflow_hidden()
-                    .text_size(px(12.))
-                    .line_height(px(20.))
+                    .mt(px(9.))
+                    .mb(px(6.))
+                    .line_clamp(2)
+                    .max_h(px(interface::size(41.)))
+                    .text_size(px(interface::size(12.)))
+                    .line_height(px(interface::size(20.)))
                     .text_color(rgb(c.muted))
                     .child(summary),
             )
@@ -617,8 +627,9 @@ impl Desk {
                 cx,
                 move |s, w, cx| s.read(id, w, cx),
             ));
-        panel = panel.child(row().flex_1().w_full().gap(px(16.)).child(pic).child(info));
-        panel.child(center().relative().w_full().h(px(26.)).child(self.pager(1, n, self.suggestion, cx)).child(
+        panel = panel.child(row().flex_1().w_full().gap(px(gap))
+            .child(center().w(px(artwork)).flex_none().child(pic)).child(info));
+        panel.child(center().relative().w_full().h(px(24.)).flex_none().child(self.pager(1, n, self.suggestion, cx)).child(
             button(
                 square(if self.autoplay { "Pause" } else { "Play" }, c).absolute().right_0().size(px(25.)),
                 "play",
@@ -691,23 +702,19 @@ impl Desk {
         } else {
             ("완독한 책", Route::Finished, &self.lib.finished)
         };
-        let count = ((width + 24.) / 180.).round().clamp(2., 8.) as usize;
+        let count = layout::columns(width, interface::size(13.));
         let cw = (width - gap * (count - 1) as f32) / count as f32;
-        let n = list.len().min(12);
-        let offset = (self.shelves[index].min(n.saturating_sub(1)) / count) * count;
-        let ids = list[offset..(offset+count).min(n)].to_vec();
-        let mut heading = row().w_full().h(px(30.)).flex_none().child(c.heading(title, 18., 740.)).child(grow());
-        if n>count {
+        let (ids, actions) = layout::shelf(list, self.shelves[index], count);
+        let mut heading = row().w_full().h(px(30.)).flex_none().child(c.heading(title, 19., 630.)).child(grow());
+        if let Some(targets) = actions {
             for (side,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
-                let target = if side==0 { offset.checked_sub(count) } else { (offset+count<n).then_some(offset+count) };
-                heading = if let Some(at) = target {
-                    heading.child(button(square(name,c),("shelf-move",index*2+side),c,cx,move |s,_,_| s.shelves[index]=at))
-                } else { heading.child(square(name,c).opacity(0.32)) };
+                let at = targets[side];
+                heading = heading.child(button(square(name,c),("shelf-move",index*2+side),c,cx,move |s,_,_| s.shelves[index]=at));
             }
             heading = heading.child(rule(c.line,14.).mx(px(11.)));
         }
         heading = heading.child(button(
-            row().h(px(28.)).gap(px(5.)).rounded(px(5.)).child(label("전체 보기",13.,620.,c.muted))
+            row().h(px(28.)).gap(px(5.)).rounded(px(5.)).child(label("전체 보기",13.,570.,c.muted))
                 .child(icon("ChevronRight",12.,c.muted)),
             ("shelf-link",index),c,cx,move |s,w,cx| s.go(route,w,cx),
         ));
@@ -748,8 +755,8 @@ impl Desk {
                 .w(px(cw))
                 .child(cover)
                 .child(hover)
-                .child(line(b.title.clone(), 15., 690., c.ink).mt(px(12.)).line_height(px(21.)))
-                .child(line(b.credit(), 12., 510., c.caption()).mt(px(4.)).line_height(px(19.)));
+                .child(line(b.title.clone(), 15., 605., c.ink).mt(px(13.)).line_height(px(interface::size(20.4))))
+                .child(line(b.credit(), 12.5, 415., c.caption()).mt(px(4.)).line_height(px(interface::size(19.))));
             books = books.child(
                 click(node, ("shelf", index * 100 + pos), cx, move |s, w, cx| s.read(id, w, cx))
                     .on_mouse_down(

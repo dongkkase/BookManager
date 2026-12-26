@@ -60,7 +60,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     "resize-main" if cx.try_global::<crate::placement::Positions>().is_some()=>{
                         w.resize(size(px(862.),px(598.)));
                     }
-                    "root" => s.go(Route::Folder(root), w, cx),
+                    "root" => s.open_library_root(root, w, cx),
                     "all" => s.go(Route::All, w, cx),
                     #[cfg(feature="visual-checks")]
                     "fault-viewer"|"fault-viewer-retry"|"fault-main"|"fault-main-retry" if organize && s.lib.shared.is_none()=>{

@@ -97,7 +97,8 @@ impl Desk {
             if selected(e){widths[2]=short+6.;}
             count+=1;
         }
-        let layout=fit(self.width,if self.sidebar_open {self.left().max(205.)}else{212.},
+        let brand = if self.width < 940. { 92. } else if self.sidebar_open { self.left().max(205.) } else { 212. };
+        let layout=fit(self.width,brand,
             19.+caption_width(w,"전체 메뉴",12.,620.),widths,count,46.+caption_width(w,"책 열기",12.,620.));
         let mut tabs=row().h_full().flex_1().min_w_0().gap(px(if layout.full {8.} else {2.})).overflow_hidden();
         for e in entries(){

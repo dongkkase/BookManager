@@ -177,11 +177,13 @@ pub fn size(points:f32)->f32 {
 }
 
 fn resolved(weight:f32,chosen:Option<SharedString>)->Font {
+    // The desktop stylesheet uses regular Noto Sans KR for body text.
+    // Custom families receive the requested weight directly.
     let default=match weight.round() as u16 {
-        0..=548=>"BM Reader 500",
-        549..=639=>"BM Reader 600",
-        640..=749=>"BM Reader 700",
-        _=>"BM Reader 800",
+        0..=599=>"Noto Sans KR",
+        600..=779=>"BM Reader 500",
+        780..=849=>"BM Reader 600",
+        _=>"BM Reader 700",
     };
     let mut font=if let Some(family)=chosen {
         static FALLBACK:OnceLock<FontFallbacks>=OnceLock::new();
@@ -262,6 +264,18 @@ mod tests {
             assert_eq!(result,"設定");
             assert_eq!(super::tr("설정"),"설정");
         }).join().unwrap();
+    }
+
+    #[test]
+    fn default_labels_use_the_regular_face_and_custom_weights_are_kept() {
+        for (weight,face) in [(450.,"Noto Sans KR"),(570.,"Noto Sans KR"),(605.,"BM Reader 500"),
+            (720.,"BM Reader 500"),(780.,"BM Reader 600"),(850.,"BM Reader 700")] {
+            let label=super::resolved(weight,None);
+            assert_eq!(label.family.as_ref(),face);
+            let custom=super::resolved(weight,Some("My Typeface".into()));
+            assert_eq!(custom.family.as_ref(),"My Typeface");
+            assert_eq!(custom.weight.0,weight);
+        }
     }
 
     #[test]

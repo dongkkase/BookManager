@@ -383,14 +383,14 @@ impl Browser {
                 "table" => View::Table,
                 _ => View::Grid,
             };
-            browser.sort = Sort::from_key(&s.display.sort);
+            browser.sort = Sort::from_key(if s.display.sort.is_empty() { "name" } else { &s.display.sort });
             browser.group = Group::from_key(&s.display.browse.folder_group_key);
             browser.global_search = !matches!(s.display.browse.folder_search_scope.as_str(), "folder" | "current");
             browser.target = match s.display.browse.folder_search_scope.as_str() {
                 "all" => crate::find::Target::All, "content" => crate::find::Target::Content,
                 _ => crate::find::Target::Metadata,
             };
-            browser.descending = s.display.order != "asc";
+            browser.descending = s.display.order == "desc";
             width = s.display.width();
         } else if lib.local {
             browser.sort = Sort::Title;

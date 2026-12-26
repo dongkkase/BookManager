@@ -199,6 +199,7 @@ enum Drag {
     Detail,
     Zoom(f32),
     GridThumb(f32),
+    DetailThumb(f32),
     HomeThumb(f32),
     TreeThumb(f32),
     TreeHorizontal(f32, f32),
@@ -226,6 +227,7 @@ struct Grid {
     width: f32,
     height: f32,
     cover: f32,
+    tile_width: f32,
     step: f32,
     origin: f32,
 }
@@ -257,6 +259,7 @@ struct Desk {
     volumes:volumes::Detection,
     file_check: file_check::Dialog,
     art: Art,
+    placeholders: shelves::placeholder::Cache,
     browser: Browser,
     navigation: navigation::Navigation,
     history_saves: shared::recents::Saves,
@@ -273,6 +276,8 @@ struct Desk {
     libs_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     grid_scroll: UniformListScrollHandle,
+    detail_scroll: ScrollHandle,
+    detail_entry: Option<Entry>,
     row_cache: shelves::rows::Cache,
     grid: Grid,
     focus: FocusHandle,
@@ -300,6 +305,7 @@ struct Desk {
     detail: bool,
     right_detail: bool,
     detail_size: f32,
+    manual_detail_height: bool,
     detail_sizes: [f32; 2],
     scales: [f32; 3],
     thumb_size: f32,
@@ -387,6 +393,7 @@ impl Desk {
             volumes:volumes::Detection::default(),
             file_check: file_check::Dialog::default(),
             art,
+            placeholders: Default::default(),
             browser,
             navigation: navigation::Navigation::default(),
             history_saves: shared::recents::Saves::default(),
@@ -419,6 +426,8 @@ impl Desk {
             libs_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             grid_scroll: UniformListScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
+            detail_entry: None,
             row_cache: shelves::rows::Cache::default(),
             grid: Grid::default(),
             width: 1440.,
@@ -430,6 +439,7 @@ impl Desk {
             detail: true,
             right_detail: false,
             detail_size: 184.,
+            manual_detail_height: false,
             detail_sizes: [184., 355.],
             scales: [75.; 3],
             thumb_size,
@@ -643,6 +653,8 @@ impl Desk {
             self.restore_scroll();
         }
         self.focus.focus(w, cx);
+        // The new list's bounds are only available after its first layout.
+        cx.on_next_frame(w, |_, _, cx| cx.notify());
         cx.notify();
     }
     fn apply_search(&mut self, value: String, w: &mut Window, cx: &mut Context<Self>) {
@@ -1509,7 +1521,7 @@ fn main() -> anyhow::Result<()> {
                 Cow::Borrowed(include_bytes!("../assets/Reader500.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/Reader600.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/Reader700.ttf").as_slice()),
-                Cow::Borrowed(include_bytes!("../assets/Reader800.ttf").as_slice()),
+                Cow::Borrowed(include_bytes!("../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/reader-fonts/Jua-Regular.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothic-Regular.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothic-Bold.ttf").as_slice()),
