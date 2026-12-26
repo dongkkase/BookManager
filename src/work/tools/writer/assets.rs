@@ -1,8 +1,9 @@
 use super::*;
-use crate::{art::Picture,writer::Asset,audio::cues::preview::{Action,AudioSample,Sample}};
+use crate::{art::Picture,writer::{Asset,Insertion},audio::cues::preview::{Action,AudioSample,Sample}};
 use std::collections::VecDeque;
 use unicode_normalization::UnicodeNormalization;
 mod panel;
+mod guide;
 #[cfg(feature="visual-checks")]
 mod probe;
 mod preview;
@@ -79,7 +80,7 @@ impl Session {
         self.edited(root,next)
     }
 
-    pub(super) fn insert_assets(&mut self,at:usize,ids:&[String])->Result<()> {
+    pub(super) fn insert_assets(&mut self,at:impl Into<Insertion>,ids:&[String])->Result<()> {
         let mut blocks=vec![];
         for id in ids {
             let file=self.project().asset(id).context("등록한 자료를 찾을 수 없습니다.")?;
@@ -93,12 +94,14 @@ impl Session {
             }
         }
         if blocks.is_empty() {bail!("글꼴은 책 서식에서 선택하세요.");}
-        self.place(at,blocks)
+        let mut root=self.current().content.clone();
+        let next=self.flow.insert_at(&mut root,at.into(),blocks)?;
+        self.edited(root,next)
     }
 }
 
 impl Desk {
-    pub(super) fn register_writer_assets(&mut self,paths:Vec<PathBuf>,at:Option<usize>,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn register_writer_assets(&mut self,paths:Vec<PathBuf>,at:Option<Insertion>,w:&mut Window,cx:&mut Context<Self>) {
         let Some(s)=&self.studio().session else {return;};
         let mut book=s.work.book.clone();
         let revision=s.project().revision;
@@ -150,7 +153,7 @@ impl Desk {
         let Some(s)=&t.session else {return;};
         let owner=s.work.id.clone();
         let revision=s.project().revision;
-        let at=picture.then(||t.body.read(cx).range().start);
+        let at=picture.then(||Insertion::Caret(t.body.read(cx).range().start));
         let chapter=s.current().id.clone();
         let label=if picture {"이미지 삽입"} else {"자료 등록"};
         let choose=cx.prompt_for_paths(PathPromptOptions{files:true,directories:false,multiple:true,prompt:Some(label.into())});
@@ -186,11 +189,16 @@ impl Desk {
     pub(super) fn writer_drop(&self,cx:&Context<Self>)->Stateful<Div> {
         let c=self.c;
         div().id("writer-page").relative().size_full().child(self.studio().body.clone()).children(self.image_caption(cx))
-            .drag_over::<Item>(move|d,_,_,_|d.bg(rgb(c.tint)))
+            .drag_over::<Item>(move|d,_,_,_|d.bg(rgb(mix(c.tint,c.card,0.88))))
+            .on_drag_move::<Item>(cx.listener(|d,e:&DragMoveEvent<Item>,_,cx|{
+                if d.studio().session.as_ref().is_some_and(|s|s.work.id==e.drag(cx).owner) {
+                    d.registered_asset_move(e.event.position,cx);
+                }
+            }))
             .on_drop(cx.listener(|s,element:&Item,w,cx|{
                 cx.stop_propagation();
                 if s.studio().session.as_ref().is_some_and(|session|session.work.id==element.owner)
-                    && let Some(at)=s.studio().body.read(cx).drop_at(w.mouse_position()) {
+                    && let Some(at)=s.draft_insertion(w.mouse_position(),cx) {
                     s.writer_edit(w,cx,|s,_|s.insert_assets(at,std::slice::from_ref(&element.id)));
                 }
             }))

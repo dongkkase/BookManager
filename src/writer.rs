@@ -38,7 +38,7 @@ mod recovery;
 mod tests;
 
 pub(crate) use model::*;
-pub(crate) use flow::{Flow,Position};
+pub(crate) use flow::{Flow,Insertion,Position};
 pub(crate) use recovery::{Origin,Record,Recovery,Store};
 pub(crate) use package::Target;
 const DOCUMENT:usize=384<<20;

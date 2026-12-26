@@ -7,6 +7,17 @@ use std::ops::Range;
 
 pub(crate) const OBJECT:&str="\u{fffc}";
 
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum Insertion {
+    Caret(usize),
+    Before(usize),
+    After(usize),
+}
+
+impl From<usize> for Insertion {
+    fn from(at:usize)->Self {Self::Caret(at)}
+}
+
 #[derive(Clone,Debug)]
 pub(crate) struct Position {
     pub path:Vec<usize>,
@@ -205,17 +216,26 @@ impl Flow {
     }
 }
 
-/// Split only the paragraph under the caret. For an indivisible block, put
-/// the new content after it. Return the start of the new element.
+/// A caret splits its paragraph or appends to an object. An explicit drop
+/// boundary keeps the target block intact on the requested side.
 impl Flow {
-    pub fn insert_blocks(&self,root:&mut Arc<Node>,at:usize,mut blocks:Vec<Arc<Node>>)->Result<Range<usize>> {
+    pub fn insert_blocks(&self,root:&mut Arc<Node>,at:usize,blocks:Vec<Arc<Node>>)->Result<Range<usize>> {
+        self.insert_at(root,Insertion::Caret(at),blocks)
+    }
+
+    pub fn insert_at(&self,root:&mut Arc<Node>,target:Insertion,mut blocks:Vec<Arc<Node>>)->Result<Range<usize>> {
+        let at=match target {Insertion::Caret(at)|Insertion::Before(at)|Insertion::After(at)=>at};
+        ensure!(at<=self.text.len_bytes() && self.text.try_byte_to_char(at).is_ok_and(|i|self.text.char_to_byte(i)==at),
+            "요소의 위치를 확인하세요.");
         ensure!(!blocks.is_empty(),"삽입할 자료를 확인하세요.");
         let row=self.row(at);
         let parent=Node::edit(root,row.parent())?;
         let index=row.index()?;
         let mut before=vec![];
         let mut after=vec![];
-        if row.node.textblock() {
+        if matches!(target,Insertion::Before(_)) && !(index==0 && parent.kind=="listItem") {
+            after.push(row.node.clone());
+        } else if row.node.textblock() && !matches!(target,Insertion::After(_)) {
             let offset=at.min(row.end).saturating_sub(row.start);
             let keep=offset>0 || (index==0 && parent.kind=="listItem") || !row.node.attr("id").is_empty();
             if keep {

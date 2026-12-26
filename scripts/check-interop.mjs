@@ -1244,6 +1244,46 @@ async function verify() {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
             const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
             copyFileSync(join(root, 'assets/books.png'), join(folder, 'sample.png'));
+            copyFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3'), join(folder, 'Voice.mp3'));
+            const drop = async where => {
+                await step('organize-gesture-asset-over-' + where);
+                const result = (await step('organize-gesture-asset-end-' + where)).work;
+                assert.equal(result.dragging, false);
+                return result.tools.writer;
+            };
+            await run('home');
+            await run('new');
+            await run('type');
+            const outside = await drop('outside');
+            assert.equal(outside.assets, 1);
+            assert.equal(outside.resources.images, 0);
+            const text = await drop('text');
+            assert.equal(text.media.audio, 1);
+            assert.equal(text.assets, 2);
+            const before = await drop('before');
+            assert.equal(before.resources.images, 1);
+            assert.deepEqual(before.resources.blocks.slice(0, 4), ['paragraph', 'image', 'audio', 'paragraph']);
+            assert.equal((await run('undo')).resources.images, 0);
+            const reused = await drop('internal-before');
+            assert.equal(reused.assets, 2);
+            assert.deepEqual(reused.resources.blocks, before.resources.blocks);
+            assert.equal((await run('undo')).resources.images, 0);
+            assert.equal((await drop('after')).resources.images, 1);
+            assert.equal((await run('asset-drop-save')).saved, true);
+            const saved = await openProjectPackage(join(folder, 'Drop.bmepub'), join(temp, 'verify-dropped'));
+            const blocks = saved.chapters[0].content.content;
+            assert.deepEqual(blocks.slice(0, 4).map(n => n.type), ['paragraph', 'audio', 'image', 'paragraph']);
+            assert.equal(blocks[0].content.map(n => n.text).join(''), '하늘을');
+            assert.equal(blocks[3].content.map(n => n.text).join(''), ' 걷는 밤');
+            assert.equal(saved.assets.length, 2);
+            await run('back');
+            await run('close');
+            console.log('자료 드롭 · 본문 밖 등록, 문장 분할, 블록 전후 삽입과 원고 저장을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            copyFileSync(join(root, 'assets/books.png'), join(folder, 'sample.png'));
             copyFileSync(join(root, 'assets/Reader500.ttf'), join(folder, 'Type.ttf'));
             copyFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3'), join(folder, 'Voice.mp3'));
             const preview = async kind => {

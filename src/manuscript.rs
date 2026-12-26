@@ -16,6 +16,7 @@ mod paper;
 pub(crate) use paper::register_font;
 mod picture;
 mod video;
+mod insertion;
 mod typeset;
 mod ime;
 mod actions;
@@ -108,9 +109,6 @@ impl Manuscript {
         w.notify_text_input_changed(&self.focus);
     }
     pub fn read_only(&mut self,locked:bool) {self.locked=locked;}
-    pub fn drop_at(&self,point:Point<Pixels>)->Option<usize> {
-        self.layout.bounds.contains(&point).then(||self.doc.clip(self.layout.hit(point)))
-    }
     #[cfg(feature="visual-checks")]
     pub(crate) fn position_check(&self)->Option<bool> {
         let end=self.text().len_bytes();

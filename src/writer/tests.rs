@@ -299,3 +299,32 @@ fn a_late_checkpoint_does_not_acknowledge_a_new_package_path()->Result<()> {
     assert!(!reopened.dirty() && !reopened.pending());
     Ok(())
 }
+
+#[test]
+fn asset_guides_respect_object_boundaries_and_korean_text()->Result<()> {
+    let original=Node::leaf("image",json!({"assetId":"i","id":"original"}));
+    let sound=Node::leaf("audio",json!({"assetId":"s"}));
+    let other=Node::leaf("image",json!({"assetId":"j"}));
+    let doc=Node::doc(vec![original.clone(),Node::paragraph("한글 문장")]);
+    let flow=Flow::new(&doc);
+    for (point,expected) in [
+        (Insertion::Before(0),["s","j","i"]),
+        (Insertion::After(0),["i","s","j"]),
+    ] {
+        let mut root=doc.clone();
+        let sel=flow.insert_at(&mut root,point,vec![sound.clone(),other.clone()])?;
+        let first=Flow::new(&root);
+        assert_eq!(first.row(sel.start).node.attr("assetId"),"s");
+        assert_eq!(root.content.iter().take(3).map(|n|n.attr("assetId")).collect::<Vec<_>>(),expected);
+        assert!(root.content.iter().any(|n|Arc::ptr_eq(n,&original)));
+    }
+    let mut root=doc.clone();
+    let start=flow.rows[1].start;
+    assert!(flow.insert_at(&mut root,Insertion::Caret(start+1),vec![other.clone()]).is_err());
+    assert!(Arc::ptr_eq(&root,&doc));
+    flow.insert_at(&mut root,Insertion::Caret(start+"한글".len()),vec![other.clone()])?;
+    assert_eq!(root.content[1].flatten(),"한글");
+    assert_eq!(root.content[2].attr("assetId"),"j");
+    assert_eq!(root.content[3].flatten()," 문장");
+    Ok(())
+}

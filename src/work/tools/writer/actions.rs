@@ -122,13 +122,14 @@ impl Desk {
     pub(in crate::work::tools) fn writer_transfer(&mut self,launch:Launch,w:&mut Window,cx:&mut Context<Self>) {
         if launch.tool==Tool::Writer {
             if launch.paths.is_empty() {self.restore_writer_focus(w,cx);return;}
-            if launch.paths.iter().any(|v|intake::ext(v)=="txt") {
+            let kind=Self::draft_drop_kind(&launch.paths);
+            if kind==crate::work::transfer::DraftDrop::Text {
                 if launch.paths.len()==1 {self.begin_writer_text(launch.paths.into_iter().next(),w,cx);}
                 else {self.message("TXT 원고는 한 번에 한 개만 불러오세요.",cx);}
                 return;
             }
             if !launch.paths.iter().any(|v|matches!(intake::ext(v).as_str(),"bmepub"|"epub")) {
-                let at=self.studio().body.read(cx).drop_at(w.mouse_position());
+                let at=if kind==crate::work::transfer::DraftDrop::Insert {self.draft_insertion(w.mouse_position(),cx)} else {None};
                 self.register_writer_assets(launch.paths,at,w,cx);
                 return;
             }

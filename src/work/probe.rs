@@ -131,7 +131,8 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn task_gesture(&self,op:&str)->Vec<PlatformInput> {
+    pub fn task_gesture(&self,op:&str,cx:&App)->Vec<PlatformInput> {
+        if let Some(mode)=op.strip_prefix("organize-gesture-asset-") {return self.asset_gesture(mode,cx);}
         let handle=self.grid_scroll.0.borrow().base_handle.clone();
         let area=handle.bounds();
         let p=|x:f32,y:f32|point(area.origin.x+px(x),area.origin.y+px(y));

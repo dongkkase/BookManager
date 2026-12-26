@@ -123,7 +123,7 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                         }
                         #[cfg(feature="visual-checks")]
                         if op.starts_with("organize-gesture-") {
-                            let events=s.task_gesture(op);
+                            let events=s.task_gesture(op,cx);
                             let desk=cx.entity();
                             w.on_next_frame(move |w,cx|{
                                 for input in events {w.dispatch_event(input,cx);}

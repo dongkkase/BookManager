@@ -7,6 +7,9 @@ use super::marquee::Area;
 const HOVER:Duration=Duration::from_millis(350);
 type Rect=Rc<Cell<Option<Bounds<Pixels>>>>;
 
+#[derive(Clone,Copy,PartialEq)]
+pub(super) enum DraftDrop {Registered,Insert,Register,Text,Open}
+
 #[derive(Default)]
 pub(super) struct Transfer {
     tabs:[Rect;7],
@@ -16,6 +19,7 @@ pub(super) struct Transfer {
     start:Option<(Point<Pixels>,usize)>,
     files:Vec<PathBuf>,
     external:bool,
+    draft:Option<DraftDrop>,
     keyboard_drop:Option<ExternalPaths>,
     hovering:Option<Tab>,
     epoch:u64,
@@ -75,6 +79,7 @@ impl Transfer {
         self.files.clear();
         self.start=None;
         self.external=false;
+        self.draft=None;
         self.keyboard_drop=None;
         self.hovering=None;
         self.deadline=None;
@@ -186,6 +191,13 @@ impl Desk {
             || self.exit.active() || self.direct_overlay_open() || self.splash.is_some()
     }
 
+    pub(super) fn registered_asset_move(&mut self,pos:Point<Pixels>,cx:&mut Context<Self>) {
+        let tr=&mut self.work.transfer;
+        tr.point=pos;
+        tr.draft=Some(DraftDrop::Registered);
+        cx.notify();
+    }
+
     pub fn external_moved(&mut self,e:&DragMoveEvent<ExternalPaths>,w:&mut Window,cx:&mut Context<Self>) {
         // GPUI converts OS drops to mouse inputs after checking input modality.
         // After a key, even an in-window release can route to on_mouse_up_out.
@@ -197,6 +209,9 @@ impl Desk {
         let tr=&mut self.work.transfer;
         tr.point=e.event.position;
         tr.external=true;
+        tr.draft=if self.work.tab==Tab::Tools && self.work.tools.current==tools::Tool::Writer {
+            Some(Self::draft_drop_kind(e.drag(cx).paths()))
+        } else {None};
         self.schedule_hover(w,cx);
         cx.notify();
     }
@@ -311,8 +326,12 @@ impl Desk {
     pub fn transfer_layer(&mut self,cx:&mut Context<Self>)->Option<Div> {
         if self.menu!=Menu::MetadataScope {self.work.incoming=None;}
         let tr=&mut self.work.transfer;
-        if (tr.external || tr.keyboard_drop.is_some()) && !cx.has_active_drag() {tr.reset();}
+        if (tr.external || tr.keyboard_drop.is_some() || tr.draft.is_some()) && !cx.has_active_drag() {tr.reset();}
         if tr.area.is_some() {return self.area_layer();}
+        if let Some(draft)=tr.draft && self.work.tab==Tab::Tools && self.work.tools.current==tools::Tool::Writer {
+            let pos=tr.point;
+            return self.draft_drop_guide(draft,pos,cx);
+        }
         let c=self.c;
         let mut overlay=div().absolute().size_full().left_0().top_0();
         if tr.external {
