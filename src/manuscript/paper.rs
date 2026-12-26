@@ -6,6 +6,7 @@ use gpui::{FontStyle,FontWeight,StrikethroughStyle,UnderlineStyle};
 use serde_json::Value;
 use std::{collections::HashMap,sync::Arc};
 mod fonts;
+pub(crate) use fonts::register as register_font;
 
 pub(super) struct Page {
     source:String,

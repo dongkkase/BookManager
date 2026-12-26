@@ -168,7 +168,7 @@ impl Desk {
         if !t.focus || t.find.open {layout=layout.child(self.writer_rack(s,cx)).child(hairline(c.line));}
         if !t.error.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.error).to_owned(),c).px(px(12.)));}
         else if !t.status.is_empty() {layout=layout.child(muted(crate::interface::tr(&t.status).to_owned(),c).px(px(12.)));}
-        layout.child(main)
+        layout.children(self.rejected_files(cx)).child(main)
     }
 }
 

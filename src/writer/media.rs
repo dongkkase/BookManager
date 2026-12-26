@@ -14,7 +14,8 @@ pub(super) fn kind(ext:&str)->Option<(&'static str,&'static str)> {
 }
 
 fn identify(bytes:&[u8])->Result<&'static str> {
-    ensure!((12..=SINGLE).contains(&bytes.len()),"자료 하나의 크기는 20 MiB 이하여야 합니다.");
+    ensure!(bytes.len()<=SINGLE,"자료 하나의 크기는 20 MiB 이하여야 합니다.");
+    ensure!(bytes.len()>=12,"지원하지 않는 이미지, 글꼴 또는 오디오입니다.");
     if let Some(ext)=match &bytes[..4] {
         b"OTTO"=>Some("otf"),b"wOFF"=>Some("woff"),b"wOF2"=>Some("woff2"),b"\0\x01\0\0"=>Some("ttf"),
         _=>None,

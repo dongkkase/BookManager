@@ -18,7 +18,7 @@ fn parse(font:&[u8])->Option<(String,Vec<u8>)> {
     Some((family,bytes))
 }
 
-fn register(font:&[u8],system:&gpui::TextSystem)->Option<SharedString> {
+pub(crate) fn register(font:&[u8],system:&gpui::TextSystem)->Option<SharedString> {
     static LOADED:LazyLock<Mutex<Loaded>>=LazyLock::new(Default::default);
     let key:[u8;32]=Sha256::digest(font).into();
     let mut loaded=LOADED.lock().ok()?;

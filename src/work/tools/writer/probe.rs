@@ -6,7 +6,7 @@ impl Desk {
         let doc=t.session.as_ref();
         let cells=doc.and_then(|s|s.flow.table(&s.current().content,&t.body.read(cx).range()).ok())
             .map(|g|[g.grid.rows,g.grid.columns,g.grid.cells.len(),g.area.top,g.area.left]);
-        json!({"recent":t.records.len(),"menu":format!("{:?}",self.menu),
+        let mut report=json!({"recent":t.records.len(),"menu":format!("{:?}",self.menu),
             "composing":t.body.read(cx).composing(),"finding":t.find.open,
             "dialog":format!("{:?}",t.dialog),"open":doc.is_some(),"index":doc.map(|s|s.i),
             "chapters":doc.map(|s|s.project().chapters.len()),"assets":doc.map(|s|s.project().assets.len()),
@@ -30,7 +30,9 @@ impl Desk {
             "press":self.press_report(cx),
             "voice":self.voice_report(cx),"sheets":self.sheet_report(cx),
             "cells":cells,
-            "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()})
+            "css":doc.map(|s|s.project().common_css.len()),"chars":t.body.read(cx).text().len_chars()});
+        report["resources"]=self.resource_report(cx);
+        report
     }
     pub(in crate::work::tools) fn exercise_writer(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
         let file=folder.join("Draft.bmepub");
@@ -43,6 +45,7 @@ impl Desk {
             next if next.starts_with("press-")=>self.exercise_press(next,folder,w,cx),
             next if next.starts_with("sheet-")=>self.exercise_sheet(next,folder,w,cx),
             next if next.starts_with("voice-")=>self.exercise_voice(next,folder,w,cx),
+            next if next.starts_with("asset-")=>self.exercise_assets(next,folder,w,cx),
             next if next.starts_with("clip-")=>self.exercise_media(next,folder,w,cx),
             "middle"=>self.studio().body.update(cx,|m,cx|m.scroll_to(0.5,cx)),
             "key-start"=>{

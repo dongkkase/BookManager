@@ -53,6 +53,7 @@ enum Dialog {
     Export(bool),
     OverwriteEpub,
     Media{video:bool,attach:bool},
+    Asset,
     Divider,
     Link,
     Footnote,
@@ -112,6 +113,7 @@ pub(super) struct Editor {
     matrix:table::Matrix,
     presets:presets::Manager,
     inspector:inspector::Inspector,
+    resources:assets::Library,
     illustration:illustration::Form,
     press:press::Press,
     device:device::Device,
@@ -163,6 +165,7 @@ impl Editor {
             session:None,displayed:None,toolbar:shortcuts::Toolbar::new(cx),positions:HashMap::new(),zoom_menu:false,body,css,filter,title,toc,input,visible:vec![],scroll:UniformListScrollHandle::new(),
             typography:typography::Form::new(cx),matrix:table::Matrix::new(cx),quick:None,
             inline:elements::Inlines::new(cx),presets:presets::Manager::new(cx),inspector:inspector::Inspector::new(cx),
+            resources:assets::Library::new(cx),
             illustration:illustration::Form::new(cx),media:media::Form::new(cx),voice:tts::Voice::new(cx),sheets:sheets::Sheets::new(cx),press:press::Press::new(cx),device:device::Device::new(cx),
             dialog:Dialog::Leave,import:plain::Import::default(),report:None,find:find::Find::new(cx),blank:None,target:None,merge_end:0,headings:false,left:Some(Panel::Chapters),right:Some(Panel::Properties),focus:false,
             exit:None,leaving:false,writing:false,timer:false,due:None,error:String::new(),status:String::new()}
@@ -189,6 +192,7 @@ impl Editor {
         self.session=None;
         self.presets.reset(w,cx);
         self.inspector.reset(w,cx);
+        self.resources.clear(w,cx);
         self.illustration.clear();
         self.media.clear();
         self.voice.reset();

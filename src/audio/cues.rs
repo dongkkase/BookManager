@@ -3,6 +3,8 @@
 use super::*;
 use std::{collections::{HashMap,HashSet},io::Cursor,sync::{Arc,Mutex},time::Duration};
 
+pub(crate) mod preview;
+
 #[derive(Clone)]
 pub(crate) struct Clip {
     pub key:String,

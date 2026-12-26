@@ -976,7 +976,9 @@ async function verify() {
             await run('down');
             await run('undo');
             await run('redo');
-            assert.equal((await run('assets')).assets, 1);
+            const mixed = await run('assets');
+            assert.equal(mixed.assets, 1);
+            assert.equal(mixed.resources.rejected, 1);
             await run('place');
             const key = async op => (await step('organize-' + op)).work.tools.writer;
             assert.equal((await run('table')).dialog, 'Table(false)');
@@ -1237,6 +1239,56 @@ async function verify() {
             await run('back');
             await run('close');
             console.log('본문 그림 · 글 배치·단위·설명·대체 텍스트, 편집 취소와 한 곳만 픽셀 편집, 실행 취소 및 원본을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            copyFileSync(join(root, 'assets/books.png'), join(folder, 'sample.png'));
+            copyFileSync(join(root, 'assets/Reader500.ttf'), join(folder, 'Type.ttf'));
+            copyFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3'), join(folder, 'Voice.mp3'));
+            const preview = async kind => {
+                let { resources: { preview: info } } = await run('asset-open');
+                for (let i = 0; info?.loading && i < 16; i++) info = (await run('asset-wait')).resources.preview;
+                assert.equal(info.kind, kind);
+                assert.ok(!info.loading && !info.failed, JSON.stringify(info));
+                await run('asset-show-' + kind);
+                return info;
+            };
+            await run('home');
+            await run('new');
+            await run('type');
+            const files = await run('asset-files');
+            assert.equal(files.assets, 3);
+            assert.equal(files.resources.count, 3);
+            const narrowed = (await run('asset-search')).resources;
+            assert.equal(narrowed.count, 1);
+            assert.equal(narrowed.selection, files.resources.selection);
+            assert.equal((await run('asset-fonts')).resources.count, 0);
+            assert.equal((await run('asset-clear')).resources.count, 1);
+            assert.equal((await preview('font')).font, true);
+            assert.equal((await run('yes')).book.font, true);
+            assert.equal((await run('asset-images')).resources.count, 1);
+            assert.equal((await run('asset-immediate-close')).resources.preview, null);
+            await run('asset-audio');
+            const sound = await preview('audio');
+            assert.ok(sound.audio && sound.length > 0);
+            let played = (await run('asset-audition')).resources.preview;
+            for (let i = 0; !played.time && i < 10; i++) played = (await run('asset-wait')).resources.preview;
+            assert.ok(played.gain === 0.5 && Math.abs(played.time - sound.length / 2) <= 1);
+            assert.equal((await run('asset-dismiss')).resources.preview, null);
+            assert.equal((await run('asset-images')).resources.thumbnails, 1);
+            assert.ok((await preview('image')).picture.every(n => n > 0));
+            assert.equal((await run('yes')).resources.images, 1);
+            assert.equal((await run('asset-all')).resources.count, 3);
+            assert.equal((await run('asset-save')).saved, true);
+            const project = await openProjectPackage(join(folder, 'Mixed.bmepub'), join(temp, 'verify-materials'));
+            assert.equal(project.style.font, 'font-' + project.assets.find(a => a.kind === 'font').id);
+            const blocks = project.chapters[0].content.content;
+            assert.equal(blocks.find(n => n.type === 'image').attrs.assetId, project.assets.find(a => a.kind === 'image').id);
+            assert.equal(blocks.some(n => n.type === 'audio'), false);
+            await run('back');
+            await run('close');
+            console.log('자료 관리 · 검색, 종류, 글꼴 적용, 오디오 위치, 그림 미리보기와 재사용을 확인했습니다.');
         }
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;

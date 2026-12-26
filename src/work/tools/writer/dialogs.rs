@@ -57,6 +57,7 @@ impl Desk {
         self.dismiss_tool_menu(w,cx);
         let t=self.studio_mut();
         t.media.clear();
+        t.resources.close(w,cx);
         t.target=None;
         t.exit=None;
         if t.session.is_some() {
@@ -100,6 +101,7 @@ impl Desk {
             }
             Dialog::Pronunciation=>self.apply_voice(w,cx),
             Dialog::Media{..}=>self.save_media(false,w,cx),
+            Dialog::Asset=>self.insert_writer_preview(w,cx),
             Dialog::Presets(_)=>self.apply_preset(w,cx),
             Dialog::Typography(tab)=>self.apply_typeface(tab,w,cx),
             Dialog::Table(false)=>self.add_table(None,w,cx),
@@ -130,6 +132,7 @@ impl Desk {
             Dialog::Export(export)=>(if export {"EPUB 내보내기"} else {"원고 검사"},720f32.min(self.width-36.),true,570.),
             Dialog::OverwriteEpub=>("EPUB 교체",529.,true,268.),
             Dialog::Pronunciation=>("TTS 교정",955f32.min(self.width-36.),true,640.),
+            Dialog::Asset=>("자료 미리보기",516.,true,446.),
             Dialog::Media{video,attach}=>(if video {"미디어"} else if attach {"텍스트에 오디오 연결"} else {"오디오"},534.,true,if video {310.} else {570.}),
             Dialog::Presets(page)=>(if page==presets::Page::Formats {"문단 형식 관리"} else {"본문 템플릿"},1030f32.min(self.width-36.),true,725.),
             Dialog::Typography(_)=>("본문 서식",576.,true,480.),
@@ -178,6 +181,7 @@ impl Desk {
             Dialog::Export(_)|Dialog::OverwriteEpub=>return self.publication_dialog(cx),
             Dialog::Pronunciation=>return self.voice_panel(cx),
             Dialog::Media{..}=>return self.media_dialog(cx),
+            Dialog::Asset=>return self.writer_asset_preview(cx),
             Dialog::Presets(_)=>return self.preset_panel(cx),
             Dialog::Typography(tab)=>return self.typeface_dialog(tab,cx),
             Dialog::Table(edit)=>return self.table_dialog(edit,cx),

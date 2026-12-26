@@ -13,6 +13,7 @@ pub(crate) use chapter::ChapterPosition;
 mod layout;
 mod paint;
 mod paper;
+pub(crate) use paper::register_font;
 mod picture;
 mod video;
 mod typeset;

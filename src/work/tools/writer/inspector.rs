@@ -152,7 +152,7 @@ impl Desk {
         }).detach();
     }
 
-    fn set_book(&mut self,key:&str,value:&str,w:&mut Window,cx:&mut Context<Self>) {
+    pub(super) fn set_book(&mut self,key:&str,value:&str,w:&mut Window,cx:&mut Context<Self>) {
         let t=self.studio_mut();
         let Some(s)=t.session.as_mut() else {return;};
         let p=&mut s.work.book.project;

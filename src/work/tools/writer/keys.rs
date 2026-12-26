@@ -66,7 +66,7 @@ impl Desk {
         else if key=="o" && cmd && alt && !shift && !event.is_held {self.begin_writer_text(None,w,cx);}
         else if key=="0" && alt && !cmd {self.writer_prompt(Dialog::Shortcuts,w,cx);}
         else if let Some(s)=&t.session {
-            let field=[&t.title,&t.toc,&t.filter].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
+            let field=[&t.title,&t.toc,&t.filter,&t.resources.query].into_iter().find(|f|f.focus_handle(cx).is_focused(w));
             if field.is_some_and(|f|f.read(cx).marked_range.is_some()) || t.body.read(cx).composing() {return true;}
             match key {
                 "m" if cmd && alt && shift && !event.is_held=>self.writer_prompt(Dialog::Merge,w,cx),

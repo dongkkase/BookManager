@@ -3764,3 +3764,15 @@ API 설정에서 네이버 Client ID와 Client Secret을 입력하세요.	Enter 
 내용 없음	No content	内容なし
 이 EPUB에는 표시할 본문이나 그림이 없습니다.	This EPUB has no text or images to display.	このEPUBには表示できる本文や画像がありません。
 이 책은 원본 스타일로만 볼 수 있습니다.	This book is only available in its original layout.	この本は原本のレイアウトでのみ表示できます。
+자료 미리보기	Resource preview	素材プレビュー
+자료 이름 검색	Search files	素材名を検索
+일치하는 자료가 없습니다.	No matching files.	該当する素材がありません。
+글꼴 적용	Apply font	フォントを適用
+글꼴 미리보기를 표시할 수 없습니다.	Font preview is unavailable.	フォントをプレビューできません。
+자료는 한 번에 100개까지 선택할 수 있습니다.	Select up to 100 files at once.	一度に100件まで選択できます。
+자료 {}개 제외	{} files skipped	{} 件の素材を除外
+자료 하나의 크기는 20 MiB 이하여야 합니다.	Each file must be 20 MiB or smaller.	各ファイルのサイズは20 MiB以下にしてください。
+지원하지 않는 이미지, 글꼴 또는 오디오입니다.	Unsupported image, font or audio file.	対応していない画像、フォント、または音声ファイルです。
+오디오 샘플을 찾을 수 없습니다.	No audio samples found.	音声サンプルがありません。
+오디오 데이터를 확인하세요.	Check the audio data.	音声データを確認してください。
+이동할 시간을 확인해 주세요.	Check the playback position.	再生位置を確認してください。
