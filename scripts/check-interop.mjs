@@ -1243,6 +1243,31 @@ async function verify() {
         {
             const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
             const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
+            const { assetFilename } = await import('../backup/legacy2/electron/epubEditor/model.js');
+            const source = join(root, 'docs/home/fonts/dm-sans.woff2');
+            const target = join(temp, 'verify-woff');
+            copyFileSync(source, join(folder, 'Reader.woff2'));
+            await run('home');
+            await run('new');
+            await run('type');
+            assert.equal((await run('asset-web-font')).assets, 1);
+            let info = (await run('asset-open')).resources.preview;
+            for (let i = 0; info.loading && i < 16; i++) info = (await run('asset-wait')).resources.preview;
+            assert.equal(info.font, true);
+            await run('asset-show-woff');
+            assert.equal((await run('yes')).book.font, true);
+            assert.equal((await run('asset-web-save')).saved, true);
+            const book = await openProjectPackage(join(folder, 'WebFont.bmepub'), target);
+            assert.equal(book.style.font, 'font-' + book.assets[0].id);
+            assert.equal(book.assets[0].mime, 'font/woff2');
+            assert.deepEqual(readFileSync(join(target, assetFilename(book.assets[0]))), readFileSync(source));
+            await run('back');
+            await run('close');
+            console.log('글꼴 · WOFF2 미리보기와 책 전체 적용, 원본 글꼴 보존을 확인했습니다.');
+        }
+        {
+            const run = async op => (await step('organize-tool-writer-' + op)).work.tools.writer;
+            const { openProjectPackage } = await import('../backup/legacy2/electron/epubEditor/package.js');
             copyFileSync(join(root, 'assets/books.png'), join(folder, 'sample.png'));
             copyFileSync(join(root, 'backup/legacy2/src/sounds/meow-1.mp3'), join(folder, 'Voice.mp3'));
             const drop = async where => {

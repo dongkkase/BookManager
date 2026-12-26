@@ -11,7 +11,7 @@ struct Loaded {
 }
 
 fn parse(font:&[u8])->Option<(String,Vec<u8>)> {
-    let bytes=if font.starts_with(b"wOFF") {leaf::epub::unpack_font(font,32<<20)?} else {font.to_vec()};
+    let bytes=if font.starts_with(b"wOFF") || font.starts_with(b"wOF2") {leaf::epub::unpack_font(font,32<<20)?} else {font.to_vec()};
     let family=ttf_parser::Face::parse(&bytes,0).ok()?.names().into_iter()
         .filter(|v|v.name_id==ttf_parser::name_id::FAMILY).find_map(|v|v.to_string())?;
     if family.trim().is_empty() || family.len()>255 || family.chars().any(char::is_control) {return None;}

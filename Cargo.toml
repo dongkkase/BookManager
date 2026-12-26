@@ -71,6 +71,8 @@ lofty = "0.26"
 roxmltree = "0.21"
 cssparser = "0.35"
 ttf-parser = "0.25"
+wuff = { version = "=0.2.10", default-features = false }
+brotli-decompressor = "5"
 fontdb = "=0.24.0"
 resvg = "0.49"
 tiny-skia = "0.12"

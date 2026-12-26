@@ -134,6 +134,32 @@ fn reading_marks_and_inline_illustrations_keep_text_and_links() {
 }
 
 #[test]
+fn woff2_normal_and_italic_are_retained_with_a_broken_first_source() {
+    let data=book(r#"<style>
+        @font-face{font-family:Project;src:url(../bad.woff2),url(../regular.woff2) format('woff2')}
+        @font-face{font-family:Project;src:url(../italic.woff2);font-style:italic}
+        p{font-family:Project}
+        </style><p>A<i>A</i>A</p>"#,"",&[
+            ("O/bad.woff2",b"wOF2"),
+            ("O/regular.woff2",include_bytes!("../../../docs/home/fonts/fraunces.woff2")),
+            ("O/italic.woff2",include_bytes!("../../../docs/home/fonts/fraunces-italic.woff2")),
+        ]);
+    let mut doc=Document::new(data,Layout::default()).unwrap();
+    let normal=doc.pages[0].glyphs[0].font;
+    let italic=doc.pages[0].glyphs[1].font;
+    assert_ne!(normal,italic);
+    assert_eq!(doc.families(),["Project"]);
+    // The reader enables the automatic or named typeface when optimizing.
+    // The bare engine layout deliberately ignores the book's font family.
+    for (optimized,name) in [(true,""),(true,"Project"),(false,"")] {
+        doc.reflow(Layout{optimized,typeface:Typeface::selected(name),..Layout::default()}).unwrap();
+        let fonts=doc.pages[0].glyphs.iter().map(|g|g.font).collect::<Vec<_>>();
+        assert_eq!(fonts,[normal,italic,normal]);
+        assert!(doc.render(0,Size{w:420.,h:640.}).is_ok());
+    }
+}
+
+#[test]
 fn matching_classes_use_their_own_embedded_weight_and_unicode_range() {
     let raw=book(r#"<style>
         @font-face{font-family:Local;src:url(../M.ttf);font-weight:400;unicode-range:U+AC00-D7A3}

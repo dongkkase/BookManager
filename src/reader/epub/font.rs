@@ -261,7 +261,7 @@ impl Fonts {
                     let face = files.entry(key.clone()).or_insert_with(|| {
                         let limit = remaining.min(24*1024*1024);
                         let bytes = package.archive.data(&key,limit).ok()?;
-                        let bytes = if bytes.starts_with(b"wOFF") {
+                        let bytes = if bytes.starts_with(b"wOFF") || bytes.starts_with(b"wOF2") {
                             super::woff::unpack(&bytes,limit)?
                         } else {bytes};
                         remaining -= bytes.len();

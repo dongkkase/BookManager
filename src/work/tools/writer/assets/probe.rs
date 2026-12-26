@@ -78,6 +78,9 @@ impl Desk {
                 self.control_asset(Action::Seek(0.5),cx);
             }
             "asset-dismiss"=>self.close_writer_prompt(w,cx),
+            "asset-web-font"=>self.register_writer_assets(vec![folder.join("Reader.woff2")],None,w,cx),
+            "asset-show-woff"=>{}
+            "asset-web-save"=>self.writer_target(folder.join("WebFont.bmepub"),true,w,cx),
             "asset-drop-save"=>self.writer_target(folder.join("Drop.bmepub"),true,w,cx),
             "asset-save"=>self.writer_target(folder.join("Mixed.bmepub"),true,w,cx),
             "asset-wait"|"asset-show-font"|"asset-show-image"|"asset-show-audio"=>{}
