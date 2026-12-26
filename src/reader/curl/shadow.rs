@@ -112,6 +112,41 @@ pub(super) struct Shadow {
 
 // A separable, variance-matched triple box approximation. Keep contact shadows
 // at finer resolution than the diffuse shadow in the middle of the turn.
+// The usual 3, 5, 7 and 9 tap filters can read consecutive pixels in
+// both passes. Preserve the integer rounding after each pass and use
+// a zero row beyond the mask. At most nine bytes contribute to a sum.
+fn small_blur<const R: usize>(alpha:&mut [u8],scratch:&mut [u8],sums:&mut [u16],h:usize,pitch:usize) {
+    let w = sums.len();
+    let (tmp, padding) = scratch.split_at_mut(w * h);
+    debug_assert!(R<=4 && w>2*R && padding.len()==w);
+    let normalize = |v: u16| ((v+R as u16)/(R*2+1) as u16) as u8;
+    let add = |v: &[u8]| v.iter().map(|&v|v as u16).sum::<u16>();
+    for y in 0..h {
+        let row=&alpha[y*pitch..][..w];
+        let dst=&mut tmp[y*w..][..w];
+        for x in 0..R {
+            dst[x]=normalize(add(&row[..x+R+1]));
+            dst[w-1-x]=normalize(add(&row[w-1-x-R..]));
+        }
+        for (v,span) in dst[R..w-R].iter_mut().zip(row.windows(R*2+1)) {
+            *v=normalize(add(span));
+        }
+    }
+    sums.fill(0);
+    for row in tmp.chunks_exact(w).take(R) {
+        for (v,&a) in sums.iter_mut().zip(row) {*v+=a as u16;}
+    }
+    for y in 0..h {
+        let entering=if y+R<h {&tmp[(y+R)*w..][..w]} else {&*padding};
+        let leaving=if y>R {&tmp[(y-R-1)*w..][..w]} else {&*padding};
+        let dst=&mut alpha[y*pitch..][..w];
+        for x in 0..w {
+            sums[x]=sums[x]+entering[x] as u16-leaving[x] as u16;
+            dst[x]=normalize(sums[x]);
+        }
+    }
+}
+
 fn pass(src:&[u8],dst:&mut [u8],w:usize,h:usize,pitch:(usize,usize),r:usize) {
     let window=(r*2+1) as i32;
     for y in 0..h {
@@ -147,14 +182,23 @@ fn blur_mask(alpha:&mut [u8],w:usize,h:usize,radii:[usize;3]) {
     }
     let (left,right,top,bottom)=bounds;
     let (width,height)=(right-left,bottom-top);
-    // The mask retains the full row pitch, the transposed scratch image
-    // needs only the affected rectangle. Neither pass copies or shifts rows.
+    // The input retains the full row pitch. All three passes reuse the
+    // same scratch space and leave its last row clear for vertical padding.
     let work=&mut alpha[top*w+left..];
-    let mut tmp=vec![0;width*height];
+    let mut tmp = vec![0; width * (height + 1)];
+    let mut sums = vec![0u16; width];
     for radius in radii {
-        if radius==0 {continue;}
-        pass(work,&mut tmp,width,height,(w,height),radius);
-        pass(&tmp,work,height,width,(height,w),radius);
+        match radius {
+            0 => continue,
+            1 if width >= 3 => small_blur::<1>(work, &mut tmp, &mut sums, height, w),
+            2 if width >= 5 => small_blur::<2>(work, &mut tmp, &mut sums, height, w),
+            3 if width >= 7 => small_blur::<3>(work, &mut tmp, &mut sums, height, w),
+            4 if width >= 9 => small_blur::<4>(work, &mut tmp, &mut sums, height, w),
+            _ => {
+                pass(work,&mut tmp,width,height,(w,height),radius);
+                pass(&tmp,work,height,width,(height,w),radius);
+            }
+        }
     }
 }
 
@@ -240,6 +284,27 @@ impl Shadow {
 mod tests {
     use super::*;
     use crate::curl::Turn;
+
+    #[test]
+    fn row_major_blur_preserves_rounding_at_every_edge() {
+        for w in 1..=19 {
+            for h in [1,2,3,4,8,15,27] {
+                for radii in [[1,0,0],[2,2,2],[3,4,4],[4,1,3],[5,2,4]] {
+                    let mut original:Vec<u8>=(0..w*h).map(|i| ((i*89+i*i*17+w*43)%256) as u8).collect();
+                    let mut actual=original.clone();
+                    blur_mask(&mut actual,w,h,radii);
+                    let mut tmp=vec![0;w*h];
+                    for r in radii {
+                        if r!=0 {
+                            pass(&original,&mut tmp,w,h,(w,h),r);
+                            pass(&tmp,&mut original,h,w,(h,w),r);
+                        }
+                    }
+                    assert_eq!(actual,original,"{w} x {h} {radii:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn contact_blur_keeps_edges_and_matches_the_full_mask() {
