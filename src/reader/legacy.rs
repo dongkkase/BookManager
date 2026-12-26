@@ -425,6 +425,21 @@ impl Batch {
 }
 
 #[cfg(test)]
+pub(super) fn epub_positions_for_audit()->Result<BTreeMap<String,Value>> {
+    let root=PathBuf::from(std::env::var_os("BM_AUDIT_SNAPSHOT").context("BM_AUDIT_SNAPSHOT")?);
+    let dir=PathBuf::from(std::env::var_os("BM_LEGACY_ANNOTATIONS").context("BM_LEGACY_ANNOTATIONS")?);
+    let stamps=inventory(&dir)?;
+    let mut copy=copy_in_memory(&dir)?;
+    let records=collect(&mut copy)?;
+    let library=crate::snapshot::Snapshot::load(root)?;
+    let batch=records.for_library(&library);
+    ensure!(inventory(&dir)?==stamps,"원본이 변경되어 검사 중단");
+    Ok(batch.positions.into_iter().filter(|(path,state)|{
+        super::kind(Path::new(path))==Some("epub") && state["epubPosition"].is_object()
+    }).collect())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

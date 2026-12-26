@@ -236,7 +236,8 @@ macOS의 기본 원본은 `~/Library/Application Support/BookManager/BookManager
 - [가져오기 코드](src/reader/legacy.rs)는 기존 앱의 Local Storage를 메모리에 복사하고 BookManager의 책갈피·강조·책별 위치를 조회합니다. 등록된 PDF, EPUB, 텍스트와 만화의 기록만 처리합니다. 다른 프로필은 `BM_LEGACY_ANNOTATIONS`에 기존 BookManager의 `Local Storage/leveldb` 절대 경로를 지정해야 합니다.
 - 새 항목은 전용 `Reader.sqlite`에 추가합니다. 원본 앱의 변경과 삭제는 자동 동기화하지 않습니다. 같은 항목을 다시 가져와도 중복되거나 Rust 앱에서 지운 기록이 되살아나지 않습니다.
 - 읽기 위치와 시간은 두 앱이 같은 서재 DB를 사용합니다. EPUB은 장 경로와 장 안의 글자 위치, TXT는 본문의 글자 위치, PDF와 만화는 쪽과 스크롤 위치를 기록합니다. 기존 앱이 별도로 저장한 문장과 진행률도 복원에 사용합니다. 두 뷰어에서 줄바꿈과 공백 처리가 다르면 가까운 쪽이 열릴 수 있습니다. 기존 앱의 Local Storage에는 쓰지 않습니다.
-- EPUB과 텍스트는 처음 열 때 [본문에서 저장 문장 찾기](src/reader/relocate.rs)를 수행합니다. 같은 문장이 반복되거나 본문이 바뀌면 정확도가 떨어질 수 있습니다. 문장을 찾지 못하면 저장된 쪽 번호를 기준으로 엽니다.
+- EPUB 이어 읽기와 가져온 책갈피는 [저장한 문장과 장 안의 위치](plans/native/README.epub.md#145차--이어-읽기와-책갈피)를 함께 봅니다. 같은 문장이 반복되면 원래 위치와 가장 가까운 곳으로 이동합니다. 문장이 바뀌면 장 안의 글자 수를 기준으로 찾고, 그림만 있는 장은 쪽 비율을 사용합니다. 장 정보도 없으면 책 전체의 진행률이나 저장한 쪽 번호를 사용합니다.
+- 기존 EPUB과 텍스트의 강조는 [본문에서 저장 문장 찾기](src/reader/relocate.rs)를 거칩니다. 본문이 편집돼 문장을 찾지 못하면 강조가 표시되지 않을 수 있습니다.
 
 ### 외부 브라우저용 화면 빌드
 
@@ -256,6 +257,7 @@ npm run build:mac
 
 - `npm run build`는 `target/release/bookmanager-native`를 만듭니다. macOS에서는 `npm run build:mac` 또는 `bash build-mac.sh`가 `dist/BookManager.app`을 만들고 로컬 서명, 번들 정보와 링크된 프레임워크를 검사합니다. 공개 배포 전에는 별도의 서명과 공증이 필요합니다.
 - `npm test`는 생성한 테스트 자료와 예제 책으로 수행합니다. `npm run test:desktop`에는 그래픽 세션이 필요합니다. 별도 임시 프로필에서 대시보드, 서재 탐색과 실제 뷰어 창을 검증합니다. macOS에서 기존 앱의 의존성이 설치돼 있으면 `bash build-mac.sh --visual-checks` 후 `npm run test:interop`으로 두 앱의 DB 호환성을 확인할 수 있습니다. 이 검사는 임시 서재와 예제 도서만 사용합니다. 기존 앱 테스트는 `npm run legacy2:test`, 웹 빌드는 `npm run legacy2:build`입니다.
+- `npm run test:positions`는 예제 4,096건에서 기존 앱과 Rust가 이어 읽을 쪽을 대조합니다. Node.js와 Rust로 실행하며 화면과 개인 서재는 필요하지 않습니다.
 - `npm run test:epub`은 macOS에서 [예제 EPUB](examples/typography/방파제의%20작은%20기록.epub)을 두 가지 폭으로 열어 [기존 뷰어와 Rust의 글꼴·줄바꿈·삽화 배치](plans/native/README.epub.md)를 대조합니다. 기존 앱의 의존성과 그래픽 세션이 필요합니다. 임시 프로필만 사용하고 개인 서재는 열지 않습니다.
 - `npm run test:turn`은 [책장과 그림자](plans/native/README.performance.md#같은-각도에서-본-책장과-그림자)를 기존 앱과 대조합니다. 그래픽 세션과 `legacy2`의 Electron이 필요합니다. 두 앱의 서재와 계정은 열지 않습니다.
 - Windows 배포 빌드는 Windows 호스트, Visual Studio C++ 빌드 도구와 `fxc.exe`가 포함된 Windows SDK가 필요합니다. 현재 실행 검증의 기준은 macOS입니다. 다른 운영체제에서 Windows 대상 `cargo check`를 통과해도 Direct3D 화면과 음성·입력은 Windows에서 확인해야 합니다.

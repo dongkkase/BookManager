@@ -66,29 +66,27 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
         let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||->Result<()>{
             match data {
                 BookData::Epub(bytes) => {
-                    let mut doc = epub::Document::new(bytes,layout)?;
+                    let doc = epub::Document::new(bytes,layout)?;
                     if layout.optimized && !doc.layout().optimized &&
                         events.send_blocking(Event::OnlyOriginal(0)).is_err() {return Ok(());}
                     if doc.has_audio() {
                         let settings=sound.unwrap_or_else(super::sound::Options::legacy);
                         if events.send_blocking(Event::Sound(settings)).is_err() {return Ok(());}
                     }
-                    locate(&mut doc, queries, &events)?;
-                    run(doc,&rx,&events,|doc,s|{
+                    run(doc,&rx,&events,queries,|doc,s|{
                         doc.reflow(s)?;
                         Ok(s.optimized && !doc.layout().optimized)
                     })
                 }
                 BookData::Text(bytes) => {
-                    let mut doc = epub::PlainText::new(bytes,layout)?;
-                    locate(&mut doc, queries, &events)?;
-                    run(doc,&rx,&events,|doc,s|doc.reflow(s).map(|()|false))
+                    let doc = epub::PlainText::new(bytes,layout)?;
+                    run(doc,&rx,&events,queries,|doc,s|doc.reflow(s).map(|()|false))
                 }
-                BookData::Comic(doc) => run(*doc, &rx, &events, |_,_| Ok(false)),
+                BookData::Comic(doc) => run(*doc, &rx, &events, vec![], |_,_| Ok(false)),
                 BookData::Pdf(bytes) => {
                     let pdf=pdf::Pdf::new(Arc::new(bytes)).context("PDF")?;
                     let source=pdf::Document::new(&pdf)?;
-                    run(source,&rx,&events,|_,_|Ok(false))
+                    run(source,&rx,&events,vec![],|_,_|Ok(false))
                 }
             }
         }));
@@ -102,10 +100,11 @@ pub(super) fn start(data:BookData,layout:Layout,queries:Vec<super::relocate::Que
     (tx,output)
 }
 
-fn locate(doc: &mut impl Source, queries: Vec<super::relocate::Query>, events: &async_channel::Sender<Event>) -> Result<()> {
+fn locate(doc: &mut impl Source, positions: &leaf::Positions, queries: Vec<super::relocate::Query>,
+    events: &async_channel::Sender<Event>) -> Result<()> {
     if !queries.is_empty() {
         let cover = doc.meta().added_cover;
-        let located = super::relocate::find(doc, queries, || events.is_closed());
+        let located = super::relocate::find(doc, positions, queries, || events.is_closed());
         events.send_blocking(Event::Located(cover, located)).map_err(|_| anyhow::anyhow!("뷰어가 닫혔습니다."))?;
     }
     Ok(())
@@ -137,10 +136,12 @@ impl Search {
 }
 
 fn run<D:Source>(mut doc:D,rx:&Receiver<Task>,events:&async_channel::Sender<Event>,
-    reflow:impl Fn(&mut D,Layout)->Result<bool>)->Result<()> {
+    queries:Vec<super::relocate::Query>,reflow:impl Fn(&mut D,Layout)->Result<bool>)->Result<()> {
+    let positions=doc.positions();
+    locate(&mut doc,&positions,queries,events)?;
     let families=doc.families();
     if !families.is_empty() && events.send_blocking(Event::Families(families)).is_err() {return Ok(());}
-    if events.send_blocking(Event::Ready(0,doc.meta(),doc.positions())).is_err(){return Ok(());}
+    if events.send_blocking(Event::Ready(0,doc.meta(),positions)).is_err(){return Ok(());}
     let mut generation=0;
     let mut queue=VecDeque::new();
     let mut captions=VecDeque::new();
@@ -284,7 +285,7 @@ mod tests {
         let (events,consumer)=async_channel::bounded(4);
         let close=consumer.clone();
         let (signal,seen)=crossbeam_channel::unbounded();
-        let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,|_,_|Ok(false)));
+        let worker=std::thread::spawn(move||run(Waiting(signal),&rx,&events,vec![],|_,_|Ok(false)));
         let next=||seen.recv_timeout(Duration::from_secs(3)).expect("no release");
         let ask=|index,priority|{
             let key=Key{index,w:64,h:96,generation:0,small:priority==Priority::Thumbnail,band:None};

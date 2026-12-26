@@ -78,3 +78,59 @@ fn position_strip_preserves_independent_drafts_record_and_visible_excerpts()->an
     app.finished();
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a desktop session"]
+fn epub_restores_the_nearest_quote_in_the_named_chapter_then_keeps_the_newer_record()->anyhow::Result<()> {
+    let home=tempfile::tempdir()?;
+    let launch=sample_books(home.path());
+    let path=home.path().canonicalize()?.join("books/walk.epub");
+    let mut zip=zip::ZipWriter::new(File::create(&path)?);
+    let body=format!(r#"<html><head><style>p.next{{page-break-before:always}}</style></head>
+        <body><p>{}</p><p class="next">같은 글</p><p class="next">중간</p><p class="next">같은 글</p></body></html>"#,"문".repeat(100));
+    for (name,data) in [
+        ("META-INF/container.xml",r#"<container><rootfile full-path="book.opf"/></container>"#),
+        ("book.opf",r#"<package><manifest>
+            <item id="a" href="other.xhtml" media-type="application/xhtml+xml"/>
+            <item id="b" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/>
+            </manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#),
+        ("other.xhtml","<html><body><p>같은 글</p></body></html>"),
+        ("Text/chapter.xhtml",body.as_str()),
+    ] {
+        zip.start_file(name,zip::write::SimpleFileOptions::default())?;
+        zip.write_all(data.as_bytes())?;
+    }
+    drop(zip.finish()?);
+    let mut app=launch();
+    app.operation("");
+    app.operation("epub");
+    app.operation("original");
+    let before=app.operation("single");
+    assert_eq!(before["pages"],5);
+    app.operation("close");
+
+    let db=rusqlite::Connection::open(home.path().join("app/Reader.sqlite"))?;
+    let book:String=db.query_row("SELECT book FROM storage WHERE field='state'",[],|row|row.get(0))?;
+    let set=|quote:&str,progress:f64|->anyhow::Result<()>{
+        let record=json!({"legacyPosition":true,"updatedAt":200,"pageIndex":0,"pageCount":5,
+            "epubPosition":{"entryName":"Text/chapter.xhtml","chapterIndex":0,
+                "chapterProgress":progress,"textQuote":quote}});
+        assert_eq!(db.execute("UPDATE storage SET json=?1 WHERE book=?2 AND field='state'",
+            rusqlite::params![json!({"updatedAt":100,"pageIndex":0}).to_string(),book])?,1);
+        db.execute("INSERT OR REPLACE INTO storage(book,field,json,updated) VALUES(?1,'legacy-position',?2,200)",
+            rusqlite::params![book,record.to_string()])?;
+        Ok(())
+    };
+    set("같은글",100./108.)?;
+    assert_eq!(app.operation("epub")["saved"],2);
+    assert_eq!(app.operation("next")["saved"],3);
+    app.operation("close");
+    assert_eq!(app.operation("epub")["saved"],3);
+    app.operation("close");
+    set("바뀐 문장",103./108.)?;
+    assert_eq!(app.operation("epub")["saved"],3);
+    app.operation("close");
+    writeln!(app.0.stdin.as_mut().unwrap(),"quit")?;
+    assert!(app.0.wait()?.success());
+    Ok(())
+}

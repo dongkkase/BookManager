@@ -5,6 +5,12 @@ use leaf::Positions;
 
 pub(super) fn portable(meta:&Meta,positions:&Positions,page:usize)->Option<Value> {
     let offset=*positions.utf16.get(page)?;
+    // A text locator cannot select an empty page before the next one at
+    // the same offset. Keep its native anchor and the shared page ratio.
+    if positions.utf16.get(page+1)==Some(&offset) && (positions.paths.is_empty()
+        || meta.locators.get(page+1)?.0==meta.locators.get(page)?.0) {
+        return None;
+    }
     let mut loc=json!({"sourceOffset":offset});
     if positions.paths.is_empty() {
         loc["kind"]=json!("text-offset");
@@ -18,27 +24,41 @@ pub(super) fn portable(meta:&Meta,positions:&Positions,page:usize)->Option<Value
     Some(loc)
 }
 
+fn entry(positions:&Positions,target:&str)->Option<usize> {
+    if target.is_empty() || target.len()>8192 {return None;}
+    positions.paths.iter().position(|p|p==target).or_else(||{
+        let name=target.nfc().collect::<String>();
+        positions.paths.iter().position(|p|p.nfc().eq(name.chars()))
+    })
+}
+
+pub(super) fn pages(meta:&Meta,part:usize)->std::ops::Range<usize> {
+    let start=meta.locators.partition_point(|loc|loc.0<part);
+    let end=meta.locators.partition_point(|loc|loc.0<=part);
+    start..end
+}
+
+pub(super) fn section(meta:&Meta,positions:&Positions,name:Option<&str>,index:Option<usize>)->Option<usize> {
+    // The archived reader prefers a matching spine path over the old index.
+    // A cover inserted by the native reader shifts numerical indices only.
+    name.and_then(|k|entry(positions,k)).filter(|&id|!pages(meta,id).is_empty())
+        .or_else(||index.filter(|&id|id<1_000_000).map(|id|id+usize::from(meta.added_cover)))
+}
+
 pub(super) fn resolve(meta:&Meta,positions:&Positions,v:&Value)->Option<usize> {
     let offset=usize::try_from(v["sourceOffset"].as_u64()?).ok()?;
     if meta.sizes.len()!=positions.utf16.len() || meta.sizes.is_empty() {return None;}
     let kind=v["kind"].as_str()?;
     let range=if kind=="epub-text" {
-        let target=v["sectionHref"].as_str()?;
-        if target.is_empty() || target.len()>8192 {return None;}
-        let section=positions.paths.iter().position(|p|p==target).or_else(||{
-            let name=target.nfc().collect::<String>();
-            positions.paths.iter().position(|p|p.nfc().eq(name.chars()))
-        })?;
-        let start=meta.locators.partition_point(|item|item.0<section);
-        let end=meta.locators.partition_point(|item|item.0<=section);
-        start..end
+        pages(meta,entry(positions,v["sectionHref"].as_str()?)?)
     } else if kind=="text-offset" && positions.paths.is_empty() {
         0..meta.sizes.len()
     } else {return None;};
     let values=positions.utf16.get(range.clone()).filter(|v|!v.is_empty())?;
-    let start=values.partition_point(|&v|(v as usize)<offset);
-    let i=if values.get(start).is_some_and(|v|*v as usize==offset) {start}else{start.saturating_sub(1)};
-    Some(range.start+i)
+    // The archived resolver consumes empty pages at an exact boundary
+    // and clamps an offset at the end of the chapter to its final page.
+    let past=values.partition_point(|&v|(v as usize)<=offset);
+    Some(range.start+past.saturating_sub(1))
 }
 
 pub(super) fn ratio(v:&Value)->Option<f64> {
@@ -102,15 +122,12 @@ pub(super) fn merge(state:&mut Value,old:Value,allow_missing:bool) {
 }
 
 pub(super) fn chapter(meta:&Meta,positions:&Positions,position:&Value)->Option<usize> {
-    let key=position["entryName"].as_str();
-    let part=key.and_then(|k|positions.paths.iter().position(|p|p==k))
-        .or_else(||position["chapterIndex"].as_u64().filter(|v|*v<1_000_000)
-            .map(|n|n as usize+usize::from(meta.added_cover)))?;
-    let start=meta.locators.partition_point(|loc|loc.0<part);
-    let end=meta.locators.partition_point(|loc|loc.0<=part);
-    if start>=end {return None;}
+    let index=position["chapterIndex"].as_u64().and_then(|v|usize::try_from(v).ok());
+    let part=section(meta,positions,position["entryName"].as_str(),index)?;
+    let range=pages(meta,part);
+    if range.is_empty() {return None;}
     let percent=position["chapterProgress"].as_f64().unwrap_or(0.).clamp(0.,1.);
-    Some(start+(percent*(end-start-1) as f64).round() as usize)
+    Some(range.start+(percent*(range.len()-1) as f64).round() as usize)
 }
 
 #[cfg(test)]
@@ -140,6 +157,23 @@ mod tests {
         let mut concurrent=json!({"updatedAt":1240,"pageIndex":1,"pageCount":5,"locator":{"kind":"normalized"}});
         merge(&mut concurrent,old,true);
         assert_eq!(concurrent["epubPosition"]["textQuote"],"새벽");
+    }
+
+    #[test]
+    fn shared_offsets_skip_empty_pages_but_do_not_cross_chapters() {
+        let meta=pages(&[(0,0),(0,1),(0,2),(0,3),(1,0),(1,1),(2,0)]);
+        let pos=Positions{paths:vec!["a".into(),"b".into(),"c".into()],utf16:vec![0,3,3,3,0,0,0]};
+        for page in [0,3,5,6] {
+            let state=portable(&meta,&pos,page).unwrap();
+            assert_eq!(resolve(&meta,&pos,&state),Some(page));
+        }
+        for page in [1,2,4] {assert!(portable(&meta,&pos,page).is_none());}
+        let locator=json!({"kind":"epub-text","sectionHref":"a","sourceOffset":2});
+        assert_eq!(resolve(&meta,&pos,&locator),Some(0));
+        let text=Positions{paths:vec![],utf16:vec![0,3,3,3,4,4,5]};
+        let locator=json!({"kind":"text-offset","sourceOffset":3});
+        assert_eq!(resolve(&meta,&text,&locator),Some(3));
+        assert!(portable(&meta,&text,2).is_none());
     }
 
     #[test]

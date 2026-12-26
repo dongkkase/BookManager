@@ -13,6 +13,7 @@
         "test": "node scripts/native.mjs test",
         "test:desktop": "node scripts/native.mjs desktop",
         "test:interop": "node scripts/check-interop.mjs",
+        "test:positions": "node scripts/native.mjs test --bin bookmanager-native reader::relocate::tests::compare_archived_epub_positions -- --exact --ignored --nocapture",
         "test:epub": "node scripts/native.mjs build-epub && node scripts/check-epub.cjs",
         "test:turn": "node scripts/native.mjs build-turn && node scripts/check-page-turn.cjs",
         "web:build": "node scripts/build-web-client.mjs --force",
