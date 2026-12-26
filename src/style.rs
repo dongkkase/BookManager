@@ -214,7 +214,10 @@ pub fn explain(node:Stateful<Div>, text:impl crate::interface::Caption, c:Colors
 }
 
 pub fn caption_width(w:&Window, key:&str, size:f32, weight:f32)->f32 {
-    let text=crate::interface::tr(key);
+    plain_width(w,crate::interface::tr(key),size,weight)
+}
+
+pub fn plain_width(w:&Window,text:&str,size:f32,weight:f32)->f32 {
     let run=TextRun{len:text.len(),font:crate::interface::ui_font(weight),color:rgb(0).into(),
         background_color:None,underline:None,strikethrough:None};
     let shaped=w.text_system().shape_line(text.to_owned().into(),px(crate::interface::size(size)),&[run],None);

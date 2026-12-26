@@ -201,6 +201,7 @@ enum Drag {
     GridThumb(f32),
     HomeThumb(f32),
     TreeThumb(f32),
+    TreeHorizontal(f32, f32),
     ReleaseThumb(f32),
     GuideThumb(f32),
     ResultThumb(f32),
@@ -579,9 +580,6 @@ impl Desk {
         }
         if let Route::Folder(id) = to {
             self.reveal_folder(id);
-        }
-        if to == Route::All {
-            self.tree_scroll.0.borrow().base_handle.scroll_to_bottom();
         }
         self.restore_visit(!push, w, cx);
         self.visit_directory(w,cx);
@@ -1099,7 +1097,10 @@ impl Desk {
         if self.menu != Menu::None {
             return;
         }
-        if self.tree_focus.is_focused(w) && !cmd && !mods.alt && self.tree_key(key, w, cx) { return; }
+        if self.tree_focus.is_focused(w) {
+            if cmd && key == "a" { return; }
+            if !cmd && !mods.alt && self.tree_key(key, w, cx) { return; }
+        }
         if self.browser.route == Route::Dashboard && self.calendar_focus.is_focused(w)
             && !cmd && !mods.alt && self.calendar_key(key,cx) { return; }
         if self.letter_focus.is_focused(w) && !cmd && !mods.alt && self.letter_key(key, w, cx) { return; }
@@ -1250,7 +1251,7 @@ impl Desk {
             .child(self.controls(keyboard::Area::Header,|s|s.header(w,cx)));
         let mut content = row().w_full().flex_1().min_h_0().items_stretch();
         if self.work.folder() && self.sidebar_open {
-            content = content.child(self.sidebar_view(cx));
+            content = content.child(self.sidebar_view(w, cx));
         }
         if self.catalog_open() {
             content=content.child(self.controls(keyboard::Area::Catalog,|s|s.work_screen(cx)));

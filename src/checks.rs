@@ -51,7 +51,7 @@ fn summary_and_catalog_match_the_reference() {
     assert_eq!(number(b.files), "128,640");
     assert_eq!(bytes(b.total), "5.7 TB");
     assert_eq!(b.back, [Route::Dashboard, Route::Folder(0), Route::Folder(2)]);
-    assert!(b.expanded.contains(&0) && b.expanded.contains(&2));
+    assert!(b.expanded.contains(&0) && !b.expanded.contains(&2));
 }
 
 #[test]

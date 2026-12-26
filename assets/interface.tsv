@@ -3702,6 +3702,8 @@ Google은 서비스 계정 JSON 또는 해당 파일 경로를 사용합니다. 
 이 폴더만 탐색	Browse this folder	このフォルダーのみ参照
 이 폴더의 시스템 경로를 확인하지 못했습니다.	Could not locate this system folder.	このシステムフォルダーが見つかりませんでした。
 폴더를 읽고 있습니다.	Reading folder…	フォルダーを読み込んでいます。
+하위 폴더가 없습니다.	No subfolders.	サブフォルダーはありません。
+폴더 읽기 실패	Couldn’t read folder	フォルダーを読み込めませんでした
 폴더를 찾지 못했습니다. 경로와 연결 상태를 확인하세요.	Folder not found. Check the path and connection.	フォルダーが見つかりません。パスと接続を確認してください。
 이 폴더에 접근할 권한이 없습니다.	Access to this folder was denied.	このフォルダーへのアクセス権限がありません。
 이 폴더를 읽을 수 없습니다. 연결 상태를 확인하세요.	Could not read this folder. Check the connection.	フォルダーを読み込めません。接続を確認してください。

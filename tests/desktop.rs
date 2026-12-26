@@ -111,7 +111,7 @@ fn dashboard_and_folder_controls() {
             if line == "DONE" { break; }
             if line.starts_with("CHECK ") || line.starts_with("BM ") { count += 1; }
         }
-        assert_eq!(count, if scenario == "--smoke" { 9 } else { 35 });
+        assert_eq!(count, if scenario == "--smoke" { 9 } else { 49 });
         app.finished();
     }
     assert!(!home.path().join("app/workspace.json").exists());
@@ -1013,10 +1013,15 @@ fn disk_tree_expands_one_level_streams_cancels_and_keeps_registered_selection_se
     assert_eq!(opened["open"],true);
     assert_eq!(opened["visited"],0);
     assert_eq!(key("disk-collapse")["sidebar"]["disk"]["open"],false);
+    assert_eq!(key("disk-empty-branch")["sidebar"]["disk"]["emptyRows"],1);
+    assert_eq!(key("disk-missing-branch")["sidebar"]["disk"]["retryRows"],1);
     assert_eq!(key("disk-empty")["sidebar"]["disk"]["error"],"none");
     assert_eq!(key("disk-gone")["sidebar"]["disk"]["error"],"missing");
     fs::create_dir(home.join("gone")).unwrap();
     fs::write(home.join("gone/new.txt"),"복원").unwrap();
+    let branch=key("disk-missing-branch")["sidebar"]["disk"].clone();
+    assert_eq!(branch["retryRows"],0);
+    assert_eq!(branch["emptyRows"],2);
     let retried=key("disk-retry")["sidebar"]["disk"].clone();
     assert_eq!(retried["error"],"none");
     assert_eq!(retried["files"],1);

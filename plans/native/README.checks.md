@@ -95,16 +95,16 @@
 
 | 항목 | 순위 | 기존 기능 | 화면 | 시작 | 현재 | 차이와 확인 범위 |
 | --- | --- | --- | --- | --- | --- | --- |
-| <a id="tree-01"></a>[TREE-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L72) | P0 | 그룹형 라이브러리와 트리 연결 | [001](README.screens.md#s001) [003](README.screens.md#s003) [009](README.screens.md#s009) [131](README.screens.md#s131) | 지원 | 지원 | 그룹과 하위 트리 연결 |
+| <a id="tree-01"></a>[TREE-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L72) | P0 | 그룹형 라이브러리와 트리 연결 | [001](README.screens.md#s001) [003](README.screens.md#s003) [009](README.screens.md#s009) [131](README.screens.md#s131) | 지원 | 지원 | 등록 라이브러리와 시스템 위치만 표시, 그룹과 하위 트리 연결, 한 번 클릭으로 선택하고 더블클릭으로 펼치기 |
 | <a id="tree-02"></a>[TREE-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L73) | P1 | 섹션·표시 개수와 정보 | [001](README.screens.md#s001) [009](README.screens.md#s009) [035](README.screens.md#s035) | 부분 | 지원 | 섹션 접기, 5·8·12·20개·모두 표시, 하위 폴더와 파일 수·갱신 일시, 스크롤과 설정 복원 |
 | <a id="tree-03"></a>[TREE-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L74) | P1 | 시스템 루트와 바로가기 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) | 없음 | 지원 | 시스템 루트와 OS에서 찾은 특수 폴더, 홈·주소창, 경로 중복 제거 및 오류 복구 |
-| <a id="tree-04"></a>[TREE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L75) | P0 | 하위 폴더 지연 조회 | [009](README.screens.md#s009) [018](README.screens.md#s018) [024](README.screens.md#s024) | 부분 | 지원 | 서재 색인 우선, 색인이 없으면 한 단계씩 최대 네 곳을 함께 읽고 취소·재시도·이전 응답 폐기 |
-| <a id="tree-05"></a>[TREE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L76) | P0 | 키보드 트리와 선택 드러내기 | [009](README.screens.md#s009) [013](README.screens.md#s013) [018](README.screens.md#s018) | 부분 | 지원 | 현재 위치와 키보드 초점 분리, 방향·처음·끝·Enter·Space, 트리 화면 이동 |
+| <a id="tree-04"></a>[TREE-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L75) | P0 | 하위 폴더 지연 조회 | [009](README.screens.md#s009) [018](README.screens.md#s018) [024](README.screens.md#s024) | 부분 | 지원 | 서재 색인 우선, 미등록 위치는 한 단계씩 네 곳까지 조회. 로딩·빈 폴더·실패 표시, 취소·재시도·늦은 응답 폐기 |
+| <a id="tree-05"></a>[TREE-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L76) | P0 | 키보드 트리와 선택 드러내기 | [009](README.screens.md#s009) [013](README.screens.md#s013) [018](README.screens.md#s018) | 부분 | 지원 | 현재 위치와 초점 분리, 방향·처음·끝·Enter·Space, 선택 드러내기, 상태 행 건너뛰기, 전체 선택·삭제 키 차단 |
 | <a id="tree-06"></a>[TREE-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L77) | P1 | 경로 입력과 기록 15개 | [018](README.screens.md#s018) [009](README.screens.md#s009) | 없음 | 지원 | ⌘/Ctrl+L, 경로 전체 선택과 키보드 이동, 실패 시 위치 보존. 공유 모드에서 최근 15개와 지우기 연동 |
 | <a id="tree-07"></a>[TREE-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L78) | P0 | 뒤로·앞으로·상위 폴더 | [009](README.screens.md#s009) [010](README.screens.md#s010) [018](README.screens.md#s018) | 지원 | 지원 | 뒤·앞·상위, 마우스 옆 버튼과 방문 위치별 선택·스크롤 복구 |
 | <a id="tree-08"></a>[TREE-08](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L79) | P1 | 마지막 위치와 대체 경로 | [001](README.screens.md#s001) [009](README.screens.md#s009) [018](README.screens.md#s018) [033](README.screens.md#s033) [037](README.screens.md#s037) | 부분 | 지원 | 마지막 위치·서재 대체 경로와 삭제 후 인접 선택 복원 |
 | <a id="tree-09"></a>[TREE-09](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L80) | P1 | 새로고침과 검색 상태 | [009](README.screens.md#s009) [011](README.screens.md#s011) [018](README.screens.md#s018) [019](README.screens.md#s019) | 부분 | 지원 | 폴더와 하위 범위의 F5 디스크 갱신, 모아보기·전체 검색 DB 재조회. 연속 입력·변경 중 충돌 방지와 선택·검색·펼침 복구 |
-| <a id="tree-10"></a>[TREE-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L81) | P1 | 패널 폭과 접기 | [001](README.screens.md#s001) [014](README.screens.md#s014) [016](README.screens.md#s016) | 지원 | 지원 | 너비 조절과 섹션 접기 |
+| <a id="tree-10"></a>[TREE-10](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L81) | P1 | 패널 폭과 접기 | [001](README.screens.md#s001) [014](README.screens.md#s014) [016](README.screens.md#s016) | 지원 | 지원 | 너비 조절과 섹션 접기, 긴 이름과 깊은 하위 폴더는 가로 스크롤, 가장 넓은 행이 화면 위아래로 나가도 폭 유지 |
 
 ## <a id="scan"></a>SCAN · 갱신과 색인
 

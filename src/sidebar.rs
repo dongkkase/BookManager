@@ -3,6 +3,7 @@ use super::*;
 pub(crate) mod libraries;
 pub(crate) mod directories;
 pub(crate) mod places;
+pub(crate) mod tree;
 mod scan;
 use serde::{Serialize,Deserialize};
 use serde_json::Value;

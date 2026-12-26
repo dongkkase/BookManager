@@ -415,7 +415,8 @@ impl Browser {
             self.forward.clear();
         }
         if let Route::Folder(i) = target {
-            let mut node = Some(i);
+            // Reveal the path without opening the selected folder itself.
+            let mut node = lib.folders[i].parent;
             while let Some(id) = node {
                 self.expanded.insert(id);
                 node = lib.folders[id].parent;

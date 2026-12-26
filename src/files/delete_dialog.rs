@@ -3,13 +3,9 @@ use removal::{Action,Batch};
 
 impl Desk {
     pub fn delete_key(&mut self,key:&str,w:&mut Window,cx:&mut Context<Self>) {
-        if self.tree_focus.is_focused(w) {
-            if let Route::Folder(id)=self.tree_cursor.unwrap_or(self.browser.route)
-                && !self.lib.roots.contains(&id) {
-                self.delete_target(Some(Entry::Folder(id)),w,cx);
-            }
-            return;
-        }
+        // Tree rows use their context menu for file actions. A shortcut
+        // here must not delete the focused folder or the list selection.
+        if self.tree_focus.is_focused(w) {return;}
         let b=&self.browser;
         let Some(&entry)=b.selection.active.and_then(|i|b.entries.get(i)) else {
             if key=="backspace" {self.history(false,w,cx);}

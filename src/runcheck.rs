@@ -368,6 +368,11 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
     };
     let s = desk.read(cx);
     let b = &s.browser;
+    let bounds = s.tree_scroll.0.borrow().base_handle.bounds();
+    let tree_click = |count, w: &mut Window, cx: &mut App| {
+        click_at(f32::from(bounds.left()) + 78., f32::from(bounds.top()) + 14.,
+            count, Modifiers::default(), w, cx);
+    };
     println!(
         "CHECK {i} {:?} {} {:?} {:?} selected={} visible={:?}",
         b.route,
@@ -517,16 +522,106 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
             key("end", w,cx);
         }
         32 => {
-            assert_eq!(s.tree_cursor,Some(Route::All));
-            key("up", w,cx);
+            assert_eq!(s.tree_cursor, Some(Route::Folder(*s.lib.roots.last().unwrap())));
+            key("up", w, cx);
         }
         33 => {
-            assert_eq!(s.tree_cursor,Some(Route::Libraries));
-            assert_eq!(b.route,Route::All);
-            key("enter", w,cx);
+            assert_eq!(s.tree_cursor, Some(Route::Folder(s.lib.roots[s.lib.roots.len()-2])));
+            assert_eq!(b.route, Route::All);
+            key("cmd-a", w, cx);
         }
         34 => {
-            assert_eq!(b.route,Route::Libraries);
+            assert!(b.selection.indices.is_empty());
+            key("home", w, cx);
+        }
+        35 => {
+            assert_eq!(s.tree_cursor, Some(Route::Folder(0)));
+            assert!(b.expanded.contains(&0));
+            key("left", w, cx);
+        }
+        36 => {
+            assert!(!b.expanded.contains(&0));
+            assert_eq!(b.route, Route::All);
+            tree_click(1, w, cx);
+        }
+        37 => {
+            assert_eq!(b.route, Route::Folder(0));
+            assert!(!b.expanded.contains(&0));
+            tree_click(2, w, cx);
+        }
+        38 => {
+            assert!(b.expanded.contains(&0));
+            assert!(s.tree_focus.is_focused(w));
+            key("right", w, cx);
+        }
+        39 => {
+            assert_eq!(s.tree_cursor, Some(Route::Folder(s.lib.folders[0].children[0])));
+            assert_eq!(b.route, Route::Folder(0));
+            key("delete", w, cx);
+        }
+        40 => {
+            assert_eq!(s.menu, Menu::None);
+            assert!(s.status.is_none());
+            key("backspace", w, cx);
+        }
+        41 => {
+            assert_eq!(b.route, Route::Folder(0));
+            assert!(s.status.is_none());
+            key("enter", w, cx);
+        }
+        42 => {
+            assert_eq!(b.route, Route::Folder(s.lib.folders[0].children[0]));
+            key("left", w, cx);
+        }
+        43 => {
+            assert_eq!(s.tree_cursor, Some(Route::Folder(0)));
+            key("space", w, cx);
+        }
+        44 => {
+            assert_eq!(b.route, Route::Folder(0));
+            assert!(b.expanded.contains(&0));
+            tree_click(2, w, cx);
+        }
+        45 => {
+            assert!(!b.expanded.contains(&0));
+            assert_eq!(s.tree_cursor, Some(Route::Folder(0)));
+            desk.update(cx, |s, cx| {
+                let child = s.lib.folders[0].children[0];
+                s.lib.folders[child].name = "가로로 넓은 폴더 이름 ".repeat(8);
+                s.expand_directory(0, true, w, cx);
+            });
+        }
+        46 => {
+            let scroll = s.tree_scroll.0.borrow();
+            assert!(scroll.base_handle.max_offset().x > px(250.), "tree {:?}, viewport {:?}, content {:?}",
+                s.directories.widest, bounds.size, scroll.last_item_size);
+            drop(scroll);
+            let position = point(bounds.left() + px(7.), bounds.bottom() + px(4.));
+            let button = MouseButton::Left;
+            let modifiers = Modifiers::default();
+            w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, ..Default::default() }), cx);
+            w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                position, button, modifiers, click_count: 1, first_mouse: false,
+            }), cx);
+            assert!(matches!(desk.read(cx).drag, Some(Drag::TreeHorizontal(..))));
+            let position = point(bounds.right() - px(3.), position.y);
+            w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                position, pressed_button: Some(button), ..Default::default()
+            }), cx);
+            w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { position, button, modifiers, click_count: 1 }), cx);
+        }
+        47 => {
+            let handle = s.tree_scroll.0.borrow().base_handle.clone();
+            assert!(handle.offset().x < px(-250.));
+            assert!((handle.max_offset().x + handle.offset().x).abs() < px(1.));
+            assert_eq!(b.route, Route::Folder(0));
+            key("left", w, cx);
+        }
+        48 => {
+            assert!(!b.expanded.contains(&0));
+            let handle = s.tree_scroll.0.borrow().base_handle.clone();
+            assert_eq!(handle.offset().x, px(0.));
+            assert_eq!(handle.max_offset().x, px(0.));
             println!("DONE");
             cx.quit();
             return;

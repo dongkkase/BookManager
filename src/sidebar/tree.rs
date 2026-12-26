@@ -1,0 +1,183 @@
+//! Folder rows and their status messages share one scroll position. Only
+//! folder rows can receive keyboard focus or open a directory.
+use super::{directories::Tree, Library, Route};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind { Folder, Loading, Empty, Failed }
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Branch {
+    pub id: usize,
+    pub depth: usize,
+    pub kind: Kind,
+    pub last: bool,
+    parent: Option<usize>,
+}
+
+impl Branch {
+    fn folder(id: usize, depth: usize, last: bool, parent: Option<usize>) -> Self {
+        Self { id, depth, kind: Kind::Folder, last, parent }
+    }
+
+    pub fn indent(&self) -> f32 {
+        if self.depth == 0 { 0. } else { 8. + self.depth as f32 * 24. }
+    }
+
+    // Walk the visible path only when drawing a row. Every depth shares
+    // one parent link, even when a long name is outside the viewport.
+    pub fn guides(self, rows: &[Branch]) -> impl Iterator<Item = f32> + '_ {
+        std::iter::successors(self.parent, |&index| rows[index].parent)
+            .map(|index| &rows[index])
+            .filter(|row| row.depth != 0 && !row.last)
+            .map(Branch::indent)
+    }
+
+    pub fn status(self) -> &'static str {
+        match self.kind {
+            Kind::Loading => "폴더를 읽고 있습니다.",
+            Kind::Empty => "하위 폴더가 없습니다.",
+            Kind::Failed => "폴더 읽기 실패",
+            Kind::Folder => "",
+        }
+    }
+
+    pub fn route(&self) -> Option<Route> {
+        (self.kind == Kind::Folder).then_some(Route::Folder(self.id))
+    }
+}
+
+impl Tree {
+    pub fn can_expand(&self, lib: &Library, id: usize) -> bool {
+        let dir = &lib.folders[id];
+        if !dir.transient { return !dir.children.is_empty(); }
+        self.unknown(id) || self.busy(id) || self.failed(id)
+            || dir.children.iter().any(|&child| lib.folders[child].transient)
+    }
+
+    pub fn rows(&self, lib: &Library, expanded: &HashSet<usize>) -> Vec<Branch> {
+        let mut result = Vec::new();
+        let mut pending = lib.roots.iter().chain(&self.roots).rev()
+            .map(|&id| Branch::folder(id, 0, false, None)).collect::<Vec<_>>();
+        let mut ancestors = Vec::new();
+        while let Some(row) = pending.pop() {
+            let id = row.id;
+            ancestors.truncate(row.depth);
+            if ancestors.contains(&id) { continue; }
+            result.push(row);
+            if !expanded.contains(&id) { continue; }
+            ancestors.push(id);
+            let dir = &lib.folders[id];
+            let parent = Some(result.len() - 1);
+            let depth = row.depth + 1;
+            let mut last = true;
+            for &child in dir.children.iter().rev() {
+                if dir.transient && !lib.folders[child].transient { continue; }
+                if ancestors.contains(&child) { continue; }
+                pending.push(Branch::folder(child, depth, last, parent));
+                last = false;
+            }
+            if last {
+                let kind = if self.failed(id) { Kind::Failed }
+                    else if dir.transient && (self.unknown(id) || self.busy(id)) { Kind::Loading }
+                    else { Kind::Empty };
+                result.push(Branch { id, depth, kind, last: true, parent });
+            }
+        }
+        result
+    }
+}
+
+pub(crate) fn cursor(rows: &[Branch], focus: Option<Route>, selected: Route) -> Option<usize> {
+    let locate = |route| rows.iter().position(|row| row.route() == Some(route));
+    focus.and_then(locate).or_else(|| locate(selected)).or_else(|| (!rows.is_empty()).then_some(0))
+}
+
+pub(crate) fn neighbor(rows: &[Branch], index: usize, key: &str) -> Option<Route> {
+    let here = rows.get(index)?;
+    match key {
+        "home" => rows.first()?.route(),
+        "end" => rows.iter().rev().find_map(Branch::route),
+        "up" => rows[..index].iter().rev().find_map(Branch::route),
+        "down" => rows[index+1..].iter().find_map(Branch::route),
+        "left" => rows[..index].iter().rev().find(|row| row.depth < here.depth)?.route(),
+        "right" => rows.get(index+1).filter(|row| row.depth > here.depth)?.route(),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Folder;
+
+    #[test]
+    fn status_rows_are_visible_but_never_keyboard_destinations() {
+        let mut lib = Library::default();
+        let mut tree = Tree::default();
+        assert_eq!(cursor(&tree.rows(&lib, &HashSet::new()), None, Route::All), None);
+        lib.folders = vec![
+            Folder { children: vec![1, 2], ..Default::default() },
+            Folder { parent: Some(0), ..Default::default() },
+            Folder { parent: Some(0), ..Default::default() },
+            Folder { transient: true, children: vec![0], ..Default::default() },
+        ];
+        lib.roots.push(0);
+        tree.roots.push(3);
+        let rows = tree.rows(&lib, &HashSet::from([0, 1, 3]));
+        assert_eq!(rows.iter().filter_map(Branch::route).collect::<Vec<_>>(),
+            [Route::Folder(0), Route::Folder(1), Route::Folder(2), Route::Folder(3)]);
+        assert_eq!(rows[2].kind, Kind::Empty);
+        assert_eq!(rows[2].guides(&rows).collect::<Vec<_>>(), [32.]);
+        assert_eq!(rows[2].indent(), 56.);
+        assert_eq!(rows[5].guides(&rows).count(), 0);
+        assert_eq!(rows[5].kind, Kind::Loading);
+        assert_eq!(neighbor(&rows, 1, "down"), Some(Route::Folder(2)));
+        assert_eq!(neighbor(&rows, 3, "up"), Some(Route::Folder(1)));
+        assert_eq!(neighbor(&rows, 3, "left"), Some(Route::Folder(0)));
+        assert_eq!(neighbor(&rows, 0, "right"), Some(Route::Folder(1)));
+        assert_eq!(neighbor(&rows, 1, "right"), None);
+        assert_eq!(neighbor(&rows, 0, "end"), Some(Route::Folder(3)));
+        assert_eq!(neighbor(&rows, 4, "down"), None);
+        assert!(!tree.can_expand(&lib, 2));
+        assert!(tree.can_expand(&lib, 3));
+        let closed = tree.rows(&lib, &HashSet::new());
+        assert_eq!(cursor(&closed, Some(Route::Folder(2)), Route::Folder(3)), Some(1));
+        assert_eq!(cursor(&closed, None, Route::Libraries), Some(0));
+    }
+
+    #[test]
+    fn deep_branches_keep_their_indent_and_their_outer_guides() {
+        let lib = Library {
+            folders: (0..=80).map(|i| Folder {
+                children: if i == 0 { vec![1, 80] } else if i < 79 { vec![i+1] } else { vec![] },
+                ..Default::default()
+            }).collect(),
+            roots: vec![0],
+            ..Default::default()
+        };
+        let rows = Tree::default().rows(&lib, &(0..79).collect());
+        assert_eq!(rows.len(), 81);
+        assert_eq!(rows[79].indent() - rows[78].indent(), 24.);
+        assert_eq!(rows[79].guides(&rows).collect::<Vec<_>>(), [32.]);
+        assert_eq!(rows[80].indent(), 32.);
+        assert_eq!(rows[80].guides(&rows).count(), 0);
+    }
+
+    #[test]
+    fn a_repeated_ancestor_cannot_hide_the_next_root() {
+        let lib = Library {
+            folders: vec![
+                Folder { children: vec![1], ..Default::default() },
+                Folder { children: vec![0], ..Default::default() },
+                Folder::default(),
+            ],
+            roots: vec![0, 2],
+            ..Default::default()
+        };
+        let rows = Tree::default().rows(&lib, &HashSet::from([0, 1]));
+        let ids = rows.iter().filter_map(|r| r.route()).collect::<Vec<_>>();
+        assert_eq!(ids, [Route::Folder(0), Route::Folder(1), Route::Folder(2)]);
+        assert_eq!(rows[2].kind, Kind::Empty);
+    }
+}

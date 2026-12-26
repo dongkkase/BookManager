@@ -12,6 +12,7 @@ enum Problem { Failed(io::ErrorKind), Stopped, Skipped(usize) }
 #[derive(Default)]
 pub(crate) struct Tree {
     pub roots:Vec<usize>,
+    pub widest:Option<(usize, super::tree::Kind)>,
     queue:Queue,
     indexed:HashSet<usize>,
     recent:VecDeque<usize>,
@@ -293,6 +294,13 @@ impl Desk {
                 }
                 self.tree_key(if expand {"right"} else {"left"},w,cx);
             }
+            "empty-branch"|"missing-branch"=>{
+                let index=if op=="empty-branch" {1}else{2};
+                let id=self.directories.roots[index];
+                self.tree_cursor=Some(Route::Folder(id));
+                self.tree_focus.focus(w,cx);
+                self.tree_key("right",w,cx);
+            }
             "select"|"empty"|"gone"|"cancel"=>{
                 let id=self.directories.roots[match op {"empty"=>1,"gone"=>2,_=>0}];
                 self.go(Route::Folder(id),w,cx);
@@ -320,7 +328,9 @@ impl Desk {
     }
 
     pub(crate) fn directory_report(&self)->Value {
+        use super::tree::Kind;
         let tree=&self.directories;
+        let rows=tree.rows(&self.lib,&self.browser.expanded);
         let first=tree.roots.first().copied();
         let (active,error)=match self.browser.route {
             Route::Folder(i)=>(self.lib.folders[i].transient,tree.errors.get(&i)),
@@ -328,6 +338,8 @@ impl Desk {
         };
         serde_json::json!({
             "roots":tree.roots.len(),
+            "emptyRows":rows.iter().filter(|r|r.kind==Kind::Empty).count(),
+            "retryRows":rows.iter().filter(|r|r.kind==Kind::Failed).count(),
             "children":first.map(|id|self.lib.folders[id].children.len()),
             "open":first.is_some_and(|id|self.browser.expanded.contains(&id)),
             "visited":tree.recent.len(),"oldest":first.is_some_and(|id|tree.recent.contains(&id)),
