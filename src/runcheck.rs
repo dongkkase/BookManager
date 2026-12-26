@@ -51,7 +51,7 @@ const SEQUENCE: &[&str] = &[
 // composited without taking keyboard focus or intercepting physical mouse input.
 #[cfg(target_os = "macos")]
 pub(crate) fn prepare_probe(window: &Window) {
-    use objc2_app_kit::{NSFloatingWindowLevel, NSView};
+    use objc2_app_kit::{NSFloatingWindowLevel, NSTrackingAreaOptions, NSView};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     let handle = HasWindowHandle::window_handle(window).expect("probe window");
@@ -63,6 +63,22 @@ pub(crate) fn prepare_probe(window: &Window) {
     let view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
     let native = view.window().expect("probe view attached to window");
     native.setIgnoresMouseEvents(true);
+    native.setAcceptsMouseMovedEvents(false);
+    // GPUI tracks hover even while another app is active. A click-through
+    // window can still receive those moves and lose keyboard focus hints.
+    let hover = NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways;
+    let areas = view.trackingAreas();
+    for i in 0..areas.count() {
+        let area = areas.objectAtIndex(i);
+        if area.options().contains(hover) {
+            view.removeTrackingArea(&area);
+        }
+    }
+    #[cfg(feature = "visual-checks")]
+    {
+        let remaining = view.trackingAreas();
+        assert!((0..remaining.count()).all(|i| !remaining.objectAtIndex(i).options().contains(hover)));
+    }
     native.setAlphaValue(0.02);
     native.setLevel(NSFloatingWindowLevel);
 }

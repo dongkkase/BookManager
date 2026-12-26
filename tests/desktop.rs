@@ -554,7 +554,8 @@ fn dropdown_keyboard_traverses_dynamic_rows_scrolls_and_restores_its_trigger() {
     assert_eq!(run("focus-filters")["control"],"filters");
     let group=run("tab");
     assert_eq!(group["control"],"groups");
-    assert_eq!(group["hint"],true);
+    assert_eq!(group["keyboard"],true,"{group}");
+    assert_eq!(group["hint"],true,"{group}");
     assert_eq!(run("shift-tab")["control"],"filters");
     let open=run("down");
     assert_eq!(open["menu"],"filter","{open}");

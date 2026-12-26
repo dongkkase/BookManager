@@ -206,6 +206,7 @@ impl Desk {
             "layout":self.layout_name.focus_handle(cx).is_focused(w),
             "field":self.fields.iter().position(|text|text.focus_handle(cx).is_focused(w)),
             "inner":f32::from(-self.keys.inner.offset().y),
+            "keyboard":w.last_input_was_keyboard(),
             "hint":self.status.is_none() && self.control_hint(w).is_some(),"menu":menu, "control":current.map(Button::name), "count":visible.len(),
             "cursor":visible.iter().position(|b|b.focus.is_focused(w)),
             "checked":visible.iter().position(|b|b.checked),
