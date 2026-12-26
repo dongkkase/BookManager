@@ -55,11 +55,17 @@ struct Source {
     mtime:i64,
 }
 
+pub(super) fn native_candidate(lib:&Library,id:usize)->bool {
+    let book=&lib.books[id];
+    art::native_cover_format(&book.format)
+        && !lib.snapshot.as_ref().and_then(|s|s.network_folders.get(book.folder)).copied().unwrap_or(false)
+}
+
 impl Source {
     fn new(lib:&Library,id:usize)->Self {
         let b=&lib.books[id];
         let saved=lib.snapshot.as_ref().and_then(|s|s.cover(id));
-        let file=if art::native_cover_format(&b.format) {lib.path(id)} else {None};
+        let file=if native_candidate(lib,id) {lib.path(id)} else {None};
         Self {saved,file,overridden:lib.overridden_covers.contains(&id),size:b.size,mtime:b.modified}
     }
 
@@ -226,6 +232,35 @@ mod tests {
         fs::write(&file,b"new example").unwrap();
         assert!(source.stamp()!=first);
         assert!(source.load(None).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn network_previews_never_probe_the_book_even_if_the_cached_cover_is_missing() {
+        use crate::library::{Book, Folder, Library};
+        let dir=tempfile::tempdir().unwrap();
+        let file=dir.path().join("audio.mp3");
+        fs::write(&file,b"test").unwrap();
+        let mut lib=Library::empty();
+        lib.folders.push(Folder{path:dir.path().into(),..Default::default()});
+        lib.books.push(Book{file:Some("audio.mp3".into()),format:"MP3".into(),..Default::default()});
+        let mut snapshot=crate::snapshot::Snapshot::default();
+        snapshot.network_folders=vec![true];
+        lib.snapshot=Some(snapshot);
+        let mut source=Source::new(&lib,0);
+        assert!(source.file.is_none() && source.saved.is_none());
+        assert_eq!(lib.path(0),Some(file.clone()));
+        let cached=dir.path().join("thumb.png");
+        source.saved=Some(cached.clone());
+        let (first,image)=source.load(None).unwrap();
+        assert!(image.is_none() && first.book.is_none());
+        image::RgbaImage::new(20,30).save(&cached).unwrap();
+        assert!(!source.unchanged(&first));
+        let (updated,image)=source.load(Some(first)).unwrap();
+        assert!(image.is_some() && updated.book.is_none());
+        lib.snapshot.as_mut().unwrap().network_folders[0]=false;
+        assert_eq!(Source::new(&lib,0).file.as_ref(),Some(&file));
+        lib.snapshot=None;
+        assert_eq!(Source::new(&lib,0).file,Some(file));
     }
 
     #[test]

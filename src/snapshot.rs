@@ -12,6 +12,7 @@ use crate::library::{Book, Collection, Library};
 use crate::metadata::Metadata;
 
 mod statistics;
+mod cover_sources;
 pub use statistics::Entry as DayBook;
 
 #[derive(Deserialize, Default)]
@@ -94,6 +95,7 @@ pub struct Snapshot {
     pub root: PathBuf,
     thumbnails: PathBuf,
     covers: Vec<Box<str>>,
+    pub(crate) network_folders: Vec<bool>,
     pub metadata: Metadata,
     pub counts: [usize; 2],
 }
@@ -391,6 +393,7 @@ impl Snapshot {
         }
         lib.latest_books();
         snapshot.load_activity(db, &mut lib)?;
+        snapshot.network_folders = cover_sources::network_folders(&lib.folders);
         lib.snapshot = Some(snapshot);
         Ok(lib)
     }

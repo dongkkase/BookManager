@@ -78,7 +78,7 @@
 | <a id="dash-01"></a>[DASH-01](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L59) | P1 | 빈 서재와 기본 화면 | [002](README.screens.md#s002) [048](README.screens.md#s048) | 지원 | 지원 | 미등록, 연결 끊김, 등록된 빈 서재 구분과 새로고침 |
 | <a id="dash-02"></a>[DASH-02](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L60) | P1 | 이어서 읽기 우선순위 | [002](README.screens.md#s002) [033](README.screens.md#s033) | 부분 | 지원 | 최근 50건에서 미완독과 읽은 시각 우선, 중복·누락 제외 후 3권 |
 | <a id="dash-03"></a>[DASH-03](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L61) | P1 | 요약 숫자와 이동 | [002](README.screens.md#s002) [034](README.screens.md#s034) [036](README.screens.md#s036) | 지원 | 지원 | 합계와 목록 간 이동 |
-| <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 전체 서재 추가일·수정일 기준 최신순, 완독일 기준 각 12권과 페이지 경계 |
+| <a id="dash-04"></a>[DASH-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L62) | P1 | 최신 도서와 완독 책장 | [002](README.screens.md#s002) [034](README.screens.md#s034) [045](README.screens.md#s045) | 지원 | 지원 | 전체 서재 추가일·수정일 기준 최신순, 완독일 기준 각 12권과 페이지 경계. 네트워크 책의 표지가 없으면 기본 표지로 표시 |
 | <a id="dash-05"></a>[DASH-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L63) | P1 | 내가 남긴 문장 | [002](README.screens.md#s002) [042](README.screens.md#s042) | 지원 | 지원 | 남긴 문장에서 다른 문장·책 위치로 이동, 원문 복사와 수동 대안 |
 | <a id="dash-06"></a>[DASH-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L64) | P1 | 하루 추천 후보 | [002](README.screens.md#s002) [046](README.screens.md#s046) | 부분 | 지원 | 미독 첫 권·단권 최대 8권, 권차·날짜·당일 선택 경로·로컬 자정 복원 |
 | <a id="dash-07"></a>[DASH-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L65) | P1 | 추천 자동 전환 | [002](README.screens.md#s002) [046](README.screens.md#s046) [047](README.screens.md#s047) | 부분 | 지원 | 7초 자동 전환과 일시 정지, 호버·포커스·표시·동작 줄이기 확인 |
@@ -118,7 +118,7 @@
 | <a id="scan-04"></a>[SCAN-04](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L85) | P0 | 스마트 갱신·전체 재스캔·취소 | [009](README.screens.md#s009) [049](README.screens.md#s049) [131](README.screens.md#s131) | 부분 | 지원 | 목록과 메타데이터 각각 스마트·강제·취소, 우선 폴더와 기존 색인 범위, 내용 검색 별도 |
 | <a id="scan-05"></a>[SCAN-05](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L86) | P0 | 선행 작업 정리와 완료 후 복귀 | [009](README.screens.md#s009) [049](README.screens.md#s049) [066](README.screens.md#s066) [079](README.screens.md#s079) | 부분 | 지원 | 누락 검사 취소, 종료 후 위치와 선택·검색·하위 폴더 포함 복구, 연결 오류를 구분해 재시도 |
 | <a id="scan-06"></a>[SCAN-06](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L87) | P0 | 평소 폴더 조회와 잠금 작업 구분 | [003](README.screens.md#s003) [008](README.screens.md#s008) [009](README.screens.md#s009) [049](README.screens.md#s049) | 부분 | 지원 | 평소에는 목록을 먼저 표시하고 표지·폴더 크기·파일 변화를 뒤에서 확인. 쓰기 작업은 명시적으로 실행 |
-| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 지원 | 최근 8개 목록·변경 점검, 새 목록 묶음 표시, 중복·늦은 응답 격리, 표지와 새로고침 선택 보존 |
+| <a id="scan-07"></a>[SCAN-07](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L88) | P0 | 폴더 캐시와 점진 갱신 | [003](README.screens.md#s003) [009](README.screens.md#s009) [011](README.screens.md#s011) | 부분 | 지원 | 최근 8개 목록·변경 점검, 새 목록 묶음 표시, 중복·늦은 응답 격리, 표지와 새로고침 선택 보존. 네트워크 서재의 목록 표지는 DB에 등록된 이미지 사용 |
 
 ## <a id="list"></a>LIST · 목록과 레이아웃
 
