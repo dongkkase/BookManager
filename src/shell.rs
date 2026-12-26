@@ -34,7 +34,10 @@ impl Desk {
                 .into_iter()
                 .enumerate()
         {
-            controls = controls.child(explain(button(square(name, c), ("toolbar", i), c, cx, move |s, w, cx| match i {
+            let control = if i == 6 && self.menu == Menu::Preferences {
+                center().size(px(30.)).flex_none().rounded(c.round(7.)).bg(rgb(c.tint)).child(icon(name, 15., c.accent))
+            } else { square(name, c) };
+            controls = controls.child(explain(button(control, ("toolbar", i), c, cx, move |s, w, cx| match i {
                 0 if s.work.tab==work::Tab::Releases => s.refresh_releases(cx),
                 0 => s.refresh_listing(w,cx),
                 1 => s.pop(Menu::Palette, w, cx),

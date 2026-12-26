@@ -3804,3 +3804,22 @@ GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was una
 적용하면 다음 실행에도 CPU를 사용합니다.	Apply to keep using the CPU on next launch.	適用すると次の起動時もCPUを使います。
 서재가 사용 중입니다. 독서 기록 저장을 다시 시도합니다.	Library busy. Retrying the reading history save.	本棚が使用中です。読書履歴の保存を再試行します。
 독서 기록이 변경되었습니다. 책을 다시 열어 주세요.	Reading history changed. Please reopen the book.	読書履歴が変更されました。本を開き直してください。
+앱 표시와 파일 작업 환경을 설정합니다.	Set up the app appearance and file handling preferences.	アプリの表示とファイル操作の環境を設定します。
+화면 표시 · 알림	Appearance · Notifications	画面表示 · 通知
+앱에서 사용할 언어와 글꼴, 작업 알림을 설정합니다.	Choose the app language, font, and task notifications.	アプリで使用する言語、フォント、作業の通知を設定します。
+변환 · 품질 · 성능	Conversion · Quality · Performance	変換 · 品質 · 性能
+파일을 정리하고 변환할 때 사용할 기본 옵션을 설정합니다.	Set the default options for organizing and converting files.	ファイルの整理や変換に使用する既定のオプションを設定します。
+폴더 · 인덱스 · 캐시	Folders · Index · Cache	フォルダー · インデックス · キャッシュ
+라이브러리 폴더를 등록하고 검색용 인덱스를 관리합니다.	Add library folders and manage the search index.	ライブラリのフォルダーを登録し、検索用のインデックスを管理します。
+외부 뷰어 · 기본 앱	External viewers · Default apps	外部ビューア · 既定のアプリ
+파일 종류별 뷰어와 BookManager로 열 확장자를 설정합니다.	Choose viewers by file type and the extensions to open with BookManager.	ファイルの種類ごとのビューアと、BookManagerで開く拡張子を設定します。
+메타데이터 검색 및 API	Metadata search & API	メタデータ検索とAPI
+검색 서비스 · 인증 정보	Search services · Credentials	検索サービス · 認証情報
+자주 사용하는 검색 서비스와 API 인증 정보를 관리합니다.	Manage your preferred search services and API credentials.	よく使う検索サービスとAPI認証情報を管理します。
+로컬 모델 · 클라우드	Local models · Cloud	ローカルモデル · クラウド
+음성 읽기에 사용할 모델과 서비스 인증 정보를 설정합니다.	Set up models and service credentials for reading aloud.	読み上げに使用するモデルとサービスの認証情報を設定します。
+오류 보고 · 사용 통계	Error reports · Usage statistics	エラーレポート · 利用統計
+문제 해결과 사용성 개선을 위해 보낼 정보를 선택합니다.	Choose what information to send to help resolve issues and improve usability.	問題の解決や使いやすさの改善のために送信する情報を選択します。
+오픈소스 · 저작권	Open source · Copyright	オープンソース · 著作権
+BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다.	View license information for BookManager and its included components.	BookManagerと含まれるコンポーネントのライセンス情報を確認します。
+적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다.	Apply saves your changes. Management actions run separately.	適用を押すと変更が保存されます。管理操作は別に実行されます。

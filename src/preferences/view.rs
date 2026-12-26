@@ -55,7 +55,32 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
     (title,interface::tr(caption).into())
 }
 
+const PAGE_COPY: [(&str, &str); 8] = [
+    ("화면 표시 · 알림", "앱에서 사용할 언어와 글꼴, 작업 알림을 설정합니다."),
+    ("변환 · 품질 · 성능", "파일을 정리하고 변환할 때 사용할 기본 옵션을 설정합니다."),
+    ("폴더 · 인덱스 · 캐시", "라이브러리 폴더를 등록하고 검색용 인덱스를 관리합니다."),
+    ("외부 뷰어 · 기본 앱", "파일 종류별 뷰어와 BookManager로 열 확장자를 설정합니다."),
+    ("검색 서비스 · 인증 정보", "자주 사용하는 검색 서비스와 API 인증 정보를 관리합니다."),
+    ("로컬 모델 · 클라우드", "음성 읽기에 사용할 모델과 서비스 인증 정보를 설정합니다."),
+    ("오류 보고 · 사용 통계", "문제 해결과 사용성 개선을 위해 보낼 정보를 선택합니다."),
+    ("오픈소스 · 저작권", "BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다."),
+];
+
 impl Desk {
+    fn preference_inset(&self) -> f32 {
+        (self.width * 0.0225).clamp(16., 32.)
+    }
+
+    pub(super) fn preference_compact(&self) -> bool {
+        self.width <= 760. || self.width < 540. + 232. * interface::scale().max(1.)
+    }
+
+    fn preference_sidebar(&self) -> f32 {
+        if self.preference_compact() { return 0.; }
+        let base = 232. * interface::scale().max(1.) + if interface::current() > 0 { 26. } else { 0. };
+        (base.min(324.) + self.preference_inset() + 6.).max(280.)
+    }
+
     fn preference_nav(&self,compact:bool,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         let c=self.c;
@@ -63,24 +88,32 @@ impl Desk {
         for (i,&(name,text)) in PAGES.iter().enumerate(){
             let on=p.page==i;
             let ink=if on {c.accent}else{c.ink};
-            let n=row().flex_none().h(px(39.)).px(px(10.)).gap(px(9.)).rounded(px(8.)).border_1()
-                .border_color(if on && p.focus==Focus::Pages {rgb(c.accent)}else{rgba(0)})
-                .when(on,|n|n.bg(rgb(c.tint))).child(icon(name,16.,ink))
-                .child(line(text,13.,if on{670.}else{550.},ink)).when(!compact,|n|n.w_full());
-            let n=if i==4 && !compact {n.child(grow()).child(icon(if on{"ChevronDown"}else{"ChevronRight"},13.,c.muted))}else{n};
-            list=list.child(button(n,("pref-page",i),c,cx,move |s,_,_|s.prefs.set_page(i)));
+            let copy=col().when(compact,|n|n.flex_none()).when(!compact,|n|n.flex_1()).gap(px(2.))
+                .child(line(text,13.,if on{680.}else{630.},ink))
+                .when(!compact,|n|n.child(line(PAGE_COPY[i].0,11.5,540.,if on {mix(ink,c.muted,0.2)}else{c.muted})));
+            let n=row().flex_none().px(px(12.)).py(px(if compact {7.}else{10.}))
+                .gap(px(11.)).rounded(px(9.)).border_1()
+                .border_color(if on && p.keyboard_nav && p.focus==Focus::Pages {rgb(c.accent)}else{rgba(0)})
+                .when(on,|n|n.bg(rgb(c.tint))).child(icon(name,16.,ink)).child(copy)
+                .when(!compact,|n|n.w_full());
+            let n=if i==4 && !compact {n.child(icon(if on{"ChevronDown"}else{"ChevronRight"},14.,ink))}else{n};
+            list=list.child(button(n,("pref-page",i),c,cx,move |s,w,cx|{
+                s.focus.focus(w,cx);
+                s.prefs.keyboard_nav=false;
+                s.prefs.set_page(i);
+            }));
             if i==4 && on && !compact {
                 list=list.child(self.preference_subnav(false,cx));
             }
         }
         if compact{
-            let mut nav=col().w_full().flex_none().p(px(8.)).bg(rgb(c.soft))
-                .child(list.w_full().gap(px(5.)).id("pref-nav-sm").overflow_x_scroll());
+            let mut nav=col().w_full().flex_none().px(px(16.)).py(px(8.))
+                .child(list.w_full().gap(px(4.)).id("pref-nav-sm").track_scroll(&p.navigation).overflow_x_scroll());
             if p.page==4 {nav=nav.child(self.preference_subnav(true,cx));}
             nav
         }else{
-            col().w(px((213.*interface::scale().max(1.)+if interface::current()>0 {20.}else{0.}).min(340.))).h_full().p(px(12.)).flex_none().bg(rgb(c.soft)).border_r_1().border_color(rgb(c.line))
-                .child(list.gap(px(5.)).w_full().id("pref-side").overflow_y_scroll())
+            col().w(px(self.preference_sidebar())).h_full().pl(px(self.preference_inset())).pr(px(6.)).py(px(16.)).flex_none()
+                .child(list.gap(px(4.)).w_full().id("pref-side").track_scroll(&p.navigation).overflow_y_scroll())
         }
     }
 
@@ -91,14 +124,15 @@ impl Desk {
         for (i,&title) in API.iter().enumerate(){
             let on=p.section==i;
             let node=row().h(px(30.)).gap(px(7.)).flex_none().rounded(px(6.)).px(px(7.))
-                .border_1().border_color(if on && p.focus==Focus::Sections {rgb(c.accent)}else{rgba(0)})
+                .border_1().border_color(if on && p.keyboard_nav && p.focus==Focus::Sections {rgb(c.accent)}else{rgba(0)})
                 .child(dot(2.5,if on {c.accent}else{c.edge})).child(line(title,12.,if on{650.}else{540.},if on {c.accent}else{c.muted}));
             tabs=tabs.child(button(node,("pref-section",i),c,cx,move|s,_,_|{
                 s.prefs.section=i;
+                s.prefs.keyboard_nav=false;
                 s.prefs.focus=Focus::Sections;
             }));
         }
-        if compact {div().w_full().child(tabs.id("pref-section-sm").overflow_x_scroll())}else{tabs.flex_none()}
+        if compact {div().w_full().child(tabs.id("pref-section-sm").track_scroll(&p.subnavigation).overflow_x_scroll())}else{tabs.flex_none()}
     }
 
     fn preference_row(&self,i:usize,action:PrefAction,cx:&Context<Self>)->Div {
@@ -196,16 +230,19 @@ impl Desk {
     fn preference_body(&self,cx:&Context<Self>)->Div {
         let p=&self.prefs;
         let c=self.c;
-        let compact=self.width<820.;
-        let mut pane=col().flex_1().when(!compact,|n|n.h_full()).gap(px(12.)).p(px(if compact {14.}else{23.}));
-        let (symbol,title)=PAGES[p.page];
-        pane=pane.child(row().flex_none().gap(px(9.)).child(icon(symbol,18.,c.accent)).child(label(title,18.,690.,c.ink)));
+        let compact=self.preference_compact();
+        let mut pane=col().flex_1().when(!compact,|n|n.h_full()).gap(px(if compact {10.}else{18.}))
+            .px(px(self.preference_inset())).pt(px(if compact {8.}else{18.})).pb(px(14.));
+        let (symbol,name)=PAGES[p.page];
+        let title=if p.page==4 {API[p.section]}else{name};
+        let heading=col().flex_1().gap(px(3.)).child(line(title,19.,710.,c.ink))
+            .when(p.page!=4 && self.height>580.,|n|n.child(help(PAGE_COPY[p.page].1,c)));
+        pane=pane.child(row().w_full().flex_none().gap(px(20.)).child(heading).child(icon(symbol,28.,c.accent)));
         if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
         if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
+        let mut context=col().w_full().flex_none().gap(px(6.));
         match p.page {
-            1=>pane=pane.child(help("압축 평탄화와 내부 파일명 변경에 사용할 설정입니다.",c)),
-            2=>pane=pane.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
-            3=>pane=pane.child(help("형식별로 외부 뷰어를 선택합니다. 경로를 비워 두면 내장 뷰어로 열립니다.",c)),
+            2=>context=context.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
             6=>{
                 let state=match crate::telemetry::connected(){
                     [false,false]=>"현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",
@@ -213,18 +250,22 @@ impl Desk {
                     [false,true]=>"사용 통계 서비스만 연결되어 있습니다.",
                     [true,true]=>"오류 보고와 사용 통계 서비스가 연결되어 있습니다.",
                 };
-                pane=pane.child(help("두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.",c))
+                context=context.child(help("두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.",c))
                     .child(help("사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.",c))
                     .child(help(state,c));
             }
-            7=>pane=pane.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
+            7=>context=context.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
             _=>{}
         }
         let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
             .track_scroll(&p.scroll).overflow_y_scroll();
+        let mut intro=matches!(p.page,2|6|7).then_some(context);
         for (i,action) in p.actions().into_iter().enumerate(){
             if matches!(action,PrefAction::Association(_)){break;}
-            content=content.child(self.preference_row(i,action,cx));
+            let entry=self.preference_row(i,action,cx);
+            content=content.child(if let Some(intro)=intro.take(){
+                col().w_full().flex_none().gap(px(14.)).child(intro).child(entry)
+            }else{entry});
         }
         if p.page==3 {content=content.children(self.association_rows(cx));}
         pane.child(content)
@@ -253,33 +294,40 @@ impl Desk {
     pub(crate) fn preferences_view(&self,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
-        let narrow=self.width<820.;
-        let head=row().gap(px(10.)).h(px(60.)).px(px(21.)).flex_none()
-            .child(icon("Settings",19.,c.accent)).child(label("환경 설정",19.,720.,c.ink)).child(grow())
-            .child(button(square("X",c),"pref-dismiss",c,cx,Self::close_preferences));
+        let narrow=self.preference_compact();
+        let inset=self.preference_inset();
+        let short=self.height<=580.;
+        let head=row().gap(px(14.)).h(px(if short {42.}else{52.})).px(px(inset)).flex_none()
+            .child(label("환경 설정",17.,710.,c.ink).flex_none())
+            .when(!narrow && !short,|n|n.child(line("앱 표시와 파일 작업 환경을 설정합니다.",12.5,530.,c.muted)))
+            .child(grow())
+            .child(button(square("X",c).bg(rgb(c.soft)).size(px(32.)),"pref-dismiss",c,cx,Self::close_preferences));
         let main=if narrow {col()}else{row().items_start()};
         let side=self.preference_nav(narrow,cx);
         let main=main.w_full().flex_1().min_h_0().overflow_hidden().child(side).child(self.preference_body(cx));
-        let mut bottom=row().flex_none().h(px(66.)).px(px(21.)).gap(px(9.));
+        let mut bottom=row().flex_none().h(px(if short {48.}else{62.})).px(px(inset)).gap(px(9.));
         if let Some(e)=&p.error {
             bottom=bottom.child(help(e.clone(),c).text_color(rgb(0xd05045)).flex_1().max_h(px(48.)).overflow_hidden())
                 .child(button(chip("RefreshCw","다시 불러오기",c),"prefs-refresh",c,cx,|s,_,cx|s.read_preferences(cx)));
         }else{
             let msg=p.status.as_deref().unwrap_or(if p.saving {"설정을 저장하고 있습니다."}
                 else if p.dirty() {"적용하지 않은 변경이 있습니다."}
-                else if self.lib.shared.is_some() {"기존 서재와 설정 공유 중"}else{"Rust 앱에만 저장"});
-            bottom=bottom.child(help(interface::tr(msg).to_owned(),c).flex_1());
+                else if self.lib.shared.is_none() {"Rust 앱에만 저장"}
+                else if narrow {"기존 서재와 설정 공유 중"}
+                else {"적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다."});
+            bottom=bottom.child(help(interface::tr(msg).to_owned(),c).flex_1().max_h(px(if short {42.}else{58.})).overflow_hidden());
         }
-        let apply=outline(c).bg(rgb(c.accent)).px(px(18.)).h(px(36.)).child(label(if p.saving{"저장 중"}else{"적용"},13.,660.,0xffffff))
+        let apply=outline(c).min_w(px(76.)).bg(rgb(c.accent)).px(px(18.)).h(px(36.)).child(label(if p.saving{"저장 중"}else{"적용"},13.,660.,0xffffff))
             .when(p.focus==Focus::Apply,|n|n.border_2().border_color(rgb(c.ink)));
-        let cancel=outline(c).h(px(36.)).px(px(14.)).child(label(if p.dirty(){"취소"}else{"닫기"},13.,620.,c.ink))
+        let cancel=outline(c).min_w(px(76.)).h(px(36.)).px(px(14.)).child(label("취소",13.,620.,c.ink))
             .when(p.focus==Focus::Close,|n|n.border_color(rgb(c.accent)));
         bottom=bottom.child(button(cancel,"prefs-cancel",c,cx,Self::close_preferences));
         bottom=if p.can_apply(){bottom.child(click(apply,"prefs-apply",cx,Self::save_preferences).hover(|s|s.opacity(0.85)))}
             else{bottom.child(apply.opacity(0.48))};
-        let dialog=card(c).overflow_hidden().w(px((self.width-40.).clamp(300.,990.))).h(px((self.height-40.).clamp(325.,735.)))
+        let dialog=col().w_full().max_w(px(1240.)).h_full().overflow_hidden()
             .child(head).child(hairline(c.line)).child(main).child(hairline(c.line)).child(bottom);
-        let mut mask=center().absolute().inset_0().occlude().bg(rgba(0x13223a70)).child(dialog);
+        let mut mask=col().absolute().inset_0().occlude().pt(px(56.))
+            .child(center().w_full().flex_1().min_h_0().bg(rgb(c.bg)).child(dialog));
         if let Some(choice)=p.associations.confirm {return mask.child(self.association_question(choice,cx));}
         if let Some(choice)=p.confirm_reset {return mask.child(self.reset_question(choice,cx));}
         if let Some((list,n))=p.selected {mask=mask.child(self.preference_choices(list,n,cx));}

@@ -1,5 +1,19 @@
 use super::*;
 
+impl Panel {
+    fn reveal_navigation(&self,compact:bool) {
+        match self.focus {
+            Focus::Pages=>self.navigation.scroll_to_item(self.page),
+            Focus::Sections=>{
+                // The compact layout uses a second horizontal scroll region.
+                if compact {self.subnavigation.scroll_to_item(self.section);}
+                else {self.navigation.scroll_to_item(self.page+1);}
+            }
+            _=>{}
+        }
+    }
+}
+
 impl Desk {
     pub(crate) fn preference_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
         let k=event.keystroke.key.as_str();
@@ -19,6 +33,7 @@ impl Desk {
             }
             return;
         }
+        let compact=self.preference_compact();
         let p=&mut self.prefs;
         if let Some(accept)=p.confirm_reset {
             match k {
@@ -49,6 +64,7 @@ impl Desk {
         if k=="escape" || (cmd && matches!(k,"w"|"q")) {self.close_preferences(w,cx);return;}
         if cmd && matches!(k,"s"|"enter"){self.save_preferences(w,cx);return;}
         let actions=p.actions();
+        p.keyboard_nav=true;
         if k=="tab"{
             let mut order=vec![Focus::Pages];
             if p.page==4 {order.push(Focus::Sections);}
@@ -58,7 +74,7 @@ impl Desk {
             let at=order.iter().position(|&v|v==p.focus).unwrap_or_default();
             let next=if shift {(at+order.len()-1)%order.len()}else{(at+1)%order.len()};
             p.focus=order[next];
-            if let Focus::Body(i)=p.focus {self.scroll_preference(i);}
+            if let Focus::Body(i)=p.focus {self.scroll_preference(i);}else{p.reveal_navigation(compact);}
             return;
         }
         if let Focus::Body(i)=p.focus {
@@ -81,7 +97,10 @@ impl Desk {
                 Focus::Apply=>self.save_preferences(w,cx),
                 Focus::Close=>self.close_preferences(w,cx),
                 Focus::Sections=>self.preference_action(PrefAction::Api,1,w,cx),
-                Focus::Pages=>p.focus=if p.page==4 {Focus::Sections}else{Focus::Body(0)},
+                Focus::Pages=>{
+                    p.focus=if p.page==4 {Focus::Sections}else{Focus::Body(0)};
+                    if p.page==4 {p.reveal_navigation(compact);}else{self.scroll_preference(0);}
+                }
                 _=>{}
             }
             return;
@@ -96,6 +115,6 @@ impl Desk {
             "down"|"right"=>(i+1)%count,
             _=>return,
         };
-        if sub {p.section=next;}else{p.set_page(next);}
+        if sub {p.section=next;p.reveal_navigation(compact);}else{p.set_page(next);}
     }
 }

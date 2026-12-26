@@ -17,7 +17,7 @@ pub(crate) use values::Values;
 
 const PAGES:[(&str,&str);8]=[
     ("Settings2","일반"),("Archive","파일 처리"),("LibraryBig","라이브러리"),("BookOpen","뷰어 및 파일 연결"),
-    ("Search","검색 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
+    ("Search","메타데이터 검색 및 API"),("Headphones","음성 읽기"),("ShieldCheck","개인정보"),("FileText","라이선스"),
 ];
 const API:[&str;6]=["우선 검색 API","검색 서비스 및 지역","AI 표지 검색","태그 변환 규칙","검색 결과 및 태그 제외","검색 캐시"];
 
@@ -68,6 +68,9 @@ pub(crate) struct Panel {
     selected:Option<(List,usize)>,
     expanded:Option<usize>,
     focus:Focus,
+    keyboard_nav:bool,
+    navigation:ScrollHandle,
+    subnavigation:ScrollHandle,
     scroll:ScrollHandle,
     choices:UniformListScrollHandle,
     preview:Option<sound::Preview>,
@@ -83,6 +86,7 @@ impl Panel {
         && !self.associations.busy && self.associations.confirm.is_none()}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
+        self.navigation.scroll_to_item(self.page);
         self.focus=Focus::Pages;
         self.selected=None;
         self.preview=None;
