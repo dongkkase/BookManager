@@ -546,8 +546,8 @@
 | <a id="pref-12"></a>[PREF-12](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L401) | P1 | 선택한 폴더의 이름과 그룹 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 부분 | 지원 | 선택한 폴더의 별칭·그룹을 등록 목록과 미리보기에 반영. 동시 편집이 있으면 초안 유지 |
 | <a id="pref-13"></a>[PREF-13](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L402) | P1 | 그룹과 폴더 순서 편집 | [131](README.screens.md#s131) [132](README.screens.md#s132) | 없음 | 지원 | 그룹과 폴더의 손잡이, 항목 앞·뒤와 그룹 간 이동, 그룹 해제, Alt+방향키와 Shift 조합 |
 | <a id="pref-14"></a>[PREF-14](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L403) | P0 | 인덱스 갱신과 중복 결과 캐시 | [131](README.screens.md#s131) [049](README.screens.md#s049) | 부분 | 지원 | 환경 설정의 적용과 별개로 등록된 폴더의 인덱스 갱신. 중복 결과 삭제 시 확인·취소·삭제 수 표시. 전체 메뉴에서도 접근 |
-| <a id="pref-15"></a>[PREF-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L404) | P1 | 형식별 외부 뷰어 | [133](README.screens.md#s133) | 없음 | 지원 | 만화·EPUB·PDF·텍스트별 앱 경로, 찾기·삭제·취소·저장과 누락 안내. 같은 형식을 동시에 편집하면 충돌 확인, 빈 값은 내장 뷰어 |
-| <a id="pref-16"></a>[PREF-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L405) | P0 | 연결 후보와 현재 기본 앱 | [133](README.screens.md#s133) | 없음 | 지원 | 현재 기본 앱과 등록 후보 분리. 4그룹 배지, 체크, 일괄 선택·해제·새로고침. Windows에서는 등록한 후보를 초기 체크. |
+| <a id="pref-15"></a>[PREF-15](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L404) | P1 | 형식별 외부 뷰어 | [133](README.screens.md#s133) | 없음 | 지원 | 만화·EPUB·PDF·텍스트별 외부 앱 경로, 키보드로 찾기·삭제, 취소·저장과 누락 안내. 같은 형식의 동시 편집 감지, 빈 값은 내장 뷰어 |
+| <a id="pref-16"></a>[PREF-16](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L405) | P0 | 연결 후보와 현재 기본 앱 | [133](README.screens.md#s133) | 없음 | 지원 | 확장자 4그룹에서 기본 앱 배지와 선택 구분. 두 열 또는 한 열, 키보드로 초점이 있는 항목까지 스크롤. 전체 선택·해제·새로고침, Windows는 등록 후보 초기 체크 |
 | <a id="pref-17"></a>[PREF-17](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L406) | P0 | 파일 연결 즉시 적용과 시스템 안내 | [133](README.screens.md#s133) | 없음 | 지원 | 뷰어 경로만 먼저 저장하고 충돌 시 중단. 취소·부분 실패와 재조회, Windows 기본 앱 설정 복귀. OS 변경은 격리된 모의 환경으로 검증. |
 | <a id="pref-18"></a>[PREF-18](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L407) | P1 | 파일 연결 확장자 전체 목록 | [133](README.screens.md#s133) | 없음 | 지원 | 기존 코드·네이티브 열기·macOS 앱의 28개 확장자를 대조. 대소문자, 미지원, 기본 앱 구분. |
 | <a id="pref-19"></a>[PREF-19](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L408) | P1 | 책 유형별 우선 검색 소스 | [134](README.screens.md#s134) [135](README.screens.md#s135) | 없음 | 지원 | 만화·전자책·PDF·오디오 기본 검색원과 인증 상태, 기존 설정 반영 |
@@ -559,8 +559,8 @@
 | <a id="pref-25"></a>[PREF-25](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L414) | P1 | 검색 캐시 비우기 | [134](README.screens.md#s134) | 없음 | 지원 | 확인 후 Rust 메모리 캐시만 비움. 기존 앱의 디스크 캐시는 보존 |
 | <a id="pref-26"></a>[PREF-26](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L415) | P0 | 로컬 음성 모델 설치 | [136](README.screens.md#s136) [137](README.screens.md#s137) | 없음 | 지원 | 설치 상태·용량·이용 조건 안내와 동의, 진행·중지·다시 설치 및 17개 파일 검증. 기존 설치를 읽기 전용으로 재사용. |
 | <a id="pref-27"></a>[PREF-27](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L416) | P0 | 클라우드 음성 인증 | [136](README.screens.md#s136) | 없음 | 지원 | 공용 설정의 낭독 전용 OpenAI 키, Google 서비스 계정 JSON·파일·경로. 마스킹·적용·취소, 동시 수정 감지와 AI 검색 키 분리. |
-| <a id="pref-28"></a>[PREF-28](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L417) | P0 | 오류 보고와 사용 통계 | [138](README.screens.md#s138) | 없음 | 지원 | 기존 두 설정 공유, 서비스별 연결·비활성·철회, 전송 항목 제한·통계 ID 삭제. 모의 수신기와 검사 전송 차단 |
-| <a id="pref-29"></a>[PREF-29](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L418) | P1 | 앱과 서드파티 고지 원문 | [139](README.screens.md#s139) | 없음 | 지원 | 앱 원문, 현재 번들 고지와 기존 9개 범주. 탭 키로 이동, Enter로 펼치고 Esc로 닫기 |
+| <a id="pref-28"></a>[PREF-28](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L417) | P0 | 오류 보고와 사용 통계 | [138](README.screens.md#s138) | 없음 | 지원 | 기존 두 설정 공유. 서비스별 미연결 표시, 전송 제한·취소와 통계 ID 삭제. 모의 수신기로 검사 |
+| <a id="pref-29"></a>[PREF-29](../../backup/legacy2/plans/phase-5-12/README.checks.md?plain=1#L418) | P1 | 앱과 서드파티 고지 원문 | [139](README.screens.md#s139) | 없음 | 지원 | 앱과 현재 번들, 기존 구성 요소 고지를 여러 개 펼쳐 원문 복사. Tab, Enter와 Esc로 이동·열기·최근 항목부터 닫기 |
 
 ## <a id="rel"></a>REL · 업데이트와 도움말
 

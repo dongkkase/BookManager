@@ -3811,6 +3811,9 @@ GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was una
 파일을 정리하고 변환할 때 사용할 기본 옵션을 설정합니다.	Set the default options for organizing and converting files.	ファイルの整理や変換に使用する既定のオプションを設定します。
 폴더 · 인덱스 · 캐시	Folders · Index · Cache	フォルダー · インデックス · キャッシュ
 라이브러리 폴더를 등록하고 검색용 인덱스를 관리합니다.	Add library folders and manage the search index.	ライブラリのフォルダーを登録し、検索用のインデックスを管理します。
+외부 뷰어	External viewers	外部ビューア
+경로를 비워 두면 BookManager 내장 뷰어로 엽니다.	Leave the path blank to use the built-in BookManager viewer.	パスを空欄にすると、BookManager 内蔵ビューアで開きます。
+뷰어 프로그램 경로를 선택하세요	Select a viewer app	ビューアアプリのパスを選択してください
 외부 뷰어 · 기본 앱	External viewers · Default apps	外部ビューア · 既定のアプリ
 파일 종류별 뷰어와 BookManager로 열 확장자를 설정합니다.	Choose viewers by file type and the extensions to open with BookManager.	ファイルの種類ごとのビューアと、BookManagerで開く拡張子を設定します。
 메타데이터 검색 및 API	Metadata search & API	メタデータ検索とAPI
@@ -3818,6 +3821,19 @@ GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was una
 자주 사용하는 검색 서비스와 API 인증 정보를 관리합니다.	Manage your preferred search services and API credentials.	よく使う検索サービスとAPI認証情報を管理します。
 로컬 모델 · 클라우드	Local models · Cloud	ローカルモデル · クラウド
 음성 읽기에 사용할 모델과 서비스 인증 정보를 설정합니다.	Set up models and service credentials for reading aloud.	読み上げに使用するモデルとサービスの認証情報を設定します。
+오류 보고 및 사용 통계	Error reports and usage statistics	エラー報告と利用統計
+오류 보고 보내기	Send error reports	エラー報告を送信
+문제 해결을 위해 오류 유형, 앱 버전과 운영체제 정보를 보냅니다.	Sends the error type, app version and operating system to help resolve problems.	問題解決のため、エラーの種類、アプリのバージョン、OS 情報を送信します。
+기능 사용 빈도 보내기	Send feature usage counts	機能の利用頻度を送信
+앱의 설정 언어와 메뉴·기능 사용 횟수를 보냅니다.	Sends the app language and counts of menu and feature use.	アプリの表示言語とメニューや機能の利用回数を送信します。
+현재 이 서비스에 연결되어 있지 않아 전송하지 않습니다.	This service is currently offline. No data is sent.	現在、このサービスには接続されていないため、送信されません。
+두 항목은 기본으로 켜져 있습니다. 원하지 않는 항목을 끄고 ‘적용’을 누르세요.	Both options are on by default. Turn off any unwanted option and click Apply.	初期設定ではどちらもオンです。不要な項目をオフにし、「適用」を押してください。
+BookManager는 MIT 라이선스로 제공됩니다.	BookManager is available under the MIT License.	BookManager は MIT ライセンスで提供されています。
+라이선스 원문 보기	View license text	ライセンス原文を表示
+서드파티 고지	Third-party notices	サードパーティの表記
+사용된 라이브러리와 데이터의 저작권 및 라이선스 고지입니다. 항목을 펼쳐 원문을 확인할 수 있습니다.	Copyright and license notices for the libraries and data used in BookManager. Expand an entry to read the original text.	使用するライブラリやデータの著作権とライセンスの表記です。項目を開くと原文を確認できます。
+원문 복사	Copy text	原文をコピー
+원문을 복사했습니다.	Text copied.	原文をコピーしました。
 오류 보고 · 사용 통계	Error reports · Usage statistics	エラーレポート · 利用統計
 문제 해결과 사용성 개선을 위해 보낼 정보를 선택합니다.	Choose what information to send to help resolve issues and improve usability.	問題の解決や使いやすさの改善のために送信する情報を選択します。
 오픈소스 · 저작권	Open source · Copyright	オープンソース · 著作権

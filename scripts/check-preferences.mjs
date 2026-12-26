@@ -62,6 +62,9 @@ export async function checkPreferences({run,config,source}) {
     assert.equal((await run('up')).page,7);
     const licenses = await run('notice');
     assert.ok(licenses.expanded===0 && licenses.licenses>1);
+    assert.ok((await run('tab')).form.visible);
+    assert.deepEqual((await run('enter')).notices,[0,1]);
+    assert.deepEqual((await run('escape')).notices,[0]);
     assert.equal((await run('escape')).expanded,null);
     await run('general');
     assert.ok((await run('sounds')).list);

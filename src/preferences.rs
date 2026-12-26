@@ -16,6 +16,7 @@ mod language;
 mod viewers;
 mod associations;
 mod notices;
+mod privacy;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use values::Values;
@@ -74,7 +75,7 @@ pub(crate) struct Panel {
     lang_index:usize,
     preview_language:bool,
     selected:Option<(List,usize)>,
-    expanded:Option<usize>,
+    expanded:Vec<usize>,
     focus:Focus,
     keyboard_nav:bool,
     navigation:ScrollHandle,
@@ -501,7 +502,24 @@ impl Desk {
                 return;
             }
             Notice(i)=>{
-                p.expanded=if p.expanded==Some(i){None}else{Some(i)};
+                if let Some(pos)=p.expanded.iter().position(|&n|n==i) {
+                    p.expanded.remove(pos);
+                } else {
+                    p.expanded.push(i);
+                    // The header may be the very last visible row. Reveal
+                    // the beginning of its text after the expanded layout.
+                    let revision=p.revision;
+                    cx.on_next_frame(w,move |s,_,cx|{
+                        let p=&s.prefs;
+                        if p.revision==revision && p.opened && p.page==7 && p.focus==Focus::Body(i)
+                            && p.expanded.last()==Some(&i) && let Some(mut bounds)=p.form.bounds(i)
+                        {
+                            let viewport=p.scroll.bounds().size.height;
+                            bounds.size.height=(bounds.size.height+px(139.)).min((viewport-px(8.)).max(px(0.)));
+                            if crate::keyboard::reveal(&p.scroll,bounds)!=px(0.) {cx.notify();}
+                        }
+                    });
+                }
                 return;
             }
             Screen|Library|Reader|Api|Voice=>{

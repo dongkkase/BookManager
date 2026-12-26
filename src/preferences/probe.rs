@@ -23,8 +23,10 @@ impl Desk {
             "scrollMax":f32::from(p.scroll.max_offset().y),"paneHeight":f32::from(p.scroll.bounds().size.height),
             "reset":p.confirm_reset,"counts":self.task_counts(),"pass":p.draft.pass_skip_meta,
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
-            "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
+            "quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["expanded"]=json!(p.expanded.last());
+        result["notices"]=json!(p.expanded);
         let visible=if let Focus::Body(i)=p.focus && let Some(b)=p.form.bounds(i) {
             let viewport=p.scroll.bounds();
             b.top()>=viewport.top() && b.bottom()<=viewport.bottom()
@@ -170,7 +172,7 @@ impl Desk {
             "scroll"=>self.prefs.scroll.set_offset(point(px(0.),px(-5000.))),
             "back"=>self.prefs.scroll.set_offset(point(px(0.),px(0.))),
             "inspect"=>{},
-            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"=>self.preference_command(op,false,false,w,cx),
+            "home"|"end"|"up"|"down"|"tab"|"enter"|"escape"|"left"|"right"|"backspace"=>self.preference_command(op,false,false,w,cx),
             _=>panic!("unknown preference check"),
         }
     }

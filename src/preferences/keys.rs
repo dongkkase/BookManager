@@ -67,7 +67,18 @@ impl Desk {
             return;
         }
         if k=="f5" && p.error.is_some() {self.read_preferences(cx);return;}
-        if k=="escape" && p.page==7 && p.expanded.take().is_some(){return;}
+        if p.page==7 {
+            if k=="escape" && let Some(i)=p.expanded.pop() {
+                p.focus=Focus::Body(i);
+                p.keyboard_nav=true;
+                self.scroll_preference(i);
+                return;
+            }
+            if cmd && k=="c" && let Focus::Body(index)=p.focus {
+                self.copy_notice(index,cx);
+                return;
+            }
+        }
         if k=="escape" || (cmd && matches!(k,"w"|"q")) {self.close_preferences(w,cx);return;}
         if cmd && matches!(k,"s"|"enter"){self.save_preferences(w,cx);return;}
         let actions=p.actions();

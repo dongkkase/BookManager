@@ -30,6 +30,16 @@ export async function checkAssociations({run,source,config}) {
         assert.equal(initial.available,27);
         assert.deepEqual(initial.selected,['pdf']);
         assert.deepEqual(initial.defaults,['pdf']);
+        // Move across every path, the viewer guide, four extension groups
+        // and the commands at the bottom without invoking an OS operation.
+        let last;
+        for (let i=0;i<5+28+4;i++) {
+            last=await run('tab');
+            assert.equal(last.form.visible,true,'viewer field '+i);
+        }
+        assert.equal(last.associations.applies,0);
+        assert.deepEqual(last.associations.selected,['pdf']);
+        assert.ok(last.scrollY < -100);
         const top=await run('assoc-top');
         assert.ok(top.scrollMax>100 && top.paneHeight>100 && top.paneHeight<=700,JSON.stringify(top));
         assert.ok(top.scrollY<-100,JSON.stringify(top));

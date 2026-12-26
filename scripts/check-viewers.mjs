@@ -31,6 +31,12 @@ export async function checkViewers({run,source,folder,config,db,library}) {
         assert.deepEqual((await run('open')).viewerDraft,empty);
         await run('reader');
         await run('viewer-pdf');
+        await run('tab');
+        await run('tab');
+        const pdfField=await run('tab');
+        assert.ok(pdfField.form.visible && pdfField.viewerDraft[2]);
+        assert.deepEqual((await run('backspace')).viewerDraft,empty);
+        await run('viewer-pdf');
         await run('cancel');
         assert.deepEqual(config().viewer_paths,{other:'untouched'});
         await run('open');

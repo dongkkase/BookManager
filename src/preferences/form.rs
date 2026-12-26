@@ -16,7 +16,7 @@ impl Layout {
         self.rows.borrow().get(i).copied().flatten()
     }
 
-    fn mark(&self,node:Div,i:usize)->Div {
+    pub(super) fn mark(&self,node:Div,i:usize)->Div {
         let rows=self.rows.clone();
         node.relative().child(canvas(move|bounds,_,_|{
             let mut slots=rows.borrow_mut();
@@ -32,7 +32,8 @@ pub(super) fn fieldset(c:Colors,inset:f32)->Div {
 }
 
 pub(super) fn copy(text:impl crate::interface::Caption,c:Colors)->Div {
-    div().text_size(px(interface::size(11.5))).line_height(px(interface::size(18.5)))
+    div().min_w_0().max_w_full().whitespace_normal()
+        .text_size(px(interface::size(11.5))).line_height(px(interface::size(18.5)))
         .font(interface::ui_font(450.)).text_color(rgb(c.muted)).child(text.caption())
 }
 

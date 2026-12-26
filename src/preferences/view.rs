@@ -27,17 +27,13 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         },""),
         Play|Listen|Native|Data|Screen|Backup|Flatten|Pass|Webp|Quality|Threads|Acceleration|Log|Detail=>unreachable!("grouped form"),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
-        Association(_)=>("파일 연결",""),
+        Association(_)|Viewer(_)|Reader=>unreachable!("grouped form"),
         Folder(_)=>("라이브러리",""),
-        Viewer(i)=>(launch::viewer::TITLES[i],""),
-        Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
         Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
             "표지를 분석할 서비스와 모델, API 키를 관리합니다.","같은 뜻으로 쓰이는 태그를 대표 태그로 묶습니다.",
             "표시할 검색 결과와 제외할 장르, 태그를 정합니다.","확인 후 검색 결과 캐시만 비웁니다."][p.section]).into()),
         Voice=>("음성 읽기와 API 키","기본 음성, 클라우드와 로컬 음성, 발음과 재생 설정을 관리합니다."),
-        Errors=>("오류 보고","앱의 안정성 개선을 위해 오류 유형, 앱 버전과 운영체제 정보를 포함할 수 있습니다."),
-        Usage=>("사용 통계","언어와 기능 사용 횟수 등 앱 개선에 필요한 통계를 포함할 수 있습니다."),
-        Notice(i)=>return (notices::all()[i].0,String::new()),
+        Errors|Usage|Notice(_)=>unreachable!("grouped form"),
     };
     (title,interface::tr(caption).into())
 }
@@ -125,30 +121,14 @@ impl Desk {
     fn preference_row(&self,i:usize,action:PrefAction,cx:&Context<Self>)->Div {
         let c=self.c;
         let p=&self.prefs;
-        let v=&p.draft;
-        if let PrefAction::Viewer(index)=action {return self.viewer_row(index,p.focus==Focus::Body(i),cx);}
         let (title,caption)=details(action,p);
         let text=col().gap(px(4.)).flex_1().child(label(title,14.,620.,c.ink).whitespace_normal())
             .when(!caption.is_empty(),|n|n.child(help(caption,c)));
-        let mut panel=row().w_full().flex_none().gap(px(12.)).px(px(14.)).py(px(13.)).min_h(px(50.)).rounded(px(9.))
-            .border_1().border_color(rgb(if p.focus==Focus::Body(i){c.accent}else{c.line})).bg(rgb(c.card)).child(text);
-        use PrefAction::*;
-        panel=match action {
-            Errors=>panel.child(toggle(v.telemetry_error_reports,c)),
-            Usage=>panel.child(toggle(v.telemetry_usage_stats,c)),
-            Notice(n)=>panel.child(icon(if p.expanded==Some(n){"ChevronUp"}else{"ChevronDown"},15.,c.muted)),
-            _=>panel.child(icon("ChevronRight",16.,c.accent)),
-        };
-        let mut node=col().w_full().flex_none().gap(px(8.));
-        node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));
-        if let Notice(n)=action && p.expanded==Some(n){
-            let mut copy=col().w_full().flex_none().bg(rgb(c.soft)).p(px(14.)).rounded(px(8.));
-            for section in notices::all()[n].1.split("\n\n"){
-                copy=copy.child(help(section,c).text_color(rgb(c.ink)).flex_none().mb(px(12.)));
-            }
-            node=node.child(copy);
-        }
-        node
+        let panel=row().w_full().flex_none().gap(px(12.)).px(px(14.)).py(px(13.)).min_h(px(50.)).rounded(px(9.))
+            .border_1().border_color(rgb(if p.focus==Focus::Body(i){c.accent}else{c.line})).bg(rgb(c.card)).child(text)
+            .child(icon("ChevronRight",16.,c.accent));
+        col().w_full().flex_none()
+            .child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)))
     }
 }
 
@@ -194,34 +174,18 @@ impl Desk {
         if p.page==0 {return pane.child(self.preference_general(cx));}
         if p.page==1 {return pane.child(self.preference_processing(cx));}
         if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
-        let mut context=col().w_full().flex_none().gap(px(6.));
-        match p.page {
-            2=>context=context.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),
-            6=>{
-                let state=match crate::telemetry::connected(){
-                    [false,false]=>"현재 Rust 버전에는 전송 서비스가 연결되어 있지 않습니다.",
-                    [true,false]=>"오류 보고 서비스만 연결되어 있습니다.",
-                    [false,true]=>"사용 통계 서비스만 연결되어 있습니다.",
-                    [true,true]=>"오류 보고와 사용 통계 서비스가 연결되어 있습니다.",
-                };
-                context=context.child(help("두 앱은 설정을 공유합니다. 책 제목·본문·파일 경로·검색어·API 키와 오류 원문은 보내지 않습니다.",c))
-                    .child(help("사용 통계에는 무작위 설치 ID가 포함됩니다. 끄고 적용하면 Rust의 ID를 삭제하고 전송 대기열을 비웁니다.",c))
-                    .child(help(state,c));
-            }
-            7=>context=context.child(help("BookManager  ·  MIT License  ·  Copyright (c) 2026 dongkkase",c)),
-            _=>{}
-        }
+        if p.page==3 {return pane.child(self.preference_viewers(cx));}
+        if p.page==6 {return pane.child(self.preference_privacy(cx));}
+        if p.page==7 {return pane.child(self.preference_licenses(cx));}
         let mut content=col().w_full().flex_1().gap(px(9.)).pr(px(4.)).id("preferences-content")
             .track_scroll(&p.scroll).overflow_y_scroll();
-        let mut intro=matches!(p.page,2|6|7).then_some(context);
+        let mut intro=(p.page==2).then(||help(interface::translated!("등록된 라이브러리 {}개",number(self.lib.roots.len())),c));
         for (i,action) in p.actions().into_iter().enumerate(){
-            if matches!(action,PrefAction::Association(_)){break;}
             let entry=self.preference_row(i,action,cx);
             content=content.child(if let Some(intro)=intro.take(){
                 col().w_full().flex_none().gap(px(14.)).child(intro).child(entry)
             }else{entry});
         }
-        if p.page==3 {content=content.children(self.association_rows(cx));}
         pane.child(content)
     }
 

@@ -78,7 +78,7 @@ impl Desk {
             "disabled"=>{mock.disabled=true;Action::Refresh}
             "failure"=>{mock.fail=true;return;}
             "return"=>{self.association_return(cx);return;}
-            "top"=>{self.prefs.scroll.scroll_to_top_of_item(launch::viewer::TYPES.len()+1);return;}
+            "top"=>{self.prefs.scroll.scroll_to_top_of_item(1);return;}
             "bottom"|"review"|"result"=>{self.prefs.scroll.scroll_to_bottom();return;}
             ext=>Action::Toggle(policy().find(|v|*v==ext).unwrap()),
         };
