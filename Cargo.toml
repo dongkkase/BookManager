@@ -109,7 +109,7 @@ raw-window-handle = "0.6.2"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSURL", "NSFileManager", "NSArray", "NSPathUtilities", "NSError", "NSBundle", "NSData"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVSpeechSynthesis"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSWorkspace", "block2", "objc2-uniform-type-identifiers", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSControl", "NSButton", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "NSWindow", "NSAlert", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSWorkspace", "block2", "objc2-uniform-type-identifiers", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSControl", "NSButton", "NSApplication", "NSImage", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType"] }
 block2 = "0.6.2"
 

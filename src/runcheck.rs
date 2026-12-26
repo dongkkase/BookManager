@@ -91,12 +91,18 @@ fn drive_probes(cx:&mut App) {
     }).detach();
 }
 
+pub(crate) fn startup_case(args:&[String])->bool {
+    cfg!(feature="visual-checks") && args.len()==2 && args[0]=="--smoke"
+        && matches!(args[1].as_str(),"--boot-motion"|"--boot-reduced"|"--boot-failure"|"--boot-window")
+}
+
 pub fn start(win: WindowHandle<Desk>, args: &[String], cx: &mut App) {
     #[cfg(feature="visual-checks")]
     if std::env::var_os("BM_QA_DRAW").as_deref()==Some(std::ffi::OsStr::new("1"))
         && !args.iter().any(|s|s=="--real-benchmark") {drive_probes(cx);}
     #[cfg(target_os = "macos")]
     win.update(cx, |_, w, _| prepare_probe(w)).expect("prepare test window");
+    if startup_case(args) {return;}
     if let Some(pair) = args.windows(2).find(|p| p[0] == "--real-benchmark" || p[0] == "--reader-check") {
         actual::start(win, &pair[1], cx);
         return;

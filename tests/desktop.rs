@@ -108,6 +108,27 @@ fn dashboard_and_folder_controls() {
     assert!(!home.path().join("app/workspace.json").exists());
 }
 
+#[cfg(feature="visual-checks")]
+#[test]
+#[ignore = "requires a desktop session"]
+fn startup_keeps_one_window_and_one_loader_and_explains_failure() {
+    let home=tempfile::tempdir().unwrap();
+    for (case,reduced,failed) in [("--boot-motion",false,false),("--boot-reduced",true,false),("--boot-failure",true,true)] {
+        let mut app=App::launch(home.path(),&["--smoke",case]);
+        assert_eq!(app.line(),format!("STARTUP loading 2 1 true true 1 1.2 {reduced}"));
+        let loaded=app.line();
+        let stage=if failed {4}else if reduced {0}else{3};
+        assert!(loaded.starts_with(&format!("STARTUP loaded {stage} 1 {failed} true ")),"{loaded}");
+        let visible=app.line();
+        assert!(visible.starts_with(if failed {"STARTUP visible 4 1 true true "}else{"STARTUP visible 0 1 false true "}),"{visible}");
+        app.finished();
+    }
+    let mut error=App::launch(home.path(),&["--smoke","--boot-window"]);
+    assert!(error.line().starts_with("STARTUP Window Could not open the main window."));
+    error.finished();
+    assert!(!home.path().join("app/workspace.json").exists());
+}
+
 fn comic(path: &Path) {
     let mut writer = zip::ZipWriter::new(File::create(path).unwrap());
     for i in 0..12 {

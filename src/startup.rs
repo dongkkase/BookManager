@@ -1,6 +1,10 @@
 //! Use the main window for the splash, data errors and the final library.
 //! A failed migration cannot expose controls for a new, empty catalog.
 use super::*;
+mod first_frame;
+#[cfg(feature="visual-checks")]
+pub(crate) mod probe;
+pub(crate) use first_frame::{Failure,Launch};
 use std::sync::{Arc,atomic::{AtomicU8,Ordering}};
 
 #[derive(Clone)]

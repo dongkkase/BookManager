@@ -1361,6 +1361,7 @@ fn main() -> anyhow::Result<()> {
     let catalog_check = shared || sync || check_volumes || check_files || import_annotations || check_annotations || args.iter().any(|a| a == "--catalog-check");
     let use_copy = catalog_check || args.iter().any(|a| a == "--snapshot" || a == "--real-benchmark");
     let fixture = runcheck::shared_fixture(&args)?;
+    let boot_check=runcheck::startup_case(&args);
     let window_check=placement::test_window(&args)?;
     let frozen = use_copy || (automated && !fixture);
     let update_restored=args==["--update-restored"];
@@ -1479,9 +1480,13 @@ fn main() -> anyhow::Result<()> {
     let art = std::thread::spawn(Art::load);
     let restore_windows=window_check || (!automated && !demo && !use_copy && !invalid_settings
         && std::env::var_os("BM_WIDTH").is_none() && std::env::var_os("BM_HEIGHT").is_none());
-    let older=if restore_windows && open_home && !workspace.use_folders {
-        placement::previous().unwrap_or_default()
-    }else{serde_json::Value::Null};
+    let shared_settings=!automated && !demo && !use_copy && !workspace.use_folders;
+    let older=if shared_settings {placement::previous().unwrap_or_default()}
+        else if boot_check {serde_json::json!({"language":"en","font_scale":120,
+            "motion_preference":if args[1]=="--boot-motion" {"full"}else{"reduced"}})}
+        else {serde_json::Value::Null};
+    let launch=startup::Launch::read(&workspace,&older);
+    let locale=launch.locale;
     if !automated && !demo && !use_copy && !invalid_settings {telemetry::install();}
     let app = gpui_platform::application().with_assets(Icons::load());
     if !automated {
@@ -1494,9 +1499,8 @@ fn main() -> anyhow::Result<()> {
     });
     app.run(move |cx: &mut App| {
         cx.on_app_quit(move |_|{telemetry::finish();drop(session.take());async {}}).detach();
-        cx.set_global(settings::Motion::default());
         TextInput::bind(cx);
-        cx.text_system()
+        if cx.text_system()
             .add_fonts(vec![
                 Cow::Borrowed(include_bytes!("../assets/Reader500.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/Reader600.ttf").as_slice()),
@@ -1509,8 +1513,11 @@ fn main() -> anyhow::Result<()> {
                 Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothicCoding-Regular.ttf").as_slice()),
                 Cow::Borrowed(include_bytes!("../assets/reader-fonts/NanumGothicCoding-Bold.ttf").as_slice()),
             ])
-            .expect("Noto Sans KR");
-        let (lib, error, loading) = if !automated && !loader.is_finished() {
+            .is_err() {
+            return startup::Failure::Artwork.stop(locale,automated,cx);
+        }
+        launch.apply(cx);
+        let (lib, error, loading) = if boot_check || (!automated && !loader.is_finished()) {
             (Library::empty(), None, Some(loader))
         } else {
             match loader.join().unwrap_or_else(|_|Err(anyhow::anyhow!("서재를 불러오지 못했습니다."))) {
@@ -1523,18 +1530,18 @@ fn main() -> anyhow::Result<()> {
             }
         };
         let pending = loading.is_some();
-        let art = art.join().expect("art");
-        let Some(display)=cx.primary_display() else {
-            eprintln!("BookManager · 사용할 수 있는 화면을 찾지 못했습니다.");
-            cx.quit();
-            return;
-        };
+        let Ok(art)=art.join() else {return startup::Failure::Artwork.stop(locale,automated,cx);};
+        let Some(display)=cx.primary_display() else {return startup::Failure::Display.stop(locale,automated,cx);};
         let screen = display.visible_bounds().size;
+        if screen.width<=px(0.) || screen.height<=px(0.) {
+            return startup::Failure::Display.stop(locale,automated,cx);
+        }
         let dims = |name: &str, max: f32, limit: Pixels, extra: f32| {
             std::env::var(name)
                 .ok()
                 .and_then(|n| n.parse::<f32>().ok())
-                .unwrap_or_else(|| if automated { max } else { (f32::from(limit) - extra).min(max) })
+                .filter(|n|n.is_finite() && *n>0.)
+                .unwrap_or_else(|| if automated { max } else { (f32::from(limit) - extra).clamp(1.,max) })
         };
         let width = dims("BM_WIDTH", 1440., screen.width, 52.);
         let height = dims("BM_HEIGHT", 960., screen.height, 64.);
@@ -1548,10 +1555,15 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .detach();
-        if restore_windows {workspace.windows.install(&older,cx);}
+        if restore_windows {
+            let positions=if open_home {&older}else{&serde_json::Value::Null};
+            workspace.windows.install(positions,cx);
+        }
         let focus_main=!automated && (incoming.is_empty() || error.is_some());
-        let language=if older.is_object(){Some(preferences::Values::read(&older))}else{None};
         drop(older);
+        if boot_check && args[1]=="--boot-window" {
+            return startup::Failure::Window.stop(locale,true,cx);
+        }
         let win = cx.open_window(
             placement::apply(placement::Role::Main,WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1572,9 +1584,8 @@ fn main() -> anyhow::Result<()> {
                     desk.start_releases(!demo && !use_copy && !invalid_settings,cx);
                     if update_restored {desk.message("새 버전을 시작하지 못해 이전 앱으로 돌아왔습니다.",cx);}
                     if pending || error.is_some() {
-                        if let Some(v)=language {
-                            interface::sync(&v.language,&v.font_family,v.font_scale,cx);
-                        }
+                        launch.apply(cx);
+                        if let Some(theme)=launch.theme {desk.restore_appearance(theme,w);}
                         desk.begin_startup(startup,error,cx);
                     }
                     if invalid_settings { desk.message("저장한 설정을 읽지 못했습니다. 설정 파일을 보존합니다.", cx); }
@@ -1586,8 +1597,8 @@ fn main() -> anyhow::Result<()> {
             let win = match win.await {
                 Ok(win)=>win,
                 Err(error)=>{
-                    eprintln!("BookManager · 창을 열지 못했습니다. {error}");
-                    cx.update(|cx|cx.quit());
+                    eprintln!("BookManager · {error}");
+                    cx.update(|cx|startup::Failure::Window.stop(locale,automated,cx));
                     return;
                 }
             };
@@ -1600,13 +1611,19 @@ fn main() -> anyhow::Result<()> {
                     cx.activate(true);
                 }
             });
-            if !automated && let Some(worker)=loading {
+            if (!automated || boot_check) && let Some(worker)=loading {
+                #[cfg(feature="visual-checks")]
+                if boot_check {startup::probe::wait_for_splash(win,cx).await;}
                 let result = cx.background_executor().spawn(async move {
                     worker.join().unwrap_or_else(|_| Err(anyhow::anyhow!("서재를 불러오지 못했습니다.")))
                 }).await;
+                #[cfg(feature="visual-checks")]
+                let result=if boot_check && args[1]=="--boot-failure" {Err(anyhow::anyhow!("Test library unavailable"))}else{result};
                 let _ = win.update(cx, |desk, w, cx| {
                     desk.startup_result(result,w,cx);
                 });
+                #[cfg(feature="visual-checks")]
+                if boot_check {startup::probe::finish(win,cx).await;}
             }
             if !automated || handoff_check {
                 open_files::receive(win,incoming,automated,cx).await;

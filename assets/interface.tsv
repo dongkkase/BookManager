@@ -3786,3 +3786,6 @@ API 설정에서 네이버 Client ID와 Client Secret을 입력하세요.	Enter 
 이 사이트에서 표지 이미지를 가져올까요?	Get the cover image from this site?	このサイトから表紙画像を取得しますか？
 저장을 누르기 전까지는 원본이 바뀌지 않습니다.	The original stays unchanged until you save.	保存するまで元のファイルは変更されません。
 이미지 파일이나 웹 이미지 주소 한 개를 끌어 놓으세요.	Drop one image file or web image URL.	画像ファイルか画像のURLを1つドロップしてください。
+사용할 수 있는 화면을 찾지 못했습니다. 디스플레이 연결을 확인하고 다시 시작하세요.	No display is available. Check the display connection and restart BookManager.	使用できる画面がありません。ディスプレイの接続を確認して再起動してください。
+시작 화면을 준비하지 못했습니다. 앱을 다시 실행하세요.	Could not prepare the startup screen. Restart BookManager.	起動画面を準備できませんでした。アプリを再起動してください。
+기본 창을 열지 못했습니다. 다른 창을 닫고 화면 연결을 확인한 뒤 다시 시도하세요.	Could not open the main window. Close other windows, check your display connection and try again.	メインウィンドウを開けませんでした。他のウィンドウを閉じ、画面の接続を確認して再試行してください。

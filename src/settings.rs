@@ -165,6 +165,10 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 impl Workspace {
+    pub(crate) fn startup_motion(&self,raw:&serde_json::Value)->Motion {
+        self.motion.unwrap_or_else(||Motion::preference(raw["motion_preference"].as_str().unwrap_or_default()))
+    }
+
     pub fn remap(&mut self,paths:&crate::files::engine::Remap) {
         for path in self.folders.iter_mut().chain(self.path_history.iter_mut().flatten()) {paths.update(path);}
         for map in [&mut self.favorites,&mut self.wishes] {
