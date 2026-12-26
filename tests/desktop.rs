@@ -331,7 +331,9 @@ fn daily_changes_are_staged_and_cancelable() {
     let manifest=home.path().join("test.json");
     fs::write(&manifest,json!({"pdf":pdf,"epub":epub,"organize":true}).to_string()).unwrap();
     let mut app=App::launch(home.path(),&["--folder",books.to_str().unwrap(),"--reader-check",manifest.to_str().unwrap()]);
-    assert_eq!(app.operation("")["daily"],json!([2,0,false,false]));
+    let initial=app.operation("");
+    assert_eq!(initial["recommendationReady"],true);
+    assert_eq!(initial["daily"],json!([2,0,false,false]));
     for (op,index) in [("",0),("-back",0),("-next",1),("-next",1),("-back",0)] {
         let state=app.operation(&format!("organize-cover{op}"));
         assert_eq!(state["poster"],json!([index,2,1]));
@@ -345,7 +347,11 @@ fn daily_changes_are_staged_and_cancelable() {
     assert_eq!(in_shelf["poster"],json!([1,3,1]));
     app.operation("organize-cover-close");
     app.operation("organize-daily");
-    let mut run=|op:&str|app.operation(&format!("organize-daily-{op}"))["daily"].clone();
+    let mut run=|op:&str| {
+        let state=app.operation(&format!("organize-daily-{op}"));
+        assert_eq!(state["recommendationReady"],true,"{op}");
+        state["daily"].clone()
+    };
     assert_eq!(run("next"),json!([2,1,false,false]));
     assert_eq!(run("stop"),json!([2,1,false,false]));
     assert_eq!(run("settings"),json!([2,1,false,true]));

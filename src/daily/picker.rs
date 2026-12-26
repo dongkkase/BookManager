@@ -3,15 +3,29 @@ use crate::{Library,metadata::Field};
 use std::{collections::{HashMap,HashSet},path::{Path,PathBuf},sync::Arc};
 
 // Match the browser's UTF-16 string hash, including non-BMP titles.
-fn rank(seed:u32,day:&str,key:&str)->u32 {
-    let prefix=format!("{seed}|{day}|");
-    let mut hash=2166136261u32;
-    for code in prefix.encode_utf16().chain(key.encode_utf16()) {
-        hash=(hash^u32::from(code)).wrapping_mul(16777619);
-    }
+fn hash_text(start:u32,text:&str)->u32 {
+    text.encode_utf16().fold(start,|hash,code|(hash^u32::from(code)).wrapping_mul(16777619))
+}
+
+fn rank(prefix:u32,key:&str)->u32 {
+    let mut hash=hash_text(prefix,key);
     hash=(hash^(hash>>16)).wrapping_mul(0x7feb352d);
     hash=(hash^(hash>>15)).wrapping_mul(0x846ca68b);
     hash^(hash>>16)
+}
+
+// The slash separates normalized components. Reuse the composed directory
+// for adjacent files without changing the original spelling saved on disk.
+fn batch_key<'a>(path:&'a str,folder:&mut (&'a str,String))->String {
+    use unicode_normalization::UnicodeNormalization;
+    if cfg!(target_os="macos") && let Some(end)=path.rfind('/') {
+        let (dir,file)=path.split_at(end+1);
+        if folder.0!=dir { *folder=(dir,reading_key(dir)); }
+        let mut key=String::with_capacity(folder.1.len()+file.len());
+        key.push_str(&folder.1);
+        key.extend(file.nfc());
+        key
+    } else {reading_key(path)}
 }
 
 fn format(ext:&str,kind:&str) -> usize {
@@ -62,6 +76,10 @@ pub(super) struct Options {
     pub genres:Vec<(String,String,usize)>,
 }
 
+fn compare(a:(usize,u32),key:&str,b:(usize,u32),other:&str)->std::cmp::Ordering {
+    a.cmp(&b).then_with(||key.encode_utf16().cmp(other.encode_utf16()))
+}
+
 struct Pick {
     id:usize,
     path:String,
@@ -72,6 +90,7 @@ struct Pick {
 pub(super) struct Picker {
     day:String,
     seed:u32,
+    prefix:u32,
     saved:Vec<String>,
     prior:Vec<String>,
     previous:String,
@@ -111,6 +130,7 @@ impl Picker {
         let avoid=if redraw && !old.is_empty() {old.clone()} else {reading_key(&previous)};
         let active=if same && !redraw {old} else {String::new()};
         Self {
+            prefix:hash_text(2166136261,&format!("{seed}|{day}|")),
             day,seed,previous,avoid,active,redraw,saved,prior,
             roots:prefs.libraries.iter().map(|p|path_key(p)).collect(),
             genres:prefs.genres.iter().cloned().collect(),
@@ -122,7 +142,9 @@ impl Picker {
     }
 
     pub fn feed(&mut self,items:Vec<Source>,exists:impl Fn(&Path)->bool) {
-        for f in items {
+        let mut candidates=Vec::new();
+        let mut folder=("",String::new());
+        for f in &items {
             self.options.formats[f.format]+=1;
             let genre=self.counts.entry(f.genre.clone()).or_insert_with(||{
                 (0,self.genres.is_empty() || split(&f.genre).any(|g|self.genres.contains(&normalized(g))))
@@ -135,19 +157,24 @@ impl Picker {
                 if self.books.contains(&name) || (!self.roots.is_empty() && !self.roots.iter().any(|root|
                     name==*root || name.strip_prefix(root).is_some_and(|suffix|suffix.starts_with('/')))) {continue;}
             }
-            let key=reading_key(path);
+            let key=batch_key(path,&mut folder);
             let order=if let Some(i)=self.saved.iter().position(|v|v==&key) {
                 (i,0)
             } else {
                 if f.read {continue;}
                 let group=if key==self.avoid {LIMIT+2} else if self.redraw && self.prior.contains(&key) {LIMIT+1} else {LIMIT};
-                (group,rank(self.seed,&self.day,&key))
+                (group,rank(self.prefix,&key))
             };
-            // The top eight suffice. Check disk presence on the worker only
-            // for books that could enter the current list.
-            let index=self.best.partition_point(|v| v.order<order ||
-                (v.order==order && v.key.encode_utf16().cmp(key.encode_utf16()).is_lt()));
-            if index>=LIMIT || self.best.iter().any(|v|v.key==key) {continue;}
+            if self.best.len()==LIMIT && self.best[LIMIT-1].order<order {continue;}
+            candidates.push((order,key,path,f));
+        }
+        // Rank this batch before asking a network drive about any file. The last
+        // accepted rank can only improve. Tied paths keep their catalog order.
+        candidates.sort_by(|(a,k,..),(b,l,..)|compare(*a,k,*b,l));
+        for (order,key,path,f) in candidates {
+            let index=self.best.partition_point(|v|compare(v.order,&v.key,order,&key).is_lt());
+            if index>=LIMIT {break;}
+            if self.best.iter().any(|v|v.key==key) {continue;}
             let name=f.path.file_stem().and_then(|s|s.to_str()).unwrap_or_default();
             if !entry(name,&f.title,&f.series,&f.volume,f.inferred) || !exists(&f.path) {continue;}
             self.best.insert(index,Pick {id:f.id,path:path.to_owned(),key,order});
@@ -216,6 +243,74 @@ mod tests {
         assert_eq!(partial.ids[..6],[7,16,0,10,13,15]);
         assert_eq!(partial.at,1);
         assert_eq!(partial.ids.len(),8);
+    }
+
+    #[test]
+    fn cached_directory_preserves_full_keys_for_decomposed_paths_and_non_bmp_files() {
+        let mut folder=("",String::new());
+        for path in ["/서가/한글.epub","/서가/𠮷.pdf","/서가/한글.epub",
+            "단행본.pdf","/서가/Cafe\u{301}.epub","/서가/\u{300}a.pdf","/다른/서가/1.epub"] {
+            assert_eq!(batch_key(path,&mut folder),reading_key(path));
+        }
+    }
+
+    #[test]
+    fn a_full_batch_checks_only_the_eight_highest_ranked_available_files() {
+        let dates=["2026-12-25","2026-12-26"];
+        for day in dates {
+            let mut p=Picker::new(&Saved::default(),day.into(),124456,false);
+            let checked=std::cell::RefCell::new(Vec::new());
+            p.feed((0..1024).map(sample).collect(),|path| {
+                checked.borrow_mut().push(path.to_owned());
+                true
+            });
+            let selection=p.finish();
+            let paths:Vec<_>=selection.ids.iter().map(|&id|sample(id).path).collect();
+            assert_eq!(paths.len(),LIMIT);
+            assert_eq!(checked.into_inner(),paths);
+        }
+    }
+
+    #[test]
+    fn ranking_batches_preserves_the_saved_selection_exclusions_and_missing_books() {
+        let day="2026-12-26";
+        let mut record=pick(&Saved::default(),day,false,(0..750).map(sample).collect()).record;
+        record.path=record.paths[3].clone();
+        let absent=record.paths[1].clone();
+        let saved=Saved{record:Some(record),..Default::default()};
+        for redraw in [true,false] {
+            let run=|chunk:usize| {
+                let mut p=Picker::new(&saved,day.into(),124456,redraw);
+                let checked=std::cell::Cell::new(0);
+                for start in (0..1500).step_by(chunk) {
+                    let batch=(start..(start+chunk).min(1500)).map(|id| {
+                        let mut item=sample(id%750);
+                        item.id=id;
+                        item.read=id%13==0;
+                        item.genre=if id%2==0 {"소설"} else {"동화;소설"}.into();
+                        if id<750 && id%7==0 {item.volume="2".into();}
+                        item
+                    }).collect();
+                    p.feed(batch,|path| {
+                        checked.set(checked.get()+1);
+                        path!=Path::new(&absent) && !path.ends_with("책0.epub")
+                    });
+                }
+                (p.finish(),checked.get())
+            };
+            let (first,count)=run(1);
+            assert_eq!(first.ids.len(),LIMIT);
+            assert!(!first.record.paths.contains(&absent));
+            for n in [16,1024,1500] {
+                let (many,checks)=run(n);
+                assert_eq!(many.ids,first.ids);
+                assert_eq!(many.at,first.at);
+                assert_eq!(many.record,first.record);
+                assert_eq!(many.options.genres,first.options.genres);
+                assert_eq!(many.options.formats,first.options.formats);
+                assert!(checks<=count);
+            }
+        }
     }
 
     #[test]

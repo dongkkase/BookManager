@@ -241,6 +241,13 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
     }).detach();
 }
 
+// A folder can already have painted when the probe switches to the dashboard.
+// Today's recommendations start on the first render of that dashboard.
+fn dashboard_pending(s:&Desk)->bool {
+    s.browser.route==Route::Dashboard && (s.lib.activity.checking || s.daily.loading()
+        || (s.work.folder() && !s.catalog_open() && !s.lib.roots.is_empty() && !s.daily.ready()))
+}
+
 fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<Instant>) {
     cx.notify();
     cx.on_next_frame(w, move |s, w, cx| {
@@ -258,7 +265,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let busy=s.waiting_exit_probe(&stage);
         #[cfg(not(feature="visual-checks"))]
         let busy=s.work_busy();
-        if !s.painted || s.directories.pending() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || (home && (s.lib.activity.checking || s.daily.loading())) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
+        if !s.painted || s.directories.pending() || reader::preview::waiting(cx) || s.pending || s.preview.pending() || dashboard_pending(s) || s.saving_catalog || s.lib.detecting_gaps || s.checking_changes
             || s.checking_matches() || s.duplicates.as_ref().is_some_and(duplicates::Dialog::checking)
             || s.history_writing() || s.preference_waiting() || s.appearance_waiting() || s.result_waiting() || s.move_waiting() || s.files.waiting() || s.inspector.loading || s.portraits.pending() || busy || s.preview_waiting()
             || (matches!(s.menu,Menu::Rating(_)) && s.rating.waiting())
@@ -277,7 +284,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
         let processed = s.pictures.len();
         cx.on_next_frame(w, move |s, w, cx| {
             // Saving the profile can schedule its new thumbnail during the intervening render.
-            if reader::preview::waiting(cx) || s.checking_matches() || s.portraits.pending()
+            if dashboard_pending(s) || reader::preview::waiting(cx) || s.checking_matches() || s.portraits.pending()
                 || !s.loads.is_empty() || processed != s.pictures.len() {
                 ready(stage, w, cx, Some(listed));
                 return;
@@ -337,6 +344,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
                 "rating":if let Menu::Rating(_)=s.menu {Some(s.rating.score)} else {None},
                 "poster":s.preview.probe(),
                 "daily":[s.lib.suggestions.len(),s.suggestion,s.daily.filtered(),s.menu==Menu::Recommendations],
+                "recommendationReady":s.daily.ready(),
                 "journal":if stage=="organize-journal" || stage=="organize-month" { Some(s.journal_probe()) } else { None },
                 "shared":s.lib.shared.is_some(), "reading":s.lib.reading.len(), "finished":s.lib.finished.len(),
                 "stats":[s.lib.registered().len(),s.lib.added.len(),s.lib.collections.len(),s.lib.wishes()],

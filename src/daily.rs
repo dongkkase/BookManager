@@ -52,6 +52,8 @@ impl Daily {
 
     pub fn loading(&self)->bool { self.job.is_some() }
 
+    pub fn ready(&self)->bool { self.initialized && !self.loading() }
+
     pub fn hover(&mut self,hover:bool) {
         self.hover=hover;
         self.due=None;
@@ -83,12 +85,13 @@ pub(crate) fn audit(lib:&Library) {
     let start=Instant::now();
     let mut p=Picker::new(&Saved::default(),day.clone(),124456,false);
     let mut max=Duration::ZERO;
+    let checked=Cell::new(0usize);
     let n=lib.registered().len();
     for from in (0..n).step_by(1024) {
         let begin=Instant::now();
         let batch=Source::batch(lib,from,(from+1024).min(n));
         max=max.max(begin.elapsed());
-        p.feed(batch,|path|path.is_file());
+        p.feed(batch,|path|{checked.set(checked.get()+1);path.is_file()});
     }
     let first=p.finish();
     assert_eq!(first.options.formats.iter().sum::<usize>(),n);
@@ -97,8 +100,8 @@ pub(crate) fn audit(lib:&Library) {
         assert_eq!(lib.books[i].percent,0);
         assert!(lib.path(i).is_some_and(|p|p.is_file()));
     }
-    eprintln!("daily total={} selected={} genres={} elapsed={:?} slowest batch={:?}",
-        n,first.ids.len(),first.options.genres.len(),start.elapsed(),max);
+    eprintln!("daily total={} selected={} genres={} file checks={} elapsed={:?} slowest batch={:?}",
+        n,first.ids.len(),first.options.genres.len(),checked.get(),start.elapsed(),max);
     let retry=Saved {record:Some(first.record),..Default::default()};
     let mut p=Picker::new(&retry,day,124456,false);
     for from in (0..n).step_by(1024).rev() {
