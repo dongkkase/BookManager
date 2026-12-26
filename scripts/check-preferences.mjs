@@ -3,7 +3,53 @@ import assert from 'node:assert/strict';
 import { basename,dirname,join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 
+export async function checkMotion({run,config,source}) {
+    assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
+    const old=config();
+    const write=value=>writeFileSync(join(source,'config.json'),JSON.stringify(value));
+    write({...old,motion_preference:'full'});
+    try {
+        const initial=await run('open');
+        assert.deepEqual(initial.motion,{saved:'full',draft:'full',running:'full',local:false});
+        assert.ok((await run('motion')).list);
+        await run('end');
+        const draft=await run('enter');
+        assert.deepEqual(draft.motion,{...initial.motion,draft:'reduced'});
+        assert.equal((await run('cancel')).motion.running,'full');
+        assert.equal(config().motion_preference,'full');
+        await run('open');
+        await run('motion-reduced');
+        const edited=await run('motion-race');
+        assert.deepEqual(edited.motion,{saved:'reduced',draft:'system',running:'reduced',local:false});
+        assert.ok(edited.dirty && edited.apply);
+        assert.equal(config().motion_preference,'reduced');
+        await run('cancel');
+        const reopened=await run('open');
+        assert.equal(reopened.motion.draft,'reduced');
+        await run('motion');
+        await run('home');
+        assert.equal((await run('enter')).motion.draft,'system');
+        write({...config(),motion_preference:'full'});
+        const conflict=await run('apply');
+        assert.ok(conflict.error && conflict.dirty);
+        assert.equal(conflict.motion.running,'reduced');
+        assert.equal(config().motion_preference,'full');
+        assert.deepEqual((await run('read')).motion,initial.motion);
+        await run('cancel');
+        const quick=await run('motion-system');
+        assert.ok(!quick.open && !quick.error);
+        assert.deepEqual(quick.motion,{saved:'system',draft:'system',running:'system',local:false});
+        assert.equal(config().motion_preference,'system');
+        assert.deepEqual((await run('motion-full')).motion,initial.motion);
+        assert.equal(config().motion_preference,'full');
+    } finally {
+        write(old);
+    }
+    console.log('애니메이션 · 적용·취소, 동시 변경, 저장 중 재편집과 빠른 설정을 확인했습니다.');
+}
+
 export async function checkPreferences({run,config,source}) {
+    await checkMotion({run,config,source});
     assert.ok(basename(dirname(source)).startsWith('bm-interop-') && basename(source)==='catalog');
     const old = config();
     const write = value => writeFileSync(join(source,'config.json'),JSON.stringify(value));

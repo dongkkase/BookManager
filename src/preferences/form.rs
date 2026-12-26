@@ -60,10 +60,11 @@ impl Desk {
     pub(super) fn form_button(&self,node:Div,action:PrefAction,cx:&Context<Self>)->Div {
         let Some(i)=self.prefs.actions().iter().position(|v|*v==action) else {return node.opacity(0.55);};
         let c=self.c;
-        col().flex_none().child(button(node,("prefs-row",i),c,cx,move|s,w,cx|{
+        let button=button(node,("prefs-row",i),c,cx,move|s,w,cx|{
             s.prefs.keyboard_nav=false;
             s.preference_action(action,1,w,cx);
-        }))
+        });
+        col().flex_none().child(if action==PrefAction::Listen {explain(button,"미리 듣기",c)}else{button})
     }
 
     pub(super) fn form_select(&self,list:List,title:&'static str,cx:&Context<Self>)->Div {

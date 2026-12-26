@@ -8,6 +8,7 @@ mod values;
 mod view;
 mod form;
 mod processing;
+mod general;
 pub(crate) use processing::Slider;
 mod keys;
 mod library;
@@ -40,6 +41,7 @@ enum List {
     Language,
     Font,
     Scale,
+    Motion,
     Sound,
     Format,
     Compression,
@@ -62,6 +64,7 @@ pub(crate) struct Panel {
     ready:bool,
     confirm_reset:Option<bool>,
     choosing_viewer:bool,
+    opening_folder:Option<PrefAction>,
     associations:associations::State,
     folders:Option<library::State>,
     revision:u64,
@@ -103,7 +106,7 @@ impl Panel {
         use PrefAction::*;
         match self.page {
             0=>{
-                let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Play];
+                let mut all=vec![Show(List::Language),Show(List::Font),Show(List::Scale),Show(List::Motion),Play];
                 if self.draft.archive.play_sound {all.extend([Show(List::Sound),Listen]);}
                 all.push(Data);
                 if self.data!=profile::root() {all.push(Native);}
@@ -139,6 +142,7 @@ impl Panel {
             List::Font=>self.fonts.iter().map(String::as_str).collect(),
             List::Language=>interface::LANGUAGES.iter().map(|v|v.1).collect(),
             List::Scale=>vec!["80%","85%","90%","95%","100%","105%","110%","115%","120%","125%","130%","135%","140%","145%","150%","155%"],
+            List::Motion=>vec!["시스템 설정 따르기","애니메이션 켜기","동작 줄이기"],
             List::Sound=>sound::SOUNDS.iter().map(|v|v.0).collect(),
             List::Format=>vec!["변환 안 함","ZIP","CBZ","CBR","7z"],
             List::Compression=>vec!["자동 (추천)","빠름","최대 압축"],
@@ -150,6 +154,7 @@ impl Panel {
             List::Font=>self.fonts.iter().position(|s|s.eq_ignore_ascii_case(&self.draft.font_family)),
             List::Language=>Some(interface::language(&self.draft.language)),
             List::Scale=>Some(((self.draft.font_scale.clamp(80,155)-80)/5) as usize),
+            List::Motion=>general::MODES.iter().position(|&mode|mode==self.draft.motion()),
             List::Sound=>sound::SOUNDS.iter().position(|v|v.0==a.sound),
             List::Format=>work::renamer::FORMATS.iter().position(|&v|v==a.format),
             List::Compression=>work::renamer::MODES.iter().position(|&v|v==a.compression),
@@ -164,6 +169,7 @@ impl Panel {
                 self.preview_language=true;
             }
             List::Scale=>self.draft.font_scale=80+index as u16*5,
+            List::Motion=>self.draft.choose_motion(general::MODES[index]),
             List::Sound=>a.sound=sound::SOUNDS[index].0.into(),
             List::Format=>a.format=work::renamer::FORMATS[index].to_owned(),
             List::Compression=>a.compression=work::renamer::MODES[index].to_owned(),
@@ -191,7 +197,9 @@ impl Desk {
         if self.prefs.opened || self.prefs.saving {return;}
         let mut current=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.panel_options.as_ref())
             .or(self.workspace.native_preferences.as_ref()).cloned().unwrap_or_default();
+        if let Some(snap)=&self.lib.snapshot {current.motion_preference=snap.display.motion;}
         if self.lib.shared.is_none() {
+            if let Some(local)=&self.workspace.native_preferences {current.motion_preference=local.motion_preference;}
             // An imported snapshot cannot select the renderer for this installation.
             current.hardware_acceleration=self.workspace.native_preferences.as_ref()
                 .is_none_or(|v|v.hardware_acceleration);
@@ -200,6 +208,7 @@ impl Desk {
                 .map(|v|v.viewer_paths.clone()).unwrap_or_default();
         }
         if self.lib.shared.is_some() || self.workspace.use_folders{telemetry::restore(&current);}
+        self.workspace.bind_motion(&mut current);
         self.prefs.saved=current.clone();
         self.prefs.draft=current;
         if self.lib.snapshot.is_none(){self.apply_archive_preferences(&self.prefs.saved.archive.clone());}
@@ -229,6 +238,7 @@ impl Desk {
         let p=&mut self.prefs;
         p.revision=p.revision.wrapping_add(1);
         p.waiting_archive=waiting;
+        p.opening_folder=None;
         p.preview_language=false;
         if waiting {
             p.ready=false;
@@ -257,7 +267,9 @@ impl Desk {
                 if p.revision!=revision || !p.opened {return;}
                 p.loading=false;
                 match result {
-                    Ok((config,data,folders))=>{
+                    Ok((mut config,data,folders))=>{
+                        s.workspace.bind_motion(&mut config);
+                        let motion=config.motion();
                         p.folders=Some(library::State::new(folders,cx));
                         telemetry::restore(&config);
                         p.saved=config.clone();
@@ -265,6 +277,7 @@ impl Desk {
                         p.data=data;
                         p.fonts_for_panel(cx);
                         p.ready=true;
+                        s.publish_motion(motion,cx);
                     }
                     Err(_)=>p.error=Some("기존 설정을 읽지 못했습니다. 저장 폴더와 권한을 확인하세요.".into()),
                 }
@@ -405,7 +418,9 @@ impl Desk {
                 p.status=Some(status.join(" "));
                 if reset {self.reset_task_queues(w,cx);}
                 self.apply_archive_preferences(&saved.archive);
+                self.apply_saved_motion(&saved,cx);
                 if let Some(snap)=&mut self.lib.snapshot {
+                    snap.display.motion=saved.motion_preference;
                     snap.display.browse.archive_actions=saved.archive.clone();
                     snap.display.browse.panel_options=Some(saved);
                 }
@@ -464,20 +479,24 @@ impl Desk {
                 return;
             }
             Data|Native=>{
+                if p.opening_folder.is_some() {return;}
+                p.opening_folder=Some(action);
                 let requested=if action==Native {profile::root()}else{p.data.clone()};
                 let revision=p.revision;
                 let simulate=self.automated;
                 p.error=None;
                 let task=cx.background_spawn(async move{launch::folder(&requested,simulate)});
                 cx.spawn(async move|s,cx|{
-                    if let Err(error)=task.await {
-                        let _=s.update(cx,|s,cx|{
-                            if s.prefs.opened && s.prefs.revision==revision {
+                    let result=task.await;
+                    let _=s.update(cx,|s,cx|{
+                        if s.prefs.opened && s.prefs.revision==revision {
+                            s.prefs.opening_folder=None;
+                            if let Err(error)=result {
                                 s.prefs.error=Some(crate::interface::translated!("폴더를 열 수 없습니다. {}", error));
-                                cx.notify();
                             }
-                        });
-                    }
+                            cx.notify();
+                        }
+                    });
                 }).detach();
                 return;
             }

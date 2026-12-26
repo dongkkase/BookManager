@@ -1,6 +1,6 @@
 //! Keep only the fields owned by this panel in memory. API keys and the
 //! library tree have their own editors and never pass through this draft.
-use crate::{launch::viewer::TYPES,work::renamer::Options};
+use crate::{launch::viewer::TYPES,settings::Motion,work::renamer::Options};
 use std::collections::BTreeMap;
 use anyhow::{Result,ensure};
 use serde::{Serialize,Deserialize};
@@ -14,6 +14,11 @@ pub(crate) struct Values {
     pub language:String,
     pub font_family:String,
     pub font_scale:u16,
+    pub motion_preference:Motion,
+    // Earlier Rust builds stored a local override. It belongs to the workspace
+    // until the user explicitly chooses how both apps should animate.
+    #[serde(skip)]
+    pub local_motion:Option<Motion>,
     pub viewer_paths:BTreeMap<String,String>,
     pub hardware_acceleration:bool,
     pub pass_skip_meta:bool,
@@ -26,6 +31,7 @@ pub(crate) struct Values {
 impl Default for Values {
     fn default()->Self {
         Self{language:"ko".into(),font_family:"Noto Sans KR".into(),font_scale:100,
+            motion_preference:Motion::Full,local_motion:None,
             viewer_paths:BTreeMap::new(),hardware_acceleration:true,pass_skip_meta:false,telemetry_error_reports:true,
             telemetry_usage_stats:true,archive:Options::default()}
     }
@@ -46,8 +52,16 @@ impl Values {
                 .then(||(kind.to_owned(),value.to_owned()))
         }).collect();
         Self{language:lang.to_owned(),viewer_paths,font_family:crate::interface::canonical(font).to_owned(),font_scale:scale as u16,archive,
+            motion_preference:Motion::preference(raw["motion_preference"].as_str().unwrap_or_default()),local_motion:None,
             hardware_acceleration:flag("hardware_acceleration",true),pass_skip_meta:flag("pass_skip_meta",false),
             telemetry_error_reports:flag("telemetry_error_reports",true),telemetry_usage_stats:flag("telemetry_usage_stats",true)}
+    }
+
+    pub fn motion(&self)->Motion {self.local_motion.unwrap_or(self.motion_preference)}
+
+    pub fn choose_motion(&mut self,mode:Motion) {
+        self.local_motion=None;
+        self.motion_preference=mode;
     }
 
     fn encoded(&self)->Result<Value>{Ok(serde_json::to_value(self)?)}
@@ -58,7 +72,8 @@ impl Values {
         let next=self.encoded()?;
         let mut result=raw.clone();
         for (key,value) in next.as_object().unwrap(){
-            if *value==base[key]{continue;}
+            let link=key=="motion_preference" && before.local_motion.is_some() && self.local_motion.is_none();
+            if !link && *value==base[key]{continue;}
             if key=="viewer_paths" {
                 for kind in TYPES {
                     let old=&base[key][kind];
@@ -80,13 +95,15 @@ impl Values {
             };
             result[alias]=value.clone();
         }
-        let saved=Self::read(&result);
+        let mut saved=Self::read(&result);
+        saved.local_motion=self.local_motion;
         *raw=result;
         Ok(saved)
     }
 
     pub fn reconcile(saved:&Self,submitted:&Self,latest:&Self)->Result<Self>{
         let mut merged=saved.encoded()?;
+        let local=if latest.local_motion!=submitted.local_motion {latest.local_motion}else{saved.local_motion};
         let submitted=submitted.encoded()?;
         let edited=latest.encoded()?;
         for (key,v) in edited.as_object().unwrap() {
@@ -96,7 +113,9 @@ impl Values {
                 }
             }else if *v!=submitted[key]{merged[key]=v.clone();}
         }
-        Ok(Self::read(&merged))
+        let mut draft=Self::read(&merged);
+        draft.local_motion=local;
+        Ok(draft)
     }
 
     pub fn requires_reset(&self,old:&Self)->bool {
@@ -108,6 +127,36 @@ impl Values {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn motion_is_shared_only_on_explicit_selection_and_respects_other_writers()->Result<()> {
+        let mut raw=json!({"motion_preference":"reduce","unrelated":2});
+        let mut old=Values::read(&raw);
+        assert_eq!(old.motion(),Motion::Reduced);
+        old.local_motion=Some(Motion::Full);
+        let mut next=old.clone();
+        next.font_scale=115;
+        let old=next.commit(&old,&mut raw)?;
+        assert_eq!(old.motion(),Motion::Full);
+        assert_eq!(raw["motion_preference"],"reduce");
+        assert!(raw.get("local_motion").is_none());
+        let mut request=old.clone();
+        request.choose_motion(Motion::Reduced);
+        raw["motion_preference"]="system".into();
+        assert!(request.commit(&old,&mut raw).is_err());
+        assert_eq!(raw["motion_preference"],"system");
+        raw["motion_preference"]="reduce".into();
+        let saved=request.commit(&old,&mut raw)?;
+        assert_eq!(saved.motion(),Motion::Reduced);
+        assert_eq!(saved.local_motion,None);
+        assert_eq!(raw,json!({"motion_preference":"reduced","font_scale":115,"unrelated":2}));
+        let mut edited=request.clone();
+        edited.choose_motion(Motion::System);
+        assert_eq!(Values::reconcile(&saved,&request,&edited)?.motion(),Motion::System);
+        assert_eq!(Values::reconcile(&old,&old,&request)?.motion(),Motion::Reduced);
+        assert_eq!(Values::read(&json!({"motion_preference":"bad"})).motion(),Motion::Full);
+        Ok(())
+    }
 
     #[test]
     fn viewer_programs_are_merged_per_format_and_unknown_paths_survive()->Result<()> {

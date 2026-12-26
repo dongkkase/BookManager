@@ -8,7 +8,7 @@ impl Desk {
             "releases":self.release_report(),
             "guide":self.guide_report(cx),
             "dropReport":self.work.drops.summary(),
-            "prefs":self.preferences_probe(),
+            "prefs":self.preferences_probe(cx),
             "setup":self.setup_probe(),
             "closing":self.exit_probe(),
             "job":self.job_probe(cx),

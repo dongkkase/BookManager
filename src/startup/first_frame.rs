@@ -10,11 +10,12 @@ pub(crate) struct Launch {
 
 impl Launch {
     pub(crate) fn read(workspace:&settings::Workspace,raw:&serde_json::Value)->Self {
-        let prefs=if raw.is_object() {preferences::Values::read(raw)}
+        let mut prefs=if raw.is_object() {preferences::Values::read(raw)}
             else {workspace.native_preferences.clone().unwrap_or_default()};
+        workspace.bind_motion(&mut prefs);
         Self{
             locale:interface::language(&prefs.language),
-            motion:workspace.startup_motion(raw),
+            motion:prefs.motion(),
             theme:raw.is_object().then(||appearance::Theme::read(raw)),
             prefs,
         }

@@ -3879,3 +3879,24 @@ JPEG 압축과 WebP 변환에 적용할 품질입니다. 권장 범위는 80~85%
 적용하면 압축 정리·파일명 변경·메타데이터 작업 목록이 비워집니다.	Applying clears the archive, renaming and metadata queues.	適用すると圧縮整理・ファイル名変更・メタデータの作業一覧が空になります。
 라이브러리 변경 후 폴더 탭에서 인덱스를 갱신합니다.	After the library changes, the Folders tab refreshes the index.	ライブラリ変更後、フォルダタブでインデックスを更新します。
 가속 변경은 재시작 후 반영됩니다.	Restart to apply the acceleration change.	高速化の変更は再起動後に有効になります。
+언어 및 화면 표시	Language & appearance	言語と画面表示
+언어 (Language)	Language	言語 (Language)
+글꼴 (Font)	Font Family	フォント (Font)
+글꼴 크기 (Size)	Font Size	フォントサイズ (Size)
+가나다 ABC 123 · 편안한 책 관리	ABC 123 · Comfortable book management	あいう ABC 123 · 快適な本の管理
+선택한 글꼴과 크기의 미리보기	Preview of the selected font and size	選択したフォントとサイズのプレビュー
+애니메이션	Animations	アニメーション
+시스템 설정 따르기	Follow system setting	システム設定に従う
+애니메이션 켜기	Enable animations	アニメーションを有効にする
+동작 줄이기	Reduce motion	動きを減らす
+작업 완료 알림	Task completion notifications	作業完了の通知
+작업 완료 알림음 재생	Play completion sound	作業完了時にアラームを鳴らす
+완료 알림 소리	Completion Sound	完了通知音
+데이터 폴더	Data folder	データフォルダー
+현재 저장 경로	Current storage path	現在の保存先
+폴더를 여는 중…	Opening folder…	フォルダーを開いています…
+두 앱이 같은 서재와 설정을 저장하는 폴더입니다.	Both apps store library information and settings here.	両方のアプリがライブラリ情報と設定を保存するフォルダーです。
+Rust에서 사용하는 창 위치, 화면 배치와 문서 주석을 보관합니다.	Window positions, layouts and document annotations used by the Rust app are stored here.	Rust版のウィンドウ位置、画面配置、文書の注釈を保存します。
+이전 Rust 버전에서 고른 화면 효과입니다. 여기서 선택해 적용하면 두 앱이 같은 설정을 사용합니다.	This setting was selected in an earlier Rust version. Choose an option and apply it to share the setting between both apps.	以前のRust版の設定です。ここで選び直して適用すると、両方のアプリで共有します。
+테마, 사이드바, 추천 도서 자동 넘김	Theme, sidebar and automatic rotation of recommendations	テーマ、サイドバー、おすすめ本の自動切り替え
+이전 Rust 버전의 화면 효과를 사용 중입니다.	Using animation settings from an earlier Rust version.	以前のRust版のアニメーション設定を使用中です。

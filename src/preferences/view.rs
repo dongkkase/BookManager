@@ -6,7 +6,8 @@ pub(super) fn help(text:impl crate::interface::Caption,c:Colors)->Div {
 
 pub(super) fn choice_name(list:List,name:&str)->String {
     match list {
-        List::Format|List::Compression=>interface::tr(name).to_owned(),
+        List::Format|List::Compression|List::Motion=>interface::tr(name).to_owned(),
+        List::Sound=>name.strip_suffix(".wav").or_else(||name.strip_suffix(".mp3")).unwrap_or(name).to_owned(),
         List::Font if name=="Default"=>interface::tr("기본값").into(),
         _=>name.to_owned(),
     }
@@ -20,18 +21,11 @@ pub(super) fn toggle(enabled:bool,c:Colors)->Div {
 fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
     use PrefAction::*;
     let (title,caption)=match action{
-        Show(List::Language)=>("언어","적용하기 전에 화면 번역을 확인할 수 있습니다."),
-        Show(List::Font)=>("앱 글꼴","기본 글꼴과 설치한 글꼴 중에서 선택합니다."),
-        Show(List::Scale)=>("표시 배율","뷰어의 본문과 편집 중인 책의 글자 크기는 유지됩니다."),
-        Play=>("작업 완료 알림음","파일 처리가 끝나면 선택한 소리를 재생합니다."),
-        Show(List::Sound)=>("알림음","다른 소리를 선택하면 미리 들을 수 있습니다."),
-        Listen=>("미리 듣기","선택한 알림음을 한 번 재생합니다."),
-        Native=>return ("Rust 앱 데이터",profile::root().display().to_string()),
-        Data=>return ("저장 폴더",p.data.display().to_string()),
-        Screen=>("화면 설정","테마, 사이드바, 추천 도서 자동 넘김과 화면 효과를 설정합니다."),
-        Show(List::Format)=>("변환 형식","원래 형식을 유지하거나 저장할 압축 형식을 지정합니다."),
-        Show(List::Compression)=>("압축 수준",""),
-        Backup|Flatten|Pass|Webp|Quality|Threads|Acceleration|Log|Detail=>unreachable!("processing form"),
+        Show(list)=>(match list {
+            List::Language=>"언어",List::Font=>"앱 글꼴",List::Scale=>"표시 배율",List::Motion=>"애니메이션",
+            List::Sound=>"알림음",List::Format=>"변환 형식",List::Compression=>"압축 수준",
+        },""),
+        Play|Listen|Native|Data|Screen|Backup|Flatten|Pass|Webp|Quality|Threads|Acceleration|Log|Detail=>unreachable!("grouped form"),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
         Association(_)=>("파일 연결",""),
         Folder(_)=>("라이브러리",""),
@@ -132,7 +126,6 @@ impl Desk {
         let c=self.c;
         let p=&self.prefs;
         let v=&p.draft;
-        let a=&v.archive;
         if let PrefAction::Viewer(index)=action {return self.viewer_row(index,p.focus==Focus::Body(i),cx);}
         let (title,caption)=details(action,p);
         let text=col().gap(px(4.)).flex_1().child(label(title,14.,620.,c.ink).whitespace_normal())
@@ -141,29 +134,13 @@ impl Desk {
             .border_1().border_color(rgb(if p.focus==Focus::Body(i){c.accent}else{c.line})).bg(rgb(c.card)).child(text);
         use PrefAction::*;
         panel=match action {
-            Play=>panel.child(toggle(a.play_sound,c)),
             Errors=>panel.child(toggle(v.telemetry_error_reports,c)),
             Usage=>panel.child(toggle(v.telemetry_usage_stats,c)),
-            Show(list)=>panel.child(outline(c).max_w(px(if self.width<740. {150.}else{218.}))
-                .child(line(choice_name(list,p.titles(list)[p.index(list)]),12.5,600.,c.ink)).child(icon("ChevronDown",14.,c.muted))),
-            Listen=>panel.child(chip("Play","미리 듣기",c)),
-            Native|Data=>panel.child(chip("FolderOpen","폴더 열기",c)),
             Notice(n)=>panel.child(icon(if p.expanded==Some(n){"ChevronUp"}else{"ChevronDown"},15.,c.muted)),
             _=>panel.child(icon("ChevronRight",16.,c.accent)),
         };
         let mut node=col().w_full().flex_none().gap(px(8.));
         node=node.child(button(panel,("prefs-row",i),c,cx,move|s,w,cx|s.preference_action(action,1,w,cx)));
-        if action==Show(List::Scale) {
-            let size=14.*v.font_scale as f32/100.;
-            let name=&v.font_family;
-            let mut example=col().p(px(14.)).gap(px(7.)).rounded(px(8.)).bg(rgb(c.soft)).child(
-                div().font(interface::preview(name,cx)).text_size(px(size.round())).line_height(px((size*1.6).round()))
-                    .text_color(rgb(c.ink)).child("가나다  BookManager  あいう  123"));
-            if !interface::fonts(cx).iter().any(|f|f.eq_ignore_ascii_case(name)) {
-                example=example.child(help("설치되지 않은 글꼴입니다. 기본 글꼴로 표시합니다.",c));
-            }
-            node=node.child(example);
-        }
         if let Notice(n)=action && p.expanded==Some(n){
             let mut copy=col().w_full().flex_none().bg(rgb(c.soft)).p(px(14.)).rounded(px(8.));
             for section in notices::all()[n].1.split("\n\n"){
@@ -214,6 +191,7 @@ impl Desk {
         pane=pane.child(row().w_full().flex_none().gap(px(20.)).child(heading).child(icon(symbol,28.,c.accent)));
         if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
         if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
+        if p.page==0 {return pane.child(self.preference_general(cx));}
         if p.page==1 {return pane.child(self.preference_processing(cx));}
         if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
         let mut context=col().w_full().flex_none().gap(px(6.));

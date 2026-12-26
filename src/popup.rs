@@ -346,8 +346,8 @@ impl Desk {
                         ("화면 효과 · 시스템 설정", settings::Motion::System),
                         ("화면 효과 · 동작 줄이기", settings::Motion::Reduced),
                     ].into_iter().enumerate() {
-                        body = body.child(item(4 + index, "Layers", title, *cx.global::<settings::Motion>() == mode,
-                            c, cx, move |s, _, cx| s.set_motion(mode, cx)));
+                        body = body.child(item(4 + index, "Layers", title, self.menu_motion(cx) == mode,
+                            c, cx, move |s, w, cx| s.set_motion(mode, w, cx)));
                     }
                     body = body.child(sep()).child(item(17,"Search","메타데이터 검색 설정…",false,c,cx,Self::metadata_preferences))
                         .child(item(18,"Headphones","음성 읽기…",false,c,cx,|s,_,cx|{

@@ -8,7 +8,7 @@ impl Desk {
         self.prefs.saved.font_scale = scale;
     }
 
-    pub(crate) fn preferences_probe(&self)->Value {
+    pub(crate) fn preferences_probe(&self,cx:&App)->Value {
         let p=&self.prefs;
         let a=&p.draft.archive;
         let mut result=json!({"boot":self.startup_stage(),"open":self.menu==Menu::Preferences,"ready":p.ready,"dirty":p.dirty(),"apply":p.can_apply(),"page":p.page,
@@ -29,6 +29,8 @@ impl Desk {
             let viewport=p.scroll.bounds();
             b.top()>=viewport.top() && b.bottom()<=viewport.bottom()
         }else{false};
+        result["motion"]=json!({"saved":p.saved.motion(),"draft":p.draft.motion(),
+            "running":cx.try_global::<settings::Motion>(),"local":p.draft.local_motion.is_some()});
         result["form"]=json!({"visible":visible,"limit":Slider::Threads.limit(),"hints":self.apply_notes().len(),
             "dragging":matches!(self.drag,Some(Drag::PreferenceSlider(_)))});
         result["folders"]=self.folder_preference_report();
@@ -89,6 +91,15 @@ impl Desk {
                 assert!(self.prefs.saving);
                 self.open_language(w,cx);
                 assert!(self.menu==Menu::None);
+            }
+            "motion"=>self.preference_action(PrefAction::Show(List::Motion),1,w,cx),
+            "motion-system"=>self.set_motion(settings::Motion::System,w,cx),
+            "motion-full"=>self.set_motion(settings::Motion::Full,w,cx),
+            "motion-reduced"=>self.set_motion(settings::Motion::Reduced,w,cx),
+            "motion-race"=>{
+                self.save_preferences(w,cx);
+                assert!(self.prefs.saving);
+                self.preference_choose(List::Motion,0);
             }
             "langs"=>self.preference_action(PrefAction::Show(List::Language),1,w,cx),
             "fonts"=>self.preference_action(PrefAction::Show(List::Font),1,w,cx),

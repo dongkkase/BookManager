@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Motion {
     #[default]
@@ -165,8 +165,8 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 impl Workspace {
-    pub(crate) fn startup_motion(&self,raw:&serde_json::Value)->Motion {
-        self.motion.unwrap_or_else(||Motion::preference(raw["motion_preference"].as_str().unwrap_or_default()))
+    pub(crate) fn bind_motion(&self,values:&mut preferences::Values) {
+        values.local_motion=self.motion;
     }
 
     pub fn remap(&mut self,paths:&crate::files::engine::Remap) {
@@ -276,9 +276,11 @@ impl Workspace {
 
     pub fn apply_preferences(&mut self,values:&preferences::Values)->Result<()> {
         let old=self.native_preferences.replace(values.clone());
+        let motion=std::mem::replace(&mut self.motion,values.local_motion);
         self.changed=true;
         if let Err(e)=self.save(){
             self.native_preferences=old;
+            self.motion=motion;
             return Err(e);
         }
         Ok(())
@@ -326,9 +328,7 @@ impl Desk {
         self.restore_appearance(theme, w);
         self.table = columns::Table::restore(&self.workspace, &self.lib);
         if !self.lib.local { return; }
-        let motion = self.workspace.motion.unwrap_or_else(|| self.lib.snapshot.as_ref()
-            .map(|s| s.display.motion).unwrap_or_default());
-        cx.set_global(motion);
+        self.publish_motion(self.prefs.saved_motion(),cx);
         if let Some(ui) = self.workspace.display {
             self.sidebar = ui.sidebar.clamp(195., 440.);
             self.sidebar_open = ui.sidebar_open;
@@ -371,14 +371,20 @@ impl Desk {
         }
     }
 
-    pub fn set_motion(&mut self, mode: Motion, cx: &mut Context<Self>) {
+    pub(crate) fn publish_motion(&self,mode:Motion,cx:&mut Context<Self>) {
+        if cx.try_global::<Motion>()==Some(&mode) {return;}
         cx.set_global(mode);
-        if self.lib.local {
-            self.workspace.motion = Some(mode);
-            self.workspace.changed = true;
-        }
         reader::update_motion(cx);
         cx.notify();
+    }
+
+    pub(crate) fn apply_saved_motion(&mut self,values:&preferences::Values,cx:&mut Context<Self>) {
+        if self.lib.shared.is_some() && self.workspace.motion.is_some() && values.local_motion.is_none() {
+            self.workspace.motion=None;
+            self.workspace.changed=true;
+            self.remember_settings(cx);
+        }
+        self.publish_motion(values.motion(),cx);
     }
 
     pub fn toggle_favorite(&mut self, id: usize, cx: &mut Context<Self>) {
@@ -485,6 +491,33 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::{Library, Location, PAGES, Route, Workspace, fs};
+
+    #[test]
+    fn old_motion_choice_survives_unrelated_saves_and_failed_writes() {
+        use super::Motion;
+        use crate::preferences::Values;
+        let temp=tempfile::tempdir().unwrap();
+        let profile=temp.path().canonicalize().unwrap().join("rust");
+        let mut old=Workspace::open(&profile).unwrap();
+        old.motion=Some(Motion::Reduced);
+        old.changed=true;
+        old.save().unwrap();
+        let mut values=Values::default();
+        old.bind_motion(&mut values);
+        values.language="ja".into();
+        old.apply_preferences(&values).unwrap();
+        let mut other=Workspace::open(&profile).unwrap();
+        assert_eq!(other.motion,Some(Motion::Reduced));
+        assert_eq!(other.native_preferences.as_ref().unwrap().language,"ja");
+        values.choose_motion(Motion::System);
+        other.apply_preferences(&values).unwrap();
+        values.choose_motion(Motion::Full);
+        assert!(old.apply_preferences(&values).is_err());
+        assert_eq!(old.motion,Some(Motion::Reduced));
+        let reopened=Workspace::open(&profile).unwrap();
+        assert_eq!(reopened.motion,None);
+        assert_eq!(reopened.native_preferences.unwrap().motion(),Motion::System);
+    }
 
     #[test]
     fn saved_recommendations_reopen_and_guard_against_another_writer() {
