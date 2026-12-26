@@ -121,8 +121,13 @@ export async function checkReadive({source,port,config,run,folder,library,root})
     const pair = {deviceName:c.deviceName,deviceId:c.deviceId,secret:ticket.secret};
     await txn(401,'pair',{...pair,deviceId:'device-wrong'});
     const { token } = await txn(200,'pair',pair);
+    const cleared = await run('service-reset');
+    assert.ok(cleared.direct.running && cleared.events===0);
     await txn(401,'pair',pair);
     await check(d=>d.devices===2);
+    const refreshed = await run('service-direct-inspect');
+    assert.equal(refreshed.events,0);
+    assert.equal(refreshed.direct.devices,2);
     const { checkRemoteCatalog } = await import('./check-remote-catalog.mjs');
     await checkRemoteCatalog({source,folder,root,library,original,home,txn,config,token});
     const { checkMobileTransfer } = await import('./check-mobile-transfer.mjs');

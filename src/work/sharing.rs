@@ -5,6 +5,12 @@ use std::collections::VecDeque;
 mod panel;
 mod connection;
 
+// Capture the queue length once. Requests arriving during a clear belong
+// to the next batch, and a busy server cannot keep the UI draining forever.
+fn received_logs<T>(rx:&crossbeam_channel::Receiver<T>)->impl Iterator<Item=T> + '_ {
+    rx.try_iter().take(rx.len())
+}
+
 pub(super) struct Service {
     base:Option<Options>,
     direct:connection::Panel,
@@ -61,6 +67,21 @@ impl Service {
         let stamp=chrono::Local::now().format("%H:%M:%S").to_string();
         self.logs.push_back((stamp,line,error));
         self.lines.scroll_to_bottom();
+    }
+
+    fn collect_requests(&mut self)->bool {
+        let events=received_logs(&self.rx).collect::<Vec<_>>();
+        if events.is_empty() {return false;}
+        for event in events {
+            self.note(format!("{}  {}  {}",event.kind.title(),event.method,event.status),event.status>=400);
+        }
+        true
+    }
+
+    fn clear_logs(&mut self) {
+        received_logs(&self.rx).for_each(drop);
+        self.direct.clear_logs();
+        self.logs.clear();
     }
 
     fn fail(&mut self,message:impl Into<String>) {
@@ -229,6 +250,7 @@ impl Desk {
                 let _=s.update(cx,|s,cx|{
                     let m=&mut s.work.share;
                     m.busy=None;
+                    m.collect_requests();
                     if result.is_ok() {m.note(crate::interface::translated!("{} 서버를 중지했습니다.",kind.title()),false);}
                     else {m.fail("서버 종료를 확인하지 못했습니다.");}
                     cx.notify();
@@ -289,7 +311,7 @@ impl Desk {
                 cx.background_executor().timer(Duration::from_millis(300)).await;
                 if !s.update(cx,|s,cx|{
                     let m=&mut s.work.share;
-                    let mut changed=false;
+                    let mut changed=m.collect_requests();
                     for kind in Protocol::ALL {
                         let slot=&mut m.started[kind as usize];
                         if slot.as_ref().is_some_and(|v|!v.running()) {
@@ -297,10 +319,6 @@ impl Desk {
                             m.fail(crate::interface::translated!("{} 서버가 종료되었습니다.",kind.title()));
                             changed=true;
                         }
-                    }
-                    while let Ok(event)=m.rx.try_recv() {
-                        m.note(format!("{}  {}  {}",event.kind.title(),event.method,event.status),event.status>=400);
-                        changed=true;
                     }
                     if changed {cx.notify();}
                     m.watch=m.count()>0;
@@ -384,7 +402,7 @@ impl Desk {
     #[cfg(feature="visual-checks")]
     pub(super) fn sharing_probe(&self)->serde_json::Value {
         let m=&self.work.share;
-        serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),
+        serde_json::json!({"ready":m.enabled(),"started":m.count(),"running":self.running_services(),"masked":!m.visible,"events":m.logs.len(),"queuedEvents":m.rx.len(),
             "error":m.error.is_some(),"confirm":m.confirm.is_some(),"waiting":m.waiting(),"direct":self.direct_probe()})
     }
 
@@ -402,12 +420,29 @@ impl Desk {
             "run"|"stop"=>self.toggle_service(Protocol::Dav,w,cx),
             "web"|"web-off"=>self.toggle_service(Protocol::Web,w,cx),
             "opds"|"opds-off"=>self.toggle_service(Protocol::Opds,w,cx),
-            "reset"=>m.logs.clear(),
+            "reset"=>m.clear_logs(),
             "info"=>m.help=true,
             "jump"=>self.service_key("tab",false,w,cx),
             "toggle"=>m.mask(!m.visible,cx),
             _=>panic!("unknown command"),
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clearing_requests_keeps_events_sent_after_the_click() {
+        let (tx,rx)=crossbeam_channel::bounded(4);
+        for status in [200,401,404] {tx.try_send(status).unwrap();}
+        let before=super::received_logs(&rx);
+        tx.try_send(207).unwrap();
+        assert_eq!(before.collect::<Vec<_>>(),[200,401,404]);
+        assert_eq!(super::received_logs(&rx).collect::<Vec<_>>(),[207]);
+        let empty=super::received_logs(&rx);
+        tx.try_send(206).unwrap();
+        assert_eq!(empty.count(),0);
+        assert_eq!(rx.try_recv(),Ok(206));
     }
 }

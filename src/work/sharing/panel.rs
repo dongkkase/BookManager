@@ -140,7 +140,7 @@ impl Desk {
         card(c).w_full().p(px(18.)).h(px(278.)).gap(px(11.))
             .child(row().w_full().gap(px(8.)).child(label("서버 로그",15.,680.,c.ink))
                 .child(label(crate::interface::translated!("{}건",m.logs.len()),12.,570.,c.muted)).child(grow())
-                .child(button(square("Trash2",c),"clear-logs",c,cx,|s,_,_|s.work.share.logs.clear())))
+                .child(button(square("Trash2",c),"clear-logs",c,cx,|s,_,_|s.work.share.clear_logs())))
             .child(hairline(c.line)).child(body)
     }
 

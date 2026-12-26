@@ -25,6 +25,7 @@ pub(super) struct Panel {
     prompt:Option<Prompt>,
     scroll:ScrollHandle,
     watcher:u64,
+    refresh_after_clear:bool,
 }
 
 impl Panel {
@@ -35,7 +36,7 @@ impl Panel {
             field
         });
         Self{open:false,busy:false,fields,base:None,choices:vec![],manual:false,list:false,
-            help:false,qr:None,server:None,devices:vec![],jobs:vec![],shipment:None,selected:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0}
+            help:false,qr:None,server:None,devices:vec![],jobs:vec![],shipment:None,selected:None,error:None,confirm:None,prompt:None,scroll:ScrollHandle::new(),watcher:0,refresh_after_clear:false}
     }
 
     pub fn sending(&self)->bool {self.shipment.as_ref().is_some_and(delivery::Dialog::busy)}
@@ -73,8 +74,17 @@ impl Panel {
 
     fn fail(&mut self,text:impl Into<String>) {self.error=Some(text.into());}
 
+    pub(super) fn clear_logs(&mut self) {
+        // These messages also signal device or transfer changes. Keep that
+        // refresh even when the user discards the corresponding log entries.
+        if let Some(server)=&self.server {
+            self.refresh_after_clear |= received_logs(&server.events).count()>0;
+        }
+    }
+
     fn clear(&mut self) {
         self.watcher+=1;
+        self.refresh_after_clear=false;
         self.prompt=None;
         self.server=None;
         self.qr=None;
@@ -245,8 +255,8 @@ impl Desk {
                         cx.notify();
                     }
                     if let Some(dialog)=d.shipment.as_mut() && dialog.poll() {cx.notify();}
-                    let events=server.events.try_iter().collect::<Vec<_>>();
-                    let load=!events.is_empty() || tick%6==0;
+                    let events=received_logs(&server.events).collect::<Vec<_>>();
+                    let load=std::mem::take(&mut d.refresh_after_clear) || !events.is_empty() || tick%6==0;
                     let weak=Arc::downgrade(server);
                     for event in events {m.note(event.into(),false);cx.notify();}
                     Some((load,weak))
