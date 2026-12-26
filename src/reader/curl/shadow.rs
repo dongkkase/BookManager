@@ -1,20 +1,19 @@
 //! All casters share one alpha field. Blurring separate shadows and blending
 //! them successively produces a dark knot near the grabbed corner.
 use super::{Fold,P,p,unit,smooth,elevation,PI};
-use tiny_skia::{LineCap,LineJoin,Paint,PathBuilder,Pixmap,Stroke,Transform};
+use tiny_skia::{LineCap,LineJoin,PathBuilder,Stroke,Transform};
 
 const CAST:P=P{x:0.6401844,y:0.76822126};
 
 struct Mask {
-    pix:Pixmap,
+    pix:tiny_skia::Mask,
     transform:Transform,
-    paint:Paint<'static>,
 }
 
 impl Mask {
     fn fill(&mut self,b:PathBuilder) {
         if let Some(path)=b.finish() {
-            self.pix.fill_path(&path,&self.paint,tiny_skia::FillRule::Winding,self.transform,None);
+            self.pix.fill_path(&path,tiny_skia::FillRule::Winding,true,self.transform);
         }
     }
 
@@ -89,7 +88,11 @@ impl Mask {
             }
             let style=Stroke{width:(f.width*0.032).clamp(8.,22.)*f.opacity,
                 line_cap:LineCap::Round,line_join:LineJoin::Round,..Default::default()};
-            if let Some(path)=line.finish(){self.pix.stroke_path(&path,&self.paint,&style,self.transform,None);}
+            if let Some(path)=line.finish()
+                && let Some(stroke)=path.stroke(&style,self.transform.sx.max(self.transform.sy))
+            {
+                self.pix.fill_path(&stroke,tiny_skia::FillRule::Winding,true,self.transform);
+            }
         }
         let tip=caster(corner);
         let mut circle=PathBuilder::new();
@@ -102,7 +105,8 @@ pub(super) struct Shadow {
     alpha:Vec<u8>,
     spans:Vec<std::ops::Range<usize>>,
     width:usize,
-    step:f32,
+    step:P,
+    bias:P,
     strength:f32,
 }
 
@@ -127,7 +131,7 @@ fn blur_mask(alpha:&mut [u8],w:usize,h:usize,radii:[usize;3]) {
     let reach=radii.iter().sum::<usize>();
     if reach==0 {return;}
     let mut bounds=(0,w,0,h);
-    if w*h>32_768 {
+    if w*h>10_000 {
         let (mut left,mut right,mut top,mut bottom)=(w,0,h,0);
         for (y,row) in alpha.chunks_exact(w).enumerate() {
             if let Some(x)=row.iter().position(|&v|v!=0) {
@@ -160,39 +164,55 @@ impl Shadow {
         let height=elevation(f.depth(f.corner),f.arc);
         let visibility=smooth(height/max)*(1.-f.landing);
         let blur=(f.width*0.002).max(0.6)+f.width*0.037*unit(height*(1.-f.landing)/max.max(1.));
-        let scale=(blur/2.6).clamp(2.,8.);
-        let w=(2.*f.width/scale).ceil() as usize+2;
-        let h=(f.height/scale).ceil() as usize+2;
-        let offset=CAST*(f.width*0.008*visibility/scale);
+        // Keep about seven samples across each of the three box filters.
+        // Smaller contact shadows keep the finer grid at the ends of a turn.
+        let scale=(blur/3.6).clamp(2.,8.);
+        // Clip the unshifted caster to the actual canvas, including a
+        // single-page canvas. Map both far edges to a whole mask pixel.
+        let canvas=p(if f.spread {2.*f.width}else{f.width},f.height);
+        let cols=(canvas.x/scale).round().max(1.) as usize;
+        let rows=(canvas.y/scale).round().max(1.) as usize;
+        let step=p(cols as f32/canvas.x,rows as f32/canvas.y);
         let mut mask=Mask {
-            pix:Pixmap::new(w as u32,h as u32).unwrap(),
-            transform:Transform::from_row(1./scale,0.,0.,1./scale,1.+offset.x,1.+offset.y),
-            paint:Paint::default(),
+            pix:tiny_skia::Mask::new(cols as u32,rows as u32).unwrap(),
+            transform:Transform::from_scale(step.x,step.y),
         };
         mask.contact(f,blur);
         mask.edge(f,visibility,height);
-        let mut alpha:Vec<_>=mask.pix.data().as_chunks::<4>().0.iter().map(|p|p[3]).collect();
-        drop(mask);
         let sigma=blur/scale;
         let target=(4.*sigma*sigma+1.).sqrt();
-        let small=(((target-1.)*0.5).floor() as usize).min(w.min(h)/2);
+        let small=(((target-1.)*0.5).floor() as usize).min(cols.min(rows)/2);
         let large=small+1;
         let n=((3.*sigma*sigma-(small*(small+1)) as f32*3.)/(2*large) as f32).round() as usize;
+        // The receiving page clips the result, but the blur needs transparent
+        // space beyond the caster. A sample can travel two box radii out and
+        // back during the three passes. Apply projection when sampling so it
+        // doesn't change which part of the caster was clipped.
+        let offset=CAST*(f.width*0.008*visibility);
+        let shift=p(offset.x*step.x,offset.y*step.y);
+        let pad=1+shift.x.max(shift.y).ceil() as usize+large*2;
+        let (w,h)=(cols+2*pad,rows+2*pad);
+        let mut alpha=vec![0;w*h];
+        for (src,dst) in mask.pix.data().chunks_exact(cols).zip(alpha[pad*w..].chunks_exact_mut(w)) {
+            dst[pad..pad+cols].copy_from_slice(src);
+        }
+        drop(mask);
+        let bias=p(pad as f32-0.5,pad as f32-0.5)-shift;
         blur_mask(&mut alpha,w,h,std::array::from_fn(|i|if i<n {large}else{small}));
         // Only sample the span that can contain shadow. The two neighbouring
         // mask rows are combined below. Round outwards for bilinear filtering.
         let spans=alpha.chunks_exact(w).map(|row| {
             let start=row.iter().position(|&a|a!=0).unwrap_or(w);
             let end=row.iter().rposition(|&a|a!=0).map_or(0,|i|i+1);
-            let left=(start.saturating_sub(2) as f32*scale) as usize;
-            let right=(end as f32*scale).ceil() as usize;
+            let left=((start as f32-1.-bias.x)/step.x).floor() as usize;
+            let right=((end as f32-bias.x)/step.x).ceil() as usize;
             left..right
         }).collect();
-        Self{alpha,spans,width:w,step:1./scale,strength:f.opacity*0.5}
+        Self{alpha,spans,width:w,step,bias,strength:f.opacity*0.5}
     }
 
     pub fn row(&self,row:&mut [u8],y:usize) {
-        let v=(y as f32+0.5)*self.step+0.5;
+        let v=(y as f32+0.5)*self.step.y+self.bias.y;
         let iy=v as usize;
         let m=v.fract();
         let w=self.width;
@@ -203,7 +223,7 @@ impl Shadow {
         if first>=last {return;}
         for (offset,pixel) in row[4*first..4*last].as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x=first+offset;
-            let u=(x as f32+0.5)*self.step+0.5;
+            let u=(x as f32+0.5)*self.step.x+self.bias.x;
             let ix=u as usize;
             if (a[ix]|a[ix+1]|a[ix+w]|a[ix+w+1])==0 {continue;}
             let l=a[ix] as f32*(1.-m)+a[ix+w] as f32*m;
@@ -248,7 +268,8 @@ mod tests {
 
     #[test]
     fn shadow_spans_include_every_sample_at_fractional_scales() {
-        for (width,height,spread) in [(13,19,true),(317,451,true),(517,366,false)] {
+        for (width,height,spread) in [(2,2,false),(13,19,true),(317,451,true),
+            (517,366,false),(1021,16,false),(4096,3,true),(6,4096,false)] {
             for left in [false,true] {
                 for (top,touch,progress) in [(false,0.9,0.03),(true,0.04,0.22),
                     (true,0.35,0.53),(false,0.67,0.85),(true,0.28,0.96)] {

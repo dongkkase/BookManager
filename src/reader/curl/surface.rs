@@ -15,12 +15,14 @@ impl<'a> Leaf<'a> {
     // Four opaque BGRA texels, independent packed two-channel lanes.
     #[inline(always)]
     fn sample(&self,x:f32,y:f32)->u32 {
-        let u=x.clamp(0.,self.width as f32-1.001);
-        let v=y.clamp(0.,self.height as f32-1.001);
-        let i=(v as usize*self.width as usize+u as usize)*4;
+        // Saturating casts clamp negative coordinates. Leave room for the right
+        // and lower texels, keeping the same eight fractional bits per axis.
+        let u=((x*256.) as u32).min((self.width-1)*256-1);
+        let v=((y*256.) as u32).min((self.height-1)*256-1);
+        let i=((v>>8)*self.width+(u>>8)) as usize*4;
         let j=i+self.width as usize*4;
-        let fx=((u-u.floor())*256.) as u32;
-        let fy=((v-v.floor())*256.) as u32;
+        let fx=u&255;
+        let fy=v&255;
         let a=u64::from_le_bytes(self.pixels[i..i+8].try_into().unwrap());
         let b=u64::from_le_bytes(self.pixels[j..j+8].try_into().unwrap());
         #[inline(always)]
@@ -46,6 +48,7 @@ struct Vertex {
     xy:P,
     uv:P,
     shade:f32,
+    outline:u8,
 }
 
 #[derive(Clone,Copy)]
@@ -97,15 +100,17 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
     let crest=f.arc*0.5;
     let mut ranges=vec![];
     if back {
-        if f.finish>0. {ranges.push(crest+(min-crest)*f.finish);}
+        // The opaque back overlaps the front at the crest. Extend this
+        // strip toward the spine as the sheet lands.
+        ranges.push(f.join+(min-f.join)*f.finish);
         ranges.push(crest);
         // Subdivide through both the highlight and the penumbra, including
         // the start of the flat back plane. Edges share exact source depths.
-        for i in 1..=27 {ranges.push(crest+f.arc*0.52*(i as f32/27.));}
+        for i in 1..=22 {ranges.push(crest+f.arc*0.52*(i as f32/22.));}
         ranges.push(max+1.);
     } else {
         ranges.push(min-1.);
-        for i in 0..=15 {ranges.push(crest*(i as f32/15.));}
+        for i in 0..=13 {ranges.push(crest*(i as f32/13.));}
     }
     let ox=f.rect[0].x;
     let project=|src:P|{
@@ -120,7 +125,17 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
             let curved=smooth(2.*(f.depth(src)-f.arc*0.1)/(f.arc*0.8).max(0.001));
             -0.22*f.light*(1.-smooth(light/0.36))*curved
         };
-        Vertex{xy,uv,shade}
+        // Distinct bits for the four paper edges and the folded seam.
+        // Only a shared bit on both vertices identifies an outer edge.
+        let mut outline=0;
+        if back {
+            if u.abs()<0.00001 {outline|=1;}
+            if v.abs()<0.00001 {outline|=2;}
+            if (1.-u).abs()<0.00001 {outline|=4;}
+            if (1.-v).abs()<0.00001 {outline|=8;}
+            if (f.depth(src)-ranges[0]).abs()<0.001 {outline|=16;}
+        }
+        Vertex{xy,uv,shade,outline}
     };
     for pair in ranges.windows(2) {
         if pair[1]<=pair[0] || pair[1]<min || pair[0]>max {continue;}
@@ -153,6 +168,20 @@ fn mesh(f:&Fold,texture:Leaf<'_>,back:bool)->Vec<Triangle> {
     triangles
 }
 
+// Composite an antialiased paper edge over another page or a transparent
+// viewer margin. GPUI expects straight alpha, including in the margin.
+fn edge_pixel(pixel:&mut [u8;4],below:[u8;4],uncovered:f32) {
+    let gap=(unit(uncovered)*255.+0.5) as u16;
+    if gap==255 {*pixel=below;return;}
+    let front=255-gap;
+    let back=(gap*below[3] as u16+127)/255;
+    let alpha=front+back;
+    for i in 0..3 {
+        pixel[i]=((pixel[i] as u16*front+below[i] as u16*back+alpha/2)/alpha) as u8;
+    }
+    pixel[3]=alpha as u8;
+}
+
 impl Triangle {
     #[inline]
     fn row(&self,tex:Leaf<'_>,row:&mut [u8],y:f32,x_origin:f32) {
@@ -161,8 +190,28 @@ impl Triangle {
         let edge=|l:P,r:P|l.x+(r.x-l.x)*((y-l.y)/(r.y-l.y));
         let x=edge(a.xy,c.xy);
         let z=if y<b.xy.y {edge(a.xy,b.xy)}else{edge(b.xy,c.xy)};
-        let start=(x.min(z)+x_origin-0.5).ceil() as usize;
-        let end=((x.max(z)+x_origin-0.5).ceil() as usize).min(row.len()/4);
+        let mut start=(x.min(z)+x_origin-0.5).ceil() as usize;
+        let mut end=((x.max(z)+x_origin-0.5).ceil() as usize).min(row.len()/4);
+        let (mut left,mut right)=(0.,0.);
+        let side=a.outline&c.outline;
+        let other=if y<b.xy.y {a.outline&b.outline}else{b.outline&c.outline};
+        if side|other!=0 {
+            // Only the silhouette gets fractional coverage. Keep the internal
+            // strip edges on the same pixel grid. Allow a subpixel overlap at
+            // the seam like the opaque canvas texture in the original viewer.
+            const OVERLAP:f32=0.2;
+            let (lo,hi)=if x<=z {(side,other)}else{(other,side)};
+            if lo!=0 {
+                let bound=x.min(z)+x_origin-OVERLAP;
+                start=bound as usize;
+                left=(bound-start as f32).max(0.);
+            }
+            if hi!=0 {
+                let bound=x.max(z)+x_origin+OVERLAP;
+                end=(bound.ceil() as usize).min(row.len()/4);
+                right=(end as f32-bound).max(0.);
+            }
+        }
         if start>=end {return;}
         if let Some(origin)=flat_origin {
             let left=x_origin as usize+origin;
@@ -182,13 +231,15 @@ impl Triangle {
         let mut uv=a.uv+du*dx+dv*dy;
         let mut shade=a.shade+shade_x*dx+shade_y*dy;
         let pixels=row[4*start..4*end].as_chunks_mut::<4>().0;
+        let before=pixels[0];
+        let after=pixels[end-start-1];
         if shade_x.abs()<1e-8 && shade.abs()<0.001 {
-            for pixel in pixels {
+            for pixel in pixels.iter_mut() {
                 *pixel=tex.sample(uv.x,uv.y).to_le_bytes();
                 uv=uv+du;
             }
         } else {
-            for pixel in pixels {
+            for pixel in pixels.iter_mut() {
                 let mut color=tex.sample(uv.x,uv.y).to_le_bytes();
                 let a=(shade.abs()*255.+0.5) as u16;
                 let k=if shade>0. {255*a}else{0};
@@ -197,6 +248,12 @@ impl Triangle {
                 uv=uv+du;
                 shade+=shade_x;
             }
+        }
+        if end-start==1 {
+            if left+right>0. {edge_pixel(&mut pixels[0],before,left+right);}
+        } else {
+            if left>0. {edge_pixel(&mut pixels[0],before,left);}
+            if right>0. {edge_pixel(&mut pixels[end-start-1],after,right);}
         }
     }
 }
@@ -295,5 +352,48 @@ impl<'a> Book<'a> {
             if let Some(shadow)=&shadow {shadow.row(&mut row[paper.clone()],y);}
             for tri in &rear {tri.row(back,row,scan_y,mx as f32);}
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_preserve_the_texel_and_its_eight_fractional_bits() {
+        for (width,height) in [(2,2),(91,37),(8192,2),(2,8192)] {
+            let pixels=(0..width*height*4).map(|i|(i*97+i/7) as u8).collect::<Vec<_>>();
+            let tex=Leaf{width,height,pixels:&pixels};
+            let axis=|len:u32|[-4.,-0.01,0.,0.003,1./256.,0.5,0.999,1.125,len as f32*0.713,
+                len as f32-1.5,len as f32-1.001,len as f32-1.,len as f32+0.5];
+            for y in axis(height) {
+                for x in axis(width) {
+                    let u=x.clamp(0.,width as f32-1.001);
+                    let v=y.clamp(0.,height as f32-1.001);
+                    let pos=(v as usize*width as usize+u as usize)*4;
+                    let mix=|a:u8,b:u8,coord:f32|{
+                        let weight=(coord.fract()*256.) as u32;
+                        ((a as u32*(256-weight)+b as u32*weight+128)/256) as u8
+                    };
+                    let color=tex.sample(x,y).to_le_bytes();
+                    for (ch,&value) in color.iter().take(3).enumerate() {
+                        let row=|i:usize|mix(pixels[i+ch],pixels[i+ch+4],u);
+                        assert_eq!(value,mix(row(pos),row(pos+4*width as usize),v));
+                    }
+                    assert_eq!(color[3],255);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn folded_edge_keeps_straight_alpha_over_the_margin() {
+        let ink=[21,91,249,255];
+        let edge=|bg,gap|{let mut pixel=ink;edge_pixel(&mut pixel,bg,gap);pixel};
+        assert_eq!(edge([0;4],0.),ink);
+        assert_eq!(edge([0;4],0.5),[21,91,249,127]);
+        assert_eq!(edge([255;4],0.5),[138,173,252,255]);
+        assert_eq!(edge([21,91,249,128],0.5),[21,91,249,191]);
+        assert_eq!(edge([0;4],1.),[0;4]);
     }
 }

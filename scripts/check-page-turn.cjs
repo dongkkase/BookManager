@@ -100,7 +100,13 @@ function check(group, frames) {
         const shadeDelta = sum('shadeError') / (3 * sum('shaded'));
         const density = sum('nativeInk') / sum('referenceInk');
         console.log('그림자 평균 차이', shadeDelta.toFixed(3), '전체 농도 비율', density.toFixed(4));
-        assert.ok(shadeDelta < 2 && Math.abs(density - 1) < 0.06);
+        const landing = frames.filter(row => row.percent === 90 && !row.name.startsWith('single'));
+        assert.equal(landing.length, 4);
+        const region = key => landing.reduce((total, row) => total + row[key], 0);
+        const seam = region('shadeError') / (3 * region('shaded'));
+        console.log('두 쪽 보기 90% 지점의 그림자 평균 차이', seam.toFixed(3));
+        assert.ok(shadeDelta < 1 && Math.abs(density - 1) < 0.03);
+        assert.ok(seam < 6, '책장이 내려앉을 때 접힌 선 주변의 그림자를 확인하세요.');
     }
 }
 
