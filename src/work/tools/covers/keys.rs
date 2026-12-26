@@ -4,7 +4,7 @@ impl Desk {
     pub(in crate::work::tools) fn cover_tool_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let key=e.keystroke.key.as_str();
         let cmd=e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
-        if matches!(self.menu,Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtSave|Menu::ArtDone) {
+        if matches!(self.menu,Menu::ArtGroup(_)|Menu::ArtImage(_)|Menu::ArtGallery|Menu::ArtSources|Menu::ArtRemote|Menu::ArtSave|Menu::ArtDone) {
             if key=="escape" && !e.is_held {self.dismiss_tool_menu(w,cx);}
             else if self.menu==Menu::ArtGallery {
                 let state=&mut self.work.tools.covers;
@@ -27,6 +27,7 @@ impl Desk {
             } else if key=="enter" && !e.is_held {
                 match self.menu {
                     Menu::ArtGroup(g)=>self.remove_tool_group(g,w,cx),
+                    Menu::ArtRemote=>self.accept_remote_cover(w,cx),
                     Menu::ArtSave=>self.save_tool_art(w,cx),
                     _=>self.dismiss_tool_menu(w,cx),
                 }

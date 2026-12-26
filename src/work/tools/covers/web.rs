@@ -4,6 +4,15 @@ use super::*;
 use crate::work::images::web::parse;
 use scraper::{Html,Selector};
 use url::Url;
+use unicode_normalization::UnicodeNormalization;
+
+pub(super) fn query(raw:&str)->Option<String> {
+    let term=raw.trim();
+    if term.is_empty() || term.encode_utf16().take(301).count()>300 || term.chars().any(char::is_control) {
+        return None;
+    }
+    Some(term.nfc().collect())
+}
 
 #[derive(Clone,Copy,Default,Debug,PartialEq)]
 pub(in crate::work::tools) enum Engine {#[default] Google,Bing,Naver}
@@ -22,11 +31,15 @@ impl Engine {
 
     pub fn link(self,term:&str,page:usize)->Url {
         let mut url=Url::parse(match self {
-            Self::Google=>"https://www.google.com/search?tbm=isch",
+            Self::Google=>"https://www.google.com/search?udm=2",
             Self::Bing=>"https://www.bing.com/images/search?form=HDRSC3",
             Self::Naver=>"https://search.naver.com/search.naver?where=image",
         }).unwrap();
-        let start=page.saturating_sub(1)*20;
+        if self==Self::Google {
+            let lang=crate::interface::LANGUAGES.get(crate::interface::current()).map_or("ko",|v|v.0);
+            url.query_pairs_mut().append_pair("hl",lang);
+        }
+        let start=page.clamp(1,10000).saturating_sub(1)*20;
         let (query,key,n)=match self {
             Self::Google=>("q","start",start),
             Self::Bing=>("q","first",start+1),
@@ -47,7 +60,7 @@ impl Engine {
     }
 
     pub fn search(self,term:&str,page:usize)->Result<Vec<Hit>> {
-        let link=self.link(term,page);
+        let link=self.link(&query(term).context("검색어는 1~300자로 입력하세요.")?,page);
         let data=crate::net::get(link.as_str(),&[link.host_str().unwrap()],4<<20)?;
         let markup=String::from_utf8_lossy(&data);
         Ok(self.results(&markup))
@@ -84,6 +97,28 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn web_sessions_share_normalized_queries_and_language_but_not_provider_options() {
+        let text=query("  가 & 花 + #/  ").unwrap();
+        assert_eq!(text,"가 & 花 + #/");
+        for value in ["","  ","a\nb","a\u{7f}b",&"🌊".repeat(151)] {assert!(query(value).is_none());}
+        assert!(query(&"🌊".repeat(150)).is_some());
+        for (locale,lang) in [(0,"ko"),(1,"en"),(2,"ja")] {
+            crate::interface::with_language(locale,||{
+                for engine in [Engine::Google,Engine::Bing,Engine::Naver] {
+                    let url=engine.link(&text,2);
+                    let pairs=url.query_pairs().collect::<HashMap<_,_>>();
+                    assert_eq!(pairs[if engine==Engine::Naver {"query"} else {"q"}],text);
+                    if engine==Engine::Google {
+                        assert_eq!(pairs["hl"],lang);
+                        assert_eq!(pairs["udm"],"2");
+                    } else {assert!(!pairs.contains_key("hl"));}
+                    assert_eq!(url.fragment(),None);
+                }
+            });
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn web_sources_limit_previews_to_the_search_engine_and_ignore_invalid_targets() {

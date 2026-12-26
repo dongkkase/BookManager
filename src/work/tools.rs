@@ -148,6 +148,7 @@ impl Desk {
             self.launch_tool(launch,w,cx);
         }
         self.cover_tool_tick(w,cx);
+        self.cover_drop_tick(w,cx);
         self.epub_tool_tick(w,cx);
         self.cleaner_tick(w,cx);
         self.writer_tick(w,cx);

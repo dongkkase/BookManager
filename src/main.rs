@@ -113,6 +113,7 @@ enum Menu {
     ImageEditor,
     ArtGallery,
     ArtSources,
+    ArtRemote,
     ArtSave,
     ArtDone,
     ArchivePattern,

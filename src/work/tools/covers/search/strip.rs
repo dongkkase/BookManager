@@ -54,7 +54,7 @@ impl Desk {
         col().w_full().gap(px(10.)).p(px(8.)).child(label(crate::interface::translated!("{} 표지 · 검색원 설정을 따릅니다.",api::type_name(media)),12.,540.,c.muted)).child(list)
     }
 
-    fn split_web(&self)->bool {
+    pub(in crate::work::tools::covers) fn split_web(&self)->bool {
         !self.work.tools.covers.search.catalog && self.width-self.tool_width()>812.
     }
 
@@ -138,10 +138,13 @@ impl Desk {
         if !state.catalog {
             bar=bar.child(button(outline(c).child(label("브라우저",12.,580.,c.muted)),"art-web",c,cx,|s,_,cx|{
                 let editor=&s.work.tools.covers;
-                let term=editor.picker.read(cx).content.trim();
-                if s.automated || term.is_empty() || term.chars().count()>300 {return;}
+                if s.automated {return;}
+                let Some(term)=web::query(&editor.picker.read(cx).content) else {
+                    s.message("검색어는 1~300자로 입력하세요.",cx);
+                    return;
+                };
                 let page=if term==editor.search.query {editor.search.page.max(1)} else {1};
-                cx.open_url(editor.search.engine.link(term,page).as_str());
+                cx.open_url(editor.search.engine.link(&term,page).as_str());
             }));
         }
         bar
@@ -158,8 +161,7 @@ impl Desk {
             let on=state.catalog==(i==1);
             let tab=label(name,12.,630.,if on {c.accent} else {c.muted}).px(px(9.)).py(px(6.)).rounded(px(6.)).when(on,|n|n.bg(rgb(c.tint)));
             tabs=tabs.child(button(tab,("art-tabs",i),c,cx,move |s,w,cx|{
-                let v=&mut s.work.tools.covers.search;
-                if v.catalog!=(i==1) {v.reset(w,cx);v.catalog=i==1;}
+                s.work.tools.covers.switch_search(i==1,w,cx);
                 s.focus.focus(w,cx);
             }));
         }
@@ -195,6 +197,7 @@ impl Desk {
                 .child(button(chip("FileImage","이미지 선택",c),"tool-pick",c,cx,Self::choose_tool_image))
                 .child(button(outline(c).child(label("붙여넣기",12.,570.,c.ink)),"tool-paste",c,cx,Self::tool_paste)))
                 .child(label("JPEG · PNG · WebP · GIF · BMP",11.,530.,c.muted));
+            if let Some(zone)=&editor.transfer.zone {local=local.relative().child(zone.layer());}
             body=body.child(local);
         }
         body=body.child(col().h_full().flex_1().min_w_0().px(px(11.)).py(px(7.)).gap(px(6.))

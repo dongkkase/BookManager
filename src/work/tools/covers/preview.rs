@@ -98,6 +98,10 @@ impl Desk {
     pub(in crate::work::tools) fn import_tool_image(&mut self,input:Input,w:&mut Window,cx:&mut Context<Self>) {
         self.cover_tool_tick(w,cx);
         if self.work.tools.covers.scope.is_none() {self.message("표지를 바꿀 책을 먼저 추가하세요.",cx);return;}
+        if let Input::Address(url)=input {
+            self.offer_remote_cover(&url,w,cx);
+            return;
+        }
         self.focus.focus(w,cx);
         self.load_tool_image(true,true,move |_|input.load().map(Some),w,cx);
     }

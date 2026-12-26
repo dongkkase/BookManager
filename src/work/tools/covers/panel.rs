@@ -55,6 +55,9 @@ impl Desk {
             frame=frame.child(line(text.to_owned(),11.5,620.,c.accent).absolute().left(px(6.)).right(px(6.)).bottom(px(6.))
                 .rounded(px(6.)).bg(rgb(c.tint)).p(px(8.)).text_center());
         }
+        if new && !self.split_web() && let Some(zone)=&editor.transfer.zone {
+            frame=frame.child(zone.layer());
+        }
         if preview.content.is_some() {
             pane=pane.child(click(frame,("artwork-zoom",usize::from(new)),cx,move |s,w,cx|s.pop(Menu::ArtImage(new),w,cx)));
         } else {pane=pane.child(frame);}

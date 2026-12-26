@@ -8,6 +8,7 @@ use crate::{
 use anyhow::{Context as _,Result,ensure};
 
 mod preview;
+mod transfer;
 pub(super) mod web;
 mod search;
 mod preferences;
@@ -53,6 +54,8 @@ pub(super) struct Editor {
     picker:Entity<TextInput>,
     search_book:Option<PathBuf>,
     search:search::Search,
+    hidden_search:search::Search,
+    transfer:transfer::Transfer,
 }
 
 impl Editor {
@@ -63,6 +66,7 @@ impl Editor {
             options:Options{backup:true,..Default::default()},old:Preview::default(),new:Preview::default(),
             current:None,scope:None,gallery:Gallery::default(),gallery_job:Progress::default(),fetching:false,
             cursor:0,report:None,picker:cx.new(|cx|TextInput::new("표지 검색어",cx)),search_book:None,search:Default::default(),
+            hidden_search:Default::default(),transfer:Default::default(),
         }
     }
 
@@ -89,7 +93,9 @@ impl Editor {
     }
 
     fn release(&mut self,w:&mut Window,cx:&mut Context<Desk>) {
+        self.transfer=Default::default();
         self.search.reset(w,cx);
+        self.hidden_search.reset(w,cx);
         self.old.clear(w,cx);
         self.new.clear(w,cx);
         self.gallery.release(w,cx);
@@ -156,11 +162,13 @@ impl Desk {
         let new=editor.scope.as_ref()!=Some(&scope);
         let cover=file.meta.as_ref().and_then(|v|v.cover.clone());
         let candidate=editor.candidates.get(&scope).cloned();
+        if old || new {editor.transfer=Default::default();}
         if old {
             editor.old.clear(w,cx);
             editor.current=Some(book.clone());
+            editor.search.reset(w,cx);
+            editor.hidden_search.reset(w,cx);
             if editor.search_book.as_ref()!=Some(&book.path) {
-                editor.search.reset(w,cx);
                 let term=file.fields.get("series").or_else(||file.fields.get("title")).cloned()
                     .unwrap_or_else(||file.path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
                 editor.picker.update(cx,|input,cx|input.set(&term,w,cx));

@@ -23,6 +23,15 @@ impl Desk {
         let cancel=button(outline(c).child(label("취소",13.,570.,c.muted)),"tool-art-cancel",c,cx,Self::dismiss_tool_menu);
         match menu {
             Menu::ArtSources=>return self.art_source_list(cx),
+            Menu::ArtRemote=>{
+                if let Some(origin)=state.transfer.origin() {
+                    body=body.child(label("이 사이트에서 표지 이미지를 가져올까요?",14.,620.,c.ink))
+                        .child(line(origin,13.,610.,c.accent).w_full().rounded(px(7.)).p(px(10.)).bg(rgb(c.tint)))
+                        .child(label("저장을 누르기 전까지는 원본이 바뀌지 않습니다.",12.,530.,c.muted))
+                        .child(row().w_full().gap(px(8.)).mt(px(8.)).child(grow()).child(cancel)
+                            .child(button(chip("Download","가져오기",c),"art-remote-ok",c,cx,Self::accept_remote_cover)));
+                }
+            }
             Menu::ArtGallery=>return self.image_grid(&state.gallery,state.cursor,state.fetching,Self::tool_gallery,Self::gallery_choice,cx),
             Menu::ArtImage(new)=>{
                 if let Some((_,img_data))=&state.preview(new).content {

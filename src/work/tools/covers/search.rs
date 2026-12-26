@@ -123,6 +123,22 @@ impl Search {
 }
 
 impl Editor {
+    pub(super) fn switch_search(&mut self,catalog:bool,w:&mut Window,cx:&mut Context<Desk>) {
+        if self.search.catalog==catalog {return;}
+        // Keep the last completed page and its small visible strip on each tab.
+        // An unfinished request may not populate the other tab after the swap.
+        let v=&mut self.search;
+        if v.busy {v.reset(w,cx);}
+        v.stop.store(true,Ordering::Release);
+        v.stop=Default::default();
+        v.loading.clear();
+        v.last=None;
+        std::mem::swap(&mut self.search,&mut self.hidden_search);
+        self.search.catalog=catalog;
+        let term=web::query(&self.picker.read(cx).content);
+        if self.search.page!=0 && term.as_ref()!=Some(&self.search.query) {self.search.reset(w,cx);}
+    }
+
     fn media(&self)->Media {
         self.current.as_ref().map_or(Media::Book,|b|Media::of(&b.path))
     }
@@ -137,8 +153,10 @@ impl Desk {
         if self.automated || self.work_busy() || self.menu!=Menu::None {return;}
         let editor=&mut self.work.tools.covers;
         if editor.current.is_none() {return;}
-        let term=editor.picker.read(cx).content.trim().to_string();
-        if term.is_empty() || term.chars().count()>300 {self.message("검색어는 1~300자로 입력하세요.",cx);return;}
+        let Some(term)=web::query(&editor.picker.read(cx).content) else {
+            self.message("검색어는 1~300자로 입력하세요.",cx);
+            return;
+        };
         let media=editor.media();
         let source=editor.source();
         let state=&mut editor.search;
@@ -155,6 +173,7 @@ impl Desk {
         let language=crate::interface::current();
         let worker=cx.background_spawn(async move {
             let lookup=||->Result<Results>{
+                if stop.load(Ordering::Acquire) {return Ok(Results::default());}
                 if catalog {
                     let access=link.context("서재 연결과 검색원 설정을 확인하세요.")?.provider_access()?;
                     Ok(Results::catalog(api::search(&access,media,source,&term,page,&stop)?))
@@ -257,9 +276,9 @@ impl Desk {
 
 #[cfg(feature="visual-checks")]
 impl Search {
-    pub(super) fn mock(&mut self,candidate:Candidate,w:&mut Window,cx:&mut Context<Desk>) {
+    pub(super) fn mock(&mut self,candidate:Candidate,query:String,w:&mut Window,cx:&mut Context<Desk>) {
         self.reset(w,cx);
-        self.catalog=true;
+        self.query=query;
         self.page=1;
         self.results=Results{entries:vec![Entry::Sample(candidate);14],warning:"1곳 응답 실패".into(),next:true};
     }
