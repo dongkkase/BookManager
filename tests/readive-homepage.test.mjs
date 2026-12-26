@@ -88,6 +88,23 @@ test('Readive download actions target the right store and leave a choice on othe
     }
 });
 
+test('Readive shows consistent minimum OS versions before download on every page', () => {
+    const apple = 'iOS 15.1+ · iPadOS 15.1+';
+    const google = 'Android 7.0+';
+    const requirements = apple + ' · ' + google;
+    const app = JSON.parse(home.match(/<script type="application\/ld\+json">([^]*?)<\/script>/)[1]);
+    assert.equal(app.operatingSystem, requirements.replaceAll(' · ', ', '));
+    for (const page of pages) {
+        const html = read(page);
+        const labels = [...html.matchAll(/class="requirements">([^<]+)/g)].map(match => match[1]);
+        assert.deepEqual(labels, page === 'index.html' ? [requirements, requirements] : [requirements], page);
+        for (const [id, version] of Object.entries({ apple, google })) {
+            const link = html.split('id="' + id + '"')[1].split('</a>')[0];
+            assert.ok(link.includes('<small>' + version + '</small>'), page + ' ' + id);
+        }
+    }
+});
+
 test('Readive local links, images and fragment targets resolve under the project site', () => {
     for (const page of pages) {
         const html = read(page);

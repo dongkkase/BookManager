@@ -1,7 +1,7 @@
 .brand img, .download-panel > img { border-radius: 23%; }
 .live img, .codes span img { filter: brightness(.16); }
 #download:has(+ [hidden]) { border-radius: 13px; padding-inline: 22px; }
-.availability { flex-wrap: wrap; }
+.availability { flex-direction: column; align-items: flex-start; gap: 3px; }
 .availability a { text-underline-offset: 4px; }
 :root:lang(ru) h1 { font-size: clamp(2.5rem, 5vw, 4.4rem); line-height: 1.1; }
 :root[data-motion="full"] .illustration.twinkle i:nth-of-type(1) { left: 17%; top: 32%; }
@@ -190,6 +190,7 @@
 .download-panel h2 { margin: 16px 0 25px; }
 .store-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .store-links .button { background: var(--ink); color: white; min-width: 178px; }
+.download-panel .requirements { margin-top: 14px; font-size: .875rem; color: var(--muted); }
 #stores { width: 520px; padding: 9px; }
 #stores p { margin: 5px 20px 18px; color: var(--text); }
 .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 17px; }
@@ -226,7 +227,7 @@ footer { justify-content: center; }
     .themes button { padding-inline: 10px; font-size: .86rem; }
     .preview figcaption { margin-top: 24px; }
     .preview figcaption small { margin-top: 12px; text-wrap: balance; }
-    .availability { row-gap: 2px; }
+    .availability { align-items: center; }
     .download-panel { padding: 32px 20px; }
     .download-panel h2 { font-size: clamp(1.85rem, 7vw, 2.5rem); }
 }
@@ -234,7 +235,12 @@ footer { justify-content: center; }
 @media (max-width: 550px) {
     .live img, .qr { display: none; }
     .codes { grid-template-columns: 1fr; gap: 9px; margin: 4px; }
-    .codes a { display: flex; align-items: center; justify-content: space-between; }
+    .codes a { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
     .scan { display: none; }
     .store-links .button { width: min(100%, 275px); }
+    .download-panel .requirements { font-size: .81rem; }
+}
+
+@media (max-width: 365px) {
+    .codes a { flex-direction: column; }
 }
