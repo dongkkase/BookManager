@@ -3,6 +3,9 @@ use chrono::{DateTime, Days, Local, TimeZone, Utc};
 use serde_json::json;
 use uuid::Uuid;
 
+mod pending;
+pub(crate) use pending::ProgressChanged;
+
 // The legacy list shows 50 rows, but its clear command affects *all* rows,
 // including books outside the current roots. Confirm the complete count and
 // check the exact revisions again before soft-deleting any of them.
@@ -26,6 +29,9 @@ pub struct Progress {
     version: Option<(String, i64)>,
     indexed: bool,
     retain: bool,
+    activity_epoch: Option<String>,
+    file: Option<import::Identity>,
+    pending: Option<Arc<pending::Buffer>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,7 +105,13 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
             WHERE file_path=?2 AND deleted_at=''", params![timestamp, path])?;
         return Ok(());
     }
-    let last_read = last.as_ref().filter(|_| action.is_some()).map_or(&timestamp, |v| &v.1);
+    // A delayed turn still belongs to the original day. Keep updated_at at
+    // commit time for clients that use it to detect a new revision.
+    let read_time = state["updatedAt"].as_i64().and_then(DateTime::<Utc>::from_timestamp_millis)
+        .filter(|_| action.is_none());
+    let read_at = read_time.map(|v| v.to_rfc3339_opts(chrono::SecondsFormat::Millis,true));
+    let last_read = last.as_ref().filter(|_| action.is_some()).map_or_else(
+        || read_at.as_ref().unwrap_or(&timestamp), |v| &v.1);
     let total = state["pageCount"].as_i64().unwrap_or(0).clamp(0, u32::MAX as i64);
     let duration = state["durationSeconds"].as_f64().unwrap_or_default().max(0.);
     let complete = state["completed"] == true || action == Some(Update::Read);
@@ -136,10 +148,10 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
     if kind == "comic" && let Some(offset) = state.get("nativeScrollFraction") {
         locator["comicScrollPosition"] = json!({"pageIndex":page, "offsetRatio":offset});
     }
-    save_record(db,path,ReadingRecord{
+    save_record_at(db,path,ReadingRecord{
         kind,locator:&locator,page,total,scroll:fraction*100.,position,duration,status,last_read,
         timestamp:&timestamp,retain,was_complete:last.as_ref().is_some_and(|v|v.0=="completed"),
-    })
+    },read_at.as_deref())
 }
 
 pub(crate) struct ReadingRecord<'a> {
@@ -158,6 +170,10 @@ pub(crate) struct ReadingRecord<'a> {
 }
 
 pub(crate) fn save_record(db:&Connection,path:&str,record:ReadingRecord<'_>)->Result<()> {
+    save_record_at(db,path,record,None)
+}
+
+fn save_record_at(db:&Connection,path:&str,record:ReadingRecord<'_>,read_at:Option<&str>)->Result<()> {
     let ReadingRecord{kind,locator,page,total,scroll,position,duration,status,last_read,timestamp,retain,was_complete}=record;
     let device = match device(db)? {
         Some(existing) => existing,
@@ -183,9 +199,11 @@ pub(crate) fn save_record(db:&Connection,path:&str,record:ReadingRecord<'_>)->Re
         params![Uuid::new_v4().to_string(), path, kind, locator.to_string(), page, total,
             scroll, position, duration, status, last_read, timestamp, device, retain])?;
     if status=="completed" && !was_complete {
-        let date = Local::now().date_naive().to_string();
+        let completed = read_at.unwrap_or(timestamp);
+        let date = read_at.and_then(|s|DateTime::parse_from_rfc3339(s).ok())
+            .map(|t|t.with_timezone(&Local)).unwrap_or_else(Local::now).date_naive().to_string();
         db.execute("INSERT OR IGNORE INTO reading_completions(month,path,date,completed_at,reading_epoch_id)
-            VALUES(?1,?2,?3,?4,?5)", params![&date[..7], path, date, timestamp, epoch(db)?])?;
+            VALUES(?1,?2,?3,?4,?5)", params![&date[..7], path, date, completed, epoch(db)?])?;
     }
     Ok(())
 }
@@ -207,21 +225,33 @@ impl Progress {
         };
         let current = version(&tx, &path)?;
         let state = Snapshot::state_from(&tx, Path::new(&path))?.unwrap_or_default();
+        let activity_epoch=epoch(&tx).ok();
+        let file=identity(Path::new(&path)).ok().flatten();
         tx.commit()?;
-        Ok(Some((Self { link: link.clone(), path, version: current, indexed, retain }, state)))
+        Ok(Some((Self { link: link.clone(), path, version: current, indexed, retain, activity_epoch, file, pending:None }, state)))
     }
 
     pub fn save(&mut self, kind: &str, state: &Value, elapsed: f64) -> Result<()> {
-        let end = state["updatedAt"].as_i64().unwrap_or_else(|| Utc::now().timestamp_millis());
-        let ms = (elapsed.clamp(0., 60.) * 1000.).round() as i64;
-        self.version = self.link.write(|tx| {
-            ensure!(version(tx, &self.path)? == self.version,
-                "다른 창에서 독서 위치를 변경했습니다. 책을 다시 열어 주세요.");
+        self.commit(kind, [(state,elapsed)], None)
+    }
+
+    fn commit<'a>(&mut self, kind:&str, entries:impl IntoIterator<Item=(&'a Value,f64)>, wait:Option<Duration>)->Result<()> {
+        (self.version,self.activity_epoch) = self.link.write_checked(None,wait,|tx,_| {
+            ensure!(version(tx, &self.path)? == self.version, ProgressChanged);
             ensure!(!self.indexed || file_key(tx, Path::new(&self.path))?.as_ref() == Some(&self.path),
                 "서재에서 도서 경로가 변경됐습니다.");
-            store(tx, &self.path, kind, state, None,self.retain)?;
-            if ms > 0 { activity(tx, &self.path, end.saturating_sub(ms), end)?; }
-            version(tx, &self.path)
+            let current_epoch=epoch(tx).ok();
+            if self.pending.is_some() {
+                ensure!(current_epoch.is_some() && current_epoch==self.activity_epoch, ProgressChanged);
+                ensure!(identity(Path::new(&self.path))?==self.file, ProgressChanged);
+            }
+            for (state,elapsed) in entries {
+                let end = state["updatedAt"].as_i64().unwrap_or_else(|| Utc::now().timestamp_millis());
+                let ms = (elapsed.clamp(0., 60.) * 1000.).round() as i64;
+                store(tx, &self.path, kind, state, None,self.retain)?;
+                if ms > 0 { activity(tx, &self.path, end.saturating_sub(ms), end)?; }
+            }
+            Ok((version(tx, &self.path)?,current_epoch))
         })?;
         Ok(())
     }

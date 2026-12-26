@@ -430,12 +430,11 @@ impl Reader {
                             s.action(Action::SingleSheet(i),w,cx);
                         })))));
         }
-        let error=self.writer.failed.load(Ordering::Relaxed);
-        if error || self.notice.as_ref().is_some_and(|(_,t)|t.elapsed().as_secs_f32()<2.85) {
-            let text=if error {"독서 기록 저장 실패".to_string()}else{self.notice.as_ref().unwrap().0.clone()};
+        if let Some(text)=self.writer.notice().or_else(||self.notice.as_ref()
+            .filter(|(_,t)|t.elapsed().as_secs_f32()<2.85).map(|(s,_)|s.as_str())) {
             root=root.child(at(0.,self.top()+self.stage().h-60.,self.viewport.w,36.).flex().justify_center()
                 .child(center().bg(rgba(0x152532e8)).rounded(px(14.)).px(px(20.))
-                    .child(label(crate::interface::tr(&text).to_owned(),13.,600.,WHITE))));
+                    .child(label(crate::interface::tr(text).to_owned(),13.,600.,WHITE))));
         }
         if self.interaction.modal() {root=root.child(self.interaction_view(cx));}
         if self.automated {self.probe_render(w,cx);}

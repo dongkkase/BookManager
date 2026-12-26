@@ -3799,3 +3799,5 @@ GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was una
 현재 CPU로 표시 중입니다. 다음 실행에도 CPU를 사용합니다.	The CPU is active and will stay in use after restart.	現在はCPUで描画しており、再起動後もCPUで描画します。
 적용하고 다시 시작하면 GPU 사용을 다시 시도합니다.	Apply and restart to try using the GPU again.	適用して再起動すると、GPUの使用を再試行します。
 적용하면 다음 실행에도 CPU를 사용합니다.	Apply to keep using the CPU on next launch.	適用すると次の起動時もCPUを使います。
+서재가 사용 중입니다. 독서 기록 저장을 다시 시도합니다.	Library busy. Retrying the reading history save.	本棚が使用中です。読書履歴の保存を再試行します。
+독서 기록이 변경되었습니다. 책을 다시 열어 주세요.	Reading history changed. Please reopen the book.	読書履歴が変更されました。本を開き直してください。

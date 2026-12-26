@@ -38,8 +38,11 @@ pub(super) fn connect() -> Result<Connection> {
     Ok(db)
 }
 
-pub fn restore(session:&mut Session)->Result<Value> {
+const PENDING:&str="shared-pending-v1";
+
+pub fn restore(session:&mut Session)->Result<(Value,Option<String>)> {
     let mut archived=Value::Null;
+    let mut pending=None;
     let db=connect()?;
     let mut q=db.prepare("SELECT field,json FROM storage WHERE book=?1 OR (book='' AND field=?2)")?;
     let mut rows=q.query(params![session.key(),format!("prefs:{}",session.kind)])?;
@@ -51,11 +54,12 @@ pub fn restore(session:&mut Session)->Result<Value> {
             "highlights"=>session.highlights=serde_json::from_str(json)?,
             "comic-flow" if session.kind=="comic"=>session.singles=Arc::new(serde_json::from_str(json).unwrap_or_default()),
             "legacy-position"=>archived=serde_json::from_str(json).unwrap_or_default(),
+            PENDING if session.shared.is_some() && json.len()<=8*1024*1024=>pending=Some(json.to_owned()),
             key if key.starts_with("prefs:")=>session.prefs=serde_json::from_str(json).unwrap_or_default(),
             _=>{}
         }
     }
-    Ok(archived)
+    Ok((archived,pending))
 }
 
 #[derive(Clone)]
@@ -68,11 +72,13 @@ pub(super) struct Record {
     pub elapsed:f64,
 }
 
-fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<Mark>;2], progress:Option<&mut crate::shared::Progress>)->Result<()> {
+fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<Mark>;2], progress:Option<&crate::shared::Progress>)->Result<()> {
     let linked = progress.is_some();
-    let remote = progress.map(|p| p.save(kind, &record.state, record.elapsed)).transpose();
     let prefs=format!("prefs:{kind}");
     let mut fields = vec![("",prefs.as_str(),serde_json::to_string(&record.prefs)?)];
+    if let Some(raw)=progress.and_then(crate::shared::Progress::checkpoint) {
+        fields.push((book,PENDING,raw.to_owned()));
+    }
     if kind=="comic" {
         let mut names=record.singles.iter().collect::<Vec<_>>();
         names.sort_unstable();
@@ -100,7 +106,7 @@ fn write(db:&mut Connection,book:&str,kind:&str,record:Record, saved: &mut [Vec<
     }
     save_fields(db,book,&record.state,record.elapsed,linked,&fields,&archive)?;
     *saved=changed;
-    remote.map(|_| ())
+    Ok(())
 }
 
 pub fn audio_resume(book:&str)->Result<(std::fs::File,crate::audio::state::Saved)> {
@@ -187,28 +193,67 @@ enum WriteTask {
 pub(super) struct Writer {
     channel:Option<crossbeam_channel::Sender<WriteTask>>,
     handle:Option<std::thread::JoinHandle<()>>,
-    pub failed:std::sync::Arc<std::sync::atomic::AtomicBool>,
+    status:Arc<std::sync::atomic::AtomicU8>,
+    pub changes:async_channel::Receiver<()>,
+}
+
+const OK:u8=0;
+const WAITING:u8=1;
+const CHANGED:u8=2;
+const FAILED:u8=3;
+
+fn save_error(error:&anyhow::Error)->u8 {
+    if error.is::<crate::shared::ProgressChanged>() {CHANGED} else {FAILED}
 }
 
 impl Writer {
+    pub fn save_status(&self)->(bool,bool) {
+        let status=self.status.load(std::sync::atomic::Ordering::Acquire);
+        (status==WAITING,matches!(status,CHANGED|FAILED))
+    }
+
+    pub fn notice(&self)->Option<&'static str> {
+        match self.status.load(std::sync::atomic::Ordering::Acquire) {
+            WAITING=>Some("서재가 사용 중입니다. 독서 기록 저장을 다시 시도합니다."),
+            CHANGED=>Some("독서 기록이 변경되었습니다. 책을 다시 열어 주세요."),
+            FAILED=>Some("독서 기록 저장 실패"),
+            _=>None,
+        }
+    }
+
     pub fn new(session:&Session)->Self {
-        use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+        use std::sync::atomic::{AtomicU8,Ordering};
+        use std::time::{Duration,Instant};
+        use crossbeam_channel::RecvTimeoutError;
+        let status=Arc::new(AtomicU8::new(OK));
+        let (changed,changes)=async_channel::bounded(1);
         if session.proof {
-            return Self{channel:None,handle:None,failed:Arc::new(AtomicBool::new(false))};
+            return Self{channel:None,handle:None,status,changes};
         }
         let (tx,rx)=crossbeam_channel::unbounded();
         let book=session.key();
         let kind=session.kind;
         let mut progress = session.progress.clone();
         let mut saved = [session.marks.clone(),session.highlights.clone()];
-        let failed=Arc::new(AtomicBool::new(false));
-        let flag=failed.clone();
+        let flag=status.clone();
         let handle=std::thread::spawn(move ||{
-            let Ok(mut db)=connect() else {flag.store(true,Ordering::Relaxed);return;};
-            while let Ok(task)=rx.recv() {
+            let report=|value| {
+                if flag.swap(value,Ordering::Release)!=value {let _=changed.try_send(());}
+            };
+            let Ok(mut db)=connect() else {report(FAILED);return;};
+            let mut remote=OK;
+            let mut local_failed=false;
+            let mut deadline=Instant::now();
+            loop {
+                let waiting=remote==OK && progress.as_ref().is_some_and(crate::shared::Progress::waiting);
+                report(if local_failed {FAILED} else if waiting {WAITING} else {remote});
+                let task=if waiting {
+                    if Instant::now()>=deadline {Err(RecvTimeoutError::Timeout)}
+                    else {rx.recv_deadline(deadline)}
+                } else {rx.recv().map_err(|_|RecvTimeoutError::Disconnected)};
                 let record = match task {
-                    WriteTask::Save(value) => *value,
-                    WriteTask::Delete(origin,bookmark,reply) => {
+                    Ok(WriteTask::Save(value)) => *value,
+                    Ok(WriteTask::Delete(origin,bookmark,reply)) => {
                         let index=origin.index;
                         let same=book==*origin.book;
                         let result=remove_from(&mut db,origin,bookmark);
@@ -220,15 +265,39 @@ impl Writer {
                         let _=reply.send(result);
                         continue;
                     }
+                    Err(reason)=>{
+                        // Closing flushes once, even with many page turns waiting.
+                        // On a continued lock the checkpoint remains in Reader.sqlite.
+                        if waiting && let Some(p)=progress.as_mut() {
+                            match p.retry(kind) {
+                                Ok(Some(raw))=>{
+                                    super::VERSION.fetch_add(1,Ordering::Release);
+                                    if db.execute("DELETE FROM storage WHERE book=?1 AND field=?2 AND json=?3",
+                                        params![book,PENDING,raw]).is_err() {local_failed=true;}
+                                }
+                                Ok(None)=>deadline=Instant::now()+Duration::from_secs(1),
+                                Err(e)=>remote=save_error(&e),
+                            }
+                        }
+                        if reason==RecvTimeoutError::Disconnected {break;}
+                        continue;
+                    }
                 };
-                if write(&mut db,&book,kind,record,&mut saved,progress.as_mut()).is_err() {
-                    flag.store(true,Ordering::Relaxed);
+                if remote==OK && let Some(p)=progress.as_mut() {
+                    if let Err(error)=p.queue_turn(kind,&record.state,record.elapsed) {
+                        remote=save_error(&error);
+                    } else if !waiting && p.waiting() {
+                        deadline=Instant::now()+Duration::from_secs(1);
+                    }
+                }
+                if write(&mut db,&book,kind,record,&mut saved,progress.as_ref()).is_err() {
+                    local_failed=true;
                 } else {
                     super::VERSION.fetch_add(1, Ordering::Release);
                 }
             }
         });
-        Self{channel:Some(tx),handle:Some(handle),failed}
+        Self{channel:Some(tx),handle:Some(handle),status,changes}
     }
 
     #[cfg(test)]

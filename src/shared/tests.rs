@@ -6,6 +6,7 @@ mod sharing;
 
 mod scanning;
 mod histories;
+mod pending;
 mod metadata_save;
 mod compact;
 

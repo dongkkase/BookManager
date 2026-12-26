@@ -22,6 +22,7 @@ pub(crate) mod scan;
 mod watch;
 pub(crate) use watch::Revision;
 pub use progress::{Progress, Update, History};
+pub(crate) use progress::ProgressChanged;
 pub(crate) use progress::{ReadingRecord,save_record};
 
 pub(crate) fn progress_key(db:&Connection,path:&Path)->Result<String> {
@@ -181,7 +182,12 @@ impl Shared {
     }
 
     fn write_linked<T>(&self,root:Option<&Path>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
+        self.write_checked(root,None,action)
+    }
+
+    fn write_checked<T>(&self,root:Option<&Path>,wait:Option<Duration>,action:impl FnOnce(&Transaction,bool)->Result<T>)->Result<T> {
         let mut db = self.connect(true).context("기존 서재 DB에 접근할 수 없습니다.")?;
+        if let Some(wait)=wait {db.busy_timeout(wait)?;}
         let mut guard=None;
         let mut local=false;
         if let Some(root)=root {

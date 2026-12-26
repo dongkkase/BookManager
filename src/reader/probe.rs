@@ -362,6 +362,9 @@ impl Reader {
                 .filter(|m|m.imported.is_some() && m.loc.is_some()).count(),
             "marks":self.session.marks.len(),"highlights":self.session.highlights.len(),"movement":movement
         });
+        let (pending,failed)=self.writer.save_status();
+        report["savePending"]=Value::Bool(pending);
+        report["saveError"]=Value::Bool(failed);
         report["lookupFailed"]=Value::Bool(matches!(self.lookup.state,lookup::State::Failed));
         report["lookupReady"]=Value::Bool(matches!(self.lookup.state,lookup::State::Ready(_)));
         notify(report);

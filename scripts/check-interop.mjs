@@ -186,9 +186,57 @@ async function verify() {
         console.log('태그 · 서재 범주와 PDF 키워드 분리, 모두 일치와 하나 이상 일치를 확인했습니다.');
         const open = await step('pdf');
         assert.equal(open.saved, seed.pageIndex);
-        const turned = await step('next');
-        assert.equal(turned.saved, 2);
+        async function waitForSave(pending, error = false) {
+            const until = performance.now() + 10000;
+            do {
+                const state = await step('status');
+                if (state.savePending === pending && state.saveError === error) return;
+                await new Promise(resolve => setTimeout(resolve, 80));
+            } while (performance.now() < until);
+            assert.fail('독서 기록 저장 상태가 바뀌지 않았습니다.');
+        }
+        async function whileLocked(action) {
+            db.exec('BEGIN IMMEDIATE');
+            try {
+                await action();
+            } finally {
+                if (db.inTransaction) db.exec('ROLLBACK');
+            }
+        }
+        const position = async () => (await library.listReadingStatesByPaths([pdf]))[0].pageIndex;
+        await whileLocked(async () => {
+            assert.equal((await step('next')).saved, 2);
+            await waitForSave(true);
+            assert.equal(await position(), 1);
+        });
+        await waitForSave(false);
+        assert.equal(await position(), 2);
+        await whileLocked(async () => {
+            assert.equal((await step('previous')).saved, 1);
+            await waitForSave(true);
+            await step('close');
+            assert.equal(await position(), 2);
+        });
+        assert.equal((await step('pdf')).saved, 1);
+        await waitForSave(false);
+        assert.equal(await position(), 1);
+        await whileLocked(async () => {
+            assert.equal((await step('next')).saved, 2);
+            await waitForSave(true);
+            await library.upsertReadingState(pdf, {
+                format: 'pdf', pageIndex: 0, pageCount: 12, status: 'reading',
+                locator: { kind: 'page', pageIndex: 0, scrollPercent: 0 }, scrollPercent: 0,
+            });
+            db.exec('COMMIT');
+        });
+        await waitForSave(false, true);
         await step('close');
+        assert.equal(await position(), 0);
+        assert.equal((await step('pdf')).saved, 0);
+        await step('next');
+        assert.equal((await step('next')).saved, 2);
+        await step('close');
+        console.log('공유 저장 · 잠금 해제, 닫았다 다시 열기, 다른 앱에서 바꾼 위치 보존을 확인했습니다.');
         const [saved] = await library.listReadingStatesByPaths([pdf]);
         assert.equal(saved.itemId, seed.itemId);
         assert.equal(saved.deviceId, seed.deviceId);

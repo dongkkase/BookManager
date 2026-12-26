@@ -321,10 +321,10 @@ pub(crate) fn prepare(path:PathBuf, mut paths:Vec<PathBuf>, snapshot:Option<Path
         let config:Value=serde_json::from_slice(&std::fs::read(root.join("preferences.json"))?)?;
         if let Some(mode)=config["motion_preference"].as_str(){session.motion=mode.to_owned();}
     }
-    let archived=storage::restore(&mut session)?;
+    let (archived,pending)=storage::restore(&mut session)?;
     if let Some(link) = &session.shared
-        && let Some((progress, state)) = crate::shared::Progress::begin(link, &path)? {
-        session.resume = state;
+        && let Some((mut progress, state)) = crate::shared::Progress::begin(link, &path)? {
+        session.resume = pending.as_deref().and_then(|raw|progress.recover(kind,raw)).unwrap_or(state);
         session.progress = Some(progress);
     }
     let allow_missing=session.progress.as_ref().is_some_and(crate::shared::Progress::no_record);
@@ -512,6 +512,12 @@ impl Reader {
         let (sender,events)=worker::start(bytes,layout,relocate::queries(&session),
             if automated {Some(Default::default())}else{prefs.audio});
         let writer=storage::Writer::new(&session);
+        let changes=writer.changes.clone();
+        cx.spawn_in(w,async move |view,cx|{
+            while changes.recv().await.is_ok() {
+                if view.update_in(cx,|_,_,cx|cx.notify()).is_err() {break;}
+            }
+        }).detach();
         let initial=session.kind;
         let proof=session.proof;
         let page_events=events.clone();
