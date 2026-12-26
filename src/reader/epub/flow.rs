@@ -417,7 +417,7 @@ impl Flow<'_,'_,'_> {
             let target=self.sheet.background(id).or_else(||Some(("",css::url(el.attr("style")?)?)));
             if let Some((base,src))=target &&
                 let Some(key)=self.engine.archive.picture(if base.is_empty(){self.path}else{base},src) &&
-                let Some((asset,size))=self.engine.images.get(self.engine.archive,&key,None) {
+                let Some((asset,size))=self.engine.images.get(self.engine.archive,&key) {
                 let image=Surface::Artwork(asset,size,s.backdrop);
                 if tag=="body" {self.page.wall=Some(image);}
                 else {artwork=Some(image);}
@@ -472,12 +472,7 @@ impl Flow<'_,'_,'_> {
                 el.descendent_elements().find(|e|e.value().name()=="image")
             } else {None};
             let node=other.unwrap_or(el);
-            let path=node.attr("src").or_else(||node.attr("href")).or_else(||node.attr("xlink:href"))
-                .or_else(||node.value().attrs().find_map(|(k,v)|(k=="href").then_some(v)))
-                .and_then(|src|self.engine.archive.picture_origin(self.path,src));
-            let inline=(path.is_none() && tag=="svg" && other.is_none()).then(||el.html());
-            let (key,recovered)=path.unwrap_or_else(||(format!("{}@{}",self.path,self.nodes),false));
-            if let Some((index,size))=self.engine.images.get(self.engine.archive,&key,inline.as_deref()) {
+            if let Some((index,size,recovered))=self.engine.images.element(self.engine.archive,self.path,node) {
                 let size=if tag=="svg" && other.is_some() {
                     let view=el.attr("viewBox").or_else(||el.attr("viewbox")).unwrap_or("");
                     let dims:Vec<_>=view.split([',',' ']).filter_map(|v|v.parse::<f32>().ok()).take(4).collect();
@@ -508,8 +503,7 @@ impl Flow<'_,'_,'_> {
         }
         if s.float!=Float::None && !el.text().any(|t|!t.trim().is_empty())
             && let Some(child)=el.child_elements().find(|e|e.value().name()=="img")
-            && let Some(path)=child.attr("src").and_then(|src|self.engine.archive.picture(self.path,src))
-            && let Some((asset,size))=self.engine.images.get(self.engine.archive,&path,None)
+            && let Some((asset,size,recovered))=self.engine.images.element(self.engine.archive,self.path,child)
         {
             let width=if s.width>0. {s.width}else{parent.width};
             let mut pic=self.sheet.compute(child,s,layout,width);
@@ -518,7 +512,7 @@ impl Flow<'_,'_,'_> {
             for i in 0..4 {pic.margin[i]+=s.margin[i]+s.padding[i];}
             if pic.width<=0. && s.width>0. {pic.width=s.width;}
             if let Some(alt)=child.attr("alt") {self.engine.images.caption(asset,alt);}
-            self.image(parent,pic,asset,size,link,false)?;
+            self.image(parent,pic,asset,size,link,recovered)?;
             return Ok(());
         }
         let block=if s.block {

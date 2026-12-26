@@ -1,6 +1,8 @@
 use crate::{Rect,Size};
 use super::container::Archive;
-use image::{ImageReader, Limits};
+use base64::{Engine as _,engine::general_purpose::{STANDARD,STANDARD_NO_PAD,URL_SAFE_NO_PAD}};
+use image::{ImageFormat,ImageReader,Limits};
+use sha2::{Digest,Sha256};
 use resvg::usvg;
 use std::{collections::HashMap, io::Cursor};
 use tiny_skia::{FilterQuality,Pixmap,PixmapPaint,Transform};
@@ -41,25 +43,77 @@ fn parse_bitmap(data:Vec<u8>)->Option<Asset> {
 }
 
 impl Pictures {
-    pub fn get(&mut self, archive:&mut Archive, key:&str, inline:Option<&str>)->Option<(usize,Size)> {
+    fn cached(&mut self,key:&str,create:impl FnOnce()->Option<Asset>)->Option<(usize,Size)> {
         if let Some(index)=self.paths.get(key) {return index.map(|i|(i,self.assets[i].size));}
-        if self.paths.len()>12000 {return None;}
-        self.paths.insert(key.to_string(),None);
-        let asset=if let Some(xml)=inline {
-            parse_svg(xml.as_bytes())?
-        } else {
-            let data=archive.data(key,40*1024*1024).ok()?;
-            if key.to_ascii_lowercase().ends_with(".svg") || data.starts_with(b"<svg") {
-                parse_svg(&data)?
-            } else {
-                parse_bitmap(data)?
-            }
-        };
+        if self.paths.len()>=12000 {return None;}
+        let slot=self.paths.entry(key.to_string()).or_default();
+        let asset=create()?;
         let i=self.assets.len();
         let size=asset.size;
         self.assets.push(asset);
-        self.paths.insert(key.to_string(),Some(i));
+        *slot=Some(i);
         Some((i,size))
+    }
+
+    fn embedded_key(bytes:&[u8])->String {
+        format!("\0{}",URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
+    }
+
+    fn embedded(&mut self,archive:&mut Archive,uri:&str)->Option<(usize,Size)> {
+        if uri.len()>8*1024*1024 {return None;}
+        let (header,body)=uri.split_once(',')?;
+        if header.len()>40 {return None;}
+        let format=match header.to_ascii_lowercase().as_str() {
+            "data:image/png;base64"=>ImageFormat::Png,
+            "data:image/jpeg;base64"|"data:image/jpg;base64"=>ImageFormat::Jpeg,
+            "data:image/gif;base64"=>ImageFormat::Gif,
+            "data:image/webp;base64"=>ImageFormat::WebP,
+            "data:image/bmp;base64"=>ImageFormat::Bmp,
+            _=>return None,
+        };
+        let key=Self::embedded_key(uri.as_bytes());
+        self.cached(&key,||{
+            let input=body.bytes().filter(|b|!b.is_ascii_whitespace()).collect::<Vec<_>>();
+            let decoder=if input.ends_with(b"=") {&STANDARD}else{&STANDARD_NO_PAD};
+            let bytes=decoder.decode(input).ok()?;
+            if image::guess_format(&bytes).ok()?!=format {return None;}
+            archive.reserve_bitmap(bytes.len())?;
+            parse_bitmap(bytes)
+        })
+    }
+
+    pub fn get(&mut self,archive:&mut Archive,key:&str)->Option<(usize,Size)> {
+        self.cached(key,||{
+            let data=archive.data(key,40*1024*1024).ok()?;
+            if key.to_ascii_lowercase().ends_with(".svg") || data.starts_with(b"<svg") {
+                parse_svg(&data)
+            } else {
+                parse_bitmap(data)
+            }
+        })
+    }
+
+    pub fn element(&mut self,archive:&mut Archive,chapter:&str,node:scraper::ElementRef<'_>)
+        ->Option<(usize,Size,bool)> {
+        if node.value().name()=="svg" && node.descendent_elements().all(|n|n.value().name()!="image") {
+            let xml=node.html();
+            let key=Self::embedded_key(xml.as_bytes());
+            let (i,size)=self.cached(&key,||parse_svg(xml.as_bytes()))?;
+            return Some((i,size,false));
+        }
+        super::sources::first(node,|src|{
+            if src.get(..5).is_some_and(|s|s.eq_ignore_ascii_case("data:")) {
+                let (i,size)=self.embedded(archive,src)?;
+                return Some((i,size,false));
+            }
+            let (path,repaired)=archive.picture_origin(chapter,src)?;
+            let (i,size)=self.get(archive,&path)?;
+            Some((i,size,repaired))
+        }).or_else(||super::sources::first(node,|src|{
+            let path=archive.image_by_name(chapter,src)?;
+            let (i,size)=self.get(archive,&path)?;
+            Some((i,size,true))
+        }))
     }
 
     pub fn caption(&mut self,id:usize,alt:&str) {

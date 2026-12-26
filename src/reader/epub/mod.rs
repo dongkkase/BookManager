@@ -25,6 +25,7 @@ pub use typography::Typography;
 pub use plain::PlainText;
 pub use plain::decode as decode_text;
 mod picture;
+mod sources;
 mod woff;
 pub use woff::unpack as unpack_font;
 #[cfg(test)]

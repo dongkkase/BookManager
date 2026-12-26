@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use percent_encoding::percent_decode_str;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Seek};
-use std::sync::Arc;
+use std::sync::{Arc,OnceLock};
 use unicode_normalization::UnicodeNormalization;
 use zip::ZipArchive;
 
@@ -16,6 +16,7 @@ pub struct Archive {
     storage: Storage,
     entries: HashMap<String,usize>,
     folded: HashMap<String,Option<String>>,
+    image_names:OnceLock<HashMap<String,Option<String>>>,
     remaining: usize,
     package_path: String,
 }
@@ -74,14 +75,14 @@ impl Archive {
             }).or_insert_with(|| Some(name.clone()));
             entries.entry(name).or_insert(i);
         }
-        Ok(Self{storage:Storage::Zip(zip),entries,folded,remaining:256*1024*1024,package_path:String::new()})
+        Ok(Self{storage:Storage::Zip(zip),entries,folded,image_names:OnceLock::new(),remaining:256*1024*1024,package_path:String::new()})
     }
 
     /// Keys are local publication paths. No lookup on the host filesystem.
     pub(super) fn editing(files:Vec<(String,Arc<[u8]>)>)->Self {
         let (entries,values)=files.into_iter().enumerate().map(|(i,(name,data))|((name,i),data)).unzip();
         Self{storage:Storage::Editing(values),entries,folded:HashMap::new(),
-            remaining:256*1024*1024,package_path:"EPUB/package.opf".into()}
+            image_names:OnceLock::new(),remaining:256*1024*1024,package_path:"EPUB/package.opf".into()}
     }
 
     // Prefer an exact ZIP entry. Only repair a case mismatch when unambiguous.
@@ -100,12 +101,42 @@ impl Archive {
     }
 
     pub fn picture_origin(&self, chapter:&str, src:&str) -> Option<(String,bool)> {
+        let src=src.trim().split('#').next()?.trim();
+        if src.is_empty() || src.starts_with('?') {return None;}
         let target = resolve(chapter,src)?;
         if let Some(found) = self.canonical(&target) { return Some((found.to_owned(),false)); }
         // Some converted books use the OPF folder for all image URLs, even in
         // nested chapters. Try that exact ZIP key without searching by filename.
         let from_package = resolve(&self.package_path,src)?;
         self.canonical(&from_package).map(|found|(found.to_owned(),true))
+    }
+
+    // Only after all explicit candidate paths fail, try a single unambiguous
+    // filename inside this book. Editing must still reveal broken resource paths.
+    pub(super) fn image_by_name(&self,chapter:&str,src:&str)->Option<String> {
+        if matches!(&self.storage,Storage::Editing(_)) || src.len()>4096 {return None;}
+        let file=src.trim().split(['#','?']).next()?;
+        if file.is_empty() || file.ends_with(['/','\\']) || file.chars().any(char::is_control) {return None;}
+        let path=resolve(chapter,file)?;
+        let name=path.rsplit('/').next()?.to_lowercase();
+        let supported=|name:&str|matches!(name.rsplit_once('.').map(|(_,ext)|ext),
+            Some("png"|"jpeg"|"jpg"|"gif"|"svg"|"webp"|"bmp"));
+        if !supported(&name) {return None;}
+        let index=self.image_names.get_or_init(||{
+            let mut names=HashMap::new();
+            for key in self.entries.keys() {
+                let name=key.rsplit('/').next().unwrap_or_default().to_lowercase();
+                if !supported(&name) || key.contains([':', '\0']) || key.split('/').any(|s|s=="..") {continue;}
+                names.entry(name).and_modify(|value|*value=None).or_insert_with(||Some(key.clone()));
+            }
+            names
+        });
+        index.get(&name)?.clone()
+    }
+
+    pub(super) fn reserve_bitmap(&mut self,size:usize)->Option<()> {
+        self.remaining=self.remaining.checked_sub(size)?;
+        Some(())
     }
 
     pub fn data(&mut self, path:&str, max:usize) -> Result<Vec<u8>> {
@@ -322,15 +353,15 @@ impl Package {
         }
         let mut added_cover=false;
         if let Some(path)=cover {
-            let selector=scraper::Selector::parse("img[src],image,svg").unwrap();
+            let selector=scraper::Selector::parse("img,image,svg").unwrap();
             let present=spine.iter().any(|section|{
                 if section.path==path {return true;}
                 if !section.html.as_bytes().windows(4).any(|s|s.eq_ignore_ascii_case(b"<img") ||
                     s.eq_ignore_ascii_case(b"<svg") || s.eq_ignore_ascii_case(b"<ima")) { return false; }
                 let dom=scraper::Html::parse_document(&section.html);
-                dom.select(&selector).any(|node|node.value().attrs()
-                    .filter(|(key,_)|matches!(*key,"src"|"href"|"xlink:href"))
-                    .any(|(_,src)|archive.picture(&section.path,src).as_ref()==Some(&path)))
+                dom.select(&selector).any(|node|super::sources::first(node,|src|archive.picture(&section.path,src))
+                    .or_else(||super::sources::first(node,|src|archive.image_by_name(&section.path,src)))
+                    .as_ref()==Some(&path))
             });
             if !present {
                 let src=path.replace('%',"%25").replace('#',"%23").replace('?',"%3F")

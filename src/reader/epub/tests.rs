@@ -738,3 +738,71 @@ fn an_invisible_leading_line_does_not_crop_or_offset_a_full_size_illustration() 
     near(r.y,10.);
     near(r.h,90.);
 }
+
+#[test]
+fn lazy_sources_recover_inside_the_book_without_adding_a_duplicate_cover() {
+    let cover=r#"<item id="cover" properties="cover-image" href="Art.svg" media-type="image/svg+xml"/>"#;
+    for attr in ["data-original","data-src","data-href","data-lazy-src","data-srcset","srcset"] {
+        let html=format!(r#"<img src="gone.bmp" {attr}="../Art.svg" alt="새 그림"/>"#);
+        let d=Document::new(book(&html,cover,&[]),Layout::default()).unwrap();
+        assert!(!d.meta.added_cover,"{attr}");
+        assert_eq!(d.pages.len(),1);
+        assert_eq!(d.pages[0].pictures.len(),1);
+        assert!(!d.pages[0].value.contains("새 그림"));
+        let (_,caption)=d.illustration(0,d.pages[0].pictures[0].0).unwrap();
+        assert_eq!(caption,"새 그림");
+    }
+    let d=read(r#"<picture><source media="print" srcset="bad.png"/>
+        <source srcset="https://example.invalid/Art.svg 1x, ../Art.svg 2x"/>
+        <img src="bad.png" alt="그림"/></picture>"#);
+    assert_eq!(d.pages[0].pictures.len(),1);
+    near(d.pages[0].pictures[0].1.w,160.);
+    let d=Document::new(book(r#"<img src="../damaged.jpg" data-srcset="bad.bmp, ../Art.svg 2x"/>"#,
+        "",&[("O/damaged.jpg",b"not a picture")]),Layout::default()).unwrap();
+    assert_eq!(d.pages[0].pictures.len(),1);
+}
+
+#[test]
+fn filename_repairs_are_local_unique_and_lower_priority_than_supplied_paths() {
+    let other=br#"<svg width="60" height="60" xmlns="http://www.w3.org/2000/svg"><rect width="60" height="60"/></svg>"#;
+    let d=Document::new(book(r#"<img src="wrong/Art.svg" data-src="../other.svg"/>
+        <img src="wrong/art.SVG"/><img src="wrong/dupe.svg" alt="모호한 그림"/>"#,
+        "",&[("O/other.svg",other),("O/a/dupe.svg",ART),("O/b/Dupe.svg",other)]),Layout::default()).unwrap();
+    let photos=&d.pages[0].pictures;
+    assert_eq!(photos.len(),2);
+    near(photos[0].1.w,60.);
+    near(photos[1].1.w,160.);
+    assert!(d.pages[0].value.contains("모호한 그림"));
+    let a=&d.package.archive;
+    for bad in ["file:///tmp/Art.svg","//remote/Art.svg","https://example.invalid/Art.svg",
+        "%2F%2Fhost/Art.svg","%2e%2e/../../Art.svg","mailto:a#Art.svg","data:image/png;base64,Art.svg","#Art.svg"] {
+        assert!(a.image_by_name("O/text/ch.xhtml",bad).is_none());
+    }
+}
+
+#[test]
+fn embedded_rasters_survive_reflow_keep_alts_and_reject_spoofed_media() {
+    use base64::{Engine as _,engine::general_purpose::STANDARD};
+    let mut png=Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(6,4,image::Rgba([0x48,0x79,0x9a,255]))
+        .write_to(&mut png,image::ImageFormat::Png).unwrap();
+    let base=STANDARD.encode(png.into_inner());
+    let html=format!(r#"<img src="data:image/png;base64, {base}" alt="한 장"/>
+        <img src="data:image/png;base64, {base}"/><img src="data:image/jpeg;base64,{base}" alt="형식 오류"/>
+        <img src="data:image/png;base64,!!" alt="손상"/>
+        <img src="data:image/png;base64,{base}" data-lazy-src="../Art.svg"/>"#);
+    let mut d=read(&html);
+    let p=&d.pages[0];
+    assert_eq!(p.pictures.len(),3);
+    let asset=p.pictures[0].0;
+    assert_eq!(p.pictures[1].0,asset);
+    near(p.pictures[0].1.w,6.);
+    near(p.pictures[2].1.w,160.);
+    assert!(p.value.contains("손상") && p.value.contains("형식 오류"));
+    let (raster,alt)=d.illustration(0,asset).unwrap();
+    assert_eq!(alt,"한 장");
+    assert_eq!(&raster.pixels[..4],&[0x9a,0x79,0x48,255]);
+    d.reflow(Layout{optimized:true,..Layout::default()}).unwrap();
+    assert_eq!(d.pages[0].pictures[0].0,asset);
+    assert!(d.pages[0].value.contains("한 장"));
+}
