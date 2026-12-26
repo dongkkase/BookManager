@@ -34,11 +34,18 @@ impl Reader {
             #[cfg(feature="visual-checks")]
             "position-preview"|"position-finish"|"position-left"|"position-end"=>{
                 let (x,width)=self.slider_bounds();
-                let right=x+width+12.;
-                if op=="position-preview" {self.start_seek(x,w,cx);self.preview_seek(right,cx);}
-                else if op=="position-finish" {self.finish_seek(right,w,cx);}
-                else if op=="position-left" {self.start_seek(x-4.,w,cx);}
-                else {self.finish_seek(x-4.,w,cx);}
+                let left=op=="position-left" || op=="position-end";
+                let position=point(px(if left {x-4.}else{x+width+12.}),px(self.viewport.h-16.));
+                if op=="position-preview" || op=="position-left" {
+                    self.start_seek(x+width*0.5,w,cx);
+                    self.mouse_move(&gpui::MouseMoveEvent{position,pressed_button:Some(gpui::MouseButton::Left),
+                        ..Default::default()},w,cx);
+                    // A second, unrelated pointer can hover over the background window.
+                    w.defer(cx,|w,cx|w.simulate_mouse_move(point(px(120.),px(120.)),cx));
+                } else {
+                    self.mouse_up(&gpui::MouseUpEvent{position,button:gpui::MouseButton::Left,
+                        click_count:1,modifiers:Default::default()},w,cx);
+                }
                 None
             }
             #[cfg(feature="visual-checks")]

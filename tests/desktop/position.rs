@@ -61,8 +61,13 @@ fn position_strip_preserves_independent_drafts_record_and_visible_excerpts()->an
         app.operation("position-g");
         app.operation("position-input");
         assert_eq!(app.operation("position-enter")["saved"],2);
-        app.operation("position-left");
-        assert_eq!(app.operation("position-cancel")["saved"],2);
+        let left=app.operation("position-left");
+        assert_eq!(left["saved"],2,"{kind}");
+        assert_eq!(left["comic"]["position"]["draft"],0,"{kind} left preview");
+        let canceled=app.operation("position-cancel");
+        assert_eq!(canceled["saved"],2,"{kind}");
+        assert_eq!(canceled["comic"]["position"]["draft"],2,"{kind} cancel preview");
+        assert_eq!(canceled["comic"]["position"]["typed"],2,"{kind} cancel preview");
         app.operation("close");
         assert_eq!(app.operation(kind)["saved"],2,"{kind}");
         app.operation("position-preview");

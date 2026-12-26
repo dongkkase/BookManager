@@ -396,9 +396,12 @@ impl Reader {
             .font(crate::interface::ui_font(500.)).text_size(px(crate::interface::size(13.))).text_color(rgb(chrome().ink))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up))
+            // The OS can still send hover events to a click-through probe window.
+            // Only the probe's own pointer events should drive its gestures.
+            .when(!self.automated,|r|r
+                .on_mouse_move(cx.listener(Self::mouse_move))
+                .on_mouse_up(MouseButton::Left,cx.listener(Self::mouse_up))
+                .on_mouse_up_out(MouseButton::Left,cx.listener(Self::mouse_up)))
             .when(self.toolbar,|r|r.child(self.toolbar_view(cx).opacity(0.65+0.35*transition)
                 .relative().left(px(8.*(1.-transition).powi(2)))))
             .child(book)
