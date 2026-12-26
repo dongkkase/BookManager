@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1088 690">
+<title id="title">책 네 권의 첫 쪽을 열 때 걸린 시간과 메모리</title>
+<desc id="desc">왼쪽은 요청 후 첫 쪽이 나타나기까지 걸린 시간, 오른쪽은 서재와 보조 프로세스를 포함한 메모리입니다. 세 앱에서 같은 책을 반복해 연 중앙값이며 아래 표에 모든 수치가 있습니다.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;fill:#20323c}.base{fill:#fcfdfa}.muted{fill:#516672}.legend0{fill:#5279a2}.legend1{fill:#bc742c}.legend2{fill:#008069}.line{stroke:#d5e0df}.track{fill:#edf2f1}@media(prefers-color-scheme:dark){text{fill:#f0f6f8}.muted{fill:#b1c6cf}.base{fill:#13202b}.line{stroke:#344450}.track{fill:#233440}.legend0{fill:#8eb8ef}.legend1{fill:#fcb977}.legend2{fill:#54d7b8}}</style>
+<rect width="1088" height="690" rx="22" class="base"/>
+<text x="32" y="44" font-size="26" font-weight="650" text-anchor="start" class="">같은 책을 세 앱에서 열었을 때</text>
+<text x="1056" y="43" font-size="16" font-weight="440" text-anchor="end" class="muted">서재 161,770권  ·  앱별 6회 중앙값  ·  CPU 유휴율 중앙값 74%</text>
+<path d="M32 65 H1056" class="line"/>
+<text x="32" y="101" font-size="18" font-weight="650" text-anchor="start" class="">파일</text>
+<text x="172" y="101" font-size="18" font-weight="650" text-anchor="start" class="">앱</text>
+<text x="310" y="101" font-size="18" font-weight="650" text-anchor="start" class="">첫 쪽 표시 시간</text>
+<text x="663" y="101" font-size="16" font-weight="440" text-anchor="end" class="muted">ms</text>
+<text x="700" y="101" font-size="18" font-weight="650" text-anchor="start" class="">열람 직후 메모리</text>
+<text x="1053" y="101" font-size="16" font-weight="440" text-anchor="end" class="muted">MiB</text>
+<path d="M32 120 H1056" class="line"/>
+<text x="32" y="168" font-size="21" font-weight="650" text-anchor="start" class="">PDF</text>
+<text x="32" y="200" font-size="17" font-weight="440" text-anchor="start" class="muted">46.2 MiB</text>
+<text x="172" y="157" font-size="16" font-weight="440" text-anchor="start" class="">Electron</text>
+<rect x="310" y="145" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="145" width="151.84" height="13" rx="5" class="legend0"/>
+<text x="663" y="157" font-size="17" font-weight="440" text-anchor="end" class="">956.5</text>
+<rect x="700" y="145" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="145" width="251.00" height="13" rx="5" class="legend0"/>
+<text x="1053" y="157" font-size="17" font-weight="440" text-anchor="end" class="">1,778.7</text>
+<text x="172" y="191" font-size="16" font-weight="440" text-anchor="start" class="">하이브리드</text>
+<rect x="310" y="179" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="179" width="127.21" height="13" rx="5" class="legend1"/>
+<text x="663" y="191" font-size="17" font-weight="440" text-anchor="end" class="">801.3</text>
+<rect x="700" y="179" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="179" width="117.33" height="13" rx="5" class="legend1"/>
+<text x="1053" y="191" font-size="17" font-weight="440" text-anchor="end" class="">831.5</text>
+<text x="172" y="225" font-size="16" font-weight="650" text-anchor="start" class="">순수 Rust</text>
+<rect x="310" y="213" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="213" width="26.91" height="13" rx="5" class="legend2"/>
+<text x="663" y="225" font-size="17" font-weight="650" text-anchor="end" class="">169.5</text>
+<rect x="700" y="213" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="213" width="54.18" height="13" rx="5" class="legend2"/>
+<text x="1053" y="225" font-size="17" font-weight="650" text-anchor="end" class="">383.9</text>
+<path d="M32 246 H1056" class="line"/>
+<text x="32" y="294" font-size="21" font-weight="650" text-anchor="start" class="">PDF</text>
+<text x="32" y="326" font-size="17" font-weight="440" text-anchor="start" class="muted">86.8 MiB</text>
+<text x="172" y="283" font-size="16" font-weight="440" text-anchor="start" class="">Electron</text>
+<rect x="310" y="271" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="271" width="164.44" height="13" rx="5" class="legend0"/>
+<text x="663" y="283" font-size="17" font-weight="440" text-anchor="end" class="">1,035.9</text>
+<rect x="700" y="271" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="271" width="232.32" height="13" rx="5" class="legend0"/>
+<text x="1053" y="283" font-size="17" font-weight="440" text-anchor="end" class="">1,646.4</text>
+<text x="172" y="317" font-size="16" font-weight="440" text-anchor="start" class="">하이브리드</text>
+<rect x="310" y="305" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="305" width="117.06" height="13" rx="5" class="legend1"/>
+<text x="663" y="317" font-size="17" font-weight="440" text-anchor="end" class="">737.4</text>
+<rect x="700" y="305" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="305" width="157.33" height="13" rx="5" class="legend1"/>
+<text x="1053" y="317" font-size="17" font-weight="440" text-anchor="end" class="">1,115.0</text>
+<text x="172" y="351" font-size="16" font-weight="650" text-anchor="start" class="">순수 Rust</text>
+<rect x="310" y="339" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="339" width="23.51" height="13" rx="5" class="legend2"/>
+<text x="663" y="351" font-size="17" font-weight="650" text-anchor="end" class="">148.1</text>
+<rect x="700" y="339" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="339" width="67.67" height="13" rx="5" class="legend2"/>
+<text x="1053" y="351" font-size="17" font-weight="650" text-anchor="end" class="">479.5</text>
+<path d="M32 372 H1056" class="line"/>
+<text x="32" y="420" font-size="21" font-weight="650" text-anchor="start" class="">EPUB</text>
+<text x="32" y="452" font-size="17" font-weight="440" text-anchor="start" class="muted">2.7 MiB</text>
+<text x="172" y="409" font-size="16" font-weight="440" text-anchor="start" class="">Electron</text>
+<rect x="310" y="397" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="397" width="225.02" height="13" rx="5" class="legend0"/>
+<text x="663" y="409" font-size="17" font-weight="440" text-anchor="end" class="">1,417.4</text>
+<rect x="700" y="397" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="397" width="208.10" height="13" rx="5" class="legend0"/>
+<text x="1053" y="409" font-size="17" font-weight="440" text-anchor="end" class="">1,474.7</text>
+<text x="172" y="443" font-size="16" font-weight="440" text-anchor="start" class="">하이브리드</text>
+<rect x="310" y="431" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="431" width="103.66" height="13" rx="5" class="legend1"/>
+<text x="663" y="443" font-size="17" font-weight="440" text-anchor="end" class="">653.0</text>
+<rect x="700" y="431" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="431" width="80.06" height="13" rx="5" class="legend1"/>
+<text x="1053" y="443" font-size="17" font-weight="440" text-anchor="end" class="">567.3</text>
+<text x="172" y="477" font-size="16" font-weight="650" text-anchor="start" class="">순수 Rust</text>
+<rect x="310" y="465" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="465" width="29.10" height="13" rx="5" class="legend2"/>
+<text x="663" y="477" font-size="17" font-weight="650" text-anchor="end" class="">183.3</text>
+<rect x="700" y="465" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="465" width="46.74" height="13" rx="5" class="legend2"/>
+<text x="1053" y="477" font-size="17" font-weight="650" text-anchor="end" class="">331.2</text>
+<path d="M32 498 H1056" class="line"/>
+<text x="32" y="546" font-size="21" font-weight="650" text-anchor="start" class="">EPUB</text>
+<text x="32" y="578" font-size="17" font-weight="440" text-anchor="start" class="muted">20.2 MiB</text>
+<text x="172" y="535" font-size="16" font-weight="440" text-anchor="start" class="">Electron</text>
+<rect x="310" y="523" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="523" width="248.17" height="13" rx="5" class="legend0"/>
+<text x="663" y="535" font-size="17" font-weight="440" text-anchor="end" class="">1,563.3</text>
+<rect x="700" y="523" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="523" width="185.14" height="13" rx="5" class="legend0"/>
+<text x="1053" y="535" font-size="17" font-weight="440" text-anchor="end" class="">1,312.0</text>
+<text x="172" y="569" font-size="16" font-weight="440" text-anchor="start" class="">하이브리드</text>
+<rect x="310" y="557" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="557" width="115.14" height="13" rx="5" class="legend1"/>
+<text x="663" y="569" font-size="17" font-weight="440" text-anchor="end" class="">725.3</text>
+<rect x="700" y="557" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="557" width="87.63" height="13" rx="5" class="legend1"/>
+<text x="1053" y="569" font-size="17" font-weight="440" text-anchor="end" class="">621.0</text>
+<text x="172" y="603" font-size="16" font-weight="650" text-anchor="start" class="">순수 Rust</text>
+<rect x="310" y="591" width="254.00" height="13" rx="5" class="track"/>
+<rect x="310" y="591" width="46.65" height="13" rx="5" class="legend2"/>
+<text x="663" y="603" font-size="17" font-weight="650" text-anchor="end" class="">293.9</text>
+<rect x="700" y="591" width="254.00" height="13" rx="5" class="track"/>
+<rect x="700" y="591" width="53.72" height="13" rx="5" class="legend2"/>
+<text x="1053" y="603" font-size="17" font-weight="650" text-anchor="end" class="">380.7</text>
+<path d="M32 624 H1056" class="line"/>
+<text x="32" y="657" font-size="16" font-weight="440" text-anchor="start" class="muted">막대는 열마다 같은 눈금을 쓰며, 짧을수록 시간이 덜 걸리거나 메모리를 적게 씁니다.</text>
+<text x="1056" y="657" font-size="16" font-weight="440" text-anchor="end" class="muted">macOS  ·  Apple M1 Ultra</text>
+</svg>
