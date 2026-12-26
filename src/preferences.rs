@@ -7,6 +7,7 @@ use anyhow::Result;
 mod values;
 mod view;
 mod keys;
+mod library;
 mod language;
 mod viewers;
 mod associations;
@@ -43,7 +44,7 @@ enum List {
 
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PrefAction {
-    Show(List),Play,Listen,Data,Native,Screen,Library,Viewer(usize),Association(associations::Action),Reader,Api,Voice,
+    Show(List),Play,Listen,Data,Native,Screen,Library,Folder(library::Action),Viewer(usize),Association(associations::Action),Reader,Api,Voice,
     Errors,Usage,Notice(usize),Backup,Webp,Flatten,Pass,Acceleration,Log,Detail,Threads,Quality,
 }
 
@@ -59,6 +60,7 @@ pub(crate) struct Panel {
     confirm_reset:Option<bool>,
     choosing_viewer:bool,
     associations:associations::State,
+    folders:Option<library::State>,
     revision:u64,
     returning:bool,
     data:PathBuf,
@@ -81,9 +83,9 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
-    fn dirty(&self)->bool {self.draft!=self.saved}
+    fn dirty(&self)->bool {self.draft!=self.saved || self.folders.as_ref().is_some_and(library::State::dirty)}
     fn can_apply(&self)->bool {self.ready && self.dirty() && !self.saving && !self.choosing_viewer && !self.loading
-        && !self.associations.busy && self.associations.confirm.is_none()}
+        && !self.associations.busy && self.associations.confirm.is_none() && !self.folders.as_ref().is_some_and(library::State::busy)}
     fn set_page(&mut self,n:usize){
         self.page=n%PAGES.len();
         self.navigation.scroll_to_item(self.page);
@@ -107,6 +109,10 @@ impl Panel {
                 let mut all=vec![Show(List::Format),Backup,Flatten,Pass,Webp,Quality,Show(List::Compression),Threads,Acceleration,Log];
                 if self.draft.archive.logging {all.push(Detail);}
                 all
+            }
+            2 if self.folders.is_some()=>{
+                use library::Action::*;
+                [Add,Browse,Refresh,Clear].into_iter().map(Folder).collect()
             }
             2=>vec![Library],
             3=>(0..launch::viewer::TYPES.len()).map(Viewer).chain([Reader])
@@ -213,9 +219,10 @@ impl Desk {
     }
 
     fn read_preferences(&mut self,cx:&mut Context<Self>){
-        if self.prefs.saving || self.prefs.associations.busy {return;}
+        if self.prefs.saving || self.prefs.associations.busy || self.prefs.folders.as_ref().is_some_and(library::State::busy) {return;}
         let waiting=self.archive_preferences_pending();
         let p=&mut self.prefs;
+        p.revision=p.revision.wrapping_add(1);
         p.waiting_archive=waiting;
         p.preview_language=false;
         if waiting {
@@ -226,6 +233,7 @@ impl Desk {
         p.error=None;
         p.status=None;
         p.selected=None;
+        p.folders=None;
         let Some(link)=self.lib.shared.clone() else {
             p.ready=true;
             p.draft=p.saved.clone();
@@ -244,7 +252,8 @@ impl Desk {
                 if p.revision!=revision || !p.opened {return;}
                 p.loading=false;
                 match result {
-                    Ok((config,data))=>{
+                    Ok((config,data,folders))=>{
+                        p.folders=Some(library::State::new(folders,cx));
                         telemetry::restore(&config);
                         p.saved=config.clone();
                         p.draft=config;
@@ -269,13 +278,14 @@ impl Desk {
             self.read_preferences(cx);
         }
         if self.prefs.returning {
-            if self.menu==Menu::None && !self.pending && !self.saving_catalog {
+            if self.menu==Menu::None && !self.pending && !self.saving_catalog && !self.work_busy() {
                 self.prefs.returning=false;
                 self.menu=Menu::Preferences;
                 self.focus.focus(w,cx);
             }
         }else if self.menu!=Menu::Preferences && !self.prefs.saving {
             self.prefs.opened=false;
+            self.prefs.folders=None;
             self.prefs.preview=None;
             self.prefs.draft=self.prefs.saved.clone();
         }
@@ -286,6 +296,7 @@ impl Desk {
         if p.saving || p.associations.busy{return;}
         p.selected=None;
         p.opened=false;
+        p.folders=None;
         p.preview=None;
         p.draft=p.saved.clone();
         self.menu=Menu::None;
@@ -294,7 +305,8 @@ impl Desk {
     }
 
     fn save_preferences(&mut self,w:&mut Window,cx:&mut Context<Self>){
-        if !self.prefs.can_apply() || self.prefs.confirm_reset.is_some(){return;}
+        if !self.prefs.can_apply() || self.prefs.confirm_reset.is_some() ||
+            self.prefs.folders.as_ref().is_some_and(|state|state.composing(cx)) {return;}
         if self.prefs.draft.requires_reset(&self.prefs.saved) && self.task_counts()!=[0;3] {
             self.prefs.confirm_reset=Some(false);
             self.prefs.selected=None;
@@ -312,10 +324,17 @@ impl Desk {
             cx.notify();
             return;
         }
-        self.submit_preferences(self.prefs.draft.clone(),w,cx);
+        let folders=self.prefs.folder_changes(cx);
+        if let Some((_,rows))=&folders && (self.lib.shared.is_none() || self.pending || self.work_busy()
+            || self.saving_catalog || self.find.index.busy() || (self.automated && !self.safe_registry_fixture(rows.iter().map(|r|&r.path)))) {
+            self.prefs.error=Some(interface::tr("진행 중인 작업이 끝난 뒤 다시 시도하세요.").to_owned());
+            cx.notify();
+            return;
+        }
+        self.submit_preferences(self.prefs.draft.clone(),folders,w,cx);
     }
 
-    fn submit_preferences(&mut self,submitted:Values,w:&mut Window,cx:&mut Context<Self>){
+    fn submit_preferences(&mut self,submitted:Values,folders:Option<library::Change>,w:&mut Window,cx:&mut Context<Self>){
         let p=&mut self.prefs;
         telemetry::submit(&submitted);
         p.saving=true;
@@ -325,12 +344,33 @@ impl Desk {
         let old=p.saved.clone();
         if let Some(link)=self.lib.shared.clone(){
             let task=cx.background_spawn(async move{
-                let output=link.apply_preferences(&old,&submitted);
-                (submitted,output)
+                let edit=folders.as_ref().map(|(before,after)|(before.as_slice(),after.as_slice()));
+                let output=link.apply_preferences(&old,&submitted,edit);
+                (submitted,output,folders.map(|(_,after)|after))
             });
             cx.spawn_in(w,async move|s,cx|{
-                let (submitted,result)=task.await;
-                let _=s.update_in(cx,|s,w,cx|s.preference_result(submitted,result,w,cx));
+                let (submitted,result,after)=task.await;
+                let _=s.update_in(cx,|s,w,cx|{
+                    let mut changed=None;
+                    let saved=result.map(|(saved,scan)|{
+                        if let Some(rows)=after {
+                            changed=Some((rows.is_empty(),scan));
+                            s.prefs.acknowledge_folders(rows);
+                        }
+                        saved
+                    });
+                    s.preference_result(submitted,saved,w,cx);
+                    if let Some((empty,scan))=changed {
+                        s.prefs.returning=true;
+                        s.menu=Menu::None;
+                        if empty {s.go(Route::Dashboard,w,cx);}
+                        if scan.is_empty() {s.replace_catalog(Vec::new(),true,w,cx);}
+                        else {
+                            s.return_folder(w,cx);
+                            s.refresh_registered_folders(scan,w,cx);
+                        }
+                    }
+                });
             }).detach();
         }else{
             let result=self.workspace.apply_preferences(&submitted).map(|_|submitted.clone());
@@ -412,6 +452,7 @@ impl Desk {
             Listen=>{self.listen();return;}
             Play=>{v.archive.play_sound= !v.archive.play_sound;p.preview=None;}
             Association(command)=>{self.association_action(command,cx);return;}
+            Folder(command)=>{self.library_action(command,w,cx);return;}
             Viewer(index)=>{
                 if delta<0 {self.clear_viewer(index);}
                 else {self.pick_viewer(index,w,cx);}

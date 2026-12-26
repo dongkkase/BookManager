@@ -2209,6 +2209,9 @@ async function verify() {
             await checkFirstLibrary({step,source,folder,db,library});
             const { checkFolderRefresh } = await import('../scripts/check-folder-refresh.mjs');
             await checkFolderRefresh({step,folder,db,library});
+            const { checkLibraryPreferences } = await import('../scripts/check-library-preferences.mjs');
+            const run = async op => (await step('organize-work-prefs-'+op)).work.prefs;
+            await checkLibraryPreferences({run,source,folder,config,db,library});
         }
         const probe = createServer();
         probe.listen(0, '127.0.0.1');

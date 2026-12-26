@@ -32,6 +32,53 @@ fn setup(snapshot:Option<&Path>)->Result<(Fixture,PathBuf)> {
 }
 
 #[test]
+fn folder_and_preference_changes_commit_together_or_preserve_both_originals()->Result<()> {
+    let (f,root)=setup(None)?;
+    let (before,source,rows)=f.link.preferences()?;
+    let file=source.join("config.json");
+    let mut next=before.clone();
+    next.font_scale=if before.font_scale==120 {125}else{120};
+    let mut conflict=next.clone();
+    conflict.font_scale=if before.font_scale==150 {155}else{150};
+    let mut folders=rows.clone();
+    folders[0].alias="저녁 독서".into();
+    folders[0].group="모음".into();
+
+    let mut external=rows.clone();
+    external[0].alias="다른 창의 편집".into();
+    f.link.register(&rows,&external)?;
+    let changed=fs::read(&file)?;
+    assert!(f.link.apply_preferences(&before,&next,Some((&rows,&folders))).is_err());
+    assert_eq!(fs::read(&file)?,changed);
+    assert!(f.link.preferences()?.0==before);
+    f.link.register(&external,&rows)?;
+
+    f.link.apply_preferences(&before,&next,None)?;
+    let changed=fs::read(&file)?;
+    assert!(f.link.apply_preferences(&before,&conflict,Some((&rows,&folders))).is_err());
+    assert_eq!(fs::read(&file)?,changed);
+    assert_eq!(f.link.registrations()?,rows);
+    let mut invalid=folders.clone();
+    invalid.push(Registration::new(root.join("없는 폴더")));
+    assert!(f.link.apply_preferences(&next,&before,Some((&rows,&invalid))).is_err());
+    assert_eq!(fs::read(&file)?,changed);
+
+    let (saved,scan)=f.link.apply_preferences(&next,&before,Some((&rows,&folders)))?;
+    assert!(saved==before && scan.is_empty());
+    assert_eq!(f.link.registrations()?,folders);
+    let mut new_folders=folders.clone();
+    new_folders.push(Registration::new(root.join("책장")));
+    let (_,scan)=f.link.apply_preferences(&before,&next,Some((&folders,&new_folders)))?;
+    assert_eq!(scan,new_folders.iter().map(|r|r.path.clone()).collect::<Vec<_>>());
+    let raw:Value=serde_json::from_slice(&fs::read(file)?)?;
+    assert_eq!(raw["libraries"],raw["dup_check_folders"]);
+    assert_eq!(raw["library_entries"][0]["other"],1);
+    assert_eq!(raw["api_keys"]["service"],"kept");
+    assert!(f.link.preferences()?.0==next);
+    Ok(())
+}
+
+#[test]
 fn registry_keeps_unrelated_fields_rejects_duplicates_and_can_reopen_empty_catalog()->Result<()> {
     let (f,root)=setup(None)?;
     let before=f.link.registrations()?;

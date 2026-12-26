@@ -176,12 +176,16 @@ impl Desk {
             if setup || removing_all {s.go(Route::Dashboard,w,cx);}
             if !folders.is_empty(){
                 s.return_folder(w,cx);
-                s.start_registered_folders(folders.into_iter(),Setup::default(),w,cx);
+                s.refresh_registered_folders(folders,w,cx);
                 return;
             }
             s.rescan(w,cx);
             s.message(interface::tr("라이브러리 설정을 적용했습니다.").to_owned(),cx);
         });
+    }
+
+    pub(crate) fn refresh_registered_folders(&mut self,paths:Vec<PathBuf>,w:&mut Window,cx:&mut Context<Self>) {
+        self.start_registered_folders(paths.into_iter(),Setup::default(),w,cx);
     }
 
     fn start_registered_folders(&mut self,mut paths:std::vec::IntoIter<PathBuf>,mut summary:Setup,w:&mut Window,cx:&mut Context<Self>){
@@ -220,7 +224,7 @@ impl Desk {
         });
     }
 
-    fn safe_registry_fixture<'a>(&self,paths:impl Iterator<Item=&'a PathBuf>)->bool {
+    pub(crate) fn safe_registry_fixture<'a>(&self,paths:impl Iterator<Item=&'a PathBuf>)->bool {
         let root=profile::root().parent().unwrap().join("books");
         runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false)
             && paths.into_iter().all(|p|p.starts_with(&root))

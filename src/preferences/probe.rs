@@ -25,6 +25,7 @@ impl Desk {
             "accel":p.draft.hardware_acceleration,"logging":a.logging,"detail":a.detailed,"webp":a.webp,"backup":a.backup,
             "expanded":p.expanded,"quality":a.quality,"threads":a.max_threads,"source":self.lib.shared.is_some() &&
                 p.data==crate::profile::source().unwrap_or_default(),"licenses":notices::all().len()});
+        result["folders"]=self.folder_preference_report();
         result["rendering"]=json!({"cpu":startup::graphics::using_cpu(),
             "restart":startup::graphics::restart(p.saved.hardware_acceleration),
             "unsaved":p.draft.hardware_acceleration!=p.saved.hardware_acceleration});
@@ -34,6 +35,7 @@ impl Desk {
     pub(crate) fn exercise_preferences(&mut self,op:&str,w:&mut Window,cx:&mut Context<Self>){
         assert!(self.automated && runcheck::shared_fixture(&std::env::args().collect::<Vec<_>>()).unwrap_or(false));
         match op {
+            op if op.starts_with("folders-")=>self.exercise_folder_preferences(&op["folders-".len()..],w,cx),
             op if op.starts_with("boot-")=>self.exercise_startup(op,w,cx),
             "quick"=>self.open_language(w,cx),
             "rapid"=>{
@@ -56,6 +58,7 @@ impl Desk {
             "snapshot"|"english-saved"|"japanese-saved"|"general-large"|"english-home"=>{},
             _ if self.menu==Menu::Language=>self.language_key(op,w,cx),
             "open"=>self.pop(Menu::Preferences,w,cx),
+            "library-shortcut"=>self.open_library_settings(w,cx),
             "read"=>self.read_preferences(cx),
             "cancel"=>self.close_preferences(w,cx),
             "apply"=>self.save_preferences(w,cx),

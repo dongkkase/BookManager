@@ -37,6 +37,7 @@ impl State {
 impl Desk {
     pub(in super::super) fn scroll_preference(&self,i:usize){
         let p=&self.prefs;
+        if p.page==2 && p.folders.is_some() {self.scroll_folder_action(i);return;}
         if p.page!=3 || i<BEGIN {p.scroll.scroll_to_item(i);return;}
         let mut index=BEGIN;
         for (r,(_,actions)) in p.associations.groups(self.width).into_iter().enumerate() {

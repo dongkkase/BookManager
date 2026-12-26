@@ -95,7 +95,7 @@ impl Desk {
             }
         } else {
             if i == 1 {
-                bar = bar.child(button(square("Plus", c).w(px(26.)), "library-add", c, cx, Desk::library_setup));
+                bar = bar.child(button(square("Plus", c).w(px(26.)), "library-add", c, cx, Desk::open_library_settings));
             }
             bar = bar.child(button(
                 square("EllipsisVertical", c).w(px(26.)),

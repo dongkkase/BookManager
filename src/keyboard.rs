@@ -8,6 +8,7 @@ mod history;
 #[cfg(feature="visual-checks")]
 mod probe;
 pub(crate) use buttons::{checked,click,describe};
+pub(crate) use dialog::reveal;
 
 use super::*;
 use buttons::{Button,Group};

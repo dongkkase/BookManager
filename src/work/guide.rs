@@ -181,7 +181,7 @@ impl Desk {
         self.work.guide.highlight=None;
         match action{
             Action::Follow(0)|Action::Manage=>{
-                if self.lib.shared.is_some(){self.edit_libraries(None,false,w,cx);}
+                if self.lib.shared.is_some(){self.open_library_settings(w,cx);}
                 else {self.pop(Menu::Libraries,w,cx);}
             }
             Action::Follow(1|3|4)=>self.return_folder(w,cx),

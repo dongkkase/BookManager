@@ -117,7 +117,7 @@ impl Desk {
             Action::Go(to)=>self.go(to,w,cx),
             Action::Popup(menu)=>self.pop(menu,w,cx),
             Action::Web(url)=>self.open_help_link(url,cx),
-            Action::Libraries=>self.library_setup(w,cx),
+            Action::Libraries=>self.open_library_settings(w,cx),
             Action::Refresh(id)=>self.refresh_selected(id,w,cx),
             Action::Rename=>self.rename_selection(w,cx),
             Action::Move(series)=>{

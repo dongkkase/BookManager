@@ -916,7 +916,7 @@ impl Desk {
         }
         if self.menu == Menu::Palette { self.appearance_key(event, w, cx); return; }
         if self.menu==Menu::Language {self.language_key(key,w,cx);cx.stop_propagation();return;}
-        if self.menu==Menu::Preferences {self.preference_key(event,w,cx);cx.stop_propagation();return;}
+        if self.menu==Menu::Preferences {self.preference_key(event,w,cx);return;}
         if event.prefer_character_input {return;}
         if cmd && key=="," && self.shell_shortcut(event,w) {self.pop(Menu::Preferences,w,cx);cx.stop_propagation();return;}
         if key=="escape" && self.cancel_book_drop() {cx.notify();cx.stop_propagation();return;}

@@ -42,6 +42,7 @@ fn details(action:PrefAction,p:&Panel)->(&'static str,String) {
         Detail=>("상세 기록","이름과 메타데이터가 변경되기 전과 후의 값도 포함합니다."),
         Library=>("라이브러리 관리","폴더를 추가하거나 해제하고 표시 이름, 그룹과 순서를 편집합니다."),
         Association(_)=>("파일 연결",""),
+        Folder(_)=>("라이브러리",""),
         Viewer(i)=>(launch::viewer::TITLES[i],""),
         Reader=>("뷰어 사용 방법","책을 여는 방법과 뷰어 단축키를 확인합니다."),
         Api=>return (API[p.section],interface::tr(["책 유형마다 먼저 검색할 서비스를 선택합니다.","검색에 사용할 서비스와 국가, 지역을 설정합니다.",
@@ -67,7 +68,7 @@ const PAGE_COPY: [(&str, &str); 8] = [
 ];
 
 impl Desk {
-    fn preference_inset(&self) -> f32 {
+    pub(super) fn preference_inset(&self) -> f32 {
         (self.width * 0.0225).clamp(16., 32.)
     }
 
@@ -75,7 +76,7 @@ impl Desk {
         self.width <= 760. || self.width < 540. + 232. * interface::scale().max(1.)
     }
 
-    fn preference_sidebar(&self) -> f32 {
+    pub(super) fn preference_sidebar(&self) -> f32 {
         if self.preference_compact() { return 0.; }
         let base = 232. * interface::scale().max(1.) + if interface::current() > 0 { 26. } else { 0. };
         (base.min(324.) + self.preference_inset() + 6.).max(280.)
@@ -240,6 +241,7 @@ impl Desk {
         pane=pane.child(row().w_full().flex_none().gap(px(20.)).child(heading).child(icon(symbol,28.,c.accent)));
         if p.loading {return pane.child(help("설정을 읽고 있습니다.",c));}
         if !p.ready {return pane.child(help("기존 앱과 연결된 저장 폴더를 먼저 확인하세요.",c));}
+        if p.page==2 && p.folders.is_some() {return pane.child(self.preference_library(cx));}
         let mut context=col().w_full().flex_none().gap(px(6.));
         match p.page {
             2=>context=context.child(help(interface::format("등록된 라이브러리 {}개",&[&number(self.lib.roots.len())]),c)),

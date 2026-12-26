@@ -18,7 +18,13 @@ impl Desk {
     pub(crate) fn preference_key(&mut self,event:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>){
         let k=event.keystroke.key.as_str();
         let mods=event.keystroke.modifiers;
-        self.preference_command(k,mods.shift,mods.platform||mods.control,w,cx);
+        if event.prefer_character_input {return;}
+        if !self.preference_folder_key(k,mods.alt,mods.shift,mods.platform||mods.control,w,cx) {
+            if self.folder_field(w,cx).is_some() {return;}
+            self.preference_command(k,mods.shift,mods.platform||mods.control,w,cx);
+        }
+        self.reveal_folder_cursor(w,cx);
+        cx.stop_propagation();
         cx.notify();
     }
 
@@ -60,6 +66,7 @@ impl Desk {
             p.choices.scroll_to_item(next,ScrollStrategy::Center);
             return;
         }
+        if k=="f5" && p.error.is_some() {self.read_preferences(cx);return;}
         if k=="escape" && p.page==7 && p.expanded.take().is_some(){return;}
         if k=="escape" || (cmd && matches!(k,"w"|"q")) {self.close_preferences(w,cx);return;}
         if cmd && matches!(k,"s"|"enter"){self.save_preferences(w,cx);return;}

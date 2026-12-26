@@ -3823,3 +3823,25 @@ GPU를 사용할 수 없어 이번에는 CPU로 표시합니다.	The GPU was una
 오픈소스 · 저작권	Open source · Copyright	オープンソース · 著作権
 BookManager와 포함된 구성요소의 라이선스 정보를 확인합니다.	View license information for BookManager and its included components.	BookManagerと含まれるコンポーネントのライセンス情報を確認します。
 적용을 누르면 변경사항이 저장됩니다. 관리 작업은 별도로 실행됩니다.	Apply saves your changes. Management actions run separately.	適用を押すと変更が保存されます。管理操作は別に実行されます。
+라이브러리 폴더 등록	Library Folder Registration	ライブラリフォルダ登録
+드래그하거나 Alt + ↑/↓로 이동	Drag or press Alt + ↑/↓ to move	ドラッグまたは Alt + ↑/↓ で移動
+별칭	Alias	別名
+라이브러리에 표시할 이름	Library display name	ライブラリに表示する名前
+여기에 놓으면 그룹에서 제외됩니다.	Drop here to remove from the group.	ここにドロップするとグループから外れます。
+인덱스 및 캐시 관리	Index & Cache Maintenance	インデックスとキャッシュ管理
+이 영역의 관리 작업은 하단의 ‘적용’ 버튼과 별개로 실행됩니다.	Management actions in this section run independently of the Apply button at the bottom.	この領域の管理操作は、下部の「適用」ボタンとは別に実行されます。
+인덱스 색인 갱신	Update Index	インデックス更新
+저장된 중복 파일 매칭 결과 캐시를 초기화합니다.	Initialize saved duplicate file match result cache.	保存済みの重複ファイル一致結果キャッシュを初期化します。
+중복 매칭 캐시 초기화	Clear Duplicate Cache	重複キャッシュをクリアします
+등록 폴더	Registered folders	登録フォルダー
+폴더 탭에 표시될 이름과 그룹, 순서입니다. 변경사항은 ‘적용’을 누르면 반영됩니다.	Names, groups, and order as shown in the Folders tab. Click Apply for changes to take effect.	フォルダータブに表示される名前・グループ・順序です。「適用」を押すと変更が反映されます。
+항목을 누르면 해당 라이브러리를 수정할 수 있습니다.	Select an item to edit that library.	項目を選択すると、そのライブラリを編集できます。
+라이브러리 미리보기	Library preview	ライブラリのプレビュー
+관리할 라이브러리 대상 폴더를 추가하세요. (등록된 폴더는 중복 검사에도 사용됩니다.)	Add target folders for the library. (Registered folders are also used for duplicate checks.)	管理するライブラリ対象フォルダを追加してください。(登録されたフォルダは重複検査にも使用されます。)
+NAS나 대용량 드라이브의 폴더를 지정할 수 있습니다.	You can specify folders on a NAS or high-capacity drive.	NASや大容量ドライブのフォルダを指定できます。
+적용한 폴더에서 새 책과 변경된 파일을 확인합니다.	Check saved folders for new books and changed files.	適用済みのフォルダで新しい本や変更されたファイルを確認します。
+라이브러리가 없습니다	No libraries	ライブラリがありません
+이미 등록된 라이브러리입니다.	This library is already registered.	このライブラリは登録済みです。
+별칭과 그룹 이름은 256자 이내로 입력하세요.	Use up to 256 characters for the alias and group name.	別名とグループ名は256文字以内で入力してください。
+추가할 라이브러리의 실제 폴더를 확인하세요.	Check that the library folder exists and can be opened.	追加するライブラリのフォルダを確認してください。
+다른 창에서 라이브러리 설정을 변경했습니다. F5로 다시 읽으세요.	Library settings changed in another window. Press F5 to reload.	別のウィンドウでライブラリ設定が変更されました。F5で再読み込みしてください。

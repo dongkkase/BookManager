@@ -69,15 +69,21 @@ impl Shared {
         }
     }
 
-    pub(crate) fn preferences(&self)->Result<(crate::preferences::Values,PathBuf)> {
-        Ok((crate::preferences::Values::read(&self.settings()?.value),self.0.source.clone()))
+    pub(crate) fn preferences(&self)->Result<(crate::preferences::Values,PathBuf,Vec<scan::Registration>)> {
+        let raw=self.settings()?.value;
+        let folders=scan::registry::parse(&raw)?;
+        Ok((crate::preferences::Values::read(&raw),self.0.source.clone(),folders))
     }
 
-    pub(crate) fn apply_preferences(&self,old:&crate::preferences::Values,next:&crate::preferences::Values)
-        ->Result<crate::preferences::Values>{
+    pub(crate) fn apply_preferences(&self,old:&crate::preferences::Values,next:&crate::preferences::Values,
+        folders:Option<(&[scan::Registration],&[scan::Registration])>,
+    )->Result<(crate::preferences::Values,Vec<PathBuf>)>{
+        if let Some((before,after))=folders {
+            return self.register_with(before,after,|raw|next.commit(old,raw));
+        }
         let mut settings=self.settings()?;
         let saved=next.commit(old,&mut settings.value)?;
-        settings.commit(||Ok(saved))
+        settings.commit(||Ok((saved,Vec::new())))
     }
 
     pub(crate) fn apply_appearance(&self, old: crate::appearance::Theme, next: crate::appearance::Theme)

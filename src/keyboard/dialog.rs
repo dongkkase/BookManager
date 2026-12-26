@@ -46,7 +46,7 @@ impl Menu {
     }
 }
 
-pub(super) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
+pub(crate) fn reveal(handle:&ScrollHandle, bounds:Bounds<Pixels>)->Pixels {
     let viewport=handle.bounds();
     if viewport.size.height<=px(0.) {return px(0.);}
     let upper=viewport.top()+px(3.)-bounds.top();

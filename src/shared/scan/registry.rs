@@ -74,6 +74,14 @@ impl Shared {
     }
 
     pub(crate) fn register(&self,expected:&[Registration],next:&[Registration])->Result<Vec<PathBuf>> {
+        self.register_with(expected,next,|_|Ok(())).map(|(_,scan)|scan)
+    }
+
+    // Validate new roots before taking the settings lock. A concurrent change
+    // to either part of the draft must abort the entire save.
+    pub(in crate::shared) fn register_with<T>(
+        &self,expected:&[Registration],next:&[Registration],edit:impl FnOnce(&mut Value)->Result<T>,
+    )->Result<(T,Vec<PathBuf>)> {
         let mut seen=HashSet::new();
         let mut paths=Vec::new();
         for item in next {
@@ -89,7 +97,9 @@ impl Shared {
         let previous=expected.iter().map(|r|signature(&r.path)).collect::<Result<HashSet<_>>>()?;
         let changed=previous!=seen;
         let mut scan=Vec::new();
-        self.patch(|raw|{
+        let mut settings=self.settings()?;
+        let saved={
+            let raw=&mut settings.value;
             ensure!(parse(raw)?==expected,"다른 창에서 라이브러리 설정을 변경했습니다. F5로 다시 읽으세요.");
             if changed {
                 raw["last_tab_id"]=Value::String("folder".into());
@@ -113,9 +123,9 @@ impl Shared {
             raw["libraries"]=serde_json::json!(paths);
             raw["dup_check_folders"]=serde_json::json!(paths);
             raw["library_entries"]=Value::Array(updated);
-            Ok(())
-        })?;
-        Ok(scan)
+            edit(raw)?
+        };
+        settings.commit(||Ok((saved,scan)))
     }
 
     pub(crate) fn states(&self,db:&Connection,roots:&[Registration])->Result<Vec<Status>> {
