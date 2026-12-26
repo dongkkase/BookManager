@@ -670,3 +670,71 @@ fn vertical_korean_and_sideways_latin_keep_order_links_images_and_selection() {
 
 #[path="fixed_tests.rs"]
 mod fixed_tests;
+
+#[test]
+fn nested_contents_keep_the_next_line_and_respect_list_style() {
+    let html=r#"<style>body{margin:0;font-size:16px;line-height:20px}ul{list-style:none}</style>
+        <ol type="I"><li>A<ul><li>B</li><li>C</li></ul></li><li>D</li></ol>"#;
+    let doc=read(html);
+    let p=&doc.pages[0];
+    assert_eq!(p.value,"A\nB\nC\nD\n");
+    assert_eq!(p.glyphs.len(),4);
+    for pair in p.glyphs.windows(2) {near(pair[1].y-pair[0].y,20.);}
+    near(p.glyphs[1].x-p.glyphs[0].x,40.);
+    near(p.glyphs[3].x,p.glyphs[0].x);
+    assert!(p.furniture.iter().any(|g|g.y==p.glyphs[0].y));
+    assert!(p.furniture.iter().all(|g|g.y==p.glyphs[0].y || g.y==p.glyphs[3].y));
+    let other=read(&html.replace("list-style:none","margin-top:5px"));
+    near(other.pages[0].glyphs[1].y-other.pages[0].glyphs[0].y,25.);
+}
+
+#[test]
+fn absolute_corners_wait_for_the_padded_box_and_do_not_displace_prose() {
+    let html=r#"<style>
+        body{margin:0;font-size:16px;line-height:24px}
+        .note{position:relative;width:180px;padding:10px;margin:12px 0 0 20px}
+        .frame{position:absolute;inset:0}
+        .frame i{display:block;position:absolute;width:2px;height:76px;background:#182030}
+        .end{bottom:0;right:0}
+        </style><div class="note"><span class="frame"><i></i><i class="end"></i></span>AB<br/>CD<br/>EF</div>"#;
+    let doc=read(html);
+    let bare=read(&html.replace("<span class=\"frame\"><i></i><i class=\"end\"></i></span>",""));
+    let page=&doc.pages[0];
+    assert_eq!(page.value,bare.pages[0].value);
+    near(page.glyphs[0].y,bare.pages[0].glyphs[0].y);
+    assert_eq!(page.decor.len(),2);
+    let a=page.decor[0].0;
+    let b=page.decor[1].0;
+    near(a.x,60.);
+    near(a.y,52.);
+    near(b.x,258.);
+    near(b.y,68.);
+    let linked=read(&html.replace("<i></i>",r##"<a href="#x">link</a>"##));
+    assert!(linked.pages[0].value.contains("link"));
+    assert!(!linked.pages[0].links.is_empty());
+}
+
+#[test]
+fn only_the_last_block_accounts_for_its_ancestors_bottom_padding() {
+    let content="<p>A</p><p>B</p><p>C</p><p>D</p>";
+    let html=format!(r#"<main style="padding-bottom:13px"><section style="border-bottom:8px solid">{content}</section></main>"#);
+    let d=short(&html);
+    assert_eq!(d.pages.len(),2);
+    assert_eq!(d.pages[0].value,"A\nB\nC\n");
+    assert_eq!(d.pages[1].value,"D\n");
+    let exact=short(&html.replace("13px","12px"));
+    assert_eq!(exact.pages.len(),1);
+    let trailing=short(&html.replace("</main>","<p>E</p></main>"));
+    assert_eq!(trailing.pages[0].value,"A\nB\nC\nD\n");
+}
+
+#[test]
+fn an_invisible_leading_line_does_not_crop_or_offset_a_full_size_illustration() {
+    let html="\u{feff}<style>body{margin:8px;line-height:19px}</style><body><div><img src='../Art.svg' style='width:160px;height:90px;vertical-align:middle'></div></body>";
+    let d=Document::new(book(html,"",&[]),Layout{width:220.,height:120.,pad_x:10.,pad_y:10.,..Layout::default()}).unwrap();
+    assert_eq!(d.pages.len(),1);
+    let r=d.pages[0].pictures[0].1;
+    near(r.x,18.);
+    near(r.y,10.);
+    near(r.h,90.);
+}

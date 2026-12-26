@@ -1,8 +1,31 @@
-//! Keep absolutely positioned blocks outside the running text of a fixed page.
+//! Place fixed-page content and the decorative layers of reflowable blocks.
 use super::*;
 use super::super::fixed::Position;
 
 impl Flow<'_,'_,'_> {
+    // Empty spans are frequently used for corners and frames. Never defer
+    // actual prose, anchors, illustrations or interactive items on these grounds.
+    pub(super) fn is_ornament(&self,el:ElementRef<'_>,parent:Block)->bool {
+        for (i,node) in el.descendants().enumerate() {
+            if i>=128 {return false;}
+            if let Some(e)=ElementRef::wrap(node) {
+                if !matches!(e.value().name(),"span"|"i"|"b"|"div"|"em"|"strong") || e.attr("id").is_some() {return false;}
+            } else if node.value().as_text().is_some_and(|s|!s.trim().is_empty()) {return false;}
+        }
+        let frame=Rect{x:0.,y:0.,w:parent.width,h:parent.style.height};
+        let (_,pos)=self.sheet.resolve_style(el,parent.style,self.engine.layout,parent.width,Some(frame));
+        pos.absolute
+    }
+
+    pub(super) fn paint_ornaments(&mut self,elements:Vec<ElementRef<'_>>,block:Block,top:f32,depth:usize)->Result<()> {
+        let [t,r,b,l]=block.style.padding;
+        let frame=Rect{x:block.left-l,y:top-t,w:block.width+l+r,h:(self.y-top+t+b).max(0.)};
+        let previous=self.fixed.replace(frame);
+        let result=elements.into_iter().try_for_each(|e|self.walk(e,block,block.style,None,depth+1));
+        self.fixed=previous;
+        result
+    }
+
     pub(super) fn positioned(&mut self,el:ElementRef<'_>,parent:Block,mut style:Style,pos:Position,
         link:Option<usize>,depth:usize)->Result<()> {
         let Some(frame)=self.fixed else {return self.contents(el,parent,style,link,depth,parent.style);};

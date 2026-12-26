@@ -1,5 +1,5 @@
 //! The paged reader's CSS subset. Style rules never trigger requests or script execution.
-use super::Layout;
+use super::{Layout,lists::Marker};
 use scraper::{ElementRef, Selector};
 use std::collections::HashMap;
 
@@ -160,6 +160,9 @@ pub struct Style {
     pub max_height: f32,
     pub min_height: f32,
     pub block: bool,
+    pub marker: Marker,
+    pub list_item: bool,
+    pub positioned: bool,
     pub hidden: bool,
     pub concealed: bool,
     pub break_before: bool,
@@ -168,6 +171,7 @@ pub struct Style {
     pub avoid_before: bool,
     pub avoid_after: bool,
     pub keep_next: f32,
+    pub trailing_inset: f32,
     pub vertical: Vertical,
     pub vertical_flow:bool,
     pub float: Float,
@@ -210,7 +214,7 @@ impl Style {
             space:self.space,word_space:self.word_space,ink:self.ink,weight:self.weight,italic:self.italic,
             shadow:self.shadow,underline:self.underline,strike:self.strike,pre:self.pre,nowrap:self.nowrap,wrap:self.wrap,
             align:self.align,ruby_under:self.ruby_under,indent:self.indent,indent_percent:self.indent_percent,
-            widows:self.widows,orphans:self.orphans,
+            widows:self.widows,orphans:self.orphans,marker:self.marker,
             ..Self::default()
         }
     }
@@ -575,7 +579,7 @@ impl Sheet {
                 .into_iter().find(|code|tag.eq_ignore_ascii_case(code));
         }
         s.block=matches!(tag,"html"|"body"|"section"|"article"|"header"|"footer"|"nav"|"main"|"p"|"div"|"aside"
-            |"h1"|"h2"|"h3"|"h4"|"h5"|"h6"|"ul"|"ol"|"li"|"blockquote"|"pre"|"figure"|"figcaption"
+            |"h1"|"h2"|"h3"|"h4"|"h5"|"h6"|"ul"|"ol"|"menu"|"li"|"blockquote"|"pre"|"figure"|"figcaption"
             |"table"|"tr"|"hr"|"dl"|"dt"|"dd"|"address"|"center"|"caption");
         let mut top = 0.;
         match tag {
@@ -593,7 +597,14 @@ impl Sheet {
             "p"|"dl"|"pre" => top=if layout.optimized {0.52} else {1.},
             "hr" => top=0.5,
             "blockquote"|"figure" => {s.margin=[0.,40.,0.,40.];top=1.;}
-            "ul"|"ol" => {s.padding[3]=40.;top=1.;}
+            "ul"|"ol"|"menu" => {
+                s.padding[3]=40.;
+                let nesting=el.ancestors().filter_map(ElementRef::wrap)
+                    .filter(|node|matches!(node.value().name(),"ul"|"ol"|"menu")).take(2).count();
+                if nesting==0 {top=1.;}
+                s.marker=if tag=="ol" {Marker::Decimal}else{[Marker::Disc,Marker::Circle,Marker::Square][nesting]};
+            }
+            "li"=>s.list_item=true,
             "dd" => s.margin[3]=40.,
             "b"|"strong"|"th"=>s.weight=700,
             "i"|"em"|"cite"=>s.italic=true,
@@ -615,6 +626,7 @@ impl Sheet {
             _=>{}
         }
         if tag=="pre" {s.pre=true;}
+        if matches!(tag,"ul"|"ol"|"li") && let Some(attr)=el.attr("type") {s.marker=s.marker.html(attr);}
         if let Some(a)=el.attr("align").and_then(align) {s.align=a;}
         let inline=el.attr("style").map(parse).unwrap_or_default();
         let mut list=vec![];
@@ -689,15 +701,18 @@ impl Sheet {
             let raw=d.value.as_str();
             let key=d.key.as_str();
             match (key,raw) {
+                ("list-style"|"list-style-type",v)=>s.marker=s.marker.css(v),
                 ("display","none")=>s.hidden=true,
                 ("visibility","hidden"|"collapse")=>invisible=true,
                 ("visibility","visible")=>invisible=false,
                 ("display","block"|"table"|"list-item"|"flex"|"-webkit-flex"|"-webkit-box"|"grid"|"table-row"|"table-cell")=>{
+                    s.list_item=raw=="list-item";
                     s.block=true;s.hidden=false;s.table=raw=="table";s.cell=raw=="table-cell";
                     s.flex=matches!(raw,"flex"|"-webkit-flex");
                     s.legacy_box=raw=="-webkit-box";s.inline_box=false;
                 }
                 ("display","inline"|"inline-block"|"contents")=>{
+                    s.list_item=false;
                     s.block=false;s.hidden=false;s.inline_box=raw=="inline-block";s.table=false;s.flex=false;s.legacy_box=false;
                 }
                 ("page-break-before"|"break-before"|"page-break-after"|"break-after",v)=>{
@@ -728,6 +743,7 @@ impl Sheet {
                 ("word-break","keep-all")=>s.wrap=Wrap::Keep,
                 ("word-break","normal"|"break-word")=>s.wrap=Wrap::Normal,
                 ("box-sizing",v)=>s.border_box=v=="border-box",
+                ("position",v) if !layout.optimized=>s.positioned=matches!(v,"relative"|"absolute"|"fixed"),
                 ("top"|"right"|"bottom"|"left",v) if pos.absolute || pos.relative=>{
                     if let Some(edge)=side(key) {
                         pos.edges[edge]=if edge%2==0 {vertical(v)}else{len(v)};

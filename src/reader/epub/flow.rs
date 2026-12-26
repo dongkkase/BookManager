@@ -156,6 +156,7 @@ struct Flow<'a,'b,'c> {
     sheet:&'a Sheet,
     sounds:&'a super::sound::Map,
     labels:&'a super::checks::Labels,
+    numbers:&'a super::lists::Numbers,
     revealed:bool,
     page:Page,
     y:f32,
@@ -217,9 +218,10 @@ impl Typesetter<'_,'_> {
             style=sheet.compute(root,style,layout,width);
         }
         let block=Block{id:0,left:layout.pad_x,width,style};
+        let numbers=super::lists::numbers(body);
         let mut flow=Flow {
             fixed:sheet.fixed.then_some(Rect{x:0.,y:0.,w:layout.width,h:layout.height}),
-            engine:self,section:n,offset:0,path,sheet,sounds,labels,revealed:false,page:Page::new(n,0,layout.paper),
+            engine:self,section:n,offset:0,path,sheet,sounds,labels,numbers:&numbers,revealed:false,page:Page::new(n,0,layout.paper),
             y:layout.pad_y+layout.heading(),margin:0.,paper:layout.paper,pending:vec![path.to_string()],
             spoken:spoken::Voice::default(),declared:section.html.contains("data-bm-tts"),
             para:Paragraph::default(),nodes:0,glyphs:vec![],lines:vec![],spacing:vec![],breaks:vec![],
@@ -363,6 +365,15 @@ impl Flow<'_,'_,'_> {
     fn contents(&mut self,el:ElementRef<'_>,parent:Block,mut s:Style,mut link:Option<usize>,depth:usize,inherited:Style)->Result<()> {
         let layout=self.engine.layout;
         let tag=el.value().name();
+        // The last child and the closing padding of its containers belong
+        // to the same fragment. Do not spend that space on earlier siblings.
+        if s.block && inherited.block && self.fixed.is_none() && s.float==Float::None {
+            let inset=inherited.padding[2]+inherited.border[2].width+inherited.trailing_inset;
+            if inset>0. && !el.next_siblings().any(|n|n.value().is_element() ||
+                n.value().as_text().is_some_and(|v|!v.trim().is_empty())) {
+                s.trailing_inset=inset;
+            }
+        }
         if s.block && !s.break_after
             && let Some(next)=el.next_siblings().find_map(ElementRef::wrap)
             && (s.avoid_after || self.sheet.check_next ||
@@ -542,6 +553,7 @@ impl Flow<'_,'_,'_> {
         let start_page=self.engine.pages.len();
         let start_index=self.page.decor.len();
         let starts=(self.page.pictures.len(),self.page.glyphs.len(),self.page.links.len(),self.page.furniture.len());
+        let mut ornaments=vec![];
         if tag=="hr" {
             let height=s.height.max(1.);
             let y=self.advance(height)?;
@@ -551,12 +563,9 @@ impl Flow<'_,'_,'_> {
         } else if s.table && self.table_row(el,block,link,depth)? {
             // Each cell has already emitted its own lines.
         } else {
-            if tag=="li" {
+            if s.list_item && s.marker!=super::lists::Marker::None {
                 // A list marker sits outside the block; it must not change wrapping or selectable text.
-                let parent_tag=el.parent().and_then(ElementRef::wrap).map(|p|p.value().name());
-                let number=el.prev_siblings().filter_map(ElementRef::wrap)
-                    .filter(|t|t.value().name()=="li").take(999).count()+1;
-                let marker=if parent_tag==Some("ol"){format!("{number}. ")}else{"•  ".to_string()};
+                let marker=s.marker.label(self.numbers.get(&el.id()).copied().unwrap_or(1));
                 let mut glyphs=vec![];
                 self.engine.fonts.shape(&marker,s,0,&mut glyphs);
                 let mut x=block.left-glyphs.iter().map(|g|g.advance).sum::<f32>();
@@ -568,7 +577,7 @@ impl Flow<'_,'_,'_> {
                 self.page.furniture.extend(glyphs);
             }
             let first=self.para.text.len();
-            self.children(el,0,block,s,link,depth)?;
+            ornaments=self.children(el,0,block,s,link,depth)?;
             if !s.block && first<self.para.text.len() {
                 let left=s.margin[3]+s.padding[3]+s.border[3].width;
                 let right=s.margin[1]+s.padding[1]+s.border[1].width;
@@ -595,6 +604,9 @@ impl Flow<'_,'_,'_> {
                     self.y+=space;
                     self.margin=0.;
                 }
+                if !ornaments.is_empty() {
+                    self.paint_ornaments(ornaments,block,start_y,depth)?;
+                }
                 self.decorate(block,start_y,start_index,artwork);
             }
             let bottom=s.padding[2]+s.border[2].width;
@@ -616,7 +628,9 @@ impl Flow<'_,'_,'_> {
         if self.declared {self.spoken.record(&mut self.para.voice,&self.para.text[from..],from);}
     }
 
-    fn children(&mut self, el:ElementRef<'_>,skip:usize,block:Block,s:Style,link:Option<usize>,depth:usize)->Result<()> {
+    fn children<'d>(&mut self, el:ElementRef<'d>,skip:usize,block:Block,s:Style,link:Option<usize>,depth:usize)
+        ->Result<Vec<ElementRef<'d>>> {
+        let mut ornaments=vec![];
         let mut ruby_start=self.para.text.len();
         for child in el.children().skip(skip) {
             if let Some(element)=ElementRef::wrap(child) {
@@ -633,6 +647,10 @@ impl Flow<'_,'_,'_> {
                         }
                     }
                     ruby_start=end;
+                    continue;
+                }
+                if skip==0 && s.block && s.positioned && self.fixed.is_none() && self.is_ornament(element,block) {
+                    ornaments.push(element);
                     continue;
                 }
                 self.walk(element,block,s,link,depth+1)?;
@@ -652,7 +670,7 @@ impl Flow<'_,'_,'_> {
                 }
             }
         }
-        Ok(())
+        Ok(ornaments)
     }
 
     // The inline part of <p style="display:table"><span class="cell">…</span>
@@ -1023,7 +1041,7 @@ impl Flow<'_,'_,'_> {
         let remaining=&self.lines[start..];
         let mut count=0;
         for (idx,line) in remaining.iter().enumerate() {
-            let trailing=if idx+1==remaining.len() {style.padding[2]+style.border[2].width+style.keep_next}else{0.};
+            let trailing=if idx+1==remaining.len() {style.padding[2]+style.border[2].width+style.keep_next+style.trailing_inset}else{0.};
             if used+line.height+trailing>available+0.001 {break;}
             used+=line.height;
             count+=1;
@@ -1142,6 +1160,14 @@ impl Flow<'_,'_,'_> {
         let mut start=0;
         while start<self.lines.len() {
             let mut n=self.line_count(start,block.style);
+            if n==0 && self.page.empty() && self.fixed.is_none() && self.lines.len()==1
+                && para.runs.len()==1 && para.runs[0].picture.is_some() && self.floats.is_empty()
+                && self.y+self.margin+self.lines[0].height>self.bottom()+0.03 {
+                // Collapse the empty leading column generated by a BOM or a
+                // margin before a full-page image. Keep the next column's origin.
+                self.y=self.engine.layout.pad_y;
+                self.margin=0.;
+            }
             if n==0 && !self.page.empty() {
                 let wrap=!self.floats.is_empty() || !self.deferred.is_empty();
                 self.finish()?;
