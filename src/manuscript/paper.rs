@@ -24,6 +24,7 @@ pub(super) struct Page {
 
 pub(super) struct Object {
     pub separator:Option<String>,
+    pub movie:Option<video::Card>,
     pub id:String,
     pub image:Option<Picture>,
     pub width:Pixels,
@@ -166,6 +167,7 @@ impl Page {
         let id=node.attr("assetId");
         let image=node.kind=="image";
         let preview=self.images.get(id).cloned().flatten();
+        let movie=video::Card::new(node);
         let mut width=if image {
             let n=numeric(&node.attrs["width"],100.);
             if node.attr("widthUnit")=="px" {px(n).min(width)} else {width*(n/100.)}
@@ -176,15 +178,16 @@ impl Page {
             let ratio=y as f32/(x.max(1) as f32);
             let h=width*ratio;
             if h>px(520.) {width=px(520./ratio);px(520.)} else {h}
-        } else if image {px(138.)} else {px(38.)};
+        } else if image {px(138.)} else if movie.is_some() {px(90.)} else {px(38.)};
         let caption=match node.kind.as_str() {
             "horizontalRule"=>crate::writer::elements::decoration(node.attr("dividerStyle")).to_owned(),
+            "media" if movie.is_some()=>String::new(),
             "media"=>format!("미디어   {}",if node.attr("title").is_empty() {node.attr("url")} else {node.attr("title")}),
             "audio"=>format!("오디오   {}",self.names.get(id).map_or(node.attr("title"),String::as_str)),
             _ if preview.is_some()=>node.attr("caption").to_owned(),
             _=>self.names.get(id).cloned().unwrap_or_else(||"이미지 자료가 없습니다".into()),
         };
-        Object{id:if image {id.into()} else {String::new()},image:preview,width,height,caption,
+        Object{id:if image {id.into()} else {String::new()},image:preview,width,height,caption,movie,
             separator:(node.kind=="horizontalRule").then(||node.attr("dividerStyle").to_owned())}
     }
 

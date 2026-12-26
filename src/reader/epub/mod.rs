@@ -6,7 +6,7 @@ mod sound;
 mod checks;
 pub use checks::Toggle;
 pub use sound::{Cue,Track};
-pub use actions::video;
+pub use actions::{video,embedded_video};
 use actions::Target;
 mod screen;
 mod spoken;

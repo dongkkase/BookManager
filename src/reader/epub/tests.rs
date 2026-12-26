@@ -806,3 +806,49 @@ fn embedded_rasters_survive_reflow_keep_alts_and_reject_spoofed_media() {
     assert_eq!(d.pages[0].pictures[0].0,asset);
     assert!(d.pages[0].value.contains("한 장"));
 }
+
+#[test]
+fn recognized_video_frames_keep_titles_timestamps_and_normalized_links() {
+    let html=r##"<body><a href="#clip">보기</a>
+        <iframe id="clip" src="//www.youtube.com/embed/jNQXAC9IVRw?start=&amp;t=1m30s" title="제목 A"></iframe>
+        <object data="https://player.vimeo.com/video/123456789?h=a1b2c3d4e5" title="두 번째"></object>
+        <embed src="https://www.youtube-nocookie.com/embed/jNQXAC9IVRw"/>
+        <iframe src="https://www.youtube.com.evil.test/embed/jNQXAC9IVRw" title="숨김"></iframe>
+        <figure data-media-url="https://vimeo.com/12345" data-title="세 번째"></figure>
+        <figure data-media-url="https://vimeo.com/45678"><figcaption>다른 설명</figcaption>
+            <a href="https://example.org/info">추가 정보</a></figure>
+        <figure class="external-media"><figcaption>내보낸 영상</figcaption>
+            <p><a href="https://www.youtube.com/watch?v=jNQXAC9IVRw&amp;t=9">YouTube · url</a></p></figure>
+        <figure class="external-media"><img src="../Art.svg"/><p><a href="https://vimeo.com/222">그림도 보이기</a></p></figure>
+        </body>"##;
+    let mut d=read(html);
+    for optimized in [false,true] {
+        d.reflow(Layout{optimized,..Default::default()}).unwrap();
+        let all=d.pages.iter().map(|p|p.value.as_str()).collect::<String>();
+        for title in ["제목 A","두 번째","세 번째","내보낸 영상","그림도 보이기","다른 설명","추가 정보"] {assert!(all.contains(title),"{title}");}
+        assert!(!all.contains("숨김"));
+        assert_eq!(all.contains("YouTube · url"),!optimized);
+        assert_eq!(d.pages.iter().map(|p|p.pictures.len()).sum::<usize>(),1);
+        let targets=d.pages.iter().flat_map(|p|p.sites.iter().map(|(_,url)|url.as_ref())).collect::<std::collections::HashSet<_>>();
+        assert_eq!(targets,std::collections::HashSet::from([
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw&t=90","https://vimeo.com/123456789/a1b2c3d4e5",
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw","https://vimeo.com/12345",
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw&t=9","https://vimeo.com/222","https://example.org/info",
+        ]));
+    }
+}
+
+#[test]
+fn editable_video_addresses_match_provider_rules() {
+    for path in ["shorts","embed","live"] {
+        let url=format!("https://m.youtube.com/{path}/abcdefghijk/");
+        assert_eq!(video(&format!("{url}?start=&t=2h1m2s")).as_deref(),Some("https://www.youtube.com/watch?v=abcdefghijk&t=7262"));
+        assert!(video(&format!("{url}/")).is_none());
+    }
+    assert!(video("//youtu.be/abcdefghijk").is_none());
+    assert!(video(&format!("{}https://youtu.be/abcdefghijk"," ".repeat(2048))).is_none());
+    assert_eq!(video("https://youtu.be/abcdefghijk?start=30&t=99").as_deref(),
+        Some("https://www.youtube.com/watch?v=abcdefghijk&t=30"));
+    assert!(embedded_video("//youtube.com.evil.test/embed/abcdefghijk").is_none());
+    assert!(video("https://vimeo.com/123456/invalid").is_none());
+}

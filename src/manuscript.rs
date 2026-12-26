@@ -14,6 +14,7 @@ mod layout;
 mod paint;
 mod paper;
 mod picture;
+mod video;
 mod typeset;
 mod ime;
 mod actions;
@@ -42,7 +43,7 @@ pub(crate) struct Revision {
 }
 
 #[derive(Clone,Copy)]
-pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear}
+pub(crate) enum Quick {Mark(&'static str),Color(bool),Marker,Paragraph,Clear,Video{at:usize,open:bool}}
 pub(crate) enum Signal {
     Edited(Edit),Revision(Revision),History(bool),Quick(Quick),Committed,Scroll(f64),Limit,
     Paste(Range<usize>,crate::writer::selection::Fragment),
@@ -52,7 +53,7 @@ pub(crate) enum Signal {
 impl EventEmitter<Signal> for Manuscript {}
 
 #[derive(Clone,Copy)]
-enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip)}
+enum Drag {Text(usize),Bar(Pixels),Column{at:usize,col:usize,start:Pixels,width:Pixels},Block(reorder::Move),Image(picture::Grip),Video(video::Hit)}
 
 pub(crate) struct Manuscript {
     focus:FocusHandle,
@@ -74,6 +75,7 @@ pub(crate) struct Manuscript {
     author:bool,
     escape_tab:bool,
     at_divider:bool,
+    over_video:Option<video::Hit>,
     page:Option<paper::Page>,
     paired:Option<(char,char)>,
 }
@@ -86,7 +88,7 @@ impl Manuscript {
     pub fn new(text:Rope,locked:bool,dirty:bool,cx:&mut Context<Self>)->Self {
         Self{focus:cx.focus_handle(),doc:Document::new(text,dirty),locked,layout:Rc::default(),
             jump:Jump::None,delta:px(0.),sync:false,drag:None,handle:None,column:None,floating:false,
-            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,escape_tab:false,at_divider:false,page:None,paired:None}
+            matches:Rc::default(),issues:Rc::default(),dark:false,navigation:None,code:None,author:false,escape_tab:false,at_divider:false,over_video:None,page:None,paired:None}
     }
     pub fn author(cx:&mut Context<Self>)->Self {
         Self{author:true,..Self::new(Rope::new(),false,false,cx)}
@@ -96,6 +98,7 @@ impl Manuscript {
         self.drag=None;
         self.handle=None;
         self.layout=Rc::default();
+        self.over_video=None;
         self.paired=None;
         self.matches=Rc::default();
         self.issues=Rc::default();
@@ -242,7 +245,8 @@ impl Manuscript {
 
 impl Render for Manuscript {
     fn render(&mut self,_:&mut Window,cx:&mut Context<Self>)->impl IntoElement {
-        div().relative().size_full().overflow_hidden().cursor(if self.at_divider {CursorStyle::ResizeLeftRight} else {CursorStyle::IBeam})
+        div().relative().size_full().overflow_hidden().cursor(if self.over_video.is_some() {CursorStyle::PointingHand}
+            else if self.at_divider {CursorStyle::ResizeLeftRight} else {CursorStyle::IBeam})
             .track_focus(&self.focus).key_context("Manuscript")
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(MouseButton::Left,cx.listener(Self::press))

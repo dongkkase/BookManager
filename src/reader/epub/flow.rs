@@ -337,18 +337,7 @@ impl Flow<'_,'_,'_> {
             }
             return Ok(());
         }
-        if matches!(tag,"iframe"|"object"|"embed") && el.attr("hidden").is_none()
-            && let Some(raw)=el.attr("src").or_else(||el.attr("data")) && let Some(url)=super::video(raw) {
-            let style=self.sheet.compute(el,inherited,self.engine.layout,parent.width);
-            if !style.hidden {
-                let index=self.engine.links.len();
-                let title=if url.starts_with("https://vimeo.com/") {"Vimeo에서 보기"}else{"YouTube에서 보기"};
-                self.engine.links.push(Target::Site(url.into()));
-                self.push_text(title,style,Some(index));
-            }
-            return Ok(());
-        }
-        if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"iframe"|"object"|"video"|"embed"|"form"|"button"|"input"|"rt"|"rp")
+        if matches!(tag,"head"|"script"|"noscript"|"style"|"link"|"template"|"video"|"form"|"button"|"input"|"rt"|"rp")
             || el.attr("hidden").is_some() {return Ok(());}
         let layout=self.engine.layout;
         let (mut s,pos)=if self.nodes==1 && let Some(root)=self.fragment {
@@ -386,6 +375,16 @@ impl Flow<'_,'_,'_> {
                 s.keep_next=collapse(s.margin[2],other.margin[0])+other.padding[0]+first;
             }
         }
+        let media=match tag {
+            "iframe"|"object"|"embed"=>{
+                let Some(source)=el.attr("src").filter(|s|!s.trim().is_empty()).or_else(||el.attr("data"))
+                    .and_then(super::embedded_video) else {return Ok(());};
+                Some((source,el.attr("title").unwrap_or_default().chars().take(2000).collect()))
+            }
+            "figure" if layout.optimized || el.attr("data-media-url").is_some()=>super::actions::figure(el),
+            _=>None,
+        };
+        if media.is_some() {s.block=true;}
         if tag=="br" && parent.style.legacy_box {return Ok(());}
         let replaced=matches!(tag,"img"|"svg"|"image");
         let in_flow=self.fragment.is_none() && !replaced && tag!="body";
@@ -548,7 +547,13 @@ impl Flow<'_,'_,'_> {
         let start_index=self.page.decor.len();
         let starts=(self.page.pictures.len(),self.page.glyphs.len(),self.page.links.len(),self.page.furniture.len());
         let mut ornaments=vec![];
-        if tag=="hr" {
+        if let Some((url,title))=media {
+            let index=self.engine.links.len();
+            let fallback=if url.starts_with("https://vimeo.com/") {"Vimeo에서 보기"}else{"YouTube에서 보기"};
+            self.engine.links.push(Target::Site(url.into()));
+            let label=if title.trim().is_empty() {fallback}else{title.trim()};
+            self.push_text(label,Style{underline:true,..s},Some(index));
+        } else if tag=="hr" {
             let height=s.height.max(1.);
             let y=self.advance(height)?;
             self.page.decor.push((Rect{x:block.left,y,w:block.width,h:height},Surface::Solid(s.background.unwrap_or(s.ink))));

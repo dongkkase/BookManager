@@ -1261,11 +1261,16 @@ async function verify() {
             await run('undo');
             await run('clip-web');
             assert.equal((await run('yes')).media.video, 1);
+            await run('clip-reveal');
+            assert.equal((await run('clip-card-edit')).media.editing, true);
+            await run('clip-change');
+            assert.equal((await run('yes')).media.video, 1);
             assert.equal((await run('clip-save')).saved, true);
             const project = await openProjectPackage(join(folder, 'Soundtrack.bmepub'), join(temp, 'verify-track'));
             const blocks = project.chapters[0].content.content;
             const media = blocks.find(n => n.type === 'media');
-            assert.equal(media.attrs.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=123');
+            assert.equal(media.attrs.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=135');
+            assert.equal(media.attrs.title, '두 번째 영상');
             const parts = blocks.flatMap(n => n.content ?? []).flatMap(n => n.marks ?? []).filter(m => m.type === 'audioRange');
             assert.equal(parts.length, linked.parts);
             const a = parts[0].attrs;

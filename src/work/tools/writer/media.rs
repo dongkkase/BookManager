@@ -257,7 +257,8 @@ impl Desk {
                 if m.kind=="audioRange" {pieces+=1;ids.insert(m.attrs["id"].to_string());}
             }
         });
-        json!({"audio":audio,"video":videos,"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty()})
+        json!({"audio":audio,"video":videos,"groups":ids.len(),"parts":pieces,"warning":!t.media.warning.is_empty(),
+            "editing":matches!(t.dialog,Dialog::Media{video:true,..}) && matches!(t.media.mode,Mode::Video(true))})
     }
 
     pub(super) fn exercise_media(&mut self,op:&str,folder:PathBuf,w:&mut Window,cx:&mut Context<Self>) {
@@ -297,6 +298,19 @@ impl Desk {
                 let form=&self.studio().media;
                 form.url.update(cx,|v,cx|v.set("https://youtu.be/dQw4w9WgXcQ?t=2m3s",w,cx));
                 form.title.update(cx,|v,cx|v.set("미디어 보기",w,cx));
+            }
+            "clip-reveal"=>{
+                let t=self.studio();
+                let at=t.session.as_ref().unwrap().flow.rows.iter().find(|row|row.node.kind=="media").unwrap().start;
+                t.body.update(cx,|m,cx|m.show(at..at,true,w,cx));
+            }
+            "clip-card-edit"=>self.studio().body.update(cx,|m,cx|m.check_video_edit(w,cx)),
+            "clip-change"=>{
+                let f=&self.studio().media;
+                assert_eq!(f.title.read(cx).content.as_ref(),"미디어 보기");
+                assert_eq!(f.url.read(cx).content.as_ref(),"https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=123");
+                f.title.update(cx,|v,cx|v.set("두 번째 영상",w,cx));
+                f.url.update(cx,|v,cx|v.set("https://www.youtube.com/embed/dQw4w9WgXcQ?start=135",w,cx));
             }
             "clip-save"=>self.writer_target(folder.join("Soundtrack.bmepub"),true,w,cx),
             _=>panic!("unknown media check"),

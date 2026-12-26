@@ -72,6 +72,7 @@ impl Desk {
         let result=match event {
             Signal::Quick(q)=>{
                 let action=match q {
+                    Quick::Video{..}=>return,
                     Quick::Mark(name)=>Edit::Text(Style::Mark(name)),
                     Quick::Clear=>Edit::Text(Style::Clean),
                     Quick::Paragraph=>Edit::Text(Style::Heading(0)),

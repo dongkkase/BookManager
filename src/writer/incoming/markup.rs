@@ -31,6 +31,45 @@ pub(super) fn convert(body:El<'_,'_>,source:&str,assets:&HashMap<String,AssetInf
     Ok((doc,reader.anchors))
 }
 
+// Only the provider link and plain caption survive import. A mixed figure
+// with prose, images or unrelated links stays in the regular conversion path.
+fn movie(n:El<'_,'_>)->Option<Arc<Node>> {
+    let (url,title)=if n.is("figure") {
+        let source=n.get("data-media-url");
+        if source.is_empty() && !n.get("class").split_ascii_whitespace().any(|s|s=="external-media") {return None;}
+        let mut caption=None;
+        let mut address=None;
+        let has_prose=|e:El<'_,'_>|e.children().any(|c|c.is_text() && c.text().is_some_and(|s|!s.trim().is_empty()));
+        if has_prose(n) {return None;}
+        for child in n.children().filter(El::is_element) {
+            if child.is("figcaption") && caption.is_none() {
+                if child.descendants().filter(El::is_element).any(|v|![
+                    "figcaption","span","b","i","em","strong","small","u","sup","sub","br",
+                ].iter().any(|name|v.is(name))) {return None;}
+                caption=Some(child.words());
+                continue;
+            }
+            if address.is_some() {return None;}
+            let link=if child.is("p") && !has_prose(child) && child.children().filter(El::is_element).count()==1 {
+                child.children().find(El::is_element)?
+            } else {child};
+            if !link.is("a") || link.children().any(|c|c.is_element()) {return None;}
+            address=Some(video(link.get("href"))?);
+        }
+        let url=if source.is_empty() {address?} else {
+            let url=video(source)?;
+            if address.is_some_and(|href|href!=url) {return None;}
+            url
+        };
+        let title=if n.get("data-title").trim().is_empty() {caption.unwrap_or_default()} else {n.get("data-title").to_owned()};
+        (url,title)
+    } else {
+        let raw=if n.get("src").trim().is_empty() {n.get("data")}else{n.get("src")};
+        (leaf::epub::embedded_video(raw)?,n.get("title").to_owned())
+    };
+    Some(Node::leaf("media",json!({"url":url,"title":limited(title.trim(),2000)})))
+}
+
 impl Reader<'_> {
     fn warn(&mut self,kind:Notice) {self.report.warn(kind,self.source);}
 
@@ -77,6 +116,12 @@ impl Reader<'_> {
         }
         if !n.is_element() {return Ok(());}
         let name=n.name();
+        if matches!(name.as_str(),"iframe"|"object"|"embed"|"figure") && let Some(mut video)=movie(n) {
+            self.flush(p,false);
+            self.register(n.get("id"),&mut video);
+            p.blocks.push(video);
+            return Ok(());
+        }
         if matches!(name.as_str(),"script"|"style"|"link"|"iframe"|"object"|"embed"|"form"|"input"|"button") {
             self.warn(if n.is("style") || n.is("link") {Notice::Style} else {Notice::Structure});
             return Ok(());

@@ -110,9 +110,23 @@ fn preview_spine_cover_and_reference_order_survive_reopening()->Result<()> {
         assert!(original.contains("새벽") && !original.contains("이른 아침"));
         assert!(spoken.contains("이른 아침") && !spoken.contains("새벽"));
     }
-    let (reopened,_)=incoming::read(&file,"ko",&Progress::default())?;
+    let (mut reopened,_)=incoming::read(&file,"ko",&Progress::default())?;
     assert_eq!(reopened.project.meta("title"),b.project.meta("title"));
     assert!(reopened.project.chapters.iter().any(|ch|ch.content.flatten().contains("불빛을 보았다.")));
+    let mut changed=None;
+    for (index,chapter) in reopened.project.chapters.iter_mut().enumerate() {
+        let flow=Flow::new(&chapter.content);
+        let Some(row)=flow.rows.iter().find(|r|r.node.kind=="media") else {continue;};
+        assert_eq!(row.node.attr("title"),"영상");
+        assert_eq!(row.node.attr("url"),"https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=100");
+        let root=&mut Arc::make_mut(chapter).content;
+        flow.media(root,row.start..row.end,"https://youtu.be/abcdefghijk?t=1m31s","<다시> & 설명",true)?;
+        changed=Some(index);
+    }
+    let preview=source(&reopened.project,changed.context("영상 정보가 유지되지 않았습니다.")?)?;
+    assert!(preview.contains("&lt;다시&gt; &amp; 설명"));
+    assert!(preview.contains("https://www.youtube.com/watch?v=abcdefghijk&amp;t=91"));
+    assert!(!preview.contains("<iframe") && !preview.contains("<script"));
     Ok(())
 }
 

@@ -212,3 +212,31 @@ fn import_can_ignore_a_trailer_without_allowing_rewrites()->Result<()> {
     assert_eq!(fs::read(path)?,raw);
     Ok(())
 }
+
+#[test]
+fn embedded_videos_become_editable_blocks_without_remote_markup()->Result<()> {
+    let html=r#"<body>
+        <p>앞<iframe id="clip" src="//www.youtube.com/embed/abcdefghijk?start=&amp;t=2m13s" title="설명 &amp; 제목"></iframe>뒤</p>
+        <object data="https://player.vimeo.com/video/123456?h=38b3ffb4df" title="두 번째"/>
+        <embed src="https://www.youtube-nocookie.com/embed/abcdefghijk/"/>
+        <figure data-media-url="https://vimeo.com/123" data-title="내 제목"><figcaption>대체</figcaption></figure>
+        <figure class="external-media"><figcaption>본문 유지</figcaption><p>설명 <a href="https://vimeo.com/124">주소</a></p></figure>
+        <iframe src="https://untrusted.invalid/evil" title="꺼내지 않음"></iframe>
+        <pre>https://youtu.be/abcdefghijk</pre></body>"#;
+    let doc=parse(html)?;
+    let mut report=Report::default();
+    let (root,ids)=markup::convert(doc.root_element(),"content/a.xhtml",&HashMap::new(),&mut report)?;
+    let items=root.content.iter().filter(|n|n.kind=="media").collect::<Vec<_>>();
+    assert_eq!(items.len(),4);
+    assert_eq!(ids.get("clip").map(String::as_str),Some(items[0].attr("id")));
+    assert_eq!(items[0].attr("title"),"설명 & 제목");
+    assert_eq!(items[0].attr("url"),"https://www.youtube.com/watch?v=abcdefghijk&t=133");
+    assert_eq!(items[1].attr("url"),"https://vimeo.com/123456/38b3ffb4df");
+    assert_eq!(items[2].attr("url"),"https://www.youtube.com/watch?v=abcdefghijk");
+    assert_eq!(items[3].attr("title"),"내 제목");
+    assert!(report.issues.contains_key(&Notice::Structure));
+    assert!(root.flatten().contains("앞뒤본문 유지설명 주소"));
+    assert!(!root.flatten().contains("꺼내지 않음"));
+    assert_eq!(root.content.last().unwrap().kind,"codeBlock");
+    Ok(())
+}

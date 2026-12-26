@@ -77,6 +77,8 @@ impl Element for Area {
         let resizing=matches!(editor.drag,Some(Drag::Column{..}));
         let handles=editor.handles(layout);
         let plain=editor.page.is_none();
+        let video_controls=editor.navigation.is_some() && !editor.locked;
+        let over_video=editor.over_video;
         let matches=editor.matches.clone();
         let issues=editor.issues.clone();
         let marked=editor.doc.marked.clone();
@@ -99,7 +101,10 @@ impl Element for Area {
             else {let _=part.shape.paint_background(origin,part.step,TextAlign::Left,None,w,cx);}
             if let Some(o)=&part.object {
                 let area=Bounds::new(origin,size(o.width,o.height));
-                if let Some(name)=&o.separator {divider(area,name,c.muted,w);}
+                if let Some(movie)=&o.movie {
+                    let hover=over_video.filter(|h|h.at==part.start).map(|h|h.open);
+                    movie.draw(area,c,hover,video_controls,w,cx);
+                } else if let Some(name)=&o.separator {divider(area,name,c.muted,w);}
                 else if let Some(img)=&o.image {
                     let _=w.paint_image(area,area,Default::default(),img.clone(),0,false);
                 } else {w.paint_quad(fill(area,rgb(c.soft)));}

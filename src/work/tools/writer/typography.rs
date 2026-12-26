@@ -42,6 +42,18 @@ fn style_text(marks:&mut Vec<Mark>,values:&[(&str,&str)]) {
 impl Desk {
     pub(super) fn quick_format(&mut self,cmd:Quick,w:&mut Window,cx:&mut Context<Self>) {
         match cmd {
+            Quick::Video{at,open}=>{
+                let t=self.studio();
+                let Some(s)=&t.session else {return;};
+                let row=s.flow.row(at);
+                if s.reload || s.composing || row.start!=at || row.node.kind!="media" {return;}
+                if open {
+                    if !self.automated && let Some(url)=crate::writer::video(row.node.attr("url")) {cx.open_url(&url);}
+                } else {
+                    t.body.update(cx,|body,cx|body.show(at..at,false,w,cx));
+                    self.author_media(true,false,w,cx);
+                }
+            }
             Quick::Mark(name)=>self.writer_format(Style::Mark(name),w,cx),
             Quick::Clear=>self.writer_format(Style::Clean,w,cx),
             Quick::Paragraph=>self.typeface(Page::Paragraph,w,cx),
