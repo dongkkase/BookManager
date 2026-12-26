@@ -88,13 +88,34 @@ impl Display {
     }
 }
 
+// Keep file names in one buffer. Each end offset is a UTF-8 boundary,
+// including repeated offsets for books without a cover.
+#[derive(Default)]
+struct Covers {
+    names: String,
+    ends: Vec<usize>,
+}
+
+impl Covers {
+    fn push(&mut self, name: &str) {
+        self.names.push_str(name);
+        self.ends.push(self.names.len());
+    }
+
+    fn get(&self, id: usize) -> Option<&str> {
+        let end = *self.ends.get(id)?;
+        let first = if id == 0 { 0 } else { self.ends[id - 1] };
+        Some(&self.names[first..end])
+    }
+}
+
 #[derive(Default)]
 pub struct Snapshot {
     _lease: Option<std::fs::File>,
     pub display: Display,
     pub root: PathBuf,
     thumbnails: PathBuf,
-    covers: Vec<Box<str>>,
+    covers: Covers,
     pub(crate) network_folders: Vec<bool>,
     pub metadata: Metadata,
     pub counts: [usize; 2],
@@ -195,7 +216,11 @@ pub(crate) fn key(path: &Path) -> PathBuf {
 }
 
 fn display(s: &str) -> String {
-    if is_nfc(s) { s.to_owned() } else { s.nfc().collect() }
+    if is_nfc(s) { return s.to_owned(); }
+    let mut out = String::with_capacity(s.len());
+    out.extend(s.nfc());
+    out.shrink_to_fit();
+    out
 }
 
 fn pool(map: &mut HashMap<Arc<str>, ()>, text: &str) -> Arc<str> {
@@ -205,6 +230,22 @@ fn pool(map: &mut HashMap<Arc<str>, ()>, text: &str) -> Arc<str> {
     let item: Arc<str> = text.into();
     map.insert(item.clone(), ());
     item
+}
+
+// The current catalog has exactly one activity row per path. Older imports
+// may not enforce this, in which case a join could duplicate a book.
+fn added_date_query(db: &Connection) -> rusqlite::Result<(&'static str, &'static str)> {
+    let unique: bool = db.query_row(
+        "SELECT count(*) = 1 AND max(name) = 'path' COLLATE NOCASE
+         FROM pragma_table_info('reading_file_activity') WHERE pk > 0",
+        [], |row| row.get(0),
+    )?;
+    if unique {
+        Ok(("activity.added_at",
+            "LEFT JOIN (SELECT path, added_at FROM reading_file_activity) AS activity ON activity.path = files.path"))
+    } else {
+        Ok(("(SELECT added_at FROM reading_file_activity WHERE path = files.path)", ""))
+    }
 }
 
 type Folders = HashMap<PathBuf, usize>;
@@ -272,7 +313,7 @@ impl Snapshot {
         if name.is_empty() || !self.thumbnails.is_absolute() {
             return None;
         }
-        Some(self.thumbnails.join(name.as_ref()))
+        Some(self.thumbnails.join(name))
     }
 
     pub fn load(root: PathBuf) -> Result<Library> {
@@ -306,8 +347,10 @@ impl Snapshot {
         let mut snapshot = Self { root, _lease: lease, display: settings, thumbnails: prefs.thumbnail_directory, ..Self::default() };
         let count = db.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, usize>(0))?;
         lib.books.try_reserve_exact(count.saturating_add(50))?;
-        snapshot.covers.try_reserve_exact(count)?;
+        snapshot.covers.ends.try_reserve_exact(count)?;
+        lib.activity.added_at.try_reserve_exact(count)?;
         let mut strings = HashMap::new();
+        let mut last_dir: Option<usize> = None;
         let columns = Metadata::columns(db)?;
         let has_override = if db.column_exists(None,"files","metadata_override")? { "COALESCE(metadata_override,0)" } else { "0" };
         let mut declared = vec![has_override.to_owned()];
@@ -318,19 +361,28 @@ impl Snapshot {
         }
         let declared = declared.join(" OR ");
         let mut labels = HashMap::new();
+        let (added_at, activity) = added_date_query(db)?;
         snapshot.metadata.reserve(count)?;
         let mut stmt = db.prepare(&format!(
-            "SELECT path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
+            "SELECT files.path, coalesce(title, ''), coalesce(writer, ''), coalesce(genre, ''), coalesce(publisher, ''),
                 upper(ltrim(ext, '.')), cast(size AS INTEGER), cast(mtime AS INTEGER),
                 cast(page_count AS INTEGER), cast(coalesce(nullif(rating_override,''),rating) AS REAL),
                 cast(has_metadata AS INTEGER), coalesce(nullif(cover_override_path,''),thumb_path,''),
-                (SELECT added_at FROM reading_file_activity WHERE path=files.path), ({declared}), COALESCE(cover_override_path,'')<>'', {columns} FROM files"))?;
+                {added_at}, ({declared}), COALESCE(cover_override_path,'')<>'', {columns}
+            FROM files {activity}"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
             if !hidden.is_empty() && hidden.contains(text(0)) {continue;}
             let path = Path::new(text(0));
-            let Some(dir) = path.parent().and_then(|p| folder(&mut lib, &mut dirs, p)) else { continue };
+            let Some(parent) = path.parent() else { continue };
+            let (dir, relative) = if let Some(id) = last_dir && lib.folders[id].path.as_os_str() == parent.as_os_str() {
+                (id, true)
+            } else {
+                let Some(id) = folder(&mut lib, &mut dirs, parent) else { continue };
+                last_dir = Some(id);
+                (id, parent == lib.folders[id].path)
+            };
             let Some(filename) = path.file_name() else { continue };
             let title = if text(1).trim().is_empty() {
                 display(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""))
@@ -369,10 +421,10 @@ impl Snapshot {
                 marks: 0,
                 want: false,
                 cover: None,
-                file: Some(if path.parent() == Some(&lib.folders[dir].path) { PathBuf::from(filename) } else { path.to_owned() }),
+                file: Some(if relative { PathBuf::from(filename) } else { path.to_owned() }),
             });
             let name = Path::new(text(11)).file_name().and_then(|f| f.to_str()).unwrap_or_default();
-            snapshot.covers.push(name.into());
+            snapshot.covers.push(name);
         }
         drop(labels);
         drop(strings);
@@ -598,6 +650,50 @@ mod tests {
         let link = dir.path().join("shortcut");
         symlink(db, &link).unwrap();
         assert!(read_ahead(&link).is_none());
+    }
+
+    #[test]
+    fn cover_names_preserve_empty_books_and_unicode_boundaries() {
+        let mut covers = Covers::default();
+        let names = ["", "冬 표지.jpg", "", "", "표지 𠀀.webp", "abc.png", ""];
+        for name in names { covers.push(name); }
+        for (id, name) in names.into_iter().enumerate() {
+            assert_eq!(covers.get(id), Some(name));
+        }
+        assert_eq!(covers.get(names.len()), None);
+        assert_eq!(covers.get(usize::MAX), None);
+    }
+
+    #[test]
+    fn activity_lookup_preserves_books_with_missing_and_repeated_dates() -> Result<()> {
+        for (key, unique) in [
+            (", PRIMARY KEY (path)", true),
+            (", PRIMARY KEY (path, added_at)", false),
+            ("", false),
+        ] {
+            let db = Connection::open_in_memory()?;
+            db.execute_batch(&format!(
+                "PRAGMA trusted_schema=OFF;
+                 CREATE TABLE files(path TEXT PRIMARY KEY);
+                 INSERT INTO files VALUES ('a'), ('b'), ('c');
+                 CREATE TABLE reading_file_activity(path TEXT, added_at TEXT{key});
+                 INSERT INTO reading_file_activity VALUES ('a','2021'), ('c','2024');"
+            ))?;
+            if !unique {
+                db.execute("INSERT INTO reading_file_activity VALUES ('a','2022')", [])?;
+            }
+            let (date, join) = added_date_query(&db)?;
+            assert_eq!(!join.is_empty(), unique);
+            let read = |column: &str, tables: &str| -> rusqlite::Result<Vec<Option<String>>> {
+                db.prepare(&format!("SELECT {column} FROM files {tables} ORDER BY files.path"))?
+                    .query_map([], |r| r.get(0))?.collect()
+            };
+            let expected = read("(SELECT added_at FROM reading_file_activity WHERE path = files.path)", "")?;
+            assert_eq!(read(date, join)?, expected);
+            assert_eq!(expected.len(), 3);
+            assert_eq!(expected[1], None);
+        }
+        Ok(())
     }
 
     #[test]
