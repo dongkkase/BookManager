@@ -160,7 +160,7 @@
     const tour = byId('tour');
     const player = byId('player');
     const watch = byId('watch');
-    const youtubeId = 'i9pdW5G_2gA';
+    const youtubeId = 'NxinBlRKXyg';
 
     function playLocal() {
         const video = document.createElement('video');
