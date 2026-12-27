@@ -1,6 +1,6 @@
 use super::ListChange;
-use crate::{Browser, Desk, Entry, Filter, Library, Menu, Route, number, profile};
-use gpui::{AppContext, Context, Focusable, Window};
+use crate::{Browser, Desk, Entry, Library, Menu, Route, number, profile};
+use gpui::{AppContext, Context, Window};
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
@@ -8,6 +8,9 @@ use unicode_normalization::UnicodeNormalization;
 pub struct Picker {
     pub entries: Vec<Entry>,
     pub selected: Option<usize>,
+    pub editing: Option<usize>,
+    pub deleting: Option<usize>,
+    pub notice: Option<String>,
 }
 
 impl Picker {
@@ -30,7 +33,17 @@ impl Picker {
     }
 
     pub(crate) fn from_entries(entries: Vec<Entry>) -> Self {
-        Self { entries, selected: None }
+        Self { entries, ..Self::default() }
+    }
+
+    fn deleted(&mut self, i: usize) {
+        for index in [&mut self.selected, &mut self.editing, &mut self.deleting] {
+            *index = index.filter(|&j| j != i).map(|j| j - usize::from(j > i));
+        }
+    }
+
+    fn summary(&self, added: usize) -> String {
+        crate::interface::translated!("신규 {}개 · 이미 등록 {}개 · 실패 {}개", added, self.entries.len() - added, 0)
     }
 
     fn additions(&self, list: &crate::library::Collection) -> Vec<Entry> {
@@ -43,7 +56,7 @@ impl Picker {
 
 impl Menu {
     pub(crate) fn collection_dialog(self) -> bool {
-        matches!(self, Self::PickCollection | Self::NewCollection | Self::RenameCollection(_) | Self::RemoveCollection(_))
+        matches!(self, Self::PickCollection | Self::NewCollection)
     }
 }
 
@@ -118,43 +131,58 @@ impl Desk {
         if !self.lib.local || self.pending || self.saving_catalog || entries.is_empty() { return; }
         self.picker = Picker::from_entries(entries);
         self.form_error = None;
-        self.editor.update(cx, |t, cx| t.reset(w, cx));
+        self.editor.update(cx, |field, cx| {
+            field.max_length = Some(100);
+            field.reset(w, cx);
+        });
         self.pop(Menu::PickCollection, w, cx);
     }
 
+    pub(crate) fn close_collections(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.saving_catalog { return; }
+        self.menu = Menu::None;
+        self.restore_control(false, w, cx);
+        cx.notify();
+    }
+
     pub(crate) fn prompt_collection_delete(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog || i >= self.lib.collections.len() { return; }
         if !self.menu.collection_dialog() {
-            self.picker = Picker { selected: Some(i), ..Picker::default() };
-            self.editor.update(cx, |t, cx| t.reset(w, cx));
+            self.new_collection(w, cx);
+            self.picker.selected = Some(i);
         }
-        self.form_error = None;
-        self.menu = Menu::RemoveCollection(i);
-        self.focus.focus(w, cx);
+        self.picker.deleting = Some(i);
         cx.notify();
     }
 
     pub(crate) fn new_collection(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.lib.local || self.pending || self.saving_catalog { return; }
         self.picker = Picker::default();
-        self.edit_collection(None, w, cx);
+        self.form_error = None;
+        self.editor.update(cx, |field, cx| {
+            field.max_length = Some(100);
+            field.reset(w, cx);
+        });
+        self.pop(Menu::NewCollection, w, cx);
     }
 
     pub(crate) fn edit_collection(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local || self.pending || self.saving_catalog { return; }
-        self.form_error = None;
-        if !self.menu.collection_dialog() { self.picker = Picker { selected: index, ..Picker::default() }; }
-        self.menu = index.map_or(Menu::NewCollection, Menu::RenameCollection);
+        if !self.menu.collection_dialog() {
+            self.new_collection(w, cx);
+            self.picker.selected = index;
+        }
+        self.picker.editing = index;
+        if index.is_some() { self.picker.deleting = None; }
         let name = index.map_or("", |i| self.lib.collections[i].name.as_str());
         self.editor.update(cx, |field, cx| field.set(name, w, cx));
-        self.editor.focus_handle(cx).focus(w, cx);
         cx.notify();
     }
 
     pub(crate) fn save_collection_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let editing = match self.menu {
-            Menu::NewCollection | Menu::PickCollection => None,
-            Menu::RenameCollection(i) => Some(i),
-            _ => return,
-        };
+        if !self.menu.collection_dialog() || self.saving_catalog { return; }
+        self.picker.notice = None;
+        let editing = self.picker.editing;
         let name = match list_name(&self.editor.read(cx).content, &self.lib, editing) {
             Ok(name) => name,
             Err(e) => {
@@ -208,7 +236,8 @@ impl Desk {
         let mut change = ListChange::new(list.key.clone());
         change.entries = self.picker.additions(list);
         if change.entries.is_empty() {
-            self.form_error = Some(crate::interface::tr("이미 등록된 항목입니다.").to_owned());
+            self.form_error = None;
+            self.picker.notice = Some(self.picker.summary(0));
             cx.notify();
             return;
         }
@@ -218,18 +247,21 @@ impl Desk {
 
     fn save_list(&mut self, change: ListChange, message: String, w: &mut Window, cx: &mut Context<Self>) {
         if !self.lib.local || self.pending || self.saving_catalog { return; }
-        let editing = self.menu.collection_dialog() && (change.name.is_some() || change.clear);
+        let picker = self.menu.collection_dialog();
+        if picker {
+            self.form_error = None;
+            self.picker.notice = None;
+        }
         let dialog = self.menu;
         let paths = match change.paths(&self.lib) {
             Ok(paths) => paths,
             Err(e) => {
-                self.message(e.to_string(), cx);
+                if picker { self.form_error = Some(e.to_string()); } else { self.message(e.to_string(), cx); }
                 cx.notify();
                 return;
             }
         };
-        if !editing { self.menu = Menu::None; }
-        self.focus.focus(w, cx);
+        if !picker { self.menu = Menu::None; self.focus.focus(w, cx); }
         self.saving_catalog = true;
         let revision = self.lib.catalog_revision;
         let shared = self.lib.shared.clone();
@@ -251,22 +283,39 @@ impl Desk {
             let _ = view.update_in(cx, |s, w, cx| {
                 s.saving_catalog = false;
                 match result {
+                    Err(e) if picker && s.menu == dialog => s.form_error = Some(e.to_string()),
                     Err(e) => s.message(crate::interface::translated!("서재 변경 저장 실패 · {}", crate::interface::tr(&e.to_string())), cx),
                     Ok(change) => {
                         let wishes = change.key == "wishlist";
-                        let edited_key = change.key.clone();
-                        if let Some(i) = change.install(&mut s.lib) { forget(&mut s.browser, i); }
-                        if (wishes && (s.browser.route == Route::Want || s.browser.filter == Filter::Wish))
+                        let selected = change.key.clone();
+                        let named = change.name.is_some();
+                        let clear = change.clear;
+                        let added = change.entries.len();
+                        let deleted = change.install(&mut s.lib);
+                        if let Some(i) = deleted { forget(&mut s.browser, i); }
+                        let open = picker && s.menu == dialog;
+                        if (wishes && s.browser.route == Route::Want)
                             || (!wishes && matches!(s.browser.route, Route::Collections | Route::Collection(_))) {
-                            s.refresh(w, cx);
+                            if open { s.browser.rebuild(&s.lib); } else { s.refresh(w, cx); }
                         }
-                        if editing && (s.menu == dialog || s.menu == Menu::None) {
-                            s.picker.selected = s.lib.collections.iter().position(|list| list.key == edited_key);
-                            s.form_error = None;
-                            s.editor.update(cx, |t, cx| t.reset(w, cx));
-                            s.menu = if s.picker.entries.is_empty() { Menu::NewCollection } else { Menu::PickCollection };
-                        }
-                        s.message(message, cx);
+                        if open {
+                            if named {
+                                s.picker.selected = s.lib.collections.iter().position(|list| list.key == selected);
+                                s.picker.editing = None;
+                                s.editor.update(cx, |t, cx| t.reset(w, cx));
+                            } else if clear {
+                                if s.picker.editing == s.picker.deleting {
+                                    s.picker.editing = None;
+                                    s.editor.update(cx, |t, cx| t.reset(w, cx));
+                                }
+                                if let Some(i) = deleted { s.picker.deleted(i); }
+                                s.picker.deleting = None;
+                            } else if added < s.picker.entries.len() {
+                                s.picker.notice = Some(s.picker.summary(added));
+                            } else {
+                                s.close_collections(w, cx);
+                            }
+                        } else { s.message(message, cx); }
                     }
                 }
                 cx.notify();
@@ -284,10 +333,21 @@ mod tests {
     #[test]
     fn readding_members_skips_duplicates_without_removing_anything() {
         let list = Collection { files: vec![4], folders: vec![9], ..Default::default() };
-        let mut picker = Picker { entries: vec![Entry::Folder(9), Entry::Book(4)], selected: Some(0) };
+        let mut picker = Picker { entries: vec![Entry::Folder(9), Entry::Book(4)], selected: Some(0), ..Picker::default() };
         assert!(picker.additions(&list).is_empty());
         picker.entries.extend([Entry::Book(9), Entry::Book(9), Entry::Folder(4)]);
         assert_eq!(picker.additions(&list), [Entry::Book(9), Entry::Folder(4)]);
+    }
+
+    #[test]
+    fn removing_a_different_collection_keeps_the_selection_and_edit_on_the_right_rows() {
+        let mut picker = Picker { selected: Some(2), editing: Some(1), deleting: Some(0), ..Picker::default() };
+        picker.deleted(0);
+        assert_eq!((picker.selected, picker.editing, picker.deleting), (Some(1), Some(0), None));
+        picker.deleted(0);
+        assert_eq!((picker.selected, picker.editing), (Some(0), None));
+        picker.deleted(0);
+        assert_eq!(picker.selected, None);
     }
 
     #[test]

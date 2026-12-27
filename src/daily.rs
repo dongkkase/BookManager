@@ -27,10 +27,12 @@ pub struct Daily {
     options:picker::Options,
     draft:Preferences,
     query:Entity<TextInput>,
+    lists: [ScrollHandle; 4],
     error:Option<String>,
     job:Option<Request>,
     ticket:u64,
     motion:Option<shuffle::Motion>,
+    last_column: Option<usize>,
     anchor:Rc<Cell<Option<Bounds<Pixels>>>>,
     pub focus:FocusHandle,
     hover:bool,
@@ -48,8 +50,8 @@ impl Daily {
         cx.observe(&query,|_,_,cx|cx.notify()).detach();
         Self {
             saved:Saved::default(),initialized:false,stamp:String::new(),options:Default::default(),
-            draft:Default::default(),query,error:None,
-            job:None,ticket:0,motion:None,anchor:Rc::default(),focus:cx.focus_handle().tab_stop(true),
+            draft:Default::default(),query,error:None,lists: Default::default(),
+            job:None,ticket:0,motion:None,last_column:None,anchor:Rc::default(),focus:cx.focus_handle().tab_stop(true),
             hover:false,due:None,
             previous_book: None, backwards: false, reveal: Visibility::new(false),
             cover_motion: Visibility::new(false), cover_hover: false,
@@ -72,7 +74,7 @@ impl Daily {
 
     pub fn filtered(&self)->bool {self.saved.preferences.active()}
 
-    pub fn loading(&self)->bool { self.job.is_some() }
+    pub fn loading(&self)->bool { self.job.is_some() || self.motion.as_ref().is_some_and(shuffle::Motion::exiting) }
 
     pub fn ready(&self)->bool { self.initialized && !self.loading() }
 
@@ -216,7 +218,8 @@ impl Desk {
         cx.notify();
     }
 
-    pub fn reset_closed_daily(&mut self) {
+    pub fn reset_closed_daily(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != Menu::Redraw { self.clear_shuffle(w, cx); }
         if self.browser.route!=Route::Dashboard {
             self.daily.hover=false;
             self.daily.cover_hover = false;
@@ -227,14 +230,16 @@ impl Desk {
             || matches!(self.daily.job,Some(Request::Apply)) && self.menu!=Menu::Recommendations {
             self.daily.ticket+=1;
             self.daily.job=None;
-            self.daily.motion=None;
         }
     }
 
     pub fn close_daily(&mut self,w:&mut Window,cx:&mut Context<Self>) {
+        let settings = self.menu == Menu::Recommendations;
+        if settings && self.daily.loading() { return; }
         self.menu=Menu::None;
-        self.reset_closed_daily();
+        self.reset_closed_daily(w, cx);
         self.daily.focus.focus(w,cx);
+        self.focus_tool_control(if settings { "rec-settings" } else { "shuffle" }.into(), w, cx);
         self.daily.due=None;
         cx.notify();
     }
@@ -243,9 +248,8 @@ impl Desk {
         if self.daily.loading() || self.pending || self.saving_catalog {return;}
         self.menu=Menu::Redraw;
         self.focus.focus(w,cx);
-        if !cx.global::<settings::Motion>().reduced(cx) {
-            self.daily.motion=Some(shuffle::Motion::new(self));
-        }
+        self.placeholders.update(self.c, w, cx);
+        self.daily.motion = Some(shuffle::Motion::new(self, cx.global::<settings::Motion>().reduced(cx)));
         crate::telemetry::recommendation();
         self.start_daily(Request::Shuffle,w,cx);
     }
@@ -296,9 +300,8 @@ impl Desk {
             let result=cx.background_executor().spawn(async move {picker.finish()}).await;
             let _=desk.update_in(cx,|s,w,cx|{
                 if !s.accepts_daily(generation,ticket,kind) {return;}
-                if kind==Request::Shuffle && !cx.global::<settings::Motion>().reduced(cx)
-                    && let Some(motion)=&mut s.daily.motion && !result.ids.is_empty() {
-                    motion.reveal(saved,result);
+                if kind == Request::Shuffle {
+                    s.prepare_shuffle_result(saved, result);
                     cx.notify();
                 } else {
                     s.apply_daily(kind,saved,result,w,cx);
@@ -311,7 +314,6 @@ impl Desk {
     fn apply_daily(&mut self,kind:Request,mut saved:Saved,result:picker::Selection,w:&mut Window,cx:&mut Context<Self>) {
         if self.daily.job!=Some(kind) {return;}
         self.daily.job=None;
-        self.daily.motion=None;
         self.daily.stamp=result.record.day.clone();
         saved.record=Some(result.record);
         let index=self.daily_index();
@@ -323,10 +325,9 @@ impl Desk {
                 }
             } else if self.workspace.save_daily(index,saved.clone(),self.automated).is_err() {
                 if kind==Request::Apply {
-                    self.daily.error=Some("취향을 저장하지 못했습니다. 설정 폴더와 다른 창의 변경을 확인하세요.".into());
+                    self.daily.error=Some("추천 취향을 저장하지 못했습니다. 다시 시도해 주세요.".into());
                 } else {
-                    self.close_daily(w,cx);
-                    self.message("새 목록을 저장할 수 없어 기존 추천을 유지했습니다.",cx);
+                    self.shuffle_failed();
                 }
                 cx.notify();
                 return;
@@ -337,7 +338,11 @@ impl Desk {
         self.lib.suggestions=result.ids;
         self.suggestion=result.at;
         self.daily.backwards = false;
-        if kind!=Request::Today {self.close_daily(w,cx);}
+        match kind {
+            Request::Apply => self.close_daily(w, cx),
+            Request::Shuffle => self.finish_shuffle(w, cx),
+            Request::Today => {}
+        }
         cx.notify();
     }
 
@@ -354,6 +359,12 @@ impl Desk {
             "organize-daily-stop"=>{
                 self.shuffle_daily(w,cx);
                 self.close_daily(w,cx);
+            }
+            #[cfg(feature = "visual-checks")]
+            op if op.starts_with("organize-daily-stage-") => {
+                assert!(self.automated && self.lib.shared.is_none());
+                if self.menu != Menu::Redraw { self.shuffle_daily(w, cx); }
+                self.daily.capture_shuffle(op.trim_start_matches("organize-daily-stage-"));
             }
             "organize-daily-shuffle"=>self.shuffle_daily(w,cx),
             "organize-daily-next"=>{

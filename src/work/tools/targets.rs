@@ -100,40 +100,24 @@ impl Desk {
         }
     }
 
-    pub(crate) fn folder_tools(&self,mut body:Div,target:Entry,single:bool,cx:&Context<Self>)->Div {
-        let Some(input)=Input::of(&self.lib,target) else {return body;};
-        let c=self.c;
-        let tools=[Tool::Cover,Tool::Names,Tool::RemoveTags,Tool::AddTags,Tool::Epub,Tool::Cleaner];
-        for (i,tool) in tools.into_iter().enumerate() {
-            let enabled=input.allows(tool);
-            if (tool==Tool::Cleaner && self.browser.route.reading_list()) ||
-                (!enabled && (input.folder || matches!(tool,Tool::Cover|Tool::Writer))) {continue;}
-            let mut colors = c;
-            if !enabled { colors.ink = c.disabled; colors.muted = c.disabled; }
-            let base = crate::popup::context_item(menu_icon(tool), tool.title(), "", false, colors);
-            if enabled {
-                body=body.child(click(base,("folder-tool",i),cx,move |s,w,cx| {
-                    s.menu = Menu::None;
-                    s.send_to_tool(tool,target,single,w,cx);
-                }).hover(move |n| n.bg(rgb(c.tint))));
-            } else {
-                body=body.child(base);
-            }
+    pub(crate) fn folder_tools(&self, target: Entry, single: bool, items: &mut crate::popup::ContextItems<'_, '_>) {
+        let Some(input) = Input::of(&self.lib, target) else { return; };
+        let tools = [Tool::Cover, Tool::Names, Tool::RemoveTags, Tool::AddTags, Tool::Epub, Tool::Cleaner];
+        for (i, tool) in tools.into_iter().enumerate() {
+            let enabled = input.allows(tool);
+            if (tool == Tool::Cleaner && self.browser.route.reading_list())
+                || (!enabled && (input.folder || matches!(tool, Tool::Cover | Tool::Writer))) { continue; }
+            items.command(("folder-tool", i), (menu_icon(tool), tool.title(), ""), enabled, false,
+                move |s, w, cx| s.send_to_tool(tool, target, single, w, cx));
         }
-        body
     }
 
-    pub(crate) fn root_tool_options(&self,id:usize,cx:&Context<Self>)->Div {
-        let c=self.c;
-        let mut body=col().w_full().flex_none();
-        for (i,tool) in [Tool::Names,Tool::RemoveTags,Tool::AddTags].into_iter().enumerate() {
-            let node = crate::popup::context_item(menu_icon(tool), tool.title(), "", false, c);
-            body = body.child(click(node, ("option", i), cx, move |s, w, cx| {
-                s.menu = Menu::None;
+    pub(crate) fn root_tool_options(&self, id: usize, items: &mut crate::popup::ContextItems<'_, '_>) {
+        for (i, tool) in [Tool::Names, Tool::RemoveTags, Tool::AddTags].into_iter().enumerate() {
+            items.command(("option", i), (menu_icon(tool), tool.title(), ""), true, false, move |s, w, cx| {
                 s.open_tool(tool, vec![s.lib.folders[id].path.clone()], w, cx);
-            }).hover(move |n| n.bg(rgb(c.tint))));
+            });
         }
-        body
     }
 
     pub(crate) fn can_edit_cover(&self, id: usize) -> bool {

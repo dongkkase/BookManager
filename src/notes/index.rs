@@ -28,6 +28,7 @@ pub(crate) struct Passage {
 #[derive(Default)]
 pub(super) struct Catalog {
     pub indices: Vec<usize>,
+    pub groups: Vec<std::ops::Range<usize>>,
     pub months: Vec<(String,usize)>,
     pub books: Vec<(usize,usize)>,
     pub styles: [usize;3],
@@ -43,12 +44,13 @@ pub struct Notebook {
     pub(super) compact: bool,
     pub(super) filter: Filter,
     pub(super) expanded: HashSet<usize>,
-    pub(super) scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
+    pub(super) copied: Option<(usize, std::time::Instant)>,
     pub(super) limit: usize,
     pub(super) more_books: usize,
-    pub(super) chart_offset: u32,
     pub(super) catalog: Catalog,
     pub(super) quote_open: bool,
+    pub(super) quote_scroll: ScrollHandle,
     pub(super) failed: Option<String>,
     pub(super) deleting: Option<crate::reader::storage::Origin>,
     revision: u64,
@@ -60,11 +62,11 @@ pub(super) fn norm(text: &str) -> String {
 }
 
 impl Catalog {
-    fn project(lib: &Library, filter: &Filter, offset: u32) -> Self {
+    fn project(lib: &Library, filter: &Filter) -> Self {
         let mut result = Catalog::default();
         let today = Local::now().date_naive().with_day(1).unwrap();
         result.months = (0..12).rev().map(|i| {
-            let d = today.checked_sub_months(Months::new(i + offset)).unwrap_or(today);
+            let d = today.checked_sub_months(Months::new(i)).unwrap_or(today);
             (d.format("%Y-%m").to_string(),0)
         }).collect();
         let mut books = HashMap::new();
@@ -92,8 +94,11 @@ impl Catalog {
         result.books = books.into_iter().collect();
         result.books.sort_by(|a,b| b.1.cmp(&a.1).then_with(|| lib.books[a.0].title.cmp(&lib.books[b.0].title)).then(a.0.cmp(&b.0)));
         result.indices.sort_by_cached_key(|&ix| {
-            let time = lib.notes[ix].1.time();
-            (time.is_none(),time.map(|v| if filter.oldest { v } else { -v }))
+            let (id, note) = &lib.notes[ix];
+            let time = note.time();
+            let book = &lib.books[*id];
+            (time.is_none(), time.map(|v| if filter.oldest { v } else { -v }),
+                &lib.folders[book.folder].path, &book.file)
         });
         if filter.by_book {
             result.indices.sort_by(|&a,&b| {
@@ -101,14 +106,25 @@ impl Catalog {
                 lib.books[i].title.cmp(&lib.books[j].title).then(i.cmp(&j))
             });
         }
+        let mut previous = None;
+        for (i, &ix) in result.indices.iter().enumerate() {
+            let (book, note) = &lib.notes[ix];
+            let key = if filter.by_book { (*book, None) } else { (0, Some(super::day(note.time()))) };
+            if previous.as_ref() != Some(&key) {
+                result.groups.push(i..i + 1);
+                previous = Some(key);
+            } else if let Some(group) = result.groups.last_mut() {
+                group.end = i + 1;
+            }
+        }
         result
     }
 }
 
 impl Notebook {
     pub fn new(cx: &mut Context<Desk>) -> Self {
-        let search = cx.new(|cx|TextInput::new("문장 또는 도서",cx));
-        let book_query = cx.new(|cx|TextInput::new("제목 또는 저자 검색",cx));
+        let search = cx.new(|cx|TextInput::search("문장 또는 도서",cx));
+        let book_query = cx.new(|cx|TextInput::new("주석 도서 검색",cx));
         cx.observe(&search,|s,field,cx| {
             if field.read(cx).marked_range.is_some() {return;}
             let value = field.read(cx).content.clone();
@@ -123,17 +139,30 @@ impl Notebook {
         }).detach();
         cx.observe(&book_query,|_,_,cx| cx.notify()).detach();
         Self { feed:true,search,book_query,filter:Filter::default(),scroll:ScrollHandle::new(),
-            expanded:HashSet::new(),compact:true,limit:PAGE,more_books:8,chart_offset:0,quote_open:false,
+            expanded:HashSet::new(),compact:false,limit:PAGE,more_books:8,copied:None,quote_open:false,quote_scroll:ScrollHandle::new(),
             catalog:Catalog::default(),passage:None,failed:None,deleting:None,revision:0,dirty:true }
     }
 
     #[cfg(feature="visual-checks")]
     pub(crate) fn applied_query(&self)->&str {&self.filter.query}
 
+    #[cfg(feature="visual-checks")]
+    pub(crate) fn probe(&self, w: &gpui::Window, cx: &gpui::App) -> serde_json::Value {
+        use gpui::Focusable;
+        serde_json::json!({
+            "bookInput": self.book_query.focus_handle(cx).is_focused(w),
+            "byBook": self.filter.by_book, "oldest": self.filter.oldest, "compact": self.compact,
+            "month": self.filter.month, "color": self.filter.color, "style": self.filter.style,
+            "book": self.filter.book, "expanded": self.expanded.len(), "count": self.catalog.indices.len(),
+            "scroll": f32::from(-self.scroll.offset().y)
+        })
+    }
+
     pub fn clear_deletion(&mut self) { self.deleting=None; }
 
     pub fn invalidate(&mut self) {
         self.expanded.clear();
+        self.copied = None;
         self.failed = None;
         self.dirty = true;
     }
@@ -154,17 +183,20 @@ impl Notebook {
         if !self.dirty { return; }
         self.revision = lib.note_revision;
         self.dirty = false;
-        let mut result = Catalog::project(lib,&self.filter,self.chart_offset);
+        let mut result = Catalog::project(lib,&self.filter);
         let old = self.filter.clone();
         self.filter.book = self.filter.book.filter(|&b| result.books.iter().any(|entry|entry.0==b));
         self.filter.color = self.filter.color.filter(|&i| result.colors[i]>0);
         self.filter.style = self.filter.style.filter(|&i| result.styles[i]>0);
-        if self.filter!=old { result = Catalog::project(lib,&self.filter,self.chart_offset); }
+        if self.filter.month.as_ref().is_some_and(|key| !result.months.iter().any(|(m,_)| m == key)) {
+            self.filter.month = None;
+        }
+        if self.filter!=old { result = Catalog::project(lib,&self.filter); }
         self.catalog = result;
     }
 
     pub(super) fn matching_books(&self, lib: &Library, query: &str) -> Vec<(usize,usize)> {
-        let query = norm(query);
+        let query = norm(query.trim());
         let mut books = self.catalog.books.iter().copied().filter(|&(id,_)| {
             let b = &lib.books[id];
             let hay = norm(&format!("{} {}",b.title,b.author));
@@ -192,7 +224,11 @@ impl Notebook {
             else { uuid::Uuid::new_v4().as_u128() as usize % candidates.len() };
         let index = candidates[at];
         let (id,note) = &lib.notes[index];
-        if next || current.is_none() { self.quote_open = false; }
+        if next || current.is_none() {
+            self.quote_open = false;
+            self.quote_scroll.set_offset(gpui::Point::default());
+            self.copied = None;
+        }
         self.passage = Some(Passage { index,book:lib.path(*id),created:note.created_at.clone(),text:note.text.clone() });
         Some(index)
     }
@@ -217,13 +253,13 @@ mod tests {
         lib.notes=vec![(0,note("2025.05.06")),(1,note("2026.05.06")),(0,note("2026.05.06")),(0,note(""))];
         let mut filter=Filter { query:format!("바닷가 {title}"),style:Some(1),book:Some(0),color:Some(2),
             month:Some("2026-05".into()),..Default::default() };
-        let result=Catalog::project(&lib,&filter,0);
+        let result=Catalog::project(&lib,&filter);
         assert_eq!(result.indices,[2]);
         assert_eq!(result.before_month,3);
         assert_eq!(result.colors[2],4);
         filter.month=None;
-        assert_eq!(Catalog::project(&lib,&filter,0).indices,[2,0,3]);
+        assert_eq!(Catalog::project(&lib,&filter).indices,[2,0,3]);
         filter.oldest=true;
-        assert_eq!(Catalog::project(&lib,&filter,0).indices,[0,2,3]);
+        assert_eq!(Catalog::project(&lib,&filter).indices,[0,2,3]);
     }
 }

@@ -131,6 +131,7 @@ pub struct Workspace {
     pub folders: Vec<PathBuf>,
     pub use_folders: bool,
     pub last_library: [Option<PathBuf>; 2],
+    pub last_move_target: [Option<PathBuf>; 2],
     pub tab_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readive_device: Option<String>,
@@ -175,7 +176,7 @@ impl Workspace {
 
     pub fn remap(&mut self,paths:&crate::files::engine::Remap) {
         for path in self.folders.iter_mut().chain(self.path_history.iter_mut().flatten()) {paths.update(path);}
-        for path in self.last_library.iter_mut().flatten() { paths.update(path); }
+        for path in self.last_library.iter_mut().chain(&mut self.last_move_target).flatten() { paths.update(path); }
         for map in [&mut self.favorites,&mut self.wishes] {
             *map=std::mem::take(map).into_iter().map(|(mut path,value)|{
                 paths.update(&mut path);

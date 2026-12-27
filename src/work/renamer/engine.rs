@@ -138,7 +138,7 @@ fn execute(files:Vec<(usize,Source)>,opts:&Options,legacy_cbr:bool,link:&Shared,
         let temp=batch.stage(path,&file.stamp,&dest,Some(file.pages.count()),|out|{
             stats=Some(recipe.render(path,out,p)?);
             Ok(())
-        }).map_err(|err|anyhow::anyhow!("{current} · {err}"))?;
+        }).map_err(|err|anyhow::anyhow!("{current} · {err:#}"))?;
         let stats=stats.unwrap();
         if !structural && policy.enabled() && !policy.strip && temp.metadata()?.len()>file.stamp.size {
             batch.discard_last();

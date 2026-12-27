@@ -57,6 +57,7 @@ fn validate_stage(dir:&Path)->Result<()>{
     for table in ["files","library_meta","reading_states","library_folders","reading_lists"]{
         ensure!(db.table_exists(None,table)?,"이전 서재는 기존 앱에서 한 번 연 뒤 다시 시도하세요.");
     }
+    crate::startup::Progress::Checking.report();
     let result:String=db.query_row("PRAGMA quick_check(1)",[],|r|r.get(0))?;
     ensure!(result=="ok","이전한 DB의 무결성 검사에 실패했습니다.");
     db.prepare("SELECT item_id, revision, device_id, updated_at, retain_outside_library FROM reading_states LIMIT 0")?;
@@ -66,7 +67,7 @@ fn validate_stage(dir:&Path)->Result<()>{
     let busy:i64=db.query_row("PRAGMA wal_checkpoint(TRUNCATE)",[],|r|r.get(0))?;
     ensure!(busy==0,"복사한 서재 DB의 저장이 끝나지 않았습니다.");
     db.close().map_err(|(_,e)|e)?;
-    File::open(dir.join("library.db"))?.sync_all()?;
+    sync_staged_database(&dir.join("library.db"))?;
     Ok(())
 }
 

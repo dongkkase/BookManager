@@ -1,6 +1,5 @@
 //! Selectable read-only paragraphs. Use the actual shaped lines for hit testing
 //! so wrapping, font scaling, and mixed scripts share the same byte offsets.
-use super::mix;
 use crate::{Desk,Menu};
 use gpui::*;
 use std::{cell::{Cell,RefCell},ops::Range,rc::Rc};
@@ -14,6 +13,7 @@ pub(crate) enum Passage {
     SearchResult(usize),
     TextChange(usize),
     TextExcerpt,
+    Annotation(usize),
     ResultLog(u64),
     ServiceLog,
     DataPath,
@@ -154,7 +154,9 @@ impl Desk {
         self.passages.mounted.set(true);
         let active=self.passages.span.as_ref().filter(|s|s.area==area && s.menu==self.menu);
         let range=active.and_then(|s|selected(s.anchor,s.head,id,&text));
-        let highlight=HighlightStyle{background_color:Some(rgb(mix(self.c.card,self.c.accent,0.26)).into()),..Default::default()};
+        let highlight = HighlightStyle {
+            color: Some(rgb(self.c.button).into()), background_color: Some(rgb(self.c.accent).into()), ..Default::default()
+        };
         let mut styled=StyledText::new(text.clone());
         if let Some(range)=range {styled=styled.with_highlights(combine_highlights(marks,[(range,highlight)]));}
         else if !marks.is_empty() {styled=styled.with_highlights(marks);}

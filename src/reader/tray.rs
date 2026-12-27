@@ -6,6 +6,8 @@ use super::*;
 pub(super) struct Strip {
     pub first:usize,
     pub offset:f32,
+    pub width:f32,
+    aligned:Option<(usize, bool, bool, usize, f32)>,
     pub requested:Vec<usize>,
     pub captions:HashMap<usize,String>,
 }
@@ -19,9 +21,15 @@ pub(super) fn excerpt(body:&str)->String {
 
 impl Reader {
     pub(super) fn tray_width(&self)->f32 {
-        let (left,right)=self.inset();
-        // Four navigation buttons, gaps, outer padding and 24px on each edge.
-        (self.viewport.w-left-right-248.).max(1.)
+        let (left,right)=self.tray_inset();
+        // Each edge has a pair of buttons (82), a gap (4) and a 24 px fade.
+        (self.viewport.w-left-right-220.).max(1.)
+    }
+
+    pub(super) fn tray_inset(&self) -> (f32, f32) {
+        let (left, right) = if self.toolbar && !self.scrolling() { self.inset() } else { (0., 0.) };
+        let padding = ((self.viewport.w - left - right - 1380.) / 2.).max(12.);
+        (left + padding, right + padding)
     }
 
     pub(super) fn tray_step(&self,i:usize)->f32 {
@@ -29,11 +37,25 @@ impl Reader {
     }
 
     pub(super) fn tray_pages(&self)->Vec<usize> {
-        if !self.prefs.tray || self.count()==0 {return vec![];}
-        let mut i=self.first_of(self.strip.first);
-        let mut x= -self.strip.offset;
+        if !self.prefs.tray { return vec![]; }
+        self.strip_cells()
+    }
+
+    pub(super) fn strip_start(&self) -> (usize, f32) {
+        let first = self.first_of(self.strip.first);
+        // Account for the 24px fades independently of the scroll anchor and the 10px gap.
+        if self.strip.offset < 14. && let Some(prev) = self.neighbor(first, -1) {
+            (prev, -self.strip.offset - self.tray_step(prev))
+        } else {
+            (first, -self.strip.offset)
+        }
+    }
+
+    pub(super) fn strip_cells(&self) -> Vec<usize> {
+        if self.count()==0 {return vec![];}
+        let (mut i, mut x) = self.strip_start();
         let mut pages=vec![];
-        while x<self.tray_width() {
+        while x < self.tray_width() + 24. {
             pages.push(i);
             x+=self.tray_step(i);
             let Some(next)=self.neighbor(i,1) else {break;};
@@ -61,7 +83,7 @@ impl Reader {
     pub(super) fn move_strip(&mut self,dx:f32,dy:f32) {
         if !self.prefs.tray || self.count()==0 || !dx.is_finite() || !dy.is_finite() {return;}
         let horizontal=if self.tray_rtl() {-dx}else{dx};
-        let delta=if dx.abs()>dy.abs() {horizontal}else{dy};
+        let delta=if dy != 0. {dy}else{horizontal};
         self.strip.offset-=delta.clamp(-self.tray_width()*3.,self.tray_width()*3.);
         while self.strip.offset<0. {
             let Some(prev)=self.neighbor(self.strip.first,-1) else {self.strip.offset=0.;break;};
@@ -77,19 +99,28 @@ impl Reader {
     }
 
     pub(super) fn follow_tray(&mut self) {
-        if !self.prefs.tray || self.count()==0 {return;}
-        self.clamp_strip();
-        let current=self.first_of(self.page);
-        let mut x= -self.strip.offset;
-        for i in self.tray_pages() {
-            let next=x+self.tray_step(i);
-            if current==i && x>=0. && next-10.<=self.tray_width() {return;}
-            x=next;
+        self.strip.width = self.tray_width();
+        if !self.prefs.tray || self.count() == 0 {
+            self.strip.aligned = None;
+            return;
         }
-        self.strip.first=current;
-        self.strip.offset=0.;
-        let center=(self.tray_width()-self.tray_step(current)+10.)*0.5;
-        self.move_strip(0.,center.max(0.));
+        let current = self.first_of(self.page);
+        let rtl = self.tray_rtl();
+        let spread = self.spread();
+        // Recenter on navigation. A resize or late image measurement must not undo manual scrolling.
+        let manual = self.strip.aligned.is_some_and(|(page, reverse, paired, first, offset)| {
+            (page, reverse, paired) == (current, rtl, spread)
+                && (first != self.strip.first || (offset - self.strip.offset).abs() >= 1.)
+        });
+        if manual {
+            self.clamp_strip();
+            return;
+        }
+        self.strip.first = current;
+        self.strip.offset = 0.;
+        let center = (self.tray_width() - self.tray_step(current) + 10.) * 0.5;
+        self.move_strip(0., center.max(0.));
+        self.strip.aligned = Some((current, rtl, spread, self.strip.first, self.strip.offset));
     }
 
     pub(super) fn request_captions(&mut self) {

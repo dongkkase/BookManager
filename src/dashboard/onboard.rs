@@ -81,6 +81,6 @@ impl Desk {
         col().relative().h_full().flex_1().min_w_0()
             .child(col().id("onboarding").size_full().items_center().pr(px(11.)).overflow_y_scroll()
                 .track_scroll(&self.home_scroll).on_scroll(cx.listener(|_,_,_,cx|cx.notify())).child(body))
-            .child(self.scroll_thumb(&self.home_scroll,self.height-91.-if self.audio.is_some(){64.}else{0.},0,cx))
+            .child(self.scroll_thumb(&self.home_scroll,self.height-91.-if self.mini_visible(){19.}else{0.},0,cx))
     }
 }

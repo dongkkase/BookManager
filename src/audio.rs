@@ -113,11 +113,12 @@ pub struct Audio {
     pending_end:bool,
     worker:Option<thread::JoinHandle<Result<()>>>,
     window:Option<WindowHandle<window::Panel>>,
+    mini:bool,
 }
 
 impl Audio {
     pub fn path(&self)->&Path {self.now.playlist.path()}
-    pub(crate) fn loading(&self)->bool {self.now.busy || self.window.is_none()}
+    pub(crate) fn loading(&self)->bool {self.now.busy || (!self.mini && self.window.is_none())}
 
     fn stop(&mut self)->Result<()> {
         if let Some(worker)=self.worker.take() {
@@ -139,6 +140,19 @@ impl Drop for Audio {
 }
 
 impl Desk {
+    pub(crate) fn mini_visible(&self) -> bool {
+        self.audio.as_ref().is_some_and(|a| a.mini)
+    }
+
+    pub(crate) fn transfer_audio(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(audio) = &mut self.audio {
+            audio.mini = true;
+            self.close_audio_window(cx);
+            if !self.automated { w.activate_window(); cx.activate(true); }
+            cx.notify();
+        }
+    }
+
     pub(crate) fn finish_audio(&mut self,cx:&mut App)->Result<()>{
         self.close_audio_window(cx);
         if let Some(mut player)=self.audio.take(){player.stop()?;}
@@ -150,11 +164,13 @@ impl Desk {
         let id=NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
         let path=prepared.path.clone();
         let mut play=false;
+        let mut mini=false;
         let mut window=None;
         if let Some(old)=&mut self.audio {
             prepared.status.sleep=old.now.status.sleep;
             prepared.status.muted=old.now.status.muted;
             play=old.next.as_ref().is_some_and(|(_,play)|*play);
+            mini=old.mini && play;
             if prepared.status.expired(Instant::now()) {play=false;}
             old.stop()?;
             window=old.window;
@@ -166,10 +182,12 @@ impl Desk {
             commands,busy:false,error:None};
         let transport=Transport::new(prepared,self.automated);
         let worker=thread::Builder::new().name("audio-book".into()).spawn(move ||transport.run(rx,tx))?;
-        let audio=Audio{now,next:None,pending_end:false,worker:Some(worker),window};
+        let audio=Audio{now,next:None,pending_end:false,worker:Some(worker),window,mini};
         if play {let _=audio.now.commands.try_send(Command::Toggle);}
         self.audio=Some(audio);
-        if play && window.is_some() {
+        if mini {
+            if self.automated { self.audio.as_ref().unwrap().now.status.probe("audio"); }
+        } else if play && window.is_some() {
             self.audio.as_ref().unwrap().refresh(self.c,cx);
         } else {self.show_audio_window(w,cx)?;}
         self.watch_track(id,path,w,cx);

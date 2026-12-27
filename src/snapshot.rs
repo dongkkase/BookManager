@@ -10,6 +10,7 @@ use unicode_normalization::{UnicodeNormalization, is_nfc, is_nfd};
 
 use crate::library::{Book, Collection, Library};
 use crate::metadata::Metadata;
+use crate::startup::Progress;
 
 mod statistics;
 mod cover_sources;
@@ -371,6 +372,8 @@ impl Snapshot {
         };
         let mut snapshot = Self { root, _lease: lease, display: settings, thumbnails: prefs.thumbnail_directory, ..Self::default() };
         let count = db.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, usize>(0))?;
+        let report = |done| Progress::Books { done, total: count, live: live.is_some() }.report();
+        report(0);
         lib.books.try_reserve_exact(count.saturating_add(50))?;
         snapshot.covers.ends.try_reserve_exact(count)?;
         lib.activity.added_at.try_reserve_exact(count)?;
@@ -397,7 +400,12 @@ impl Snapshot {
                 {added_at}, ({declared}), COALESCE(cover_override_path,'')<>'', {columns}
             FROM files {activity}"))?;
         let mut rows = stmt.query([])?;
+        let mut fetched = 0usize;
+        let batch = count.div_ceil(512).clamp(1, 128);
         while let Some(row) = rows.next()? {
+            // The SQL count includes hidden files and paths outside the active roots.
+            fetched += 1;
+            if fetched.is_multiple_of(batch) || fetched == count { report(fetched); }
             let text = |i: usize| row.get_ref(i).ok().and_then(|v| v.as_str().ok()).unwrap_or("");
             if !hidden.is_empty() && hidden.contains(text(0)) {continue;}
             let path = Path::new(text(0));
@@ -456,6 +464,7 @@ impl Snapshot {
             let name = Path::new(text(11)).file_name().and_then(|f| f.to_str()).unwrap_or_default();
             snapshot.covers.push(name);
         }
+        Progress::Indexing.report();
         drop(labels);
         drop(strings);
         for idx in 0..lib.folders.len() {
@@ -474,6 +483,7 @@ impl Snapshot {
             }
         }
         lib.activity.latest = latest.into_ids();
+        Progress::Activity.report();
         snapshot.load_activity(db, &mut lib)?;
         snapshot.network_folders = cover_sources::network_folders(&lib.folders);
         lib.snapshot = Some(snapshot);
@@ -608,15 +618,19 @@ impl Snapshot {
     }
 
     pub(crate) fn state_from(db: &Connection, path: &Path) -> Result<Option<serde_json::Value>> {
+        Self::state_at_revision(db, path, "")
+    }
+
+    pub(crate) fn state_at_revision(db: &Connection, path: &Path, removed_at: &str) -> Result<Option<serde_json::Value>> {
         let path = path.to_string_lossy();
         let stamp=if db.column_exists(None,"reading_states","updated_at")? {
             "COALESCE(NULLIF(updated_at,''),last_read_at)"
         } else {"last_read_at"};
         Ok(db.query_row(
             &format!("SELECT page_index,page_count,scroll_percent,locator_json,{stamp},position_seconds,duration_seconds,status,last_read_at FROM reading_states
-             WHERE file_path IN (?1,?2,?3) AND deleted_at='' AND status!='unread'
+             WHERE file_path IN (?1,?2,?3) AND deleted_at=?4 AND status!='unread' AND (?4='' OR file_path=?1)
              ORDER BY (file_path=?1) DESC, {stamp} DESC LIMIT 1"),
-            rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>()],
+            rusqlite::params![path.as_ref(), path.nfd().collect::<String>(), path.nfc().collect::<String>(), removed_at],
             |r| {
                 let locator: serde_json::Value = serde_json::from_str(r.get_ref(3)?.as_str().unwrap_or("")).unwrap_or_default();
                 let timestamp = chrono::DateTime::parse_from_rfc3339(r.get_ref(4)?.as_str().unwrap_or("")).ok();

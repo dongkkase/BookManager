@@ -186,8 +186,8 @@ fn clear_requires_an_unchanged_set_and_retains_documents_locators_and_statistics
     reader.save("epub", &state, 3.)?;
     let first = link.history()?;
     reader.save("epub", &state, 0.)?;
-    assert!(link.clear_history(first).is_err());
-    assert_eq!(link.clear_history(link.history()?)?, 1);
+    assert!(link.clear_history(first, |_, _| Ok(())).is_err());
+    assert_eq!(link.clear_history(link.history()?, |_, _| Ok(()))?, 1);
     assert_eq!(link.history()?.count(), 0);
     assert!(reader.save("epub", &state, 1.).is_err());
     let db = link.read()?;
@@ -221,10 +221,25 @@ fn concurrent_reader_and_bulk_actions_use_one_state_and_preserve_activity() -> R
         (SELECT sum(seconds) FROM reading_daily_activity) FROM reading_states", [],
         |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
     assert_eq!((rows,rev,device.as_str(),count,time), (1,3,"test-device",1,10.));
-    for (action, percent) in [(Update::Reset,0), (Update::Read,100), (Update::Forget,0)] {
+    for (action, percent) in [(Update::Reset,0), (Update::Read,100)] {
         link.update_reading(std::slice::from_ref(&book), action)?;
         assert_eq!(link.load()?.books[0].percent, percent);
     }
+    assert!(link.update_reading(std::slice::from_ref(&book), Update::Forget).is_err());
+    assert!(link.remove_recent(&book, |_, _| anyhow::bail!("no room")).is_err());
+    assert_eq!(link.load()?.books[0].percent, 100);
+    let mut stamp = String::new();
+    link.remove_recent(&book, |items, removed| {
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].1, 5);
+        stamp = removed.to_owned();
+        Ok(())
+    })?;
+    assert_eq!(link.load()?.books[0].percent, 0);
+    assert!(Snapshot::state_from(&db, &book)?.is_none());
+    assert!(Snapshot::state_at_revision(&db, &book, "older")?.is_none());
+    let saved_path = db.query_row("SELECT file_path FROM reading_states", [], |r| r.get::<_, String>(0))?;
+    assert!(Snapshot::state_at_revision(&db, Path::new(&saved_path), &stamp)?.is_some());
     assert!(other.save("epub", &state, 4.).is_err());
     let (id, rev, retained): (String,i64,i64) = db.query_row(
         "SELECT item_id,revision,retain_outside_library FROM reading_states WHERE deleted_at<>''",[],
@@ -402,7 +417,7 @@ fn recent_includes_direct_files_without_adding_them_to_the_catalog() -> Result<(
     link.update_reading(std::slice::from_ref(&file),Update::Reset)?;
     let fresh = link.load()?;
     assert_eq!(fresh.books[fresh.recent[0]].percent,0);
-    link.update_reading(std::slice::from_ref(&file),Update::Forget)?;
+    link.remove_recent(&file, |_, _| Ok(()))?;
     assert!(link.load()?.recent.is_empty());
     assert!(file.is_file());
     Ok(())

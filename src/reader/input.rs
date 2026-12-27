@@ -3,10 +3,10 @@ use gpui::{Focusable,KeyDownEvent,MouseDownEvent,MouseUpEvent,MouseMoveEvent,Scr
 
 #[derive(Clone,Copy)]
 pub(super) enum Action {
-    Move(i32),Page(usize),Adjacent(i32),Panel(Panel),NavTab(Panel),Navigation,Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
+    Move(i32),Page(usize),Boundary(bool),Adjacent(i32),Panel(Panel),NavTab(Panel),Navigation,Help(usize),Dismiss,Fit(Fit),Zoom(i32),ResetZoom,
     Mode(Flow),ToggleTray,Bookmark,ClearBookmarks,FullScreen,Effect(Effect),Direction,Arrows(bool),Cover,SingleSheet(usize),
     Optimized(bool),PaperList,Paper(usize),Theme(usize),Background(usize),Adjust(typesetting::Range,i32),
-    Choose(typesetting::Choice),Fonts,Typeface(usize),Speed(i32),Reset,Find,Result(usize),SelectMark(bool,usize),
+    Choose(typesetting::Choice),Fonts,Typeface(usize),Reset,Find,Result(usize),SelectMark(bool,usize),
     RemoveMark(bool,usize),Copy,FindSelected,ReadLookup,OpenLookup,CopyLookup,Highlight(usize),Toolbar,Immersive(bool),
     Voice(voice::Cmd),
     Interact(interactions::Cmd),
@@ -61,6 +61,7 @@ impl Reader {
         let mut changed=false;
         if !matches!(action,Action::Fonts) {self.typefaces.open=false;}
         if !matches!(action,Action::PaperList) {self.paper_open=false;}
+        let scroll_menu = self.scroller.menu;
         if !matches!(action,Action::ScrollMenu(..)) {self.scroller.menu=None;}
         match action {
             Action::Sound(cmd)=>self.sound_cmd(cmd,w,cx),
@@ -68,20 +69,36 @@ impl Reader {
             Action::EditAmount(settings) => self.edit_amount(settings, w, cx),
             Action::ScrollMenu(field, settings) => {
                 let menu = (field, settings);
-                self.scroller.menu = (self.scroller.menu != Some(menu)).then_some(menu);
-                w.focus(&self.focus,cx);
+                if self.scroller.menu == Some(menu) {
+                    self.scroller.menu = None;
+                    if w.last_input_was_keyboard() {
+                        field.change(self.scroller.cursor, &mut self.prefs);
+                        self.save();
+                    }
+                } else {
+                    self.scroller.cursor = field.selected(&self.prefs);
+                    self.scroller.menu = Some(menu);
+                }
+                self.controls.focus_index("scroll-field", field.id(settings), w, cx);
             }
             Action::ScrollSet(field,i)=>{
                 field.change(i,&mut self.prefs);
                 self.save();
-                w.focus(&self.focus,cx);
+                if let Some((option, settings)) = scroll_menu && option == field {
+                    self.controls.focus_index("scroll-field", field.id(settings), w, cx);
+                } else if field == scroll::Field::Behavior && self.panel == Panel::Settings {
+                    self.controls.focus_index("scroll-method", i, w, cx);
+                }
             }
             Action::AutoScroll=>{
                 self.auto_scroll(cx);
-                w.focus(&self.focus,cx);
             }
             Action::Move(n)=>self.navigate(n,w,cx),
             Action::Page(i)=>self.jump(i,w,cx),
+            Action::Boundary(end) => {
+                let page = if end { self.count().saturating_sub(1) } else { 0 };
+                self.jump_at(page, if end { 1. } else { 0. }, w, cx);
+            }
             Action::Adjacent(n)=>self.adjacent(n,w,cx),
             Action::Help(i)=>{
                 self.help_topic=i.min(4);
@@ -111,10 +128,19 @@ impl Reader {
             }
             Action::Dismiss=>{
                 self.lookup.clear();
-                if self.panel==Panel::Speech && self.voice.preview.is_some() {self.stop_reading();}
+                let return_to = if self.panel == Panel::Speech {
+                    if self.voice.preview.is_some() { self.stop_reading(); }
+                    self.voice.dropdown = None;
+                    Some(match self.voice.sheet {
+                        voice::Sheet::Rate => "tts-rate",
+                        voice::Sheet::Style => "tts-styles",
+                        voice::Sheet::Voices => "tts-voices",
+                    })
+                } else { None };
                 self.panel=Panel::None;
                 self.selection=None;
-                w.focus(&self.focus,cx);
+                if let Some(name) = return_to { self.controls.focus(name, w, cx); }
+                else { w.focus(&self.focus, cx); }
             }
             Action::Voice(cmd)=>self.voice_cmd(cmd,w,cx),
             Action::Immersive(b)=>{self.prefs.immersive=b;self.save();}
@@ -145,6 +171,9 @@ impl Reader {
             }
             Action::Effect(e)=>{
                 self.prefs.set_effect(e);
+                if e == Effect::Page {
+                    self.message("책넘김 효과는 두장보기에서 적용되며, 몰입형 배경과 함께 사용할 수 있습니다.", cx);
+                }
                 changed=true;
             }
             Action::Arrows(ltr)=>{self.prefs.arrows_ltr=ltr;changed=true;}
@@ -157,7 +186,11 @@ impl Reader {
                 self.prefs.style(b);
                 changed=true;
             }
-            Action::PaperList=>self.paper_open = !self.paper_open,
+            Action::PaperList => {
+                self.paper_open = !self.paper_open;
+                self.paper_scroll = ScrollHandle::new();
+                self.controls.focus("paper-select", w, cx);
+            }
             Action::Paper(i)=>{
                 self.prefs.paper=i.min(layout::PAPER.len()-1);
                 changed=true;
@@ -175,13 +208,11 @@ impl Reader {
             Action::Choose(option)=>{option.apply(&mut self.prefs);changed=true;}
             Action::Fonts=>{
                 self.toggle_fonts(cx);
-                w.focus(&self.focus,cx);
+                self.controls.focus("font-select", w, cx);
             }
             Action::Typeface(index)=>changed=self.pick_font(index),
-            Action::Speed(n)=>{self.prefs.speed=(self.prefs.speed+n).clamp(200,1400);changed=true;}
             Action::Reset=>{
-                self.facing.manual=false;
-                self.prefs=Preferences::for_kind(self.session.kind);
+                self.prefs.reset_reader(self.session.kind);
                 changed=true;
             }
             Action::Find=>self.find(cx),
@@ -242,6 +273,12 @@ impl Reader {
                 }
             }
             Action::Highlight(i)=>self.highlight(i,cx),
+        }
+        match action {
+            Action::Paper(_) => self.controls.focus("paper-select", w, cx),
+            Action::Typeface(_) => self.controls.focus("font-select", w, cx),
+            Action::Toolbar => w.focus(&self.focus, cx),
+            _ => {}
         }
         if changed {self.relayout(w,cx);}
         cx.notify();
@@ -333,6 +370,10 @@ impl Reader {
             self.interaction_cmd(op,w,cx);
             return;
         }
+        if self.control_key(e, w, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if matches!(self.panel, Panel::BookmarkEditor | Panel::BookmarkMenu) {
             cx.stop_propagation();
             if key == "escape" && !e.is_held { self.action(Action::Dismiss, w, cx); }
@@ -342,9 +383,23 @@ impl Reader {
             cx.stop_propagation();
             match key {
                 "escape"|"f1"|"/"|"?" if !e.is_held=>self.action(Action::Dismiss,w,cx),
-                "left"|"right"|"tab"=>{
-                    let back=key=="left" || key=="tab" && mods.shift;
-                    self.action(Action::Help((self.help_topic+if back {4}else{1})%5),w,cx);
+                "tab" => {
+                    let current = match self.controls.current(w).map(|(id, _)| id) {
+                        Some("dismiss") => 0,
+                        Some("help-tab") => self.controls.index(w).unwrap_or_default() + 1,
+                        _ => if mods.shift { 0 } else { 5 },
+                    };
+                    let next = (current + if mods.shift { 5 } else { 1 }) % 6;
+                    if next == 0 { self.controls.focus("dismiss", w, cx); }
+                    else { self.controls.focus_index("help-tab", next - 1, w, cx); }
+                    cx.notify();
+                }
+                "left" | "right" => {
+                    let in_tabs = self.controls.current(w).is_some_and(|(id, _)| id == "help-tab");
+                    let from = if in_tabs { self.controls.index(w).unwrap_or_default() } else { self.help_topic };
+                    let next = (from + if key == "left" { 4 } else { 1 }) % 5;
+                    self.action(Action::Help(next), w, cx);
+                    if in_tabs { self.controls.focus_index("help-tab", next, w, cx); }
                 }
                 "up"|"down"|"pageup"|"pagedown"|"home"|"end"|"space"=>{
                     let mut offset=self.panel_scroll.offset();
@@ -414,6 +469,14 @@ impl Reader {
             } else if key=="escape" {self.action(Action::Dismiss,w,cx);}
             return;
         }
+        if key != "escape" && (self.panel != Panel::None || self.facing.menu.is_some()
+            || self.scroller.menu.is_some() || self.soundtrack.menu) {
+            if cmd && key == "c" && matches!(self.panel, Panel::Selection(_)) {
+                self.action(Action::Copy, w, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.panel==Panel::None && self.interaction.back()
             && (key=="backspace" || mods.alt && key=="left") {
             cx.stop_propagation();
@@ -429,12 +492,11 @@ impl Reader {
             } else if self.panel==Panel::None {self.voice_cmd(voice::Cmd::Play,w,cx);}
             return;
         }
-        if self.scrolling() && (matches!(key,"end"|"pageup"|"up"|"pagedown"|"down"|"space"|"g")
+        if self.scrolling() && (matches!(key,"pageup"|"up"|"pagedown"|"down"|"space"|"g")
             || key=="escape" && (self.scroller.menu.is_some() || self.scroller.auto)) {
             match key {
                 "escape" if self.scroller.menu.is_some()=>self.scroller.menu=None,
                 "escape" if self.scroller.auto=>self.scroller.stop(),
-                "end"=>self.jump_at(self.count().saturating_sub(1),1.,w,cx),
                 "pageup"|"up"=>self.navigate(-1,w,cx),
                 "pagedown"|"down"|"space"=>self.page_key(if mods.shift {-1}else{1},e.is_held,w,cx),
                 _=>return,
@@ -443,7 +505,7 @@ impl Reader {
             cx.stop_propagation();
             return;
         }
-        let dir=if self.prefs.rtl && !self.prefs.arrows_ltr {-1}else{1};
+        let dir=if self.reversed_arrows() {-1}else{1};
         let action=match key {
             "escape" if self.facing.menu.is_some()=>{self.facing.menu=None;cx.notify();return;}
             "escape" if self.drag.is_some()=>{
@@ -452,18 +514,16 @@ impl Reader {
                 cx.notify();
                 return;
             }
-            "escape" if self.paper_open=>Action::PaperList,
             "escape" if self.panel!=Panel::None || self.selection.is_some()=>Action::Dismiss,
             "escape" if w.is_fullscreen()=>Action::FullScreen,
             "escape"=>{self.finish();w.remove_window();return;}
-            "f" if cmd=>Action::Panel(Panel::Find),
             "c" if cmd=>Action::Copy,
             "right"=>Action::Move(dir),
             "left"=>Action::Move(-dir),
             "down"|"pagedown"|"space"=>Action::Move(1),
             "up"|"pageup"=>Action::Move(-1),
-            "home"=>Action::Page(0),
-            "end"=>Action::Page(self.count().saturating_sub(1)),
+            "home"=>Action::Boundary(false),
+            "end"=>Action::Boundary(true),
             "b" if mods.shift=>Action::Panel(Panel::Bookmarks),
             "b" if !e.is_held=>Action::Bookmark,
             "l"=>Action::Panel(Panel::Contents),
@@ -479,12 +539,12 @@ impl Reader {
             "2"=>Action::Mode(Flow::Spread),
             "3"=>Action::Mode(Flow::Scroll),
             "p"=>Action::Effect(if self.prefs.effect==Effect::Page {Effect::None}else{Effect::Page}),
-            "enter"|"f11"=>Action::FullScreen,
+            "enter" if !e.is_held => Action::FullScreen,
+            "f11" => Action::FullScreen,
             ","|"s"=>Action::Panel(Panel::Settings),
             "?"|"/"|"f1"=>Action::Panel(Panel::Help),
             "["=>Action::Adjacent(-1),
             "]"=>Action::Adjacent(1),
-            "tab"=>Action::Toolbar,
             "t"=>Action::ToggleTray,
             "g" if self.can_seek()=>{
                 if !self.toolbar {self.action(Action::Toolbar,w,cx);}
@@ -596,7 +656,7 @@ impl Reader {
         self.hover_toolbar(f32::from(e.position.y), cx);
         if e.pressed_button.is_none() { self.wheel_buttons = WheelButtons::default(); }
         if e.pressed_button != Some(MouseButton::Left)
-            && matches!(self.drag, Some(Drag::Slider(_) | Drag::Zoom | Drag::PanelThumb(_) | Drag::ScrollAmount(_))) {
+            && matches!(self.drag, Some(Drag::Slider(_) | Drag::Zoom | Drag::SpeechRate | Drag::SpeechStyle(..) | Drag::PanelThumb(_) | Drag::OptionThumb(..) | Drag::ScrollAmount(_))) {
             self.drag=None;
             cx.notify();
         }
@@ -604,9 +664,25 @@ impl Reader {
         let x=f32::from(e.position.x);
         let y=f32::from(e.position.y)-self.top();
         match self.drag.take() {
+            Some(Drag::SpeechStyle(range, bounds, _)) => {
+                self.drag = Some(Drag::SpeechStyle(range, bounds, range.at(x, bounds)));
+                cx.notify();
+            }
+            Some(Drag::SpeechRate) => {
+                self.set_speech_rate(self.rate_at(e.position.y.into()), w, cx);
+                self.drag = Some(Drag::SpeechRate);
+            }
             Some(Drag::Zoom) => {
                 self.set_zoom_at(x, w, cx);
                 self.drag = Some(Drag::Zoom);
+            }
+            Some(Drag::OptionThumb(grab, scale)) => {
+                if !self.paper_open && !self.typefaces.open { return; }
+                let menu = if self.paper_open { &self.paper_scroll } else { &self.typefaces.scroll };
+                let position = f32::from(e.position.y - menu.bounds().top());
+                menu.set_offset(point(px(0.), px(-((position - grab) * scale).clamp(0., f32::from(menu.max_offset().y)))));
+                self.drag = Some(Drag::OptionThumb(grab, scale));
+                cx.notify();
             }
             Some(Drag::PanelThumb(grab)) => {
                 self.move_panel_thumb(f32::from(e.position.y - self.panel_scroll.bounds().origin.y), grab);
@@ -700,6 +776,10 @@ impl Reader {
 
     pub(super) fn mouse_up(&mut self,e:&MouseUpEvent,w:&mut Window,cx:&mut Context<Self>) {
         match self.drag.take() {
+            Some(Drag::SpeechStyle(range, bounds, _)) => {
+                self.voice_cmd(voice::Cmd::Adjust(range, range.at(e.position.x.into(), bounds)), w, cx);
+            }
+            Some(Drag::SpeechRate) => self.set_speech_rate(self.rate_at(e.position.y.into()), w, cx),
             Some(Drag::Zoom) => self.set_zoom_at(e.position.x.into(), w, cx),
             Some(Drag::ScrollAmount(_)) => {
                 self.action(Action::ScrollSet(scroll::Field::Keyboard, self.amount_at(e.position.x.into())), w, cx);

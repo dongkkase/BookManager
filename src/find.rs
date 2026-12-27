@@ -68,7 +68,7 @@ struct Found {
     paths: Vec<PathBuf>,
     warning: Option<&'static str>,
     limited: bool,
-    hint: bool,
+    content_empty: Option<bool>,
 }
 
 impl Found {
@@ -76,10 +76,11 @@ impl Found {
         let warning = match (info.is_err(), content.is_err()) {
             (true,true) => Some("파일 정보와 내용 검색에 실패했습니다."),
             (true,false) => Some("파일 정보 검색에 실패했습니다."),
-            (false,true) => Some("내용 색인을 읽을 수 없습니다."),
+            (false,true) => Some("내용 검색에 실패했습니다."),
             _ => None,
         };
-        let (text, empty) = content.unwrap_or_default();
+        let content_empty = content.as_ref().ok().map(|(_, empty)| *empty);
+        let (text, _) = content.unwrap_or_default();
         let mut paths = Vec::new();
         let mut seen = HashSet::new();
         let mut limited = false;
@@ -88,7 +89,7 @@ impl Found {
             if paths.len() == LIMIT { limited = true; break; }
             paths.push(path);
         }
-        Self { paths, warning, limited, hint: empty }
+        Self { paths, warning, limited, content_empty }
     }
 }
 
@@ -113,9 +114,9 @@ impl ResultSet {
             if used.insert(id) { ids.push(id); }
             if ids.len() > LIMIT { break; }
         }
-        let limited = found.limited || ids.len() > LIMIT;
+        let limited = found.limited || ids.len() >= LIMIT;
         ids.truncate(LIMIT);
-        let hint = request.target != Target::Metadata && (found.hint || ids.is_empty());
+        let hint = request.target != Target::Metadata && found.content_empty.is_some_and(|empty| empty || ids.is_empty());
         Self { query: request.query, target: request.target, ids, warning:found.warning, limited, hint }
     }
 }
@@ -170,6 +171,7 @@ pub struct Search {
     pub restore_selection: bool,
     pub index: panel::Index,
     pub tags: tags::Panel,
+    pub query_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Search {
@@ -185,12 +187,12 @@ impl Desk {
     pub fn drive_search(&mut self, cx: &mut Context<Self>) {
         let placeholder = if self.browser.route == crate::Route::Recent { "최근 읽은 항목 검색" }
             else if !self.browser.can_search_all() { "이 목록에서 검색" }
-            else if !self.browser.global_search || !self.lib.local { "제목, 파일명, 작가, 출판사 검색" }
+            else if !self.browser.global_search || !self.lib.local || self.lib.roots.is_empty() { "제목, 파일명, 작가, 출판사 검색" }
             else {
                 match self.browser.target {
                     Target::Metadata => "제목, 파일명, 작가, 출판사 검색",
-                    Target::Content => "본문 단어 검색",
-                    Target::All => "파일 정보와 본문 검색",
+                    Target::Content => "EPUB, PDF, TXT 내용 검색",
+                    Target::All => "파일 정보와 내용에서 검색...",
                 }
             };
         if self.search.read(cx).placeholder.as_ref() != placeholder {
@@ -229,18 +231,51 @@ impl Desk {
         }).detach();
     }
 
-    pub fn search_badges(&self, mut row: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn search_result(&self) -> Option<&ResultSet> {
+        self.browser.matches.as_ref().filter(|_| {
+            self.browser.indexed_search(&self.lib) && !self.browser.needs_results(&self.lib)
+        })
+    }
+
+    pub(crate) fn index_hint(&self) -> Option<Anchored> {
+        if !self.work.folder() || self.menu != Menu::None || !self.search_result()?.hint { return None; }
+        let bounds = self.find.query_bounds.get()?;
         let c = self.c;
-        if self.browser.needs_results(&self.lib) {
-            return row.child(label("검색 중…",12.,600.,c.accent));
+        let arrow = canvas(|_,_,_| (), move |bubble,_,w,_| {
+            let x = bubble.right() - px(14.);
+            let mut path = PathBuilder::fill();
+            path.move_to(point(x - px(6.), bubble.top() + px(1.)));
+            path.line_to(point(x, bubble.top() - px(5.)));
+            path.line_to(point(x + px(6.), bubble.top() + px(1.)));
+            path.close();
+            if let Ok(path) = path.build() { w.paint_path(path, rgb(c.bg)); }
+        }).absolute().inset_0().size_full();
+        let note = label("내용 검색을 사용하려면 먼저 인덱스 데이터를 수집해 주세요.", 11., 500., c.gold)
+            .relative().whitespace_normal().line_height(px(interface::size(15.95)))
+            .max_w(px((self.width - 24.).min(280.))).px(px(10.)).py(px(8.))
+            .bg(rgb(c.bg)).border_1().border_color(rgb(c.line)).rounded(px(5.))
+            .shadow(shadow(0x00000073, 6., 16.)).child(arrow);
+        Some(anchored().anchor(Anchor::TopRight).attach(bounds, Anchor::BottomRight)
+            .offset(point(px(-6.), px(2.))).snap_to_window_with_margin(px(12.)).child(note))
+    }
+
+    pub(crate) fn search_notice(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let c = self.c;
+        let mut row = row().flex_none().w_full().h(px(35.)).px(px(16.)).gap(px(8.))
+            .bg(rgb(mix(c.card, c.gold, 0.08))).child(icon("AlertCircle", 15., c.gold))
+            .id("search-notice").overflow_x_scroll();
+        let Some(found) = self.search_result() else { return row; };
+        if let Some(warning) = found.warning { row = row.child(label(warning, 12., 500., c.gold)); }
+        if found.limited {
+            row = row.child(label(format!("{} {} · {}", interface::tr("표시된 검색 결과"), number(found.ids.len()),
+                interface::tr("검색 결과는 최대 3,000개까지 표시합니다")), 12., 500., c.gold));
         }
-        if let Some(found) = &self.browser.matches && self.browser.indexed_search(&self.lib) {
-            row = row.child(label(format!("{} · {}건",found.target.label(),number(found.ids.len())),12.,610.,c.muted));
-            if let Some(warning) = found.warning { row = row.child(label(warning,12.,610.,c.gold)); }
-            if found.limited { row = row.child(label("최대 3,000건 표시",12.,600.,c.muted)); }
-            if found.hint || (found.warning.is_some() && found.target != Target::Metadata) {
-                row = row.child(button(chip("Database","내용 색인 확인",c).h(px(24.)), "open-index-hint",c,cx,Self::open_index));
-            }
+        if found.warning.is_some() {
+            row = row.child(click(center().px(px(13.)).rounded(px(7.)).bg(rgb(c.accent)).h(px(29.))
+                .child(label("새로고침", 12., 620., c.button)), "retry-search", cx, |s,w,cx| {
+                    s.find.invalidate(&mut s.browser);
+                    s.refresh(w, cx);
+                }).hover(|v| v.opacity(0.9)));
         }
         row
     }

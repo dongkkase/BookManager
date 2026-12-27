@@ -67,7 +67,7 @@ impl Desk {
         };
         let body = row().min_w_0().h(px(interface::row_height(34.))).gap(px(10.)).pl(px(10.)).pr(px(4.))
             .when_else(field == LayoutField::Target, |n| n.w_full().flex_none(), |n| n.flex_1())
-            .rounded(c.round(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
+            .rounded(px(4.)).border_1().border_color(rgb(c.line)).bg(rgb(c.panel))
             .child(label(field.title(), 11., 550., c.muted))
             .child(line(current, 12., 500., c.ink).flex_1()).child(icon("ChevronDown", 14., c.ink));
         button(body, field.id(), c, cx, move |s, w, cx| s.pop(Menu::LayoutChoice(field), w, cx))
@@ -100,8 +100,9 @@ impl Desk {
         let drag = match self.drag { Some(Drag::LayoutColumn(from, to)) => Some((from, to)), _ => None };
         for (i, column) in columns.iter().enumerate() {
             let id = column.index();
-            let grip = button(center().w(px(24.)).h(px(28.)).rounded(c.round(4.))
-                .child(icon("HandleDots", 12., c.muted)), ("column-move", id), c, cx, |_, _, _| {})
+            let grip = click(center().w(px(24.)).h(px(28.)).rounded(px(4.))
+                .child(icon("HandleDots", 12., c.muted)), ("column-move", id), cx, |_, _, _| {}).cursor_grab()
+                .hover(|n| n.bg(rgba(0x96b9d21f))).active(|n| n.cursor_grabbing())
                 .on_mouse_down(MouseButton::Left, cx.listener(move |s, _, _, cx| {
                     s.drag = Some(Drag::LayoutColumn(i, None));
                     cx.stop_propagation();
@@ -109,7 +110,7 @@ impl Desk {
                 }));
             let toggle = self.menu_switch(id, column.visible, true);
             let mut field = row().relative().w_full().flex_none().h(px(column_height())).pl(px(6.)).pr(px(10.)).gap(px(10.))
-                .border_b_1().border_color(rgb(c.line))
+                .when(i + 1 < columns.len(), |n| n.border_b_1().border_color(rgb(c.line)))
                 .when(drag.is_some_and(|(from, _)| from == i), |n| n.opacity(0.45))
                 .child(explain(grip, "끌어서 순서 변경", c))
                 .child(line(columns::table::heading(id), 12., 400., if column.visible { c.ink } else { c.muted }).flex_1())
@@ -119,30 +120,23 @@ impl Desk {
                     s.form_error = None;
                 }));
             if let Some((from, Some(to))) = drag && to != from && to != from + 1 && to.min(columns.len() - 1) == i {
-                let marker = div().absolute().left_0().right_0().h(px(2.)).bg(rgb(c.accent));
+                let marker = div().absolute().left_0().right_0().h(px(2.)).bg(rgb(0x72c3f7));
                 field = field.child(if to == columns.len() { marker.bottom_0() } else { marker.top_0() });
             }
-            list = list.child(field.id(("layout-field", id)).hover(move |n| n.bg(rgb(c.hover))));
+            list = list.child(field.id(("layout-field", id)).hover(|n| n.bg(rgba(0x96b9d20f))));
         }
-        div().relative().w_full().h(px(height)).flex_none().rounded(c.round(4.))
+        div().relative().w_full().h(px(height)).flex_none().rounded(px(4.))
             .border_1().border_color(rgb(c.line)).bg(rgb(c.panel)).overflow_hidden()
             .child(list).child(self.scroll_thumb(&self.keys.inner, height - 2., 12, cx))
     }
 
     pub(crate) fn layout_options(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let width = 680f32.min(self.width - 36.);
         let height = self.height - 40.;
+        let error = self.form_error.as_ref().filter(|_| self.menu == Menu::Columns);
         let list_height = (height - 268. - (interface::row_height(34.) - 34.) * 2.
-            - if self.form_error.is_some() { 28. } else { 0. }).max(48.);
-        let mut shadows = shadow(0x10223222, 14., 54.);
-        shadows.extend(shadow(0x1022320a, 2., 10.));
-        let heading = row().w_full().flex_none().h(px(57.)).pl(px(20.)).pr(px(18.)).border_b_1().border_color(rgb(c.line))
-            .child(label("레이아웃 편집", 17., 720., c.ink)).child(grow())
-            .child(button(square("X", c), "close", c, cx, |s, w, cx| {
-                s.menu = Menu::None;
-                s.focus.focus(w, cx);
-            }));
+            - if error.is_some() { 28. } else { 0. }).max(48.);
+        let card = self.folder_card("레이아웃 편집", 680., cx).h(px(height));
         let options = col().w_full().flex_1().min_h_0().p(px(16.)).gap(px(10.))
             .child(self.layout_picker(LayoutField::Target, cx))
             .child(row().w_full().flex_none().gap(px(8.))
@@ -151,25 +145,24 @@ impl Desk {
             .child(row().w_full().h(px(17.)).flex_none()
                 .child(line("왼쪽 핸들로 순서를 바꾸고, 오른쪽 스위치로 표시 여부를 설정하세요.", 11., 400., c.ink)))
             .child(self.layout_columns(list_height, cx))
-            .when_some(self.form_error.as_ref(), |n, text| n.child(line(text.clone(), 12., 500., c.danger)));
-        let action = |name, ink| center().min_w(px(80.)).px(px(12.)).h(px(33.)).bg(rgb(c.panel))
-            .rounded(c.round(6.)).border_1().border_color(rgb(c.line)).child(label(name, 12., 500., ink));
-        let mut footer = row().w_full().h(px(63.)).flex_none().border_t_1().border_color(rgb(c.line)).px(px(20.)).gap(px(8.))
+            .when_some(error, |n, text| n.child(line(text.clone(), 12., 500., c.danger)));
+        let action = |name, ink| center().min_w(px(80.)).px(px(14.)).h(px(33.)).bg(rgb(c.soft))
+            .rounded(px(8.)).border_1().border_color(rgb(c.line)).child(label(name, 12., 600., ink));
+        let mut footer = row().w_full().h(px(63.)).flex_none().rounded_b(px(13.)).bg(rgb(c.panel)).border_t_1().border_color(rgb(c.line)).px(px(20.)).gap(px(8.))
             .child(grow()).child(button(action("취소", c.ink), "cancel-layout", c, cx, |s, w, cx| {
                 s.menu = Menu::None;
                 s.focus.focus(w, cx);
             }))
             .child(button(action("추가", c.ink), "add-preset", c, cx, |s, w, cx| s.begin_preset(None, w, cx)));
         if let Some(name) = self.table.editor.target.clone() {
-            footer = footer.child(button(action("삭제", c.danger), "delete-preset", c, cx, move |s, w, cx| {
+            footer = footer.child(button(action("삭제", c.danger).bg(rgb(mix(c.card, c.danger, 0.1))).border_color(rgb(c.edge)), "delete-preset", c, cx, move |s, w, cx| {
                 s.begin_preset(Some(name.clone()), w, cx);
             }));
         }
         let apply = action("적용", c.button).bg(rgb(c.accent)).border_color(rgb(c.accent));
         footer = if self.table.editor.changed(&self.table.saved) {
-            footer.child(click(apply, "apply-layout", cx, Self::apply_layout))
+            footer.child(click(apply, "apply-layout", cx, Self::apply_layout).hover(|n| n.opacity(0.9)))
         } else { footer.child(apply.opacity(0.45)) };
-        col().occlude().w(px(width)).h(px(height)).rounded(c.round(14.)).overflow_hidden().border_1()
-            .border_color(rgb(c.line)).bg(rgb(c.card)).shadow(shadows).child(heading).child(options).child(footer)
+        card.child(options).child(footer)
     }
 }

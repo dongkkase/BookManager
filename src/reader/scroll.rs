@@ -12,6 +12,14 @@ pub(super) enum Field {
 }
 
 impl Field {
+    pub(super) fn id(self, settings: bool) -> usize {
+        self as usize + if settings { 4 } else { 0 }
+    }
+
+    pub(super) fn at(id: usize) -> (Self, bool) {
+        ([Self::Behavior, Self::Wheel, Self::Keyboard, Self::Seconds][id % 4], id >= 4)
+    }
+
     pub(super) fn choices(self, settings: bool) -> Vec<String> {
         match self {
             Self::Wheel if settings => ["시스템 설정 사용", "느리게 (0.5배)", "빠르게 (1.5배)", "더 빠르게 (2배)"]
@@ -47,6 +55,7 @@ impl Field {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) menu: Option<(Field, bool)>,
+    pub(super) cursor: usize,
     pub(super) editing: Option<bool>,
     pub(super) auto: bool,
     target: Option<f64>,
@@ -122,6 +131,60 @@ impl Reader {
         cx.notify();
     }
 
+    pub(super) fn step_amount(&self, delta: i32, w: &mut Window, cx: &mut Context<Self>) {
+        self.scroll_input.update(cx, |field, cx| {
+            let current = keyboard_percent(&field.content).unwrap_or(self.prefs.keyboard);
+            let value = (current as i32 + delta * 5).clamp(10, 100);
+            field.replace_selection(&value.to_string(), w, cx);
+        });
+    }
+
+    pub(super) fn scroll_control_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.scroller.editing.is_some() && self.scroll_input.focus_handle(cx).is_focused(w) {
+            let delta = match key { "up" => 1, "down" => -1, _ => return false };
+            self.step_amount(delta, w, cx);
+            return true;
+        }
+        let Some((name, _)) = self.controls.current(w) else { return false; };
+        let (field, settings) = if name == "scroll-field" {
+            let Some(id) = self.controls.index(w) else { return false; };
+            Field::at(id)
+        } else if name == "scroll-amount-range" {
+            (Field::Keyboard, true)
+        } else {
+            return false;
+        };
+        let open = self.scroller.menu == Some((field, settings));
+        let current = if open { self.scroller.cursor } else { field.selected(&self.prefs) };
+        let last = if field == Field::Keyboard { 18 } else { field.choices(settings).len() - 1 };
+        let next = match key {
+            "escape" if open => {
+                self.scroller.menu = None;
+                cx.notify();
+                return true;
+            }
+            "home" => 0,
+            "end" => last,
+            "pageup" if field == Field::Keyboard => (current + 2).min(last),
+            "pagedown" if field == Field::Keyboard => current.saturating_sub(2),
+            "pageup" => 0,
+            "pagedown" => last,
+            "left" | "right" | "up" | "down" => {
+                let forward = key == "right" || key == if field == Field::Keyboard { "up" } else { "down" };
+                if forward { (current + 1).min(last) } else { current.saturating_sub(1) }
+            }
+            _ => return false,
+        };
+        if open {
+            self.scroller.cursor = next;
+        } else if next != current {
+            field.change(next, &mut self.prefs);
+            self.save();
+        }
+        cx.notify();
+        true
+    }
+
     pub(super) fn amount_at(&self, x: f32) -> usize {
         let start = self.viewport.w - 340. + 17. + 11. + 8.;
         (18. * ((x - start) / 161.).clamp(0., 1.)).round() as usize
@@ -132,20 +195,25 @@ impl Reader {
         cx.notify();
     }
 
+    fn fixed_header(&self) -> f32 {
+        if self.panel != Panel::Settings { return 0.; }
+        (f32::from(self.panel_scroll.bounds().top()) - self.top()).max(0.)
+    }
+
     pub(super) fn panel_thumb_bounds(&self) -> (f32, f32, f32) {
-        let height = f32::from(self.panel_scroll.bounds().size.height) - 4.;
+        let height = f32::from(self.panel_scroll.bounds().size.height) + self.fixed_header() - 4.;
         let max = f32::from(self.panel_scroll.max_offset().y);
         if max <= 0. || height <= 24. { return (0., 0., 0.); }
         let h = (height * height / (height + max)).clamp(24., height);
         let travel = height - h;
         let offset = (-f32::from(self.panel_scroll.offset().y) / max).clamp(0., 1.);
-        (2. + travel * offset, h, travel)
+        (2. + travel * offset - self.fixed_header(), h, travel)
     }
 
     pub(super) fn move_panel_thumb(&self, y: f32, grab: f32) {
         let travel = self.panel_thumb_bounds().2;
         if travel > 0. {
-            let offset = ((y - grab - 2.) / travel).clamp(0., 1.);
+            let offset = ((y + self.fixed_header() - grab - 2.) / travel).clamp(0., 1.);
             self.panel_scroll.set_offset(gpui::point(px(0.), -self.panel_scroll.max_offset().y * offset));
         }
     }

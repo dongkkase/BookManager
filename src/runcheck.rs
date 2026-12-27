@@ -457,7 +457,9 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
         }
         15 => {
             assert_eq!(b.entries, vec![Entry::Book(0)]);
-            key("escape", w, cx);
+            assert!(s.search.focus_handle(cx).is_focused(w));
+            let p = s.control_center(keyboard::Area::Toolbar, "search-clear");
+            click(f32::from(p.x), f32::from(p.y), w, cx);
         }
         16 => {
             assert_eq!(b.entries.len(), library::COUNT);
@@ -509,12 +511,17 @@ fn interact(i: usize, desk: Entity<Desk>, w: &mut Window, cx: &mut App) {
             key("cmd-l", w, cx);
         }
         26 => {
-            assert_eq!(s.menu, Menu::GoTo);
+            assert_eq!(s.menu, Menu::Address);
             assert!(s.address.focus_handle(cx).is_focused(w));
             key("escape", w, cx);
         }
         27 => {
-            assert_eq!(s.menu, Menu::None);
+            assert_eq!(s.menu, Menu::Address);
+            assert!(!s.navigation.address.showing);
+            assert!(s.address.focus_handle(cx).is_focused(w));
+            let focus = s.focus.clone();
+            key("tab", w, cx);
+            focus.focus(w, cx);
             key("cmd-i", w, cx);
         }
         28 => {

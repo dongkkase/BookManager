@@ -289,7 +289,7 @@ impl Desk {
                 if time>0 {
                     entries.push(snapshot::DayBook {
                         book:Some([0,3,4,8][(selected+3+index)%4]), seconds:time,
-                        completed:index==0 && day.completed>0, ..Default::default()
+                        completed:index==0 && day.completed>0,
                     });
                 }
             }

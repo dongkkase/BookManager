@@ -17,7 +17,7 @@ impl Role {
         match self {
             Main=>([1200,800],[790,570],""),
             Reader=>([1280,860],[720,480],"viewer_"),
-            Audio=>([1280,860],[700,480],"audio_viewer_"),
+            Audio=>([1280,860],[820,560],"audio_viewer_"),
         }
     }
 }

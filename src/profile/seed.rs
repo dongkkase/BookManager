@@ -31,7 +31,7 @@ pub(super) fn create(dir:&Path)->Result<()>{
     db.close().map_err(|(_,e)|e)?;
     #[cfg(unix)]
     fs::set_permissions(&file,fs::Permissions::from_mode(0o600))?;
-    File::open(&file)?.sync_all()?;
+    sync_staged_database(&file)?;
     let value=json!({"libraries":[],"library_entries":[],"favorites":[],"folder_favorites":[],"dup_check_folders":[]});
     publish(&config,&serde_json::to_vec_pretty(&value)?)
 }

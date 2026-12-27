@@ -7,6 +7,7 @@ mod layout;
 mod media;
 pub(crate) mod batch;
 mod effects;
+mod empty;
 mod disclosure;
 pub(crate) use disclosure::Disclosure;
 pub(crate) use effects::Effects;
@@ -37,7 +38,7 @@ impl Desk {
             let b = &self.browser;
             let width = self.width - self.left();
             let area = self.height - self.shelf_content_top() - 35. - 46.
-                - if self.audio.is_some() { 64. } else { 0. };
+                - if self.mini_visible() { 19. } else { 0. };
             if self.manual_detail_height {
                 return layout::panel_height(area, Some(self.detail_size), false, 0.);
             }
@@ -58,7 +59,7 @@ impl Desk {
         }
     }
     fn extra_bar(&self) -> bool {
-        self.browser.route.browse_filters() && (self.browser.filter_on() || self.browser.group != Group::Off)
+        self.search_result().is_some_and(|r| r.warning.is_some() || r.limited)
     }
     fn shelf_content_top(&self) -> f32 {
         let filters = self.filter_bar_height();
@@ -70,7 +71,7 @@ impl Desk {
         let width = self.width - self.left() - if self.right_detail { detail } else { 0. };
         let origin = self.shelf_content_top() + if self.browser.shelf_view() == View::Table { 35. } else { 0. };
         let height = self.height - origin - 35. - 47. - if self.right_detail { 0. } else { detail }
-            - if self.audio.is_some() { 64. } else { 0. };
+            - if self.mini_visible() { 19. } else { 0. };
         let b = &self.browser;
         if matches!(b.route, Route::Author(_)) {
             return self.author_grid(width, height, origin);
@@ -145,18 +146,21 @@ impl Desk {
         let scroll = self.grid_scroll.0.borrow().base_handle.clone();
         let map = self.shelf_rows();
         self.set_profile_focus(self.keys.profile_focused(w));
-        let (mut body, author_detail) = self.controls(keyboard::Area::Toolbar, |s| {
-            let body = col().relative().h_full().flex_1().child(s.path_bar(cx)).child(s.filter_bar(cx));
+        let (mut body, author_detail, empty_panel) = self.controls(keyboard::Area::Toolbar, |s| {
+            let body = col().relative().h_full().flex_1().child(s.path_bar(w, cx)).child(s.filter_bar(cx));
             let detail = if let Route::Author(id) = s.browser.route {
                 Some(s.author_detail(id, g, &map, &scroll, w, cx))
             } else { None };
-            (body, detail)
+            let body = if s.browser.route.recent().is_some() {
+                body.child(s.recent_hint())
+            } else if s.extra_bar() {
+                body.child(s.search_notice(cx))
+            } else { body };
+            let empty = (s.browser.entries.is_empty() && s.browser.groups.is_empty()
+                && !matches!(s.browser.route, Route::Authors | Route::Author(_) | Route::Notes | Route::Missing | Route::Checked(_)))
+                .then(|| s.empty_browse(cx));
+            (body, detail, empty)
         });
-        if self.browser.route.recent().is_some() {
-            body = body.child(self.recent_hint());
-        } else if self.extra_bar() {
-            body = body.child(self.filter_tags(cx));
-        }
         let mut results = col().h_full().flex_1();
         let is_table = self.browser.shelf_view() == View::Table;
         let authors = self.browser.route == Route::Authors;
@@ -178,6 +182,9 @@ impl Desk {
         } else if map.grouped() {
             let items=self.grouped_list(&map,g,&scroll,w,cx);
             list=list.child(items).child(self.scroll_thumb(&scroll,g.height,1,cx));
+        } else if let Some(empty) = empty_panel {
+            self.visible = 0..0;
+            list = list.child(empty);
         } else if rows == 0 && authors {
             self.visible = 0..0;
             let filtered = !self.lib.authors.is_empty();
@@ -190,9 +197,7 @@ impl Desk {
         } else if rows == 0 {
             self.visible = 0..0;
             let missing = self.browser.route == Route::Missing;
-            let text = if self.browser.needs_results(&self.lib) {
-                "서재를 검색하고 있습니다."
-            } else if missing && self.lib.detecting_gaps {
+            let text = if missing && self.lib.detecting_gaps {
                 "서재의 시리즈와 권·화 번호를 확인하고 있습니다."
             } else if missing && self.volumes.warning.is_some() {
                 self.volumes.warning.unwrap_or_default()
@@ -204,10 +209,6 @@ impl Desk {
                 "파일명에서 누락된 권·화를 찾지 못했습니다."
             } else if self.browser.route == Route::Notes {
                 "책을 읽으며 저장한 책갈피와 강조가 여기에 표시됩니다."
-            } else if self.browser.route == Route::Collections {
-                "등록된 컬렉션이 없습니다. 새 컬렉션을 만들어 보세요."
-            } else if self.browser.route.reading_list() {
-                "목록에 파일이나 폴더가 없습니다."
             } else {
                 "표시할 항목이 없습니다."
             };
@@ -290,7 +291,7 @@ impl Desk {
             let title = if self.detail { "상세 패널 접기" } else { "상세 패널 열기" };
             let edge = px((self.detail_length() - if side { 12. } else { 15. }).max(0.));
             panel = panel.child(div().absolute().when_else(side,
-                |n| n.top(px((self.height - 56. - if self.audio.is_some() { 53. } else { 34. }) / 2. - 19.)).right(edge),
+                |n| n.top(px((self.height - 56. - if self.mini_visible() { 53. } else { 34. }) / 2. - 19.)).right(edge),
                 |n| n.left(px(g.width * 0.5 - 19.)).bottom(edge)).child(explain(trigger, title, c)));
         }
         if side { panel } else { body.child(panel) }
@@ -472,10 +473,6 @@ impl Desk {
                     tags = tags.child(pill().w(px(20.)).px_0().child(icon("BookmarkFill", 10., 0xf5c84b)));
                 }
                 pic = pic.child(tags);
-                if let Some(&hits)=self.lib.duplicate_counts.get(&id).filter(|&&v|v>0) {
-                    pic=pic.child(pill().absolute().left(px(4.)).bottom(px(if selected && show_count && b.rating>0 {27.} else {7.})).bg(rgb(0x855006))
-                        .child(label(interface::translated!("후보 {}",number(hits)),10.,700.,0xffffff)));
-                }
                 if self.show_progress && b.percent > 0 {
                     pic = pic.child(
                         percentage(
@@ -499,12 +496,11 @@ impl Desk {
             }
         } else {
             let samples = self.loaded_covers(entry);
-            if self.lib.local && matches!(entry, Entry::Folder(_)) && samples.is_empty() {
+            if matches!(entry, Entry::Collection(_)) || self.lib.local && matches!(entry, Entry::Folder(_)) && samples.is_empty() {
                 pic = pic.child(self.file_art(width, height, true));
             } else if samples.is_empty() {
                 pic = pic.child(center().size_full().bg(rgb(c.tint)).rounded(px(6.)).child(icon(
-                    if matches!(entry, Entry::Author(_)) { "User" }
-                        else if matches!(entry,Entry::Collection(_)) { "Layers" } else { "Folder" },
+                    if matches!(entry, Entry::Author(_)) { "User" } else { "Folder" },
                     width * 0.47,
                     c.accent,
                 )));
@@ -525,7 +521,7 @@ impl Desk {
                 pic = pic.child(
                     center().absolute().left(px(3.)).top(px(3.)).size(px(26f32.min(width*0.65))).rounded(px(5.)).bg(rgb(c.card)).child(
                         icon(
-                            if matches!(entry, Entry::Collection(_)) { "Layers" } else { "FolderFill" },
+                            "FolderFill",
                             19f32.min(width*0.52),
                             c.accent,
                         ),
@@ -610,7 +606,6 @@ impl Desk {
             if book.rating > 0 {
                 counts.push_str(&format!(" · ★  {}", book.rating_label()));
             }
-            if let Some(&n)=self.lib.duplicate_counts.get(&i) {counts.push_str(&format!(" · {}",interface::translated!("중복 후보 {}건",number(n))));}
             let summary = entry.note(&self.lib).map(|n| n.snippet()).or_else(|| self.lib.summary(i))
                 .filter(|s| !s.trim().is_empty()).unwrap_or_else(|| interface::tr("줄거리 정보가 없습니다.").to_owned());
             let meta = |value: String| line(value, 11., 480., c.muted).line_height(px(interface::size(14.85))).flex_none();
@@ -702,6 +697,16 @@ impl Desk {
                     }
                 }
                 2 => field = field.justify_center().child(self.picture(entry, cover, cover * 1.5, false, false)),
+                3 if let Entry::Book(id) = entry => {
+                    if let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0)
+                        && let Some((score, info)) = self.tracking.summary(id) {
+                        let badge = interface::translated!("{}개 / {}%", count, duplicates::percentage(score));
+                        let tag = line(badge, 10., 600., c.danger).line_height(px(interface::size(14.)))
+                            .py(px(2.)).px(px(5.)).border_1().border_color(rgba(0xff686833)).bg(rgba(0xff686814))
+                            .rounded(px(4.)).id(("duplicate-cell", id)).tooltip(move |_, cx| explanation(info(), c, cx));
+                        field = field.child(tag);
+                    }
+                }
                 _ if let Some(note) = entry.note(&self.lib) => {
                     let text = match i {
                         3 => note.kind().to_owned(),

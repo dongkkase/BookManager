@@ -2,7 +2,7 @@
 //! command always belongs to that node, even when the shelf has a selection.
 use super::*;
 
-pub(crate) fn context_item(icon_name: &'static str, title: &'static str, shortcut: &'static str, danger: bool, c: Colors) -> Div {
+fn context_item(icon_name: &'static str, title: &'static str, shortcut: &'static str, danger: bool, c: Colors) -> Div {
     let ink = if danger { c.danger } else { c.ink };
     let icon_name = if danger && icon_name.is_empty() { "ContextTrash" } else { icon_name };
     row().w_full().flex_none().h(px(interface::row_height(28.))).px(px(20.)).gap(px(8.))
@@ -11,7 +11,9 @@ pub(crate) fn context_item(icon_name: &'static str, title: &'static str, shortcu
         .when(!shortcut.is_empty(), |n| n.child(label(shortcut, 11., 400., ink).min_w(px(48.)).text_right()))
 }
 
-struct Items<'a, 'app> {
+pub(crate) struct Items<'a, 'app> {
+    window: Option<&'a Window>,
+    width: f32,
     c: Colors,
     cx: &'a Context<'app, Desk>,
     body: Div,
@@ -20,7 +22,7 @@ struct Items<'a, 'app> {
 
 impl<'a, 'app> Items<'a, 'app> {
     fn new(c: Colors, cx: &'a Context<'app, Desk>) -> Self {
-        Self { c, cx, body: col().w_full().flex_none(), root: false }
+        Self { c, cx, body: col().w_full().flex_none(), root: false, window: None, width: 0. }
     }
 
     fn separator(&mut self) {
@@ -33,10 +35,22 @@ impl<'a, 'app> Items<'a, 'app> {
 
     fn add(&mut self, id: usize, text: (&'static str, &'static str, &'static str), enabled: bool, danger: bool,
         action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) {
+        self.command(("option", id), text, enabled, danger, action);
+    }
+
+    pub(crate) fn command(&mut self, id: (&'static str, usize), text: (&'static str, &'static str, &'static str),
+        enabled: bool, danger: bool, action: impl Fn(&mut Desk, &mut Window, &mut Context<Desk>) + 'static) {
         let c = self.c;
         let (symbol, title, shortcut) = text;
         let ink = if !enabled { c.disabled } else if danger { c.danger } else { c.ink };
         let more = shortcut == "›";
+        if let Some(w) = self.window {
+            // 20px padding on each side and a 1px frame. The shortcut includes its 8px gap.
+            let icon = if danger || !symbol.is_empty() { 24. } else { 0. };
+            let end = if more { 18. } else if shortcut.is_empty() { 0. }
+                else { caption_width(w, shortcut, 11., 400.).max(48.) + 8. };
+            self.width = self.width.max(42. + icon + caption_width(w, title, 12., 400.) + end);
+        }
         let item = if self.root {
             row().w_full().flex_none().h(px(interface::row_height(32.))).gap(px(11.)).px(px(10.)).rounded(px(6.))
                 .child(icon(symbol, 15., ink)).child(line(title, 13., 415., ink).flex_1())
@@ -47,7 +61,7 @@ impl<'a, 'app> Items<'a, 'app> {
         }.when(more, |n| n.child(icon("ContextChevronRight", 10., c.muted)));
         if !enabled { self.push(item); return; }
         let hover = if self.root { c.hover } else { c.tint };
-        self.push(click(item, ("option", id), self.cx, move |s, w, cx| {
+        self.push(click(item, id, self.cx, move |s, w, cx| {
             s.menu = Menu::None;
             s.focus.focus(w, cx);
             action(s, w, cx);
@@ -63,7 +77,7 @@ impl<'a, 'app> Items<'a, 'app> {
         for (id, name, change) in [(10, "읽음으로 표시", shared::Update::Read), (11, "읽기 진행률 초기화", shared::Update::Reset)] {
             self.add(id, ("", name, ""), enabled, false, move |s, w, cx| {
                 let entries = if single { vec![target] } else { catalog::Picker::selected(target, &s.browser, &s.lib) };
-                s.set_reading_progress(entries, Some(change), w, cx);
+                s.set_reading_progress(entries, change, w, cx);
             });
         }
         self.separator();
@@ -94,8 +108,23 @@ impl Desk {
         items.body
     }
 
-    pub(super) fn add_options(&self, target: Entry, single: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn context_rows(&self, menu: Menu, window: Option<&Window>, cx: &Context<Self>) -> (Div, f32) {
         let mut items = Items::new(self.c, cx);
+        items.window = window;
+        match menu {
+            Menu::Context(id) => self.shelf_context(Entry::Book(id), false, &mut items),
+            Menu::FolderContext(id, single) => self.shelf_context(Entry::Folder(id), single, &mut items),
+            Menu::RootLists(id) => self.add_options(Entry::Folder(id), true, &mut items),
+            Menu::AddTo(target, single) => self.add_options(target, single, &mut items),
+            Menu::RootTools(id) => self.root_tool_options(id, &mut items),
+            Menu::SendTo(target, single) => self.folder_tools(target, single, &mut items),
+            Menu::Collection(id) => self.collection_actions(id, &mut items),
+            _ => unreachable!(),
+        }
+        (items.body, items.width)
+    }
+
+    fn add_options(&self, target: Entry, single: bool, items: &mut Items<'_, '_>) {
         let (n, total) = if single {
             let wanted = match target {
                 Entry::Folder(id) => self.lib.folder_wishes.contains(&id),
@@ -122,19 +151,16 @@ impl Desk {
                 s.pick_entries(vec![target], w, cx);
             });
         }
-        items.body
     }
 
-    pub(super) fn collection_actions(&self, i: usize, cx: &Context<Self>) -> Div {
+    fn collection_actions(&self, i: usize, items: &mut Items<'_, '_>) {
         let list = &self.lib.collections[i];
         let imported = list.imported() && self.lib.shared.is_none();
-        let mut items = Items::new(self.c, cx);
-        items.add(0, ("ContextFolderOpen", "열기", ""), true, false, move |s, w, cx| s.go(Route::Collection(i), w, cx));
+        items.add(0, ("ContextFolderOpen", "컬렉션 열기", ""), true, false, move |s, w, cx| s.go(Route::Collection(i), w, cx));
         items.add(1, ("", "이름 변경", ""), true, false, move |s, w, cx| s.edit_collection(Some(i), w, cx));
         let label = if imported { "가져온 상태로 복원" } else { "삭제" };
         items.add(2, ("", label, ""), !imported || list.original.is_some(), true,
             move |s, w, cx| s.prompt_collection_delete(i, w, cx));
-        items.body
     }
 
     pub(super) fn detail_actions(&self, id: usize, cx: &Context<Self>) -> Div {
@@ -152,11 +178,11 @@ impl Desk {
         });
         items.separator();
         let path = self.lib.path(id);
-        let available = self.lib.shared.is_some() && path.as_ref().is_some_and(|p| reading::supported(p));
+        let available = self.lib.local && path.as_ref().is_some_and(|p| reading::supported(p));
         for (row, symbol, title, change) in [(10, "ReaderBookOpen", "읽음으로 표시", shared::Update::Read),
             (11, "DetailReset", "읽기 진행률 초기화", shared::Update::Reset)] {
             items.add(row, (symbol, title, ""), available, false,
-                move |s, w, cx| s.set_reading_progress(vec![book], Some(change), w, cx));
+                move |s, w, cx| s.set_reading_progress(vec![book], change, w, cx));
         }
         items.separator();
         let editable = self.lib.local && id < self.lib.registered().len();
@@ -169,9 +195,7 @@ impl Desk {
         items.body
     }
 
-    pub(super) fn shelf_context(&self, target: Entry, single: bool, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let mut items = Items::new(c, cx);
+    fn shelf_context(&self, target: Entry, single: bool, items: &mut Items<'_, '_>) {
         let shared = self.lib.shared.is_some();
         let local = self.lib.local;
         let list = self.browser.route.reading_list();
@@ -187,7 +211,7 @@ impl Desk {
                 let dir = &self.lib.folders[id];
                 let editable = shared && !dir.transient;
                 items.add(0, ("ContextFolderOpen", "폴더 열기", ""), true, false, move |s, w, cx| s.enter_folder(id, w, cx));
-                items.progress(target, single, editable);
+                items.progress(target, single, local);
                 let favorite = self.lib.favorites.contains(&id);
                 let favorites = self.browser.route == Route::Favorites && !single;
                 let label = if favorite { "즐겨찾기 제거" } else { "즐겨찾기 추가" };
@@ -215,16 +239,16 @@ impl Desk {
                     if w.modifiers().shift { s.read_internal(id, w, cx); }
                     else { s.read(id, w, cx); }
                 });
-                items.progress(target, single, shared && readable);
+                items.progress(target, single, local && readable);
                 if id < self.lib.registered().len() && local {
                     items.add(14, ("SupportStar", "평점 수정", ""), true, false, move |s, w, cx| s.rate_book(id, w, cx));
                     items.separator();
                 }
             }
-            _ => return items.body,
+            _ => return,
         }
         if local && (folder || !list) {
-            items.body = self.work_destinations(items.body, target, single, cx);
+            self.work_destinations(target, single, items);
         }
         if local { items.submenu(100_003, "ContextFileLines", "파일 도구", Menu::SendTo(target, single)); }
         match target {
@@ -252,7 +276,7 @@ impl Desk {
                     items.separator();
                     items.add(101_003, ("", if mixed { "선택한 항목 삭제" } else { "파일 삭제" }, "Del"), true, true,
                         move |s, w, cx| s.delete_target(Some(target), w, cx));
-                    items.add(101_001, ("", if mixed { "파일 이름 변경" } else { "이름 바꾸기" }, "Shift+R"), !mixed, false,
+                    items.add(101_001, ("", if mixed { "파일 이름 변경" } else { "이름 바꾸기" }, "Shift+R"), true, false,
                         move |s, w, cx| s.rename_target(target, true, w, cx));
                     items.add(101_002, ("", "최근 이름 변경 취소", if cfg!(target_os = "macos") { "Cmd+Z" } else { "Ctrl+Z" }),
                         true, false, Self::undo_files);
@@ -261,12 +285,9 @@ impl Desk {
                     items.add(1, ("ContextFolderOpen", "탐색기에서 열기", ""), true, false,
                         move |s, w, cx| s.reveal_book(path.clone(), w, cx));
                 }
-                if self.browser.route == Route::Recent && shared {
-                    items.add(12, ("ContextTrash", "최근 기록에서 제거", ""), true, true, move |s, w, cx| {
-                        s.progress_targets = catalog::Picker::selected(target, &s.browser, &s.lib)
-                            .into_iter().filter_map(|e| e.book(&s.lib)).collect();
-                        s.pop(Menu::ForgetReading, w, cx);
-                    });
+                if self.browser.route == Route::Recent && self.editable_history() {
+                    items.add(12, ("ContextTrash", "최근 목록에서 제거", ""), true, true,
+                        move |s, w, cx| s.forget_recent(target, w, cx));
                 }
                 if !single {
                     items.separator();
@@ -283,6 +304,5 @@ impl Desk {
         } else if !single {
             items.add(101_020, ("", "새로고침", "F5"), true, false, Self::refresh_listing);
         }
-        items.body
     }
 }

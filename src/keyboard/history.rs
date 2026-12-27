@@ -33,9 +33,37 @@ impl Desk {
         }
     }
 
+    fn query_tab(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let field = self.query_field().focus_handle(cx);
+        let mut order = Vec::new();
+        let controls = &self.keys.groups[Area::Toolbar as usize].entries;
+        for b in controls {
+            match b.name() {
+                "search-go" | "notes-search" => {
+                    order.push(b.focus.clone());
+                    order.push(field.clone());
+                }
+                "search-clear" | "clear-note-query" | "search-history" => order.push(b.focus.clone()),
+                _ => {}
+            }
+        }
+        let before_list = order.len();
+        order.extend(self.keys.options().entries.iter().map(|b| b.focus.clone()));
+        if let Some(i) = order.iter().position(|b| b.is_focused(w))
+            && let Some(to) = i.checked_add_signed(if back { -1 } else { 1 }).filter(|&n| n < order.len()) {
+            order[to].focus(w, cx);
+            if to >= before_list { self.keys.reveal_focus(w); }
+        } else {
+            self.menu = Menu::None;
+            if !back && before_list > 0 { order[before_list - 1].focus(w, cx); }
+            self.workspace_tab(back, w, cx);
+        }
+    }
+
     pub(super) fn query_history_key(&mut self,e:&KeyDownEvent,w:&mut Window,cx:&mut Context<Self>)->bool {
         let key=e.keystroke.key.as_str();
         let m=e.keystroke.modifiers;
+        if self.query_field().read(cx).marked_range.is_some() { return false; }
         let active=self.keys.options().active(w);
         if m.platform || m.control || m.alt {
             if key=="f" && !m.alt {
@@ -63,12 +91,9 @@ impl Desk {
                 };
                 self.focus_query(target,w,cx);
             }
-            "tab" if active.is_some()=>{
-                if m.shift {w.focus_prev(cx);} else {w.focus_next(cx);}
-                if self.keys.options().active(w).is_none() {
-                    self.focus_query(None,w,cx);
-                    self.menu=Menu::None;
-                } else {self.keys.reveal_focus(w);}
+            "tab" => self.query_tab(m.shift, w, cx),
+            "down" if self.keys.active(w).is_some_and(|b| b.name()=="search-history") => {
+                self.focus_query(Some(0), w, cx);
             }
             _ if active.is_some()=>{}
             _=>return false,
@@ -76,5 +101,111 @@ impl Desk {
         cx.stop_propagation();
         cx.notify();
         true
+    }
+}
+
+impl Desk {
+    pub(crate) fn submit_query(&mut self, query: String, w: &mut Window, cx: &mut Context<Self>) {
+        self.apply_search(query, w, cx);
+        self.query_field().focus_handle(cx).focus(w, cx);
+    }
+
+    pub(crate) fn toggle_query_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu == Menu::Search {
+            self.menu = Menu::None;
+            self.focus_query(None, w, cx);
+        } else {
+            self.start_search(w, cx);
+        }
+    }
+
+    pub(crate) fn query_focused(&self, w: &Window, cx: &Context<Self>) -> bool {
+        matches!(self.menu, Menu::Search | Menu::Scope | Menu::Target)
+            || self.query_field().focus_handle(cx).is_focused(w)
+            || self.keys.active(w).is_some_and(|b| matches!(b.name(), "search-clear" | "search-scope" | "search-go" | "search-history" | "search-db"))
+    }
+
+    pub(crate) fn query_form(&self, form: Div, cx: &Context<Self>) -> Div {
+        let bounds = self.find.query_bounds.clone();
+        let opened = self.menu == Menu::Search;
+        let entity = cx.entity_id();
+        form.relative().child(canvas(move |rect,w,_| {
+            if bounds.replace(Some(rect)) != Some(rect) && opened {
+                w.on_next_frame(move |_,cx| cx.notify(entity));
+            }
+        }, |_,_,_,_| {}).absolute().inset_0().size_full())
+    }
+
+    fn remove_query(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        let values = if let Some(i) = index {
+            let Some(value) = self.lib.searches.get(i) else { return; };
+            vec![value.clone()]
+        } else { self.lib.searches.clone() };
+        self.focus_query(None, w, cx);
+        self.edit_history(shared::recents::Edit::forget(values), cx);
+        cx.on_next_frame(w, move |s,w,cx| {
+            if s.menu == Menu::Search && s.query_field().focus_handle(cx).is_focused(w) {
+                let next = s.lib.searches.len().checked_sub(1).map(|last| index.unwrap_or(0).min(last));
+                s.focus_query(next, w, cx);
+            }
+        });
+    }
+
+    pub(crate) fn query_history(&mut self, w: &Window, cx: &Context<Self>) -> Div {
+        let Some(field) = self.find.query_bounds.get() else { return div(); };
+        let c = self.c;
+        let selected = self.keys.options().active(w).map(|b| b.id.clone());
+        let content = self.controls(Area::Options, |s| s.recent_queries(selected, cx));
+        let pane = col().id("query-history").w(field.size.width.min(px(320.))).occlude()
+            .rounded(px(10.)).p(px(6.)).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
+            .shadow(c.floating_shadow()).child(content)
+            .on_mouse_down_out(cx.listener(move |s,e: &MouseDownEvent,w,cx| {
+                if s.menu == Menu::Search && !field.contains(&e.position) {
+                    s.menu = Menu::None;
+                    if s.keys.options().active(w).is_some() || s.query_field().focus_handle(cx).is_focused(w) {
+                        s.focus.focus(w,cx);
+                    }
+                    cx.notify();
+                }
+            }));
+        div().absolute().inset_0().size_full().child(anchored().anchor(Anchor::TopRight)
+            .attach(field, Anchor::BottomRight).offset(point(px(0.), px(6.)))
+            .snap_to_window_with_margin(px(8.)).child(pane))
+    }
+
+    fn recent_queries(&self, active: Option<ElementId>, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let count = self.lib.searches.len();
+        let mut head = row().w_full().flex_none().pl(px(10.)).pr(px(5.)).pt(px(2.)).pb(px(5.)).gap(px(7.))
+            .child(line("최근 검색어", 12., 600., c.muted))
+            .child(label(format!("{count}/20"), 11., 450., c.muted)).child(grow());
+        if count > 0 {
+            let clear = center().min_h(px(28.)).px(px(7.)).rounded(px(6.)).child(label("전체 삭제", 12., 500., c.danger));
+            head = head.child(click(clear, "clear-searches".into(), cx, |s,w,cx| s.remove_query(None, w, cx))
+                .hover(move |v| v.bg(rgb(c.hover))));
+        }
+        let body = col().w_full().flex_none().child(head);
+        if count == 0 {
+            return body.child(line("최근 검색어가 없습니다.", 13., 500., c.muted).py(px(16.)).px(px(10.)));
+        }
+        let limit = (self.height * 0.45).min(320.);
+        let row_h = interface::row_height(34.25);
+        let overflow = row_h * count as f32 > limit;
+        let mut list = col().id("recent-queries").w_full().max_h(px(limit)).overflow_y_scroll()
+            .when(overflow, |n| n.pr(px(10.))).track_scroll(&self.keys.scroll)
+            .on_scroll(cx.listener(|_,_,_,cx| cx.notify()));
+        for (i, query) in self.lib.searches.iter().enumerate() {
+            let id = ElementId::named_usize("option", i);
+            let value = query.clone();
+            let option = row().flex_1().min_w_0().h(px(row_h)).px(px(10.)).gap(px(10.)).rounded(px(6.))
+                .when(active.as_ref() == Some(&id), |n| n.bg(rgb(c.hover)))
+                .child(icon("History", 16., c.muted)).child(line(query.clone(), 13., 400., c.ink));
+            let remove = center().size(px(28.)).mr(px(5.)).flex_none().rounded(px(6.)).child(icon("X", 15., c.danger));
+            list = list.child(row().w_full().flex_none().gap(px(2.))
+                .child(button(option, id, c, cx, move |s,w,cx| s.submit_query(value.clone(), w, cx)))
+                .child(button(remove, ("remove-search", i), c, cx, move |s,w,cx| s.remove_query(Some(i), w, cx))));
+        }
+        body.child(div().relative().w_full().child(list)
+            .when(overflow, |n| n.child(self.scroll_thumb(&self.keys.scroll, limit, 76, cx))))
     }
 }

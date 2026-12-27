@@ -153,7 +153,7 @@ impl Desk {
 
     pub fn has_picture(&self,id:usize)->bool {self.picture_for(id).is_some()}
 
-    fn cover_candidate(&self,id:usize)->bool {
+    pub(crate) fn cover_candidate(&self,id:usize)->bool {
         let b=&self.lib.books[id];
         if b.cover.is_some() {return true;}
         if let Some(v)=self.pictures.get(&id) {return v.is_some();}

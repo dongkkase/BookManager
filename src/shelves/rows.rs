@@ -152,11 +152,6 @@ impl Rows {
         self.row_limit(y0,false)..self.row_limit(y1-f64::from(inset),true)
     }
 
-    pub(crate) fn first_group(&self,scroll:&ScrollHandle)->usize {
-        if self.runs.is_empty() {return 0;}
-        self.at(self.offset(scroll)).group.unwrap_or(0)
-    }
-
     // Keep the backing element in the pixel range where f32 still resolves
     // individual points. Only very tall catalogs need a compressed scrollbar.
     pub(crate) fn physical_height(&self)->f64 {self.height.min(8_000_000.)}
@@ -231,26 +226,25 @@ impl Desk {
                 .child(div().flex_1().h(px(1.)).bg(rgb(c.line)).opacity(0.55))
                 .child(label(number(*n), 11., 400., c.muted));
         }
-        let table=self.browser.view==View::Table;
-        let title=interface::translated!("{} ({} 항목)",name,number(*n));
-        let head=row().w_full().flex_none().h(px(rows.heading as f32-if table {0.} else {4.}))
-            .gap(px(8.)).px(px(if table {12.} else {7.})).overflow_hidden()
-            .bg(rgb(c.card)).border_color(rgb(c.line))
-            .when(table,|n|n.border_b_1())
-            .when(!table,|n|n.rounded(c.round(6.)).border_1())
-            .child(icon(if closed {"ChevronRight"} else {"ChevronDown"},14.,c.accent))
-            .child(icon("Layers",15.,c.accent))
-            .child(line(title,13.,650.,c.ink))
-            .id(("section-toggle",i)).cursor_pointer()
-            .hover(move|n|n.bg(rgb(c.hover)))
-            .on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())
-            .on_click(cx.listener(move |s,_,w,cx| {
-                cx.stop_propagation();
-                s.focus.focus(w,cx);
-                s.fold_groups(Some(i),!closed,w,cx);
-            }));
+        let table = self.browser.view == View::Table;
+        let key = shell::BarButton::Browse("section-toggle", i);
+        let title = interface::translated!("{} ({} 항목)", name, number(*n));
+        let color = mix(c.ink, c.accent, self.bar_hover.amount(key));
+        let content = row().w_full().flex_none().h(px(interface::row_height(25.))).gap(px(8.))
+            .px(px(6.)).overflow_hidden()
+            .child(icon(if closed { "ChevronRight" } else { "ChevronDown" }, 14., c.accent))
+            .child(icon("Layers", 15., c.accent)).child(line(title, 12., 650., color));
+        let toggle = click(content, ("section-toggle", i), cx, move |s,w,cx| {
+            s.fold_groups(Some(i), !closed, w, cx);
+        }).on_mouse_down(MouseButton::Left, |_,_,cx| cx.stop_propagation());
+        let head = row().w_full().flex_none().h(px(rows.heading as f32 - if table { 0. } else { 4. }))
+            .bg(rgb(c.panel)).border_color(rgb(c.line))
+            .when_else(table, |n| n.px(px(6.)).border_b_1(), |n| n.rounded(px(6.)).border_1())
+            .child(self.bar_button(toggle, key, cx));
+        let rail = !self.browser.letters.is_empty() && self.grid.height > 92.;
+        let trailing = if rail { 36. } else { 0. } + if rows.height > self.grid.height as f64 { 10. } else { 0. };
         col().w_full().flex_none().h(px(rows.heading as f32))
-            .when(!table,|n|n.pl(px(13.)).pr(px(28.)))
+            .when(!table, |n| n.pl(px(layout::PADDING)).pr(px(layout::PADDING + trailing)))
             .child(head)
     }
 
@@ -263,12 +257,19 @@ impl Desk {
         let start=rows.runs.partition_point(|r|r.top<=y).saturating_sub(1);
         let bottom=y+view+rows.step;
         let mut visible=None;
-        for run in &rows.runs[start..] {
-            if run.top>=bottom {break;}
-            if let Some(group)=run.group && run.top+rows.heading>y {
-                block=block.child(self.shelf_heading(group,rows,cx).absolute().left_0()
-                    .top(px((run.top-y+pixel) as f32)));
+        let runs = &rows.runs[start..];
+        block = self.controls(keyboard::Area::Sections, |s| {
+            let mut block = block;
+            for run in runs.iter().take_while(|r| r.top < bottom) {
+                if let Some(group) = run.group && run.top + rows.heading > y {
+                    block = block.child(s.shelf_heading(group, rows, cx).absolute().left_0()
+                        .top(px((run.top - y + pixel) as f32)));
+                }
             }
+            block
+        });
+        for run in runs {
+            if run.top>=bottom {break;}
             let top=rows.data_top(run);
             let first=((y-top)/rows.step).max(0.) as usize;
             let end=(((bottom-top)/rows.step).ceil().max(0.) as usize).min((run.end-run.start).div_ceil(rows.columns));

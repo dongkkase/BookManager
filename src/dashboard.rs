@@ -2,6 +2,7 @@ use super::*;
 use chrono::{Datelike, Local, NaiveDate};
 
 mod journal;
+mod keepsakes;
 mod goal;
 mod layout;
 mod onboard;
@@ -242,7 +243,7 @@ impl Desk {
             .or_else(|| self.lib.roots.first().copied())
     }
 
-    pub fn home(&mut self, focused: bool, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub fn home(&mut self, focus: Option<ElementId>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         self.prepare_daily(w,cx);
         if self.lib.local && self.lib.roots.is_empty() {
             let c = self.c;
@@ -329,7 +330,7 @@ impl Desk {
             .flex_none()
             .mt(px((available * 0.0165).clamp(14., 24.)))
             .child(self.journey(cards.journey_width, cards.journey_height, cards.journey_padding, w, cx))
-            .child(self.recommendations(cards.recommendation, focused, w, cx));
+            .child(self.recommendations(cards.recommendation, focus == Some("rec-book".into()), w, cx));
         let body = col()
             .w(px(width))
             .flex_none()
@@ -348,7 +349,7 @@ impl Desk {
             .child(self.totals(&cards.totals, cards.stacked, cx).mt(px(gap)))
             .when(!self.lib.activity.latest.is_empty() || !self.lib.local && !self.lib.added.is_empty(),
                 |body| body.child(self.shelf(0, width, shelf_gap, w, cx).mt(px(section_gap))))
-            .child(self.keepsakes(width, gap, w, cx).mt(px(section_gap)))
+            .child(self.keepsakes(width, gap, focus.as_ref(), w, cx).mt(px(section_gap)))
             .child(self.shelf(1, width, shelf_gap, w, cx).mt(px(section_gap)));
         let journal = self.journal(width, gap, w, cx).w(px(width)).mt(px(30.)).pb(px(35.))
             .child(row().w_full().items_start().gap(px(8.)).mt(px(26.)).pt(px(16.)).border_t_1().border_color(rgb(c.line))
@@ -781,87 +782,4 @@ impl Desk {
         }
         col().flex_none().w_full().child(heading).child(books)
     }
-    fn keepsakes(&mut self, width: f32, gap: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        let c = self.c;
-        let wide = width > 824.;
-        let card_w = if wide { (width - gap) * 0.5 } else { width };
-        let heading = |title: &'static str, link: &'static str, name: &'static str| {
-            row().h(px(30.)).w_full().child(c.heading(title, 18., 720.)).child(grow()).child(button(
-                row().gap(px(5.)).rounded(px(5.)).h_full().child(label(link, 13., 610., c.muted)).child(icon(
-                    "ChevronRight",
-                    12.,
-                    c.muted,
-                )),
-                name,
-                c,
-                cx,
-                move |s, w, cx| {
-                    if name == "weekly-link" {
-                        s.today();
-                        s.calendar_focus.focus(w,cx);
-                        s.home_scroll.scroll_to_item(1);
-                    } else {
-                        s.go(Route::Notes, w, cx);
-                    }
-                },
-            ))
-        };
-        let snapshot = self.lib.local.then_some(&self.lib.activity);
-        let today = if snapshot.is_some() { Local::now().date_naive() } else { NaiveDate::from_ymd_opt(2026, 12, 17).unwrap() };
-        let date = |i: usize| today - chrono::Duration::days(13 - i as i64);
-        let seconds = |i: usize| snapshot.map_or_else(|| MINUTES[i + 3] * 60, |s| s.seconds(&date(i).to_string()));
-        let sum = (7..14).map(seconds).sum::<usize>();
-        let previous = (0..7).map(seconds).sum::<usize>();
-        let peak = (7..14).map(seconds).max().unwrap_or(0).max(1).div_ceil(1200) * 1200;
-        let trend = if snapshot.is_none() {
-            interface::tr("이전 7일 대비 +12%").to_owned()
-        } else if previous == 0 {
-            interface::tr("이전 7일 기록 없음").to_owned()
-        } else {
-            interface::format("이전 7일 대비 {}%", &[&format!("{:+.0}",sum as f64 / previous as f64 * 100. - 100.)])
-        };
-        let mut chart = row().items_end().flex_1().w_full().gap(px(12.)).mt(px(12.));
-        for i in 0..7 {
-            let date = date(i + 7);
-            let day = interface::weekday(date.weekday().num_days_from_sunday() as usize);
-            let val = seconds(i + 7);
-            let bar = col()
-                .items_center()
-                .justify_end()
-                .flex_1()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .w(px((card_w / 16.).min(33.)))
-                        .rounded(px(6.))
-                        .h(px(if val == 0 { 2. } else { (val as f32 * 78. / peak as f32).max(4.) }))
-                        .bg(rgb(if i == 6 { c.accent } else { mix(c.card, c.accent, 0.31) })),
-                )
-                .child(label(day.to_owned(), 12., 550., c.muted));
-            chart = chart.child(button(bar, ("weekday", i), c, cx, move |s, w, cx| {
-                s.calendar_date(date.year(), date.month() as usize, date.day() as usize);
-                s.calendar_focus.focus(w,cx);
-                s.home_scroll.scroll_to_item(1);
-            }));
-        }
-        let base = || card(c).h(px(238.)).w(px(card_w)).p(px(24.));
-        let weekly = base()
-            .child(heading("주간 독서 시간", "독서 기록", "weekly-link"))
-            .child(
-                row()
-                    .w_full()
-                    .mt(px(10.))
-                    .gap(px(10.))
-                    .child(label(if snapshot.is_some() { elapsed(sum) } else { "6시간 20분".into() }, 22., 720., c.ink))
-                    .child(label(trend, 12., 600., if sum >= previous && previous != 0 { c.good } else { c.muted }))
-                    .child(grow())
-                    .child(label(format!("{} – {}", date(7).format("%m.%d"), today.format("%m.%d")), 12., 520., c.muted)),
-            )
-            .child(chart);
-        let quote = base().child(heading("내가 남긴 문장", "주석 보기", "quote-link"))
-            .child(self.passage_content(card_w,w,cx));
-        let body = if wide { row() } else { col() };
-        body.gap(px(gap)).flex_none().w_full().child(weekly).child(quote)
-    }
-
 }

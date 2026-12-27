@@ -71,13 +71,25 @@ fn check_window(w: &Window, loading: bool) {
 fn report(win:WindowHandle<Desk>,cx:&mut AsyncApp,phase:&str) {
     let count=cx.update(|cx|cx.windows().len());
     win.update(cx,|desk,_,cx|{
+        let mode = if cfg!(windows) { TextRenderingMode::Grayscale } else { TextRenderingMode::PlatformDefault };
+        assert_eq!(cx.text_rendering_mode(), mode, "text rendering during {phase}");
         println!("STARTUP {phase} {} {} {} {} {} {} {} {}",desk.startup_stage(),count,desk.pending,
             desk.menu==Menu::None,interface::current(),interface::scale(),cx.global::<settings::Motion>().reduced(cx),graphics::using_cpu());
     }).unwrap();
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn sample(image: &image::RgbaImage, x: f32, y: f32, color: u32) {
+    let (width, height) = image.dimensions();
+    let pixel = image.get_pixel((x * width as f32 / WIDTH) as u32, (y * height as f32 / HEIGHT) as u32);
+    let [_, r, g, b] = color.to_be_bytes();
+    assert!(pixel.0.into_iter().zip([r, g, b, 255]).all(|(a, b)| a.abs_diff(b) <= 2),
+        "startup pixel {x}, {y} was {pixel:?}");
+}
+
 pub(crate) async fn wait_for_splash(win:WindowHandle<Desk>,cx:&mut AsyncApp) {
     cx.background_executor().timer(Duration::from_millis(260)).await;
+    report(win,cx,"loading");
     #[cfg(any(target_os = "macos", windows))]
     win.update(cx, |desk, w, _| {
         check_window(w, true);
@@ -90,22 +102,31 @@ pub(crate) async fn wait_for_splash(win:WindowHandle<Desk>,cx:&mut AsyncApp) {
                 assert_eq!(image.get_pixel(x, y)[3], 0, "startup corner {x}, {y}");
             }
         }
-        let sample = |x: f32, y: f32, color: u32| {
-            let pixel = image.get_pixel((x * width as f32 / WIDTH) as u32, (y * height as f32 / HEIGHT) as u32);
-            let [_, r, g, b] = color.to_be_bytes();
-            assert!(pixel.0.into_iter().zip([r, g, b, 255]).all(|(a, b)| a.abs_diff(b) <= 2),
-                "startup pixel {x}, {y} was {pixel:?}");
-        };
-        sample(35., 20., PAPER);
-        sample(59., 66., 0x272421);
-        sample(48., 84., 0xd04b26);
-        sample(440., 325., ORANGE);
-        sample(470., 325., RULE);
-        if let Some(dir) = std::env::var_os("BM_GPUI_PICTURES") {
-            image.save(PathBuf::from(dir).join("startup.png")).expect("write startup frame");
-        }
+        sample(&image, 35., 20., PAPER);
+        sample(&image, 59., 66., 0x272421);
+        sample(&image, 48., 84., 0xd04b26);
+        // The demo has no measured import or database scan.
+        sample(&image, 350., 325., PAPER);
     }).unwrap();
-    report(win,cx,"loading");
+    #[cfg(any(target_os = "macos", windows))]
+    for (progress, edge) in [
+        (Progress::Copying { done: 1024, total: 4096 }, 194.),
+        (Progress::Books { done: 7500, total: 10000, live: true }, 506.),
+    ] {
+        win.update(cx, |desk, _, cx| {
+            desk.splash.as_mut().unwrap().progress = progress;
+            cx.notify();
+        }).unwrap();
+        cx.update_window(win.into(), |_, w, cx| {
+            w.draw(cx).clear(cx);
+            let image = w.render_to_image().expect("startup progress");
+            sample(&image, edge - 8., 325., ORANGE);
+            sample(&image, edge + 8., 325., RULE);
+            if let Some(dir) = std::env::var_os("BM_GPUI_PICTURES") {
+                image.save(PathBuf::from(dir).join("startup.png")).expect("write startup frame");
+            }
+        }).unwrap();
+    }
 }
 
 pub(crate) async fn finish(win:WindowHandle<Desk>,_main_size:Size<Pixels>,cx:&mut AsyncApp) {

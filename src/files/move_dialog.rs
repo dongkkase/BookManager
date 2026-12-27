@@ -1,11 +1,13 @@
 use super::*;
 use movement::{Choice,Draft};
 use std::path::Path;
+mod view;
+mod conflict;
 
 struct Face {
     image:Option<Picture>,
     dimensions:String,
-    name:String,
+    folder:bool,
     size:String,
 }
 
@@ -14,21 +16,15 @@ impl Face {
         let mut fields=publication::info::Fields::new();
         if let Some(db)=db {let _=inspect::read_row(db,path,&mut fields);}
         let image=if version.folder {None} else {art::local_cover(path)};
-        let dimensions=fields.remove("resolution").unwrap_or_else(||image.as_ref().map_or("해상도 정보 없음".into(),|p|{
-            let size=p.size(0);
-            crate::interface::translated!("미리보기 {} × {}",u32::from(size.width),u32::from(size.height))
-        }));
-        Self {name:engine::label(path),image,dimensions,size:if version.folder {"폴더".into()} else {bytes(version.size())}}
+        let dimensions = fields.remove("resolution").filter(|s| !s.is_empty()).unwrap_or_else(|| "-".into());
+        let mut amount = version.size() as f64;
+        let mut unit = 0;
+        while amount >= 1024. && unit < 3 { amount /= 1024.; unit += 1; }
+        let size = if version.folder { "-".into() } else if unit == 0 { format!("{amount} B") }
+            else { format!("{amount:.1} {}", ["B", "KB", "MB", "GB"][unit]) };
+        Self { folder: version.folder, image, dimensions, size }
     }
 
-    fn show(&self,heading:&'static str,c:Colors)->Div {
-        let picture=if let Some(img)=&self.image {cover_photo(img.clone(),44.,62.,4.)}
-            else {center().w(px(44.)).h(px(62.)).rounded(px(5.)).bg(rgb(c.soft)).child(icon("FileImage",18.,c.muted))};
-        row().min_w_0().flex_1().gap(px(10.)).child(picture)
-            .child(col().min_w_0().flex_1().gap(px(3.)).child(label(heading,11.,620.,c.accent))
-                .child(line(self.name.clone(),12.,620.,c.ink))
-                .child(line(format!("{}  ·  {}",self.size,self.dimensions),11.,540.,c.muted)))
-    }
 }
 
 pub struct MoveDialog {
@@ -36,7 +32,9 @@ pub struct MoveDialog {
     folder:bool,
     target:Option<usize>,
     parent:bool,
-    cleanup:bool,
+    libraries: Vec<usize>,
+    selection: Option<usize>,
+    reviewing: bool,
     apply_all:bool,
     draft:Draft,
     signal:work::Progress,
@@ -53,7 +51,7 @@ impl Drop for MoveDialog {
 impl Desk {
     pub fn move_waiting(&self)->bool {
         self.files.movement.as_ref().is_some_and(|d|
-            d.loading || (!d.draft.conflicts.is_empty() && d.faces.is_none()))
+            d.loading || (d.reviewing && d.faces.is_none()))
     }
 
     pub fn move_probe(&self)->[usize;3] {
@@ -61,11 +59,6 @@ impl Desk {
             let (count,waiting)=d.draft.counts();
             [count,waiting,d.draft.excluded.len()]
         } else {[0,0,0]}
-    }
-
-    pub fn move_title(&self)->&'static str {
-        if self.files.movement.as_ref().is_some_and(|m|m.target.is_none()) {"책 제목으로 시리즈 분류"}
-        else {"라이브러리로 이동"}
     }
 
     pub fn move_target(&mut self,entry:Entry,series:bool,w:&mut Window,cx:&mut Context<Self>) {
@@ -87,14 +80,23 @@ impl Desk {
             }
         }
         if paths.is_empty() || self.lib.roots.is_empty() {self.message("등록 루트를 제외한 항목을 선택하세요.",cx);return;}
-        let saved=self.lib.snapshot.as_ref().and_then(|s|s.display.browse.last_library_move_target.as_ref());
-        let target=if series {None} else {
-            let root=|i:&usize|&self.lib.folders[*i].path;
-            self.lib.roots.iter().find(|i|saved.is_some_and(|p|snapshot::key(p)==snapshot::key(root(i))))
-                .or_else(||self.lib.roots.iter().find(|i|!paths[0].starts_with(root(i))))
-                .or_else(||self.lib.roots.first()).copied()
+        let libraries = self.lib.roots.iter().copied().filter(|&id| {
+            !folder || !paths.iter().any(|path| self.lib.folders[id].path.starts_with(path))
+        }).collect::<Vec<_>>();
+        let imported = self.lib.snapshot.as_ref().map(|s| &s.display.browse);
+        let slot = usize::from(imported.is_some());
+        let saved = self.workspace.last_move_target[slot].as_ref()
+            .or_else(|| imported?.last_library_move_target.as_ref())
+            .or(self.workspace.last_library[slot].as_ref())
+            .or_else(|| imported?.last_selected_library.as_ref());
+        let target = if series { None } else {
+            if libraries.is_empty() { self.message("이동할 수 있는 항목이 없습니다. 다른 위치를 선택하세요.", cx); return; }
+            let key = saved.map(|path| snapshot::key(path));
+            libraries.iter().find(|&&i| key.as_ref().is_some_and(|k| *k == snapshot::key(&self.lib.folders[i].path)))
+                .or_else(|| libraries.first()).copied()
         };
-        self.files.movement=Some(MoveDialog {paths:Arc::new(paths),folder,target,parent:true,cleanup:false,
+        self.files.movement=Some(MoveDialog {paths:Arc::new(paths),folder,target,parent:true,
+            libraries,selection:None,reviewing:false,
             apply_all:false,draft:Draft::default(),signal:work::Progress::default(),loading:true,
             faces:None,error:None,scroll:UniformListScrollHandle::new()});
         self.pop(Menu::MoveFiles,w,cx);
@@ -129,7 +131,6 @@ impl Desk {
                     Ok(draft)=>d.draft=draft,
                     Err(err)=>d.error=Some(err.to_string()),
                 }
-                s.move_faces(cx);
                 cx.notify();
             });
         }).detach();
@@ -162,138 +163,121 @@ impl Desk {
         }).detach();
     }
 
-    fn choose_move(&mut self,action:Choice,cx:&mut Context<Self>) {
-        if let Some(d)=&mut self.files.movement {
-            let old=d.draft.cursor;
-            d.draft.choose(action,d.apply_all);
-            if old!=d.draft.cursor {self.move_faces(cx);}
+
+    pub(crate) fn move_reviewing(&self) -> bool {
+        self.menu == Menu::MoveFiles && self.files.movement.as_ref().is_some_and(|d| d.reviewing)
+    }
+
+    pub(crate) fn move_destination_visible(&self) -> bool {
+        self.files.movement.as_ref().is_some_and(|d| d.target.is_some() && !d.reviewing)
+    }
+
+    fn set_destination(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(d) = self.files.movement.as_mut() else { return };
+        let Some(&id) = d.libraries.get(index) else { return };
+        d.selection = None;
+        if d.target != Some(id) {
+            d.target = Some(id);
+            self.workspace.last_move_target[usize::from(self.lib.snapshot.is_some())] = Some(self.lib.folders[id].path.clone());
+            self.workspace.changed = true;
+            self.build_moves(cx);
+        }
+        cx.notify();
+    }
+
+    fn toggle_destinations(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.files.movement.as_mut() else { return };
+        if let Some(index) = d.selection { self.set_destination(index, cx); }
+        else {
+            d.selection = d.libraries.iter().position(|&id| d.target == Some(id));
+            self.keys.inner.set_offset(Point::default());
+            if let Some(i) = d.selection { self.reveal_destination(i); }
         }
     }
 
-    pub(super) fn confirm_moves(&mut self,w:&mut Window,cx:&mut Context<Self>) {
-        let Some(d)=self.files.movement.as_mut() else {return;};
-        if d.loading || d.error.is_some() {return;}
-        match d.draft.plan(d.cleanup) {
-            Ok(plan)=>self.apply_paths(plan,None,w,cx),
-            Err(e)=>self.message(e.to_string(),cx),
-        }
+    fn reveal_destination(&self, index: usize) {
+        let step = interface::row_height(30.);
+        let visible = (self.height * 0.36 / step).floor().clamp(3., 9.);
+        let old = -f32::from(self.keys.inner.offset().y);
+        let top = step * index as f32;
+        let y = old.clamp((top - step * (visible - 1.)).max(0.), top);
+        self.keys.inner.set_offset(point(px(0.), px(-y)));
     }
 
-    fn conflict_view(&self,d:&MoveDialog,cx:&Context<Self>)->Div {
-        let Some(row_info)=d.draft.current() else {return div();};
-        let current=row_info.conflict.as_ref().unwrap();
-        let c=self.c;
-        let mut body=col().w_full().flex_none().bg(rgb(c.soft)).rounded(px(9.)).p(px(10.)).gap(px(7.));
-        let mut heading=row().w_full().gap(px(7.)).child(icon("AlertTriangle",14.,0xd18a21))
-            .child(label(crate::interface::translated!("이름 중복  {} / {}",d.draft.cursor+1,d.draft.conflicts.len()),12.,630.,c.ink))
-            .child(line(if current.planned {"이번 선택에서 중복"} else {"이미 대상 폴더에 있음"},11.,540.,c.muted))
-            .child(grow());
-        for (i,name) in ["ChevronLeft","ChevronRight"].into_iter().enumerate() {
-            heading=heading.child(button(square(name,c).size(px(22.)),("move-nav",i),c,cx,move|s,_,cx|{
-                if let Some(d)=&mut s.files.movement {
-                    let n=d.draft.conflicts.len();
-                    d.draft.cursor=(d.draft.cursor+if i==0 {n-1} else {1})%n;
-                    s.move_faces(cx);
+    pub(crate) fn move_control_key(&mut self, key: &str, select: bool, held: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(d) = self.files.movement.as_mut() else { return false };
+        if d.reviewing {
+            if key != "escape" { return false; }
+            if !held {
+                d.apply_all = false;
+                self.choose_move(Choice::Skip, w, cx);
+            }
+            return true;
+        }
+        if let Some(index) = d.selection {
+            match key {
+                "escape" => d.selection = None,
+                "enter" | "space" | "tab" => {
+                    self.set_destination(index, cx);
+                    return key != "tab";
                 }
-            }));
+                _ => {}
+            }
+            if key == "escape" { return true; }
         }
-        body=body.child(heading);
-        if let Some(faces)=&d.faces {
-            body=body.child(row().w_full().gap(px(14.)).child(faces[0].show("옮길 파일",c))
-                .child(rule(c.edge,58.)).child(faces[1].show("같은 이름의 파일",c)));
-        } else {body=body.child(center().h(px(62.)).child(label("표지를 확인하고 있습니다…",12.,560.,c.muted)));}
-        let mut actions=row().w_full().gap(px(6.))
-            .child(button(outline(c).child(icon(if d.apply_all {"SquareCheck"} else {"Square"},13.,c.accent))
-                .child(label("남은 중복에 적용",11.5,570.,c.ink)),"move-all",c,cx,|s,_,_|{
-                    if let Some(d)=&mut s.files.movement {d.apply_all = !d.apply_all;}
-                })).child(grow());
-        for (i,(name,action)) in [("건너뛰기",Choice::Skip),("새 이름",Choice::Rename),
-            ("대상 교체·원본 보존",Choice::Replace)].into_iter().enumerate() {
-            if !current.allowed(action) {continue;}
-            actions=actions.child(button(outline(c).when(current.choice==action,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-                .child(label(name,11.5,620.,c.ink)),("move-choice",i),c,cx,move|s,_,cx|s.choose_move(action,cx)));
-        }
-        body.child(actions).child(line(crate::interface::translated!("‘새 이름’은 옮길 파일에, ‘대상 교체’는 기존 파일에 {} 이름을 붙입니다.",
-            engine::label(&current.alternative)),11.5,520.,c.muted))
+        if !select || d.libraries.is_empty() { return false; }
+        let index = d.selection.or_else(|| d.libraries.iter().position(|&id| d.target == Some(id))).unwrap_or_default();
+        let next = match key {
+            "up" | "left" => index.saturating_sub(1),
+            "down" | "right" => (index + 1).min(d.libraries.len() - 1),
+            "home" => 0,
+            "end" => d.libraries.len() - 1,
+            _ => return false,
+        };
+        if d.selection.is_some() { d.selection = Some(next); self.reveal_destination(next); }
+        else { self.set_destination(next, cx); }
+        true
     }
 
-    pub fn move_view(&self,cx:&Context<Self>)->Div {
-        let Some(d)=&self.files.movement else {return div();};
-        let c=self.c;
-        let mut body=col().p(px(9.)).w_full().gap(px(11.)).flex_none();
-        if let Some(target)=d.target {
-            let mut options=row().w_full().gap(px(8.)).child(label("대상 서재",12.,630.,c.ink)).child(grow());
-            if !d.folder {
-                options=options.child(button(outline(c).child(icon(if d.parent {"SquareCheck"} else {"Square"},13.,c.accent))
-                    .child(label("현재 폴더명으로 폴더 만들기",11.5,570.,c.ink)),"move-parent",c,cx,|s,_,cx|{
-                        if let Some(d)=&mut s.files.movement {d.parent = !d.parent;s.build_moves(cx);}
-                    }));
-            }
-            options=options.child(button(outline(c).child(icon(if d.cleanup {"SquareCheck"} else {"Square"},13.,c.accent))
-                .child(label("이동 후 빈 폴더 정리",11.5,570.,c.ink)),"move-empty",c,cx,|s,_,_|{
-                    if let Some(d)=&mut s.files.movement {d.cleanup = !d.cleanup;}
-                }));
-            let mut roots=row().id("move-targets").gap(px(6.)).w_full().overflow_x_scroll();
-            for &i in &self.lib.roots {
-                let dir=&self.lib.folders[i];
-                let text=if dir.group.is_empty() {dir.name.clone()} else {format!("{} / {}",dir.group,dir.name)};
-                roots=roots.child(button(outline(c).when(i==target,|v|v.bg(rgb(c.tint)).border_color(rgb(c.accent)))
-                    .child(icon("Folder",13.,if i==target {c.accent} else {c.muted}))
-                    .child(line(text,12.,590.,c.ink).max_w(px(172.))),("move-target",i),c,cx,move |s,_,cx|{
-                        if let Some(d)=&mut s.files.movement {d.target=Some(i);s.build_moves(cx);}
-                    }));
-            }
-            body=body.child(options).child(roots).child(line(self.lib.folders[target].path.to_string_lossy().nfc().collect::<String>(),11.5,560.,c.muted));
-        } else {
-            body=body.child(label("파일명에서 권차와 부가 표기를 빼고 현재 위치 아래에 시리즈별 폴더를 만듭니다.",12.,560.,c.muted));
+    fn choose_move(&mut self, action: Choice, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.files.movement.as_mut() else { return };
+        if !d.reviewing { return; }
+        d.draft.choose(action, d.apply_all);
+        d.apply_all = false;
+        self.confirm_moves(w, cx);
+    }
+
+    pub(super) fn confirm_moves(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.files.movement.as_mut() else { return };
+        if d.loading || d.error.is_some() { return; }
+        let (count, waiting) = d.draft.counts();
+        if waiting > 0 {
+            d.reviewing = true;
+            d.selection = None;
+            self.move_faces(cx);
+            self.keys.scroll.set_offset(Point::default());
+            self.keys.focus_dialog_root(w, cx);
+            cx.on_next_frame(w, |s,w,cx| {
+                if s.move_reviewing() { s.focus_popup_option("move-skip", w, cx); }
+            });
+            cx.notify();
+            return;
         }
-        let review = !d.draft.conflicts.is_empty();
-        if review {body=body.child(self.conflict_view(d,cx));}
-        let total=d.draft.rows.len()+d.draft.excluded.len();
-        let (count,waiting)=d.draft.counts();
-        if d.loading || total==0 {
-            let detail=if d.loading {"이동 경로를 확인하고 있습니다…"} else {d.error.as_deref().unwrap_or("이동할 항목이 없습니다.")};
-            body=body.child(center().w_full().h(px(88.)).child(line(crate::interface::tr(detail).to_owned(),12.,600.,c.muted)));
-        } else {
-            let height=(total*62).clamp(62,if review {164} else {310}) as f32;
-            let list=uniform_list("move-list",total,cx.processor(|s,range:std::ops::Range<usize>,_,_|{
-                let c=s.c;
-                range.filter_map(|i|{
-                    let plan=&s.files.movement.as_ref()?.draft;
-                    let (from,to,status,color)=if let Some(row)=plan.rows.get(i) {
-                        let dest=row.resolved.as_ref().unwrap_or(&row.change.to);
-                        let (to,status,color)=match row.conflict.as_ref().map(|v|v.choice) {
-                            Some(Choice::Ask)=>(dest,"중복 확인",0xd18a21),
-                            Some(Choice::Skip)=>(dest,"건너뜀",c.muted),
-                            Some(Choice::Rename)=>(&row.conflict.as_ref().unwrap().alternative,"새 이름",c.accent),
-                            Some(Choice::Replace)=>(dest,"대상 교체",c.accent),
-                            None=>(dest,"이동",c.good)
-                        };
-                        (&row.change.from,to.to_string_lossy().nfc().collect::<String>(),status,color)
-                    } else {
-                        let (from,reason)=plan.excluded.get(i-plan.rows.len())?;
-                        (from,reason.clone(),"제외",c.muted)
-                    };
-                    Some(row().h(px(62.)).w_full().gap(px(8.)).border_b_1().border_color(rgb(c.line)).px(px(10.))
-                        .child(label(status,11.,630.,color).w(px(62.)).flex_none())
-                        .child(col().id(("move-item",i)).flex_1().min_w_0().overflow_x_scroll().gap(px(3.))
-                            .child(label(from.to_string_lossy().nfc().collect::<String>(),11.5,530.,c.muted).flex_none())
-                            .child(row().gap(px(6.)).child(icon("ArrowRight",12.,color))
-                                .child(label(to,12.,580.,c.ink).flex_none()))))
-                }).collect::<Vec<_>>()
-            })).w_full().h(px(height)).track_scroll(&d.scroll);
-            body=body.child(div().w_full().rounded(px(7.)).border_1().border_color(rgb(c.line)).overflow_hidden().child(list));
+        if count == 0 {
+            self.close_folder_dialog(w, cx);
+            cx.notify();
+            return;
         }
-        let status=if self.lib.shared.is_none() {"읽기 전용 서재에서는 이동할 수 없습니다.".into()}
-            else {crate::interface::translated!("이동 {}개 · 제외 {}개 · 중복 미결정 {}개",number(count),number(total-count),number(waiting))};
-        let mut actions=row().w_full().gap(px(8.)).child(line(status,12.,570.,c.muted)).child(grow())
-            .child(button(outline(c).child(label("취소",12.,630.,c.muted)),"move-cancel",c,cx,|s,w,cx|{
-                s.menu=Menu::None;s.focus.focus(w,cx);
-            }));
-        let confirm=chip("FolderInput","이동",c);
-        if !d.loading && count>0 && waiting==0 && self.lib.shared.is_some() {
-            actions=actions.child(button(confirm,"move-now",c,cx,Self::confirm_moves));
-        } else {actions=actions.child(confirm.opacity(0.4));}
-        body.child(actions)
+        let current = match self.browser.route {
+            Route::Folder(id) => Some(&self.lib.folders[id].path),
+            _ => None,
+        };
+        match d.draft.plan(d.folder || current.is_some()) {
+            Ok(mut plan) => {
+                if !d.folder { plan.cleanup.retain(|path| Some(path) == current); }
+                self.apply_paths(plan, None, w, cx);
+            }
+            Err(e) => self.message(e.to_string(), cx),
+        }
     }
 }

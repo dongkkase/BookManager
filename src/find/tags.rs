@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use unicode_normalization::UnicodeNormalization;
 
 pub const LABELS: [&str;16] = [
-    "장르", "태그", "PDF 키워드", "출판사", "글", "그림", "잉크", "채색", "레터링",
+    "장르", "태그·키워드·카테고리", "PDF 키워드", "출판사", "작가", "그림 작가", "잉크 작업", "채색 작가", "글자 작업",
     "표지 작가", "편집자", "연령 등급", "포맷", "등장인물", "연도", "확장자",
 ];
 
@@ -126,7 +126,7 @@ pub struct Catalog {
 
 pub struct Panel {
     pub ticket: u64,
-    pub revision: usize,
+    pub scroll: [gpui::ScrollHandle; 3],
     pub waiting: bool,
     pub catalog: Catalog,
     pub draft: Filter,
@@ -140,21 +140,26 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { ticket:0, revision:0, waiting:false, catalog:Catalog::default(), draft:Filter::default(),
+        Self { ticket:0, scroll:Default::default(), waiting:false, catalog:Catalog::default(), draft:Filter::default(),
             category:0, matches:Default::default(),shown:120,order:0,desc:[true,false],query:String::new() }
     }
 }
 
 impl Panel {
+    pub fn update_query(&mut self, input: &str) {
+        if key(input) != self.query { self.filter(input); }
+    }
+
     pub fn filter(&mut self, input:&str) {
         self.query = key(input);
         for (i,label) in LABELS.iter().enumerate() {
-            let category = self.query.is_empty() || key(label).contains(&self.query);
+            let category = self.query.is_empty() || key(crate::interface::tr(label)).contains(&self.query);
             self.matches[i] = self.catalog.values[i].iter().enumerate().filter_map(|(idx,(v,_))|
                 (category || v.normalized.contains(&self.query)).then_some(idx)).collect();
         }
-        if self.matches[self.category].is_empty() {
-            self.category = self.matches.iter().position(|v|!v.is_empty()).unwrap_or_default();
+        if self.matches[self.category].is_empty()
+            && let Some(i) = self.matches.iter().position(|v| !v.is_empty()) {
+            self.category = i;
         }
         self.sort();
     }
@@ -166,7 +171,7 @@ impl Panel {
     }
 
     pub fn sort(&mut self) {
-        self.revision = self.revision.wrapping_add(1);
+        self.scroll[1].set_offset(Default::default());
         self.shown = 120;
         let values = &self.catalog.values[self.category];
         self.matches[self.category].sort_unstable_by(|&l,&r| {

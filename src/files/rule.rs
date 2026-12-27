@@ -132,7 +132,7 @@ impl Rule {
 
     pub fn compile(&self)->Result<Pattern> {
         ensure!(self.old.len()<=4096 && self.new.len()<=4096,"규칙이 너무 깁니다.");
-        ensure!((1..=4).contains(&self.digits) && (1..=4).contains(&self.width) && self.start<=999_999_999,
+        ensure!((1..=4).contains(&self.digits) && (1..=10).contains(&self.width) && self.start<=99_999,
             "순번과 자릿수를 확인하세요.");
         let (source,groups)=if self.regex {(self.old.clone(),HashMap::new())} else {normal(&self.old)};
         let matcher=RegexBuilder::new(&source).case_insensitive(!self.case).size_limit(2*1024*1024)

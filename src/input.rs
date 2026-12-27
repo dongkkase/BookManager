@@ -3,6 +3,7 @@
 // Modified for Korean search, navigation and multi-line metadata fields.
 mod history;
 mod paragraph;
+mod placeholder;
 use std::ops::Range;
 
 use gpui::{
@@ -40,7 +41,9 @@ pub struct TextInput {
     pub content: SharedString,
     masked:bool,
     read_only: bool,
+    pub(crate) max_length: Option<usize>,
     pub(crate) placeholder: SharedString,
+    slide: Option<Box<placeholder::Slide>>,
     selected_range: Range<usize>,
     selection_reversed: bool,
     pub marked_range: Option<Range<usize>>,
@@ -51,6 +54,17 @@ pub struct TextInput {
     centered: bool,
     pub(crate) inherit_line_height: bool,
     is_selecting: bool,
+}
+
+fn limited_insertion<'a>(content: &str, range: &Range<usize>, value: &'a str, limit: Option<usize>) -> &'a str {
+    let Some(limit) = limit else { return value; };
+    let used = content[..range.start].encode_utf16().count() + content[range.end..].encode_utf16().count();
+    let mut left = limit.saturating_sub(used);
+    for (offset, ch) in value.char_indices() {
+        if ch.len_utf16() > left { return &value[..offset]; }
+        left -= ch.len_utf16();
+    }
+    value
 }
 
 pub(crate) fn ime_command(event:&gpui::KeyDownEvent) -> bool {
@@ -234,7 +248,7 @@ impl TextInput {
         }
     }
 
-    fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
         self.history.break_typing();
         self.selected_range = offset..offset;
         self.selection_reversed = false;
@@ -453,6 +467,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
         let before = self.value();
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
@@ -486,6 +501,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        let new_text = limited_insertion(&self.content, &range, new_text, self.max_length);
         if self.marked_range.is_none() {self.history.begin_mark(self.value());}
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
@@ -567,6 +583,17 @@ impl EntityInputHandler for TextInput {
         let utf8_index = last_layout.closest_index_for_x(line_point.x + self.scroll_x);
         Some(self.offset_to_utf16(self.content_offset(utf8_index)))
     }
+}
+
+fn selection_runs(run: TextRun, selection: &Range<usize>, selected: bool) -> Vec<TextRun> {
+    if !selected || selection.is_empty() || selection.end > run.len { return vec![run]; }
+    let mut segments = Vec::with_capacity(3);
+    if selection.start > 0 { segments.push(TextRun { len: selection.start, ..run.clone() }); }
+    segments.push(TextRun {
+        len: selection.len(), color: gpui::rgb(crate::style::chrome().button).into(), ..run.clone()
+    });
+    if selection.end < run.len { segments.push(TextRun { len: run.len - selection.end, ..run }); }
+    segments
 }
 
 struct TextElement {
@@ -660,13 +687,14 @@ impl Element for TextElement {
             .filter(|run| run.len > 0)
             .collect()
         } else {
-            vec![run]
+            selection_runs(run, &selected_range, input.focus_handle.is_focused(window))
         };
 
         let font_size = style.font_size.to_pixels(window.rem_size());
         let width = (bounds.size.width - px(2.)).max(px(1.));
         let mut line = window.text_system().shape_line(display_text, font_size, &runs, None);
-        if placeholder && line.width > width && !runs.is_empty() {
+        if placeholder && line.width > width && !runs.is_empty() && (input.slide.is_none()
+            || cx.try_global::<crate::settings::Motion>().is_some_and(|motion| motion.reduced(cx))) {
             let mut wrapper = cx.text_system().line_wrapper(style.font(),font_size);
             let (text,runs) = wrapper.truncate_line(line.text.clone(),width,"…",&runs,gpui::TruncateFrom::End);
             line = window.text_system().shape_line(text,font_size,&runs,None);
@@ -706,7 +734,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    rgba((crate::style::chrome().accent << 8) | 0x3c),
+                    rgba((crate::style::chrome().accent << 8) | if input.marked_range.is_some() { 0x3c } else { 0xff }),
                 )),
                 None,
             )
@@ -739,8 +767,9 @@ impl Element for TextElement {
             window.paint_quad(selection)
         }
         let line = prepaint.line.take().unwrap();
+        let hint = placeholder::Slide::offset(&self.input, line.width - bounds.size.width, window, cx);
         line.paint(
-            point(bounds.left() - prepaint.scroll_x, bounds.top()),
+            point(bounds.left() - prepaint.scroll_x - hint, bounds.top()),
             window.line_height(),
             gpui::TextAlign::Left,
             None,
@@ -811,11 +840,15 @@ impl TextInput {
         self
     }
 
+    pub(crate) fn search(placeholder: &str, cx: &mut Context<Self>) -> Self {
+        Self { slide: Some(Box::default()), ..Self::new(placeholder, cx) }
+    }
+
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false, read_only:false,
+            focus_handle: cx.focus_handle().tab_stop(true), content: "".into(), masked:false, read_only:false, max_length:None,
             history: history::History::default(),
-            placeholder: placeholder.to_string().into(), selected_range: 0..0,
+            slide: None, placeholder: placeholder.to_string().into(), selected_range: 0..0,
             selection_reversed: false, marked_range: None, last_layout: None,
             last_bounds: None, paragraph:None, scroll_x: px(0.), centered: false, inherit_line_height: false, is_selecting: false,
         }
@@ -838,6 +871,11 @@ impl TextInput {
         let end=if folder {value.len()} else {value.rfind('.').filter(|&i|i>0).unwrap_or(value.len())};
         self.move_to(0,w,cx);
         self.select_to(end,w,cx);
+    }
+
+    #[cfg(feature = "visual-checks")]
+    pub(crate) fn selected_all(&self) -> bool {
+        !self.content.is_empty() && self.selected_range == (0..self.content.len())
     }
 
     pub fn highlight_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -873,4 +911,12 @@ impl TextInput {
             KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, Some("TextInput")),
         ]);
     }
+}
+
+#[test]
+fn limited_fields_count_utf16_and_allow_replacing_the_selection_without_splitting_a_character() {
+    assert_eq!(limited_insertion("첫째", &(0..3), "새이름", Some(2)), "새");
+    assert_eq!(limited_insertion("책", &(3..3), "𐐀ab", Some(2)), "");
+    assert_eq!(limited_insertion("책", &(3..3), "𐐀ab", Some(3)), "𐐀");
+    assert_eq!(limited_insertion("책", &(3..3), "𐐀ab", None), "𐐀ab");
 }

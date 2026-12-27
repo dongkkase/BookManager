@@ -1,7 +1,7 @@
 use super::{Column, table};
-use crate::{Desk, Entry, Library, Menu, import, number};
+use crate::{Desk, Entry, Library, Menu, import, interface};
 use anyhow::{Context as _, Result, ensure};
-use gpui::{Context, Window};
+use gpui::{Context, PromptLevel, Window};
 use std::{io::{BufWriter, Write}, path::{Path,PathBuf}};
 use tempfile::NamedTempFile;
 
@@ -84,10 +84,20 @@ pub(crate) fn write_report(chosen: &Path, ext: &str, data: &[u8]) -> Result<()> 
 }
 
 impl Desk {
+    fn csv_result(&mut self, result: Result<&str>, w: &mut Window, cx: &mut Context<Self>) {
+        let (level, title, message) = match result {
+            Ok(msg) => (PromptLevel::Info, "소장 목록 CSV 저장", interface::tr(msg).to_owned()),
+            Err(error) => (PromptLevel::Critical, "오류", format!("{}:\n{}",
+                interface::tr("오류가 발생했습니다"), interface::tr(&error.to_string()))),
+        };
+        if self.automated { self.message(message, cx); }
+        else { drop(w.prompt(level, interface::tr(title), Some(&message), &[interface::tr("확인")], cx)); }
+    }
+
     pub fn export_table(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = Menu::None;
         if self.table.exporting { self.message("CSV 저장이 진행 중입니다.", cx); return; }
-        if self.browser.export_rows().is_empty() { self.message("내보낼 항목이 없습니다.", cx); return; }
+        if self.browser.export_rows().is_empty() { self.csv_result(Ok("내보낼 데이터가 없습니다."), w, cx); return; }
         let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
         let choice = cx.prompt_for_new_path(&home, Some("My_Library_Export.csv"));
         let count = self.browser.export_rows().len();
@@ -113,11 +123,11 @@ impl Desk {
                 cx.background_executor().spawn(async move { output.finish() }).await?;
                 Ok(true)
             }.await;
-            let _ = desk.update(cx, |s,cx| {
+            let _ = desk.update_in(cx, |s,w,cx| {
                 s.table.exporting = false;
                 match run {
-                    Err(e) => s.message(crate::interface::translated!("CSV 저장 실패 · {}", crate::interface::tr(&e.to_string())),cx),
-                    Ok(true) => s.message(crate::interface::translated!("목록 {}건을 CSV로 저장했습니다.", number(count)),cx),
+                    Err(e) => s.csv_result(Err(e), w, cx),
+                    Ok(true) => s.csv_result(Ok("CSV 데이터 내보내기가 완료되었습니다."), w, cx),
                     Ok(false) => {}
                 }
                 cx.notify();
@@ -149,7 +159,25 @@ mod tests {
         cols.swap(5,9);
         for (i,c) in cols.iter_mut().enumerate() { c.visible = i == 5 || i == 9; }
         let text = String::from_utf8(chunk(&lib,browser.export_rows(),&cols,true,browser.route))?;
-        assert_eq!(text, "\"제목\",\"크기\"\r\n\"목록2\",\"6\"\r\n\"목록10\",\"6\"\r\n");
+        assert_eq!(text, "\"제목\",\"용량\"\r\n\"목록2\",\"6\"\r\n\"목록10\",\"6\"\r\n");
+        Ok(())
+    }
+    #[test]
+    fn csv_status_cells_follow_the_viewer_and_keep_unread_rows_empty() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        std::fs::write(home.path().join("진행.txt"), "본문")?;
+        let mut lib = Library::local(vec![home.path().to_owned()])?;
+        let mut cols = super::super::Layouts::default().columns;
+        for (i, col) in cols.iter_mut().enumerate() { col.visible = i < 3; }
+        let row = |lib: &Library| chunk(lib, &[Entry::Book(0)], &cols, true, crate::Route::All);
+        let header = "\"읽기현황\",\"책갈피현황\",\"커버\"\r\n";
+        assert_eq!(row(&lib), format!("{header}\"\",\"\",\"\"\r\n").as_bytes());
+        lib.books[0].percent = 23;
+        lib.books[0].marks = 310;
+        lib.books[0].cover = Some(0);
+        assert_eq!(row(&lib), format!("{header}\"읽는 중\",\"책갈피 310개\",\"커버 이미지\"\r\n").as_bytes());
+        lib.books[0].percent = 100;
+        assert_eq!(row(&lib), format!("{header}\"모두 읽음\",\"책갈피 310개\",\"커버 이미지\"\r\n").as_bytes());
         Ok(())
     }
     #[test]

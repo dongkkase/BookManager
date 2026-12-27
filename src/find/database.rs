@@ -27,8 +27,6 @@ pub struct Status {
     pub searchable: usize,
     pub tokens: u64,
     pub kinds: BTreeMap<String, usize>,
-    pub formats: BTreeMap<String, usize>,
-    pub last: String,
 }
 
 impl Status {
@@ -106,16 +104,14 @@ impl Source {
         let mut out = Status::default();
         let Some(db) = self.index_db(false)? else { return Ok(out); };
         let (filter, roots) = root_filter(&self.roots);
-        let mut q = db.prepare(&format!("SELECT lower(ext), status, count(*), coalesce(sum(token_count),0),
-            max(indexed_at) FROM documents WHERE {filter} GROUP BY 1,2"))?;
+        let mut q = db.prepare(&format!("SELECT status, count(*), coalesce(sum(token_count),0)
+            FROM documents WHERE {filter} GROUP BY status"))?;
         let mut rows = q.query(params_from_iter(roots)).context("상태 조회")?;
         while let Some(row) = rows.next().context("상태 행 집계")? {
-            let (ext, status, n) = (row.get::<_,String>(0)?, row.get::<_,String>(1)?, row.get::<_,usize>(2)?);
+            let (status, n) = (row.get::<_,String>(0)?, row.get::<_,usize>(1)?);
             out.total += n;
-            *out.formats.entry(ext).or_default() += n;
             *out.kinds.entry(status).or_default() += n;
-            out.tokens += row.get::<_,u64>(3)?;
-            out.last = out.last.max(row.get::<_,String>(4)?);
+            out.tokens += row.get::<_,u64>(2)?;
         }
         out.searchable = out.count(&["ok","ready","truncated"]);
         for name in ["content.db", "content.db-wal","content.db-shm"] {

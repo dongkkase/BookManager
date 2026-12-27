@@ -40,7 +40,7 @@ struct SeedBook {
     percent: u8,
     mb: f64,
     cover: usize,
-    marks: u8,
+    marks: u32,
     rating: u8,
     want: bool,
     incomplete: bool,
@@ -138,7 +138,7 @@ pub struct Book {
     pub percent: u8,
     /// Rating in tenths, where 85 is displayed as 8.5 out of 10.
     pub rating: u8,
-    pub marks: u8,
+    pub marks: u32,
     pub want: bool,
     pub incomplete: bool,
     pub cover: Option<usize>,
@@ -589,7 +589,7 @@ impl Library {
                     created: 0,
                     pages: 144 + (i * 37 % 145 * 2) as u32,
                     percent,
-                    marks: if percent > 0 { 1 + (id % 4) as u8 } else { 0 },
+                    marks: if percent > 0 { 1 + (id % 4) as u32 } else { 0 },
                     rating: 0,
                     want: percent == 0 && id % 773 == 14,
                     incomplete: id % 17 == 0,
@@ -698,6 +698,7 @@ impl Library {
         }
         let mut dir = 0;
         while dir < lib.folders.len() {
+            crate::startup::Progress::Folders(dir).report();
             let folder = lib.folders[dir].path.clone();
             lib.folders[dir].created = folder.metadata().and_then(|m| m.created()).ok()
                 .map_or(0, |d| DateTime::<Local>::from(d).timestamp());
@@ -759,6 +760,7 @@ impl Library {
             }
             dir += 1;
         }
+        crate::startup::Progress::Indexing.report();
         lib.index();
         lib.directory_ids = lib.folders.iter().enumerate()
             .map(|(i, f)| (crate::snapshot::key(&f.path), i)).collect();

@@ -28,9 +28,12 @@ impl Copy {
 
 fn transfer(row:&Change,p:&Progress)->Result<Copy> {
     let parent=row.to.parent().context("대상 폴더를 확인하세요.")?;
-    let mut temp=NamedTempFile::new_in(parent)?;
     let mut source=File::open(&row.from)?;
     let metadata=source.metadata()?;
+    // A cross-volume move must be able to retire the original after commit.
+    #[cfg(windows)]
+    ensure!(!metadata.permissions().readonly(),"{} · 읽기 전용 파일은 다른 디스크로 이동할 수 없습니다.",label(&row.from));
+    let mut temp=NamedTempFile::new_in(parent)?;
     let mut buf=vec![0u8;1024*1024];
     let mut actual=vec![0u8;buf.len()];
     let name=label(&row.from);
@@ -58,6 +61,7 @@ fn transfer(row:&Change,p:&Progress)->Result<Copy> {
         p.mark("복사 내용 확인",&name,checked,length);
     }
     temp.as_file().set_modified(metadata.modified()?)?;
+    #[cfg(unix)]
     temp.as_file().set_permissions(metadata.permissions())?;
     temp.as_file().sync_all()?;
     row.version.check(&row.from)?;
@@ -139,6 +143,27 @@ impl Drop for Prepared {
 mod tests {
     use super::*;
     use crate::profile;
+
+    #[cfg(windows)]
+    #[test]
+    fn read_only_move_stops_before_staging_or_renaming_the_original()->Result<()> {
+        let temp=tempfile::tempdir()?;
+        let root=temp.path().canonicalize()?;
+        let from=root.join("원본.cbz");
+        fs::write(&from,b"original")?;
+        let original=from.metadata()?.permissions();
+        let mut locked=original.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(&from,locked)?;
+        let row=Change{from:from.clone(),to:root.join("결과.cbz"),version:Version::read(&from)?};
+        let result=transfer(&row,&Progress::default());
+        let still_locked=from.metadata()?.permissions().readonly();
+        fs::set_permissions(&from,original)?;
+        assert!(still_locked && result.err().unwrap().to_string().contains("읽기 전용"));
+        assert_eq!(fs::read(&from)?,b"original");
+        assert_eq!(fs::read_dir(&root)?.count(),1);
+        Ok(())
+    }
 
     #[test]
     fn verified_copy_preserves_source_until_commit_and_restores_on_failure()->Result<()> {

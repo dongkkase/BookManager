@@ -38,6 +38,9 @@ pub(super) fn connect() -> Result<Connection> {
     Ok(db)
 }
 
+pub(crate) mod recent;
+mod positions;
+
 const PENDING:&str="shared-pending-v1";
 
 pub fn restore(session:&mut Session)->Result<(Value,Option<String>)> {
@@ -386,40 +389,26 @@ pub fn apply(lib: &mut Library) -> Result<()> {
     for b in &mut lib.books {
         b.marks = 0;
     }
+    let mut positions = positions::Changes::default();
     while let Some(row) = rows.next()? {
         let Some(id) = lib.lookup(Path::new(row.get_ref(0)?.as_str()?)) else { continue };
         let b = &mut lib.books[id];
         let v: Value = serde_json::from_str(row.get_ref(2)?.as_str()?).unwrap_or_default();
         match row.get_ref(1)?.as_str()? {
             "state" if lib.shared.is_none() => {
-                let count = v["pageCount"].as_u64().unwrap_or_default();
-                let (position, completed) = if let Some(elapsed) = v["positionSeconds"].as_f64() {
-                    let duration = v["durationSeconds"].as_f64().unwrap_or_default();
-                    (Position::Audio { elapsed, duration }, v["completed"] == true)
-                } else if count == 0 {
-                    continue;
-                } else {
-                    let page = v["pageIndex"].as_u64().unwrap_or_default().min(count - 1);
-                    b.pages = count.min(u32::MAX as u64) as u32;
-                    let completed = v["completed"] == true || (v["completed"].is_null() && page + 1 == count);
-                    let scroll = v["scrollPercent"].as_f64().unwrap_or_default();
-                    (Position::Pages { index: page.min(u64::from(b.pages - 1)) as u32, count: b.pages, scroll }, completed)
-                };
-                b.percent = if completed { 100 } else { position.percent().clamp(1, 99) };
-                lib.activity.positions.insert(id, position);
-                lib.recent.retain(|&i| i != id);
-                lib.recent.insert(0, id);
-                lib.activity.dates[0].insert(id,row.get(3)?);
-                lib.reading.retain(|&i| i != id);
-                lib.finished.retain(|&i| i != id);
-                if b.percent == 100 {
-                    lib.finished.insert(0, id);
-                } else {
-                    lib.reading.insert(0, id);
+                positions.record(id, row.get(3)?, &v);
+            }
+            "audio-bookmarks" => {
+                if let Some(items) = v.as_array() {
+                    b.marks = items.len().try_into().unwrap_or(u32::MAX);
                 }
             }
             field @ ("highlights" | "bookmarks") => {
                 let Some(items) = v.as_array() else { lib.note_read_errors+=1; continue };
+                // Status badges use the full bookmark array, independent of readable annotation text.
+                if field == "bookmarks" {
+                    b.marks = items.len().try_into().unwrap_or(u32::MAX);
+                }
                 if items.is_empty() { continue; }
                 let raw: std::sync::Arc<str> = row.get_ref(2)?.as_str()?.into();
                 let book: std::sync::Arc<str> = row.get_ref(0)?.as_str()?.into();
@@ -430,7 +419,6 @@ pub fn apply(lib: &mut Library) -> Result<()> {
                     let created_at = item["createdAt"].as_str().unwrap_or("").to_owned();
                     let timestamp = crate::notes::timestamp(&created_at,item["sourceId"].as_str().unwrap_or_default());
                     let color = |field: &str| item[field].as_u64().filter(|&v|v<12).map(|v| v as usize);
-                    b.marks = b.marks.saturating_add(1);
                     lib.annotation_count += usize::from(field == "highlights");
                     lib.notes.push((id,Note {
                         text:text.to_owned(),
@@ -444,6 +432,7 @@ pub fn apply(lib: &mut Library) -> Result<()> {
             _ => {}
         }
     }
+    positions.apply(lib);
     lib.notes.reverse();
     lib.notes.sort_by_cached_key(|(_,note)| std::cmp::Reverse(note.time()));
     lib.activity.checking = false;

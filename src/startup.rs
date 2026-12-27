@@ -2,6 +2,7 @@
 //! A failed migration cannot expose controls for a new, empty catalog.
 use super::*;
 mod first_frame;
+mod progress;
 pub(crate) mod graphics;
 #[cfg(target_os="macos")]
 mod macos;
@@ -14,7 +15,7 @@ pub(crate) use windows::MainFrame;
 #[cfg(feature="visual-checks")]
 pub(crate) mod probe;
 pub(crate) use first_frame::{Failure,Launch};
-use std::sync::{Arc,atomic::{AtomicU8,Ordering}};
+pub(crate) use progress::{Progress, load};
 
 const WIDTH: f32 = 700.;
 const HEIGHT: f32 = 364.;
@@ -50,14 +51,6 @@ fn centered(width: f64, height: f64, scale: f64) -> (f64, f64, f64, f64) {
     (((width - w) / 2.).floor(), ((height - h) / 2.).floor(), w, h)
 }
 
-#[derive(Clone)]
-pub(crate) struct Progress(Arc<AtomicU8>);
-
-impl Progress {
-    pub fn new()->Self{Self(Arc::new(AtomicU8::new(1)))}
-    pub fn reading(&self){self.0.store(2,Ordering::Release);}
-}
-
 pub(crate) struct Splash {
     progress:Progress,
     artwork: Option<Picture>,
@@ -73,8 +66,6 @@ impl Splash {
         }
         splash
     }
-
-    fn stage(&self)->u8{self.progress.0.load(Ordering::Acquire)}
 
     fn intro(art: &Art, scale: f32) -> Div {
         let unit = |value: f32| px(value * scale);
@@ -114,24 +105,22 @@ impl Splash {
                 .child(row().child(grow()).child(click(outline(c).bg(rgb(c.accent)).h(px(36.)).px(px(20.))
                     .child(label("종료",13.,660.,0xffffff)),"startup-exit",cx,|_,_,cx|cx.quit())));
         }
-        let stage=self.stage();
-        let title=match stage {
-            1=>"북매니저를 준비하고 있습니다",
-            2=>"라이브러리를 준비하고 있습니다",
-            _=>"준비가 완료되었습니다",
-        };
+        let (detail, fraction) = self.progress.meter();
         let scale = fit(f32::from(viewport.width).into(), f32::from(viewport.height).into(), 1.) as f32;
         let unit = |value: f32| px(value * scale);
-        let fill = div().h_full().w(relative(f32::from(stage) / 3.)).rounded_full().bg(rgb(ORANGE));
-        let track = div().w_full().h(unit(6.)).bg(rgb(RULE)).rounded_full().child(fill);
+        let track = div().w_full().h(unit(6.)).when_some(fraction, |el, value| {
+            el.bg(rgb(RULE)).rounded_full().child(
+                div().h_full().w(relative(value)).rounded_full().bg(rgb(ORANGE)))
+        });
         col().w(unit(WIDTH)).h(unit(HEIGHT)).bg(rgb(PAPER)).rounded(unit(RADIUS)).overflow_hidden()
             .child(row().w_full().h(unit(280.)).pl(unit(38.)).pr(unit(24.))
                 .child(Self::intro(&desk.art, scale)).child(grow())
                 .when_some(self.artwork.clone(), |el, art| el.child(img(art).flex_none()
                     .w(unit(360.)).h(unit(240.)).object_fit(ObjectFit::Contain))))
             .child(col().w_full().px(unit(38.)).gap(unit(10.))
-                .child(row().w_full().h(unit(32.)).child(label(title, 14. * scale, 600., 0x4c4944))
-                    .child(grow()).child(label(format!("{stage} / 3"), 13. * scale, 650., 0x69635b)))
+                .child(row().w_full().h(unit(32.)).gap(unit(8.))
+                    .child(line(self.progress.title(), 14. * scale, 600., 0x4c4944))
+                    .child(grow()).child(label(detail, 13. * scale, 650., 0x69635b).flex_none()))
                 .child(track))
     }
 }
@@ -140,7 +129,12 @@ impl Desk {
     pub(crate) fn startup_failed(&self)->bool {self.splash.as_ref().is_some_and(|p|p.failure.is_some())}
     #[cfg(feature="visual-checks")]
     pub(crate) fn startup_stage(&self)->u8{
-        self.splash.as_ref().map_or(0,|p|if p.failure.is_some(){4}else{p.stage()})
+        self.splash.as_ref().map_or(0, |pane| match pane.progress {
+            _ if pane.failure.is_some() => 4,
+            Progress::Starting => 1,
+            Progress::Ready => 3,
+            _ => 2,
+        })
     }
 
     #[cfg(feature="visual-checks")]
@@ -148,30 +142,29 @@ impl Desk {
         assert!(self.automated);
         self.clear_startup(w,cx);
         if op=="boot-end"{return;}
-        let progress=Progress::new();
-        match op {
-            "boot-reading"=>progress.reading(),
-            "boot-ready"=>progress.0.store(3,Ordering::Release),
-            "boot-failed"|"boot-loading"=>{},
+        let progress = match op {
+            "boot-reading" => Progress::Opening,
+            "boot-ready" => Progress::Ready,
+            "boot-failed" | "boot-loading" => Progress::Starting,
             _=>panic!("invalid startup test"),
-        }
+        };
         let failure=(op=="boot-failed").then(||"서재 DB와 설정 파일을 모두 확인할 수 없습니다. 기존 폴더를 유지합니다.".to_owned());
         self.splash=Some(Splash::new(progress,failure));
         cx.notify();
     }
 
-    pub(crate) fn begin_startup(&mut self,progress:Progress,failure:Option<String>,cx:&mut Context<Self>){
+    pub(crate) fn begin_startup(&mut self, updates: async_channel::Receiver<Progress>, failure: Option<String>, cx: &mut Context<Self>) {
         self.pending=true;
-        let observe=failure.is_none() && progress.0.load(Ordering::Acquire)==1;
-        self.splash=Some(Splash::new(progress,failure));
-        if observe {
-            cx.spawn(async move |s,cx|{
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(150)).await;
-                    let more=s.update(cx,|s,cx|{
-                        let Some(pane)=&s.splash else{return false;};
-                        if pane.failure.is_some(){return false;}
-                        if pane.stage()>1 {cx.notify();return false;}
+        let progress = updates.try_recv().unwrap_or(Progress::Starting);
+        self.splash = Some(Splash::new(progress, failure));
+        if !self.startup_failed() {
+            cx.spawn(async move |s, cx| {
+                while let Ok(progress) = updates.recv().await {
+                    let more = s.update(cx, |s, cx| {
+                        let Some(pane) = &mut s.splash else { return false; };
+                        if pane.failure.is_some() || pane.progress == Progress::Ready { return false; }
+                        pane.progress = progress;
+                        cx.notify();
                         true
                     });
                     if !matches!(more,Ok(true)){break;}
@@ -190,7 +183,7 @@ impl Desk {
         match result {
             Ok(lib)=>{
                 self.install_library(lib,false,true,w,cx);
-                if let Some(pane)=&self.splash {pane.progress.0.store(3,Ordering::Release);}
+                if let Some(pane) = &mut self.splash { pane.progress = Progress::Ready; }
                 if cx.global::<settings::Motion>().reduced(cx) || !w.is_visible() {
                     self.clear_startup(w,cx);
                 }else{

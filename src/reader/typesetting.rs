@@ -49,6 +49,21 @@ impl Range {
         value.clamp(min,max)
     }
 
+    pub(super) fn key(self, p: &Preferences, key: &str) -> Option<i32> {
+        let (_, min, max, step, _) = self.spec();
+        let now = self.read(p);
+        let page = ((max - min) / (10 * step)).max(1) * step;
+        Some(match key {
+            "home" => min,
+            "end" => max,
+            "left" | "down" => now - step,
+            "right" | "up" => now + step,
+            "pageup" => now + page,
+            "pagedown" => now - page,
+            _ => return None,
+        }.clamp(min, max))
+    }
+
     pub fn at(self,x:f32,left:f32,width:f32)->i32 {
         let (_,min,max,step,_)=self.spec();
         let ratio=((x-left)/width.max(1.)).clamp(0.,1.);

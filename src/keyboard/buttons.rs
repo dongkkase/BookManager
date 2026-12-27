@@ -1,5 +1,5 @@
 //! Attach keyboard activation to the same closure that serves the mouse.
-//! Collect only while the owning Desk is building the toolbar or popup.
+//! Collect only while the owning window is building its active controls.
 use super::*;
 use std::cell::RefCell;
 use std::collections::{HashMap,VecDeque};
@@ -40,18 +40,18 @@ impl Button {
         let name=match self.name() {
             "nav"=>["뒤로","앞으로","상위 폴더"].get(index as usize).copied()?,
             "choose-path"=>"경로 이동",
-            "path-folders"=>"폴더 탐색",
             "fav"=>"즐겨찾기",
             "rescan"|"refresh-recent"=>"새로고침",
             "search-go"|"shortcut-f"=>"검색",
             "search-clear"=>"검색어 지우기",
             "search-history"=>"최근 검색어",
-            "remove-search"=>"검색어 삭제",
-            "clear-searches"=>"기록 지우기",
-            "search-db"=>"내용 검색 인덱스",
-            "search-scope" if index==0=>"검색 범위",
-            "search-scope"=>"검색 대상",
-            "genres"=>"태그 검색",
+            "remove-search"=>"검색 기록 삭제",
+            "clear-searches"=>"전체 삭제",
+            "search-db"=>"내용 검색 인덱스 관리",
+            "search-scope" if index==0=>"검색 위치",
+            "search-scope"=>"검색 범위",
+            "genres"=>"메타데이터 태그 검색",
+            "unpick-tag"=>"조건 제거",
             "filters"=>"필터",
             "groups"=>"그룹화",
             "sort"=>"정렬",
@@ -72,8 +72,8 @@ impl Button {
     pub fn opens_list(&self) -> bool {
         matches!(&self.id,ElementId::NamedInteger(name,4) if name=="toolbar") ||
             matches!(&self.id,ElementId::NamedInteger(name,1 | 2) if name=="org-action") ||
-            matches!(self.name(), "txt-choice"|"tool-choice"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
-            "path-folders"|"info-context"|"detail-more"|"root-actions"|"root-menu"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
+            matches!(self.name(), "notes-filter"|"txt-choice"|"tool-choice"|"rename-pattern"|"org-folder"|"org-batch"|"meta-art-images"|"meta-pick"|"meta-sources"|"api-source"|"filters"|"groups"|"sort"|"more"|"initial"|"view-options"|"actions"|"search-scope"|
+            "info-context"|"detail-more"|"root-actions"|"root-menu"|"section-more"|"author-sort"|"recent-filter"|"layout-target"|"layout-group"|"layout-sort"|"layout-order")
     }
 
     pub fn present(&self) -> bool {
@@ -160,10 +160,10 @@ pub(crate) fn describe(id:&ElementId,text:&SharedString)->Option<Rc<Cell<Option<
     })
 }
 
-fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Context<Desk>) -> (Stateful<Div>, Option<Button>) {
-    let button=DRAWING.with_borrow_mut(|current| {
+fn register(id: &ElementId, handle: Option<&FocusHandle>, cx: &App) -> Option<(Button, u32)> {
+    DRAWING.with_borrow_mut(|current| {
         let drawing=current.as_mut()?;
-        let old=drawing.previous.get_mut(&id).and_then(VecDeque::pop_front);
+        let old=drawing.previous.get_mut(id).and_then(VecDeque::pop_front);
         let mut button=old.unwrap_or_else(|| Button {
             id:id.clone(),focus:handle.cloned().unwrap_or_else(||cx.focus_handle().tab_stop(true)),
             bounds:Rc::default(),hint:None,checked:false,
@@ -173,7 +173,11 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
         button.hint=None;
         drawing.buttons.entries.push(button.clone());
         Some((button,drawing.accent))
-    });
+    })
+}
+
+fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Context<Desk>) -> (Stateful<Div>, Option<Button>) {
+    let button = register(&id, handle, cx);
     let node = node.id(id);
     let Some((button, accent)) = button else { return (node, None); };
     let bounds=button.bounds.clone();
@@ -183,13 +187,27 @@ fn focus_target(node: Div, id: ElementId, handle: Option<&FocusHandle>, cx: &Con
     let profile_tab = button.name() == "author-tab";
     let journal_outline = matches!(button.name(), "today" | "prev-month" | "next-month" | "goal" | "goal-cancel"
         | "goal-save" | "tracking" | "retry-activity");
+    let preference_option = matches!(button.name(), "daily-library" | "daily-genre" | "daily-format");
+    let preference = matches!(button.name(), "close-daily" | "daily-all" | "daily-reset" | "cancel-daily" | "apply-daily"
+        | "exclude-book" | "exclude-series" | "restore-book" | "restore-series");
+    let radio = button.name() == "rating-value";
+    let destination = button.name() == "move-destination";
+    let list_option = button.name() == "pick-list";
+    let annotation = matches!(button.name(), "note-title" | "note-month" | "note-all-months" | "back-notes" | "notes-filter"
+        | "sort-notes" | "compact-notes" | "reset-notes" | "note-copy" | "note-trash" | "note-read" | "note-expand");
+    let shuffle = matches!(button.name(), "shuffle-close" | "shuffle-dismiss");
+    let accent = if shuffle { 0xead7b0 } else { accent };
     let catalog = button.name() == "tool-entry";
     let node = node.track_focus(&button.focus)
         .child(canvas(move |r,_,_|bounds.set(Some(r)),move |r,_,w,_|{
-            if !catalog && target.is_focused(w) && w.last_input_was_keyboard() {
-                let frame=if journal_outline { r.inset(px(-5.)) } else if tab {r.inset(px(1.))} else if profile_tab {r.inset(px(-4.))} else {r};
+            if !catalog && target.is_focused(w) && (destination || w.last_input_was_keyboard()) {
+                let frame = if list_option {
+                    Bounds::new(point(r.left() - px(3.), r.center().y - px(9.5)), size(px(19.), px(19.)))
+                } else if shuffle { r.inset(px(-7.)) } else if preference_option {
+                    Bounds::new(point(r.left() + px(6.), r.center().y - px(12.5)), size(px(25.), px(25.)))
+                } else if journal_outline || preference { r.inset(px(-5.)) } else if tab {r.inset(px(1.))} else if radio {r.inset(px(-6.))} else if profile_tab || annotation || destination {r.inset(px(-4.))} else {r};
                 w.paint_quad(gpui::outline(frame,rgb(accent),BorderStyle::default())
-                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab { 0. } else { 6. })));
+                    .border_widths(px(2.)).corner_radii(px(if library_option || tab || profile_tab || preference_option { 0. } else if preference { 14. } else if shuffle { 28. } else { 6. })));
             }
         }).absolute().size_full().left_0().top_0());
     (node, Some(button))
@@ -261,4 +279,86 @@ pub(crate) fn click_with_focus(
                 desk.invoke_control(&button,None,&*action,w,cx);
             }
         }))
+}
+
+/// Buttons outside the library window use native Tab order and keyboard clicks.
+/// Retain their focus handles across frames and expose bounds for scrollable lists.
+#[derive(Default)]
+pub(crate) struct Controls(Group);
+
+impl Controls {
+    pub(crate) fn render<T>(&mut self, accent: u32, draw: impl FnOnce() -> T) -> T {
+        self.0.render(accent, draw)
+    }
+
+    pub(crate) fn current(&self, w: &Window) -> Option<(&str, Bounds<Pixels>)> {
+        let button = self.0.active(w)?;
+        Some((button.name(), button.bounds.get()?))
+    }
+
+    pub(crate) fn hint(&self, w: &Window) -> Option<(Bounds<Pixels>, SharedString)> {
+        let button = self.0.active(w)?;
+        Some((button.bounds.get()?, button.hint.clone()?))
+    }
+
+    pub(crate) fn bounds(&self, name: &str) -> Option<Bounds<Pixels>> {
+        self.0.entries.iter().find(|b| b.name() == name)?.bounds.get()
+    }
+
+    pub(crate) fn index(&self, w: &Window) -> Option<usize> {
+        match &self.0.active(w)?.id {
+            ElementId::NamedInteger(_, index) => Some(*index as usize),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn focus(&self, name: &str, w: &mut Window, cx: &mut App) {
+        if let Some(button) = self.0.entries.iter().find(|b| b.name() == name && b.present()) {
+            button.focus.focus(w, cx);
+        }
+    }
+
+    pub(crate) fn indexed_bounds(&self, name: &'static str, index: usize) -> Option<Bounds<Pixels>> {
+        let id: ElementId = (name, index).into();
+        self.0.entries.iter().find(|b| b.id == id)?.bounds.get()
+    }
+
+    pub(crate) fn focus_index(&self, name: &'static str, index: usize, w: &mut Window, cx: &mut App) {
+        let id: ElementId = (name, index).into();
+        if let Some(button) = self.0.entries.iter().find(|b| b.id == id && b.present()) {
+            button.focus.focus(w, cx);
+        }
+    }
+
+    // Deferred menus paint after their siblings. Keep their tab stops next to the trigger.
+    pub(crate) fn step_menu(&self, trigger: &str, option: &str, reverse: bool, w: &mut Window, cx: &mut App) -> bool {
+        let entries = &self.0.entries;
+        let Some(index) = entries.iter().position(|b| b.focus.is_focused(w)) else { return false; };
+        let Some(next) = index.checked_add_signed(if reverse { -1 } else { 1 })
+            .and_then(|i| entries.get(i)) else { return false; };
+        if entries[index].name() != option && next.name() != option { return false; }
+        if next.name() != option && !reverse {
+            self.focus(trigger, w, cx);
+            w.focus_next(cx);
+        } else {
+            next.focus.focus(w, cx);
+        }
+        true
+    }
+
+    pub(crate) fn target(node: Div, id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+        let id = id.into();
+        if is_passive() { return node.id(id); }
+        let Some((button, accent)) = register(&id, None, cx) else { return node.id(id); };
+        let focus = button.focus;
+        node.id(id).track_focus(&focus).child(canvas(
+            move |rect, _, _| button.bounds.set(Some(rect)),
+            move |rect, _, w, _| {
+                if focus.is_focused(w) && w.last_input_was_keyboard() {
+                    w.paint_quad(gpui::outline(rect.inset(px(-3.)), rgb(accent), BorderStyle::default())
+                        .border_widths(px(2.)).corner_radii(px(8.)));
+                }
+            },
+        ).absolute().size_full().left_0().top_0())
+    }
 }

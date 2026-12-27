@@ -1,116 +1,108 @@
 use super::*;
-use crate::{settings::Motion,style::outline};
-
-fn star(lit: u8, hover: bool, flash: Option<Instant>, c:Colors) -> Div {
-    let mut base = center().relative().size(px(58.)).flex_none();
-    let t = flash.map_or(1., |start|(start.elapsed().as_secs_f32()/0.38).min(1.));
-    let scale = 1. + if hover {0.065} else {0.} + 0.12 * (t * std::f32::consts::PI).sin();
-    if t < 1. {
-        for i in 0..8 {
-            let a = i as f32*std::f32::consts::FRAC_PI_4;
-            let radius = 16. + 17.*t.sqrt();
-            base = base.child(dot(3.*(1.-t),0xffbf38).absolute().left(px(28.+a.cos()*radius)).top(px(28.+a.sin()*radius)));
-        }
-    }
-    base.child(canvas(|_,_,_|(), move |bounds,_,w,_|{
-        if t < 1. { w.request_animation_frame(); }
-        let points = [(24.,3.),(30.2,16.4),(45.,18.2),(34.2,28.4),(37.,43.),(24.,35.8),
-            (11.,43.),(13.8,28.4),(3.,18.2),(17.8,16.4)];
-        let build = || {
-            let mut builder = PathBuilder::fill();
-            for (i,(x,y)) in points.iter().enumerate() {
-                let p = bounds.center()+point(px((*x-24.)*scale),px((*y-24.)*scale));
-                if i == 0 {builder.move_to(p);} else {builder.line_to(p);}
-            }
-            builder.close();
-            builder.build()
-        };
-        if let Ok(path) = build() {w.paint_path(path,rgb(mix(c.card,c.muted,0.24)));}
-        if lit != 0 && let Ok(path) = build() {
-            let mut clip = bounds;
-            if lit == 1 {clip.size.width /= 2.;}
-            w.with_content_mask(Some(ContentMask {bounds:clip}),|w|{
-                w.paint_path(path, linear_gradient(177.,linear_color_stop(rgb(0xffdf69),0.12),
-                    linear_color_stop(rgb(0xea9213),0.95)));
-            });
-        }
-    }).absolute().size_full())
-}
+use crate::{interface, keyboard, settings::Motion};
 
 impl Desk {
-    pub fn rating_dialog(&self, id:usize, cx:&Context<Self>) -> Div {
+    pub(crate) fn rating_window(&mut self, id: usize, w: &mut Window, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        let panel = self.controls(keyboard::Area::Options, |s| s.rating_dialog(id, w, cx));
+        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(c.scrim(), 6.))
+            .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
+                if !s.saving_catalog {
+                    s.menu = Menu::None;
+                    s.restore_control(true, w, cx);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }));
+        center().absolute().inset_0().size_full().child(backdrop).child(self.keys.wrap_dialog(panel))
+    }
+
+    fn rating_dialog(&mut self, id: usize, w: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let draft = &self.rating;
         let score = draft.score;
-        let shown = if draft.hover == 0 {score} else {draft.hover};
         let saving = self.saving_catalog;
+        let width = (self.width - 48.).min(440.);
         let book = &self.lib.books[id];
-        let series = [Field::Series,Field::Album].into_iter().map(|field|self.lib.field(id,field))
-            .find(|s|!s.is_empty()).unwrap_or("시리즈 없음");
-        let mut stars = center().h(px(64.)).flex_none().gap(px(4.));
-        let reduced = cx.global::<Motion>().reduced(cx);
-        for idx in 0u8..5 {
-            let left = idx * 2 + 1;
-            let lit = shown.saturating_sub(idx*2).min(2);
-            let hovering = draft.hover == left || draft.hover == left+1;
-            let flash = draft.flash.filter(|_| !reduced && (score == left || score == left+1));
-            let mut cell = star(lit,hovering && !reduced,flash,c);
-            for score in left..=left+1 {
-                cell = cell.child(div().id(("rate-book",score as usize)).flex_1().h_full()
-                    .when(!saving, |n|n.cursor_pointer()
-                        .on_hover(cx.listener(move |s,hover:&bool,_,cx|{
-                            if *hover {s.rating.hover=score;} else if s.rating.hover == score {s.rating.hover=0;}
-                            cx.notify();
-                        }))
-                        .on_click(cx.listener(move |s,_,_,cx|{
-                            cx.stop_propagation();
-                            s.select_rating(score);
-                            cx.notify();
-                        }))));
+        let series = [Field::Series, Field::Album].into_iter().map(|field| self.lib.field(id, field))
+            .find(|s| !s.is_empty()).unwrap_or_else(|| interface::tr("시리즈 없음"));
+        let cover = if let Some(image) = book.cover.and_then(|i| self.art.covers.get(i)).or_else(|| self.pictures.get(&id)?.as_ref()) {
+            cover_photo(image.clone(), 64., 90., 5.)
+        } else { self.file_art(64., 90., false).flex_none() };
+        let header = row().gap(px(18.)).w_full().flex_none().pb(px(24.)).border_b_1().border_color(rgb(c.line))
+            .child(cover).child(col().flex_1().gap(px(8.))
+                .child(text_style(12., 500., c.muted).whitespace_normal().child(series.to_owned()))
+                .child(text_style(16., 600., c.ink).whitespace_normal().child(book.title.clone())));
+        let close = || center().absolute().right(px(10.)).top(px(8.)).w(px(24.)).h(px(30.)).child(icon("X", 22., c.ink));
+        let mut panel = col().relative().w_full().p(px(32.)).flex_none().items_center()
+            .when_else(saving, |n| n.child(close().opacity(0.45)), |n| n.child(
+                click(close(), "close", cx, |s,w,cx| {
+                    s.menu = Menu::None;
+                    s.restore_control(true, w, cx);
+                })))
+            .child(header)
+            .child(text_style(18., 600., c.ink).line_height(px(interface::size(26.))).whitespace_normal().text_center()
+                .mt(px(26.)).mb(px(24.)).child(interface::tr("어떻게 평가하시겠습니까?").to_owned()));
+        let side = ((width - 66. - 32.) / 5.).max(12.);
+        let mut stars = row().w_full().h(px(side)).gap(px(8.)).flex_none();
+        let state = StarState {
+            reduced: cx.global::<Motion>().reduced(cx),
+            preview: if draft.hover == 0 { score } else { draft.hover },
+            score, hover: draft.hover, pressed: draft.pressed, flash: draft.flash,
+        };
+        for i in 0u8..5 {
+            let mut star = self.rating.stars[i as usize].star(side, i, &state, w);
+            for value in (2 * i + 1)..=(2 * i + 2) {
+                let half = div().flex_1().h_full();
+                let half = if !saving && value == score.max(1) {
+                    keyboard::focusable(half, "rating-value", cx)
+                } else { half.id(("rate-book", value as usize)) };
+                let hit = half.when(!saving, |n| n.cursor_pointer()
+                    .on_hover(cx.listener(move |s, over: &bool, _, cx| {
+                        if *over { s.rating.hover = value; }
+                        else if s.rating.hover == value { s.rating.hover = 0; }
+                        cx.notify();
+                    }))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |s,_,_,cx| {
+                        s.rating.pressed = value;
+                        cx.notify();
+                    }))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(move |s,_,_,cx| {
+                        if s.rating.pressed == value { s.rating.pressed = 0; cx.notify(); }
+                    }))
+                    .on_click(cx.listener(move |s,_,w,cx| {
+                        s.select_rating(value);
+                        s.focus_popup_option("rating-value", w, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    })));
+                star = star.child(hit);
             }
-            stars = stars.child(cell);
+            stars = stars.child(star);
         }
-        let title = ["평점 없음","매우나쁨","나쁨","보통","좋음","매우좋음"][score.div_ceil(2) as usize];
-        let mut body = col().p(px(15.)).flex_none().items_center().w_full().gap(px(10.))
-            .child(row().w_full().gap(px(18.)).child(self.book_cover(id,54.,76.,5.))
-                .child(col().min_w_0().flex_1().gap(px(6.))
-                    .child(line(series.to_owned(),12.,540.,c.muted)).child(line(book.title.clone(),17.,700.,c.ink))))
-            .child(hairline(c.line).my(px(4.)))
-            .child(label("어떻게 평가하시겠습니까?",18.,700.,c.ink))
-            .child(stars)
-            .child(center().gap(px(12.)).child(label(title,16.,690.,if score == 0 {c.muted} else {c.gold}))
-                .when(score>0,|n|n.child(label(format!("{score} / 10"),14.,600.,c.muted))));
-        let wants_file = draft.edit_file;
-        let backup = draft.backup;
-        if self.lib.path(id).is_some_and(|p|publication::can_rate(&p))
-            && (self.lib.shared.is_some() || self.lib.snapshot.is_none()) {
-            let item = |name:&'static str,enabled|row().gap(px(6.)).h(px(27.)).rounded(px(6.)).px(px(5.))
-                .child(center().size(px(15.)).rounded(px(4.)).border_1().border_color(rgb(if enabled { c.accent } else {c.edge}))
-                    .when(enabled,|n|n.bg(rgb(c.accent)).child(icon("Check",12.,0xffffff))))
-                .child(label(name,12.,550.,c.muted));
-            body = body.child(center().gap(px(8.))
-                .child(button(item("원본 파일에도 저장",wants_file),"rating-file",c,cx,|s,_,_| {
-                    if !s.saving_catalog { s.rating.edit_file = !s.rating.edit_file; }
-                })).when(wants_file,|n|n.child(button(item("원본 백업",backup),"rating-backup",c,cx,|s,_,_|{
-                    if !s.saving_catalog {s.rating.backup = !s.rating.backup;}
-                }))));
+        let label_text = ["평점 없음","매우나쁨","나쁨","보통","좋음","매우좋음"][score.div_ceil(2) as usize];
+        let reveal = state.flash.filter(|_| !state.reduced).map_or(1., |start| bezier(start.elapsed().as_secs_f32() / 0.22, [0., 0., 0.58, 1.]));
+        panel = panel.child(stars)
+            .child(label(label_text, 16., if score > 0 { 600. } else { 500. }, if score > 0 { c.gold } else { c.muted })
+                .mt(px(22.)).line_height(px(interface::size(24.))).relative().top(px((1. - reveal) * 4.)).opacity(0.3 + 0.7 * reveal))
+            .child(label(if score > 0 { format!("{score} / 10") } else { String::new() }, 13., 500., c.muted)
+                .mt(px(6.)).min_h(px(interface::size(20.))).mb(px(20.)));
+        let draft = &self.rating;
+        if let Some(error) = &draft.error {
+            panel = panel.child(text_style(12., 500., c.danger).whitespace_normal().mb(px(16.)).child(error.clone()));
         }
-        let waiting = draft.waiting();
         let retry = draft.source.is_none() && draft.error.is_some();
-        let hint = if waiting { "원본 확인 중…" }
-            else if wants_file { "파일에 기록할 수 없으면 DB에만 저장합니다." }
-            else if self.lib.shared.is_some() { "두 앱이 함께 쓰는 서재 DB에만 저장합니다." }
-            else { "이 앱의 서재 DB에만 저장합니다." };
-        let enabled = !saving && !waiting && (score>0 || retry);
-        let action = if saving {"저장 중…"} else if retry {"다시 확인"} else {"평가하기"};
-        body.child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(if draft.error.is_some() {0xdf5947} else {c.muted}))
-                .child(draft.error.clone().unwrap_or_else(||hint.to_owned())))
-            .child(row().gap(px(8.)).w_full()
-                .child(button(outline(c).h(px(40.)).px(px(19.)).child(label("취소",13.,600.,c.muted)),
-                    "rating-cancel",c,cx,|s,w,cx|if !s.saving_catalog {s.menu=Menu::None; s.focus.focus(w,cx);}))
-                .child(center().h(px(40.)).flex_1().rounded(px(8.)).bg(rgb(c.accent)).child(label(action,14.,670.,0xffffff))
-                    .id("rating-save").when(!enabled, |n|n.opacity(0.42)).when(enabled,|n|n.cursor_pointer()
-                        .hover(move |e|e.bg(rgb(mix(c.accent,0,0.08))))
-                        .on_click(cx.listener(move |s,_,w,cx|s.save_rating(id,w,cx))))))
+        let title = if saving { "저장 중…" } else if retry { "다시 확인" } else { "평가하기" };
+        let save = center().w_full().flex_none().py(px(12.)).rounded(px(9.)).bg(rgb(0xf6bf43))
+            .child(label(title, 14., 700., 0x2b210e).line_height(px(interface::size(14.) * 1.25)));
+        panel = if saving || draft.waiting() || (score == 0 && !retry) {
+            panel.child(save.opacity(0.45))
+        } else {
+            panel.child(click(save, "rating-save", cx, move |s,w,cx| s.save_rating(id, w, cx)))
+        };
+        col().w(px(width)).bg(rgb(c.card)).shadow(c.floating_shadow()).rounded(px(18.))
+            .border_1().border_color(rgb(c.line)).occlude().overflow_hidden()
+            .child(col().id("rating-scroll").max_h(px(self.height - 50.)).w_full().overflow_y_scroll()
+                .track_scroll(&self.keys.scroll).child(panel))
     }
 }

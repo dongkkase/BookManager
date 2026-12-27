@@ -2,6 +2,7 @@
 //! the source list twice so concurrent edits cannot produce a mixed library.
 use super::*;
 use crate::import::{Identity,identity};
+use crate::startup::Progress;
 use std::collections::BTreeMap;
 
 type Manifest=BTreeMap<PathBuf,Option<Identity>>;
@@ -32,8 +33,10 @@ const DBS:[&str;3]=["library.db",".api_cache.db","content_index/content.db"];
 pub(super) fn tree(source:&Path,dir:&Path)->Result<()>{
     let root=source.canonicalize()?;
     ensure!(!dir.canonicalize()?.starts_with(&root),"복사 대상이 원본 폴더 안에 있습니다.");
+    Progress::CheckingFiles.report();
     let items=inventory(source)?;
-    for (relative,stamp) in &items {
+    for (done, (relative, stamp)) in items.iter().enumerate() {
+        Progress::Migrating { done, total: items.len() }.report();
         let target=dir.join(relative);
         let original=source.join(relative);
         let Some(stamp)=stamp else {
@@ -59,6 +62,7 @@ pub(super) fn tree(source:&Path,dir:&Path)->Result<()>{
         ensure!(std::io::copy(&mut input,&mut output)?==stamp.size,"데이터를 모두 복사하지 못했습니다.");
         if relative==Path::new("config.json"){output.sync_all()?;}
     }
+    Progress::CheckingFiles.report();
     ensure!(items==inventory(source)?,"복사 중 이전 데이터가 변경되었습니다. 기존 앱을 종료한 뒤 다시 시도하세요.");
     Ok(())
 }

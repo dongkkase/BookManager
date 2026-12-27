@@ -23,6 +23,7 @@ pub(crate) mod speech {
 }
 mod layout;
 mod toolbar;
+mod controls;
 mod menus;
 mod ambient;
 mod motion;
@@ -447,6 +448,7 @@ struct Reader {
     last_active:Instant,
     automated:bool,
     focus:FocusHandle,
+    controls: crate::keyboard::Controls,
     search:Entity<TextInput>,
     page_input:Entity<TextInput>,
     scroll_input: Entity<TextInput>,
@@ -454,6 +456,7 @@ struct Reader {
     panel:Panel,
     paper_open:bool,
     panel_scroll:ScrollHandle,
+    paper_scroll:ScrollHandle,
     toolbar:bool,
     peek:bool,
     chrome_motion: toolbar::ChromeMotion,
@@ -571,7 +574,8 @@ impl Reader {
         }).detach();
         Self{session,adjacent:Default::default(),page_events,prefs,writer,families:vec![],typefaces:Default::default(),facing,voice:voice::Bar::default(),interaction:interactions::State::default(),
             soundtrack:sound::Playlist::default(),saved:false,last_active:Instant::now(),automated,focus,search,page_input,scroll_input,position_focused:false,
-            panel:Panel::None,paper_open:false,panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
+            controls: Default::default(),
+            panel:Panel::None,paper_open:false,paper_scroll:ScrollHandle::new(),panel_scroll:ScrollHandle::new(),toolbar:true,peek:false,chrome_motion:toolbar::ChromeMotion::default(),author:String::new(),
             navigation_art: None, art_requested: false, help_topic:0,lookup:Default::default(),viewport,scale:w.scale_factor(),
             page:0,positions:Default::default(),meta:Meta{sizes:Arc::from([]),locators:Arc::from([]),added_cover:false,toc:Arc::from([])},sender,
             layout,generation:0,anchor:None,reflowing:true,cache:HashMap::new(),backdrop:Default::default(),invalid:HashSet::new(),desired:vec![],

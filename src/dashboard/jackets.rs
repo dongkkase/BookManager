@@ -28,7 +28,7 @@ pub(super) fn description(book: &Book, added: Option<i64>) -> String {
 }
 
 impl Desk {
-    pub(super) fn dashboard_cover(&self, id: usize, width: f32) -> Div {
+    pub(crate) fn dashboard_cover(&self, id: usize, width: f32) -> Div {
         self.dashboard_jacket(id, width, width * 1.5)
     }
 

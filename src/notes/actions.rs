@@ -1,5 +1,11 @@
 use crate::*;
 
+fn note_excerpt(text: &str) -> String {
+    let mut excerpt = text.chars().take(160).collect::<String>();
+    if excerpt.len() < text.len() { excerpt.push('…'); }
+    excerpt
+}
+
 impl Desk {
     pub fn probe_notes(&mut self, op: &str, w: &mut Window, cx: &mut Context<Self>) {
         match op {
@@ -13,7 +19,8 @@ impl Desk {
                 self.notebook.filter.by_book=true;
                 self.notebook.change();
             }
-            "organize-notes-books" => self.show_note_books(w,cx),
+            "organize-notes-books" => self.open_toolbar_menu(("notes-filter", super::Kind::Book as usize),
+                Menu::NoteFilter(super::Kind::Book), &self.notebook.scroll.clone(), w, cx),
             "organize-notes-choose" => {
                 let id=self.lib.notes[self.notebook.catalog.indices[0]].0;
                 self.choose_note_book(Some(id),w,cx);
@@ -45,10 +52,29 @@ impl Desk {
         let value = note.text.clone();
         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
         if cx.read_from_clipboard().and_then(|item| item.text()).as_deref()==Some(value.as_str()) {
-            self.notice(notice::Tone::Success, "문장을 복사했습니다.", cx);
+            if self.menu == Menu::Note(index) {
+                self.notice(notice::Tone::Success, "문장을 복사했습니다.", cx);
+                return;
+            }
+            let token = (index, std::time::Instant::now());
+            self.notebook.copied = Some(token);
+            if self.browser.route == Route::Dashboard { cx.notify(); return; }
+            cx.spawn(async move |desk, cx| {
+                cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
+                let _ = desk.update(cx, |s, cx| {
+                    if s.notebook.copied == Some(token) {
+                        s.notebook.copied = None;
+                        cx.notify();
+                    }
+                });
+            }).detach();
+            cx.notify();
         } else {
             self.menu = Menu::CopyNote;
-            self.editor.update(cx,|field,cx| field.replace_selection(&value,w,cx));
+            self.editor.update(cx, |field, cx| {
+                field.max_length = None;
+                field.replace_selection(&value, w, cx);
+            });
             self.editor.focus_handle(cx).focus(w,cx);
         }
     }
@@ -59,8 +85,29 @@ impl Desk {
             self.message("책 열기나 주석 가져오기가 끝나면 다시 시도하세요.",cx);
             return;
         }
+        let Some((id, note)) = self.lib.notes.get(index) else { return; };
         self.notebook.failed = None;
-        self.notebook.deleting = self.lib.notes.get(index).and_then(|(_,n)|n.stored.clone());
+        let origin = note.stored.clone();
+        if !self.automated {
+            let title = &self.lib.books[*id].title;
+            let question = interface::tr("이 주석을 삭제할까요? 뷰어와 대시보드에서도 사라집니다.");
+            let message = format!("{title}\n{}\n\n{question}", note_excerpt(&note.text));
+            if let Some(reply) = popup::yes_no(w, interface::tr("주석 삭제"), &message, cx) {
+                let menu = self.menu;
+                cx.spawn_in(w, async move |desk, cx| {
+                    if !reply.await { return; }
+                    let _ = desk.update_in(cx, |s,w,cx| {
+                        if s.menu != menu || s.pending || s.saving_catalog || !s.lib.local { return; }
+                        s.notebook.deleting = origin;
+                        s.menu = Menu::DeleteNote(index);
+                        s.delete_note(index, w, cx);
+                        if s.saving_catalog { s.menu = Menu::None; }
+                    });
+                }).detach();
+                return;
+            }
+        }
+        self.notebook.deleting = origin;
         self.pop(Menu::DeleteNote(index),w,cx);
     }
 
@@ -81,7 +128,8 @@ impl Desk {
             let _ = desk.update_in(cx,|s,w,cx| {
                 s.saving_catalog = false;
                 if let Err(error) = result {
-                    s.notebook.failed = Some(error.to_string());
+                    if s.menu == Menu::None { s.message(error.to_string(), cx); }
+                    else { s.notebook.failed = Some(error.to_string()); }
                 } else {
                     s.menu = Menu::None;
                     s.focus.focus(w,cx);
@@ -100,11 +148,12 @@ impl Desk {
         let c = self.c;
         let mut body = col().w_full().flex_none().p(px(10.)).gap(px(10.));
         let Some((id,note)) = self.lib.notes.get(index) else { return body };
+        let excerpt = note_excerpt(&note.text);
         body = body.child(line(self.lib.books[*id].title.clone(),15.,690.,c.ink))
-            .child(div().line_clamp(3).text_size(px(14.)).line_height(px(22.)).child(note.text.clone()))
+            .child(div().text_size(px(interface::size(14.))).line_height(px(interface::size(22.))).child(excerpt))
             .child(hairline(c.line))
             .child(div().w_full().line_height(px(20.)).text_color(rgb(c.muted))
-                .child("Rust 뷰어와 대시보드에서 이 기록이 사라집니다. 기존 앱에 남은 원본은 유지됩니다."));
+                .child("이 주석을 삭제할까요? 뷰어와 대시보드에서도 사라집니다."));
         if let Some(error) = &self.notebook.failed {
             body = body.child(div().text_color(rgb(0xd04158)).child(error.clone()));
         }
@@ -124,30 +173,36 @@ impl Desk {
         self.focus.focus(w,cx);
     }
 
-    pub(super) fn show_note_books(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.notebook.book_query.update(cx,|field,cx|field.reset(w,cx));
+    pub(crate) fn focus_note_query(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.notebook.book_query.update(cx, |field, cx| field.reset(w, cx));
         self.notebook.more_books = 8;
-        self.pop(Menu::NoteBooks,w,cx);
-        self.notebook.book_query.focus_handle(cx).focus(w,cx);
+        self.notebook.book_query.focus_handle(cx).focus(w, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn note_book_input(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.notebook.book_query.focus_handle(cx).is_focused(w) { return false; }
+        let field = self.notebook.book_query.read(cx);
+        if field.marked_range.is_some() { return true; }
+        if matches!(key, "escape" | "tab" | "up") { return false; }
+        if matches!(key, "enter" | "down") {
+            if field.content.trim().is_empty() { return key != "down"; }
+            if let Some(&(id, _)) = self.notebook.matching_books(&self.lib, &field.content).first() {
+                if key == "down" {
+                    self.focus_popup_option(("note-book", id), w, cx);
+                } else {
+                    self.choose_note_book(Some(id), w, cx);
+                    self.restore_control(true, w, cx);
+                }
+            }
+        }
+        true
     }
 
     pub fn note_key(&mut self, key: &str, cmd: bool, alt: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.menu==Menu::NoteBooks {
-            let field = self.notebook.book_query.read(cx);
-            if field.marked_range.is_some() { return true; }
-            match key {
-                "enter" => {
-                    let list = self.notebook.matching_books(&self.lib,&field.content);
-                    if let Some(&(id,_))=list.first() { self.choose_note_book(Some(id),w,cx); }
-                }
-                "escape" => { self.menu=Menu::None; self.focus.focus(w,cx); }
-                _ => return true,
-            }
-            cx.notify();
-            return true;
-        }
         if self.browser.route!=Route::Notes || !self.notebook.feed || !matches!(self.menu,Menu::None|Menu::Search) { return false; }
         if cmd && key=="f" {
+            self.notebook.scroll.set_offset(Point::default());
             if !self.lib.searches.is_empty() {self.start_search(w,cx);}
             else {self.notebook.search.focus_handle(cx).focus(w,cx);}
         } else if self.notebook.search.focus_handle(cx).is_focused(w) {
@@ -157,10 +212,12 @@ impl Desk {
                 self.focus.focus(w,cx);
             } else if key=="enter" {
                 let query=self.notebook.search.read(cx).content.to_string();
-                self.apply_search(query,w,cx);
+                self.submit_query(query,w,cx);
             } else if key=="down" && !cmd && !alt {
                 self.begin_query_history(w,cx);
             }
+        } else if cmd && !alt && self.menu == Menu::None && key == "e" {
+            self.pop(Menu::NoteExport, w, cx);
         } else if !cmd && !alt && !self.tree_focus.is_focused(w) {
             let scroll = &self.notebook.scroll;
             let offset = scroll.offset().y;
@@ -173,6 +230,7 @@ impl Desk {
                 _ => return false,
             };
             scroll.set_offset(point(px(0.),target.min(px(0.)).max(-scroll.max_offset().y)));
+            self.more_notes(cx);
         } else { return false; }
         cx.notify();
         true
@@ -180,44 +238,76 @@ impl Desk {
 
     pub fn passage_content(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let c = self.c;
-        let mut content = col().w_full().flex_1().min_h_0();
+        let narrow = self.width - self.left() <= 430.;
+        let mut content = col().w_full().flex_grow(1.).min_h(px(128.));
         if self.annotation_warning() {
-            content = content.child(row().gap(px(7.)).h(px(23.)).child(line("일부 주석을 읽지 못했습니다.",12.,550.,c.muted))
-                .child(button(label("다시 읽기",12.,630.,c.accent),"retry-quotes",c,cx,Self::rescan)));
+            content = content.child(row().gap(px(7.)).h(px(23.)).child(line("일부 문장을 읽지 못했습니다.", 12., 450., c.muted))
+                .child(button(label("다시 읽기", 12., 560., c.accent), "retry-quotes", c, cx, Self::rescan)));
         }
-        let Some(index) = self.notebook.choose_quote(&self.lib,false) else {
-            return content.child(center().flex_1().flex_col().gap(px(9.))
-                .child(icon("Quote",20.,c.muted))
-                .child(label("기억하고 싶은 문장을 모아보세요",14.,630.,c.ink))
-                .child(line("책에서 문장을 선택한 뒤 하이라이트나 밑줄을 남기세요.",12.,520.,c.muted)));
+        let Some(index) = self.notebook.choose_quote(&self.lib, false) else {
+            return content.child(center().flex_grow(1.).flex_col().gap(px(9.)).min_h(px(135.))
+                .child(icon("Quote", 21., c.muted))
+                .child(label("기억하고 싶은 문장을 남겨보세요.", 14., 650., c.ink))
+                .child(text_style(12., 450., c.muted).text_center().whitespace_normal()
+                    .child(interface::tr("텍스트·EPUB 뷰어에서 하이라이트를 남기면 이곳에 표시됩니다.").to_owned())));
         };
         let id = self.lib.notes[index].0;
-        self.request_cover(id,w,cx);
+        self.request_cover(id, w, cx);
         let b = &self.lib.books[id];
         let note = &self.lib.notes[index].1;
         let expanded = self.notebook.quote_open;
-        let more = note.text.chars().count() as f32 * 15. > (width-55.)*1.78 || note.text.lines().count()>2;
-        let text = div().w_full().min_w_0().text_size(px(16.)).line_height(px(25.)).font_weight(FontWeight(560.))
-            .when(!expanded,|node| node.line_clamp(2)).child(note.text.clone());
-        let mut line1 = row().gap(px(8.)).w_full().child(icon("Quote",16.,c.accent)).child(grow());
+        let gap = if narrow { 6. } else { 14. };
+        let size = px(interface::size(if narrow { 16. } else { 18. }));
+        let line_height = size * 1.8;
+        let text: SharedString = note.text.clone().into();
+        let run = TextRun { len: text.len(), font: font(classic_family()), color: rgb(c.ink).into(),
+            background_color: None, underline: None, strikethrough: None };
+        let wrap = px((width - 21. - gap).max(1.));
+        let more = expanded || w.text_system().shape_text(text.clone(), size, &[run], Some(wrap), Some(4))
+            .unwrap_or_default().iter().map(|row| row.size(line_height).height.max(line_height)).sum::<Pixels>() > line_height * 3. + px(1.);
+        let node = classic_title(div().w_full().text_size(size).line_height(line_height).font_weight(FontWeight(400.)))
+            .when(!expanded, |node| node.line_clamp(3));
+        let quote = self.selectable(node, Passage::Annotation(index), 0, text, cx);
+        let mut body = col().flex_1().min_w_0().items_start()
+            .child(col().id("quote-scroll").w_full().flex_none()
+                .when(expanded, |v| v.max_h(px(self.height * 0.45)).overflow_y_scroll().track_scroll(&self.notebook.quote_scroll))
+                .child(quote));
         if more {
-            line1 = line1.child(button(label(if expanded {"접기"} else {"펼치기"},12.,610.,c.accent),"passage-expand",c,cx,
-                |s,_,_| s.notebook.quote_open = !s.notebook.quote_open));
+            let toggle = center().mt(px(2.)).min_h(px(interface::row_height(30.))).px(px(7.)).rounded(px(7.)).group("expand-quote")
+                .child(label(if expanded { "접기" } else { "펼쳐 보기" }, 12., 560., c.muted)
+                    .group_hover("expand-quote", move |n| n.text_color(rgb(c.accent))));
+            body = body.child(click(toggle, "passage-expand", cx, |s,_,_| {
+                s.notebook.quote_open = !s.notebook.quote_open;
+                s.notebook.quote_scroll.set_offset(Point::default());
+            }).hover(move |n| n.bg(rgb(c.soft))));
         }
-        let body = col().justify_center().w_full().flex_1().min_h_0().gap(px(4.)).child(line1)
-            .child(col().id("quote-scroll").w_full().min_h_0().max_h(px(79.)).overflow_y_scroll()
-                .child(click(text,"passage",cx,move |s,w,cx|s.pop(Menu::Note(index),w,cx))));
-        let book = row().flex_1().min_w_0().gap(px(10.)).child(self.book_cover(id,28.,42.,3.))
-            .child(col().flex_1().min_w_0().child(line(b.title.clone(),13.,660.,c.ink))
-                .child(line(b.credit(),12.,500.,c.muted)));
-        let actions = row().w_full().h(px(43.)).flex_none().gap(px(7.))
-            .child(button(book,"passage-open",c,cx,move |s,w,cx|s.read_note(index,w,cx)))
-            .child(button(square("Copy",c),"passage-copy",c,cx,move |s,w,cx|s.copy_note(index,w,cx)))
-            .when(self.lib.notes.iter().filter(|(_,n)|!n.bookmark).nth(1).is_some(),|node|
-                node.child(button(square("Shuffle",c),"passage-next",c,cx,|s,_,_| {
-                    s.notebook.choose_quote(&s.lib,true);
-                })));
-        content.child(body).child(actions)
+        let words = row().w_full().flex_none().items_start().gap(px(gap)).mb(px(27.))
+            .child(icon("Quote", 21., c.accent).mt(px(3.)).opacity(0.78)).child(body);
+        let book = row().gap(px(if narrow { 6. } else { 10. })).rounded(px(6.)).group("passage-book")
+            .child(self.dashboard_cover(id, 32.))
+            .child(col().gap(px(3.)).child(line(b.title.clone(), 13., 605., c.ink)
+                .group_hover("passage-book", move |v| v.text_color(rgb(c.accent))))
+                .child(line(b.author.clone(), 12., 420., c.muted)))
+            .child(icon("ChevronRight", 14., c.muted));
+        let action = |glyph| center().size(px(36.)).rounded(px(7.)).group("passage-action")
+            .child(icon(glyph, 16., c.muted).group_hover("passage-action", move |n| n.text_color(rgb(c.accent))));
+        let copied = self.notebook.copied.is_some_and(|(ix, _)| ix == index);
+        let copy = click(action(if copied { "Check" } else { "Copy" }), "passage-copy", cx, move |s,w,cx| s.copy_note(index,w,cx))
+            .hover(move |n| n.bg(rgb(c.soft)));
+        let mut controls = row().flex_none().gap(px(if narrow { 0. } else { 4. }))
+            .child(explain(copy, if copied { "복사됨" } else { "문장 복사" }, c));
+        if self.lib.annotation_count > 1 {
+            let shuffle = click(action("Shuffle"), "passage-next", cx, |s,_,_| {
+                s.notebook.choose_quote(&s.lib, true);
+            }).hover(move |n| n.bg(rgb(c.soft)));
+            controls = controls.child(explain(shuffle, "다른 문장", c));
+        } else {
+            controls = controls.child(action("Shuffle").opacity(0.4));
+        }
+        let footer = row().w_full().flex_none().justify_between().gap(px(if narrow { 6. } else { 10. }))
+            .child(click(book, "passage-open", cx, move |s,w,cx| s.read(id,w,cx)))
+            .child(controls);
+        content.child(grow()).child(words).child(footer)
     }
 
     pub(super) fn annotation_warning(&self) -> bool {

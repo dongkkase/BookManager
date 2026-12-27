@@ -53,6 +53,17 @@ impl Desk {
         if !self.step_detail(back, w, cx) {
             if back { w.focus_prev(cx); } else { w.focus_next(cx); }
         }
+        if let Some(target) = self.keys.groups[Area::Sections as usize].active(w)
+            && let ElementId::NamedInteger(_, index) = &target.id {
+            let rows = self.shelf_rows();
+            if let Some(y) = rows.group_top(*index as usize) {
+                let handle = &self.grid_scroll.0.borrow().base_handle;
+                let top = rows.offset(handle);
+                let height = self.grid.height;
+                let next = top.min(y).max(y + f64::from(interface::row_height(36.) - height));
+                if next != top { rows.set_offset(handle, next, height); }
+            }
+        }
         if let Some(target) = self.keys.groups[Area::Details as usize].active(w)
             && self.scrolls_with_content(target) && let Some(bounds) = target.bounds.get() {
             let scroll = &self.detail_scroll;

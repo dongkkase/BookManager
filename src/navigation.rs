@@ -5,10 +5,12 @@ use std::{collections::BTreeSet, path::Path};
 use unicode_normalization::UnicodeNormalization;
 
 mod input;
+mod address;
 
 #[derive(Default)]
 pub struct Navigation {
     inputs:input::Inputs,
+    pub(crate) address: address::Entry,
     places: VecDeque<(Location, Visit)>,
     origin: Option<(Location, PathBuf)>,
     pub cursor: Option<usize>,
@@ -355,7 +357,10 @@ impl Desk {
             Route::Folder(i) => self.lib.folders[i].path.to_string_lossy().to_string(),
             _ => String::new(),
         };
-        self.menu = Menu::GoTo;
+        self.menu = if self.inline_address() {
+            self.navigation.address = address::Entry::new(&path, self.generation, self.browser.route);
+            Menu::Address
+        } else { Menu::GoTo };
         self.address.update(cx, |t, cx| t.replace_selection(&path, w, cx));
         self.address.focus_handle(cx).focus(w, cx);
         cx.notify();
@@ -375,6 +380,7 @@ impl Desk {
     }
 
     pub fn goto(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.menu == Menu::Address { self.navigation.address.draft = path.to_string_lossy().into_owned().into(); }
         self.address.update(cx, |t, cx| t.set(&path.to_string_lossy(), w, cx));
         self.submit_path(w, cx);
     }
@@ -387,6 +393,10 @@ impl Desk {
             _ => None,
         };
         let Some(path) = typed_path(&self.address.read(cx).content, current) else {
+            if self.menu == Menu::Address {
+                if !self.address.read(cx).content.trim().is_empty() { self.invalid_address(w, cx); }
+                return;
+            }
             self.form_error = Some("이동할 폴더 경로를 확인해 주세요.".into());
             cx.notify();
             return;
@@ -410,7 +420,7 @@ impl Desk {
         cx.spawn_in(w, async move |view,cx| {
             let result = task.await;
             let _ = view.update_in(cx, |s,w,cx| {
-                if s.menu != Menu::GoTo || s.generation != generation || s.navigation.checking != request
+                if !matches!(s.menu, Menu::GoTo | Menu::Address) || s.generation != generation || s.navigation.checking != request
                     || s.address.read(cx).content != value { return; }
                 match result {
                     Ok((file, info)) if info.is_file() && reading::supported(&file) => {
@@ -419,8 +429,15 @@ impl Desk {
                     }
                     Ok((path, info)) if info.is_dir() => {
                         s.form_error = None;
-                        s.navigation.outside = Some((path, value));
+                        if s.menu == Menu::Address && s.lib.local {
+                            s.remember_path(&path, cx);
+                            s.browse_here(path, w, cx);
+                        } else {
+                            s.menu = Menu::GoTo;
+                            s.navigation.outside = Some((path, value));
+                        }
                     }
+                    _ if s.menu == Menu::Address => s.invalid_address(w, cx),
                     _ => s.form_error = Some("해당 경로를 열 수 없습니다. 철자와 접근 권한을 확인하세요.".into()),
                 }
                 cx.notify();

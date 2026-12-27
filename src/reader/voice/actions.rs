@@ -1,16 +1,10 @@
 use super::*;
-use crate::narration::options::{OPENAI,GOOGLE};
-use leaf::neural::{Custom,PRESETS};
+use super::choices::select;
+use leaf::neural::Custom;
 use gpui::PathPromptOptions;
 
-fn role(s:&mut Settings,i:usize)->&mut Profile {
+pub(super) fn role(s:&mut Settings,i:usize)->&mut Profile {
     match i {1=>&mut s.dialogue,2=>&mut s.thought,_=>&mut s.narration}
-}
-
-fn cycle(i:usize,d:i32,n:usize)->usize {(i as i32+d).rem_euclid(n as i32) as usize}
-
-fn step(v:f64,d:i32,units:f64,low:f64,high:f64)->f64 {
-    (((v*units).round()+d as f64)/units).clamp(low,high)
 }
 
 impl Reader {
@@ -125,6 +119,15 @@ impl Reader {
                 if !resume {start.mode=Mode::Seek;}
                 self.selection=None;
             }
+            Cmd::Listen(engine, i) => {
+                if self.voice.listening == Some((engine, i)) { self.stop_reading(); return Ok(()); }
+                select(Arc::make_mut(&mut o), &self.voice.voices, engine, i);
+                start.mode = Mode::Preview(None);
+                start.text = Some(o.preview(&self.voice.voices).into());
+                self.play_text(start, o, w, cx)?;
+                self.voice.listening = Some((engine, i));
+                return Ok(());
+            }
             Cmd::Preview(idx)=>{
                 if self.voice.preview==Some(idx) {self.stop_reading();return Ok(());}
                 start.mode=Mode::Preview(idx);
@@ -146,7 +149,8 @@ impl Reader {
 
     pub(in crate::reader) fn voice_cmd(&mut self,cmd:Cmd,w:&mut Window,cx:&mut Context<Self>) {
         self.scroller.stop();
-        w.focus(&self.focus,cx);
+        if !matches!(cmd, Cmd::StyleMenu(_)) { self.voice.dropdown = None; }
+        if !self.voice.open || cmd == Cmd::Close { w.focus(&self.focus, cx); }
         cx.notify();
         if cmd==Cmd::Close {
             self.stop_reading();
@@ -171,7 +175,7 @@ impl Reader {
                 self.panel=Panel::None;
                 crate::narration::manage::open(self.session.shared.clone(),chrome(),self.automated,cx);
             }
-            Cmd::Play|Cmd::Move(_)|Cmd::Preview(_)=>{
+            Cmd::Play|Cmd::Move(_)|Cmd::Preview(_)|Cmd::Listen(..)=>{
                 if cmd==Cmd::Play && matches!(self.panel,Panel::Selection(_)) &&
                     matches!(self.voice.settings.engine,Engine::Openai|Engine::Google) {
                     self.panel=Panel::None;
@@ -184,13 +188,29 @@ impl Reader {
                 self.panel=if self.voice.sheet==sheet && self.panel==Panel::Speech {Panel::None} else {Panel::Speech};
                 self.panel_scroll=ScrollHandle::new();
                 self.voice.sheet=sheet;
+                self.voice.focus_selected = self.panel == Panel::Speech && sheet == Sheet::Voices;
+                if self.voice.focus_selected { self.refresh_voice_choices(cx); }
+                self.controls.focus(match sheet {
+                    Sheet::Voices => "tts-voices", Sheet::Rate => "tts-rate", Sheet::Style => "tts-styles",
+                }, w, cx);
                 if self.voice.preview.is_some() {self.stop_reading();}
+            }
+            Cmd::StyleMenu(id) => {
+                self.controls.focus_index("role-field", id, w, cx);
+                if let Some((field, i)) = self.voice.dropdown && id == field {
+                    self.voice.dropdown = None;
+                    if w.last_input_was_keyboard() && i <= option_limit(field) {
+                        self.voice_cmd(Cmd::PickStyle(field, i), w, cx);
+                    }
+                } else {
+                    self.voice.dropdown = Some((id, self.voice.style_index(id)));
+                }
             }
             Cmd::Advanced(i)=>self.voice.advanced[i] = !self.voice.advanced[i],
             Cmd::Import(i)=>self.import_style(i,w,cx),
             _=>{
                 self.voice.import+=1;
-                let rate=matches!(cmd,Cmd::Rate(_)|Cmd::Value(_));
+                let rate=matches!(cmd,Cmd::Value(_));
                 let keep=rate && self.voice.settings.engine!=Engine::System;
                 let resume=(rate || cmd==Cmd::Auto) && !keep
                     && self.voice.current.as_ref().is_some_and(|p|p.mode==Mode::Read && !p.paused);
@@ -198,41 +218,29 @@ impl Reader {
                 let o=Arc::make_mut(&mut self.voice.settings);
                 let s=&mut o.supertonic_reading;
                 match cmd {
-                    Cmd::Rate(d)=>o.rate=step(o.rate,d,20.,0.5,2.),
                     Cmd::Value(n)=>o.rate=(n as f64/100.).clamp(0.5,2.),
                     Cmd::Auto=>o.auto_advance = !o.auto_advance,
                     Cmd::Pick(engine,i)=>{
-                        o.engine=engine;
-                        match engine {
-                            Engine::System=>o.voice_uri=i.checked_sub(1).and_then(|n|self.voice.voices.get(n)).map(|v|v.id.clone()).unwrap_or_default(),
-                            Engine::Supertonic=>o.supertonic_voice=VOICES[i].into(),
-                            Engine::Openai=>o.openai_voice=OPENAI[i].into(),
-                            Engine::Google=>o.google_voice=GOOGLE[i].into(),
-                        }
+                        select(o, &self.voice.voices, engine, i);
+                        self.controls.focus("tts-voices", w, cx);
                         self.panel=Panel::None;
                     }
                     Cmd::Reset=>{*s=Settings::read(&Value::Null);self.voice.advanced=[false;3];}
                     Cmd::Allow(1)=>s.dialogue_enabled = !s.dialogue_enabled,
                     Cmd::Allow(_)=>s.thought_enabled = !s.thought_enabled,
-                    Cmd::RoleVoice(i,d)=>{
-                        let p=role(s,i);
-                        let n=VOICES.iter().position(|&v|p.voice==v).map_or(0,|j|j+1);
-                        let j=cycle(n,d,VOICES.len()+1);
-                        p.voice=if j==0 {String::new()}else{VOICES[j-1].into()};
-                        p.custom_style=None;
+                    Cmd::PickStyle(field, i) => {
+                        let p = role(s, field / 2);
+                        if field.is_multiple_of(2) {
+                            p.select(i);
+                        } else if i <= VOICES.len() {
+                            p.voice = if i == 0 { String::new() } else { VOICES[i - 1].into() };
+                            p.custom_style = None;
+                        }
+                        self.controls.focus_index("role-field", field, w, cx);
                     }
-                    Cmd::Preset(i,d)=>{
-                        let p=role(s,i);
-                        let pos=p.preset().map_or(0,|n|cycle(n,d,PRESETS.len()));
-                        p.select(pos);
-                    }
-                    Cmd::Speed(i,d)=>{let p=role(s,i);p.speed=step(p.speed,d,20.,0.5,2.);}
-                    Cmd::Pause(i,d)=>{let p=role(s,i);p.pause=step(p.pause,d,20.,0.,1.5);}
+                    Cmd::Adjust(option, value) => option.apply(s, value),
                     Cmd::Clear(i)=>role(s,i).custom_style=None,
-                    Cmd::Steps(d)=>s.total_step=(s.total_step as i32+d).clamp(2,12) as u8,
                     Cmd::Effects(i)=>s.effects_mode=["original","shorten","skip"][i].into(),
-                    Cmd::Volume(d)=>s.effects_volume=step(s.effects_volume,d,20.,0.1,1.),
-                    Cmd::Maximum(d)=>s.effects_max_seconds=step(s.effects_max_seconds,d,10.,0.5,5.),
                     Cmd::Soften=>s.effects_soften = !s.effects_soften,
                     _=>return,
                 }

@@ -2,11 +2,15 @@ use super::*;
 
 type Layer<T> = Option<(T, MenuMotion)>;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Dropdown { Paper, Typeface }
+
 #[derive(Default)]
 pub(super) struct Menus {
     panel: Layer<Panel>,
     submenu: Layer<Lookup>,
     comic: Layer<(usize, f32, f32)>,
+    dropdown: Layer<Dropdown>,
 }
 
 fn advance<T: Copy + PartialEq>(layer: &mut Layer<T>, next: Option<T>, now: Instant, reduced: bool) {
@@ -22,7 +26,8 @@ impl Menus {
     pub(super) fn running(&self) -> bool {
         self.panel.as_ref().is_some_and(|v| v.1.running()) ||
             self.submenu.as_ref().is_some_and(|v| v.1.running()) ||
-            self.comic.as_ref().is_some_and(|v| v.1.running())
+            self.comic.as_ref().is_some_and(|v| v.1.running()) ||
+            self.dropdown.as_ref().is_some_and(|v| v.1.running())
     }
 
     pub(super) fn frame(&self) -> MenuFrame {
@@ -41,12 +46,16 @@ impl Menus {
         self.comic.as_ref().map(|v| (v.0, v.1.frame))
     }
 
-    pub(super) fn sync(&mut self, panel: Panel, comic: Option<(usize, f32, f32)>, reduced: bool, w: &mut Window) {
+    pub(super) fn dropdown(&self, kind: Dropdown) -> Option<MenuFrame> {
+        self.dropdown.as_ref().filter(|(which, _)| *which == kind).map(|(_, motion)| motion.frame)
+    }
+
+    pub(super) fn sync(&mut self, panel: Panel, comic: Option<(usize, f32, f32)>, dropdown: Option<Dropdown>, reduced: bool, w: &mut Window) {
         let now = Instant::now();
         let parent = match panel {
             Panel::Selection(Lookup::Menu | Lookup::Search | Lookup::Dictionary | Lookup::Translation) =>
                 Some(Panel::Selection(Lookup::Menu)),
-            Panel::BookmarkMenu | Panel::Zoom => Some(panel),
+            Panel::BookmarkMenu | Panel::Zoom | Panel::Speech => Some(panel),
             _ => None,
         };
         let submenu = match panel {
@@ -58,6 +67,8 @@ impl Menus {
         advance(&mut self.panel, parent, now, reduced);
         advance(&mut self.submenu, submenu, now, reduced);
         advance(&mut self.comic, comic, now, reduced);
+        if panel == Panel::Settings { advance(&mut self.dropdown, dropdown, now, reduced); }
+        else { self.dropdown = None; }
         if self.running() { w.request_animation_frame(); }
     }
 }

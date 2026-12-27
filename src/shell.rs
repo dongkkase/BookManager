@@ -664,9 +664,9 @@ impl Desk {
     }
     pub fn footer(&self, cx: &Context<Self>) -> Div {
         let c = self.c;
-        let audio = self.audio.is_some();
+        let audio = self.mini_visible();
         let services = self.running_services();
-        let named = (self.width - if audio { 360. } else { 0. }) / interface::scale().max(1.) > 1060.;
+        let named = self.width / interface::scale().max(1.) > 1060.;
         let busy = self.work_busy() || self.pending || self.saving_catalog || self.find.index.busy();
         let mut status = row().flex_1().min_w_0().overflow_hidden().gap(px(10.));
         if !services.is_empty() {
@@ -794,6 +794,10 @@ impl Desk {
                                 23 => Drag::WelcomeThumb(grab),
                                 24..=30 => Drag::CleanerThumb(grab, index),
                                 31..=66 => Drag::ToolThumb(grab, index),
+                                67..=71 => Drag::DailyThumb(grab, index),
+                                72 => Drag::NotesThumb(grab),
+                                73..=75 => Drag::TagThumb(grab, index - 73),
+                                76 => Drag::HistoryThumb(grab),
                                 _ => Drag::TreeThumb(grab),
                             });
                             cx.stop_propagation();
@@ -806,7 +810,7 @@ impl Desk {
     // An occluding panel owns pointer motion even while the mouse is held.
     // Only forward drags originating in these panels to the window handler.
     pub(crate) fn drag_in_panel(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.drag, Some(Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
+        if matches!(self.drag, Some(Drag::EpubQuality(..) | Drag::WriterStyle(..) | Drag::HistoryThumb(_) | Drag::TagThumb(..) | Drag::NotesThumb(_) | Drag::DailyThumb(..) | Drag::ToolThumb(..) | Drag::CleanerThumb(..) | Drag::SearchResultsThumb(..) | Drag::SearchResultsSize(..) |
             Drag::PreferenceSlider(_) | Drag::AppearanceSlider(..) | Drag::AppearanceThumb(_) |
             Drag::Horizontal(Strip::Pages | Strip::Sections, ..) | Drag::PreferenceThumb(_) | Drag::PreferencePagesThumb(_))) {
             self.dragging(e, w, cx);
@@ -826,6 +830,7 @@ impl Desk {
         let x = f32::from(e.position.x);
         let y = f32::from(e.position.y);
         match drag {
+            Drag::Mini(id,bounds,_)=>self.preview_mini(id,bounds,e.position.x),
             Drag::ToolHeight(start,height)=>self.resize_tool_height(height+y-start),
             Drag::RenameWidth(slot,start,width)=>self.files.resize(slot,width+x-start),
             Drag::ColumnWidth(slot, start, width) => {
@@ -874,7 +879,7 @@ impl Desk {
             Drag::EpubQuality(left, width) => self.epub_quality_slide(x, left, width, cx),
             Drag::PreferenceSlider(slider) => self.slide_preference(slider, x, w, cx),
             Drag::AppearanceSlider(control, left, width) => self.appearance_slide(control, x, left, width, w, cx),
-            Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
+            Drag::HistoryThumb(grab) | Drag::TagThumb(grab, _) | Drag::NotesThumb(grab) | Drag::DailyThumb(grab, _) | Drag::ToolThumb(grab, _) | Drag::CleanerThumb(grab, _) | Drag::WelcomeThumb(grab) | Drag::CatalogThumb(grab) | Drag::ArchiveThumb(grab, _) | Drag::SearchResultsThumb(grab, _) | Drag::LayoutThumb(grab) | Drag::SidebarThumb(grab) | Drag::CommandThumb(grab) | Drag::LibraryThumb(grab) | Drag::WriterToolbarThumb(grab) | Drag::AppearanceThumb(grab) | Drag::HomeThumb(grab) | Drag::GridThumb(grab) | Drag::DetailThumb(grab) | Drag::TreeThumb(grab) | Drag::ReleaseThumb(grab) | Drag::VersionThumb(grab) | Drag::MetadataThumb(grab) | Drag::GuideThumb(grab) | Drag::PreferenceThumb(grab) | Drag::PreferencePagesThumb(grab) | Drag::ResultThumb(grab) => {
                 let scroll = match drag {
                     Drag::HomeThumb(_) => self.home_scroll.clone(),
                     Drag::LibraryThumb(_) => self.libs_scroll.clone(),
@@ -891,6 +896,10 @@ impl Desk {
                     Drag::WelcomeThumb(_) => self.welcome_scroll().clone(),
                     Drag::CleanerThumb(_, index) => self.cleaner_scroll(index).clone(),
                     Drag::ToolThumb(_, index) => self.tool_scroll(index),
+                    Drag::DailyThumb(_, index) => self.recommendation_scroll(index),
+                    Drag::TagThumb(_, index) => self.find.tags.scroll[index].clone(),
+                    Drag::HistoryThumb(_) => self.keys.scroll.clone(),
+                    Drag::NotesThumb(_) => self.notebook.scroll.clone(),
                     Drag::SearchResultsThumb(_, preview) => self.metadata_results_scroll(preview),
                     Drag::GuideThumb(_)=>self.guide_scroll(),
                     Drag::PreferenceThumb(_)=>self.preference_scroll(false),

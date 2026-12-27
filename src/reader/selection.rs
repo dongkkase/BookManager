@@ -67,7 +67,7 @@ fn colors(cx: &Context<Reader>) -> Div {
                 title
             };
             line = line.child(tap(cx, ("mark", id), Action::Highlight(id), cell)
-                .hover(|n| n.bg(rgb(c.tint))).tooltip(move |_, cx| cx.new(|_| guide::Hint(title)).into()));
+                .hover(|n| n.bg(rgb(c.tint))).map(|n| explain(n, title, c)));
         }
         palette = palette.child(line);
     }
@@ -102,7 +102,7 @@ impl Reader {
             } else {
                 actions = actions.child(tap(cx, ("selection-action", i), action, button)
                     .hover(|n| n.bg(rgb(c.tint)))
-                    .when(i == 0, |n| n.tooltip(|_, cx| cx.new(|_| guide::Hint("선택 영역 TTS 읽기")).into())));
+                    .when(i == 0, |n| explain(n, "선택 영역 TTS 읽기", c)));
             }
         }
         let frame = self.chrome_motion.menus.frame();

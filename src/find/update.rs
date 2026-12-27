@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
 use std::{
     collections::{HashMap,HashSet}, path::{Path,PathBuf},
-    sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}},
+    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}},
 };
 
 #[derive(Clone,Copy,Eq,PartialEq)]
@@ -22,7 +22,8 @@ pub struct Progress {
     pub total: AtomicUsize,
     pub done: AtomicUsize,
     changed: AtomicUsize,
-    failed: AtomicUsize,
+    pub(super) failed: AtomicUsize,
+    pub(super) current: Mutex<PathBuf>,
     unchanged: AtomicUsize,
     skipped: AtomicUsize,
     removed: AtomicUsize,
@@ -169,6 +170,7 @@ impl Source {
         p.total.store(books.len(),Relaxed);
         for book in books {
             if p.stop.load(Relaxed) { break; }
+            if let Ok(mut current) = p.current.lock() { current.clone_from(&book.path); }
             let root = &self.roots[book.root];
             ensure!(snapshot::key(&book.path).starts_with(snapshot::key(root)), "서재 밖의 경로입니다.");
             let Some((path,root)) = book.path.to_str().zip(root.to_str()) else {

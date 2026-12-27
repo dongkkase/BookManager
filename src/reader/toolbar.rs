@@ -69,12 +69,13 @@ pub(super) struct ChromeMotion {
     pub(super) slide: Visibility,
     pub(super) opacity: Visibility,
     pub(super) side: Visibility,
+    pub(super) tray: Option<(Visibility, Visibility)>,
 }
 
 impl Default for ChromeMotion {
     fn default() -> Self {
         Self {
-            menus: menus::Menus::default(),
+            menus: menus::Menus::default(), tray: None,
             last_navigation: Panel::Contents, last_side: Panel::None, hide_after: None,
             slide: Visibility::new(true), opacity: Visibility::new(true), side: Visibility::new(false),
         }
@@ -94,6 +95,10 @@ fn zoom_level(x: f32, comic: bool) -> i32 {
 }
 
 impl Reader {
+    pub(super) fn reversed_arrows(&self) -> bool {
+        self.tray_rtl() && !self.prefs.arrows_ltr
+    }
+
     pub(super) fn zoom_origin(&self) -> (f32, f32) {
         let slot = self.tool_layout().slots[ZOOM];
         ((slot.x + slot.w - 323.).clamp(8., (self.viewport.w - 328.).max(8.)), slot.y + 37.)

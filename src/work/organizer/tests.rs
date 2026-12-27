@@ -118,6 +118,49 @@ fn current_file_and_reserved_names_are_not_overwritten()->Result<()> {
 }
 
 #[test]
+fn flatten_five_archives_in_place_without_backups()->Result<()> {
+    use super::engine::{Input,build};
+    use crate::{files::output::Batch as Outputs,work::renamer::Options};
+    let tmp=tempfile::tempdir()?;
+    let base=tmp.path().canonicalize()?;
+    let dir=base.join("books");
+    let root=base.join("profile");
+    fs::create_dir(&dir)?;
+    let opts=Options{flatten:true,backup:false,..Default::default()};
+    let p=Progress::default();
+    let mut batch=Outputs::default();
+    for n in 1..=5 {
+        let name=format!("시리즈／한글 {n}권.zip");
+        let file=source(&dir,&name,&[("권/상/01.png",b"first"),("권/하/02.png",b"second"),
+            ("권/ComicInfo.xml",b"<ComicInfo/>")])?;
+        let path=file.path.clone();
+        let original=fs::read(&path)?;
+        let item=Input{file,paths:vec![path.clone()]};
+        let mut part=Outputs::default();
+        assert!(build(&item,&opts,&mut part,&p)?);
+        batch.join_stages(part)?;
+        batch.replace(&path,&item.file.stamp,&path,opts.backup)?;
+        assert_eq!(fs::read(&path)?,original);
+    }
+    batch.check(&[&root])?;
+    let warning=batch.publish(&root,&p,|outputs|{
+        assert_eq!(outputs.len(),5);
+        for output in outputs {
+            let mut zip=zip::ZipArchive::new(fs::File::open(&output.path)?)?;
+            assert_eq!(zip.len(),3);
+            for (name,expected) in [("01.png","first"),("02.png","second"),("ComicInfo.xml","<ComicInfo/>")] {
+                assert_eq!(std::io::read_to_string(zip.by_name(name)?)?,expected);
+            }
+        }
+        Ok(())
+    })?;
+    assert!(!warning);
+    assert_eq!(fs::read_dir(&dir)?.count(),5);
+    assert!(!root.join("outputs.pending.json").exists());
+    Ok(())
+}
+
+#[test]
 fn uncommitted_stages_never_touch_the_originals_or_leave_partial_parts()->Result<()> {
     use super::engine::{Input,build};
     use crate::{files::output::Batch as Outputs,work::renamer::Options};

@@ -142,7 +142,7 @@ fn execute(inputs:&[Input],opts:&Options,link:&Shared,root:&Path,p:&Progress,rec
         p.mark("압축 평탄화",&filename(&pair[0].file.path),n*width,inputs.len());
         let staged=pool.install(||pair.par_iter().map(|item|{
             let mut part=Batch::default();
-            let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{} · {e}",filename(&item.file.path)))?;
+            let changed=build(item,opts,&mut part,p).map_err(|e|anyhow::anyhow!("{} · {e:#}",filename(&item.file.path)))?;
             Ok((part,changed))
         }).collect::<Result<Vec<_>>>())?;
         for (i,(item,(part,changed))) in pair.iter().zip(staged).enumerate() {

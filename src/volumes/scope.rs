@@ -187,6 +187,10 @@ impl Desk {
             self.message(crate::interface::translated!("누락 {}개 시리즈 · 연결되지 않은 항목 {}개", count, skipped), cx);
         }
         if manual && count > 0 && self.menu == crate::Menu::None {
+            if skipped == 0 && !self.volumes.announced {
+                self.notice(crate::notice::Tone::Warning,
+                    crate::interface::translated!("누락된 권/화가 있는 시리즈가 {}건 있습니다.", count), cx);
+            }
             self.volumes.announced = true;
             self.pop(crate::Menu::MissingVolumes, w, cx);
         } else if manual && count == 0 && skipped == 0 {

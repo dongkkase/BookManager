@@ -12,7 +12,10 @@ pub(super) enum Drag {
     Setting(typesetting::Range,f32,f32,i32),
     Slider(usize),
     Zoom,
+    SpeechRate,
+    SpeechStyle(voice::StyleRange, Bounds<gpui::Pixels>, i32),
     PanelThumb(f32),
+    OptionThumb(f32, f32),
     ScrollAmount(usize),
     Thumb(f32),
 }

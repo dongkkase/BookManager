@@ -143,21 +143,18 @@ impl Desk {
         }
     }
 
-    pub(crate) fn work_destinations(&self, mut body: Div, target: Entry, single: bool, cx: &Context<Self>) -> Div {
+    pub(crate) fn work_destinations(&self, target: Entry, single: bool, items: &mut crate::popup::ContextItems<'_, '_>) {
         for (i, tab) in TARGETS.into_iter().enumerate() {
             let name = match tab {
                 Tab::Organizer => "압축 파일 구조 정리(평탄화)",
                 Tab::Metadata => "메타데이터 관리",
                 _ => tab.name(),
             };
-            let option = crate::popup::context_item("", name, ["F1", "F2", "F3"][i], false, self.c);
-            body = body.child(button(option, ("task-send", i), self.c, cx, move |s, w, cx| {
+            items.command(("task-send", i), ("", name, ["F1", "F2", "F3"][i]), true, false, move |s, w, cx| {
                 let paths = s.work_target_paths(target, single);
-                s.menu = Menu::None;
                 s.receive_work(tab, paths, false, w, cx);
-            }));
+            });
         }
-        body
     }
 
     pub fn begin_lift(&mut self,i:usize,e:&MouseDownEvent,w:&mut Window,cx:&mut Context<Self>) {
@@ -273,7 +270,7 @@ impl Desk {
     }
 
     fn work_height(&self)->f32 {
-        (self.height-109.-35.-if self.audio.is_some(){64.}else{0.}).max(0.)
+        (self.height-109.-35.-if self.mini_visible(){19.}else{0.}).max(0.)
     }
 
     pub fn pointer_motion(&mut self,e:&MouseMoveEvent,w:&mut Window,cx:&mut Context<Self>)->bool {

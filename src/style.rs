@@ -22,13 +22,18 @@ impl SwitchEffect {
     }
 
     pub(crate) fn render(&self, c: Colors, on: bool) -> Div {
+        self.sized(c, on, 40., 24., false)
+    }
+
+    pub(crate) fn sized(&self, c: Colors, on: bool, width: f32, height: f32, reduced: bool) -> Div {
         let effect = self.0.clone();
-        div().relative().flex_none().w(px(40.)).h(px(24.)).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
-            let reduced = cx.global::<crate::settings::Motion>().reduced(cx);
+        div().relative().flex_none().w(px(width)).h(px(height)).child(canvas(|_, _, _| (), move |bounds, _, w, cx| {
+            let reduced = reduced || cx.try_global::<crate::settings::Motion>().is_some_and(|m| m.reduced(cx));
             let mut curves = effect.borrow_mut();
             let bg = curves[0].frame(on, 180., reduced, w);
             let amount = curves[1].slide(on, 180., reduced, w);
-            let knob = Bounds::new(bounds.origin + point(px(4. + 16. * amount), px(4.)), size(px(16.), px(16.)));
+            let inset = (height - 16.) * 0.5;
+            let knob = Bounds::new(bounds.origin + point(px(inset + (width - height) * amount), px(inset)), size(px(16.), px(16.)));
             w.paint_quad(fill(bounds, rgb(mix(c.edge, c.accent, bg))).corner_radii(px(12.)));
             w.paint_quad(fill(knob, rgb(0xf2f6fc)).corner_radii(px(8.)));
         }).absolute().inset_0())
@@ -145,13 +150,16 @@ impl Colors {
 }
 
 pub fn classic_title(title: Div) -> Div {
+    title.font_family(classic_family())
+}
+
+pub(crate) fn classic_family() -> &'static str {
     let language = crate::interface::current();
-    let family = if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
         if language == crate::interface::language("ja") { "Yu Mincho" }
         else if language == crate::interface::language("en") { "Iowan Old Style" }
         else { "AppleMyungjo" }
-    } else if cfg!(target_os = "windows") { "Batang" } else { "Noto Serif CJK KR" };
-    title.font_family(family)
+    } else if cfg!(target_os = "windows") { "Batang" } else { "Noto Serif CJK KR" }
 }
 
 thread_local! {

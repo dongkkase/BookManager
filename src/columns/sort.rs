@@ -147,7 +147,7 @@ impl Group {
             Self::Title => &b.title,
             Self::Genre => &*b.genre,
             Self::Publisher => &*b.publisher,
-            Self::Directory => &lib.folders[b.folder].name,
+            Self::Directory => return lib.folders[b.folder].path.to_string_lossy(),
             _ => &*b.format,
         };
         Cow::Borrowed(label(value))

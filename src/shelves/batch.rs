@@ -148,7 +148,7 @@ impl Action {
             Self::Read | Self::Reset => {
                 let update = if self == Self::Read { shared::Update::Read } else { shared::Update::Reset };
                 let entries = catalog::Picker::selected(target, &s.browser, &s.lib);
-                s.set_reading_progress(entries, Some(update), w, cx);
+                s.set_reading_progress(entries, update, w, cx);
             }
         }
     }
@@ -160,8 +160,7 @@ impl Desk {
         let (icon_name, name, shortcut) = action.caption();
         let primary = action == Action::Move;
         let available = self.lib.local && !self.pending && match action {
-            Action::Read | Action::Reset => self.lib.shared.is_some() && !self.saving_catalog,
-            Action::Collection => !self.saving_catalog,
+            Action::Read | Action::Reset | Action::Collection => !self.saving_catalog,
             _ => true,
         };
         let key = BarButton::Browse("batch", action as usize);
@@ -170,13 +169,13 @@ impl Desk {
         let edge = if primary { c.accent } else { mix(c.line, c.accent, t) };
         let fill = if primary { mix(c.accent, 0, t * 0.1) } else { c.card };
         let title = div().flex_1().min_w_0().text_color(rgb(color))
-            .font(interface::ui_font(if primary { 650. } else { 550. }))
+            .font(interface::ui_font(800.))
             .text_size(px(interface::size(12.))).line_height(px(interface::size(17.))).child(interface::tr(name));
         let node = row().flex_1().min_w_0().min_h(px(interface::row_height(36.)))
             .py(px(5.)).px(px(if dense { 8. } else { 11. })).gap(px(if dense { 6. } else { 9. }))
             .rounded(px(7.)).border_1().border_color(rgb(edge)).bg(rgb(fill)).child(icon(icon_name, 16., color))
             .child(title)
-            .when(side && !shortcut.is_empty(), |n| n.child(label(shortcut, 10., 540., c.muted).px(px(4.)).py(px(1.))
+            .when(side && !shortcut.is_empty(), |n| n.child(label(shortcut, 10., 800., c.muted).px(px(4.)).py(px(1.))
                 .bg(rgb(c.panel)).rounded(px(4.)).border_1().border_color(rgb(c.line))));
         if !available { return node.opacity(0.5).into_any_element(); }
         let node = click(node, ("batch", action as usize), cx, move |s,w,cx| action.apply(entry, s, w, cx))
@@ -210,7 +209,8 @@ impl Desk {
         } else if small { 68. } else if narrow { 90. } else { 129. };
         let covers = self.selection_covers(cover_width, side, index, w, cx);
         let summary = col().min_w_0().gap(px(5.))
-            .child(label(interface::translated!("{}개 선택", number(total)), if small { 15. } else { 18. }, 710., c.ink))
+            .child(label(interface::translated!("{}개 선택", number(total)), if small { 15. } else { 18. }, 700., c.ink)
+                .line_height(px(interface::size(if small { 19.5 } else { 23.4 }))))
             .child(div().font(interface::ui_font(500.)).text_color(rgb(c.muted)).text_size(px(interface::size(12.)))
                 .line_height(px(interface::size(17.))).child(totals.join(" · ")));
         let header = if horizontal {

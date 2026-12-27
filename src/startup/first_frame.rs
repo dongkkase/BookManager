@@ -27,6 +27,10 @@ impl Launch {
 
     pub(crate) fn apply(&self,cx:&mut App) {
         let v=&self.prefs;
+        // Use one coverage value per pixel so opaque Windows views don't
+        // acquire RGB fringes when GPUI switches away from the splash.
+        #[cfg(windows)]
+        cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
         cx.set_global(self.motion);
         interface::sync(&v.language,&v.font_family,v.font_scale,cx);
     }

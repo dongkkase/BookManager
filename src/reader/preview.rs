@@ -94,8 +94,8 @@ pub(crate) fn voice_probe(op:&str,cx:&mut App) {
         let cmd=match op {
             "open"=>Cmd::Open,"voices"=>Cmd::Sheet(Sheet::Voices),
             "local"=>Cmd::Pick(Engine::Supertonic,5),"styles"=>Cmd::Sheet(Sheet::Style),
-            "advanced"=>{r.voice_cmd(Cmd::Steps(1),w,cx);Cmd::Advanced(1)}
-            "auto"=>Cmd::Auto,"rate"=>Cmd::Sheet(Sheet::Rate),"faster"=>Cmd::Rate(1),
+            "advanced"=>{r.voice_cmd(Cmd::Adjust(voice::StyleRange::Steps, r.voice.settings.supertonic_reading.total_step as i32 + 1),w,cx);Cmd::Advanced(1)}
+            "auto"=>Cmd::Auto,"rate"=>Cmd::Sheet(Sheet::Rate),"faster"=>Cmd::Value((r.voice.settings.rate * 10.).round() as i32 * 10 + 10),
             "previous"=>Cmd::Move(-1),"next"=>Cmd::Move(1),"stop"=>Cmd::Stop,"demo"=>Cmd::Preview(Some(1)),
             "escape"|"space"|"held"=>{press(if op=="escape" {"escape"}else{"space"},op=="held",w,cx,r);return;}
             "cancel"=>{r.voice_cmd(Cmd::Play,w,cx);r.jump(0,w,cx);return;}

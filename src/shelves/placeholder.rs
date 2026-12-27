@@ -10,7 +10,7 @@ pub(crate) struct Cache {
 }
 
 impl Cache {
-    pub(super) fn update(&mut self, c: Colors, w: &mut Window, cx: &mut Context<Desk>) {
+    pub(crate) fn update(&mut self, c: Colors, w: &mut Window, cx: &mut Context<Desk>) {
         let theme = (c.accent, c.dark);
         if theme != self.theme {
             for slot in &mut self.icons {
@@ -22,7 +22,7 @@ impl Cache {
         }
     }
 
-    pub(super) fn picture(&self, directory: bool) -> Option<Picture> {
+    pub(crate) fn picture(&self, directory: bool) -> Option<Picture> {
         self.icons[usize::from(directory)].get_or_init(|| {
             let data = raster(self.theme.0, self.theme.1, directory)?;
             Some(art::texture(image::RgbaImage::from_raw(SIDE, SIDE, data)?))

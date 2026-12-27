@@ -127,6 +127,25 @@ impl Preferences {
         self.pad_y=next.pad_y;
     }
 
+    pub(super) fn reset_reader(&mut self, kind: &str) {
+        // The legacy readerSettings object is independent of the viewer's
+        // background, toolbar, flow, zoom, scrolling and playback controls.
+        let defaults = Self::for_kind(kind);
+        self.paper = defaults.paper;
+        self.pad_x = defaults.pad_x;
+        self.pad_y = defaults.pad_y;
+        self.theme = defaults.theme;
+        if kind == "epub" && !self.optimized { return; }
+        self.optimized = defaults.optimized;
+        self.alternate = defaults.alternate;
+        self.text = defaults.text;
+        self.font = defaults.font;
+        self.sans = defaults.sans;
+        self.leading = defaults.leading;
+        self.effect = defaults.effect;
+        self.arrows_ltr = defaults.arrows_ltr;
+    }
+
     pub(super) fn set_mode(&mut self,mode:Flow) {
         self.mode=mode;
         if !matches!(mode,Flow::Auto|Flow::Spread) && self.effect==Effect::Page {self.effect=Effect::Slide;}
@@ -179,6 +198,24 @@ mod tests {
         let p=Preferences::imported("comic",&json!({"zoom":9999,"readerSettings":{"fontFamily":"../../private.ttf"}}));
         assert!(p.cover_alone && p.text.font_family.is_empty());
         assert_eq!(p.zoom,500);
+    }
+
+    #[test]
+    fn original_epub_reset_only_changes_paper_and_original_sheet() {
+        let mut p = Preferences::imported("epub", &json!({
+            "viewerBackground":{"mode":"immersive"}, "flowMode":"spread", "zoom":155, "slideNavOpen":false,
+            "readerSettings":{"epubOriginalVerticalPadding":6,"verticalPadding":10,"pageEffect":"page"}
+        }));
+        p.reset_reader("epub");
+        assert_eq!(p.pad_y, 40);
+        assert!(p.mode == Flow::Spread && p.effect == Effect::Page && p.immersive && !p.tray);
+        p.style(true);
+        assert_eq!(p.pad_y, 10);
+        p.reset_reader("epub");
+        assert!(!p.optimized && p.mode == Flow::Spread && p.effect == Effect::None && p.immersive && !p.tray);
+        assert_eq!(p.zoom, 155);
+        p.style(true);
+        assert_eq!(p.pad_y, 36);
     }
 
     #[test]

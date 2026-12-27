@@ -71,7 +71,7 @@ impl Menu {
     }
 
     pub(crate) fn browse_dropdown(self) -> bool {
-        matches!(self, Self::Filter | Self::Group | Self::Sort | Self::Initials | Self::More |
+        matches!(self, Self::NoteFilter(_) | Self::Filter | Self::Group | Self::Sort | Self::Initials | Self::More |
             Self::Layouts | Self::LayoutChoice(_) | Self::RecentOptions(_) | Self::Scope | Self::Target | Self::Language)
     }
 }
@@ -198,9 +198,7 @@ impl Desk {
             formats = formats.child(explain(cell, format!("{name} · {}", number(n)), c));
         }
         let mut status = row().w_full().flex_wrap();
-        let extra = matches!(b.route, Route::All | Route::Checked(_)).then_some([Filter::Wish, Filter::Rated]);
-        for (i, f) in [Filter::Off, Filter::Unread, Filter::Reading, Filter::Done].into_iter()
-            .chain(extra.into_iter().flatten()).enumerate() {
+        for (i, f) in [Filter::Off, Filter::Unread, Filter::Reading, Filter::Done].into_iter().enumerate() {
             let name = if f == Filter::Off { "전체" } else { f.label() };
             status = status.child(self.chip_button(("filter-status", i), name, f == b.filter, cx, move |s, w, cx| {
                 s.browser.filter = f;
@@ -286,9 +284,18 @@ impl Desk {
                 .child(center().w(px(14.)).when(selected, |n| n.child(icon("Check", 14., c.accent))))
                 .child(label(title, 13., if selected { 600. } else { 450. }, ink));
             let toggle = click(cell, ("option", i), cx, move |s, w, cx| {
-                if scope { s.browser.global_search = global; } else { s.browser.target = target; }
-                s.find.invalidate(&mut s.browser);
-                s.refresh(w, cx);
+                if selected { s.menu = Menu::None; return; }
+                if scope {
+                    s.browser.global_search = global;
+                    s.browser.reset_filters();
+                    s.browser.folded.clear();
+                    s.apply_search(String::new(), w, cx);
+                } else {
+                    s.browser.target = target;
+                    s.browser.query.clear();
+                    s.find.invalidate(&mut s.browser);
+                    s.refresh(w, cx);
+                }
             });
             body = body.child(self.bar_button(toggle, key, cx));
             keyboard::checked(selected);

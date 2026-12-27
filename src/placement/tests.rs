@@ -25,7 +25,7 @@ fn imported_desktop_points_are_converted_to_display_local_bounds_by_window_kind(
     assert_eq!(main.target,displays[0].id);
     assert_eq!(reader.normal,Rect{x:110,y:200,width:1100,height:815});
     assert_eq!(reader.target,displays[1].id);
-    assert_eq!(audio.normal,Rect{x:110,y:145,width:800,height:650});
+    assert_eq!(audio.normal,Rect{x:110,y:145,width:820,height:650});
     assert!(audio.maximized && main.maximized && !reader.maximized);
     assert!(!serde_json::to_string(&state).unwrap().contains("private"));
 }

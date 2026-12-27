@@ -1,14 +1,15 @@
 use super::*;
 
 mod browse;
+mod entry;
 pub(crate) use browse::heading as menu_heading;
 mod context;
 mod collections;
 mod question;
-pub(crate) use question::yes_no;
+pub(crate) use question::{choice, question, yes_no};
 mod transition;
 pub(crate) use transition::Transition;
-pub(crate) use context::context_item;
+pub(crate) use context::Items as ContextItems;
 
 pub(crate) fn item(
     id: usize,
@@ -79,9 +80,53 @@ impl Desk {
         }).detach();
     }
 
+    pub(crate) fn close_folder_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.menu = Menu::None;
+        self.restore_control(true, w, cx);
+    }
+
+    pub(crate) fn folder_card(&self, title: &'static str, width: f32, cx: &Context<Self>) -> Div {
+        let c = self.c;
+        col().w(px(width.min(self.width - 40.))).bg(rgb(c.card)).border_1().border_color(rgb(c.line))
+            .rounded(px(14.)).shadow(c.floating_shadow()).occlude().overflow_hidden()
+            .child(row().h(px(57.)).flex_none().w_full().gap(px(4.)).px(px(20.))
+                .border_b_1().border_color(rgb(c.line))
+                .when(self.menu == Menu::Genres, |n| n.child(label("#", 17., 720., c.accent)))
+                .when(self.menu == Menu::MoveFiles && self.move_destination_visible(), |n| n.gap(px(8.)).child(icon("ToolFolderOpen", 13., c.accent)))
+                .child(line(title, 17., 720., c.ink)).child(grow())
+                .child(button(center().size(px(30.)).rounded(c.round(7.)).child(icon("X", 16., c.muted)),
+                    "close", c, cx, Self::close_folder_dialog)))
+    }
+
+    fn folder_dialog(&mut self, build: impl FnOnce(&mut Self) -> Div, cx: &Context<Self>) -> Div {
+        let panel = self.controls(keyboard::Area::Options, build);
+        let backdrop = div().absolute().inset_0().occlude().child(crate::style::backdrop(self.c.scrim(), 4.))
+            .on_mouse_down(MouseButton::Left, cx.listener(|s,_,w,cx| {
+                if !s.move_reviewing() { s.close_folder_dialog(w, cx); }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        let mut layer = center().absolute().inset_0().size_full();
+        if self.menu == Menu::SaveLayout && self.keys.opened_by_layout_editor() {
+            let parent = keyboard::passive(|| self.layout_options(cx));
+            layer = layer.child(center().absolute().inset_0().size_full()
+                .child(crate::style::backdrop(self.c.scrim(), 4.)).child(parent));
+        }
+        layer.child(backdrop).child(self.keys.wrap_dialog(panel))
+    }
+
     pub fn popup(&mut self, window: &mut Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let menu = self.menu;
+        if self.files.confirming { return div().absolute().inset_0().occlude(); }
+        if self.table.confirming {
+            let mut layer = center().absolute().inset_0().size_full().occlude();
+            if self.keys.opened_by_layout_editor() {
+                layer = layer.child(crate::style::backdrop(c.scrim(), 4.))
+                    .child(keyboard::passive(|| self.layout_options(cx)));
+            }
+            return layer;
+        }
         if menu==Menu::Preferences{return self.preferences_view(cx);}
         if self.discovery_present() { return self.metadata_results_window(window, cx); }
         if self.result_open(){return self.result_window(cx);}
@@ -91,8 +136,11 @@ impl Desk {
             Menu::Language=>("언어 변경",172.,false,150.),
             Menu::Registry=>("환경 설정   /   라이브러리",720f32.min(self.width-30.),true,633.),
             Menu::Root(_)=>("라이브러리",interface::size(246.).clamp(246., 330.),false,324.),
-            Menu::RootLists(_) | Menu::AddTo(..)=>("추가",interface::size(217.).max(217.),false,135.),
-            Menu::RootTools(_) | Menu::SendTo(..)=>("파일 도구",interface::size(254.).max(254.),false,236.),
+            Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
+            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) => {
+                let (content, width) = self.controls(keyboard::Area::Options, |s| s.context_rows(menu, Some(window), cx));
+                return self.context_popup(content, width.min(self.width - 16.), cx);
+            }
             Menu::DetailActions(_)=>("도서 작업", if interface::current() == 0 { 161. } else { 248. } * interface::scale().max(1.), false, 252.),
             Menu::Scan(_,metadata)=>(if metadata {"메타데이터 최적화"} else {"라이브러리 갱신"},457.,true,410.),
             Menu::Libraries => ("라이브러리 열기", 428., true, 516.),
@@ -135,20 +183,23 @@ impl Desk {
             Menu::ClearWork => ("작업 목록을 비울까요?", 420., true, 212.),
             Menu::Sort => ("정렬 기준", 183., false, 328.),
             Menu::Group => ("그룹화", 172., false, 348.),
-            Menu::GroupList => ("그룹 이동", 432., true, 506.),
-            Menu::Genres => ("태그 검색", 756f32.min(self.width - 24.), true, 663.),
+            Menu::Genres => return self.folder_dialog(|s| s.tag_options(window, cx), cx),
             Menu::Filter => ("필터", 278., false, 313.),
             Menu::Scope => ("검색 위치", 169., false, 82.),
             Menu::Target => ("검색 범위", 169., false, 116.),
-            Menu::Index => ("내용 검색 인덱스", 568., true, 640.),
+            Menu::Index => return self.folder_dialog(|s| s.index_options(cx), cx),
             Menu::RecentOptions(field) => (field.title(self.browser.route), field.width(), false, 342.),
             Menu::Initials => ("초성 필터", 222., false, 119.),
             Menu::More => ("더보기", 172., false, 249.),
             Menu::Layouts => ("레이아웃 관리", if self.table.saved.named.is_empty() { 172. } else { 240. }, false, 117.),
-            Menu::SaveLayout => (if self.keys.opened_by_layout_editor() { "레이아웃 추가" } else { "현 레이아웃 저장" }, 420., true, 214.),
+            Menu::SaveLayout => {
+                let title = if self.keys.opened_by_layout_editor() { "레이아웃 추가" } else { "현 레이아웃 저장" };
+                return self.folder_dialog(|s| s.folder_input(title, "저장할 레이아웃 이름을 입력하세요:",
+                    &s.layout_name, s.form_error.as_deref(), window, cx), cx);
+            }
             Menu::ReplaceLayout => ("현 레이아웃 저장", 420., true, 214.),
             Menu::RemoveLayout => ("레이아웃 삭제", 420., true, 214.),
-            Menu::MissingVolumes => ("누락 권수 확인", 552., true, 482.),
+            Menu::MissingVolumes => return self.folder_dialog(|s| s.missing_dialog(cx), cx),
             Menu::Columns | Menu::LayoutChoice(_) => {
                 let picker = matches!(menu, Menu::LayoutChoice(_));
                 let card = self.controls(if picker { keyboard::Area::Parent } else { keyboard::Area::Options },
@@ -169,75 +220,60 @@ impl Desk {
                 }
                 return area;
             }
-            Menu::Search => ("최근 검색어", 358., false, 357.),
+            Menu::Search => return self.query_history(window, cx),
             Menu::Book(_) => ("도서 정보", 536., true, 678.),
             Menu::AuthorEdit(id) => {
                 return self.controls(keyboard::Area::Options, |s| s.author_dialog(id, window, cx));
             }
             Menu::AuthorAuto => ("저자 자동 조회",458.,true,344.),
             Menu::Contributors(_) => ("저자 선택", 388., true, 448.),
-            Menu::Rating(_) => ("평점 편집", 424., true, 508.),
+            Menu::Rating(id) => return self.rating_window(id, window, cx),
             Menu::EditBook(_) => ("도서 정보 편집", 486., true, 464.),
-            Menu::Collection(_) => ("컬렉션 관리", interface::size(148.).max(148.), false, 96.),
-            Menu::PickCollection | Menu::NewCollection | Menu::RenameCollection(_) | Menu::RemoveCollection(_) => {
-                let card = self.controls(keyboard::Area::Options, |s| s.collection_window(cx));
+            Menu::PickCollection | Menu::NewCollection => {
+                let card = self.controls(keyboard::Area::Options, |s| s.collection_window(window, cx));
                 return center().absolute().left_0().top_0().size_full()
-                    .child(div().absolute().size_full().occlude().bg(rgba(0x00000080)))
+                    .child(div().absolute().size_full().occlude().child(crate::style::backdrop(rgba(0x00000080), 10.)))
                     .child(self.keys.wrap_dialog(card));
             }
             Menu::Note(_) => ("내가 남긴 문장", 506., true, 488.),
-            Menu::NoteBooks => ("주석을 남긴 도서",394.,true,600.),
-            Menu::DeleteNote(_) => ("이 주석을 삭제할까요?",425.,true,399.),
+            Menu::NoteFilter(kind) => (kind.title(), kind.width(), false, 414.),
+            Menu::DeleteNote(_) => ("주석 삭제", 460., true, 399.),
             Menu::NoteExport => ("주석 내보내기",340.,true,253.),
             Menu::CopyNote => ("문장 직접 복사",484.,true,233.),
             Menu::ImportNotes => ("기존 책갈피와 강조 가져오기", 458., true, 326.),
             Menu::ClearDuplicates=>("저장한 중복 검사 결과를 비울까요?",431.,true,212.),
             Menu::Duplicates => ("파일명 중복 검사", 614., true, 545.),
             Menu::FileCheck => ("서재 파일 연결 검사", 628., true, 548.),
-            Menu::Context(_) | Menu::FolderContext(..) => ("도서 작업", interface::size(234.).max(234.), false, 620.),
-            Menu::Folders => ("폴더 탐색", 302., false, 536.),
-            Menu::Rename => self.rename_size(),
-            Menu::MoveFiles => (self.move_title(),820f32.min(self.width-48.),true,698.),
+            Menu::Address => return self.address_history(cx),
+            Menu::Rename if self.files.single_name() => {
+                return self.folder_dialog(|s| s.filename_input(window, cx), cx);
+            }
+            Menu::Rename => return self.folder_dialog(|s| s.rename_view(window, cx), cx),
+            Menu::MoveFiles => return self.folder_dialog(|s| s.move_view(cx), cx),
             Menu::DeleteFiles => (self.delete_title(),552.,true,564.),
             Menu::GoTo => ("경로 이동", 555., true, 473.),
             Menu::LibraryDisplay=>("라이브러리 표시",interface::size(183.).max(183.),false,340.),
             Menu::Section => ("모아보기", 240., false, 410.),
-            Menu::ReadingStatus => ("읽기 상태 변경", 384., true, 330.),
-            Menu::ForgetReading => ("선택한 기록 제거", 404., true, 260.),
-            Menu::ClearHistory => ("전체 읽기 기록 비우기", 424., true, 296.),
+            Menu::ClearHistory => ("최근 기록 전체 삭제", 424., true, 216.),
             _ => ("BookManager · GPUI", 390., true, 245.),
         };
         let max_height = estimate.min(self.height - 55.);
-        let left =
-            if menu == Menu::Search { self.width - width - 117. } else { f32::from(self.popup_origin.x) - 10. };
-        let top = if menu == Menu::Search {
-            109. + self.search_extra()
-        } else {
-            (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.)
-        };
+        let left = f32::from(self.popup_origin.x) - 10.;
+        let top = (f32::from(self.popup_origin.y) + 15.).clamp(12., self.height - max_height - 10.);
         let close = || button(square("X", c), "close", c, cx, |s, w, cx| {
-            if s.find.index.busy() || s.saving_catalog { return; }
+            if s.saving_catalog { return; }
             if matches!(s.menu, Menu::MetaRemove(_) | Menu::MetaReset) { s.cancel_metadata_question(w,cx); return; }
             if s.close_discovery(w,cx) || s.close_writer_window(w,cx) {return;}
             s.menu = Menu::None;
             s.focus.focus(w, cx);
         });
-        let (close,clear,content)=if menu.common_dialog() {
-            self.controls(keyboard::Area::Options,|s|(close(),None,s.options(menu,cx)))
-        } else if menu.dropdown() || menu==Menu::Search {
-            let (clear,content)=self.controls(keyboard::Area::Options,|s| {
-                let clear=(menu==Menu::Search && !s.lib.searches.is_empty()).then(||
-                    button(chip("X","기록 지우기",c),"clear-searches",c,cx,|s,w,cx| {
-                        s.edit_history(shared::recents::Edit::forget(s.lib.searches.clone()),cx);
-                        s.query_field().focus_handle(cx).focus(w,cx);
-                        cx.notify();
-                    }));
-                (clear,s.options(menu,cx))
-            });
-            (close(),clear,content)
-        } else {(close(),None,self.options(menu,cx))};
+        let (close, content) = if menu.common_dialog() {
+            self.controls(keyboard::Area::Options, |s| (close(), s.options(menu, cx)))
+        } else if menu.dropdown() {
+            (close(), self.controls(keyboard::Area::Options, |s| s.options(menu, cx)))
+        } else { (close(), self.options(menu, cx)) };
         if menu.browse_dropdown() {
-            let localized = if interface::current() == 0 { width } else { width.max(222.) };
+            let localized = if interface::current() == 0 || matches!(menu, Menu::NoteFilter(_)) { width } else { width.max(222.) };
             return self.context_popup(content, localized * interface::scale().max(1.), cx);
         }
         if menu.surface() {
@@ -249,10 +285,8 @@ impl Desk {
             .w_full()
             .pl(px(9.))
             .child(label(title, 14., 690., c.ink))
-            .when(menu==Menu::Search,|n|n.child(label(format!("{}/20",self.lib.searches.len()),11.,560.,c.muted).ml(px(6.))))
             .child(grow())
-            .children(clear)
-            .when(!self.find.index.busy() && !self.saving_catalog, |n| n.child(close));
+            .when(!self.saving_catalog, |n| n.child(close));
         let popup = card(c).bg(rgb(c.card))
             .rounded(c.round(13.))
             .w(px(width))
@@ -264,29 +298,19 @@ impl Desk {
             .child(
                 col()
                     .id(("menu-list", title.len()))
-                    .when(menu.dropdown() || menu.common_dialog() || menu==Menu::Search,|n|n.track_scroll(&self.keys.scroll))
+                    .when(menu.dropdown() || menu.common_dialog(),|n|n.track_scroll(&self.keys.scroll))
                     .w_full()
                     .max_h(px(max_height - 64.))
                     .overflow_y_scroll()
                     .child(content),
             );
         let mut area = center().absolute().left_0().top_0().size_full();
-        if menu == Menu::Search {
-            area = area.child(div().absolute().left_0().right_0().top(px(107. + self.search_extra())).bottom_0().occlude().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, _, w, cx| {
-                    s.menu = Menu::None;
-                    s.focus.focus(w, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            ));
-        } else {
+        {
             area = area.child(
                 div().absolute().size_full().occlude().when(modal, |n| n.child(crate::style::backdrop(c.scrim(), 4.))).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|s, _, w, cx| {
-                        if s.find.index.busy() || s.saving_catalog { cx.stop_propagation(); return; }
+                        if s.saving_catalog { cx.stop_propagation(); return; }
                         if matches!(s.menu, Menu::MetaRemove(_) | Menu::MetaReset) {
                             s.cancel_metadata_question(w,cx);
                             cx.stop_propagation();
@@ -321,11 +345,15 @@ impl Desk {
         let padding = if workspace || matches!(menu, Menu::Scope | Menu::Target | Menu::RecentOptions(_)) { 6. } else { 8. };
         let width = width.min(self.width - 16.);
         let closing = self.menu == Menu::None;
+        let max_height = if matches!(menu, Menu::NoteFilter(_)) && let Some(button) = self.keys.anchor() {
+            let available = button.top().max(px(self.height) - button.bottom());
+            (available - px(14. + 2. * (padding + 1.))).max(px(0.))
+        } else { px(self.height - 34.) };
         let mut pane = col().relative().w(px(width)).bg(rgb(c.card)).when(!closing, |n| n.occlude())
             .border_1().border_color(rgb(if root { mix(c.card, c.ink, 0.17) } else { c.line }))
-            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if workspace { c.round(8.).min(px(10.)) } else { c.round(10.) }).p(px(padding)), |n|
+            .when_else(menu.browse_dropdown() || workspace, |n| n.rounded(if workspace { c.round(8.).min(px(10.)) } else if matches!(menu, Menu::NoteFilter(_)) { c.round(10.).min(px(16.)) } else { c.round(10.) }).p(px(padding)), |n|
                 n.rounded(px(8.)).when_else(root, |n| n.p(px(7.)), |n| n.py(px(4.))))
-            .shadow(shadows).child(col().id("context-items").w_full().max_h(px(self.height - 34.))
+            .shadow(shadows).child(col().id("context-items").w_full().max_h(max_height)
                 .when_else(closing, |n| n.overflow_hidden(), |n| n.overflow_y_scroll().track_scroll(scroll))
                 .child(content.when(closing, |n| n.relative().top(scroll.offset().y))));
         if !closing && menu.context_parent() {
@@ -368,6 +396,7 @@ impl Desk {
         } else {
             area = area.child(dismiss.on_mouse_move(cx.listener(Self::leave_flyout)));
         }
+        if menu.context_parent() { pane = pane.on_mouse_move(cx.listener(Self::leave_flyout)); }
         let anchor = if let Some(parent) = self.parent_menu() {
             let content = self.controls(keyboard::Area::Parent, |s| s.options(parent.menu, cx));
             let size = self.keys.context_bounds.get().map_or(width, |r| f32::from(r.size.width));
@@ -399,6 +428,8 @@ impl Desk {
             }
         } else if menu.organizer_dropdown() && self.keys.organizer_group_menu() && let Some(button) = self.keys.anchor() {
             anchored().anchor(Anchor::TopRight).attach(button, Anchor::BottomRight)
+        } else if let Menu::NoteFilter(kind) = menu && let Some(button) = self.keys.anchor() {
+            self.note_filter_anchor(kind, button, cx)
         } else if let Menu::ToolChoice(kind) = menu && let Some(button) = self.keys.anchor() {
             let height = self.tool_option_count(kind) as f32 * interface::row_height(30.) + 14.;
             if f32::from(button.bottom()) + height + 12. > self.height && button.top() > px(self.height) - button.bottom() {
@@ -424,9 +455,8 @@ impl Desk {
             Menu::Registry=>return self.registry_screen(cx),
             Menu::Language=>return self.language_options(cx),
             Menu::Root(id)=>return self.root_options(id,cx),
-            Menu::RootLists(id)=>return self.add_options(Entry::Folder(id),true,cx),
-            Menu::AddTo(target, single)=>return self.add_options(target, single, cx),
-            Menu::RootTools(id)=>return self.root_tool_options(id,cx),
+            Menu::Context(_) | Menu::FolderContext(..) | Menu::RootLists(_) | Menu::AddTo(..)
+            | Menu::RootTools(_) | Menu::SendTo(..) | Menu::Collection(_) => return self.context_rows(menu, None, cx).0,
             Menu::DetailActions(id)=>return self.detail_actions(id,cx),
             Menu::Scan(id,metadata)=>return self.scan_options(id,metadata,cx),
             Menu::LibraryDisplay=>return self.display_options(cx),
@@ -441,8 +471,7 @@ impl Desk {
             Menu::MetadataScope|Menu::WorkReport|Menu::ClearWork=>return self.work_dialog(menu,cx),
             Menu::More => return self.more_options(cx),
             Menu::Layouts => return self.layout_menu(cx),
-            Menu::SaveLayout | Menu::RemoveLayout | Menu::ReplaceLayout => return self.preset_prompt(cx),
-            Menu::MissingVolumes => return self.missing_dialog(cx),
+            Menu::RemoveLayout | Menu::ReplaceLayout => return self.preset_prompt(cx),
             Menu::Libraries => {
                 if lib.shared.is_some() {
                     body=body.child(item(120_000,"Settings","라이브러리 설정",false,c,cx,Self::library_setup));
@@ -550,25 +579,11 @@ impl Desk {
                         c,
                     ));
             }
-            Menu::SendTo(target, single) => return self.folder_tools(col().w_full().flex_none(), target, single, cx),
-            Menu::FolderContext(id, single) => return self.shelf_context(Entry::Folder(id), single, cx),
-            Menu::Context(id) => return self.shelf_context(Entry::Book(id), false, cx),
-            Menu::Folders => {
-                body = body.child(item(100_001, "FolderOpen", "경로 이동    ⌘ L", false, c, cx, Self::edit_path));
-                let folders = if let Route::Folder(id) = b.route { &lib.folders[id].children } else { &lib.roots };
-                for (i, &child) in folders.iter().enumerate() {
-                    body = body.child(item(i, "Folder", lib.folders[child].name.clone(), false, c, cx,
-                        move |s, w, cx| s.go(Route::Folder(child), w, cx)));
-                }
-            }
             Menu::Sort => return self.sort_options(cx),
-            Menu::GroupList => return self.group_list(cx),
             Menu::Group => return self.group_options(cx),
             Menu::Filter => return self.filter_options(cx),
             Menu::Initials => return self.initial_options(cx),
             Menu::RecentOptions(field) => return self.recent_options(field, cx),
-            Menu::Genres => return self.tag_options(cx),
-            Menu::Index => return self.index_options(cx),
             Menu::Target | Menu::Scope => return self.search_choices(menu == Menu::Scope, cx),
             Menu::GoTo => {
                 body = body.p(px(6.)).gap(px(6.))
@@ -607,21 +622,6 @@ impl Desk {
                         ("history-path", i), c, cx, move |s,w,cx| s.goto(chosen.clone(), w, cx)));
                 }
             }
-            Menu::Search => {
-                if lib.searches.is_empty() {
-                    body = body.child(hint("검색어를 입력한 뒤 Enter를 누르세요.", c));
-                }
-                for (i, q) in lib.searches.iter().enumerate() {
-                    let query = q.clone();
-                    let removed = q.clone();
-                    body = body.child(row().w_full().child(div().flex_1().min_w_0().child(item(i, "History", q.clone(), false, c, cx, move |s, w, cx| {
-                        s.apply_search(query.clone(), w, cx)
-                    }))).child(button(square("X", c), ("remove-search", i), c, cx, move |s,w,cx| {
-                        s.edit_history(shared::recents::Edit::forget(vec![removed.clone()]),cx);
-                        s.query_field().focus_handle(cx).focus(w, cx);
-                    })));
-                }
-            }
             _ => return self.extra_options(menu, cx),
         }
         body
@@ -635,10 +635,7 @@ impl Desk {
         match menu {
             Menu::AuthorAuto => return self.author_automation(cx),
             Menu::Contributors(id) => return self.contributor_list(id,cx),
-            Menu::Rename => return self.rename_view(cx),
-            Menu::MoveFiles => return self.move_view(cx),
             Menu::DeleteFiles => return self.delete_view(cx),
-            Menu::Rating(id) => return self.rating_dialog(id,cx),
             Menu::EditBook(id) => {
                 body = body.p(px(8.)).gap(px(10.))
                     .child(line(self.lib.books[id].name(), 12., 540., c.muted));
@@ -664,7 +661,6 @@ impl Desk {
                     .child(button(chip("Save", "저장", c), "save-details", c, cx,
                         move |s, w, cx| s.save_details(id, w, cx))));
             }
-            Menu::Collection(i) => return self.collection_actions(i, cx),
             Menu::ClearDuplicates=>return self.confirm_clear_duplicates(cx),
             Menu::Duplicates => return self.duplicate_options(cx),
             Menu::FileCheck => return self.file_options(cx),
@@ -684,7 +680,7 @@ impl Desk {
                         12., 570., c.muted).px(px(9.))))
                     .child(item(0, "TextQuote", "새 주석만 가져오기", false, c, cx, Self::import_annotations));
             }
-            Menu::NoteBooks => return self.annotated_books(cx),
+            Menu::NoteFilter(kind) => return self.note_options(kind, cx),
             Menu::DeleteNote(ix) => return self.deletion_confirmation(ix,cx),
             Menu::CopyNote => {
                 body = body.child(hint("클립보드에서 확인할 수 없습니다. 아래 문장을 선택해 복사하세요.",c))
@@ -778,35 +774,18 @@ impl Desk {
                         move |s,w,cx|s.pop(Menu::DetailActions(id),w,cx))))
                     .child(self.about_book(id,cx).px(px(10.)));
             }
-            Menu::ReadingStatus => {
-                body = body.child(label(crate::interface::translated!("선택한 도서 {}권 · 하위 폴더 포함",
-                    number(self.progress_targets.len())), 13., 650., c.ink).p(px(10.)))
-                    .child(hint("두 앱의 읽기 위치에 적용합니다. 책 파일과 책갈피, 강조, 누적 독서 시간은 남습니다.", c))
-                    .child(hairline(c.line));
-                for (i, (icon, title, action)) in [
-                    ("Check", "읽음으로 표시", shared::Update::Read),
-                    ("RotateCcw", "진행률 초기화", shared::Update::Reset),
-                ].into_iter().enumerate() {
-                    body = body.child(item(i, icon, title, false, c, cx, move |s,w,cx| s.change_progress(action, w, cx)));
-                }
-                body = body.child(item(2, "History", "최근 읽음에서 기록 제거…", false, c, cx, |s,w,cx| {
-                    s.pop(Menu::ForgetReading, w, cx);
-                })).child(item(3, "X", "취소", false, c, cx, |_, _, _| {}));
-            }
-            Menu::ForgetReading | Menu::ClearHistory => {
-                let all = menu == Menu::ClearHistory;
-                let count = self.history_reset.as_ref().map_or(self.progress_targets.len(), shared::History::count);
-                body = body.child(label(crate::interface::translated!("{} {}건", interface::tr(if all { "전체 기록" } else { "선택한 도서" }), number(count)),
-                    14., 680., c.ink).p(px(10.)))
-                    .when(all, |v| v.child(hint("화면에 보이는 최근 50건 외에도 기존 DB의 모든 책과 오디오북 기록에 적용합니다.", c)))
-                    .child(hint("두 앱의 최근 읽음과 이어 읽기 위치가 사라집니다. 실제 파일, 책갈피, 강조, 누적 독서 시간과 월별 완독 통계는 남습니다.", c))
-                    .child(hairline(c.line))
-                    .child(item(0, "X", "취소", false, c, cx, |_,_,_| {}))
-                    .child(item(1, "Trash2", if all { "전체 읽기 기록 비우기" } else { "선택한 기록만 제거" },
-                        false, c, cx, move |s,w,cx| {
-                            if all { s.clear_history(w, cx); }
-                            else { s.change_progress(shared::Update::Forget, w, cx); }
-                        }));
+            Menu::ClearHistory => {
+                let option = |text| outline(c).h(px(34.)).min_w(px(76.)).child(label(text, 12., 550., c.ink));
+                body = body.child(hint(reading::CONFIRM, c))
+                    .child(row().w_full().gap(px(8.)).p(px(8.)).child(grow())
+                        .child(button(option("아니오"), "history-no", c, cx, |s, w, cx| {
+                            s.menu = Menu::None;
+                            s.restore_control(false, w, cx);
+                        }))
+                        .child(button(option("예"), "history-yes", c, cx, |s, w, cx| {
+                            s.menu = Menu::None;
+                            s.clear_history(w, cx);
+                        })));
             }
             _ => {}
         }

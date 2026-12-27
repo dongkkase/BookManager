@@ -221,6 +221,13 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
                     #[cfg(feature="visual-checks")]
                     "audio-mini"=>{}
                     #[cfg(feature="visual-checks")]
+                    "audio-transfer" => s.transfer_audio(w,cx),
+                    #[cfg(feature="visual-checks")]
+                    "audio-restore" if s.mini_visible() => {
+                        if s.show_audio_window(w,cx).is_err() { notify(json!({"stage":"failed","step":"restore"})); }
+                        return;
+                    }
+                    #[cfg(feature="visual-checks")]
                     op if op.starts_with("audio-")=>{
                         s.audio_check(op,cx);
                         return;
@@ -248,6 +255,8 @@ pub fn start(win: WindowHandle<Desk>, manifest: &str, cx: &mut App) {
 // A folder can already have painted when the probe switches to the dashboard.
 // Today's recommendations start on the first render of that dashboard.
 fn dashboard_pending(s:&Desk)->bool {
+    #[cfg(feature = "visual-checks")]
+    if s.daily.shuffle_captured() { return false; }
     s.browser.route==Route::Dashboard && (s.lib.activity.checking || s.daily.loading()
         || (s.work.folder() && !s.catalog_open() && !s.lib.roots.is_empty() && !s.daily.ready()))
 }
@@ -283,7 +292,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             return;
         }
         let listed = first.unwrap_or_else(Instant::now);
-        if !s.loads.is_empty() {
+        if !s.loads.is_empty() || first.is_none() && s.menu.collection_dialog() {
             ready(stage, w, cx, Some(listed));
             return;
         }
@@ -342,7 +351,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(not(feature="visual-checks"))]
             let profiles=[0;4];
             #[cfg(feature="visual-checks")]
-            let controls=stage.starts_with("organize-keys-").then(||s.control_probe(w,cx));
+            let controls=(stage.starts_with("organize-keys-") || s.menu.collection_dialog()).then(||s.control_probe(w,cx));
             #[cfg(not(feature="visual-checks"))]
             let controls=serde_json::Value::Null;
             #[cfg(feature="visual-checks")]
@@ -350,7 +359,7 @@ fn ready(stage: String, w: &mut Window, cx: &mut Context<Desk>, first: Option<In
             #[cfg(not(feature="visual-checks"))]
             let ime=serde_json::Value::Null;
             let mut state = json!({
-                "ime":ime,"controls":controls,
+                "ime":ime,"controls":controls,"audioMini":s.mini_visible(),
                 "shelfFocus":s.focus.is_focused(w),"renderedFocus":w.focused(cx).is_some_and(|h|h.is_rendered(w)),
                 "stage":stage,"pid":std::process::id(),"authors":profiles,"work":work,"appearance":appearance,
                 "viewport":[f32::from(w.viewport_size().width),f32::from(w.viewport_size().height)],
@@ -590,7 +599,6 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.browser.group = Group::Format;
             s.refresh(w,cx);
             assert_eq!(s.browser.groups.len(), 2);
-            s.pop(Menu::GroupList,w,cx);
         }
         "organize-fold" => {
             s.fold_groups(None, true, w,cx);
@@ -708,6 +716,25 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.browser.target = find::Target::Metadata;
             s.apply_search(String::new(),w,cx);
         }
+        "organize-recent-pair" => {
+            s.go(Route::Recent, w, cx);
+            for id in [epub, pdf] {
+                let index = s.browser.entries.iter().position(|e| *e == Entry::Book(id)).expect("recent");
+                s.choose(index, false, id == pdf, w, cx);
+            }
+            assert_eq!(s.browser.selection.indices.len(), 2);
+        }
+        "organize-recent-retained" => {
+            let link = s.lib.shared.as_ref().unwrap();
+            let (_, state) = shared::Progress::begin(link, &s.lib.path(pdf).unwrap()).unwrap().unwrap();
+            assert!(!state.is_null() && state["pageIndex"].is_number());
+        }
+        "organize-local-read" | "organize-local-reset" => {
+            assert!(s.lib.shared.is_none());
+            s.go(Route::All, w, cx);
+            let action = if op.ends_with("reset") { shared::Update::Reset } else { shared::Update::Read };
+            s.set_reading_progress(vec![Entry::Book(epub), Entry::Book(pdf)], action, w, cx);
+        }
         "organize-history" => {
             s.go(Route::Recent, w, cx);
             s.confirm_history(w, cx);
@@ -719,8 +746,7 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         }
         "organize-finish" => {
             s.go(Route::All, w, cx);
-            s.progress_dialog(Entry::Book(epub), w, cx);
-            s.change_progress(shared::Update::Read, w, cx);
+            s.set_reading_progress(vec![Entry::Book(epub)], shared::Update::Read, w, cx);
         }
         "organize-files" => s.pop(Menu::FileCheck, w, cx),
         "organize-verify" => s.check_files(w, cx),
@@ -728,6 +754,17 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-dup-save"=>s.save_matches(w,cx),
         "organize-dup-off"=>s.stop_matching(w,cx),
         "organize-dup-auto"=>{s.go(Route::All,w,cx);s.auto_matches(w,cx);}
+        "organize-dup-detail" | "organize-dup-side" => {
+            assert!(s.matching_enabled());
+            let candidates = s.tracking.matches(pdf).collect::<Vec<_>>();
+            assert!(!candidates.is_empty());
+            assert_eq!(s.lib.duplicate_counts[&pdf], candidates.len());
+            assert!(candidates.iter().all(|(path, _, score)| !path.as_os_str().is_empty() && (700..=1000).contains(score)));
+            let index = s.browser.entries.iter().position(|e| *e == Entry::Book(pdf)).unwrap();
+            s.choose(index, false, false, w, cx);
+            if s.right_detail != (op == "organize-dup-side") { s.toggle_right(); }
+            s.detail = true;
+        }
         "organize-dup-load"=>{s.go(Route::All,w,cx);s.duplicate_dialog(None,w,cx);s.load_matches(w,cx);}
         "organize-dup-clear"=>s.pop(Menu::ClearDuplicates,w,cx),
         "organize-dup-delete"=>s.clear_matches(w,cx),
@@ -785,9 +822,23 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         }
         "organize-new" => {
             assert_eq!(s.menu, Menu::PickCollection);
-            s.edit_collection(None, w, cx);
-            assert!(s.editor.focus_handle(cx).is_focused(w));
+            s.editor.focus_handle(cx).focus(w, cx);
             s.editor.update(cx, |input, cx| input.set("주말에 읽을 책", w, cx));
+        }
+        "organize-list-second" | "organize-list-long" => {
+            assert_eq!(s.menu, Menu::PickCollection);
+            s.editor.focus_handle(cx).focus(w, cx);
+            let value = if op == "organize-list-long" { "책과 장르 123 ".repeat(9) } else { "소설 모음".to_owned() };
+            s.editor.update(cx, |input, cx| input.set(&value, w, cx));
+        }
+        "organize-list-edit" => {
+            s.edit_collection(Some(0), w, cx);
+            s.editor.update(cx, |input, cx| input.set("입력하던 새 이름", w, cx));
+            s.focus_popup_option(("rename-list", 0usize), w, cx);
+        }
+        "organize-list-verify" => {
+            assert_eq!(s.picker.editing, Some(0));
+            assert_eq!(s.editor.read(cx).content.as_ref(), "입력하던 새 이름");
         }
         "organize-add" => {
             assert_eq!(s.picker.entries.len(), 2);
@@ -812,6 +863,7 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
         "organize-rename" => {
             assert_eq!(s.lib.collections[0].name, "주말에 읽을 책");
             s.edit_collection(Some(0), w, cx);
+            s.editor.focus_handle(cx).focus(w, cx);
             s.editor.update(cx, |input, cx| input.set("여행", w, cx));
         }
         "organize-add-duplicate" => {
@@ -819,7 +871,7 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.pick_collection(Entry::Book(pdf), w, cx);
             s.picker.selected = Some(0);
             s.add_members(w, cx);
-            assert!(s.form_error.is_some());
+            assert!(s.form_error.is_none() && s.picker.notice.is_some());
             assert_eq!(s.lib.collections[0].files.len(), 2);
         }
         "organize-exclude" => {
@@ -831,7 +883,8 @@ fn organize_test(op: &str, s: &mut Desk, pdf: usize, epub: usize, w: &mut Window
             s.prompt_collection_delete(0, w, cx);
         }
         "organize-delete" => {
-            assert_eq!(s.menu, Menu::RemoveCollection(0));
+            assert_eq!(s.menu, Menu::NewCollection);
+            assert_eq!(s.picker.deleting, Some(0));
             s.clear_collection(0, w, cx);
         }
         _ => panic!("unknown profile test"),

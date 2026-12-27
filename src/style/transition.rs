@@ -50,6 +50,12 @@ impl Visibility {
         value
     }
 
+    pub(crate) fn ease_in(&mut self, open: bool, ms: f32, reduced: bool, w: &mut gpui::Window) -> f32 {
+        let value = self.interpolate(open, ms, reduced, Instant::now(), |t| bezier(t, [0.42, 0., 1., 1.]));
+        if self.running() { w.request_animation_frame(); }
+        value
+    }
+
     fn at(&mut self, open: bool, ms: f32, reduced: bool, now: Instant) -> f32 {
         self.interpolate(open, ms, reduced, now, ease)
     }

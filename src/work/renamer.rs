@@ -85,6 +85,14 @@ impl Editor {
 }
 
 impl Desk {
+    pub(crate) fn backup_originals(&self) -> bool {
+        let editor = &self.work.rename;
+        if !editor.initialized {
+            return self.lib.snapshot.as_ref().and_then(|s| s.display.browse.backup_on).unwrap_or(editor.opts.backup);
+        }
+        if editor.failed { editor.saved.backup } else { editor.opts.backup }
+    }
+
     pub(crate) fn archive_preferences_pending(&self)->bool {
         let e=&self.work.rename;
         self.lib.shared.is_some() && !self.automated && (e.saving || (!e.failed && e.opts!=e.saved))

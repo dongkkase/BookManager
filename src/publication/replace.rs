@@ -10,6 +10,30 @@ pub(crate) fn check(path: &Path, before: &Identity) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn sync_output(path: &Path, original: &fs::Metadata) -> Result<()> {
+    // The encoder has finished. Flush the file at the resulting path without
+    // truncating it. Windows FlushFileBuffers requires a writable handle.
+    let mut options = File::options();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).context("임시 결과 파일을 쓰기용으로 열 수 없습니다.")?;
+    // tempfile resets Windows attributes on publish. Inheriting read-only
+    // before then would prevent removal of a cancelled conversion.
+    if cfg!(unix) {
+        file.set_permissions(original.permissions()).context("임시 결과 파일의 권한을 설정할 수 없습니다.")?;
+    }
+    file.sync_all().context("임시 결과 파일을 디스크에 저장할 수 없습니다.")
+}
+
 pub(crate) struct Replacement {
     path: PathBuf,
     before: Identity,
@@ -38,7 +62,7 @@ impl Replacement {
         check(path, before)?;
         let stat = fs::symlink_metadata(path)?;
         ensure!(!stat.permissions().readonly(), "읽기 전용 파일입니다.");
-        let source = File::options().read(true).write(true).open(path)?;
+        let source = File::options().read(true).write(true).open(path).context("원본 파일을 편집용으로 열 수 없습니다.")?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -49,12 +73,12 @@ impl Replacement {
         drop(source);
         let dir = path.parent().context("저장할 폴더를 찾지 못했습니다.")?;
         let suffix = path.extension().and_then(|s| s.to_str()).context("확장자를 찾지 못했습니다.")?;
-        let pending = Builder::new().prefix(".bookmanager-edit-").suffix(&format!(".{suffix}")).tempfile_in(dir)?;
+        let pending = Builder::new().prefix(".bookmanager-edit-").suffix(&format!(".{suffix}"))
+            .tempfile_in(dir).context("저장 폴더에 임시 파일을 만들 수 없습니다.")?;
         if !edit(path, pending.path())? {return Ok(None);}
         let changed = identity(pending.path())?.context("변경된 파일을 찾을 수 없습니다.")?;
         ensure!(changed.size > 0, "결과 파일이 비어 있습니다.");
-        fs::set_permissions(pending.path(), stat.permissions())?;
-        File::open(pending.path())?.sync_all()?;
+        sync_output(pending.path(), &stat)?;
         check(path, before)?;
         let rollback = if backup {
             let bak = dir.join("bak");
@@ -65,9 +89,10 @@ impl Replacement {
         } else {
             Builder::new().prefix(".bookmanager-restore-").tempfile_in(dir)?
         };
-        ensure!(fs::copy(path, rollback.path())? == before.size, "원본 백업을 완료하지 못했습니다.");
+        let copied = fs::copy(path, rollback.path()).context("복구용 원본을 복사할 수 없습니다.")?;
+        ensure!(copied == before.size, "원본 백업을 완료하지 못했습니다.");
         rollback.as_file().set_modified(stat.modified()?)?;
-        rollback.as_file().sync_all()?;
+        rollback.as_file().sync_all().context("복구용 원본을 디스크에 저장할 수 없습니다.")?;
         check(path, before)?;
         Ok(Some(Self {
             path: path.to_owned(), before: before.clone(), pending: Some(pending), rollback: Some(rollback),
@@ -180,6 +205,28 @@ mod tests {
     use super::*;
 
     fn modify(_: &Path, dest: &Path) -> Result<()> { Ok(fs::write(dest, b"after")?) }
+
+    #[test]
+    fn output_sync_requires_an_existing_file_and_keeps_its_contents() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let original = dir.path().join("원본.epub");
+        let staged = dir.path().join("임시.epub");
+        fs::write(&original, b"before")?;
+        let stat = original.metadata()?;
+        let err = sync_output(&staged, &stat).unwrap_err();
+        assert_eq!(err.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::NotFound);
+        assert!(!staged.exists());
+        fs::write(&staged, b"complete output")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o200))?;
+        }
+        sync_output(&staged, &stat)?;
+        assert_eq!(fs::read(&staged)?, b"complete output");
+        assert_eq!(fs::read(&original)?, b"before");
+        Ok(())
+    }
 
     #[test]
     fn replace_requires_explicit_commit_and_preserves_the_optional_backup() -> Result<()> {

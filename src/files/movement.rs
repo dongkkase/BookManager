@@ -44,6 +44,8 @@ pub struct Row {
 pub struct Draft {
     pub rows:Vec<Row>,
     pub excluded:Vec<(PathBuf,String)>,
+    // A merge can expand a single folder into many moves. The preview names the selected folder.
+    pub folder_plans: Vec<(PathBuf, PathBuf)>,
     pub conflicts:Vec<usize>,
     pub cursor:usize,
     pub target:Option<PathBuf>,
@@ -104,6 +106,7 @@ impl Draft {
             if folded(&to)==folded(path) || (version.folder && folded(&to).starts_with(folded(path))) {
                 draft.excluded.push((path.clone(),"같은 위치 또는 자기 하위 경로".into()));continue;
             }
+            if version.folder { draft.folder_plans.push((path.clone(), to.clone())); }
             *counts.entry(folded(&to)).or_insert(0usize)+=1;
             inputs.push(Change{from:path.clone(),to,version});
         }

@@ -1,5 +1,7 @@
 //! Persisted order shared by both the annotation browser and the reader.
 mod feed;
+mod filters;
+pub(crate) use filters::Kind;
 mod index;
 mod actions;
 mod export;

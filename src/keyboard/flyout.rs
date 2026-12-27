@@ -43,8 +43,19 @@ impl Desk {
     }
 
     pub(super) fn open_on_hover(&self, button: &Button) -> bool {
-        self.menu.context_parent() || (self.parent_button(button)
+        (self.menu.context_parent() && !self.keys.closed_trigger.is_some_and(|r| button.bounds.get() == Some(r)))
+            || (self.parent_button(button)
             && self.keys.history.last().is_some_and(|back| back.id != button.id))
+    }
+
+    pub(super) fn toggle_flyout(&mut self, button: &Button, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !button.branch() || !self.parent_button(button)
+            || self.keys.history.last().is_none_or(|back| back.id != button.id) { return false; }
+        // Clicking an already expanded trigger collapses it until the pointer re-enters the row.
+        self.keys.closed_trigger = button.bounds.get();
+        self.restore_control(true, w, cx);
+        cx.notify();
+        true
     }
 
     pub(super) fn activate_parent(&mut self, button: &Button) {
@@ -61,6 +72,9 @@ impl Desk {
     }
 
     pub(crate) fn leave_flyout(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.keys.closed_trigger.is_some_and(|r| !r.contains(&e.position)) {
+            self.keys.closed_trigger = None;
+        }
         if !self.menu.flyout() || w.last_input_was_keyboard() { return; }
         if self.keys.history.last().and_then(|b| b.bounds).is_some_and(|r| r.contains(&e.position)) {
             self.keep_flyout();

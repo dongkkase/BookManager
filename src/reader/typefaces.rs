@@ -1,5 +1,4 @@
 use super::*;
-use gpui::{ScrollStrategy,UniformListScrollHandle};
 use leaf::epub::BUNDLED;
 use std::collections::HashSet;
 
@@ -10,7 +9,9 @@ pub(super) struct Menu {
     pub system:Option<Vec<String>>,
     pub items:Vec<(String,bool)>,
     pub cursor:usize,
-    pub scroll:UniformListScrollHandle,
+    pub keyboard:bool,
+    pub scroll: ScrollHandle,
+    pub edges: Vec<f32>,
 }
 
 impl Menu {
@@ -29,7 +30,20 @@ impl Menu {
         group("프로그램 제공 폰트",&BUNDLED.map(str::to_string));
         if let Some(names)=&self.system {group("시스템 폰트",names);}
         self.cursor=self.items.iter().position(|(s,header)|!*header && s.eq_ignore_ascii_case(active)).unwrap_or(1);
-        self.scroll.scroll_to_item(self.cursor,ScrollStrategy::Nearest);
+        self.edges.clear();
+        self.edges.push(0.);
+        let mut y = 0.;
+        for (_, heading) in &self.items {
+            y += if *heading { 25. } else { 35. };
+            self.edges.push(y);
+        }
+    }
+
+    pub(super) fn visible(&self) -> std::ops::Range<usize> {
+        let y = -f32::from(self.scroll.offset().y);
+        let start = self.edges.partition_point(|&end| end <= y).saturating_sub(3);
+        let end = self.edges.partition_point(|&end| end < y + 360.) + 2;
+        start..end.min(self.items.len())
     }
 
     fn advance(&mut self,next:bool) {
@@ -38,7 +52,9 @@ impl Menu {
             i=n;
             if !header {
                 self.cursor=i;
-                self.scroll.scroll_to_item(i,ScrollStrategy::Nearest);
+                let from = -f32::from(self.scroll.offset().y);
+                let to = (self.edges[i + 1] - 348.).max(from).min(self.edges[i]);
+                self.scroll.set_offset(point(px(0.), px(-to)));
                 break;
             }
         }
@@ -53,8 +69,10 @@ impl Reader {
     }
 
     pub(super) fn toggle_fonts(&mut self,cx:&mut Context<Self>) {
+        self.typefaces.keyboard = false;
         self.typefaces.open = !self.typefaces.open;
         if !self.typefaces.open {return;}
+        self.typefaces.scroll = ScrollHandle::new();
         let active=self.active_font().to_string();
         self.typefaces.build(&self.families,&active);
         if self.typefaces.system.is_some() || self.typefaces.loading {return;}
@@ -82,9 +100,17 @@ impl Reader {
     pub(super) fn font_key(&mut self,key:&str,w:&mut Window,cx:&mut Context<Self>)->bool {
         use super::input::Action;
         match key {
-            "escape"=>self.action(Action::Fonts,w,cx),
+            "escape"=>self.action(Action::Dismiss,w,cx),
             "enter"=>self.action(Action::Typeface(self.typefaces.cursor),w,cx),
-            "up"|"down"=>self.typefaces.advance(key=="down"),
+            "up"|"down"=>{
+                if let Some(("typeface", _)) = self.controls.current(w)
+                    && let Some(index) = self.controls.index(w) {
+                    self.typefaces.cursor = index;
+                }
+                self.typefaces.keyboard = true;
+                self.typefaces.advance(key=="down");
+                w.focus(&self.focus,cx);
+            }
             _=>return false,
         }
         cx.notify();

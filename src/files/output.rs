@@ -1,9 +1,9 @@
 //! Stage every output beside its destination. Keep the original on its own
 //! volume until the final catalogue transaction succeeds, including on error.
 use super::engine::{Change,Plan,Version,check_parent,folded,label,move_exclusive,valid};
-use crate::{import::{Identity,identity},profile,publication::replace::check,work::Progress};
+use crate::{import::{Identity,identity},profile,publication::replace::{check,sync_output},work::Progress};
 use anyhow::{Context,Result,ensure};
-use std::{collections::HashSet,fs::{self,File},path::{Path,PathBuf}};
+use std::{collections::HashSet,fs,path::{Path,PathBuf}};
 use tempfile::TempPath;
 
 struct Original {
@@ -14,7 +14,7 @@ struct Original {
     backup:bool,
     moved:bool,
     #[cfg(unix)]
-    _lock:File,
+    _lock:fs::File,
 }
 
 pub struct Output {
@@ -60,14 +60,14 @@ impl Batch {
         self.create_parent(dest)?;
         check_parent(source)?;
         check(source,stamp)?;
+        let stat=source.symlink_metadata()?;
+        ensure!(source!=dest || !stat.permissions().readonly(),"읽기 전용 파일입니다.");
         ensure!(source==dest || identity(dest)?.is_none(),"같은 이름의 파일이 이미 있습니다.");
         let suffix=dest.extension().and_then(|s|s.to_str()).context("저장 확장자를 확인하세요.")?;
         let temp=tempfile::Builder::new().prefix(".bm-output-").suffix(&format!(".{suffix}"))
-            .tempfile_in(dest.parent().unwrap())?.into_temp_path();
+            .tempfile_in(dest.parent().unwrap()).context("저장 폴더에 임시 파일을 만들 수 없습니다.")?.into_temp_path();
         build(&temp)?;
-        let stat=source.symlink_metadata()?;
-        fs::set_permissions(&temp,stat.permissions())?;
-        File::open(&temp)?.sync_all()?;
+        sync_output(&temp,&stat)?;
         let version=Version::read(&temp)?;
         ensure!(!version.folder && version.size()>0,"빈 파일은 저장하지 않습니다.");
         check(source,stamp)?;
@@ -82,12 +82,12 @@ impl Batch {
         check(source,stamp)?;
         ensure!(self.sources.insert(folded(source)) && self.names.contains(&folded(first)),
             "입력 파일과 결과 파일의 연결을 확인하세요.");
-        ensure!(!source.symlink_metadata()?.permissions().readonly(),"읽기 전용 파일입니다.");
+        ensure!(!source.symlink_metadata()?.permissions().readonly(),"{} · 읽기 전용 파일입니다.",label(source));
         let version=Version::read(source)?;
         #[cfg(unix)]
         let lock={
             use std::os::unix::fs::MetadataExt;
-            let file=File::open(source)?;
+            let file=fs::File::open(source)?;
             ensure!(file.metadata()?.nlink()==1,"하드 링크가 연결된 파일입니다.");
             file.try_lock().context("다른 창에서 파일을 사용 중입니다.")?;
             file
@@ -156,7 +156,8 @@ impl Batch {
         for o in &mut self.originals {
             ensure!(!p.stopped(),"작업 중단");
             check(&o.source,&o.stamp)?;
-            move_exclusive(&o.source,&o.saved)?;
+            move_exclusive(&o.source,&o.saved)
+                .map_err(|e|anyhow::anyhow!("{} · 원본 보관 실패 · {e:#}",label(&o.source)))?;
             o.moved=true;
             o.version.check(&o.saved)?;
         }
@@ -166,7 +167,8 @@ impl Batch {
             p.mark("저장 위치 확인",&label(&o.path),i,total);
             let temp=o.temp.take().context("저장할 파일을 찾지 못했습니다.")?;
             o.version.check(&temp)?;
-            temp.persist_noclobber(&o.path).context("이미 존재하는 파일에는 덮어쓸 수 없습니다.")?;
+            temp.persist_noclobber(&o.path)
+                .map_err(|e|anyhow::anyhow!("{} · 결과 파일 저장 실패 · {}",label(&o.path),e.error))?;
             o.installed=true;
             o.version.check(&o.path)?;
         }
@@ -221,4 +223,30 @@ impl Drop for Batch {
             for dir in self.dirs.iter().rev() {let _=fs::remove_dir(dir);}
         }
     }
+}
+
+#[test]
+fn read_only_source_can_be_exported_but_not_replaced()->Result<()> {
+    let tmp=tempfile::tempdir()?;
+    let dir=tmp.path().canonicalize()?;
+    let source=dir.join("읽기 전용.zip");
+    let export=dir.join("변환.cbz");
+    fs::write(&source,b"original")?;
+    let permissions=source.metadata()?.permissions();
+    let mut locked=permissions.clone();
+    locked.set_readonly(true);
+    fs::set_permissions(&source,locked)?;
+    let stamp=identity(&source)?.unwrap();
+    let mut batch=Batch::default();
+    let err=batch.stage(&source,&stamp,&source,None,|_|panic!("read-only input must not be rewritten")).unwrap_err();
+    assert!(err.to_string().contains("읽기 전용"));
+    let staged=batch.stage(&source,&stamp,&export,None,|file|Ok(fs::write(file,b"converted")?))?;
+    assert_eq!(fs::read(staged)?,b"converted");
+    assert!(batch.replace(&source,&stamp,&export,false).is_err());
+    drop(batch);
+    assert!(source.metadata()?.permissions().readonly());
+    fs::set_permissions(&source,permissions)?;
+    assert_eq!(fs::read(&source)?,b"original");
+    assert_eq!(fs::read_dir(&dir)?.count(),1);
+    Ok(())
 }

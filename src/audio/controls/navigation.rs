@@ -1,0 +1,199 @@
+//! Keep navigation of an individual control separate from player-wide shortcuts.
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::audio) enum Choice {
+    Back,
+    Forward,
+    Speed,
+}
+
+impl Choice {
+    pub(in crate::audio) fn name(self) -> &'static str {
+        match self {
+            Self::Back => "skip-back",
+            Self::Forward => "skip-front",
+            Self::Speed => "rate",
+        }
+    }
+
+    pub(in crate::audio) fn index(self, p: state::Preferences) -> usize {
+        let seconds = match self {
+            Self::Back => p.back,
+            Self::Forward => p.forward,
+            Self::Speed => return p.speed,
+        };
+        SKIPS.iter().position(|&s| s == seconds).unwrap_or(0)
+    }
+
+    pub(super) fn len(self) -> usize {
+        if self == Self::Speed { SPEEDS.len() } else { SKIPS.len() }
+    }
+
+    pub(super) fn label(self, i: usize) -> String {
+        if self == Self::Speed { format!("{}×", SPEEDS[i]) } else { format!("{}s", SKIPS[i]) }
+    }
+
+    pub(in crate::audio) fn command(self, i: usize) -> Command {
+        if self == Self::Speed { Command::Rate(i) } else { Command::Interval(self == Self::Forward, SKIPS[i]) }
+    }
+}
+
+fn step(key: &str, current: usize, last: usize) -> Option<usize> {
+    Some(match key {
+        "up" | "left" => current.saturating_sub(1),
+        "down" | "right" => (current + 1).min(last),
+        "home" => 0,
+        "end" => last,
+        _ => return None,
+    })
+}
+
+pub(in crate::audio) fn range(key: &str, current: f64, last: f64, delta: f64) -> Option<f64> {
+    Some(match key {
+        "left" | "down" => current - delta,
+        "right" | "up" => current + delta,
+        "home" => 0.,
+        "end" => last,
+        "pageup" => current + last / 10.,
+        "pagedown" => current - last / 10.,
+        _ => return None,
+    }.clamp(0., last))
+}
+
+impl Panel {
+    fn move_tab(&mut self, reverse: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet == Sheet::None {
+            // At both breakpoints the audio element precedes the transport controls in tab order.
+            let order = ["playlist", "bookmarks", "info", "fullscreen", "settings", "position",
+                "mute", "volume", "prev", "back", "toggle", "ahead", "next", "rate", "queue"];
+            let names = order.into_iter().filter(|&id| {
+                if id == "queue" {
+                    let list = &self.now.playlist;
+                    list.ready && !list.failed && !list.queue.is_empty()
+                } else { self.controls.bounds(id).is_some() }
+            }).collect::<Vec<_>>();
+            if names.is_empty() { return; }
+            let current = if self.queue_focus.is_focused(w) { "queue" } else {
+                self.controls.current(w).map(|(id, _)| id).unwrap_or_default()
+            };
+            let next = match names.iter().position(|&name| name == current) {
+                Some(i) if reverse => (i + names.len() - 1) % names.len(),
+                Some(i) => (i + 1) % names.len(),
+                None if reverse => names.len() - 1,
+                None => 0,
+            };
+            if names[next] == "queue" {
+                self.queue_focus.focus(w, cx);
+                self.queue.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+                crate::keyboard::reveal(&self.page, self.queue.0.borrow().base_handle.bounds());
+            } else {
+                self.controls.focus(names[next], w, cx);
+                if let Some(rect) = self.controls.bounds(names[next]) { crate::keyboard::reveal(&self.page, rect); }
+            }
+            return;
+        }
+        let was_list = self.queue_focus.is_focused(w);
+        let marks = self.now.status.marks.len() * 2;
+        if self.sheet == Sheet::Bookmarks && was_list && let Some(i) = self.mark_focus
+            && let Some(next) = i.checked_add_signed(if reverse { -1 } else { 1 }).filter(|&j| j < marks) {
+            self.mark_focus = Some(next);
+            self.bookmarks.scroll_to_item(next / 2, ScrollStrategy::Nearest);
+            return;
+        }
+        if reverse { w.focus_prev(cx); } else { w.focus_next(cx); }
+        if self.queue_focus.is_focused(w) {
+            match self.sheet {
+                Sheet::Bookmarks if marks > 0 => {
+                    let next = if reverse { marks - 1 } else { 0 };
+                    self.mark_focus = Some(next);
+                    self.bookmarks.scroll_to_item(next / 2, ScrollStrategy::Nearest);
+                }
+                Sheet::List => self.list.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
+                _ => self.queue.scroll_to_item(self.cursor, ScrollStrategy::Nearest),
+            }
+        } else if let Some((name, rect)) = self.controls.current(w) && name != "close-sheet" {
+            crate::keyboard::reveal(&self.settings, rect);
+        }
+    }
+
+    pub(in crate::audio) fn control_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = e.keystroke.key.as_str();
+        let reverse = e.keystroke.modifiers.shift;
+        if let Some((choice, i)) = self.choice {
+            if key == "escape" {
+                self.choice = None;
+            } else if key == "tab" {
+                self.act(Action::Apply(choice, i), w, cx);
+                self.move_tab(reverse, w, cx);
+            } else if let Some(j) = step(key, i, choice.len() - 1) {
+                self.choice = Some((choice, j));
+            }
+            // Enter and Space activate the focused button on keyup.
+            return true;
+        }
+        if key == "escape" { return false; }
+        if key == "tab" {
+            self.move_tab(reverse, w, cx);
+            return true;
+        }
+        if self.queue_focus.is_focused(w) {
+            if self.sheet == Sheet::Bookmarks {
+                if !e.is_held && matches!(key, "enter" | "space")
+                    && let Some(i) = self.mark_focus && let Some(&t) = self.now.status.marks.get(i/2) {
+                    self.act(Action::Send(if i%2 == 0 { Command::Seek(t) } else { Command::Delete(t) }), w, cx);
+                }
+                return true;
+            }
+            let list = &self.now.playlist;
+            let last = list.queue.len().saturating_sub(1);
+            if matches!(key, "up" | "down" | "home" | "end") {
+                self.cursor = step(key, self.cursor, last).unwrap_or(self.cursor);
+                let handle = if self.sheet == Sheet::List { &self.list } else { &self.queue };
+                handle.scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+                return true;
+            }
+            if matches!(key, "space" | "enter") {
+                if !e.is_held && !self.now.busy && self.cursor != list.index {
+                    self.act(Action::Open(self.cursor), w, cx);
+                }
+                return true;
+            }
+        }
+        if let Some((name, _)) = self.controls.current(w) {
+            let status = &self.now.status;
+            if let Some(field) = [Choice::Speed, Choice::Back, Choice::Forward].into_iter().find(|c| c.name() == name) {
+                if let Some(i) = step(key, field.index(status.prefs), field.len()-1) {
+                    self.act(Action::Apply(field, i), w, cx);
+                }
+            } else if name == "position" && status.duration > 0. {
+                if let Some(t) = range(key, status.position, status.duration, 0.1) {
+                    self.act(Action::Send(Command::Seek(t)), w, cx);
+                }
+            } else if matches!(name, "volume" | "settings-volume") {
+                let start = status.prefs.volume;
+                if let Some(n) = range(key, f64::from(start), 100., 1.) {
+                    self.act(Action::Send(Command::Volume(n as i32 - i32::from(start))), w, cx);
+                }
+            }
+            return true;
+        }
+        if self.sheet != Sheet::None {
+            let visible = f32::from(self.settings.bounds().size.height);
+            let max = f32::from(self.settings.max_offset().y);
+            if max > 0. {
+                let start = f32::from(-self.settings.offset().y);
+                let delta = if key == "space" { if reverse { -visible } else { visible } } else { 0. };
+                let y = match key {
+                    "up" => start - 40., "down" => start + 40.,
+                    "home" => 0., "end" => max,
+                    "pageup" => start - visible, "pagedown" => start + visible,
+                    _ => start + delta,
+                };
+                self.settings.set_offset(point(px(0.), -px(y.clamp(0., max))));
+            }
+            return true;
+        }
+        false
+    }
+}

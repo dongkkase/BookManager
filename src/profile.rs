@@ -85,6 +85,13 @@ pub fn open_private(path: &Path) -> Result<File> {
     Ok(options.write(true).read(true).create(true).truncate(false).open(path)?)
 }
 
+pub(crate) fn sync_staged_database(path: &Path) -> Result<()> {
+    // Windows requires a writable handle for FlushFileBuffers.
+    OpenOptions::new().write(true).open(path)
+        .and_then(|file| file.sync_all())
+        .context("임시 DB 파일을 디스크에 저장할 수 없습니다.")
+}
+
 pub fn publish(path: &Path, data: &[u8]) -> Result<()> {
     let root = path.parent().context("저장할 폴더가 없습니다.")?;
     ensure_private(root)?;
@@ -94,4 +101,23 @@ pub fn publish(path: &Path, data: &[u8]) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syncing_staged_database_never_creates_or_truncates_it() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("library.db");
+        assert!(sync_staged_database(&path).is_err());
+        assert!(!path.try_exists()?);
+
+        let data = b"existing database contents";
+        fs::write(&path, data)?;
+        sync_staged_database(&path)?;
+        assert_eq!(fs::read(&path)?, data);
+        Ok(())
+    }
 }

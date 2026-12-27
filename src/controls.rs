@@ -41,7 +41,7 @@ impl Desk {
         px((self.width * 0.0135).clamp(10., 24.))
     }
 
-    pub fn path_bar(&self, cx: &Context<Self>) -> Div {
+    pub fn path_bar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let c = self.c;
         let avail = self.browse_width();
         let compact = avail < 890.;
@@ -79,58 +79,53 @@ impl Desk {
             }
         }
         bar = bar.child(rule(c.line, 30.).mx(px(4.)));
-        let mut path = row().flex_1().gap(px(7.)).overflow_hidden().child(button(
-            square("FolderOpen", c),
-            "choose-path",
-            c,
-            cx,
-            Desk::edit_path,
-        ));
-        let limit = if avail > 1080. || wrap { 3 } else if compact { 1 } else { 2 };
-        let location = if matches!(route, Route::Author(_)) { Route::Authors } else { route };
-        let (hidden, parts) = trail(&self.lib, &self.crumbs(location), limit);
-        let last = parts.len().saturating_sub(1);
-        if hidden && (!compact || wrap) {
-            path = path.child(button(row().h(px(28.)).child(label("…", 12., 500., c.muted)),
-                "more-crumbs", c, cx, Desk::edit_path));
-        }
-        for (i, part) in parts.into_iter().enumerate() {
-            if i > 0 || hidden && (!compact || wrap) {
-                path = path.child(icon("ChevronRight", 10., c.muted));
+        let editing = self.menu == Menu::Address;
+        let mut path = row().relative().h(px(34.)).ml(px(2.)).flex_1().min_w_0().rounded(px(7.)).border_1()
+            .border_color(if editing { rgb(c.accent) } else { rgba(0) })
+            .when(editing, |n| n.bg(rgb(c.card)).shadow(vec![BoxShadow {
+                color: rgb(c.accent).opacity(0.16).into(), inset: false, offset: point(px(0.), px(0.)),
+                blur_radius: px(0.), spread_radius: px(3.),
+            }]));
+        if editing {
+            path = path.child(self.address_field(cx));
+        } else {
+            let location = if matches!(route, Route::Author(_)) { Route::Authors } else { route };
+            let (hidden, parts) = if matches!(location, Route::Collection(_)) { (false, vec![Crumb::Location(location)]) }
+                else { trail(&self.lib, &self.crumbs(location), 3) };
+            let last = parts.len().saturating_sub(1);
+            let mut trail = row().flex_1().min_w_0().gap(px(6.)).overflow_hidden();
+            if hidden { trail = trail.child(label("…", 12., 500., c.muted).flex_none()); }
+            for (i, part) in parts.into_iter().enumerate() {
+                if i > 0 || hidden { trail = trail.child(icon("ChevronRight", 10., c.muted)); }
+                let caption = match &part {
+                    Crumb::Location(loc @ Route::Collection(_)) => format!("{} / {}", interface::tr("컬렉션"), loc.title(&self.lib)),
+                    Crumb::Location(loc) => loc.title(&self.lib).to_owned(),
+                    Crumb::Directory(p) => p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned(),
+                };
+                trail = trail.child(line(caption, 12., if i == last { 600. } else { 500. },
+                    if i == last { c.ink } else { c.muted }).max_w(px(if i == last { 182. } else { 142. })));
             }
-            let caption = match &part {
-                Crumb::Location(loc) => loc.title(&self.lib).to_owned(),
-                Crumb::Directory(p) => p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned(),
+            let target = row().h_full().flex_1().min_w_0()
+                .child(center().w(px(29.)).flex_none().child(icon("FolderOpen", 16., c.muted)))
+                .child(trail).when(!virtual_path, |n| n.child(center().w(px(22.)).flex_none().child(icon("ChevronDown", 12., c.muted))));
+            path = if virtual_path { path.child(target) } else {
+                path.child(click(target, "choose-path", cx, Self::focus_folder_address).cursor_text())
             };
-            path = path.child(button(
-                row().h(px(28.)).rounded(c.round(6.)).min_w_0().child(line(
-                    caption, 12., if i == last { 630. } else { 540. },
-                    if i == last { c.ink } else { c.muted },
-                )),
-                ("crumb", i), c, cx,
-                move |s, w, cx| {
-                    if i == last && matches!(route, Route::Author(_)) { s.go(Route::Authors, w, cx); return; }
-                    if i == last { s.edit_path(w, cx); return; }
-                    match &part {
-                        Crumb::Location(loc) => s.go(*loc, w, cx),
-                        Crumb::Directory(p) => {
-                            if let Some(id) = s.lib.directory(p) { s.go(Route::Folder(id), w, cx); }
-                            else { s.browse_here(p.clone(), w, cx); }
-                        }
-                    }
-                },
-            ));
+        }
+        if let Route::Folder(i) = route {
+            let fav = self.lib.favorites.contains(&i);
+            let star = center().size(px(24.)).flex_none().mr(px(3.)).rounded(px(3.))
+                .child(icon(if fav { "StarFill" } else { "Star" }, 15., if fav { 0xde9c16 } else { c.muted }));
+            let button = button(star, "fav", c, cx, move |s,_,cx| s.toggle_favorite(i, cx));
+            path = path.child(button.when(editing, |n| n.absolute().right_0().w(px(0.)).overflow_hidden().opacity(0.)));
         }
         bar = bar.child(path);
-        if !virtual_path {
-            bar = bar.child(button(square("ChevronDown", c), "path-folders", c, cx, |s, w, cx| s.pop(Menu::Folders, w, cx)));
-        }
         if list {
             bar = bar.child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Self::rescan));
             if collections && self.lib.local {
-                let (name, text) = if self.lib.collections.is_empty() { ("Plus", "컬렉션 등록") } else { ("Settings", "컬렉션 관리") };
-                let node = outline(c).h(px(34.)).gap(px(6.)).ml(px(10.)).child(icon(name, 13., c.ink))
-                    .when(!compact || wrap, |n| n.child(label(text, 12., 550., c.ink)));
+                let (name, text) = if self.lib.collections.is_empty() { ("ToolPlus", "컬렉션 등록") } else { ("ReaderGear", "컬렉션 관리") };
+                let node = outline(c).h(px(34.)).gap(px(6.)).ml(px(10.)).rounded(px(7.)).shadow(c.card_shadow())
+                    .child(icon(name, 12., c.ink)).when(!compact || wrap, |n| n.child(label(text, 12., 560., c.ink)));
                 bar = bar.child(button(node, "new-list", c, cx, Self::new_collection));
             } else if matches!(route, Route::Authors | Route::Author(_)) && self.can_automate_authors() {
                 let enabled = self.automatic_authors();
@@ -150,33 +145,24 @@ impl Desk {
             bar = bar.child(button(action("FolderSearch", "검사 결과"), "files-return", c, cx,
                 |s, w, cx| s.pop(Menu::FileCheck, w, cx)));
         } else if matches!(route, Route::Folder(_)) {
-            let fav = matches!(route,Route::Folder(i) if self.lib.favorites.contains(&i));
-            let star = center().size(px(30.)).rounded(c.round(6.)).child(icon(
-                if fav { "StarFill" } else { "Star" },
-                15.,
-                if fav { 0xde9c16 } else { c.muted },
-            ));
-            bar = bar
-                .child(button(star, "fav", c, cx, move |s, w, cx| {
-                    if let Route::Folder(i) = route {
-                        s.toggle_favorite(i, cx);
-                    } else {
-                        s.go(Route::Favorites, w, cx);
-                    }
-                }))
-                .child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
+            bar = bar.child(button(square("RefreshCw", c).mx(px(6.)), "rescan", c, cx, Desk::rescan));
         }
         let accessory = if route == Route::Recent { if compact && !wrap { 46. } else { 145. } }
             else if list { 0. } else if small { 45. } else if narrow { 74. } else { 84. };
         let search_size = (tools_width - accessory - if collections && !wrap { 108. } else { 0. }).max(180.);
+        let focused = self.query_focused(w, cx);
         let mut search = row()
             .h(px(40.))
             .when_else(wrap, |n| n.flex_1(), |n| n.w(px(search_size)).flex_none())
             .rounded(c.round(8.))
             .px(px(6.))
-            .bg(rgb(c.soft))
+            .bg(rgb(if focused { c.card } else { c.soft }))
             .border_1()
-            .border_color(rgb(if self.menu == Menu::Search { c.accent } else { c.line }))
+            .border_color(rgb(if focused { c.accent } else { c.line }))
+            .when(focused, |n| n.shadow(vec![BoxShadow {
+                color: rgb(c.accent).opacity(0.18).into(), inset: false, offset: point(px(0.), px(0.)),
+                blur_radius: px(0.), spread_radius: px(3.),
+            }]))
             .ml(px(if wrap { 0. } else { 17. }));
         if !list {
             let targets = self.browser.global_search && self.browser.can_search_all() && self.lib.local;
@@ -205,56 +191,55 @@ impl Desk {
                 search = search.child(self.bar_button(trigger, key, cx)).child(rule(c.line, 14.));
             }
         }
-        search = search
-            .child(button(square("Search", c).w(px(along)).mx(px(4.)), "search-go", c, cx, |s, w, cx| {
-                let value = s.search.read(cx).content.to_string();
-                if value.is_empty() {
-                    s.start_search(w, cx);
-                } else {
-                    s.apply_search(value, w, cx);
-                }
+        let mut form = row().h(px(30.)).flex_1().min_w_0().gap(px(3.)).pl(px(5.))
+            .child(button(square("Search", c).w(px(along)), "search-go", c, cx, |s, w, cx| {
+                s.submit_query(s.search.read(cx).content.to_string(), w, cx);
             }))
             .child(div().flex_1().min_w_0().overflow_hidden().text_color(rgb(c.ink))
                 .on_mouse_down(MouseButton::Left,cx.listener(|s,_,w,cx|{
                     if s.menu==Menu::None {s.start_search(w,cx);}
                 })).child(self.search.clone()));
-        if !self.browser.query.is_empty() {
-            search = search.child(button(square("X", c), "search-clear", c, cx, |s, w, cx| {
-                s.apply_search(String::new(), w, cx)
+        if !self.search.read(cx).content.is_empty() {
+            form = form.child(button(square("X", c).w(px(along)), "search-clear", c, cx, |s, w, cx| {
+                s.submit_query(String::new(), w, cx)
             }));
         } else if tools_width > 465_f32.max(interface::size(28. * 13.)) {
-            search = search.child(button(
-                center()
-                    .h(px(18.))
-                    .rounded(px(4.))
-                    .px(px(5.))
-                    .border_1()
-                    .border_color(rgb(c.line))
-                    .bg(rgb(c.bg))
-                    .child(icon("Command", 11., c.muted))
-                    .child(label(" F", 10., 560., c.muted)),
-                "shortcut-f",
-                c,
-                cx,
-                Desk::start_search,
-            ));
+            form = form.child(center().h(px(18.)).mx(px(4.)).rounded(px(5.)).px(px(6.)).border_1()
+                .border_color(rgb(c.line)).bg(rgb(c.bg))
+                .when_else(cfg!(target_os="macos"), |n| n.child(icon("Command", 11., c.muted)),
+                    |n| n.child(label("Ctrl", 10., 550., c.muted)))
+                .child(label(" F", 10.5, 550., c.muted)));
         }
-        search = search.child(button(square("History", c).w(px(along)).ml(px(5.)), "search-history", c, cx, Desk::start_search));
+        form = form.child(button(square("History", c).w(px(along)), "search-history", c, cx, Self::toggle_query_history));
+        search = search.child(form);
         if !list && self.lib.local {
-            search = search
-                .child(button(square("Database", c).w(px(along)), "search-db", c, cx, Self::open_index));
+            let busy = self.find.index.busy();
+            let mut action = center().w(px(along)).h(px(28.)).flex_none().rounded(px(6.));
+            if busy && !cx.global::<settings::Motion>().reduced(cx) {
+                action = action.child(icon("SupportSpinner", 14., c.accent).with_animation("content-index-busy",
+                    Animation::new(Duration::from_millis(800)).repeat().with_max_fps(30.),
+                    |n,t| n.with_transformation(Transformation::rotate(radians(t * std::f32::consts::TAU)))));
+            } else {
+                action = action.child(icon("Database", 14., if busy { c.accent } else { c.muted }));
+            }
+            search = search.child(explain(button(action, "search-db", c, cx, Self::open_index), "내용 검색 인덱스 관리", c));
         }
         let (path, mut tools) = if wrap { (Some(bar), row().flex_none().h(px(40.)).w_full().px(padding)) }
             else { (None, bar) };
-        tools = tools.child(search);
+        tools = tools.child(self.query_form(search, cx));
         if !list {
+            let count = self.browser.tags.selected.len();
+            let color = if count > 0 { c.accent } else { c.ink };
             let tags = outline(c).h(px(40.)).ml(px(if wrap { 9. } else { 6. })).px(px(if narrow { 9. } else { 14. }))
-                .child(icon("Tags", 15., c.ink)).when(tag_title, |e| e.child(label("태그", 13., 620., c.ink)));
+                .when(count > 0, |n| n.bg(rgb(c.tint)).border_color(rgb(c.accent)))
+                .child(icon("Tags", 15., color)).when(tag_title, |e| e.child(label("태그", 13., 620., color)))
+                .when(count > 0, |n| n.child(label(number(count), 11., 700., color).min_w(px(16.)).text_center()));
             tools = tools.child(button(tags, "genres", c, cx, Self::open_tags));
         } else if route == Route::Recent {
-            let clear = outline(c).ml(px(10.)).h(px(34.)).gap(px(6.)).child(icon("Trash2", 12., c.danger))
+            let clear = outline(c).ml(px(10.)).h(px(34.)).gap(px(6.)).rounded(px(7.)).shadow(c.card_shadow())
+                .child(icon("ContextTrash", 12., c.danger))
                 .when(!compact || wrap, |n| n.child(label("최근 기록 전체 삭제", 12., 550., c.danger)));
-            tools = if self.lib.recent.is_empty() || self.lib.shared.is_none() { tools.child(clear.opacity(0.45)) }
+            tools = if self.lib.recent.is_empty() || !self.editable_history() { tools.child(clear.opacity(0.45)) }
                 else { tools.child(button(clear, "clear-history", c, cx, Self::confirm_history)) };
         }
         if let Some(path) = path { col().flex_none().w_full().gap(px(5.)).child(path).child(tools) } else { tools }
@@ -473,62 +458,9 @@ impl Desk {
         }
     }
 
-    pub fn filter_tags(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let b = &self.browser;
-        let mut tags = row()
-            .h(px(35.))
-            .flex_none()
-            .w_full()
-            .px(px(16.))
-            .bg(c.surface(c.panel))
-            .gap(px(6.))
-            .border_b_1()
-            .border_color(rgb(c.line))
-            .id("tags")
-            .overflow_x_scroll();
-        if b.filter_on() {
-            tags = tags.child(button(chip("X", "조건 해제", c).h(px(24.)), "clear-all", c, cx, |s, w, cx| {
-                s.browser.reset_filters();
-                s.apply_search(String::new(), w, cx);
-            }));
-        }
-        tags = self.search_badges(tags,cx);
-        if b.tags.active() {
-            tags = tags.child(button(chip("Tags",if b.tags.any { "하나 이상" } else { "모두 일치" },c).h(px(24.)),
-                "edit-tags",c,cx,Self::open_tags));
-            for (i,tag) in b.tags.selected.iter().enumerate() {
-                tags = tags.child(button(chip("X",&tag.name,c).h(px(24.)).max_w(px(198.)).overflow_hidden(),
-                    ("remove-tag",i),c,cx,move |s,w,cx| {
-                        if i < s.browser.tags.selected.len() { s.browser.tags.selected.remove(i); }
-                        s.refresh(w,cx);
-                    }));
-            }
-        }
-        if let Some(ch) = b.initial_filter {
-            tags = tags.child(label(library::initial_label(ch), 12., 600., c.muted));
-        }
-        if !b.groups.is_empty() {
-            tags = tags.child(button(chip("Layers", &interface::translated!("그룹 {}개", number(b.groups.len())), c).h(px(24.)),
-                "browse-groups", c, cx, |s,w,cx| s.pop(Menu::GroupList,w,cx)));
-        }
-        let top=self.shelf_rows().first_group(&self.grid_scroll.0.borrow().base_handle);
-        let start = top.saturating_sub(1).min(b.groups.len().saturating_sub(12));
-        for (i, (_, name, n)) in b.groups.iter().enumerate().skip(start).take(12) {
-            let closed = b.folded.contains(name);
-            tags = tags.child(button(
-                chip(if closed { "ChevronRight" } else { "ChevronDown" }, &format!("{name}  {}", number(*n)), c)
-                    .h(px(24.)).max_w(px(230.)).overflow_hidden().when(i == top && !closed, |e| e.bg(rgb(c.tint))),
-                ("sub-group", i),
-                c,
-                cx,
-                move |s, w, cx| s.fold_groups(Some(i), !closed, w, cx),
-            ));
-        }
-        col().flex_none().child(tags)
-    }
-
     pub fn fold_groups(&mut self, idx: Option<usize>, close: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let scroll = self.grid_scroll.0.borrow().base_handle.clone();
+        let position = self.shelf_rows().offset(&scroll);
         let b = &mut self.browser;
         if let Some(i) = idx {
             let Some((_, name, _)) = b.groups.get(i) else { return; };
@@ -539,43 +471,10 @@ impl Desk {
         b.project_groups(&self.lib);
         self.letter_at = None;
         self.jump.update(cx, |t,cx| t.reset(w,cx));
-        if self.menu != Menu::GroupList {
-            let rows=self.shelf_rows();
-            let scroll=self.grid_scroll.0.borrow().base_handle.clone();
-            let y=idx.and_then(|i|rows.group_top(i)).unwrap_or(0.);
-            rows.set_offset(&scroll,y,self.grid.height);
-            cx.on_next_frame(w,|_,_,cx|cx.notify());
-        }
+        let rows = self.shelf_rows();
+        rows.set_offset(&scroll, position, self.grid.height);
+        cx.on_next_frame(w, |_,_,cx| cx.notify());
         cx.notify();
-    }
-
-    pub fn group_list(&self, cx: &Context<Self>) -> Div {
-        let c = self.c;
-        let heading = row().w_full().h(px(38.)).gap(px(7.))
-            .child(label(interface::translated!("{}개", number(self.browser.groups.len())),12.,600.,c.muted))
-            .child(grow())
-            .child(button(chip("ChevronRight", "모두 접기", c), "fold-groups",c,cx,
-                |s,w,cx| s.fold_groups(None, true, w, cx)))
-            .child(button(chip("ChevronDown", "모두 펼치기", c), "unfold-groups",c,cx,
-                |s,w,cx| s.fold_groups(None, false, w, cx)));
-        let groups = uniform_list("group-jump", self.browser.groups.len(),
-            cx.processor(move |s, range: std::ops::Range<usize>, _, cx| {
-                range.map(|i| {
-                    let (_, name, size) = &s.browser.groups[i];
-                    let closed = s.browser.folded.contains(name);
-                    let name = row().flex_1().min_w_0().rounded(c.round(6.)).h(px(32.)).pr(px(8.))
-                        .child(line(name.clone(), 12.5, 600., c.ink)).child(grow())
-                        .child(label(number(*size), 12., 500., c.muted));
-                    row().h(px(36.)).gap(px(5.)).w_full()
-                        .child(button(square(if closed { "ChevronRight" } else { "ChevronDown" }, c),
-                            ("group-fold", i), c, cx, move |s,w,cx| s.fold_groups(Some(i), !closed,w,cx)))
-                        .child(button(name, ("group-go", i), c, cx, move |s,w,cx| {
-                            if closed { s.fold_groups(Some(i), false,w,cx); }
-                            if let Some(&(index,_,_)) = s.browser.groups.get(i) { s.jump_to(index,w,cx); }
-                        }))
-                }).collect::<Vec<_>>()
-            })).w_full().h(px((self.height - 170.).clamp(108., 391.)));
-        col().w_full().flex_none().child(heading).child(groups)
     }
 
     pub fn scale_to(&mut self, offset: f32, _: &mut Window, cx: &mut Context<Self>) {

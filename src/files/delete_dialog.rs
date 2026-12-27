@@ -1,6 +1,34 @@
 use super::*;
 use removal::{Action,Batch};
 
+const PERMANENT_DETAIL: &str = "NAS·네트워크 드라이브 등에서는 휴지통 이동을 지원하지 않을 수 있습니다. 영구 삭제하면 폴더 내부의 모든 항목도 삭제되며, 운영체제의 휴지통에서 복원할 수 없습니다. 아래 대상과 오류를 확인하세요.";
+
+impl Batch {
+    fn prompt_text(&self) -> (&'static str, String) {
+        let n = self.items.len();
+        let folders = self.items.iter().filter(|item| item.version.folder).count();
+        if self.action == Action::Permanent {
+            ("휴지통으로 이동할 수 없음", interface::translated!("휴지통으로 옮기지 못한 {}개 항목을 영구 삭제하시겠습니까?", n))
+        } else if folders == 1 && n == 1 {
+            ("폴더 삭제", interface::translated!("'{}' 폴더와 내부의 모든 파일을 삭제하시겠습니까?", engine::label(&self.items[0].path)))
+        } else if folders != 0 {
+            ("경고", interface::translated!("선택한 폴더 {}개와 파일 {}개를 삭제하시겠습니까? 폴더 내부의 모든 항목도 삭제됩니다.", folders, n-folders))
+        } else {
+            ("경고", interface::translated!("선택한 {}개의 파일을 정말 삭제하시겠습니까?", n))
+        }
+    }
+
+    fn permanent_detail(&self) -> Option<String> {
+        let mut detail = interface::tr(PERMANENT_DETAIL).to_owned();
+        for (item, reason) in self.items.iter().zip(&self.failures) {
+            detail.push_str(&format!("\n\n{}\n{}", item.path.display(), interface::tr(reason)));
+            // Keep the scrollable file list when the platform alert cannot show all paths.
+            if detail.len() > 4096 || detail.lines().count() > 18 { return None; }
+        }
+        (self.items.len() == self.failures.len()).then_some(detail)
+    }
+}
+
 impl Desk {
     pub fn delete_key(&mut self,key:&str,w:&mut Window,cx:&mut Context<Self>) {
         // Tree rows use their context menu for file actions. A shortcut
@@ -13,11 +41,7 @@ impl Desk {
         };
         match self.list_origin().unwrap_or(b.route) {
             Route::Favorites=>self.remove_favorites(cx),
-            Route::Recent if self.lib.shared.is_some()=>{
-                self.progress_targets=catalog::Picker::selected(entry,b,&self.lib).into_iter()
-                    .filter_map(|e|e.book(&self.lib)).collect();
-                if !self.progress_targets.is_empty() {self.pop(Menu::ForgetReading,w,cx);}
-            }
+            Route::Recent => self.forget_recent(entry, w, cx),
             Route::Collections=>{
                 if let Entry::Collection(id)=entry {self.prompt_collection_delete(id, w, cx);}
             }
@@ -70,8 +94,32 @@ impl Desk {
     }
 
     fn present_delete(&mut self,batch:Batch,w:&mut Window,cx:&mut Context<Self>) {
-        self.files.deletion=Some(batch);
+        self.files.deletion = Some(batch);
         self.pop(Menu::DeleteFiles,w,cx);
+        if self.automated || self.files.confirming || self.menu != Menu::DeleteFiles { return; }
+        let Some(batch) = &self.files.deletion else { return };
+        if !matches!(batch.action, Action::Trash | Action::Permanent) || !batch.errors.is_empty() { return; }
+        let (title, message) = batch.prompt_text();
+        let (detail, buttons) = if batch.action == Action::Permanent {
+            let Some(detail) = batch.permanent_detail() else { return };
+            (Some(detail), ["취소", "영구 삭제"])
+        } else { (None, ["아니오", "예"]) };
+        let Some(reply) = popup::question(w, interface::tr(title), &message, detail.as_deref(), buttons, cx) else { return };
+        let generation = self.generation;
+        let pending = self.files.deletion.take();
+        self.files.confirming = true;
+        cx.spawn_in(w, async move |desk, cx| {
+            let approved = reply.await;
+            let _ = desk.update_in(cx, |s,w,cx| {
+                s.files.confirming = false;
+                cx.notify();
+                if s.menu != Menu::DeleteFiles { return; }
+                if approved && generation == s.generation && !s.opening_book && !s.tracking_reader && s.audio.is_none() {
+                    s.files.deletion = pending;
+                    s.apply_deletion(w,cx);
+                } else { s.close_folder_dialog(w,cx); }
+            });
+        }).detach();
     }
 
     pub(super) fn apply_deletion(&mut self,w:&mut Window,cx:&mut Context<Self>) {
@@ -133,8 +181,7 @@ impl Desk {
 
     pub fn delete_title(&self)->&'static str {
         match self.files.deletion.as_ref().map(|b|b.action) {
-            Some(Action::Trash)=>"휴지통으로 이동할까요?",
-            Some(Action::Permanent)=>"휴지통 이동 실패 · 영구 삭제 확인",
+            Some(Action::Trash | Action::Permanent) => self.files.deletion.as_ref().unwrap().prompt_text().0,
             Some(Action::Reconcile)=>"완료되지 않은 삭제 기록 정리",
             _=>"삭제 결과",
         }
@@ -153,15 +200,17 @@ impl Desk {
             else {crate::interface::translated!("파일 {}개 · 폴더 {}개{}",number(n-folders),number(folders),
                 if folders>0 {"  ·  폴더 안의 모든 항목 포함"} else {""})};
         let (body,action)=match batch.action {
-            Action::Trash=>("실제 파일을 휴지통으로 이동합니다. 두 앱의 서재와 목록, 최근 읽음에서 제거합니다.","휴지통으로 이동"),
-            Action::Permanent=>("아래에서 휴지통으로 이동하지 못한 항목만 영구 삭제합니다. 되돌릴 수 없습니다.","영구 삭제"),
+            Action::Trash=>("","예"),
+            Action::Permanent=>(PERMANENT_DETAIL,"영구 삭제"),
             Action::Reconcile=>("디스크에서 이미 사라진 경로만 서재에서 정리합니다. 추가로 삭제하는 파일은 없습니다.","기록 정리"),
             Action::Report=>("완료된 항목만 서재에 반영했습니다. 접근 권한과 파일 상태를 확인하세요.",""),
         };
         let mut panel=col().p(px(12.)).w_full().gap(px(12.)).flex_none()
             .child(row().gap(px(7.)).child(icon("Trash2",17.,warning))
                 .child(label(summary,14.,660.,if permanent {warning} else {c.ink})))
-            .child(label(body,12.5,550.,if permanent {warning} else {c.muted}).whitespace_normal());
+            .when(matches!(batch.action, Action::Trash | Action::Permanent), |n| n.child(
+                label(batch.prompt_text().1,12.5,600.,if permanent {warning} else {c.ink}).whitespace_normal()))
+            .when(!body.is_empty(), |n| n.child(label(body,12.5,550.,if permanent {warning} else {c.muted}).whitespace_normal()));
         if permanent {
             panel=panel.child(label(crate::interface::translated!("이미 이동한 항목 {}개는 서재에 반영했습니다.",number(batch.count)),12.,560.,c.muted));
         }
@@ -186,7 +235,7 @@ impl Desk {
         })).h(px((rows as f32*58.).clamp(58.,280.))).w_full();
         panel=panel.child(div().flex_none().w_full().bg(rgb(c.soft)).rounded(px(7.)).overflow_hidden().child(list));
         let mut actions=row().w_full().gap(px(8.)).child(grow())
-            .child(button(outline(c).child(label(if report {"닫기"} else {"취소"},12.,630.,c.accent)),"delete-cancel",c,cx,
+            .child(button(outline(c).child(label(if report {"닫기"} else if batch.action == Action::Trash { "아니오" } else {"취소"},12.,630.,c.accent)),"delete-cancel",c,cx,
                 |s,w,cx|{s.menu=Menu::None;s.focus.focus(w,cx);}));
         if !report && n>0 {
             actions=actions.child(button(outline(c).child(label(action,12.,620.,warning)),"delete-apply",c,cx,Self::apply_deletion));

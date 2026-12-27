@@ -100,11 +100,6 @@ fn store(db: &Connection, path: &str, kind: &str, state: &Value, action: Option<
         "SELECT status,last_read_at FROM reading_states WHERE file_path=?1", [path],
         |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
     let timestamp = now();
-    if action == Some(Update::Forget) {
-        db.execute("UPDATE reading_states SET deleted_at=?1, updated_at=?1, revision=revision+1
-            WHERE file_path=?2 AND deleted_at=''", params![timestamp, path])?;
-        return Ok(());
-    }
     // A delayed turn still belongs to the original day. Keep updated_at at
     // commit time for clients that use it to detect a new revision.
     let read_time = state["updatedAt"].as_i64().and_then(DateTime::<Utc>::from_timestamp_millis)
@@ -224,7 +219,13 @@ impl Progress {
             (state_path(&tx,path)?.unwrap_or(key(path)?),false)
         };
         let current = version(&tx, &path)?;
-        let state = Snapshot::state_from(&tx, Path::new(&path))?.unwrap_or_default();
+        let mut state = Snapshot::state_from(&tx, Path::new(&path))?.unwrap_or_default();
+        // Only a local "remove from recent" action keeps the matching position.
+        // A reset, a later sync deletion or a replaced record cannot reuse it.
+        if state.is_null() && let Some((id, revision)) = &current
+            && let Some(stamp) = crate::reader::storage::recent::retained(id, *revision) {
+            state = Snapshot::state_at_revision(&tx, Path::new(&path), &stamp)?.unwrap_or_default();
+        }
         let activity_epoch=epoch(&tx).ok();
         let file=identity(Path::new(&path)).ok().flatten();
         tx.commit()?;
@@ -284,28 +285,39 @@ impl Shared {
 
     pub fn history(&self) -> Result<History> { History::read(&self.read()?) }
 
-    pub fn clear_history(&self, expected: History) -> Result<usize> {
+    pub fn remove_recent(&self, path: &Path, keep: impl FnOnce(&[(String, i64)], &str) -> Result<()>) -> Result<()> {
+        self.write(|tx| {
+            let Some(path) = state_path(tx, path)? else { return Ok(()); };
+            let Some(before) = version(tx, &path)? else { return Ok(()); };
+            let stamp = now();
+            if tx.execute("UPDATE reading_states SET deleted_at=?1,updated_at=?1,revision=revision+1
+                WHERE file_path=?2 AND deleted_at=''", params![&stamp, &path])? == 1 {
+                keep(&[before], &stamp)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn clear_history(&self, expected: History, keep: impl FnOnce(&[(String, i64)], &str) -> Result<()>) -> Result<usize> {
         self.write(|tx| {
             ensure!(History::read(tx)? == expected, "독서 이력이 바뀌었습니다. 내역을 다시 확인해 주세요.");
+            let stamp = now();
             let count = tx.execute("UPDATE reading_states SET deleted_at=?1,updated_at=?1,revision=revision+1
-                WHERE deleted_at=''", [now()])?;
+                WHERE deleted_at=''", [&stamp])?;
             ensure!(count == expected.count(), "처리할 수 없는 기록이 있습니다.");
+            keep(&expected.0, &stamp)?;
             Ok(count)
         })
     }
 
     pub fn update_reading(&self, paths: &[PathBuf], action: Update) -> Result<()> {
+        ensure!(action != Update::Forget, "목록에서 제거할 도서를 한 권 선택하세요.");
         ensure!(!paths.is_empty() && paths.len() <= 10_000, "한 번에 1만 권까지 선택할 수 있습니다.");
         self.write(|tx| {
             let mut lookup = tx.prepare_cached("SELECT coalesce(nullif(r.page_count,0),f.page_count,0),
                 coalesce(nullif(r.duration_seconds,0), f.duration_seconds,0)
                 FROM files f LEFT JOIN reading_states r ON f.path=r.file_path WHERE f.path=?1")?;
             for path in paths {
-                if action == Update::Forget {
-                    let Some(existing) = state_path(tx,path)? else { continue };
-                    store(tx,&existing,"",&Value::Null,Some(action),false)?;
-                    continue;
-                }
                 let indexed = file_key(tx,path)?;
                 let key = if let Some(k) = indexed { k } else {
                     let old = state_path(tx,path)?.context("서재에서 도서 경로가 변경됐습니다.")?;

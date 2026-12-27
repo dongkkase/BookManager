@@ -1,65 +1,103 @@
 use super::*;
+use crate::style::explain;
 
-pub(super) struct Hint(pub &'static str,pub Colors);
-impl Render for Hint {
-    fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        label(self.0,12.,560.,self.1.ink).px(px(10.)).py(px(5.)).rounded(px(6.))
-            .bg(rgb(self.1.card)).border_1().border_color(rgb(self.1.line)).shadow(shadow(0x10213d24,4.,10.))
-    }
+fn fraction(x: Pixels, bounds: Bounds<Pixels>) -> f32 {
+    (f32::from(x - bounds.left()) / f32::from(bounds.size.width).max(1.)).clamp(0., 1.)
 }
 
 impl Desk {
-    pub fn audio_bar(&self,cx:&Context<Self>)->Div {
-        let now=&self.audio.as_ref().unwrap().now;
-        let c=self.c;
-        let s=&now.status;
-        let id=now.id;
-        let details=&now.details;
-        let art=center().flex_none().size(px(37.)).bg(rgb(c.soft)).rounded(px(5.)).overflow_hidden()
-            .border_1().border_color(rgb(c.line))
-            .when_some(details.cover.clone(),|n,cover|n.child(img(cover).size_full().object_fit(ObjectFit::Cover)))
-            .when(details.cover.is_none(),|n|n.child(icon("Headphones",18.,c.accent)));
-        let area=std::rc::Rc::new(std::cell::Cell::new(None));
-        let measure=area.clone();
-        let ratio=(s.position/s.duration.max(0.001)).clamp(0.,1.) as f32;
-        let timeline=row().flex_1().h(px(16.)).min_w(px(32.)).cursor_pointer()
-            .on_children_prepainted(move |b,_,_|measure.set(b.first().copied()))
-            .child(row().w_full().h(px(4.)).bg(rgb(c.line)).rounded(px(2.))
-                .child(div().h_full().w(relative(ratio)).bg(rgb(c.accent)).rounded(px(2.))))
-            .id("mini-seek").on_mouse_down(MouseButton::Left,|_,_,cx|cx.stop_propagation())
-            .on_mouse_up(MouseButton::Left,cx.listener(move |desk,e:&MouseUpEvent,_,cx|{
-                cx.stop_propagation();
-                let Some(a)=desk.audio.as_ref().filter(|a|a.now.id==id && !a.now.busy) else {return;};
-                let Some(bounds)=area.get() else {return;};
-                let ratio=f32::from(e.position.x-bounds.origin.x)/f32::from(bounds.size.width).max(1.);
-                let end=a.now.status.duration;
-                if end>0. {let _=a.now.commands.try_send(Command::Seek(f64::from(ratio.clamp(0.,1.))*end));}
-            }));
-        let play=button(center().size(px(29.)).rounded_full().bg(rgb(c.accent))
-            .child(icon(if s.playing {"Pause"}else{"Play"},14.,c.button)),
-            "mini-play",c,cx,move |d,_,_|{
-                if let Some(a)=d.audio.as_ref().filter(|a|a.now.id==id && !a.now.busy) {
-                    let _=a.now.commands.try_send(Command::Toggle);
-                }
-            }).hover(move|n|n.bg(rgb(mix(c.accent,c.ink,0.14))));
-        let restore=button(square("ArrowUpRight",c).size(px(26.)),"mini-restore",c,cx,move |d,w,cx|{
-            if let Some(a)=d.audio.as_ref().filter(|a|a.now.id==id) {
-                if let Some(window)=a.window {let _=window.update(cx,|_,w,cx|{w.activate_window();cx.activate(true);});}
-                else {let _=d.show_audio_window(w,cx);}
+    pub(crate) fn preview_mini(&mut self, id: u64, bounds: Bounds<Pixels>, x: Pixels) {
+        self.drag = Some(crate::Drag::Mini(id, bounds, fraction(x, bounds)));
+    }
+
+    pub(crate) fn commit_mini(&self, id: u64, bounds: Bounds<Pixels>, x: Pixels) {
+        if let Some(a) = self.audio.as_ref().filter(|a| a.now.id == id && a.mini && !a.now.busy) {
+            let duration = a.now.status.duration;
+            if duration > 0. {
+                let _ = a.now.commands.try_send(Command::Seek(f64::from(fraction(x, bounds)) * duration));
             }
-        }).tooltip(move|_,cx|cx.new(|_|Hint("전체 플레이어로 돌아가기",c)).into());
-        row().flex_none().w(px(if self.width>1260. {340.}else{320.})).h(px(45.)).gap(px(5.)).px(px(5.))
-            .rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).shadow(shadow(0x1d2b4512,2.,8.))
+        }
+    }
+
+    pub(crate) fn mini_key(&self, key: &str) -> bool {
+        let Some(audio) = self.audio.as_ref().filter(|a| a.mini && !a.now.busy) else { return false; };
+        let status = &audio.now.status;
+        if let Some(next) = controls::range(key, status.position, status.duration, 0.1) {
+            let _ = audio.now.commands.try_send(Command::Seek(next));
+            return true;
+        }
+        matches!(key, "enter" | "space")
+    }
+
+    pub fn audio_bar(&self, cx: &Context<Self>) -> Div {
+        let now = &self.audio.as_ref().unwrap().now;
+        let c = self.c;
+        let s = &now.status;
+        let id = now.id;
+        let details = &now.details;
+        let compact = self.width <= 1260.;
+        let cover = details.cover.clone().or_else(||self.placeholders.picture(false));
+        let art = center().flex_none().size(px(37.)).bg(rgb(c.soft)).rounded(px(5.)).overflow_hidden()
+            .border_1().border_color(rgb(c.line))
+            .when_some(cover, |n, cover| n.child(img(cover).rounded(px(4.)).size_full().object_fit(ObjectFit::Cover)));
+        let area = std::rc::Rc::new(std::cell::Cell::new(None));
+        let measure = area.clone();
+        let shown = match self.drag {
+            Some(crate::Drag::Mini(track, _, p)) if track == id => f64::from(p) * s.duration,
+            _ => s.position,
+        };
+        let ratio = (shown / s.duration.max(0.001)).clamp(0., 1.) as f32;
+        let timeline = row().flex_1().h(px(12.)).min_w(px(28.)).px(px(4.5))
+            .on_children_prepainted(move |b,_,_| measure.set(b.first().copied()))
+            .child(row().w_full().h(px(3.)).bg(rgb(c.edge)).rounded(px(2.)).relative()
+                .child(div().h_full().w(relative(ratio)).bg(rgb(c.accent)).rounded(px(2.)))
+                .child(div().absolute().left(relative(ratio)).ml(px(-4.5)).size(px(9.)).rounded_full()
+                    .bg(rgb(c.accent)).border_1().border_color(rgb(c.card)).shadow(shadow(0x0000006b,1.,4.))));
+        let timeline = if s.duration > 0. && !now.busy {
+            explain(crate::keyboard::focusable(timeline, "mini-seek", cx).cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |desk, e: &MouseDownEvent, _, cx| {
+                    if let Some(bounds) = area.get() {
+                        desk.preview_mini(id, bounds, e.position.x);
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                })), "재생 위치", c).into_any_element()
+        } else { timeline.opacity(0.48).into_any_element() };
+        let circle = || center().size(px(26.)).flex_none().rounded_full().bg(rgb(c.bg)).border_1().border_color(rgb(c.line));
+        let play = click(circle().bg(rgb(c.accent)).border_color(rgb(c.accent))
+            .child(icon(if s.playing { "ReaderPause" } else { "ReaderPlay" }, 13., c.button)),
+            "mini-play", cx, move |d,_,_| {
+                if let Some(a) = d.audio.as_ref().filter(|a| a.now.id == id && !a.now.busy) {
+                    let _ = a.now.commands.try_send(Command::Toggle);
+                }
+            }).hover(move |n| n.bg(rgb(mix(c.accent, c.ink, 0.14))));
+        let restore = click(circle().child(icon("ReaderDesktop", 12., c.ink)), "mini-restore", cx, move |d,w,cx| {
+            if d.audio.as_ref().is_some_and(|a| a.now.id == id && a.mini) && let Err(e) = d.show_audio_window(w, cx) {
+                d.message(e.to_string(), cx);
+            }
+        }).hover(move |n| n.border_color(rgb(c.accent)).bg(rgb(c.tint)));
+        let close = click(circle().group("mini-close")
+            .child(icon("ReaderXmark", 13., c.ink).group_hover("mini-close", move |n| n.text_color(rgb(c.danger)))), "mini-close", cx, move |d,w,cx| {
+            if d.audio.as_ref().is_some_and(|a| a.now.id == id) { d.stop_audio(w, cx); }
+        }).hover(move |n| n.border_color(rgb(c.danger)).bg(rgb(c.soft)).text_color(rgb(c.danger)));
+        let artist = details.artist.as_str();
+        let known = !artist.is_empty() && artist != "아티스트 정보 없음";
+        let title = if known { format!("{} · {artist}", details.title) } else { details.title.clone() };
+        let identity = row().w_full().min_w_0().gap(px(5.))
+            .child(line(details.title.clone(), 11., 850., c.ink).flex_1().line_height(px(13.)))
+            .when(known, |n| n.child(line(details.artist.clone(), 10., 650., c.muted).w(relative(0.38)).line_height(px(12.))));
+        let time = label(format!("{} / {}", clock(shown), clock(s.duration)), 9., 400., c.muted).flex_none().line_height(px(10.))
+            .font_family(if cfg!(windows) { "Consolas" } else { "Menlo" });
+        row().flex_none().w(px(if compact { 320. } else { 340. })).h(px(45.))
+            .gap(px(if compact { 5. } else { 7. })).px(px(if compact { 4. } else { 5. }))
+            .rounded(px(7.)).border_1().border_color(rgb(c.line)).bg(rgb(c.card)).shadow(c.card_shadow())
             .child(art)
-            .child(col().flex_1().min_w_0().gap(px(1.))
-                .child(row().w_full().min_w_0().gap(px(4.))
-                    .child(line(details.title.clone(),12.,690.,c.ink).max_w(relative(0.72)))
-                    .child(line(details.artist.clone(),10.,500.,c.muted).flex_1()))
-                .child(row().w_full().gap(px(5.)).child(timeline)
-                    .child(label(format!("{} / {}",clock(s.position),clock(s.duration)),10.,540.,c.muted))))
-            .child(play).child(restore)
-            .child(button(square("X",c).size(px(24.)),"mini-close",c,cx,move |d,w,cx|{
-                if d.audio.as_ref().is_some_and(|a|a.now.id==id) {d.stop_audio(w,cx);}
-            }).tooltip(move|_,cx|cx.new(|_|Hint("재생 중지 및 미니 플레이어 닫기",c)).into()))
+            .child(col().flex_1().min_w_0().gap(px(2.))
+                .child(explain(identity.id("mini-title"), title, c))
+                .child(row().w_full().gap(px(5.)).child(timeline).child(time)))
+            .child(row().flex_none().gap(px(3.))
+                .child(explain(play, if s.playing { "일시정지" } else { "재생" }, c))
+                .child(explain(restore, "전체 플레이어로 돌아가기", c))
+                .child(explain(close, "재생 중지 및 미니 플레이어 닫기", c)))
     }
 }

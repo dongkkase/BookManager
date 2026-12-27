@@ -36,13 +36,13 @@ impl Dialog {
 
 impl Menu {
     pub(crate) fn common_dialog(self) -> bool {
-        matches!(self, Self::TxtConfirm|Self::TxtFind|Self::TxtSymbols(_)|Self::Libraries|Self::ArchiveName|Self::MetaFilters|Self::MetaSearch|Self::MetaReset|Self::MetaRemove(_)|Self::Scan(_,_)|Self::Commands|Self::GroupList|
+        matches!(self, Self::Redraw|Self::Recommendations|Self::TxtConfirm|Self::TxtFind|Self::TxtSymbols(_)|Self::Libraries|Self::ArchiveName|Self::MetaFilters|Self::MetaSearch|Self::MetaReset|Self::MetaRemove(_)|Self::Scan(_,_)|Self::Commands|
             Self::Genres|Self::Index|Self::Columns|Self::SaveLayout|Self::ReplaceLayout|Self::RemoveLayout|Self::MissingVolumes|Self::Book(_)|Self::AuthorEdit(_)|Self::AuthorAuto|Self::Contributors(_)|
             Self::EditBook(_)|Self::PickCollection|Self::NewCollection|
-            Self::RenameCollection(_)|Self::RemoveCollection(_)|Self::Note(_)|Self::NoteBooks|
-            Self::DeleteNote(_)|Self::NoteExport|Self::CopyNote|Self::ImportNotes|Self::ClearDuplicates|
+            Self::Note(_)|
+            Self::Rating(_)|Self::DeleteNote(_)|Self::NoteExport|Self::CopyNote|Self::ImportNotes|Self::ClearDuplicates|
             Self::Duplicates|Self::FileCheck|Self::Rename|Self::MoveFiles|Self::DeleteFiles|Self::GoTo|
-            Self::ReadingStatus|Self::ForgetReading|Self::ClearHistory)
+            Self::ClearHistory)
     }
 }
 
@@ -73,6 +73,12 @@ pub(crate) fn reveal_column(handle: &ScrollHandle, bounds: Bounds<Pixels>) -> Pi
 }
 
 impl Keys {
+    pub(crate) fn focus_dialog_root(&self, w: &mut Window, cx: &mut App) {
+        if let Some(dialog) = &self.dialog && !dialog.root.is_focused(w) {
+            dialog.root.focus(w, cx);
+        }
+    }
+
     pub(crate) fn wrap_dialog(&self,card:Div)->Div {
         if let Some(dialog)=&self.dialog {dialog.wrap(card)} else {card}
     }
@@ -85,7 +91,7 @@ impl Keys {
         }
         if matches!(button.name(), "ink-action" | "ink-picker") {
             reveal(&self.inner, bounds);
-        } else if !matches!(button.name(), "close" | "txt-dismiss" | "txt-all" | "txt-replace" | "symbol-done" | "inline-x" | "inline-apply" | "table-header" | "insert-matrix") {
+        } else if !matches!(button.name(), "close" | "close-daily" | "txt-dismiss" | "txt-all" | "txt-replace" | "symbol-done" | "inline-x" | "inline-apply" | "table-header" | "insert-matrix") {
             reveal(&self.scroll, bounds);
         }
     }

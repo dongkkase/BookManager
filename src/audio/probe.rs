@@ -10,6 +10,41 @@ impl Desk {
             let cmd=op.trim_start_matches("audio-");
             let number=cmd.split('-').next_back().and_then(|n|n.parse::<usize>().ok()).unwrap_or(0);
             let action=match cmd {
+                "compact" | "wide" => {
+                    let (x, y) = if cmd == "compact" { (820., 580.) } else { (1320., 870.) };
+                    w.resize(size(px(x), px(y)));
+                    None
+                }
+                _ if cmd.starts_with("ui-") => {
+                    let key = &cmd[3..];
+                    let active = panel.controls.current(w).map(|(name, _)| name).unwrap_or_default();
+                    let select = matches!(active, "skip-back" | "skip-front" | "rate");
+                    let activation = matches!(key, "enter" | "space");
+                    let movement = matches!(key, "up" | "down" | "left" | "right" | "home" | "end");
+                    let queue = panel.queue_focus.is_focused(w) && panel.sheet != Sheet::Bookmarks;
+                    let safe = matches!(key, "tab" | "shift-tab")
+                        || key == "escape" && (panel.choice.is_some() || panel.sheet != Sheet::None)
+                        || activation && (select || queue || matches!(active, "close-sheet" | "continuous" | "settings"
+                            | "playlist" | "bookmarks" | "info" | "add-mark" | "timer"))
+                        || movement && (queue || select || matches!(active, "position" | "settings-volume" | "volume")
+                            || panel.sheet != Sheet::None);
+                    if !safe { println!("BM {}",json!({"stage":op,"error":true})); return; }
+                    let ack = (activation && (panel.choice.is_some() || matches!(active, "continuous" | "add-mark" | "timer")
+                        || queue && panel.cursor != panel.now.playlist.index))
+                        || movement && panel.choice.is_none() && (select || matches!(active, "position" | "settings-volume" | "volume"))
+                        || key.ends_with("tab") && panel.choice.is_some();
+                    let key = ["enter", "space", "escape", "tab", "shift-tab", "up", "down", "left", "right", "home", "end"]
+                        .into_iter().find(|&k| k == key).unwrap();
+                    let key = gpui::Keystroke::parse(key).unwrap();
+                    w.defer(cx, move |w, cx| {
+                        w.dispatch_event(gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                            keystroke: key.clone(), is_held: false, prefer_character_input: false,
+                        }), cx);
+                        w.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: key }), cx);
+                    });
+                    if ack { return; }
+                    None
+                }
                 "list"=>Some(Action::Sheet(Sheet::List)),
                 "marks"=>Some(Action::Sheet(Sheet::Bookmarks)),
                 "settings"=>Some(Action::Sheet(Sheet::Settings)),
@@ -52,7 +87,7 @@ impl Panel {
         cx.on_next_frame(w,move|s,w,cx|{
             let list=&s.now.playlist;
             let details=&s.now.details;
-            if (!list.ready || details.version.is_none()) && start.elapsed()<Duration::from_secs(4) {
+            if ((!list.ready || details.version.is_none()) && start.elapsed()<Duration::from_secs(4)) || start.elapsed()<Duration::from_millis(70) {
                 s.after_frame(op,start,w,cx);
                 return;
             }
@@ -66,6 +101,10 @@ impl Panel {
             }
             let status=&s.now.status;
             println!("BM {}",json!({"stage":op,"tracks":list.queue.len(),"index":list.index,"list":list.ready,
+                "field":s.controls.current(w).map(|(n,_)|n).or_else(||s.queue_focus.is_focused(w).then_some("queue"))
+                    .or_else(||s.dialog_focus.is_focused(w).then_some("dialog")),
+                "slot":s.choice.map(|(_,i)|i),"cursor":s.cursor,"timer":s.controls.index(w),
+                "offset":f32::from(s.settings.offset().y),"queueOffset":f32::from(s.list.0.borrow().base_handle.offset().y),
                 "bookmarks":status.marks.as_ref(),"position":status.position,"volume":status.prefs.volume,
                 "duration":status.duration,"paused":!status.playing,"sheet":s.sheet!=Sheet::None,"codec":details.fields.contains_key("codec"),
                 "info":details.version.is_some(),"cover":details.cover.is_some(),"seconds":status.sleep.remaining(Instant::now())}));

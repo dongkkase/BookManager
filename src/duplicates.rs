@@ -13,6 +13,10 @@ mod scan;
 
 const PAGE: usize = 3;
 
+pub(crate) fn percentage(score: u16) -> String {
+    (f32::from(score) / 10.).to_string()
+}
+
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Scope {
     Selected,

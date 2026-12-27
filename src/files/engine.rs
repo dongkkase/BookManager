@@ -72,7 +72,37 @@ pub fn label(path:&Path)->String {
 }
 
 pub fn folded(path:&Path)->PathBuf {
-    PathBuf::from(path.to_string_lossy().nfd().flat_map(char::to_lowercase).collect::<String>())
+    let name=path.to_string_lossy().nfd().flat_map(char::to_lowercase).collect::<String>();
+    #[cfg(windows)]
+    let name=windows_comparison_name(name);
+    PathBuf::from(name)
+}
+
+// canonicalize may add a verbatim drive or UNC prefix. Normalize both
+// comparison keys, leaving the paths used for I/O and device names intact.
+#[cfg(any(windows,test))]
+fn windows_comparison_name(name:String)->String {
+    if let Some(rest)=name.strip_prefix(r"\\?\") {
+        if let Some(share)=rest.strip_prefix(r"unc\") {return format!(r"\\{share}");}
+        if matches!(rest.as_bytes(),[b'a'..=b'z',b':',b'\\',..]) {
+            return rest.to_owned();
+        }
+    }
+    name
+}
+
+#[test]
+fn windows_comparison_preserves_the_drive_and_network_share() {
+    for (name,expected) in [(r"\\?\c:\books",r"c:\books"),(r"\\?\unc\nas\books",r"\\nas\books"),
+        (r"\\nas\books",r"\\nas\books"),(r"\\?\volume{123}\books",r"\\?\volume{123}\books")] {
+        assert_eq!(windows_comparison_name(name.into()),expected);
+    }
+    #[cfg(windows)]
+    {
+        assert_eq!(folded(Path::new(r"\\?\C:\책")),folded(Path::new(r"C:\책")));
+        assert_eq!(folded(Path::new(r"\\?\UNC\NAS\책")),folded(Path::new(r"\\nas\책")));
+        assert_ne!(folded(Path::new(r"\\?\UNC\NAS\책")),folded(Path::new(r"\\nas2\책")));
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -159,15 +189,7 @@ pub fn check_parent(path:&Path)->Result<()> {
     let parent=path.parent().context("상위 폴더를 찾을 수 없습니다.")?;
     ensure!(path.is_absolute() && path.to_str().is_some()
         && !path.components().any(|c|c==std::path::Component::ParentDir),"경로를 확인하세요.");
-    // Canonical paths on Windows may carry an extended-length prefix.
     let resolved=parent.canonicalize()?;
-    #[cfg(windows)]
-    let resolved={
-        let name=resolved.to_string_lossy();
-        let text=name.strip_prefix(r"\\?\UNC\").map(|s|format!(r"\\{s}"))
-            .unwrap_or_else(||name.strip_prefix(r"\\?\").unwrap_or(&name).to_owned());
-        if !parent.starts_with(r"\\?\") {PathBuf::from(text)} else {resolved}
-    };
     ensure!(folded(parent)==folded(&resolved) && !parent.is_symlink(),"링크를 거친 경로는 변경할 수 없습니다.");
     Ok(())
 }

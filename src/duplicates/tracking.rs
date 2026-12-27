@@ -6,6 +6,7 @@ pub struct Tracking {
     job:Option<Arc<Progress>>,
     request:Option<(usize,u64)>,
     pub(super) last:Option<Arc<Report>>,
+    rows: HashMap<usize, usize>,
     pub(super) stored:bool,
     pub(super) roots:Vec<(PathBuf,bool)>,
 }
@@ -15,9 +16,26 @@ impl Tracking {
         if let Some(flag)=self.job.take() {flag.cancelled.store(true,Relaxed);}
     }
 
+    pub(crate) fn matches(&self, id: usize) -> impl Iterator<Item = (&Path, u64, u16)> {
+        self.last.as_ref().zip(self.rows.get(&id)).into_iter().flat_map(|(report, &row)| {
+            report.matches(&report.subjects[row]).map(|(file, score)| (file.path.as_path(), file.size, score))
+        })
+    }
+
+    pub(crate) fn summary(&self, id: usize) -> Option<(u16, impl Fn() -> String + use<>)> {
+        let report = self.last.clone()?;
+        let row = *self.rows.get(&id)?;
+        let (_, score) = report.matches(&report.subjects[row]).next()?;
+        Some((score, move || report.matches(&report.subjects[row]).map(|(file, score)| {
+            let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+            format!("{name} ({}%)", percentage(score))
+        }).collect::<Vec<_>>().join("\n")))
+    }
+
     pub fn invalidate(&mut self) {
         self.cancel();
         self.last=None;
+        self.rows.clear();
         self.request=None;
         self.roots.clear();
         self.stored=false;
@@ -33,6 +51,7 @@ impl Desk {
         let mut counts:HashMap<usize,usize>=found.verified.iter().map(|(id,_)|(*id,0)).collect();
         for item in &found.subjects {counts.insert(item.id,found.matches(item).count());}
         self.lib.duplicate_counts=counts;
+        self.tracking.rows = found.subjects.iter().enumerate().map(|(row, item)| (item.id, row)).collect();
         self.tracking.cancel();
         self.tracking.last=Some(found);
         self.tracking.roots=roots;

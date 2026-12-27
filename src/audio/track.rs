@@ -61,6 +61,42 @@ pub(super) struct Details {
 }
 
 impl Details {
+    pub(super) fn value(&self, key: &str, path: &Path, duration: f64) -> String {
+        let raw = self.fields.get(key).map(String::as_str).filter(|s| !s.is_empty()).unwrap_or("-");
+        let rate = self.fields.get("sample_rate").and_then(|s| s.parse::<u32>().ok());
+        match key {
+            "file" => name(path),
+            "duration_seconds" => clock(duration),
+            "track_number" | "disc_number" => {
+                let total = if key == "track_number" { "track_total" } else { "disc_total" };
+                self.fields.get(total).map_or_else(|| raw.to_owned(), |n| format!("{raw}/{n}"))
+            }
+            "bitrate" if raw != "-" => format!("{raw} kbps"),
+            "sample_rate" => rate.map_or_else(|| "-".into(), |hz| format!("{:.1} kHz", f64::from(hz) / 1000.)),
+            "codec" if raw == "MP3" && rate.is_some() => {
+                let version = match rate.unwrap_or_default() {
+                    8000 | 11025 | 12000 => "2.5", 16000 | 22050 | 24000 => "2", _ => "1",
+                };
+                format!("MPEG {version} Layer 3")
+            }
+            "container" if raw == "Mpeg" => "MPEG".to_owned(),
+            "mime" => match crate::publication::extension(path).as_str() {
+                "3gp" => "audio/3gpp", "aac" => "audio/aac", "aif" | "aiff" => "audio/aiff",
+                "amr" => "audio/amr", "caf" => "audio/x-caf", "flac" => "audio/flac",
+                "m4a" | "m4b" => "audio/mp4", "mp3" => "audio/mpeg", "oga" | "ogg" => "audio/ogg",
+                "opus" => "audio/opus", "wav" | "wave" => "audio/wav", "webm" => "audio/webm",
+                _ => "-",
+            }.to_owned(),
+            "size" => {
+                if let Some((n, unit)) = raw.split_once(' ') && let Ok(n) = n.parse::<f64>() && n >= 100. {
+                    return format!("{n:.0} {unit}");
+                }
+                raw.into()
+            }
+            _ => raw.into(),
+        }
+    }
+
     pub(super) fn fallback(path:&Path)->Self {
         Self{title:path.file_stem().unwrap_or_default().to_string_lossy().nfc().collect(),
             artist:"아티스트 정보 없음".into(),..Default::default()}

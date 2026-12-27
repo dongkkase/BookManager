@@ -179,15 +179,20 @@ pub fn size(points:f32)->f32 {
     if percent==100 {points}else{(points*percent as f32/100.).round().max(8.)}
 }
 
+fn bundled_face(weight: f32) -> (&'static str, f32) {
+    match weight.round() as u16 {
+        0..=599 => ("Noto Sans KR", 400.),
+        600..=779 => ("BM Reader 500", 500.),
+        780..=849 => ("BM Reader 600", 600.),
+        _ => ("BM Reader 700", 700.),
+    }
+}
+
 fn resolved(weight:f32,chosen:Option<SharedString>)->Font {
-    // The desktop stylesheet uses regular Noto Sans KR for body text.
-    // Custom families receive the requested weight directly.
-    let default=match weight.round() as u16 {
-        0..=599=>"Noto Sans KR",
-        600..=779=>"BM Reader 500",
-        780..=849=>"BM Reader 600",
-        _=>"BM Reader 700",
-    };
+    // Each bundled family has one face. Request its actual weight so DirectWrite
+    // doesn't simulate bold on top of the selected outlines.
+    let (default, face_weight) = bundled_face(weight);
+    let weight = if cfg!(windows) && chosen.is_none() { face_weight } else { weight };
     let mut font=if let Some(family)=chosen {
         static FALLBACK:OnceLock<FontFallbacks>=OnceLock::new();
         let mut f=font(family);
@@ -277,9 +282,27 @@ mod tests {
             (720.,"BM Reader 500"),(780.,"BM Reader 600"),(850.,"BM Reader 700")] {
             let label=super::resolved(weight,None);
             assert_eq!(label.family.as_ref(),face);
+            assert_eq!(label.weight.0, if cfg!(windows) { super::bundled_face(weight).1 } else { weight });
             let custom=super::resolved(weight,Some("My Typeface".into()));
             assert_eq!(custom.family.as_ref(),"My Typeface");
             assert_eq!(custom.weight.0,weight);
+        }
+    }
+
+    #[test]
+    fn windows_ui_weights_match_the_bundled_font_files() {
+        for (weight, data) in [
+            (520., include_bytes!("../backup/legacy2/src/fonts/NotoSansKR-Regular.ttf").as_slice()),
+            (690., include_bytes!("../assets/Reader500.ttf").as_slice()),
+            (780., include_bytes!("../assets/Reader600.ttf").as_slice()),
+            (850., include_bytes!("../assets/Reader700.ttf").as_slice()),
+        ] {
+            let (family, expected) = super::bundled_face(weight);
+            let face = ttf_parser::Face::parse(data, 0).unwrap();
+            assert_eq!(f32::from(face.weight().to_number()), expected, "{family}");
+            for ch in "압축파일구조정리BookManager012".chars() {
+                assert!(face.glyph_index(ch).is_some(), "{family} missing {ch}");
+            }
         }
     }
 

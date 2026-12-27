@@ -57,7 +57,7 @@ impl Layout {
         Some(Bounds::from_corners(a,point(end,a.y+px(STEP))))
     }
 
-    fn color_range(&self,range:&Range<usize>,marked:bool,window:&mut Window) {
+    fn color_range(&self,range:&Range<usize>,marked:bool,composing:bool,window:&mut Window) {
         if range.is_empty() {return;}
         let a=self.position(range.start);
         let b=self.position(range.end);
@@ -68,7 +68,7 @@ impl Layout {
             let right=if y==b.y {b.x} else {self.bounds.right()};
             let rect=Bounds::new(point(left,y+px(if marked {STEP-1.} else {0.})),
                 size((right-left).max(px(1.)),px(if marked {1.} else {STEP})));
-            window.paint_quad(fill(rect,rgba((crate::style::chrome().accent << 8) | if marked {0xff} else {0x3c})));
+            window.paint_quad(fill(rect,rgba((crate::style::chrome().accent << 8) | if marked || !composing {0xff} else {0x3c})));
             y+=px(STEP);
         }
     }
@@ -102,7 +102,8 @@ impl Element for Area {
         let color=if placeholder {style.color.opacity(0.64)}else{style.color};
         let run=TextRun{len:text.len(),font:style.font(),color,background_color:None,underline:None,strikethrough:None};
         let width=(bounds.size.width-px(3.)).max(px(1.));
-        let lines=window.text_system().shape_text(text.clone(),font_size,&[run],Some(width),None).unwrap_or_default().into_vec();
+        let runs = selection_runs(run, &input.selected_range, input.focus_handle.is_focused(window) && input.marked_range.is_none());
+        let lines=window.text_system().shape_text(text.clone(),font_size,&runs,Some(width),None).unwrap_or_default().into_vec();
         let previous=input.paragraph.as_ref().map_or(px(0.),|p|p.scroll);
         let mut layout=Layout{text,height:bounds.size.height,bounds,lines:Rc::new(lines),scroll:px(0.)};
         let cursor=layout.position(input.cursor_offset()).y-bounds.top();
@@ -121,8 +122,8 @@ impl Element for Area {
         let cursor=layout.position(input.cursor_offset());
         window.handle_input(&input.focus_handle,ElementInputHandler::new(bounds,self.input.clone()),cx);
         if focused {
-            layout.color_range(&selection,false,window);
-            if let Some(r)=marked {layout.color_range(&r,true,window);}
+            layout.color_range(&selection,false,marked.is_some(),window);
+            if let Some(r)=marked {layout.color_range(&r,true,true,window);}
         }
         let mut top=bounds.top()-layout.scroll;
         for line in layout.lines.iter() {

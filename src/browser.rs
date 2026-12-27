@@ -92,25 +92,12 @@ impl Entry {
             Self::Book(i) => Some(i),
             Self::Note(i) => lib.notes.get(i).map(|n| n.0),
             Self::Folder(i) => lib.folders[i].sample.first().copied(),
-            Self::Collection(i) => lib.collections[i].files.first().copied()
-                .or_else(||lib.collections[i].folders.iter().find_map(|&dir|lib.folders.get(dir)?.sample.first().copied())),
-            Self::Author(_) => None,
+            Self::Collection(_) | Self::Author(_) => None,
         }
     }
     pub(crate) fn cover_candidates(self,lib:&Library) -> Vec<usize> {
-        use crate::library::COVER_CANDIDATES;
         match self {
             Self::Folder(i) => lib.folders[i].sample.clone(),
-            Self::Collection(i) => {
-                let collection = &lib.collections[i];
-                let mut ids = Vec::with_capacity(COVER_CANDIDATES);
-                for &id in collection.files.iter().chain(collection.folders.iter()
-                    .filter_map(|&i|lib.folders.get(i)).flat_map(|dir|dir.sample.iter())) {
-                    if !ids.contains(&id) {ids.push(id);}
-                    if ids.len()==COVER_CANDIDATES {break;}
-                }
-                ids
-            }
             _ => self.sample(lib).into_iter().collect(),
         }
     }
@@ -124,7 +111,9 @@ impl Entry {
             }
             Self::Folder(_) => "폴더".into(),
             Self::Collection(i) => {
-                crate::interface::translated!("도서 {}권 · 폴더 {}개", lib.collections[i].files.len(), lib.collections[i].folders.len())
+                let list = &lib.collections[i];
+                format!("{} · {}", crate::interface::translated!("폴더 {}개", crate::number(list.folders.len())),
+                    crate::interface::translated!("파일 {}개", crate::number(list.files.len())))
             }
             Self::Author(i) => crate::interface::translated!("저자 · {}권", lib.authors[i].1),
         }
@@ -245,8 +234,6 @@ pub enum Filter {
     Unread,
     Reading,
     Done,
-    Wish,
-    Rated,
 }
 impl Filter {
     pub fn label(self) -> &'static str {
@@ -255,8 +242,6 @@ impl Filter {
             Self::Unread => "미독",
             Self::Reading => "읽는 중",
             Self::Done => "완독",
-            Self::Wish => "읽고 싶은 책",
-            Self::Rated => "평점 있음",
         }
     }
 }
@@ -492,11 +477,13 @@ impl Browser {
         self.selection = Selection::from_indices(indices, None, &self.entries, lib);
     }
     pub fn filter_on(&self) -> bool {
+        self.has_filter_badges() || self.tags.active()
+    }
+    pub fn has_filter_badges(&self) -> bool {
         self.filter != Filter::Off || self.files_only || self.missing_metadata || self.period != self.route.default_period()
             || !self.formats.is_empty()
             || self.initial_filter.is_some()
             || !self.query.is_empty()
-            || self.tags.active()
     }
     pub fn rebuild(&mut self, lib: &Library) {
         self.revision = self.revision.wrapping_add(1);
@@ -622,8 +609,6 @@ impl Browser {
                 Filter::Unread => b.percent == 0,
                 Filter::Reading => (1..100).contains(&b.percent),
                 Filter::Done => b.percent == 100,
-                Filter::Wish => b.want,
-                Filter::Rated => b.rating > 0,
             }
         });
         self.format_choices.extend(formats.into_iter().map(|(name, count)| (name.to_owned(), count)));
@@ -683,7 +668,9 @@ impl Browser {
             groups.sort_by(|a,b| leaf::comic::natural(&a.0, &b.0));
             for (label, group) in groups {
                 self.offsets.push(entries.len());
-                self.groups.push((entries.len(), label.to_string(), group.len()));
+                let label = if self.group == Group::Format { format!(".{}", label.to_ascii_lowercase()) }
+                    else { label.into_owned() };
+                self.groups.push((entries.len(), label, group.len()));
                 entries.extend(group);
             }
             if !self.groups.is_empty() {
@@ -779,6 +766,7 @@ impl Browser {
                     self.folders += 1;
                     if !direct_only && !lib.folders[*j].transient {self.files+=lib.folders[*j].count;}
                 }
+                Entry::Collection(_) => self.folders += 1,
                 _ => self.files += 1,
             }
         }

@@ -4,16 +4,19 @@ use leaf::neural::{Settings,Profile,VOICES};
 use rodio::{Player,buffer::SamplesBuffer};
 use crossbeam_channel::TryRecvError;
 mod actions;
+mod choices;
+mod style;
+pub(super) use style::{Range as StyleRange, option_limit};
+pub(super) use choices::Choice;
 
 #[derive(Clone,Copy,PartialEq,Default)]
 pub(super) enum Sheet { #[default] Voices,Rate,Style }
 
 #[derive(Clone,Copy,PartialEq)]
 pub(super) enum Cmd {
-    Open,Close,Manage,Play,Stop,Move(i32),Auto,Sheet(Sheet),Rate(i32),Value(i32),Pick(Engine,usize),
-    Preview(Option<usize>),Reset,Allow(usize),Advanced(usize),RoleVoice(usize,i32),
-    Preset(usize,i32),Speed(usize,i32),Pause(usize,i32),Import(usize),Clear(usize),
-    Steps(i32),Effects(usize),Volume(i32),Maximum(i32),Soften,
+    Open,Close,Manage,Play,Stop,Move(i32),Auto,Sheet(Sheet),Value(i32),Pick(Engine,usize),Listen(Engine,usize),
+    Preview(Option<usize>),Reset,Allow(usize),Advanced(usize),StyleMenu(usize),PickStyle(usize,usize),
+    Adjust(StyleRange,i32),Import(usize),Clear(usize),Effects(usize),Soften,
 }
 
 #[derive(Default,Clone,Copy,PartialEq)]
@@ -95,7 +98,13 @@ pub(super) struct Bar {
     pub settings:Arc<Options>,
     history:crate::narration::history::History,
     pub ready:bool,
+    pub available: [bool; 3],
+    pub focus_selected: bool,
+    pub listening: Option<(Engine, usize)>,
+    request: u64,
     pub advanced:[bool;3],
+    pub dropdown: Option<(usize, usize)>,
+    pub switches: [SwitchEffect; 3],
     pub changed:Option<Instant>,
     pub preview:Option<Option<usize>>,
     loading:bool,
@@ -108,7 +117,8 @@ pub(super) struct Bar {
 impl Default for Bar {
     fn default()->Self {
         Self{open:false,sheet:Sheet::Voices,voices:vec![],settings:Arc::new(Options::parse(&Value::Null,100)),
-            history:Default::default(),ready:false,advanced:[false;3],changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0}
+            history:Default::default(),ready:false,available:[false;3],focus_selected:false,listening:None,request:0,
+            advanced:[false;3],dropdown:None,switches:std::array::from_fn(|_| SwitchEffect::new(true)),changed:None,preview:None,loading:false,epoch:0,current:None,saves:None,import:0}
     }
 }
 
@@ -126,6 +136,7 @@ impl Bar {
 impl Reader {
     pub(super) fn stop_reading(&mut self) {
         self.voice.epoch=self.voice.epoch.wrapping_add(1);
+        self.voice.listening=None;
         self.voice.preview=None;
         if self.voice.current.take().is_some() {let _=self.sender.send(Task::StopReading);}
     }
@@ -255,6 +266,7 @@ impl Reader {
         match result {
             Ok(true)=>{self.voice.current=Some(pass);true}
             other=>{
+                self.voice.listening=None;
                 self.voice.preview=None;
                 let _=self.sender.send(Task::StopReading);
                 if let Err(e)=other {self.message(e.to_string(),cx);}

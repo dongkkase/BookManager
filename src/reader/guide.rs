@@ -1,14 +1,5 @@
 use super::*;
 
-pub(super) struct Hint(pub &'static str);
-
-impl Render for Hint {
-    fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement {
-        div().rounded(px(6.)).px(px(10.)).py(px(7.)).bg(rgb(chrome().ink)).shadow(shadow(0x16273833,2.,8.))
-            .child(label(self.0,12.,500.,chrome().card))
-    }
-}
-
 const SEARCH: &str = if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" };
 const WHEEL: &str = if cfg!(target_os = "macos") { "⌘+마우스 휠" } else { "Ctrl+마우스 휠" };
 
@@ -29,21 +20,43 @@ const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["Esc"], "열린 패널을 닫고, 닫을 패널이 없으면 뷰어 창을 닫습니다."),
 ];
 
-pub(super) fn tooltip(id:&str)->Option<&'static str> {
+pub(super) fn page_hint(action: Action, reversed: bool) -> Option<&'static str> {
+    Some(match action {
+        Action::Boundary(false) => "처음으로 (Home)",
+        Action::Boundary(true) => "끝으로 (End)",
+        Action::Move(-1) if reversed => "이전장 (→ / ↑ / PageUp)",
+        Action::Move(-1) => "이전장 (← / ↑ / PageUp)",
+        Action::Move(1) if reversed => "다음장 (← / ↓ / PageDown)",
+        Action::Move(1) => "다음장 (→ / ↓ / PageDown)",
+        _ => return None,
+    })
+}
+
+pub(super) fn tooltip(id: &str, action: Action, active: bool) -> Option<&'static str> {
     Some(match id {
-        "file-prev"=>"이전 파일  [","file-next"=>"다음 파일  ]",
-        "first"=>"처음으로  Home","last"=>"끝으로  End",
-        "prev"=>"왼쪽으로  ←","next"=>"오른쪽으로  →",
-        "fit_width_or_height"=>"가로 맞춤  7","fit_height"=>"높이 맞춤  8",
-        "show_full_size"=>"전체 맞춤  9","fit_to_page"=>"원본 크기  0",
-        "read_mode_auto_page"=>"자동 보기","read_mode_one_page"=>"한장보기  1",
-        "read_mode_double_page"=>"두장보기  2","read_mode_scroll"=>"스크롤  3",
-        "tray-toggle"=>"슬라이드 바  T","bookmark"=>"책갈피 · 책갈피 추가 (B)",
-        "rtl"=>"오른쪽에서 왼쪽","ltr"=>"왼쪽에서 오른쪽",
-        "find"=>if cfg!(target_os="macos") {"목차 및 검색  ⌘ F"}else{"목차 및 검색  Ctrl + F"},
-        "fullscreen"=>"전체 화면  Enter","help"=>"뷰어 사용법  F1","settings"=>"뷰어 설정  S",
-        "dismiss"|"close-panel"=>"닫기  Esc","find-now"=>"검색  Enter",
-        _=>return None,
+        "file-prev" => "이전파일 ([)",
+        "file-next" => "다음파일 (])",
+        "fit_width_or_height" => "가로 맞춤 (7)",
+        "fit_height" => "높이 맞춤 (8)",
+        "show_full_size" => "전체 맞춤 (9)",
+        "fit_to_page" => "원본 크기 (0)",
+        "read_mode_auto_page" => "자동 보기",
+        "read_mode_one_page" => "한장보기",
+        "read_mode_double_page" => "두장보기",
+        "read_mode_scroll" => "스크롤",
+        "tray-toggle" if active => "슬라이드 탐색 바 숨기기",
+        "tray-toggle" => "슬라이드 탐색 바 표시",
+        "bookmark" => "책갈피 · 책갈피 추가 (B)",
+        "rtl" => "읽기방향: 오른쪽에서 왼쪽",
+        "ltr" => "읽기방향: 왼쪽에서 오른쪽",
+        "find" if cfg!(target_os = "macos") => "목차 및 검색 (⌘F / L)",
+        "find" => "목차 및 검색 (Ctrl+F / L)",
+        "fullscreen" => "전체화면 전환 (F11 / Enter)",
+        "help" => "사용법",
+        "settings" => "뷰어 설정",
+        "dismiss" | "close-panel" => "닫기",
+        "find-now" => "검색",
+        _ => return page_hint(action, matches!((id, action), ("prev", Action::Move(1)) | ("next", Action::Move(-1)))),
     })
 }
 
@@ -51,85 +64,71 @@ const TOPICS:[&str;5]=["단축키","툴바","설정","목차 및 검색","컨텍
 type GuideRow=(&'static str,&'static str,&'static str);
 
 impl Reader {
-    fn guide_rows(&self)->Vec<GuideRow> {
-        let text=self.session.reflowable();
-        let comic=self.session.kind=="comic";
-        let fit=self.has_fit_choices();
+    fn guide_rows(&self) -> &'static [GuideRow] {
         match self.help_topic {
-            1=>{
-                let mut rows=vec![
-                    ("toolbar","툴바 표시","툴바를 숨긴 뒤 창 위쪽에 포인터를 올려 다시 고정할 수 있습니다."),
-                    ("double_left","이전·다음 파일","열었던 목록에서 앞뒤 책을 엽니다. 좁은 창에서는 [ 와 ] 키를 사용하세요."),
-                    ("previous_page","처음·끝","첫 쪽 또는 마지막 쪽으로 이동합니다."),
-                    ("read_mode_auto_page","자동 보기","창 비율과 책의 종류에 따라 한 쪽과 두 쪽을 선택합니다."),
-                    ("read_mode_scroll","스크롤","페이지를 세로로 이어서 읽습니다. 하단에서 스크롤 속도와 자동 이동을 설정합니다."),
-                    ("ZoomIn","확대와 축소","배율을 누르면 조절하거나 100%로 초기화할 수 있습니다."),
-                    ("slide_navigation","슬라이드 바","쪽 미리보기를 펼치고 원하는 쪽을 누릅니다."),
-                    ("BookmarkFill","책갈피","현재 위치를 저장하거나 저장한 책갈피를 편집합니다."),
-                    ("full_screen","전체 화면","현재 창을 화면 전체에 표시합니다."),
-                    ("Settings","뷰어 설정","현재 형식의 보기 설정을 바꿉니다."),
-                ];
-                if text {rows.insert(8,("","TTS","목소리와 속도를 고르고 선택한 부분 또는 이어지는 본문을 읽습니다."));}
-                if fit {rows.insert(5,("show_full_size","맞춤","화면 폭이나 높이, 전체 페이지, 원본 크기 중 하나를 고릅니다."));}
-                rows
-            }
-            2=>{
-                let mut rows=vec![
-                    ("read_mode_double_page","페이지 효과","슬라이드와 페이드, 두장보기에서 책 넘김을 고릅니다. 스크롤이나 동작 줄이기에서는 전환 효과가 생략됩니다."),
-                    ("","읽는 방향","책을 펼치는 순서와 좌우 방향키의 동작을 따로 설정합니다."),
-                    ("","바깥 배경","단색 또는 표시된 페이지의 색을 활용하는 몰입형 배경을 선택합니다."),
-                    ("RotateCcw","초기화","현재 형식의 보기 설정을 기본값으로 돌립니다. 독서 기록과 북마크는 유지됩니다."),
-                ];
-                if comic {rows.insert(1,("","표지 표시","첫 장을 따로 보거나 다음 장과 묶습니다. 가로 장은 단독으로 표시합니다."));}
-                if text {
-                    rows.insert(1,("","판형과 여백","화면 크기 또는 종이 판형을 고르고 좌우·상하 여백을 조절합니다."));
-                    rows.insert(2,("","글꼴과 문단","글꼴, 배율과 간격을 조절하고 글 정렬, 세로쓰기, 줄바꿈, 머릿글과 쪽 번호를 선택합니다."));
-                }
-                if self.session.kind=="epub" {
-                    rows.insert(1,("BookOpen","스타일","원본 스타일은 책의 서식을 사용합니다. 읽기 최적화에서 서체와 문단을 직접 조절합니다."));
-                }
-                rows
-            }
-            3=>{
-                let mut rows=vec![
-                    ("list_search","목차","목차에서 읽을 장을 고릅니다. 목차 정보가 없는 책은 목록이 비어 있습니다."),
-                    ("BookmarkFill","북마크","기록한 위치로 돌아갑니다. 휴지통 아이콘으로 표시를 지울 수 있습니다."),
-                ];
-                if !comic {
-                    rows.extend([
-                        ("","하이라이트","표시한 문장으로 이동합니다. 하이라이트를 지워도 책의 원문은 유지됩니다."),
-                        ("Search","검색결과","검색어를 입력하고 Enter를 누릅니다. 대소문자를 구분하며 최대 200건까지 표시합니다."),
-                        ("","문장으로 이동","결과를 누르면 해당 쪽에서 찾은 문장이 강조됩니다. Esc로 검색 패널을 닫습니다."),
-                    ]);
-                }else{rows.push(("","이미지 문서","만화 이미지의 글자는 본문 검색이나 텍스트 선택을 지원하지 않습니다."));}
-                rows
-            }
-            _=>{
-                let mut rows=vec![
-                    ("","마우스 휠","쪽 보기에서는 쪽을 넘기고 스크롤 보기에서는 본문을 이동합니다."),
-                    ("","드래그","두장보기의 책 넘김 효과에서 바깥 가장자리를 끌면 종이가 따라옵니다. 짧게 끌면 돌아갑니다."),
-                ];
-                if comic {rows.push(("","단독 표시","두장보기에서 따로 볼 장을 우클릭해 단독 표시하거나 해제합니다."));}
-                else {
-                    rows.extend([
-                        ("","본문 선택","글자를 드래그한 뒤 색상, 밑줄, 취소선 중 하나를 고르거나 복사합니다."),
-                        ("Search","선택 문장 검색","이 책에서 찾거나 사전·번역에서 조회할 서비스를 고릅니다. 외부로 보낼 문장을 먼저 확인합니다."),
-                    ]);
-                }
-                if self.session.kind=="epub" {rows.push(("","삽화와 링크","삽화를 눌러 확대하고 링크로 이동한 뒤 돌아오기 버튼으로 복귀합니다."));}
-                rows
-            }
+            1 => &[
+                ("toolbar", "툴바 표시", "상단 툴바를 표시하거나 숨깁니다. 숨긴 상태에서는 창 위쪽에 마우스를 올려 잠시 표시할 수 있습니다."),
+                ("ReaderAnglesLeft", "이전파일 ([)", "현재 파일과 같은 목록에서 이전 파일을 엽니다."),
+                ("ReaderAnglesRight", "다음파일 (])", "현재 파일과 같은 목록에서 다음 파일을 엽니다."),
+                ("ReaderBackwardStep", "처음으로", "Home 키와 같이 현재 문서의 처음으로 이동합니다. 상단 툴바와 하단 탐색바에서 사용할 수 있습니다."),
+                ("ReaderAngleLeft", "이전장", "이전 페이지로 이동합니다. 스크롤 모드에서는 설정된 양만큼 위로 스크롤합니다."),
+                ("ReaderAngleRight", "다음장", "다음 페이지로 이동합니다. 스크롤 모드에서는 설정된 양만큼 아래로 스크롤합니다. 문서 끝에서는 다음 파일이 있으면 엽니다."),
+                ("ReaderForwardStep", "끝으로", "End 키와 같이 현재 문서의 끝으로 이동합니다. 두장보기에서는 마지막 펼침면을 표시하며, 다음 파일로 넘어가지 않습니다."),
+                ("fit_width_or_height", "가로 맞춤", "페이지를 뷰어의 가로 폭에 맞춥니다."),
+                ("fit_height", "높이 맞춤", "페이지를 뷰어의 높이에 맞춥니다."),
+                ("show_full_size", "전체 맞춤", "페이지 전체가 보이도록 크기를 맞춥니다."),
+                ("fit_to_page", "원본 크기", "원본 크기 기준으로 표시합니다."),
+                ("plus_minus", "확대/축소", "배율 슬라이더와 리셋 버튼을 열어 확대/축소를 조절합니다."),
+                ("read_mode_auto_page", "자동 보기", "화면 비율에 맞춰 한장·두장보기를 전환하고, 가로 페이지는 단독으로 표시하며 웹툰은 스크롤로 읽습니다."),
+                ("read_mode_one_page", "한장보기", "한 페이지씩 읽습니다."),
+                ("read_mode_double_page", "두장보기", "두 페이지를 펼침 형태로 읽습니다."),
+                ("read_mode_scroll", "스크롤", "문서를 세로로 이어서 스크롤합니다."),
+                ("@TTS", "TTS", "EPUB/TXT에서 본문을 가리지 않는 상단 TTS 도구 모음을 열어 현재 페이지 본문을 읽습니다. 음성 드롭다운에서 시스템, Supertonic, OpenAI, Google 음성을 선택할 수 있고, 도구 모음이 열린 동안 Space로 재생/일시정지를 전환합니다. 다음/이전 페이지로 이동하면 새 페이지 본문부터 다시 읽고, 페이지 말머리는 읽지 않습니다."),
+                ("left_read", "읽기방향", "만화책의 좌우 읽기 방향을 전환합니다. 하단 썸네일과 이동 버튼은 읽기 방향을 따르며, 상단 좌우 이동 버튼은 좌/우 방향키 설정을 따릅니다."),
+                ("slide_navigation", "슬라이드 탐색 바", "하단 탐색바를 표시하거나 숨깁니다. 썸네일을 클릭해 해당 페이지나 펼침면으로 이동하고, 휠로 썸네일을 좌우로 탐색합니다. 양쪽 버튼으로 이전장·다음장 또는 문서의 처음·끝으로 이동할 수 있습니다."),
+                ("@Cover", "Cover", "만화책 두장보기에서 첫 장을 단독 표지로 처리합니다."),
+                ("list_search", "목차 및 검색", "목차, 하이라이트, 검색 결과 패널을 엽니다."),
+                ("ReaderBookmark", "책갈피", "책갈피 추가, 삭제, 편집 메뉴를 엽니다."),
+                ("full_screen", "전체화면 전환", "뷰어 창 전체화면을 전환합니다."),
+                ("help", "사용법", "뷰어 사용법 도움말을 엽니다."),
+                ("ReaderGear", "설정", "뷰어 배경, 읽기, 표시 옵션을 조정합니다."),
+            ],
+            2 => &[
+                ("ReaderArrowRightArrowLeft", "좌/우 방향키", "만화책에서 좌우 방향키와 상단 이동 버튼의 방향을 선택합니다. 읽기 방향을 따르거나, 읽기 방향과 관계없이 왼쪽은 이전장·오른쪽은 다음장으로 고정할 수 있습니다."),
+                ("ReaderImage", "배경", "단색 배경 또는 페이지 색을 반영하는 몰입형 배경을 선택합니다."),
+                ("ReaderPalette", "테마", "텍스트와 PDF 뷰어의 기본 배경과 글자 색을 선택합니다."),
+                ("ReaderTextHeight", "글자 배율", "EPUB/TXT 글자 크기를 제작자 스타일 비율을 유지한 채 조절합니다."),
+                ("ReaderArrowsUpDown", "줄간격", "EPUB/TXT 본문의 줄 사이 간격을 조절합니다."),
+                ("ReaderTextWidth", "글씨 간격", "EPUB/TXT 본문의 글자 사이 간격을 조절합니다."),
+                ("fit_height", "상/하 여백", "EPUB/TXT 페이지의 위아래 여백을 조절합니다."),
+                ("fit_width_or_height", "좌/우 여백", "EPUB/TXT 페이지의 좌우 여백을 조절합니다."),
+                ("ReaderParagraph", "문단 간격", "EPUB/TXT 문단 사이 간격을 조절합니다."),
+                ("ReaderAlignJustify", "글 정렬", "본문을 왼쪽, 양쪽, 오른쪽 맞춤으로 표시합니다."),
+                ("left_read", "텍스트 방향", "텍스트를 수평 또는 수직 방향으로 표시합니다."),
+                ("ReaderWindowMaximize", "머릿글 숨기기", "페이지 상단 제목 표시 여부를 조절합니다."),
+                ("ReaderWindowMinimize", "바닥글 숨기기", "페이지 번호 표시 여부를 조절합니다."),
+                ("ReaderTurnDown", "줄바꿈", "텍스트 줄바꿈 기준을 단어 또는 글자 단위로 선택합니다."),
+                ("ReaderBookOpen", "넘김효과", "페이지 이동 시 효과없음, 슬라이드, 페이드, 책 넘김 효과를 선택합니다. 만화책은 읽기방향에 따라 좌우 방향 효과가 반전됩니다."),
+            ],
+            3 => &[
+                ("ReaderList", "목차", "파일에 포함된 목차를 표시하고 항목을 클릭하면 해당 위치로 이동합니다."),
+                ("ReaderMagnifyingGlass", "책에서 찾기", "검색어를 입력하고 Enter를 누르면 정확히 일치하는 문자열을 찾습니다."),
+                ("list_search", "검색결과", "검색 결과는 앞뒤 문맥과 함께 표시되며 클릭하면 해당 페이지로 이동합니다."),
+                ("ReaderHighlighter", "하이라이트", "본문에서 추가한 하이라이트를 확인하고 이동하거나 삭제합니다."),
+            ],
+            4 => &[
+                ("ReaderComputerMouse", "컨텍스트 메뉴 열기", "텍스트를 드래그하면 선택이 끝난 지점에 플로팅 툴바가 나옵니다. 만화책 두장보기에서는 페이지를 우클릭하면 컨텍스트 메뉴가 나옵니다."),
+                ("read_mode_one_page", "이 페이지를 단독장으로 분리", "만화책 두장보기에서 순서가 어긋난 페이지를 단독 페이지로 분리해 이후 펼침 흐름을 다시 맞춥니다."),
+            ],
+            _ => &[],
         }
     }
 
     fn shortcut_guide(&self, width: f32, compact: bool) -> Div {
         let c = chrome();
-        let mut card = card(c).w_full().rounded(c.round(12.)).py(px(8.)).px(px(20.));
+        let mut card = col().flex_none().bg(rgb(c.card)).border_1().border_color(rgb(c.line))
+            .w_full().rounded(c.round(12.)).py(px(8.)).px(px(20.));
         for &(keys, description) in SHORTCUTS {
-            if keys == ["Space"] && !self.session.reflowable() { continue; }
-            let (keys, description) = if keys[0] == "0" && !self.has_fit_choices() {
-                (&keys[..1], "원본 크기로 표시하고 배율을 100%로 되돌립니다.")
-            } else { (keys, description) };
             let mut keys_view = row().flex_none().flex_wrap().gap(px(5.)).justify_end()
                 .max_w(px((width - 84.).max(140.) * if compact { 1. } else { 0.38 }));
             for &key in keys {
@@ -158,41 +157,49 @@ impl Reader {
                 center().px(px(11.)).min_h(px(31.)).py(px(6.)).rounded(c.round(7.))
                     .when(active, |n| n.bg(rgb(c.tint)))
                     .child(label(topic, 12., if active { 690. } else { 550. }, if active { c.accent } else { c.muted })))
-                .hover(move |n| n.bg(rgb(if active { c.tint } else { c.hover }))));
+                .hover(move |n| n.bg(rgb(c.hover)).text_color(rgb(c.ink))));
         }
-        let mut body = col().id("help-rows").w_full().flex_1().min_h_0().p(px(16.)).gap(px(10.))
+        let mut body = col().id("help-rows").w_full().min_h_0().max_h(px((height - 117.).max(32.))).p(px(16.)).gap(px(10.))
+            .when(self.panel_scroll.max_offset().y > px(0.), |n| n.pr(px(26.)))
             .overflow_y_scroll().track_scroll(&self.panel_scroll);
         if self.help_topic == 0 {
-            body = body.child(self.shortcut_guide(width, compact));
+            body = body.child(self.shortcut_guide(width, self.viewport.w <= 600.));
         } else {
             if self.help_topic == 1 {
-                body = body.child(help_text("버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.").flex_none());
+                body = body.child(help_text("버튼에 마우스를 올리면 기능과 사용할 수 있는 단축키가 표시됩니다.").mb(px(2.)).flex_none());
             }
-            for (symbol, title, explanation) in self.guide_rows() {
+            for &(symbol, title, explanation) in self.guide_rows() {
                 let caption = row().gap(px(9.)).flex_none()
                     .when(!compact, |n| n.w(px(((width - 78.) * 0.275).max(180.))))
                     .when(!symbol.is_empty(), |n| n.child(center().size(px(32.)).flex_none()
                         .rounded(c.round(5.)).bg(rgb(c.panel)).border_1().border_color(rgb(c.line))
-                        .child(icon(symbol, 16., c.accent))))
+                        .map(|n| {
+                            if let Some(text) = symbol.strip_prefix('@') {
+                                n.child(label(text, 10., 700., c.ink))
+                            } else {
+                                n.child(icon(symbol, if symbol.starts_with("Reader") { 14. } else { 18. }, c.ink))
+                            }
+                        })))
                     .child(line(title, 13., 700., c.accent));
                 body = body.child(row().w_full().items_start().gap(px(14.)).p(px(10.)).flex_none()
                     .bg(rgb(c.bg)).border_1().border_color(rgb(c.hover)).rounded(c.round(6.))
-                    .when(compact, |n| n.flex_col().gap(px(6.)))
+                    .when(compact, |n| n.flex_col().gap(px(7.)))
                     .child(caption).child(help_text(explanation).when(!compact, |n| n.flex_1())));
             }
         }
         let close = tap(cx, "dismiss", Action::Dismiss, center().size(px(34.)).rounded_full()
             .bg(rgb(c.hover)).child(icon("ReaderXmark", 14., c.ink)))
             .hover(move |n| n.bg(rgb(c.tint)))
-            .tooltip(|_, cx| cx.new(|_| Hint("닫기  Esc")).into());
-        let panel = at((self.viewport.w - width) * 0.5, (self.viewport.h - height) * 0.5, width, height)
+            .map(|n| explain(n, "닫기", c));
+        let panel = div().relative().w(px(width)).max_h(px(height))
             .flex().flex_col().bg(rgb(c.card)).rounded(c.round(14.)).border_1().border_color(rgb(c.line))
             .occlude().overflow_hidden().shadow(c.floating_shadow())
             .on_mouse_down_out(cx.listener(|s, _, w, cx| s.action(Action::Dismiss, w, cx)))
             .child(row().w_full().flex_none().pt(px(20.)).px(px(22.)).pb(px(16.))
-                .child(c.heading("뷰어 사용법", 18., 700.)).child(grow()).child(close))
-            .child(tabs).child(self.scrolling_panel(body, cx));
-        at(0., 0., self.viewport.w, self.viewport.h).occlude().child(crate::style::backdrop(c.scrim(), 5.)).child(panel)
+                .child(c.heading("뷰어 사용법", 18., 720.)).child(grow()).child(close))
+            .child(tabs).child(self.scrolling_panel(body, cx).flex_initial().min_h_0());
+        at(0., 0., self.viewport.w, self.viewport.h).flex().items_center().justify_center()
+            .occlude().child(crate::style::backdrop(c.scrim(), 5.)).child(panel)
     }
 }
 

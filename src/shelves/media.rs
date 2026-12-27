@@ -425,11 +425,8 @@ impl Desk {
             .pr(px(pad + if side { 0. } else { gutter })).when_else(keyboard::is_passive(), |n| n.overflow_hidden().relative().top(scroll.offset().y),
                 |n| n.overflow_y_scroll().track_scroll(scroll).on_scroll(cx.listener(|_, _, _, cx| cx.notify())))
             .child(sections.flex_none());
-        if let Entry::Book(_) = entry && let Some(&hits) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0) {
-            content = content.child(button(row().w_full().flex_none().gap(px(6.)).h(px(32.)).rounded(px(6.))
-                .child(icon("FolderSearch", 14., self.c.accent))
-                .child(label(interface::translated!("중복 후보 {}건", number(hits)), 12., 610., self.c.accent)),
-                "detail-duplicates", self.c, cx, move |s,w,cx| s.duplicate_dialog(Some(id), w, cx)));
+        if let Entry::Book(_) = entry && let Some(&count) = self.lib.duplicate_counts.get(&id).filter(|&&n| n > 0) {
+            content = content.child(panel.duplicate_details(count));
         }
         let visible = if side { f32::from(scroll.bounds().size.height) } else { size };
         col().size_full().child(col().relative().w_full().flex_1().overflow_hidden().child(content)
@@ -439,6 +436,34 @@ impl Desk {
 }
 
 impl Panel<'_, '_> {
+    fn duplicate_details(self, count: usize) -> Div {
+        let c = self.desk.c;
+        let heading = interface::translated!("중복 파일 검사 완료 (중복 {}건 발견)", count);
+        let mut list = col().w_full().flex_none().mt(px(10.)).mb(px(16.)).py(px(10.)).px(px(14.))
+            .bg(rgb(c.soft)).border_1().border_color(rgb(c.line)).rounded(px(6.))
+            .child(self.text(wrapped(11., 700., c.gold).mb(px(8.)), 128, heading));
+        for (index, (path, bytes, score)) in self.desk.tracking.matches(self.id).enumerate() {
+            let first = 129 + index * 4;
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let ratio = format!("{}%", duplicates::percentage(score));
+            let size = if bytes == 0 { "0 B".to_owned() } else { detail_size(bytes) };
+            let meta = col().min_w_0().gap(px(2.)).when_else(self.side, |n| n.flex_1(), |n| n.w(px(180.)).flex_none())
+                .child(self.text(wrapped(11., 700., c.ink), first + 1, name))
+                .child(self.text(wrapped(11., 500., c.muted), first + 2, size)
+                    .id(("dup-size", index)).tooltip(move |_, cx| explanation(format!("{} B", number(bytes as usize)), c, cx)));
+            let head = div().flex().flex_row().min_w_0().gap(px(8.))
+                .child(self.text(wrapped(11., 500., c.ink).w(px(if self.side { 40. } else { 58. })).flex_none(), first, ratio))
+                .child(meta);
+            let path = self.text(wrapped(11., 500., c.accent).line_height(px(interface::size(13.)))
+                .font_family(if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" }),
+                first + 3, path.to_string_lossy().into_owned());
+            let item = if self.side { col().gap(px(8.)).child(head).child(path) }
+                else { head.child(path.flex_1()) };
+            list = list.child(item.w_full().flex_none().py(px(5.)).border_t_1().border_color(rgb(c.line)));
+        }
+        list
+    }
+
     fn document(self, inner: f32, poster_width: f32, width: f32, pad: f32, footer: &mut Option<Div>) -> Div {
         let panel = self;
         let mut media = Media::read(self.desk, self.id);

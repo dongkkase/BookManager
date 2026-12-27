@@ -1,6 +1,6 @@
 //! Only immutable, validated snapshots become visible to the catalog.
 //! SQLite recovery, including WAL checkpointing, happens on private copies.
-use crate::{library::Library, profile, snapshot::{self, Snapshot}};
+use crate::{library::Library, profile, snapshot::{self, Snapshot}, startup::Progress};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -133,13 +133,36 @@ pub(crate) fn settings(config: &Path, source: &Path) -> Result<Value> {
     Ok(out)
 }
 
-fn copy_private(from: &Path, to: &Path) -> Result<()> {
+// A Windows file copy would inherit the source's read-only attribute. Create
+// a fresh writable file for SQLite recovery and never change the original.
+#[cfg(any(windows, test))]
+fn copy_to_new_file(from: &Path, to: &Path, size: u64, mut advance: impl FnMut(u64)) -> Result<()> {
+    use std::io::{Read, Write};
+    let mut input = fs::File::open(from)?;
+    let mut output = fs::File::create_new(to)?;
+    let mut buffer = vec![0; size.min(1024 * 1024) as usize];
+    let mut remaining = size;
+    while remaining > 0 {
+        let len = remaining.min(buffer.len() as u64) as usize;
+        input.read_exact(&mut buffer[..len])?;
+        output.write_all(&buffer[..len])?;
+        remaining -= len as u64;
+        advance(len as u64);
+    }
+    Ok(())
+}
+
+fn copy_private(from: &Path, to: &Path, size: u64, advance: &mut impl FnMut(u64)) -> Result<()> {
     ensure!(!to.try_exists()? && !to.is_symlink(), "복제할 파일이 이미 있습니다.");
-    fs::copy(from, to)?;
+    #[cfg(windows)]
+    copy_to_new_file(from, to, size, advance)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        // Preserve copy-on-write cloning on APFS.
+        ensure!(fs::copy(from, to)? == size, "DB 파일 크기가 변경되었습니다.");
         fs::set_permissions(to, fs::Permissions::from_mode(0o600))?;
+        advance(size);
     }
     Ok(())
 }
@@ -150,21 +173,30 @@ pub(crate) fn copy_database(source: &Path, dir: &Path, filename: &str) -> Result
     let journal = source.join(format!("{filename}-journal"));
     let stamp = || -> Result<_> { Ok((identity(&original)?, identity(&wal)?, identity(&journal)?)) };
     let before = stamp()?;
-    ensure!(before.0.as_ref().is_some_and(|v| v.size > 0), "기존 데이터베이스가 없습니다.");
+    let size = before.0.as_ref().map_or(0, |v| v.size);
+    ensure!(size > 0, "기존 데이터베이스가 없습니다.");
     ensure!(!before.2.as_ref().is_some_and(|v| v.size != 0), "기존 앱의 저장이 끝난 후 다시 시도하세요.");
     let db = dir.join(filename);
-    copy_private(&original, &db)?;
-    let has_wal = before.1.as_ref().is_some_and(|w| w.size != 0);
+    let wal_size = before.1.as_ref().map_or(0, |v| v.size);
+    let total = size + wal_size;
+    let mut done = 0;
+    let mut advance = |amount| {
+        done += amount;
+        Progress::Copying { done, total }.report();
+    };
+    advance(0);
+    copy_private(&original, &db, size, &mut advance).context("DB 파일을 복사할 수 없습니다.")?;
     let local_wal = dir.join(format!("{filename}-wal"));
-    if has_wal {
-        copy_private(&wal, &local_wal)?;
+    if wal_size > 0 {
+        copy_private(&wal, &local_wal, wal_size, &mut advance).context("DB 저장 기록을 복사할 수 없습니다.")?;
     }
     ensure!(stamp()? == before, "복사하는 동안 기존 DB가 변경됐습니다. 잠시 후 다시 시도하세요.");
+    Progress::Checking.report();
     {
         let con = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .context("사본을 열 수 없습니다.")?;
         con.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")?;
-        if has_wal {
+        if wal_size > 0 {
             let busy: i64 = con.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
             ensure!(busy == 0, "사본의 저장 기록을 합칠 수 없습니다.");
         }
@@ -176,7 +208,7 @@ pub(crate) fn copy_database(source: &Path, dir: &Path, filename: &str) -> Result
     for side in [local_wal, dir.join(format!("{filename}-shm"))] {
         if side.try_exists()? { fs::remove_file(side)?; }
     }
-    fs::File::open(&db)?.sync_all()?;
+    profile::sync_staged_database(&db)?;
     Ok(db)
 }
 
@@ -367,6 +399,30 @@ fn retire_copies(target: &Path, published: &Path, previous: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_copy_reports_written_bytes_and_keeps_the_source_read_only() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let original = dir.path().join("original.db");
+        let copy = dir.path().join("copy.db");
+        let data = vec![42; 1024 * 1024 + 17];
+        fs::write(&original, &data)?;
+        let permissions = original.metadata()?.permissions();
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&original, read_only)?;
+
+        let mut writes = Vec::new();
+        copy_to_new_file(&original, &copy, data.len() as u64, |size| writes.push(size))?;
+        assert_eq!(writes, [1024 * 1024, 17]);
+        assert!(original.metadata()?.permissions().readonly());
+        assert!(copy_to_new_file(&original, &copy, 1, |_| {}).is_err());
+        profile::sync_staged_database(&copy)?;
+        assert_eq!(fs::read(copy)?, data);
+        assert_eq!(fs::read(&original)?, data);
+        fs::set_permissions(original, permissions)?;
+        Ok(())
+    }
 
     #[test]
     fn preview_database_with_an_empty_wal_is_adopted_once() {

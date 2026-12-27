@@ -84,9 +84,26 @@ fn archive_windows_release_jobs_and_cache_on_close_and_replacement()->anyhow::Re
         let start=app.operation("status");
         assert_eq!(start["comic"]["tray"][0],0);
         let second=app.operation("tray-next");
-        assert_eq!(second["comic"]["tray"][0],start["comic"]["tray"].as_array().unwrap().len());
+        assert_eq!(second["comic"]["position"]["first"],start["comic"]["tray"].as_array().unwrap().len());
         assert_eq!(app.operation("tray-back")["comic"]["tray"],start["comic"]["tray"]);
         if i==0 {
+            app.operation("turn-none");
+            for _ in 0..9 { app.operation("next"); }
+            let centered = app.operation("status");
+            assert_eq!(centered["saved"], 9);
+            let position = &centered["comic"]["position"];
+            let offset = |value: &Value| {
+                let p = &value["comic"]["position"];
+                p["first"].as_f64().unwrap() * 78. + p["offset"].as_f64().unwrap()
+            };
+            let middle = position["width"].as_f64().unwrap() * 0.5;
+            assert_eq!(offset(&centered), 9. * 78. + 34. - middle);
+            let moved = app.operation("position-diagonal");
+            assert_eq!(moved["saved"], 9);
+            assert_eq!(offset(&moved), offset(&centered) + 23.5);
+            assert_eq!(offset(&app.operation("status")), offset(&moved));
+            assert_eq!(offset(&app.operation("next")), offset(&centered) + 78.);
+            app.operation("first");
             assert_eq!(app.operation("direction")["comic"]["position"]["rtl"],true);
             let strip=app.operation("position-horizontal");
             assert_eq!(strip["comic"]["position"]["offset"],23.5);

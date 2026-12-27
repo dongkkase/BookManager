@@ -95,11 +95,22 @@ impl Source {
     }
 }
 
+struct StarState {
+    score: u8,
+    preview: u8,
+    hover: u8,
+    pressed: u8,
+    reduced: bool,
+    flash: Option<Instant>,
+}
+
 #[derive(Default)]
 pub struct Draft {
     pub score: u8,
     pub hover: u8,
     flash: Option<Instant>,
+    pressed: u8,
+    stars: [stars::Motion; 5],
     pub edit_file: bool,
     backup: bool,
     generation: usize,
@@ -120,9 +131,11 @@ impl Desk {
         let generation = self.rating.generation.wrapping_add(1);
         self.rating = Draft {
             score, generation, edit_file: publication::can_rate(&path) && (self.lib.shared.is_some() || self.lib.snapshot.is_none()),
-            backup: self.lib.snapshot.as_ref().and_then(|s|s.display.browse.backup_on).unwrap_or(true),
+            backup: self.backup_originals(),
+            stars: std::array::from_fn(|i| stars::Motion::new(score as usize > i * 2)),
             ..Default::default()
         };
+        self.placeholders.update(self.c, w, cx);
         self.pop(Menu::Rating(id),w,cx);
         self.request_cover(id,w,cx);
         self.rating_source(id,path,initial,cx);
@@ -151,10 +164,11 @@ impl Desk {
         let current = self.rating.score;
         self.rating.hover = 0;
         match key {
-            "escape" => { self.menu = Menu::None; self.focus.focus(w,cx); }
+            "escape" => { self.menu = Menu::None; self.restore_control(true, w, cx); }
             "enter" => self.save_rating(id,w,cx),
-            "right"|"up" => self.select_rating((current+1).min(10)),
-            "left"|"down" => self.select_rating(current.saturating_sub(1).max(1)),
+            "right" | "down" => self.select_rating(current.max(1) % 10 + 1),
+            "left" | "up" => self.select_rating(if current <= 1 { 10 } else { current - 1 }),
+            "space" => self.select_rating(current.max(1)),
             "home" => self.select_rating(1),
             "end"|"0" => self.select_rating(10),
             n => if let Ok(score @ 1..=9) = n.parse() { self.select_rating(score); },
@@ -164,6 +178,8 @@ impl Desk {
 
     fn select_rating(&mut self, score:u8) {
         if !self.saving_catalog {
+            self.rating.pressed = 0;
+            self.rating.hover = 0;
             self.rating.score = score;
             self.rating.flash = Some(Instant::now());
         }
@@ -202,6 +218,7 @@ impl Desk {
         self.saving_catalog = true;
         self.rating.error = None;
         self.rating.hover = 0;
+        self.keys.focus_dialog_root(w, cx);
         cx.notify();
         let task = cx.background_spawn(async move {
             let result = source.save(&path,score,backup,edit_file,link.as_ref(),|install|
@@ -213,7 +230,10 @@ impl Desk {
             let _ = view.update_in(cx,|s,w,cx|{
                 s.saving_catalog = false;
                 match result {
-                    Err(e) => s.rating.error = Some(crate::interface::translated!("평점 저장 실패 · {}", crate::interface::tr(&e.to_string()))),
+                    Err(e) => {
+                        s.rating.error = Some(crate::interface::translated!("평점 저장 실패 · {}", crate::interface::tr(&e.to_string())));
+                        cx.on_next_frame(w, |s,w,cx| s.focus_popup_option("rating-value", w, cx));
+                    }
                     Ok((edited,(changed,reason))) => {
                         s.menu = Menu::None;
                         s.focus.focus(w,cx);
@@ -225,6 +245,7 @@ impl Desk {
                             crate::interface::translated!("DB에만 저장했습니다 · {}", crate::interface::tr(&reason.to_string()))
                         } else { "서재 DB에 평점을 저장했습니다.".into() };
                         s.catalog_updated(id,edited,w,cx);
+                        s.restore_control(true, w, cx);
                         s.message(status,cx);
                     }
                 }
@@ -235,3 +256,4 @@ impl Desk {
 }
 
 mod dialog;
+mod stars;

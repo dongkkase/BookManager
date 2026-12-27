@@ -72,7 +72,9 @@ impl Desk {
 
     pub(crate) fn status_view(&self,w:&mut Window,cx:&App)->Option<Div> {
         if matches!(self.menu,Menu::Help|Menu::About) {return None;}
-        let busy=if self.saving_catalog {
+        let busy=if self.progress_targets > 0 {
+            Some("읽기 상태를 변경하는 중...")
+        } else if self.saving_catalog {
             Some("서재 변경 내용을 저장하고 있습니다…")
         } else if self.pending && !self.lib.roots.is_empty() {
             Some("서재를 불러오고 있습니다…")
@@ -95,7 +97,7 @@ impl Desk {
             Tone::Success=>("Check",c.good),
             Tone::Error=>("AlertCircle",c.danger),
         };
-        let bottom=if self.audio.is_some() {104.} else {92_f32.min(self.height*0.22)};
+        let bottom=if self.mini_visible() {104.} else {92_f32.min(self.height*0.22)};
         Some(center().absolute().bottom(px(bottom-y)).left_0().right_0().opacity(alpha)
             .child(row().min_h(px(46.)).max_w(px((self.width-32.).min(640.)))
                 .px(px(15.)).py(px(11.)).gap(px(10.)).bg(rgb(c.ink)).rounded(c.round(12.))

@@ -49,7 +49,7 @@ impl Column {
     pub fn index(&self) -> usize {
         FIELDS.iter().position(|f| f.0 == self.key).unwrap_or(8)
     }
-    pub fn label(&self) -> &'static str { FIELDS[self.index()].1 }
+    pub fn label(&self) -> &'static str { crate::interface::tr(table::heading(self.index())) }
     pub fn sort(&self) -> Option<crate::Sort> {
         (self.index() >= 3).then(|| crate::Sort::from_key(&self.key))
     }

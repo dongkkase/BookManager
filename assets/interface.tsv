@@ -774,7 +774,6 @@ BookManager 정보	About BookManager	BookManager について
 중복 후보 {}건	Duplicate matches · {}	重複候補 {} 件
 오전	AM	午前
 오후	PM	午後
-툴바 표시 또는 숨기기  Tab	Toggle toolbar  Tab	ツールバーの表示切替  Tab
 본문	Text	本文
 접기	Collapse	折りたたむ
 펼치기	Expand	展開
@@ -799,7 +798,7 @@ BookManager 정보	About BookManager	BookManager について
 두장보기	Spread	見開き
 스크롤	Scroll	スクロール
 용지 판형	Page shape	用紙サイズ
-페이지 보기에서 선택한 책의 비율을 유지하며 창에 맞춥니다. 스크롤 보기에는 적용하지 않습니다.	In page view, fit the selected page shape to the window. Scroll view is unaffected.	ページ表示では選択した縦横比を保ってウィンドウに合わせます。スクロール表示には適用しません。
+페이지 보기에서 선택한 책의 비율을 유지하며 창 안에 맞춥니다. 스크롤 보기에는 적용하지 않습니다.	Paged views fit the selected book proportions inside the window. This does not apply to continuous scrolling.	ページ表示では選択した判型の縦横比を保ち、ウィンドウ内に収めます。スクロール表示には適用しません。
 슬라이드 탐색 바	Navigation strip	ナビゲーションバー
 표시	Show	表示
 숨기기	Hide	非表示
@@ -809,7 +808,7 @@ BookManager 정보	About BookManager	BookManager について
 EPUB 표시 방식	EPUB layout	EPUB 表示形式
 원본 스타일	Original style	元のスタイル
 읽기 최적화	Optimized	読みやすさ優先
-글자 크기, 글꼴과 줄 간격을 조절할 수 있습니다.	Adjust the font, text size and line spacing.	文字サイズ、フォント、行間を調整できます。
+본문을 읽기 편하게 정리하고 원하는 글꼴과 여백으로 조절합니다.	Simplify the content and adjust the reading font and spacing.	本文を整理し、好みのフォントや余白で表示します。
 책의 글꼴과 배치를 유지하며 테마와 바깥 여백을 조절할 수 있습니다. 원본 테마를 선택하면 책의 색상을 사용합니다.	Keep the book’s typography and layout while adjusting theme and margins. The original theme uses the book’s own colors.	元のフォントと配置を保ちつつ、テーマと余白を調整できます。元のテーマでは本の配色を使用します。
 테마	Theme	テーマ
 넘김 효과	Page transitions	ページ送りの効果
@@ -817,7 +816,9 @@ EPUB 표시 방식	EPUB layout	EPUB 表示形式
 슬라이드	Slide	スライド
 페이드	Fade	フェード
 책 넘김	Page curl	ページめくり
-책 넘김 시간	Turn duration	ページめくり時間
+책넘김 효과는 두장보기에서 적용되며, 몰입형 배경과 함께 사용할 수 있습니다.	Page turn is applied in two-page mode and can be used with the immersive background.	ページめくり効果は2ページ表示で適用され、没入型背景と併用できます。
+단어단위	By word	単語単位
+글자단위	By character	文字単位
 동작 줄이기 설정에 따라 전환을 생략합니다.	Transitions are skipped when reduced motion is enabled.	「動きを減らす」設定により切替効果を省略します。
 두장보기에서 좌우 모서리를 끌거나 방향키를 눌러 보세요.	Drag a corner or press an arrow key in spread view.	見開きで左右の角をドラッグするか矢印キーを押してください。
 읽는 방향	Reading direction	読む方向
@@ -873,28 +874,10 @@ Google 번역	Google Translate	Google 翻訳
 Ctrl + 휠	Ctrl + wheel	Ctrl + ホイール
 ⌥ + 드래그	⌥ + drag	⌥ + ドラッグ
 Alt + 드래그	Alt + drag	Alt + ドラッグ
-이전 파일  [	Previous file  [	前のファイル  [
-다음 파일  ]	Next file  ]	次のファイル  ]
-처음으로  Home	First  Home	最初  Home
-끝으로  End	Last  End	最後  End
-왼쪽으로  ←	Left  ←	左へ  ←
-오른쪽으로  →	Right  →	右へ  →
-가로 맞춤  7	Fit width  7	幅に合わせる  7
-높이 맞춤  8	Fit height  8	高さに合わせる  8
-전체 맞춤  9	Fit page  9	全体表示  9
-원본 크기  0	Actual size  0	原寸  0
-한장보기  1	Single  1	単ページ  1
-두장보기  2	Spread  2	見開き  2
-스크롤  3	Scroll  3	スクロール  3
-슬라이드 바  T	Navigation strip  T	ナビゲーションバー  T
 북마크 추가 또는 해제  B	Toggle bookmark  B	しおりの追加・解除  B
 검색 결과 {}건	Matches · {}	検索結果 {} 件
 선택한 글 · {}	Selection · {}	選択範囲・{}
-목차 및 검색  ⌘ F	Contents & search  ⌘ F	目次と検索  ⌘ F
-목차 및 검색  Ctrl + F	Contents & search  Ctrl + F	目次と検索  Ctrl + F
 전체 화면  Enter	Full screen  Enter	全画面  Enter
-뷰어 사용법  F1	Reader guide  F1	ビューアの使い方  F1
-뷰어 설정  S	Reader settings  S	ビューア設定  S
 닫기  Esc	Close  Esc	閉じる  Esc
 검색  Enter	Search  Enter	検索  Enter
 툴바	Toolbar	ツールバー
@@ -1087,6 +1070,17 @@ Windows 설정에서 BookManager Rust를 기본 앱으로 선택하세요.	Selec
 한곳에.	in one place.	ひとつの本棚に。
 북매니저를 준비하고 있습니다	Starting BookManager	BookManager を起動しています
 라이브러리를 준비하고 있습니다	Opening the library	ライブラリを開いています
+이전할 서재 파일을 확인하고 있습니다	Checking files for migration	移行する本棚のファイルを確認しています
+기존 서재를 이전하고 있습니다	Migrating your library	既存の本棚を移行しています
+데이터베이스를 복사하고 있습니다	Copying the database	データベースをコピーしています
+DB 사본의 무결성을 검사하고 있습니다	Checking the database copy	データベースのコピーを検証しています
+사본의 도서 정보를 읽고 있습니다	Loading book details from the backup	バックアップから書籍情報を読み込んでいます
+서재의 도서 정보를 읽고 있습니다	Loading book details from the library	本棚から書籍情報を読み込んでいます
+도서 폴더를 확인하고 있습니다	Checking book folders	書籍フォルダーを確認しています
+도서 목록을 정리하고 있습니다	Indexing books	書籍の索引を作成しています
+독서 기록을 불러오고 있습니다	Loading reading history	読書履歴を読み込んでいます
+기존 주석을 가져오고 있습니다	Importing annotations	既存の注釈を取り込んでいます
+서재 변경 사항을 적용하고 있습니다	Applying library changes	本棚の変更を反映しています
 준비가 완료되었습니다	Ready	準備が完了しました
 서재 DB와 설정 파일을 모두 확인할 수 없습니다. 기존 폴더를 유지합니다.	The database or settings file is missing. The existing folder will be preserved.	データベースまたは設定ファイルが見つかりません。既存のフォルダは保持されます。
 이전 작업의 중단 기록을 확인하세요.	Check the incomplete migration record.	中断された移行の記録を確認してください。
@@ -5030,3 +5024,560 @@ DB 전용	DB only	DBのみ
 최대 8,192px · 3,200만 화소 · 16MiB	Up to 8,192 px · 32 megapixels · 16MiB	最大8,192px・3,200万画素・16MiB
 편집 결과를 새 표지에 반영합니다. 책에 적용하려면 표지 저장을 누르세요. 최대 16MiB까지 사용할 수 있습니다.	Apply edits to the new cover, then choose Save cover to update the book. Images can be up to 16MiB.	編集結果を新しい表紙に反映します。本に適用するには表紙を保存してください。画像は最大16MiBまで使用できます。
 이미지 크기는 한 변 8,192px, 전체 3,200만 화소 이하여야 합니다.	Images must fit within 8,192 px per side and 32 megapixels.	画像は一辺8,192px、全体3,200万画素以下にしてください。
+메타데이터 태그 검색	Search metadata tags	メタデータタグを検索
+카테고리 또는 태그 값 검색...	Search categories or tag values...	カテゴリまたはタグの値を検索...
+{}개 조건 선택됨	{} conditions selected	{}件の条件を選択中
+조건 제거	Remove condition	条件を削除
+검색어와 일치하는 태그가 없습니다.	No tags match your search.	検索語に一致するタグがありません。
+라이브러리 DB에서 검색할 메타데이터를 찾지 못했습니다.	No searchable metadata was found in the library database.	ライブラリDBに検索可能なメタデータがありません。
+라이브러리 DB에 저장된 메타데이터를 기준으로 태그를 생성합니다.	Tags are generated from metadata stored in the library database.	ライブラリDBに保存されたメタデータからタグを生成します。
+DB 메타데이터를 불러오는 중...	Loading database metadata...	DBメタデータを読み込み中...
+DB 파일 {}개에서 검색	Search across {} database files	DB内の{}件のファイルを検索
+카테고리	Categories	カテゴリ
+{}개 태그	{} tags	{}件のタグ
+태그·키워드·카테고리	Tags, keywords, categories	タグ・キーワード・カテゴリ
+경로 오류	Path error	パスエラー
+존재하지 않거나 유효하지 않은 폴더 경로입니다.	The folder path does not exist or is invalid.	存在しないフォルダまたは無効なフォルダへのパスです。
+이동할 폴더 경로 입력	Enter a folder path	移動先のフォルダーパスを入力
+최근 이동 경로가 없습니다.	No recent paths.	最近移動したパスはありません。
+서재로 돌아가기	Back to library	本棚に戻る
+책을 읽으며 남긴 하이라이트, 밑줄과 취소선을 모았습니다.	Highlights, underlines and strikethroughs from your books.	読書中に残したハイライト、下線、取り消し線をまとめました。
+전체 주석	All annotations	すべての注釈
+이 주석을 삭제할까요? 뷰어와 대시보드에서도 사라집니다.	Delete this annotation? This also removes it from the reader and dashboard.	この注釈を削除しますか？ ビューアとダッシュボードからも消えます。
+텍스트·EPUB 뷰어에서 문장을 선택하고 하이라이트·밑줄·취소선을 남기면 이곳에 표시됩니다.	Select text in the text or EPUB reader and add a highlight, underline, or strikethrough to see it here.	テキスト・EPUBビューアで文章を選択し、ハイライト・下線・取り消し線を付けると、ここに表示されます。
+상단 검색어나 색상·도서 필터를 바꿔보세요.	Change your search, colour, or book filter.	上部の検索語や色・本のフィルターを変更してください。
+일부 도서의 주석을 읽지 못했습니다. 저장된 주석은 변경하지 않았습니다.	Annotations for some books could not be read. Your saved annotations have not been changed.	一部の本の注釈を読み込めませんでした。保存された注釈は変更していません。
+색상 필터	Colour filter	色のフィルター
+주석 묶기	Group annotations	注釈のグループ化
+주석 도서 검색	Search annotated books	注釈のある本を検索
+프로필 수정	Edit profile	プロフィール編集
+프로필 사진 찾기	Find profile photo	プロフィール写真を探す
+프로필 사진 업로드	Upload profile photo	プロフィール写真をアップロード
+변경사항 저장	Save changes	変更を保存
+이름, 출생·사망 정보, 대표작과 소개를 수정하세요.	Edit the name, birth and death information, notable work, and biography.	名前、生没情報、代表作、紹介を編集してください。
+이름을 입력해 주세요.	Enter a name.	名前を入力してください。
+예: 1970 또는 1970-01-01	e.g. 1970 or 1970-01-01	例：1970 または 1970-01-01
+저자 이름 또는 작품명	Author name or book title	著者名または作品名
+전체 소스	All sources	すべてのソース
+검색 창에서 선택	Choose in search window	検索ウィンドウで選択
+구글 검색 결과의 제목·요약을 확인하고 사용할 프로필을 선택하세요.	Review Google result titles and snippets before choosing a profile.	Google検索結果のタイトルと要約を確認してプロフィールを選択してください。
+사진을 왼쪽으로 끌어 놓거나 우클릭해 ‘프로필 사진으로 선택’을 누르세요.	Drag a photo to the left or right-click it and choose “Use as profile photo”.	写真を左側にドラッグするか、右クリックして「プロフィール写真に選択」を選んでください。
+검색 버튼이나 Enter 키로 Google 이미지를 검색하세요.	Click Search or press Enter to see Google Images results here.	検索ボタンまたはEnterキーを押すと、ここにGoogle画像検索の結果が表示されます。
+사진을 여기에 끌어 놓으세요.	Drop a photo here.	ここに写真をドロップしてください。
+Google 이미지는 검색 소스에서 Google을 선택해 따로 검색하세요.	To search Google Images separately, choose Google from the source list.	Google画像は検索ソースからGoogleを選択して個別に検索してください。
+이름과 대표작을 확인한 뒤 사용할 프로필을 선택하세요.	Check the name and notable works before choosing a profile.	名前と代表作を確認してプロフィールを選択してください。
+검색 결과에서 사진을 선택하면 왼쪽에서 확인하고 편집할 수 있습니다.	Select a photo from the results to preview and edit it on the left.	検索結果の写真を選ぶと、左側で確認・編集できます。
+검색어와 소스를 선택하고 검색하세요.	Choose a source and enter a search term.	検索語とソースを選択して検索してください。
+검색 결과가 없습니다. 다른 검색어를 입력해 보세요.	No results found. Try another search.	結果がありません。別のキーワードを入力してください。
+검색 결과를 선택하면 상세 정보를 확인할 수 있습니다.	Select a result to view its details.	検索結果を選択すると詳細を確認できます。
+사진을 선택하면 미리 보고 편집할 수 있습니다.	Select a photo to preview and edit it.	写真を選択してプレビューと編集ができます。
+이 프로필 선택	Use this profile	このプロフィールを使用
+이 프로필 편집	Edit this profile	このプロフィールを編集
+이 사진 사용	Use this photo	この写真を使用
+현재 사진 편집	Edit current photo	現在の写真を編集
+사진 파일을 선택하거나 파일·웹브라우저의 이미지를 이곳에 끌어 놓으세요.	Choose a photo, or drag an image here from a file or web browser.	写真を選択するか、ファイルやWebブラウザーの画像をここにドラッグしてください。
+JPG, PNG, WebP, GIF, BMP · 최대 16MB	JPG, PNG, WebP, GIF, BMP · Up to 16MB	JPG, PNG, WebP, GIF, BMP · 最大16MB
+사진 더 보기	More photos	写真をもっと見る
+검색하지 못했습니다. 잠시 후 다시 시도해 주세요.	Unable to search. Please try again later.	検索できませんでした。後で再試行してください。
+검색을 취소했습니다.	Search cancelled.	検索をキャンセルしました。
+프로필 출처	Profile source	プロフィール出典
+사망	Died	没年月日
+네이버 이미지 검색을 사용하려면 설정 → 메타데이터 검색 및 API에서 NAVER API HUB의 Client ID와 Client Secret을 입력하세요.	To use Naver Images, enter your NAVER API HUB Client ID and Client Secret in Settings → Metadata search & API.	Naver画像検索には設定 → メタデータ検索とAPIでNAVER API HUBのClient IDとClient Secretを入力してください。
+편집한 사진	Edited photo	編集した写真
+업로드한 사진	Uploaded photo	アップロードした写真
+일부 소스를 검색하지 못했습니다.	Some sources could not be searched.	一部のソースを検索できませんでした。
+편집을 적용한 뒤 이 사진 사용을 눌러 저장하세요.	Apply your edits, then choose Use this photo to save.	編集を適用してから「この写真を使用」で保存してください。
+프로필 사진 변경	Change profile photo	プロフィール写真の変更
+기록 안내	About tracking	記録について
+동기화한 일별 합계	Synced daily total	同期した日別合計
+{}시간	{}h	{}時間
+목표 설정	Set goals	目標を設定
+목표 없음	No goal	目標なし
+이전 달	Previous month	前の月
+다음 달	Next month	次の月
+독서 기록을 불러오지 못했습니다.	Could not load reading activity.	読書記録を読み込めませんでした。
+{} · {} · 완독 {}권	{} · {} · {} finished	{} · {} · 読了{}冊
+이날은 기록된 독서가 없습니다.	No reading recorded on this day.	この日の読書記録はありません。
+현재 라이브러리에 없는 책	Book no longer in your library	ライブラリにない本
+날짜별 독서 시간	Reading time by day	日別の読書時間
+읽은 날의 평균	Average per reading day	読んだ日の平均
+완독 목표 (권)	Books to finish	読了目標（冊）
+독서 시간 목표 (시간)	Reading time (hours)	読書時間の目標（時間）
+0을 입력하면 해당 목표를 사용하지 않습니다.	Enter 0 to leave a goal unset.	0を入力すると目標を設定しません。
+목표 달성	Goal reached	目標達成
+BookManager 기록 시작: {}. 기록되지 않은 독서 시간과 완료일은 추정하지 않습니다.	BookManager recording started on {}. Unrecorded reading time and completion dates are not estimated.	BookManagerの記録開始：{}。記録されていない読書時間や読了日は推定しません。
+내장 뷰어와 오디오·본문 낭독의 실제 사용 시간을 기록합니다. 문서는 5분간 조작이 없으면 기록을 멈춥니다.	Records time in the built-in reader, audiobook playback and read-aloud. Document tracking pauses after 5 minutes without input.	内蔵ビューアと音声・本文読み上げの実際の利用時間を記録します。文書は5分間操作がなければ記録を停止します。
+연결된 리디브와 기기별·날짜별 독서 기록을 동기화합니다. 리디브 기록은 일별 합계로 표시하며 책별 시간은 추정하지 않습니다. 월간 목표 설정은 BookManager에 저장합니다.	Syncs reading activity by device and date with connected Readive. Readive activity is shown as daily totals, without estimating time per book. Monthly goal settings are stored in BookManager.	接続したReadiveと端末別・日付別の読書記録を同期します。Readiveの記録は日別の合計で表示し、本ごとの時間は推定しません。月間目標の設定はBookManagerに保存します。
+리디브 동기화 기록 · {} · {}권	Synced from Readive · {} · {} books	Readiveの同期記録 · {} · {}冊
+마지막 리디브 동기화: {}	Last Readive sync: {}	Readiveの最終同期：{}
+다른 문장	Another passage	ほかの文章
+기억하고 싶은 문장을 남겨보세요.	Keep a passage that stays with you.	心に残る文章を残しましょう。
+텍스트·EPUB 뷰어에서 하이라이트를 남기면 이곳에 표시됩니다.	Highlight text in the text or EPUB reader to see it here.	テキスト・EPUBビューアでハイライトを付けると表示されます。
+일부 문장을 읽지 못했습니다.	Some passages could not be loaded.	一部の文章を読み込めませんでした。
+펼쳐 보기	Show more	展開
+등록된 장르를 기준으로 고릅니다. 여러 장르는 하나만 일치해도 포함됩니다.	Uses the genres saved in your books. A book needs to match only one selected genre.	本に登録されたジャンルを使います。選んだジャンルのいずれかに一致する本が対象です。
+장르가 등록된 책이 없습니다. 책의 메타데이터에서 장르를 추가할 수 있습니다.	No books have genres yet. Add genres in book metadata to use this filter.	ジャンルが登録された本がありません。本のメタデータでジャンルを追加できます。
+제외한 책과 시리즈는 새 추천에서 건너뜁니다. 적용하면 오늘의 추천에도 반영됩니다.	Excluded books and series are skipped when choosing a new recommendation. Applying changes also updates today’s pick.	除外した本やシリーズは、新しいおすすめの対象外になります。適用すると今日のおすすめにも反映されます。
+책	Book	本
+복구	Restore	戻す
+제외한 책과 시리즈가 없습니다.	No books or series are excluded.	除外した本やシリーズはありません。
+조건 초기화	Reset preferences	条件をリセット
+추천 취향을 저장하지 못했습니다. 다시 시도해 주세요.	Could not save your recommendation preferences. Please try again.	おすすめの設定を保存できませんでした。もう一度お試しください。
+오늘의 추천 목록을 새로 고르고 있습니다	Choosing a fresh set of books for today	今日のおすすめリストを選び直しています
+오늘의 새로운 추천	Today’s new recommendation	今日の新しいおすすめ
+추천할 다른 책이 없습니다.	No other books to recommend.	ほかにおすすめできる本がありません。
+새로운 추천을 불러오지 못했습니다.	Unable to load a new recommendation.	新しいおすすめを読み込めませんでした。
+최근 연결 {}	Last seen {}	最終接続 {}
+이 기기의 전송과 요청도 함께 종료됩니다.	Transfers and requests for this device will end.	このデバイスの転送と要求も終了します。
+PC에서 보내기	Sent from this computer	PC から送信
+이전 기록 {}건 생략	{} earlier entries omitted	以前の記録 {} 件を省略
+서버 주소는 연결 링크에 사용됩니다.	This address is used in connection links.	このアドレスは接続用リンクに使用されます。
+네트워크 설정 안내	Network settings help	ネットワーク設定の説明
+등록 기기에서 라이브러리와 하위 폴더를 탐색할 수 있습니다.	Browse libraries and subfolders on your registered devices.	登録したデバイスからライブラリとサブフォルダーを閲覧できます。
+연동을 끈 뒤 변경할 수 있습니다.	Turn off the connection to make changes.	変更するには連携をオフにしてください。
+전송 작업이 없습니다.	No transfers yet.	転送履歴はありません。
+책에 적용	Apply to book	本に適用
+나란히 보기	Side by side	並べて表示
+코드만 보기	Code only	コードのみ
+서식	Format	書式
+이전 찾기	Find previous	前を検索
+바꿀 내용 · $1, $2로 그룹 사용	Replace with · use $1, $2 for groups	置換後 · $1、$2 でグループを参照
+현재 장 검색 중…	Searching chapter…	現在の章を検索中…
+현재 장에서 찾습니다.	Search within the current chapter.	現在の章を検索します。
+모든 장의 본문에서 찾습니다.	Search the content of every chapter.	すべての章の本文を検索します。
+책 전체 검색 중…	Searching all chapters…	本全体を検索中…
+{} / {}개 · {}개 장	{} of {} · {} chapters	{} / {}件 · {}章
+{}개 장에서 {}개를 바꿨습니다. 실행 취소로 한 번에 되돌릴 수 있습니다.	In {} chapters, replaced {} matches. Undo restores the entire operation.	{}章の{}件を置換しました。1回の「元に戻す」で取り消せます。
+{}개를 바꿨습니다.	Replaced {} matches.	{}件を置換しました。
+집중 모드 종료	Exit focus mode	集中モードを終了
+양쪽 패널을 접고 본문에 집중합니다. 다시 누르면 이전 배치를 복원합니다.	Hide both panels to focus on your manuscript. Toggle again to restore the previous layout.	両側のパネルを閉じて本文に集中します。もう一度押すと元の配置に戻ります。
+일치하는 장이 없습니다. 검색어를 변경하거나 지워주세요.	No matching chapters. Change or clear your search.	該当する章がありません。検索語を変更するか消してください。
+일치하는 자료가 없습니다. 검색어나 종류를 변경하세요.	No matching assets. Change the search or type.	該当する素材がありません。検索語や種類を変更してください。
+제목·이미지·표 등을 추가하면 이곳에서 바로 이동할 수 있습니다.	Add headings, images or tables to navigate to them here.	見出し・画像・表などを追加すると、ここから移動できます。
+⌘(Mac) 또는 Ctrl 키를 누르고 위로 스크롤하면 확대, 아래로 스크롤하면 축소합니다. 편집: 50~200%, 미리보기: 5~200% 및 창에 맞춤.	Hold ⌘ (Mac) or Ctrl and scroll up to zoom in, down to zoom out. Edit: 50–200%. Preview: 5–200% or fit to window.	⌘（Mac）またはCtrlを押しながら上へスクロールすると拡大、下へスクロールすると縮小します。編集：50〜200%。プレビュー：5〜200%またはウィンドウに合わせる。
+이전 장	Previous chapter	前の章
+다음 장	Next chapter	次の章
+맨 위에서 잠깐 멈춘 뒤 다시 위로 스크롤하면 이전 장으로 이동합니다	Pause at the top, then scroll up again for the previous chapter	先頭でいったん止めてから、もう一度上へスクロールすると前の章に移動します
+맨 아래에서 잠깐 멈춘 뒤 다시 아래로 스크롤하면 다음 장으로 이동합니다	Pause at the bottom, then scroll down again for the next chapter	末尾でいったん止めてから、もう一度下へスクロールすると次の章に移動します
+문단 들여쓰기 늘리기	Increase paragraph indent	段落のインデントを増やす
+문단 들여쓰기 줄이기	Decrease paragraph indent	段落のインデントを減らす
+첫 줄 들여쓰기·내어쓰기	First-line indentation	最初の行のインデント
+첫 줄 들여쓰기 없음	No first-line indent	最初の行の字下げなし
+첫 줄: 책 스타일 따르기	First line: book style	最初の行：本のスタイル
+첫 줄: 여러 설정	First line: mixed	最初の行：複数の設定
+선택한 문단에 적용합니다. 문단 들여쓰기는 2em씩 조절하며, 첫 줄 들여쓰기·내어쓰기는 1em입니다. 내어쓰기는 둘째 줄부터 안쪽으로 맞춥니다.	Applies to selected paragraphs. Paragraph indentation changes by 2em; first-line and hanging indents use 1em. Hanging indents move subsequent lines inward.	選択した段落に適用します。段落は2em単位、字下げ・ぶら下げは1emです。ぶら下げは2行目以降を内側に揃えます。
+커서 위치에서 장 나누기	Split chapter at cursor	カーソル位置で章を分割
+문단 도구·빠른 삽입	Block tools and quick insert	段落ツール・クイック挿入
+글 왼쪽 배치	Text on the left	左側に本文を配置
+글 오른쪽 배치	Text on the right	右側に本文を配置
+대체 텍스트 삽입	Edit alternative text	代替テキストを編集
+이미지 표시 너비	Image display width	画像の表示幅
+링크 수정	Edit link	リンクを編集
+이미지 왼쪽 정렬	Align image left	画像を左揃え
+이미지 가운데 정렬	Center image	画像を中央揃え
+이미지 오른쪽 정렬	Align image right	画像を右揃え
+이미지 속성 패널 열기	Open image properties panel	画像のプロパティパネルを開く
+오디오 제목·설정	Audio title and settings	音声タイトル・設定
+셀 속성	Cell properties	セルの属性
+행 편집	Edit rows	行を編集
+열 편집	Edit columns	列を編集
+앞에 문단 삽입	Insert paragraph before	前に段落を挿入
+뒤에 문단 삽입	Insert paragraph after	後ろに段落を挿入
+셀 배경색	Cell background	セルの背景色
+셀 배경색 지우기	Clear cell background	セル背景をクリア
+셀 세로 정렬	Cell vertical alignment	セルの縦配置
+셀 안쪽 여백	Cell padding	セルの余白
+본문 위치에 번호가 붙고 장 끝에 각주가 모입니다. 번호를 선택하면 수정할 수 있습니다.	References are numbered automatically; notes appear at the end of the chapter. Select a number to edit.	本文の参照番号は自動更新され、脚注は章末に表示されます。番号を選択して編集できます。
+오디오 삽입	Insert audio	音声を挿入
+오디오 설명	Audio label	音声の説明
+오디오 용도	Audio purpose	音声の用途
+미리보기·뷰어에서 플레이어 표시	Show player in preview and reader	プレビュー・ビューアーでプレーヤーを表示
+소리 크기	Volume	音量
+오디오 연결 범위	Audio text range	音声の関連範囲
+연결 오디오 설정	Edit attached audio	関連音声の設定
+오디오 연결 해제	Detach audio	音声の関連付けを解除
+연결한 텍스트가 화면에 보이면 재생하고 범위를 벗어나면 멈춥니다. 범위 안에서 계속 재생하려면 반복 재생을 켜세요. 편집 화면의 강조와 음표 표시는 미리보기·뷰어에 나타나지 않습니다. 뷰어에서는 자동 재생 설정을 따릅니다.	Audio plays when the attached text is visible and stops when it leaves the screen. Enable looping to keep playing within the range. Editor highlights and music badges are hidden in preview and the reader. The reader follows its autoplay setting.	関連付けたテキストが表示されると再生し、画面外に出ると停止します。範囲内で再生し続けるには繰り返し再生を有効にしてください。編集時の強調表示と音符はプレビュー・ビューアーには表示されません。ビューアーの自動再生設定に従います。
+연결할 오디오	Audio to attach	関連付ける音声
+오디오를 선택하거나 가져오세요	Choose or import audio	音声を選択または取り込んでください
+범위로 이동	Move to range	範囲へ移動
+적용하면 기존 플레이어를 제거하고 해당 오디오의 설정을 선택한 텍스트에 연결합니다.	Applying removes the original player and attaches its audio settings to the selected text.	適用すると元のプレーヤーを削除し、音声設定を選択したテキストに関連付けます。
+오디오 파일 가져오기	Import audio file	音声ファイルを取り込む
+연결 오디오 들어보기	Listen to attached audio	関連音声を試聴
+오디오를 연결할 텍스트를 먼저 드래그하여 선택하세요.	Select the text to attach audio to first.	音声を関連付けるテキストを先にドラッグして選択してください。
+반복 재생	Loop playback	繰り返し再生
+편집 중에는 플레이어가 항상 표시됩니다. 미리보기와 북매니저 뷰어는 삽입 위치에 도달하면 자동으로 재생하며, 뷰어에서는 자동 재생 설정을 따릅니다. 다른 EPUB 뷰어의 지원은 다를 수 있습니다.	The player is always shown while editing. Preview and the BookManager reader play audio when its inserted position is reached; the reader follows its autoplay setting. Support in other EPUB readers may vary.	編集中はプレーヤーが常に表示されます。プレビューとBookManagerビューアーでは挿入位置に到達すると自動再生され、ビューアーの自動再生設定に従います。他のEPUBビューアーでは対応が異なる場合があります。
+격자에서 크기를 고르거나 아래에 행·열 수를 입력하세요. 방향키로 이동하고 Enter로 삽입합니다.	Choose a grid size or enter rows and columns. Use arrow keys and Enter in the grid.	グリッドでサイズを選ぶか、行・列の数を入力します。矢印キーで移動、Enterで挿入できます。
+첫 행을 머리글로 사용	Use first row as header	先頭行を見出しにする
+셀 범위 선택	Select cell range	セル範囲を選択
+셀을 드래그하거나 범위 선택 후 병합하세요. 열 경계는 드래그로 조절할 수 있습니다.	Drag across cells or select a range to merge. Drag column boundaries to resize.	セルをドラッグするか範囲を選んで結合します。列の境界をドラッグして幅を変更できます。
+왼쪽에 열 추가	Column left	左に列を追加
+오른쪽에 열 추가	Column right	右に列を追加
+머리글 행 전환	Toggle header row	見出し行を切替
+머리글 열 전환	Toggle header column	見出し列を切替
+단축키·명령	Shortcuts & commands	ショートカット・コマンド
+도구 모음으로 이동	Focus toolbar	ツールバーに移動
+기능 찾기	Find a command	コマンドを検索
+본문 편집에서 사용하는 단축키입니다. 목록의 기능을 눌러 실행할 수도 있습니다. 표 명령은 표 안에서 사용하세요.	Shortcuts work in the document. Click a command to run it. Table commands require a table selection.	本文編集で使うショートカットです。項目を押して実行することもできます。表のコマンドは表内で利用してください。
+Tab · Shift+Tab — 커서 위치별 동작	Tab · Shift+Tab — actions by context	Tab · Shift+Tab — カーソル位置ごとの動作
+목록: Tab으로 하위 단계, Shift+Tab으로 상위 단계로 이동합니다. 최상위에서 내어쓰면 일반 문단이 됩니다. 하위 단계로 옮길 수 없으면 포커스를 이동합니다.	Lists: Tab nests items, Shift+Tab lifts them. Lifting a top-level item turns it into a paragraph. If nesting is unavailable, focus moves on.	リスト: Tabで下位、Shift+Tabで上位へ移動。最上位では通常の段落になります。下位へ移動できない場合はフォーカスを移動します。
+표: 다음/이전 셀로 이동합니다. 마지막 셀에서 Tab을 누르면 행이 추가됩니다. 첫 셀의 Shift+Tab은 이전 입력 요소로 이동합니다. 셀 안의 목록·코드는 해당 편집 동작이 우선합니다.	Tables: next/previous cell; Tab in the last cell adds a row. Shift+Tab in the first cell moves focus out. Available list/code actions inside a cell take precedence.	表: 次/前のセルへ移動。最後のセルのTabで行を追加、最初のセルのShift+Tabで前の入力要素へ移動。セル内のリスト・コード操作を優先します。
+코드 블록: 현재 줄 또는 선택한 줄을 4칸 들여쓰기/내어쓰기합니다. 본문 편집 중 도구 모음으로 이동하려면 Alt+F10을 누르세요.	Code blocks: indent/outdent the current or selected lines by four spaces. Press Alt+F10 while editing the document to move to the toolbar.	コードブロック: 現在行または選択行を4スペース字下げ/戻します。本文編集中にAlt+F10でツールバーへ移動します。
+공통 CSS·현재 장 CSS: Tab으로 들여쓰기, Shift+Tab으로 내어쓰기합니다. Esc 다음 Tab으로 편집기 밖으로 이동합니다. 읽기 전용 소스 보기에서는 다음/이전 입력 요소로 이동합니다.	Common CSS and chapter CSS: Tab indents, Shift+Tab outdents. Press Esc, then Tab to leave the editor. Read-only source view moves focus forward/backward.	共通CSS・現在の章のCSS: Tabで字下げ、Shift+Tabで戻します。Escの後にTabでエディターの外へ移動。読み取り専用ソース表示では次/前の入力要素へ移動します。
+Alt+F10: 선택 도구 모음 · ←/→: 도구 이동 · Esc: 메뉴 닫기·본문으로 · Alt+0: 도움말	Alt+F10: contextual toolbar · ←/→: move between tools · Esc: close menu / document · Alt+0: help	Alt+F10: 選択ツールバー · ←/→: ツール移動 · Esc: 閉じる・本文 · Alt+0: ヘルプ
+문단 시작에서 # + 공백: 제목, > + 공백: 인용, - + 공백: 목록. 본문과 CSS의 실행 취소는 각각 유지됩니다.	At paragraph start: # + space for heading, > + space for quote, - + space for list. Document and CSS have separate undo histories.	段落先頭で # + 空白: 見出し、> + 空白: 引用、- + 空白: リスト。本文とCSSの履歴は個別です。
+작업 삭제	Delete project	作業を削除
+프로젝트 저장됨	Project saved	プロジェクト保存済み
+복구 기록 저장됨	Recovery saved	復元データ保存済み
+저장되지 않은 변경	Unsaved changes	未保存の変更
+소스	Source	ソース
+북매니저 뷰어	BookManager viewer	BookManagerビューアー
+미리보기 기기	Preview device	プレビュー端末
+반응형 · 직접 입력	Responsive · Custom	レスポンシブ・カスタム
+미리보기 너비	Preview width	プレビューの幅
+미리보기 높이	Preview height	プレビューの高さ
+가로·세로 전환	Rotate screen	縦・横を切り替え
+설정한 화면 크기와 줄바꿈을 유지하며 표시 배율만 조절합니다. Ctrl/⌘+휠로도 확대·축소할 수 있습니다.	Scale the display while preserving screen dimensions and line breaks. You can also zoom with Ctrl/⌘+wheel.	画面サイズと改行を保ちながら表示倍率を調整します。Ctrl/⌘＋ホイールでも拡大・縮小できます。
+미리보기의 읽기 테마를 전환합니다. 라이트는 원래 책 서식을 표시하며 저장·내보내기에는 영향을 주지 않습니다.	Switch the preview reading theme. Light shows the original book styling. Saved and exported books are unchanged.	プレビューの読書テーマを切り替えます。ライトは本来の書式を表示し、保存・書き出しには影響しません。
+작은 휴대폰	Small phone	小型スマートフォン
+큰 휴대폰	Large phone	大型スマートフォン
+현재 편집 내용을 북매니저 뷰어에서 미리봅니다. 다시 누르면 최신 내용으로 열립니다.	Preview current edits in the BookManager viewer. Click again to open the latest version.	現在の編集内容をBookManagerビューアーでプレビューします。もう一度押すと最新の内容で開きます。
+장	Chapter	章
+장 추가	Add chapter	章を追加
+장 복제	Duplicate chapter	章を複製
+책 구성 되돌리기	Undo book changes	構成の変更を元に戻す
+책 구성 다시 실행	Redo book changes	構成の変更をやり直す
+장·요소	Chapter & element	章・要素
+현재 장 설정	Current chapter settings	現在の章の設定
+책 전체의 기본 모양입니다. 툴바에서 지정한 글자·문단 서식과 공통·장별 CSS에 따라 일부 모양이 달라질 수 있습니다.	Base appearance for the whole book. Text and paragraph formatting and common or chapter CSS can override these defaults.	書籍全体の基本表示です。文字・段落の書式や共通・章別CSSによって一部の表示が変わる場合があります。
+책 전체에 적용할 CSS와 프리셋을 관리합니다.	Manage CSS and presets that apply throughout the book.	書籍全体に適用するCSSとプリセットを管理します。
+글자·문단 서식은 상단 툴바에서 편집합니다. 이미지·오디오·표를 선택하면 이곳에 상세 설정이 표시됩니다.	Edit text and paragraph formatting in the top toolbar. Select an image, audio or table to see its details here.	文字・段落の書式は上部ツールバーで編集します。画像・音声・表を選ぶと詳細設定がここに表示されます。
+글자 서식으로 이동	Go to text formatting	文字書式へ移動
+글꼴: 기본	Font: default	フォント: 基本
+크기: 기본	Size: default	サイズ: 基本
+선택한 글자에 적용합니다. 기본을 선택하면 글꼴·크기 지정을 해제하고 문단과 책의 서식을 따릅니다.	Applies to selected text. Default removes the font or size override and follows the paragraph and book formatting.	選択した文字に適用します。基本を選ぶとフォント・サイズの指定を解除し、段落と書籍の書式に従います。
+구성 패널 접기·펼치기	Toggle structure panel	構成パネルを開閉
+속성 패널 접기·펼치기	Toggle inspector panel	属性パネルを開閉
+텍스트 스타일	Text styles	テキストスタイル
+사용자 정의 문단 형식	Custom paragraph formats	ユーザー定義の段落形式
+명조 계열	Serif	明朝体
+문단 스타일 해제	Clear block style	段落スタイルを解除
+글자 스타일 해제	Clear inline style	文字スタイルを解除
+리드 문단	Lead paragraph	リード段落
+안내 상자	Information box	案内ボックス
+주의 상자	Warning box	注意ボックス
+강조 글자	Strong emphasis	強調文字
+보조 글자	Muted text	補助文字
+텍스트 배경색	Text background color	文字の背景色
+텍스트 배경색 제거	Remove text background	文字の背景色を解除
+노란 형광펜	Yellow marker	黄色マーカー
+초록 형광펜	Green marker	緑色マーカー
+분홍 형광펜	Pink marker	ピンクマーカー
+파란 형광펜	Blue marker	青色マーカー
+상첨자	Superscript	上付き文字
+하첨자	Subscript	下付き文字
+미디어 삽입	Insert media	メディアを挿入
+미디어 URL	Media URL	メディアURL
+미디어 제목	Media title	メディアのタイトル
+YouTube·Vimeo 주소를 입력하세요. 본문에 주소만 붙여넣어도 미디어로 삽입됩니다.	Enter a YouTube or Vimeo URL. Pasting a URL into the document also inserts media.	YouTube・VimeoのURLを入力します。本文にURLを貼り付けても挿入できます。
+편집기에서 재생할 수 있습니다. EPUB·미리보기에는 제목과 원본 링크가 표시되며, 영상은 인터넷에 연결해 브라우저에서 봅니다.	Play in the editor. EPUB and reading previews show the title and original link; open it in a browser with an internet connection.	エディターで再生できます。EPUB・読書プレビューにはタイトルと元のリンクを表示し、動画はインターネットに接続したブラウザーで開きます。
+지원하는 YouTube 또는 Vimeo 영상 주소를 입력하세요.	Enter a supported YouTube or Vimeo video URL.	対応するYouTubeまたはVimeo動画URLを入力してください。
+따옴표 사용법과 단축키	Quotation tips and shortcuts	引用符の使い方とショートカット
+여는 큰따옴표	Opening double quotation mark	開始二重引用符
+닫는 큰따옴표	Closing double quotation mark	終了二重引用符
+여는 작은따옴표	Opening single quotation mark	開始一重引用符
+닫는 작은따옴표	Closing single quotation mark	終了一重引用符
+큰따옴표로 감싸기	Wrap in double quotation marks	二重引用符で囲む
+작은따옴표로 감싸기	Wrap in single quotation marks	一重引用符で囲む
+큰따옴표 쌍 입력 / 닫는 따옴표 건너뛰기	Insert double quotes / skip closing quote	二重引用符ペアの挿入 / 終了引用符をスキップ
+작은따옴표 쌍 입력 / 닫는 따옴표 건너뛰기	Insert single quotes / skip closing quote	一重引用符ペアの挿入 / 終了引用符をスキップ
+본문 단축키: 작은따옴표 {}, 큰따옴표 {}. 선택한 글을 감싸거나 쌍을 넣으며, 자동으로 넣은 닫는 따옴표 앞에서 다시 누르면 밖으로 이동합니다.	Editor shortcuts: single quotes {}, double quotes {}. Wrap selected text or insert a pair. Repeat before an automatically inserted closing quote to move past it.	本文のショートカット：一重引用符 {}、二重引用符 {}。選択した文字を囲むかペアを挿入します。自動挿入された終了引用符の直前でもう一度押すと、その外側に移動します。
+선택한 글은 여는 따옴표나 감싸기 버튼으로 감쌀 수 있습니다. 본문에서 일반 따옴표 키를 눌러도 선택한 글을 같은 모양의 따옴표로 감쌉니다. 감싸기 버튼은 선택한 글이 없으면 쌍을 넣고 사이에 커서를 둡니다.	Use an opening quotation mark or a wrap button to surround selected text. Typing a straight quote in the editor also wraps the selection in matching straight quotes. With no selection, a wrap button inserts a pair and places the cursor between them.	選択した文字は開始引用符や囲むボタンで囲めます。本文で通常の引用符キーを押しても、選択した文字を同じ形の引用符で囲みます。選択がない場合、囲むボタンはペアを挿入し、その間にカーソルを置きます。
+윈도우의 자음+한자 특수문자도 사용할 수 있습니다. 분류에서 자음을 고르거나 ㅁ, ㅇ처럼 검색하세요.	Includes Windows consonant + Hanja symbols. Choose a consonant category or search for ㅁ, ㅇ, and more.	Windowsの子音+漢字キーの特殊文字も使えます。分類から子音を選ぶか、ㅁ・ㅇなどで検索してください。
+최근 사용	Recently used	最近使用
+기본 {}개 · 피부색 조합 포함 {}개. 한국어·영어로 검색하거나 분류를 골라보세요.	{} base emoji · {} including skin tones. Search in Korean or English, or choose a category.	基本{}件・肌の色の組み合わせを含めて{}件。韓国語・英語で検索するか、分類を選んでください。
+모든 피부색 (혼합 포함)	All skin tones (including mixed)	すべての肌の色（組み合わせを含む）
+피부색	Skin tone	肌の色
+밝은 피부색	Light	明るい肌
+약간 밝은 피부색	Medium light	やや明るい肌
+중간 피부색	Medium	中間の肌
+약간 어두운 피부색	Medium dark	やや暗い肌
+어두운 피부색	Dark	暗い肌
+구분선 디자인 변경	Change divider design	区切り線のデザインを変更
+디자인을 골라 현재 위치에 삽입하세요. 삽입한 구분선을 선택하면 디자인을 바꿀 수 있습니다.	Choose a design to insert at the cursor. Select an existing divider to change its design.	デザインを選んでカーソル位置に挿入します。挿入済みの区切り線を選択するとデザインを変更できます。
+선택한 구분선에 적용할 디자인을 고르세요.	Choose a design for the selected divider.	選択した区切り線に適用するデザインを選んでください。
+이미지 가져오기	Add image	画像を追加
+폰트 가져오기	Add font	フォントを追加
+이미지·오디오를 본문 원하는 위치로 드래그하세요. 클릭하면 현재 커서 위치에 삽입됩니다.	Drag images or audio to a position in the chapter, or click to insert at the cursor.	画像・音声を本文の好きな位置にドラッグしてください。クリックするとカーソル位置に挿入します。
+본문으로 드래그하여 삽입	Drag into the chapter to insert	本文にドラッグして挿入
+파일을 놓아 자료에 등록	Drop files to add to Assets	ファイルをドロップして素材に追加
+이미지·폰트·오디오를 모아두세요.	Collect images, fonts and audio here.	画像・フォント・音声をここに集めましょう。
+2단 배치	Two columns	2段組み
+외부 주소	External URL	外部URL
+책 안의 장	Chapter in this book	この本の章
+선택한 요소	Selection	選択した要素
+색상 칸을 더블클릭하거나 색상을 고른 뒤 적용하세요. 선택한 글자 또는 이후 입력할 글자에 적용됩니다.	Double-click a color swatch, or choose a color and apply it to the selection or the text you type next.	色枠をダブルクリックするか、色を選んで適用すると、選択した文字または次に入力する文字に反映されます。
+기본 글자색으로 되돌리기	Reset to default text color	既定の文字色に戻す
+기본 색상	Basic colors	基本の色
+사용자 지정 색상	Custom colors	ユーザー設定の色
+빈 색상 칸	Empty color slot	空きの色枠
+색상 선택기	Color picker	カラーピッカー
+최대 10개를 저장해 다른 책에서도 사용합니다. 색상 칸을 선택하면 덮어쓰기·삭제할 수 있습니다.	Save up to 10 colors for use across books. Select a slot to replace or delete it.	最大10色を保存して他の本でも使えます。色枠を選ぶと上書き・削除できます。
+사용자 색상에 저장	Save custom color	ユーザー色に保存
+선택한 색상 덮어쓰기	Replace selected color	選択した色を上書き
+저장 색상 삭제	Delete saved color	保存した色を削除
+사용자 색상을 저장했습니다.	Custom color saved.	ユーザー色を保存しました。
+이미 저장된 색상입니다. 해당 색상 칸을 선택했습니다.	This color is already saved. Its slot is selected.	保存済みの色です。その色枠を選択しました。
+저장한 색상을 삭제했습니다. 본문 색상은 유지됩니다.	Saved color deleted. Document colors are unchanged.	保存色を削除しました。本文の色は変わりません。
+3자리 또는 6자리 HEX 색상을 입력하세요. 예: #369, #336699	Enter a 3- or 6-digit HEX color, e.g. #369 or #336699.	3桁または6桁のHEX色を入力してください。例: #369、#336699
+이미지 설명	Caption	キャプション
+장식 이미지	Decorative image	装飾画像
+모던	Modern	モダン
+고딕 계열	Sans serif	ゴシック体
+제목·강조색	Heading color	見出しの色
+책 제목	Title	書名
+ISBN (선택)	ISBN (optional)	ISBN（任意）
+타이포그래피 표지	Typography cover	文字を使った表紙
+이미지 표지	Image cover	画像の表紙
+표지 부제	Cover subtitle	表紙の副題
+목차 표시 이름	Contents label	目次の表示名
+다음 찾기	Find next	次を検索
+생성되는 XHTML을 확인하는 화면입니다. 본문은 편집 탭에서 수정하세요.	Generated XHTML. Use the Edit tab to change the content.	生成されるXHTMLです。本文は編集タブで変更できます。
+독서 앱 설정에 따라 글꼴과 줄바꿈이 달라질 수 있습니다.	Fonts and line breaks can vary between reading apps.	閲覧アプリの設定によりフォントや改行が変わる場合があります。
+내용 검색 인덱스 관리	Manage content search index	内容検索インデックスを管理
+내용 검색을 사용하려면 먼저 인덱스 데이터를 수집해 주세요.	Collect content index data first to use content search.	内容検索を使用するには、先にインデックスデータを収集してください。
+등록 라이브러리의 EPUB, PDF, TXT에서 단어를 추출해 파일을 찾기 위한 로컬 인덱스를 만듭니다.	Builds a local word index from EPUB, PDF, and TXT files in registered libraries so you can find book files.	登録ライブラリのEPUB、PDF、TXTから単語を抽出し、本のファイルを探すためのローカルインデックスを作成します。
+처리 문서	Processed documents	処理済み文書
+검색 가능	Searchable	検索可能
+고유 단어	Unique words	固有単語
+사용 용량	Storage used	使用容量
+OCR/암호 등 제외	OCR/encrypted skipped	OCR・暗号などを除外
+연결되지 않은 라이브러리 {}개는 기존 인덱스를 보존하고 이번 작업에서 제외합니다.	{} disconnected libraries are skipped while their existing index data is preserved.	接続されていないライブラリ{}件は既存インデックスを保持し、今回の処理から除外します。
+추출 제한에 도달한 파일 {}개는 일부 내용만 검색됩니다.	Only part of the content is searchable in {} files that reached an extraction limit.	抽出上限に達したファイル{}件は、一部の内容のみ検索できます。
+내용 인덱싱 중 ({}/{})	Indexing content ({}/{})	内容を索引中 ({}/{})
+먼저 등록 라이브러리의 파일 인덱스를 갱신한 뒤 내용 인덱스를 생성하세요.	Update the registered library file index before building the content index.	先に登録ライブラリのファイルインデックスを更新してから、内容インデックスを作成してください。
+원문, 검색 위치, 출현 횟수는 저장하지 않습니다. 스캔 PDF와 이미지형 EPUB은 OCR을 지원하지 않아 제외됩니다.	Source text, match locations, and occurrence counts are not stored. Scanned PDFs and image-only EPUBs are skipped because OCR is not included.	原文、検索位置、出現回数は保存しません。スキャンPDFと画像のみのEPUBはOCR未対応のため除外されます。
+인덱스 삭제	Delete index	インデックスを削除
+한 번 더 눌러 삭제	Press again to delete	もう一度押して削除
+폴더 스캔 준비 중...	Preparing folder scan...	フォルダーのスキャン準備中...
+최근 검색어가 없습니다.	No recent searches.	最近の検索はありません。
+검색 기록 삭제	Delete search history item	検索履歴を削除
+저장 경로 복사	Copy storage path	保存先のパスをコピー
+즐겨찾기가 없습니다	No favorites	お気に入りがありません
+등록 라이브러리 검색 중...	Searching registered libraries...	登録ライブラリを検索中...
+EPUB, PDF, TXT 내용 검색	Search EPUB, PDF or TXT content	EPUB、PDF、TXT の本文を検索
+파일 정보와 내용에서 검색...	Search file information and content...	ファイル情報と内容を検索...
+표시된 검색 결과	Returned results	検索結果
+검색 결과는 최대 3,000개까지 표시합니다	Showing up to 3,000 results	検索結果は最大3,000件まで表示します
+내용 검색에 실패했습니다.	Content search failed.	本文の検索に失敗しました。
+검색과 필터 해제	Clear search and filters	検索とフィルターを解除
+조건에 맞는 항목이 없습니다	No matching items	条件に一致する項目がありません
+폴더가 비어 있습니다	This folder is empty	フォルダーは空です
+스캔할 폴더를 선택하세요	Select a folder to scan	スキャンするフォルダを選択してください
+상위 폴더로 이동	Go to parent folder	上のフォルダーへ移動
+최근 읽은 항목이 없습니다.	No recently read items.	最近読んだ項目はありません。
+새 폴더 이름을 입력하세요:	Enter new folder name:	新しいフォルダー名を入力してください:
+같은 이름의 레이아웃이 있습니다. 다른 이름을 입력하세요.	A layout with this name already exists. Enter a different name.	同じ名前のレイアウトが存在します。別の名前を入力してください。
+이동할 경로에 이미 같은 이름의 파일이 존재합니다. 작업을 선택하세요.	A file with the same name already exists. Choose an action.	移動先に同じ名前のファイルが存在します。アクションを選択してください。
+파일 확장자를 변경할 수 없습니다.	The file extension cannot be changed.	ファイル拡張子は変更できません。
+사용할 수 없는 파일 이름입니다.	Invalid file name.	使用できないファイル名です。
+이미 같은 이름이 있습니다.	This name is already in use.	この名前はすでに使われています。
+소장 목록 CSV 저장	Save Library as CSV	ライブラリをCSVとして保存
+내보낼 데이터가 없습니다.	No data to export.	エクスポートするデータがありません。
+CSV 데이터 내보내기가 완료되었습니다.	CSV export completed.	CSVデータのエクスポートが完了しました。
+커버 이미지	Cover Image	カバー画像
+오류가 발생했습니다	An error occurred	エラーが発生しました
+책갈피 {}개	{} bookmarks	しおり {} 件
+여러 파일 이름 바꾸기	Rename Multiple Files	Rename Multiple Files
+폴더명으로 이름 바꾸기	Rename with Folder Name	フォルダ名で名前変更
+미리보기 갱신 중...	Updating preview...	プレビュー更新中...
+앞에 순번	Number first	先頭に連番
+두 부분 바꾸기	Swap parts	前後を入れ替え
+{}개 중	{} total ·	全 {} 件中
+{}개 오류	{} invalid	エラー {} 件
+기존 형식에서 %1, %2로 찾은 부분을 새 형식에 다시 쓸 수 있습니다.	Reuse parts matched by %1 and %2 in the new name.	元の形式で %1、%2 に一致した部分を新しい形式に再利用できます。
+괄호로 묶은 부분은 새 형식에서 \1, \2로 사용합니다.	Use \1 and \2 in the new name to reuse captured groups.	括弧で囲んだ部分を新しい形式で \1、\2 として使えます。
+정상 항목만 변경합니다. 최근 변경은 {}로 취소할 수 있습니다.	Only valid names will change. Press {} to undo the last rename.	正常な項目のみ変更します。直前の変更は {} で取り消せます。
+완료 저장 경로를 기준으로 이름을 검사합니다. 정상 항목만 작업 목록에 반영합니다.	Names are checked against the output paths. Only valid changes are added to the task list.	出力先のパスで名前を確認し、正常な項目のみ作業リストに反映します。
+앞	Front	前
+뒤	Back	後
+자릿수	Digits	桁数
+숫자 자릿수 맞춤	Pad numbers	数字の桁数を合わせる
+새 형식	New format	新しい形式
+이동할 라이브러리 선택:	Select Library:	移動先ライブラリ:
+현 폴더 이름으로 폴더 생성하고 이동	Create folder with current folder name	現在のフォルダ名でフォルダを作成して移動
+이동 경로 미리보기:	Move Path Preview:	移動パス プレビュー:
+대상	Items	対象
+폴더 이동	Folder move	フォルダ移動
+파일 이동	File move	ファイル移動
+대상 라이브러리	Destination library	移動先ライブラリ
+옵션	Option	オプション
+{}개 경로	{} paths	{}件のパス
+라이브러리 이동 준비 중...	Preparing library move...	ライブラリ移動を準備中...
+Source (현재 경로)	Source Path	ソース (現在のパス)
+Destination (이동할 경로)	Destination Path	宛先 (移動先のパス)
+파일 이름 중복	File Conflict	ファイルの競合
+이동할 파일	File to move	移動するファイル
+기존 파일	Existing file	既存のファイル
+먼저 이동할 파일	File moving first	先に移動するファイル
+이번 이동의 모든 중복 항목에 같은 작업 적용	Apply this action to all conflicts in this move	今回の移動のすべての競合に同じ操作を適用
+기존 파일을 교체합니다	Replace the existing file	既存のファイルを置き換えます
+이름에 번호를 붙여 둘 다 보관합니다	Add a number to keep both files	名前に番号を付けて両方を保持します
+이 파일은 이동하지 않습니다	Leave this file where it is	このファイルは移動しません
+새 이름으로 저장	Auto Rename	別名で保存
+총 {}개의 파일을 다음 폴더로 이동합니다. 진행하시겠습니까?	Move {} files to the following folders. Proceed?	計 {} 個のファイルを次のフォルダに移動します。よろしいですか？
+동일한 경로나 하위 경로 {}개 제외	{} identical or nested paths excluded	同一または配下のパス {} 件を除外
+이동할 수 있는 항목이 없습니다. 다른 위치를 선택하세요.	No items can be moved here. Choose another destination.	移動できる項目がありません。別の場所を選んでください。
+{}개 제외	{} excluded	{} 件を除外
+선택한 폴더 {}개와 파일 {}개를 삭제하시겠습니까? 폴더 내부의 모든 항목도 삭제됩니다.	Delete {} selected folders and {} files? All items inside the folders will also be deleted.	選択したフォルダ{}個とファイル{}個を削除しますか？フォルダ内のすべての項目も削除されます。
+선택한 {}개의 파일을 정말 삭제하시겠습니까?	Are you sure you want to delete {} files?	選択した{}個のファイルを本当に削除しますか？
+'{}' 폴더와 내부의 모든 파일을 삭제하시겠습니까?	Are you sure you want to delete folder '{}' and all its contents?	「{}」フォルダーと内部のすべてのファイルを削除しますか？
+휴지통으로 이동할 수 없음	Unable to move to Trash	ゴミ箱に移動できません
+휴지통으로 옮기지 못한 {}개 항목을 영구 삭제하시겠습니까?	Permanently delete the {} items that could not be moved to Trash?	ゴミ箱に移動できなかった{}個の項目を完全に削除しますか？
+NAS·네트워크 드라이브 등에서는 휴지통 이동을 지원하지 않을 수 있습니다. 영구 삭제하면 폴더 내부의 모든 항목도 삭제되며, 운영체제의 휴지통에서 복원할 수 없습니다. 아래 대상과 오류를 확인하세요.	NAS and network drives may not support moving items to Trash. Permanent deletion also removes everything inside the selected folders. These items cannot be restored from the operating system's Trash. Review the targets and errors below.	NASやネットワークドライブでは、ゴミ箱への移動に対応していない場合があります。完全に削除すると、フォルダー内のすべての項目も削除され、OSのゴミ箱からは復元できません。以下の対象とエラーを確認してください。
+신규 {}개 · 이미 등록 {}개 · 실패 {}개	{} added · {} already listed · {} failed	追加 {} 件 · 登録済み {} 件 · 失敗 {} 件
+최근 읽은 기록을 모두 삭제할까요? 책의 마지막 읽기 위치는 유지됩니다.	Clear all recently read history? Saved reading positions will be kept.	最近読んだ履歴をすべて削除しますか？保存された読書位置は維持されます。
+최근 목록에서 제거	Remove from recent list	最近の一覧から削除
+읽기 상태를 변경하는 중...	Updating reading status...	読書状態を変更中...
+{}개 파일을 읽음으로 표시했습니다.	Marked {} files as read.	{} 個のファイルを既読にしました。
+{}개 파일의 읽기 진행률을 초기화했습니다.	Reset reading progress for {} files.	{} 個のファイルの読書進捗をリセットしました。
+{}개 파일을 변경했습니다. {}개 항목은 처리하지 못했습니다.	Updated {} files. Could not process {} items.	{} 個のファイルを変更しました。{} 個の項目を処理できませんでした。
+읽기 상태를 변경할 수 있는 파일이 없습니다.	No supported files to update.	読書状態を変更できるファイルがありません。
+읽기 상태를 변경하지 못했습니다: {}	Could not update reading status: {}	読書状態を変更できませんでした: {}
+현재 열려 있는 파일은 뷰어를 닫은 뒤 다시 시도해 주세요.	Close files currently open in the viewer and try again.	ビューアーで開いているファイルを閉じてから、もう一度お試しください。
+{}개 / {}%	{} items / {}%	{}件 / {}%
+중복 파일 검사 완료 (중복 {}건 발견)	Duplicate check complete ({} duplicates found)	重複検査完了 ({}件 発見)
+툴바 숨기기 (Tab)	Hide toolbar (Tab)	ツールバーを隠す (Tab)
+툴바 표시 (Tab)	Show toolbar (Tab)	ツールバーを表示 (Tab)
+이전파일 ([)	Previous file ([)	前のファイル ([)
+다음파일 (])	Next file (])	次のファイル (])
+처음으로 (Home)	First page (Home)	最初のページ (Home)
+끝으로 (End)	Last page (End)	最後のページ (End)
+이전장 (← / ↑ / PageUp)	Previous page (← / ↑ / PageUp)	前のページ (← / ↑ / PageUp)
+다음장 (← / ↓ / PageDown)	Next page (← / ↓ / PageDown)	次のページ (← / ↓ / PageDown)
+이전장 (→ / ↑ / PageUp)	Previous page (→ / ↑ / PageUp)	前のページ (→ / ↑ / PageUp)
+다음장 (→ / ↓ / PageDown)	Next page (→ / ↓ / PageDown)	次のページ (→ / ↓ / PageDown)
+가로 맞춤 (7)	Fit width (7)	幅に合わせる (7)
+높이 맞춤 (8)	Fit height (8)	高さに合わせる (8)
+전체 맞춤 (9)	Fit page (9)	全体表示 (9)
+원본 크기 (0)	Actual size (0)	原寸 (0)
+슬라이드 탐색 바 숨기기	Hide slide navigation	スライドナビを隠す
+슬라이드 탐색 바 표시	Show slide navigation	スライドナビを表示
+읽기방향: 왼쪽에서 오른쪽	Reading direction: left to right	読む方向: 左から右
+읽기방향: 오른쪽에서 왼쪽	Reading direction: right to left	読む方向: 右から左
+목차 및 검색 (Ctrl+F / L)	Contents & search (Ctrl+F / L)	目次と検索 (Ctrl+F / L)
+목차 및 검색 (⌘F / L)	Contents & search (⌘F / L)	目次と検索 (⌘F / L)
+전체화면 전환 (F11 / Enter)	Toggle fullscreen (F11 / Enter)	全画面切り替え (F11 / Enter)
+TTS 메뉴	TTS menu	TTSメニュー
+페이지 네비게이션 닫기	Close page navigation	ページナビを閉じる
+페이지 네비게이션 열기	Open page navigation	ページナビを開く
+TTS 재생 (Space)	Play TTS (Space)	TTS再生 (Space)
+TTS 일시정지 (Space)	Pause TTS (Space)	TTS一時停止 (Space)
+TTS 정지	Stop TTS	TTS停止
+음성 미리듣기	Preview voice	音声プレビュー
+음성 준비 중	Preparing speech	音声を準備中
+시스템 음성	System voices	システム音声
+시스템 기본 음성	System default voice	システムの既定の音声
+모델 설치가 필요합니다	Model installation required	モデルのインストールが必要です
+api key 설정이 필요합니다	API key required	APIキーの設定が必要です
+Google 음성	Google voices	Google 音声
+OpenAI 음성	OpenAI voices	OpenAI 音声
+Supertonic 3 로컬 음성	Supertonic 3 local voices	Supertonic 3 ローカル音声
+이전 페이지 읽기	Read previous page	前のページを読み上げる
+다음 페이지 읽기	Read next page	次のページを読み上げる
+닫기 (Esc)	Close (Esc)	閉じる (Esc)
+속도	Speed	速度
+페이지 끝에서 다음 페이지 읽기	Read the next page at the end of the page	ページ末尾で次のページを読み上げる
+현재 파일과 같은 목록에서 이전 파일을 엽니다.	Open the previous file in the same list.	同じリスト内の前のファイルを開きます。
+현재 파일과 같은 목록에서 다음 파일을 엽니다.	Open the next file in the same list.	同じリスト内の次のファイルを開きます。
+처음으로	First page	最初のページ
+Home 키와 같이 현재 문서의 처음으로 이동합니다. 상단 툴바와 하단 탐색바에서 사용할 수 있습니다.	Go to the beginning of the current document, like the Home key. Available in the top toolbar and bottom navigation bar.	Homeキーと同じように、現在の文書の最初へ移動します。上部ツールバーと下部ナビゲーションバーで使用できます。
+이전장	Previous page	前のページ
+이전 페이지로 이동합니다. 스크롤 모드에서는 설정된 양만큼 위로 스크롤합니다.	Move to the previous page. In scroll mode, scroll up by the configured amount.	前のページへ移動します。スクロール表示では設定した量だけ上へスクロールします。
+다음장	Next page	次のページ
+다음 페이지로 이동합니다. 스크롤 모드에서는 설정된 양만큼 아래로 스크롤합니다. 문서 끝에서는 다음 파일이 있으면 엽니다.	Move to the next page. In scroll mode, scroll down by the configured amount. At the end of the document, open the next file if one is available.	次のページへ移動します。スクロール表示では設定した量だけ下へスクロールします。文書の最後では、次のファイルがあれば開きます。
+끝으로	Last page	最後のページ
+End 키와 같이 현재 문서의 끝으로 이동합니다. 두장보기에서는 마지막 펼침면을 표시하며, 다음 파일로 넘어가지 않습니다.	Go to the end of the current document, like the End key. In two-page mode, show the last spread without opening the next file.	Endキーと同じように、現在の文書の最後へ移動します。2ページ表示では最後の見開きを表示し、次のファイルは開きません。
+페이지를 뷰어의 가로 폭에 맞춥니다.	Fit the page to the viewer width.	ページをビューアの幅に合わせます。
+페이지를 뷰어의 높이에 맞춥니다.	Fit the page to the viewer height.	ページをビューアの高さに合わせます。
+페이지 전체가 보이도록 크기를 맞춥니다.	Scale the page so the full page is visible.	ページ全体が見えるように拡大率を合わせます。
+원본 크기 기준으로 표시합니다.	Show the page based on its original size.	元のサイズを基準に表示します。
+확대/축소	Zoom	ズーム
+배율 슬라이더와 리셋 버튼을 열어 확대/축소를 조절합니다.	Open the zoom slider and reset control.	倍率スライダーとリセット操作を開きます。
+화면 비율에 맞춰 한장·두장보기를 전환하고, 가로 페이지는 단독으로 표시하며 웹툰은 스크롤로 읽습니다.	Switch between single pages and spreads to fit the viewport, show landscape pages alone, and scroll through webtoons.	画面の縦横比に合わせて1ページ・見開きを切り替え、横長のページは単独で、ウェブトゥーンはスクロールで表示します。
+한 페이지씩 읽습니다.	Read one page at a time.	1ページずつ読みます。
+두 페이지를 펼침 형태로 읽습니다.	Read two pages as a spread.	2ページを見開きで読みます。
+문서를 세로로 이어서 스크롤합니다.	Read the document as a vertical scroll.	文書を縦に連続してスクロールします。
+TTS	TTS	TTS
+EPUB/TXT에서 본문을 가리지 않는 상단 TTS 도구 모음을 열어 현재 페이지 본문을 읽습니다. 음성 드롭다운에서 시스템, Supertonic, OpenAI, Google 음성을 선택할 수 있고, 도구 모음이 열린 동안 Space로 재생/일시정지를 전환합니다. 다음/이전 페이지로 이동하면 새 페이지 본문부터 다시 읽고, 페이지 말머리는 읽지 않습니다.	In EPUB/TXT, open the top TTS toolbar to read the current page body without covering it. Use the voice dropdown to choose a system, Supertonic, OpenAI, or Google voice; while the toolbar is open, press Space to toggle play/pause. Moving to the previous or next page restarts from the new page body, and page headers are skipped.	EPUB/TXTで本文を隠さない上部のTTSツールバーを開き、現在ページの本文を読み上げます。音声ドロップダウンでシステム、Supertonic、OpenAI、Google音声を選択でき、ツールバーが開いている間はSpaceで再生/一時停止を切り替えます。前後のページへ移動すると新しいページ本文から読み直し、ページのヘッダーは読み上げません。
+만화책의 좌우 읽기 방향을 전환합니다. 하단 썸네일과 이동 버튼은 읽기 방향을 따르며, 상단 좌우 이동 버튼은 좌/우 방향키 설정을 따릅니다.	Switch comic reading direction. Bottom thumbnails and navigation buttons follow the reading direction; top left/right navigation buttons follow the arrow key setting.	コミックの読む方向を切り替えます。下部のサムネイルと移動ボタンは読む方向に従い、上部の左右移動ボタンは左右方向キーの設定に従います。
+하단 탐색바를 표시하거나 숨깁니다. 썸네일을 클릭해 해당 페이지나 펼침면으로 이동하고, 휠로 썸네일을 좌우로 탐색합니다. 양쪽 버튼으로 이전장·다음장 또는 문서의 처음·끝으로 이동할 수 있습니다.	Show or hide the bottom navigation bar. Click a thumbnail to open its page or spread, and use the wheel to browse thumbnails horizontally. Buttons on either side move to the previous or next page, or to the beginning or end of the document.	下部ナビゲーションバーを表示または非表示にします。サムネイルをクリックすると対応するページや見開きへ移動し、ホイールでサムネイルを左右にスクロールできます。両側のボタンで前後のページや文書の最初・最後へ移動できます。
+Cover	Cover	Cover
+만화책 두장보기에서 첫 장을 단독 표지로 처리합니다.	Treat the first comic page as a standalone cover in two-page mode.	コミックの2ページ表示で最初のページを単独の表紙として扱います。
+목차, 하이라이트, 검색 결과 패널을 엽니다.	Open contents, highlights, and search results.	目次、ハイライト、検索結果パネルを開きます。
+책갈피 추가, 삭제, 편집 메뉴를 엽니다.	Open bookmark add, delete, and edit actions.	しおりの追加、削除、編集メニューを開きます。
+전체화면 전환	Toggle fullscreen	全画面切り替え
+뷰어 창 전체화면을 전환합니다.	Toggle fullscreen for the viewer window.	ビューアウィンドウの全画面を切り替えます。
+사용법	Help	ヘルプ
+뷰어 사용법 도움말을 엽니다.	Open viewer help.	ビューアの使い方を開きます。
+뷰어 배경, 읽기, 표시 옵션을 조정합니다.	Adjust viewer background, reading, and display options.	ビューアの背景、読書、表示オプションを調整します。
+만화책에서 좌우 방향키와 상단 이동 버튼의 방향을 선택합니다. 읽기 방향을 따르거나, 읽기 방향과 관계없이 왼쪽은 이전장·오른쪽은 다음장으로 고정할 수 있습니다.	Choose the direction of left/right arrow keys and top navigation buttons for comics. Follow the reading direction, or always use left for the previous page and right for the next page.	コミックの左右方向キーと上部移動ボタンの方向を選択します。読む方向に従うか、読む方向にかかわらず左を前のページ、右を次のページに固定できます。
+단색 배경 또는 페이지 색을 반영하는 몰입형 배경을 선택합니다.	Choose a solid background or an immersive background based on page colors.	単色背景またはページ色を反映する没入型背景を選択します。
+텍스트와 PDF 뷰어의 기본 배경과 글자 색을 선택합니다.	Choose the default background and text colors for text and PDF viewers.	テキストとPDFビューアの基本背景色と文字色を選択します。
+EPUB/TXT 글자 크기를 제작자 스타일 비율을 유지한 채 조절합니다.	Adjust EPUB/TXT font scale while preserving publisher style ratios.	EPUB/TXTの文字倍率を出版社のスタイル比率を保ったまま調整します。
+EPUB/TXT 본문의 줄 사이 간격을 조절합니다.	Adjust line spacing for EPUB/TXT content.	EPUB/TXT本文の行間を調整します。
+EPUB/TXT 본문의 글자 사이 간격을 조절합니다.	Adjust letter spacing for EPUB/TXT content.	EPUB/TXT本文の文字間隔を調整します。
+EPUB/TXT 페이지의 위아래 여백을 조절합니다.	Adjust top and bottom page margins for EPUB/TXT.	EPUB/TXTページの上下余白を調整します。
+EPUB/TXT 페이지의 좌우 여백을 조절합니다.	Adjust left and right page margins for EPUB/TXT.	EPUB/TXTページの左右余白を調整します。
+EPUB/TXT 문단 사이 간격을 조절합니다.	Adjust spacing between EPUB/TXT paragraphs.	EPUB/TXTの段落間隔を調整します。
+본문을 왼쪽, 양쪽, 오른쪽 맞춤으로 표시합니다.	Display text as left, justified, or right aligned.	本文を左揃え、両端揃え、右揃えで表示します。
+텍스트를 수평 또는 수직 방향으로 표시합니다.	Display text horizontally or vertically.	テキストを横書きまたは縦書きで表示します。
+페이지 상단 제목 표시 여부를 조절합니다.	Control whether page titles are shown at the top.	ページ上部のタイトル表示を調整します。
+페이지 번호 표시 여부를 조절합니다.	Control whether page numbers are shown.	ページ番号の表示を調整します。
+텍스트 줄바꿈 기준을 단어 또는 글자 단위로 선택합니다.	Choose word-based or character-based line wrapping.	テキストの改行基準を単語単位または文字単位で選択します。
+페이지 이동 시 효과없음, 슬라이드, 페이드, 책 넘김 효과를 선택합니다. 만화책은 읽기방향에 따라 좌우 방향 효과가 반전됩니다.	Choose none, slide, fade, or page turn for page movement. For comics, horizontal effects follow the reading direction.	ページ移動時の効果なし、スライド、フェード、ページめくり効果を選択します。コミックでは読む方向に合わせて左右方向の効果が反転します。
+파일에 포함된 목차를 표시하고 항목을 클릭하면 해당 위치로 이동합니다.	Show the file table of contents and click an item to move there.	ファイルに含まれる目次を表示し、項目をクリックするとその位置へ移動します。
+검색어를 입력하고 Enter를 누르면 정확히 일치하는 문자열을 찾습니다.	Enter a query and press Enter to find exact text matches.	検索語を入力してEnterを押すと完全一致する文字列を探します。
+검색 결과는 앞뒤 문맥과 함께 표시되며 클릭하면 해당 페이지로 이동합니다.	Search results show surrounding context and move to the page when clicked.	検索結果は前後の文脈とともに表示され、クリックすると該当ページへ移動します。
+본문에서 추가한 하이라이트를 확인하고 이동하거나 삭제합니다.	Review, open, or delete highlights added from the content.	本文から追加したハイライトを確認、移動、削除できます。
+컨텍스트 메뉴 열기	Open Context Menu	コンテキストメニューを開く
+텍스트를 드래그하면 선택이 끝난 지점에 플로팅 툴바가 나옵니다. 만화책 두장보기에서는 페이지를 우클릭하면 컨텍스트 메뉴가 나옵니다.	Drag text to show a floating toolbar at the selection end. In comic two-page mode, right-click a page to open the context menu.	テキストをドラッグすると、選択が終わった位置にフローティングツールバーが表示されます。コミックの2ページ表示では、ページを右クリックするとコンテキストメニューが表示されます。
+만화책 두장보기에서 순서가 어긋난 페이지를 단독 페이지로 분리해 이후 펼침 흐름을 다시 맞춥니다.	In comic two-page mode, split a misaligned page into a single page so following spreads line up again.	コミックの2ページ表示でずれたページを単独ページに分離し、以降の見開きの流れを合わせ直します。
+문장 종류에 맞춰 음성, 속도와 쉼을 조절하세요.	Choose a voice, pace and pause for each type of text.	文章の種類ごとに声、速度、間の長さを調整できます。
+낭독 스타일	Reading style	読み上げスタイル
+가져온 스타일	Imported style	読込済みスタイル
+직접 설정	Custom settings	手動設定
+전체 재생 배속은 위쪽 속도 설정에서 조절합니다.	Use the speed control above to adjust overall playback speed.	全体の再生速度は上の速度設定で調整できます。
+큰따옴표 안의 대사 자동 구분	Detect double-quoted dialogue	二重引用符・かぎ括弧内の会話を自動判別
+작은따옴표·백틱 안의 속마음 자동 구분	Detect thoughts in single quotes or backticks	単一引用符・バッククォート内の心の声を自動判別
+속마음은 기본적으로 조금 느리게 읽습니다. 대사 속 인용은 대사로, 자동 구분을 끈 부분은 일반 문장으로 읽습니다.	Thoughts use a slower pace by default. Quotes within dialogue keep the dialogue style. Turn detection off to use narration settings.	心の声は少しゆっくり読みます。会話内の引用は会話として読み、自動判別をオフにすると地の文の設定を使います。
+따로 구분하지 않은 문장에 적용	Used for all other text	個別に区別しない文章に適用
+낭독 속도	Speaking speed	読み上げ速度
+구간 사이 쉼	Pause between segments	区間の間隔
+미리듣기	Preview	試聴
+전체 미리듣기	Preview all	すべて試聴
+스타일 가져오기	Import style	スタイルを読込
+별도로 준비한 Supertonic 3 스타일 JSON이 있을 때만 가져오기를 사용하세요.	Import only if you already have a compatible Supertonic 3 voice style JSON.	互換性のあるSupertonic 3音声スタイルJSONをお持ちの場合のみ、読み込んでください。
+원문대로 읽기	Read as written	原文どおり
+짧고 작게 읽기	Shorter and quieter	短く小さく読む
+아아악·으아악처럼 인식되는 비명에만 적용합니다. 웃음과 책의 원문은 유지합니다.	Applies only to recognized cries such as aaah or 으아악. Laughter and the book text are preserved.	aaah・으아악など、認識された悲鳴にのみ適用します。笑い声と本の原文は保持します。
+비명 고음 완화	Soften high-pitched screams	悲鳴の高音を和らげる
+비명 음량	Scream volume	悲鳴の音量
+비명 최대 길이	Maximum scream length	悲鳴の最大長
+단계가 높을수록 생성 시간이 늘어납니다. 기본값은 8입니다.	More steps take longer to generate. The default is 8.	ステップを増やすと生成時間が長くなります。初期値は8です。
+일반 문장·대사·속마음·비명 미리듣기	Preview narration, dialogue, thoughts and screams	地の文・会話・心の声・悲鳴を試聴
+{}× · 쉼 {}초	{}× · Pause {}s	{}× · 間隔 {}秒
+기본 ({})	Default ({})	デフォルト ({})
+오디오북 정보를 불러오지 못했습니다.	Could not load audiobook information.	オーディオブック情報を読み込めませんでした。
+이전 트랙	Previous track	前のトラック
+다음 트랙	Next track	次のトラック
+{}초 되감기	Rewind {} seconds	{}秒戻る
+{}초 앞으로	Forward {} seconds	{}秒進む
+재생	Play	再生
+음소거 해제	Unmute	ミュート解除
+현재 재생 중	Now playing	再生中
+{} 후 재생이 멈춥니다.	Playback stops in {}.	{}後に再生を停止します。
+MIME	MIME	MIME
+-	-	-
+전환	Switch	切り替え
+미니플레이어로 전환 하시겠습니까?	Would you like to switch to the mini player?	ミニプレーヤーに切り替えますか？
+재생 위치	Playback position	再生位置

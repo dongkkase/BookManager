@@ -156,6 +156,10 @@ impl Desk {
                 self.organizer_highlight(2,true,false,w,cx);
                 self.organizer_key("r",false,true,w,cx);
             }
+            "organize-org-remaining" => {
+                self.organizer_highlight(2, false, false, w, cx);
+                self.organizer_key("r", false, true, w, cx);
+            }
             "organize-org-assign"=>{
                 assert_eq!(self.menu,Menu::Rename);
                 self.organizer_sample_names(w,cx);

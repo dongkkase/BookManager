@@ -309,7 +309,7 @@ fn preserve_before_import(db: &Connection, dir: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
     }
-    fs::File::open(&copy)?.sync_all()?;
+    profile::sync_staged_database(&copy)?;
     let check = crate::snapshot::open_immutable(&copy)?.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))?;
     ensure!(check == "ok", "기존 독서 기록 백업을 확인할 수 없습니다.");
     fs::hard_link(&copy, &backup)?;

@@ -20,6 +20,7 @@ pub struct Table {
     pub saved: Layouts,
     pub editor: super::editor::Editor,
     pub removing: Option<String>,
+    pub confirming: bool,
     pub offset: f32,
     pub exporting: bool,
 }
@@ -64,8 +65,7 @@ impl Table {
     }
 }
 
-// Keep exported column names stable. These captions follow the original
-// table and layout chooser, including the two icon-only status columns.
+// Table, layout chooser and CSV share the same captions, including both status columns.
 pub(crate) fn heading(index: usize) -> &'static str {
     match index {
         0 => "읽기현황",
@@ -98,12 +98,15 @@ pub fn text(lib: &Library, entry: Entry, i: usize, csv: bool, route: Route) -> S
     let id = entry.book(lib);
     let b = id.map(|id| &lib.books[id]);
     match i {
+        0 if csv => return crate::interface::tr(match b.map_or(0, |b| b.percent) {
+            0 => "", 100 => "모두 읽음", _ => "읽는 중",
+        }).to_owned(),
         0 => return b.map(|b| match b.percent {
             100 => "완독".into(), 0 => "읽지 않음".into(), p => format!("{p}%"),
         }).unwrap_or_default(),
-        1 => return b.filter(|b| b.marks > 0).map(|b| crate::interface::translated!("주석 {}개", b.marks)).unwrap_or_default(),
+        1 => return b.filter(|b| b.marks > 0).map(|b| crate::interface::translated!("책갈피 {}개", b.marks)).unwrap_or_default(),
         2 => return if entry.sample(lib).is_some_and(|id| lib.books[id].cover.is_some()
-            || lib.snapshot.as_ref().is_some_and(|s| s.cover(id).is_some())) { "이미지".into() } else { String::new() },
+            || lib.snapshot.as_ref().is_some_and(|s| s.cover(id).is_some())) { crate::interface::tr("커버 이미지").into() } else { String::new() },
         3 => return id.and_then(|j| lib.duplicate_counts.get(&j)).map(|&n| number(n)).unwrap_or_default(),
         5 => return if csv { entry.known_size(lib).map_or_else(String::new, |n| n.to_string()) } else { entry.size_label(lib) },
         6 | 13 => {
@@ -133,6 +136,10 @@ impl Desk {
     pub fn end_drag(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.organizer_release(cx) || self.end_lift(e,w,cx) {return;}
         match self.drag.take() {
+            Some(Drag::Mini(id, bounds, _)) => {
+                self.commit_mini(id, bounds, e.position.x);
+                cx.notify();
+            }
             Some(Drag::AppearanceSlider(..)) => self.flush_appearance(w, cx),
             Some(Drag::Sidebar(offset, _)) => {
                 self.sidebar = sidebar::width(f32::from(e.position.x) + offset, self.width);
@@ -250,7 +257,7 @@ mod tests {
         let size = &table.saved.columns[4];
         let resolution = &table.saved.columns[5];
         assert_eq!(super::heading(size.index()), "용량");
-        assert_eq!(size.label(), "크기");
+        assert_eq!(size.label(), "용량");
         assert!(super::numeric(size.index()));
         assert!(super::centered(resolution.index()));
         assert_eq!(super::heading(resolution.index()), "해상도");
